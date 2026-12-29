@@ -1,8 +1,9 @@
 use vmux_api::command_bar::{CommandBarPick, CommandBarPickRow, CommandBarPicker};
+use vmux_contract::event::FileEncoding;
 use vmux_feature::command::CommandBarOpenRequest;
 use vmux_i18n::{Locale, TranslationValue};
 
-use crate::picker::EditorPicker;
+use crate::picker::{EditorPicker, EditorPickerId};
 
 pub(crate) struct EditorPicks<'a> {
     pub(crate) picker: CommandBarPicker,
@@ -66,7 +67,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
             ]
         } else if picker.is(EditorPicker::ENCODING_REOPEN) || picker.is(EditorPicker::ENCODING_SAVE)
         {
-            vmux_contract::event::FileEncoding::ALL
+            FileEncoding::ALL
                 .iter()
                 .map(|encoding| CommandBarPickRow {
                     label: encoding.to_string(),
@@ -90,7 +91,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
         };
         let placeholder = if picker.is(EditorPicker::GOTO_LINE) {
             locale.translate("editor-status-goto-placeholder")
-        } else if crate::picker::EditorPickerId(&picker.0).is_owned() {
+        } else if EditorPickerId(&picker.0).is_owned() {
             locale.translate("editor-status-pick-placeholder")
         } else {
             String::new()

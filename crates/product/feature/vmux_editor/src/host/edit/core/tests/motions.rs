@@ -1,4 +1,8 @@
 use super::*;
+use crate::edit::register::RegisterLookup;
+use crate::fold::{FoldClosed, FoldRegion, FoldRegionsUpdated, FoldState, FoldView};
+use crate::shape::BufferShape;
+use vmux_contract::event::{FileIndent, FileLineEnding};
 
 #[test]
 fn counted_find_reaches_the_nth_match() {
@@ -66,8 +70,7 @@ fn screen_motions_use_the_viewport_top() {
     c.apply(EditCommand::Move(Motion::ScreenTop));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -76,8 +79,7 @@ fn screen_motions_use_the_viewport_top() {
     c.apply(EditCommand::Move(Motion::ScreenBottom));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -86,8 +88,7 @@ fn screen_motions_use_the_viewport_top() {
     c.apply(EditCommand::Move(Motion::ScreenMiddle));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -100,26 +101,24 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     let mut c_fixture = Fixture::new("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    let mut folds = crate::fold::FoldState::default();
-    let _ = crate::host::fold::FoldRegionsUpdated::from((
+    let mut folds = FoldState::default();
+    let _ = FoldRegionsUpdated::from((
         &mut folds,
         vec![
-            crate::fold::FoldRegion { start: 1, end: 4 },
-            crate::fold::FoldRegion { start: 6, end: 8 },
+            FoldRegion { start: 1, end: 4 },
+            FoldRegion { start: 6, end: 8 },
         ],
     ));
-    let _ = crate::host::fold::FoldClosed::from((&mut folds, 1));
-    let _ = crate::host::fold::FoldClosed::from((&mut folds, 6));
-    c.viewport.fold_view =
-        crate::host::fold::FoldView::from((&folds, LineCount::from(&c.buffer.rope).0 as u32));
+    let _ = FoldClosed::from((&mut folds, 1));
+    let _ = FoldClosed::from((&mut folds, 6));
+    c.viewport.fold_view = FoldView::from((&folds, LineCount::from(&c.buffer.rope).0 as u32));
     c.viewport.rows = 4;
     c.viewport.top_row = 2;
 
     c.apply(EditCommand::Move(Motion::ScreenTop));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -128,8 +127,7 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     c.apply(EditCommand::Move(Motion::ScreenMiddle));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -138,8 +136,7 @@ fn screen_motions_account_for_collapsed_folds_above_top_row() {
     c.apply(EditCommand::Move(Motion::ScreenBottom));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         }
         .0,
@@ -188,34 +185,20 @@ fn bounded_horizontal_motion_stops_at_a_hard_wrap() {
     let mut c_fixture = Fixture::new("alpha\nbeta\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(0, 4),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(0, 4))).0);
     c.apply(EditCommand::Move(Motion::RightBounded));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 4)
     );
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 0))).0);
     c.apply(EditCommand::Move(Motion::LeftBounded));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 0)
@@ -300,7 +283,7 @@ fn block_put_inserts_a_column_on_each_line() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
     c.registers.slots.insert(
-        crate::edit::register::Registers::UNNAMED,
+        Registers::UNNAMED,
         RegisterValue {
             text: "X\nY".into(),
             kind: RegisterKind::Blockwise,
@@ -317,19 +300,13 @@ fn block_put_pads_short_lines_out_to_the_column() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
     c.registers.slots.insert(
-        crate::edit::register::Registers::UNNAMED,
+        Registers::UNNAMED,
         RegisterValue {
             text: "1\n2".into(),
             kind: RegisterKind::Blockwise,
         },
     );
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(0, 3),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(0, 3))).0);
     c.apply(Fixture::put(true));
     assert_eq!(Fixture::text_of(&c), "abc1d\nx  2\n");
 }
@@ -458,12 +435,12 @@ fn reshape_rewrites_the_indentation_as_one_undoable_edit() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
 
-    c.apply(EditCommand::Reshape(crate::shape::BufferShape {
-        indent: vmux_contract::event::FileIndent {
+    c.apply(EditCommand::Reshape(BufferShape {
+        indent: FileIndent {
             spaces: true,
             width: 2,
         },
-        line_ending: vmux_contract::event::FileLineEnding::Lf,
+        line_ending: FileLineEnding::Lf,
     }));
 
     assert_eq!(Fixture::text_of(&c), "fn a() {\n  b();\n    c();\n}\n");
@@ -478,12 +455,12 @@ fn reshaping_to_the_current_shape_leaves_the_buffer_unchanged() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
 
-    c.apply(EditCommand::Reshape(crate::shape::BufferShape {
-        indent: vmux_contract::event::FileIndent {
+    c.apply(EditCommand::Reshape(BufferShape {
+        indent: FileIndent {
             spaces: true,
             width: 2,
         },
-        line_ending: vmux_contract::event::FileLineEnding::Lf,
+        line_ending: FileLineEnding::Lf,
     }));
 
     assert_eq!(Fixture::text_of(&c), "a\n  b\n");
@@ -498,7 +475,7 @@ fn ex_delete_removes_lines_and_yanks_them_linewise() {
     c.apply(EditCommand::ExDelete(ExRange::Lines(0, 1)));
     assert_eq!(Fixture::text_of(&c), "three\n");
     assert_eq!(
-        crate::edit::register::RegisterLookup::from((&*c.registers, None)).0,
+        RegisterLookup::from((&*c.registers, None)).0,
         Some(&RegisterValue::linewise("one\ntwo\n"))
     );
 }
@@ -596,13 +573,7 @@ fn marks_return_to_a_saved_position() {
     let mut c_fixture = Fixture::new("one\ntwo\nthree\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 1),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 1))).0);
     c.apply(EditCommand::SetMark('a'));
     c.set_caret(0);
     c.apply(EditCommand::GotoMark {
@@ -611,8 +582,7 @@ fn marks_return_to_a_saved_position() {
     });
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 1)
@@ -624,13 +594,7 @@ fn a_linewise_mark_lands_on_the_first_non_blank() {
     let mut c_fixture = Fixture::new("one\n    two\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 7),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 7))).0);
     c.apply(EditCommand::SetMark('b'));
     c.set_caret(0);
     c.apply(EditCommand::GotoMark {
@@ -639,8 +603,7 @@ fn a_linewise_mark_lands_on_the_first_non_blank() {
     });
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 4)
@@ -652,13 +615,7 @@ fn marks_slide_when_text_is_inserted_before_them() {
     let mut c_fixture = Fixture::new("one\ntwo\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 0))).0);
     c.apply(EditCommand::SetMark('a'));
     c.set_caret(0);
     c.apply(EditCommand::OpenLine { above: true });
@@ -670,8 +627,7 @@ fn marks_slide_when_text_is_inserted_before_them() {
     });
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (2, 0)

@@ -1,6 +1,9 @@
 use std::path::Path;
 
+use ron::ser;
+use toml::map::Map as TomlMap;
 use vmux_contract::event::{ConfigFormat, FileConfigEvent};
+use yaml_rust2::yaml::Hash as YamlHash;
 use yaml_rust2::{Yaml, YamlEmitter, YamlLoader};
 
 use super::project::SectionProjector;
@@ -150,11 +153,11 @@ struct RonNode<'a>(&'a ConfigNode);
 
 impl RonNode<'_> {
     fn serialize(self, header: Option<&str>) -> Result<String, String> {
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = ser::PrettyConfig::new()
             .struct_names(false)
             .indentor("    ".to_string());
-        let body = ron::ser::to_string_pretty(&ron::Value::from(self.0), pretty)
-            .map_err(|e| e.to_string())?;
+        let body =
+            ser::to_string_pretty(&ron::Value::from(self.0), pretty).map_err(|e| e.to_string())?;
         Ok(match header {
             Some(h) if !h.is_empty() => format!("{h}\n{body}\n"),
             _ => format!("{body}\n"),
@@ -197,7 +200,7 @@ impl From<&ConfigNode> for toml::Value {
             ConfigNode::Null => toml::Value::String(String::new()),
             ConfigNode::Seq(arr) => toml::Value::Array(arr.iter().map(Self::from).collect()),
             ConfigNode::Map(entries) => {
-                let mut table = toml::map::Map::new();
+                let mut table = TomlMap::new();
                 for (k, v) in entries {
                     table.insert(k.clone(), Self::from(v));
                 }
@@ -276,10 +279,9 @@ struct JsonNode<'a>(&'a ConfigNode);
 
 impl JsonNode<'_> {
     fn serialize(self) -> Result<String, String> {
-        let mut out = serde_json::to_string_pretty(&serde_json::Value::from(self.0))
+        let out = serde_json::to_string_pretty(&serde_json::Value::from(self.0))
             .map_err(|e| e.to_string())?;
-        out.push('\n');
-        Ok(out)
+        Ok(format!("{out}\n"))
     }
 }
 
@@ -331,7 +333,7 @@ impl From<&ConfigNode> for Yaml {
             ConfigNode::Null => Yaml::Null,
             ConfigNode::Seq(arr) => Yaml::Array(arr.iter().map(Self::from).collect()),
             ConfigNode::Map(entries) => {
-                let mut hash = yaml_rust2::yaml::Hash::new();
+                let mut hash = YamlHash::new();
                 for (k, v) in entries {
                     hash.insert(Yaml::String(k.clone()), Self::from(v));
                 }

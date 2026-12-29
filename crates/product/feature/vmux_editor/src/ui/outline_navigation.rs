@@ -194,17 +194,25 @@ impl From<InnermostSection<'_>> for Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::cell::{Cell, RefCell};
+    use std::future::{Future, ready};
+    use std::pin::pin;
+    use std::rc::Rc;
+    use std::task::{Context, Waker};
+
     use dioxus::core::{Mutation, VirtualDom};
-    use dioxus::html::{EventData, SerializedMouseData, SerializedScrollData};
-    use std::{
-        cell::{Cell, RefCell},
-        future::Future,
-        rc::Rc,
+    use dioxus::html::{
+        EventData, SerializedHtmlEventConverter, SerializedMouseData, SerializedScrollData,
+        set_event_converter,
     };
+    use rkyv::rancor::Error as RkyvError;
+    use vmux_api::page_location::PageLocationRequest;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_contract::event::{NoteBlockKind, NoteInline};
+    use vmux_ui::hooks::use_ui_state;
     use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, HostMeasurement, PageHost};
+
+    use super::*;
 
     #[derive(Default)]
     struct NoteHost {
@@ -227,12 +235,9 @@ mod tests {
                         ExplorerGoto::id(),
                         "following a Note must preserve the caret"
                     );
-                    if id == vmux_api::page_location::PageLocationRequest::id() {
-                        let request = rkyv::from_bytes::<
-                            vmux_api::page_location::PageLocationRequest,
-                            rkyv::rancor::Error,
-                        >(bytes)
-                        .unwrap();
+                    if id == PageLocationRequest::id() {
+                        let request =
+                            rkyv::from_bytes::<PageLocationRequest, RkyvError>(bytes).unwrap();
                         send_host.locations.borrow_mut().push(request.fragment);
                     }
                     Ok(())
@@ -245,9 +250,9 @@ mod tests {
                 }),
                 measure: Some(Box::new(move |query| match query {
                     HostMeasurement::SectionAtTop { .. } => {
-                        Box::pin(std::future::ready(Some(measure_host.section.get())))
+                        Box::pin(ready(Some(measure_host.section.get())))
                     }
-                    _ => Box::pin(std::future::ready(None)),
+                    _ => Box::pin(ready(None)),
                 })),
                 effect: Some(Box::new(move |effect| {
                     if let HostEffect::ScrollSection {
@@ -270,7 +275,7 @@ mod tests {
 
     #[component]
     fn OutlineNote() -> Element {
-        vmux_ui::hooks::use_ui_state::<PageLocationUiState>();
+        use_ui_state::<PageLocationUiState>();
         let note = use_memo(|| true);
         let blocks = use_memo(|| {
             let mut blocks = Vec::new();
@@ -318,8 +323,8 @@ mod tests {
     impl NoteHarness {
         fn settle(dom: &mut VirtualDom) {
             for _ in 0..8 {
-                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-                let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+                let mut context = Context::from_waker(Waker::noop());
+                let _ = pin!(dom.wait_for_work()).poll(&mut context);
                 dom.render_immediate_to_vec();
             }
         }
@@ -330,7 +335,7 @@ mod tests {
                     fragment: fragment.to_string(),
                 },
             );
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
             for listener in host.listeners.borrow_mut().iter_mut() {
                 listener(&bytes);
             }
@@ -340,7 +345,7 @@ mod tests {
 
     #[test]
     fn note_outline_follows_scrolling_and_link_echoes_do_not_restart_the_scroll() {
-        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(NoteHost::default());
         host.section.set(10);
         let probe = NavigationProbe::default();

@@ -143,6 +143,7 @@ impl WrapView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fold::FoldState;
 
     #[test]
     fn vscode_wrap_modes_resolve_columns() {
@@ -159,10 +160,7 @@ mod tests {
     #[test]
     fn wrapped_rows_drive_cursor_and_selection_geometry() {
         let rope = Rope::from("abcdefghijkl\nshort\n");
-        let folds = crate::host::fold::FoldView::from((
-            &crate::fold::FoldState::default(),
-            LineCount::from(&rope).0 as u32,
-        ));
+        let folds = FoldView::from((&FoldState::default(), LineCount::from(&rope).0 as u32));
         let view = WrapView::new(&rope, &folds, WordWrap::On, 5, 80);
 
         assert_eq!(view.total_rows(), 5);

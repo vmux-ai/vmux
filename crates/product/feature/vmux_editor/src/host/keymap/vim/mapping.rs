@@ -1,9 +1,10 @@
 use super::*;
+use crate::edit::ex::ExCommand;
 use crate::keymap::mapping::MatchResult;
 
 impl VimInput<'_> {
     pub(crate) fn route_through_mappings(&mut self, k: &KeyInput) -> Option<Vec<EditCommand>> {
-        let mut pending = std::mem::take(&mut self.parser.map_pending);
+        let mut pending = mem::take(&mut self.parser.map_pending);
         pending.push(k.clone());
         match self.parser.mappings.match_keys(self.mode, &pending) {
             MatchResult::Pending => {
@@ -39,9 +40,9 @@ impl VimInput<'_> {
             };
             match key.key.as_str() {
                 "Enter" => {
-                    let line = std::mem::take(body);
+                    let line = mem::take(body);
                     ex = None;
-                    out.extend(crate::edit::ex::ExCommand::edits_from_line(&line));
+                    out.extend(ExCommand::edits_from_line(&line));
                 }
                 "Escape" => ex = None,
                 typed => {

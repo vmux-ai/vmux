@@ -1,4 +1,8 @@
 use bevy_app::prelude::*;
+use vmux_contract::event::FileUiState;
+use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
+use vmux_feature::settings::SettingsSectionPlugin;
 
 pub use crate::tool::FileToolPlugin;
 pub use editor::FileView;
@@ -14,7 +18,7 @@ impl Plugin for EditorPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins((crate::ui::FilePage::plugin(), crate::ui::PdfPage::plugin()));
         app.add_plugins((
-            vmux_feature::settings::SettingsSectionPlugin::<crate::EditorSettings>::default(),
+            SettingsSectionPlugin::<crate::EditorSettings>::default(),
             FileToolPlugin,
             LspPlugin,
             app_key::KeyPlugin,
@@ -49,15 +53,15 @@ impl Plugin for EditorPlugin {
             explorer::ExplorerPlugin,
             knowledge_board::KnowledgeBoardPlugin,
             markdown_diff::MarkdownDiffPlugin,
-            vmux_ecs::UiStatePlugin::<vmux_contract::event::FileUiState>::default(),
+            vmux_ecs::UiStatePlugin::<FileUiState>::default(),
             vmux_ecs::UiStatePlugin::<crate::event::ExplorerSearchPaginationUiState>::default(),
         ))
         .add_plugins((
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
-                .route(vmux_ecs::host_spawn::HostSpawnRoute::scheme("file")),
-            vmux_ecs::page::PageManifestPlugin::new(PdfPage::manifest()).hosted(
-                vmux_ecs::page::HostedPage::subtree(PdfPage::url(), PdfPage::manifest().title),
-            ),
+            PageManifestPlugin::new(Self::manifest()).route(HostSpawnRoute::scheme("file")),
+            PageManifestPlugin::new(PdfPage::manifest()).hosted(HostedPage::subtree(
+                PdfPage::url(),
+                PdfPage::manifest().title,
+            )),
         ));
     }
 }
@@ -112,8 +116,12 @@ pub(crate) mod wrap;
 
 #[cfg(test)]
 mod tests {
+    use std::any::type_name;
+
     use bevy_ecs::component::StorageType;
     use bevy_ecs::prelude::*;
+
+    use super::lsp::manager::{LintRan, LspOpened};
 
     fn assert_sparse_set<T: Component>(world: &mut World) {
         let id = world.register_component::<T>();
@@ -121,7 +129,7 @@ mod tests {
             world.components().get_info(id).unwrap().storage_type(),
             StorageType::SparseSet,
             "expected {} to use StorageType::SparseSet",
-            std::any::type_name::<T>(),
+            type_name::<T>(),
         );
     }
 
@@ -144,7 +152,7 @@ mod tests {
         assert_sparse_set::<super::file_lifecycle::MissingFileView>(&mut world);
         assert_sparse_set::<super::navigation::PendingGoto>(&mut world);
         assert_sparse_set::<super::parked_edits::Parked>(&mut world);
-        assert_sparse_set::<super::lsp::manager::LspOpened>(&mut world);
-        assert_sparse_set::<super::lsp::manager::LintRan>(&mut world);
+        assert_sparse_set::<LspOpened>(&mut world);
+        assert_sparse_set::<LintRan>(&mut world);
     }
 }

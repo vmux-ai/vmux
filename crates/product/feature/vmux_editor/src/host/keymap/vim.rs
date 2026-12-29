@@ -1,6 +1,13 @@
+use std::collections::HashMap;
+use std::iter::repeat_n;
+use std::mem;
+
+use vmux_api::editor::KeyMapping;
+
 use crate::edit::command::{EditCommand, EditMode, Motion, Operator, ScrollPlacement, Target};
 use crate::edit::text_object::{TextObject, TextObjectKind};
-use crate::keymap::KeyInput;
+use crate::keymap::mapping::Mappings;
+use crate::keymap::{KeyInput, KeymapConfig};
 
 use EditCommand::*;
 #[cfg(test)]
@@ -57,7 +64,7 @@ impl Recorded {
 
 #[derive(bevy_ecs::prelude::Component, Default, Clone)]
 pub struct VimKeymap {
-    pub(crate) applied_config: Option<crate::keymap::KeymapConfig>,
+    pub(crate) applied_config: Option<KeymapConfig>,
     count: Option<usize>,
     op_count: Option<usize>,
     pending_op: Option<Operator>,
@@ -76,13 +83,13 @@ pub struct VimKeymap {
     pub(crate) replaying: bool,
     macro_pending: Option<bool>,
     pub(crate) macro_record: Option<(char, Vec<Recorded>)>,
-    macros: std::collections::HashMap<char, Vec<Recorded>>,
+    macros: HashMap<char, Vec<Recorded>>,
     last_macro: Option<char>,
     insert_after_next: bool,
     mark_pending: Option<PendingMark>,
     pub(crate) block_insert: Option<bool>,
     pub(crate) block_text: String,
-    pub(crate) mappings: crate::keymap::mapping::Mappings,
+    pub(crate) mappings: Mappings,
     map_pending: Vec<KeyInput>,
 }
 
@@ -92,9 +99,9 @@ pub(crate) struct VimInput<'a> {
 }
 
 impl VimKeymap {
-    pub fn with_mappings(specs: &[vmux_api::editor::KeyMapping], leader: &str) -> Self {
+    pub fn with_mappings(specs: &[KeyMapping], leader: &str) -> Self {
         Self {
-            mappings: crate::keymap::mapping::Mappings::new(specs, leader),
+            mappings: Mappings::new(specs, leader),
             ..Self::default()
         }
     }
@@ -284,9 +291,9 @@ impl VimInput<'_> {
         }
         let n = self.take_count();
         if self.mode.is_visual() {
-            return std::iter::repeat_n(EditCommand::Select(m), n).collect();
+            return repeat_n(EditCommand::Select(m), n).collect();
         }
-        std::iter::repeat_n(EditCommand::Move(m), n).collect()
+        repeat_n(EditCommand::Move(m), n).collect()
     }
 
     fn normal_key(&mut self, key: &str) -> Vec<EditCommand> {
@@ -310,17 +317,14 @@ impl VimInput<'_> {
                 self.parser.replace_pending = true;
                 vec![]
             }
-            "G" => {
-                let cmd = match self.parser.count.take() {
-                    Some(n) => Move(Motion::GotoLine(n.saturating_sub(1) as u32)),
-                    None => Move(Motion::DocEnd),
-                };
-                vec![cmd]
-            }
+            "G" => vec![match self.parser.count.take() {
+                Some(n) => Move(Motion::GotoLine(n.saturating_sub(1) as u32)),
+                None => Move(Motion::DocEnd),
+            }],
             "|" => vec![Move(Motion::Column(self.take_count()))],
             "." => {
                 let times = self.take_count();
-                let body = std::mem::take(&mut self.parser.last_change);
+                let body = mem::take(&mut self.parser.last_change);
                 let out = self.replay(&body, times);
                 self.parser.last_change = body;
                 out
@@ -357,7 +361,7 @@ impl VimInput<'_> {
                 vec![]
             }
             "K" => vec![Hover],
-            "u" => std::iter::repeat_n(Undo, self.take_count()).collect(),
+            "u" => repeat_n(Undo, self.take_count()).collect(),
             "v" => {
                 self.mode = EditMode::Visual;
                 vec![SetMode(EditMode::Visual)]
@@ -366,13 +370,13 @@ impl VimInput<'_> {
                 self.mode = EditMode::VisualLine;
                 vec![SetMode(EditMode::VisualLine)]
             }
-            ":" => vec![EditCommand::OpenCommandLine],
-            "/" | "?" => vec![EditCommand::OpenFind {
+            ":" => vec![OpenCommandLine],
+            "/" | "?" => vec![OpenFind {
                 forward: key == "/",
             }],
             "Escape" => {
                 self.reset();
-                vec![EditCommand::CollapseCarets]
+                vec![CollapseCarets]
             }
             _ => vec![],
         }

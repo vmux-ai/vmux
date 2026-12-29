@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_contract::event::{
     ConfigEditOp, ConfigFieldEntry, ConfigFieldValue, ConfigFormat, ConfigObjectCard,
-    ConfigSection, FileConfigEdit, FileViewMode, FileViewModeSet,
+    ConfigPathSegment, ConfigSection, FileConfigEdit, FileViewMode, FileViewModeSet,
 };
 use vmux_ui::components::badge::{Badge, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
@@ -219,7 +219,7 @@ fn ConfigSectionView(section: ConfigSection, revision: u64) -> Element {
 #[component]
 fn ConfigObjectRow(
     card: ConfigObjectCard,
-    list_path: Vec<vmux_contract::event::ConfigPathSegment>,
+    list_path: Vec<ConfigPathSegment>,
     revision: u64,
 ) -> Element {
     let remove_index = card.index;

@@ -1,9 +1,14 @@
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::task::Waker;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use ron::ser;
 use vmux_ecs::{OperationBundle, OperationState};
 use vmux_job::blocking::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
@@ -39,12 +44,12 @@ pub(crate) struct FileStore;
 
 #[cfg(test)]
 impl FileStore {
-    pub(crate) fn read(path: &std::path::Path) -> Result<Snapshot, String> {
+    pub(crate) fn read(path: &Path) -> Result<Snapshot, String> {
         let source = match BoundedRegularUtf8File::try_from((path, MAX_FOLD_STORE_BYTES))
             .map(|file| file.0)
         {
             Ok(source) => source,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Ok(Snapshot::default());
             }
             Err(error) => return Err(error.to_string()),
@@ -52,8 +57,8 @@ impl FileStore {
         ron::from_str(&source).map_err(|error| error.to_string())
     }
 
-    pub(crate) fn write(path: &std::path::Path, snapshot: &Snapshot) -> Result<(), String> {
-        let source = ron::ser::to_string(snapshot).map_err(|error| error.to_string())?;
+    pub(crate) fn write(path: &Path, snapshot: &Snapshot) -> Result<(), String> {
+        let source = ser::to_string(snapshot).map_err(|error| error.to_string())?;
         WrittenFile::try_from((path, source.as_bytes()))
             .map(|written| written.0)
             .map_err(|error| error.to_string())
@@ -87,7 +92,7 @@ fn queue_loads(
         {
             continue;
         }
-        let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
         if roots.iter().any(|(owner, root, _)| {
             owner != ticket.owner && vmux_path::PathIdentity::resolve(&root.0).as_path() == path
         }) {
@@ -122,7 +127,7 @@ fn queue_saves(
         {
             continue;
         }
-        let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
+        let path = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.path));
         commands.spawn((
             OperationBundle::named("editor.fold.save"),
             Name::new("Save fold preferences"),
@@ -167,7 +172,7 @@ fn load(
                     .map(|file| file.0)
                 {
                     Ok(source) => source,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
                         return Ok(Snapshot::default());
                     }
                     Err(error) => return Err(error.to_string()),
@@ -228,7 +233,7 @@ fn save(
             Lane::Short,
             wake.as_ref().map(|wake| wake.0.clone()),
             move || {
-                let source = ron::ser::to_string(&snapshot).map_err(|error| error.to_string())?;
+                let source = ser::to_string(&snapshot).map_err(|error| error.to_string())?;
                 WrittenFile::try_from((&path, source.as_bytes()))
                     .map(|written| written.0)
                     .map_err(|error| error.to_string())

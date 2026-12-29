@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use vmux_api::editor::{CursorPos, EditMode, KeymapKind, SelSpan};
-use vmux_api::knowledge::KnowledgeProperty;
+use vmux_api::knowledge::{KnowledgeProperty, KnowledgeReference};
 use vmux_contract::event::*;
-use vmux_git::event::{FileGitState, GitLineStatus};
+use vmux_git::event::{FileGitState, GitDiffRow, GitDiffViewport, GitLineStatus};
 
 use crate::ui::note::NoteCursor;
 use crate::ui::state::FileUi;
@@ -24,8 +24,8 @@ pub(super) struct LanguageGitSignals {
     pub(super) git_state: Memo<FileGitState>,
     pub(super) git_repo_root: Memo<String>,
     pub(super) git_has_diff: Memo<bool>,
-    pub(super) git_diff_viewport: Memo<Option<vmux_git::event::GitDiffViewport>>,
-    pub(super) git_diff_rows: Memo<Vec<vmux_git::event::GitDiffRow>>,
+    pub(super) git_diff_viewport: Memo<Option<GitDiffViewport>>,
+    pub(super) git_diff_rows: Memo<Vec<GitDiffRow>>,
     pub(super) git_line_markers: Memo<HashMap<u32, GitLineStatus>>,
 }
 
@@ -118,7 +118,7 @@ pub(super) struct CursorNoteSignals {
     pub(super) note_properties: Memo<Vec<KnowledgeProperty>>,
     pub(super) note_properties_open: Memo<bool>,
     pub(super) note_property_drafts: Memo<Vec<FilePropertyDraftState>>,
-    pub(super) note_references: Memo<Vec<vmux_api::knowledge::KnowledgeReference>>,
+    pub(super) note_references: Memo<Vec<KnowledgeReference>>,
     pub(super) note_cursor: NoteCursor,
     pub(super) note_dragging: Signal<bool>,
     pub(super) keymap: Memo<KeymapKind>,
@@ -213,7 +213,7 @@ fn use_note_memos(
     Memo<Vec<KnowledgeProperty>>,
     Memo<bool>,
     Memo<Vec<FilePropertyDraftState>>,
-    Memo<Vec<vmux_api::knowledge::KnowledgeReference>>,
+    Memo<Vec<KnowledgeReference>>,
     NoteCursor,
 ) {
     let note_state = ui.use_value(|state| state.document.note.as_ref());

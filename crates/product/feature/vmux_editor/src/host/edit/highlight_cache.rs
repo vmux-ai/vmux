@@ -1,11 +1,14 @@
-use crate::rope::{LineCount, LineSlice, Rope};
+use std::path::Path;
+
 use syntect::highlighting::{
     HighlightIterator, HighlightState, Highlighter as SyntectHighlighter, Theme,
 };
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
-use vmux_contract::event::{FileLine, StyledSpan};
+use vmux_contract::event::{FileLine, FoldGutter, StyledSpan};
 
 use crate::host::highlight::Highlighter;
+use crate::lsp::semantic::SemanticHighlight;
+use crate::rope::{LineCount, LineSlice, Rope};
 
 #[derive(bevy_ecs::prelude::Component)]
 pub struct HighlightCache {
@@ -14,17 +17,17 @@ pub struct HighlightCache {
     pub dark: bool,
     befores: Vec<(ParseState, HighlightState)>,
     spans: Vec<Vec<StyledSpan>>,
-    pub(crate) semantic: crate::lsp::semantic::SemanticHighlight,
+    pub(crate) semantic: SemanticHighlight,
     plain: bool,
     pub language: String,
 }
 
 impl HighlightCache {
-    pub fn new(path: &std::path::Path) -> Self {
+    pub fn new(path: &Path) -> Self {
         Self::new_with_scheme(path, true)
     }
 
-    pub fn new_with_scheme(path: &std::path::Path, dark: bool) -> Self {
+    pub fn new_with_scheme(path: &Path, dark: bool) -> Self {
         let syntax = Highlighter::syntax(path);
         let language = if path
             .extension()
@@ -47,11 +50,11 @@ impl HighlightCache {
         }
     }
 
-    pub fn plain(path: &std::path::Path) -> Self {
+    pub fn plain(path: &Path) -> Self {
         Self::plain_with_scheme(path, true)
     }
 
-    pub fn plain_with_scheme(path: &std::path::Path, dark: bool) -> Self {
+    pub fn plain_with_scheme(path: &Path, dark: bool) -> Self {
         Self {
             plain: true,
             ..Self::new_with_scheme(path, dark)
@@ -113,7 +116,7 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
                 };
                 out.push(FileLine {
                     line_no: i as u32,
-                    fold: vmux_contract::event::FoldGutter::None,
+                    fold: FoldGutter::None,
                     indent_levels: 0,
                     spans: cache.semantic.apply(i as u32, spans, cache.dark),
                 });
@@ -152,7 +155,7 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
             let spans = cache.semantic.apply(i as u32, spans, cache.dark);
             out.push(FileLine {
                 line_no: i as u32,
-                fold: vmux_contract::event::FoldGutter::None,
+                fold: FoldGutter::None,
                 indent_levels: 0,
                 spans,
             });
@@ -163,12 +166,14 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::rope::{LineToChar, RopeInsert};
 
     #[test]
     fn window_line_numbers_and_text() {
-        let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::new(Path::new("a.rs"));
         let r = Rope::from("fn a() {}\nlet x = 1;\nstruct S;\n");
         let w = HighlightedLines::from((&mut c, &r, 1, 3)).0;
         assert_eq!(w.len(), 2);
@@ -179,7 +184,7 @@ mod tests {
 
     #[test]
     fn invalidate_recomputes_tail() {
-        let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::new(Path::new("a.rs"));
         let mut r = Rope::from("let a = 1;\nlet b = 2;\nlet c = 3;\n");
         let _ = HighlightedLines::from((&mut c, &r, 0, 3));
         let _ = RopeInsert::from((&mut r, 0, "// "));
@@ -191,7 +196,7 @@ mod tests {
 
     #[test]
     fn invalidating_a_later_line_keeps_the_lines_above_it() {
-        let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::new(Path::new("a.rs"));
         let mut r = Rope::from("let a = 1;\nlet b = 2;\nlet c = 3;\n");
         let _ = HighlightedLines::from((&mut c, &r, 0, 3));
         let first = c.spans[0].clone();
@@ -211,7 +216,7 @@ mod tests {
 
     #[test]
     fn a_window_below_what_was_rendered_still_resolves() {
-        let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::new(Path::new("a.rs"));
         let r = Rope::from("let x = 1;\n".repeat(200));
         let _ = HighlightedLines::from((&mut c, &r, 0, 5));
         let w = HighlightedLines::from((&mut c, &r, 150, 155)).0;
@@ -223,7 +228,7 @@ mod tests {
 
     #[test]
     fn a_plain_cache_still_serves_the_text() {
-        let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::plain(Path::new("a.rs"));
         let r = Rope::from("fn main() {}\nlet x = 1;\n");
         let w = HighlightedLines::from((&mut c, &r, 0, 2)).0;
         assert_eq!(w.len(), 2);
@@ -233,7 +238,7 @@ mod tests {
 
     #[test]
     fn a_plain_cache_keeps_no_parser_state() {
-        let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::plain(Path::new("a.rs"));
         let r = Rope::from("let x = 1;\n".repeat(500));
         let _ = HighlightedLines::from((&mut c, &r, 0, 500));
         assert!(c.befores.is_empty());
@@ -241,7 +246,7 @@ mod tests {
 
     #[test]
     fn a_plain_cache_drops_the_line_ending_whichever_it_is() {
-        let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::plain(Path::new("a.rs"));
         let r = Rope::from("fn main() {}\r\nlet x = 1;\r\n");
         let w = HighlightedLines::from((&mut c, &r, 0, 2)).0;
         assert_eq!(w[0].spans[0].text, "fn main() {}");
@@ -250,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_plain_cache_uses_one_colour() {
-        let mut c = HighlightCache::plain(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::plain(Path::new("a.rs"));
         let r = Rope::from("fn main() {}\n");
         let w = HighlightedLines::from((&mut c, &r, 0, 1)).0;
         assert_eq!(w[0].spans.len(), 1, "no colour means no splitting");
@@ -258,17 +263,17 @@ mod tests {
 
     #[test]
     fn multicolor_for_code() {
-        let mut c = HighlightCache::new(std::path::Path::new("a.rs"));
+        let mut c = HighlightCache::new(Path::new("a.rs"));
         let r = Rope::from("fn main() {}\n");
         let w = HighlightedLines::from((&mut c, &r, 0, 1)).0;
-        let colors: std::collections::HashSet<_> = w[0].spans.iter().map(|s| s.fg).collect();
+        let colors: HashSet<_> = w[0].spans.iter().map(|s| s.fg).collect();
         assert!(colors.len() > 1);
     }
 
     #[test]
     fn switching_color_scheme_recolors_cached_lines_without_shared_globals() {
-        let mut dark = HighlightCache::new_with_scheme(std::path::Path::new("a.rs"), true);
-        let mut light = HighlightCache::new_with_scheme(std::path::Path::new("a.rs"), false);
+        let mut dark = HighlightCache::new_with_scheme(Path::new("a.rs"), true);
+        let mut light = HighlightCache::new_with_scheme(Path::new("a.rs"), false);
         let r = Rope::from("fn main() {}\n");
         let dark_before = HighlightedLines::from((&mut dark, &r, 0, 1)).0;
         let light_before = HighlightedLines::from((&mut light, &r, 0, 1)).0;

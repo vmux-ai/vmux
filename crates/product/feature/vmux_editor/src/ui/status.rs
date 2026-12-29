@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
-use vmux_contract::event::{CommandBarPicker, FileStatusPickerOpen, FileViewMode};
+use vmux_contract::event::{
+    CommandBarPicker, FileEncoding, FileIndent, FileLineEnding, FileStatusPickerOpen, FileViewMode,
+};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
@@ -11,9 +13,9 @@ pub(super) fn FileStatusInfo(
     scope: FileStatusScope,
     line: u32,
     col: u32,
-    indent: vmux_contract::event::FileIndent,
-    line_ending: vmux_contract::event::FileLineEnding,
-    encoding: vmux_contract::event::FileEncoding,
+    indent: FileIndent,
+    line_ending: FileLineEnding,
+    encoding: FileEncoding,
     language: String,
 ) -> Element {
     let position = translate_with(
@@ -24,8 +26,8 @@ pub(super) fn FileStatusInfo(
         ],
     );
     let eol = match line_ending {
-        vmux_contract::event::FileLineEnding::Crlf => "CRLF",
-        vmux_contract::event::FileLineEnding::Lf => "LF",
+        FileLineEnding::Crlf => "CRLF",
+        FileLineEnding::Lf => "LF",
     };
     rsx! {
         if scope.shows_caret() {
@@ -139,8 +141,8 @@ struct IndentChoice {
     width: u16,
 }
 
-impl From<vmux_contract::event::FileIndent> for IndentChoice {
-    fn from(indent: vmux_contract::event::FileIndent) -> Self {
+impl From<FileIndent> for IndentChoice {
+    fn from(indent: FileIndent) -> Self {
         Self {
             spaces: indent.spaces,
             width: indent.width,

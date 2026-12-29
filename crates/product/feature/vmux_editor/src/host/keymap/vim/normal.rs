@@ -32,12 +32,12 @@ impl VimInput<'_> {
 
         if key == "r" && k.mods.ctrl {
             let n = self.take_count();
-            return std::iter::repeat_n(Redo, n).collect();
+            return repeat_n(Redo, n).collect();
         }
 
         if let Some(m) = Self::motion_for(key) {
             let n = self.take_count();
-            return std::iter::repeat_n(Move(m), n).collect();
+            return repeat_n(Move(m), n).collect();
         }
 
         if let Some((operator, op_key)) = Self::operator_for(key) {

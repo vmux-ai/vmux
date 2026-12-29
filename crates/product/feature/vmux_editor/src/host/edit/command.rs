@@ -1,4 +1,10 @@
+use std::ops::Range;
+
 pub use vmux_api::editor::{CursorPos, EditMode, SelSpan};
+
+use crate::edit::ex::ExRange;
+use crate::edit::text_object::TextObject;
+use crate::shape::BufferShape;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionKind {
@@ -158,7 +164,7 @@ impl Operator {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
     Motion(Motion, usize),
-    TextObject(crate::edit::text_object::TextObject),
+    TextObject(TextObject),
     Line(usize),
     Selection,
 }
@@ -209,7 +215,7 @@ pub enum EditCommand {
     },
     Increment(i64),
     SwapSelectionEnds,
-    SelectTextObject(crate::edit::text_object::TextObject),
+    SelectTextObject(TextObject),
     SetSearch {
         pattern: String,
         forward: bool,
@@ -223,14 +229,14 @@ pub enum EditCommand {
     OpenCommandLine,
     ClearSearchHighlight,
     Substitute {
-        range: crate::edit::ex::ExRange,
+        range: ExRange,
         pattern: String,
         replacement: String,
         all: bool,
     },
-    ExDelete(crate::edit::ex::ExRange),
-    ExYank(crate::edit::ex::ExRange),
-    Reshape(crate::shape::BufferShape),
+    ExDelete(ExRange),
+    ExYank(ExRange),
+    Reshape(BufferShape),
     SetMark(char),
     GotoMark {
         name: char,
@@ -356,7 +362,7 @@ impl Selection {
         self.anchor == self.head
     }
 
-    pub fn range(&self) -> std::ops::Range<usize> {
+    pub fn range(&self) -> Range<usize> {
         if self.anchor <= self.head {
             self.anchor..self.head
         } else {

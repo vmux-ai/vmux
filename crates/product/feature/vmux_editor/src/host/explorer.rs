@@ -13,6 +13,8 @@ use vmux_feature::settings::SettingsSaveRequest;
 use crate::EditorSettings;
 use crate::host::editor::{FileNavigateRequest, FileView};
 use crate::host::navigation::PendingGoto;
+use crate::host::parked_edits::{EvictDeletedBuffers, RelocateBuffers};
+use crate::lsp::manager::LspGoto;
 use outline::OutlinePlugin;
 pub(crate) use outline::OutlineRows;
 pub(crate) use tabs::{ArchivedEditorState, RestoreEditors};
@@ -131,12 +133,9 @@ fn on_navigate(trigger: On<ExplorerNavigateRequest>, mut commands: Commands) {
     }
 }
 
-fn on_goto_line(
-    trigger: On<ExplorerGotoLineRequest>,
-    mut writer: MessageWriter<crate::lsp::manager::LspGoto>,
-) {
+fn on_goto_line(trigger: On<ExplorerGotoLineRequest>, mut writer: MessageWriter<LspGoto>) {
     let event = trigger.event();
-    writer.write(crate::lsp::manager::LspGoto {
+    writer.write(LspGoto {
         entity: event.entity,
         path: event.path.clone(),
         line: event.line,
@@ -159,7 +158,7 @@ fn on_file_deleted(
     commands
         .entity(event.entity)
         .insert(Dirty::<ExplorerState>::new());
-    commands.queue(crate::host::parked_edits::EvictDeletedBuffers {
+    commands.queue(EvictDeletedBuffers {
         owner: event.entity,
         path: event.path.clone(),
     });
@@ -181,7 +180,7 @@ fn on_file_renamed(
     commands
         .entity(event.entity)
         .insert(Dirty::<ExplorerState>::new());
-    commands.queue(crate::host::parked_edits::RelocateBuffers {
+    commands.queue(RelocateBuffers {
         owner: event.entity,
         old_path: event.old_path.clone(),
         new_path: event.new_path.clone(),

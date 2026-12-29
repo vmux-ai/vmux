@@ -1,6 +1,8 @@
-use super::*;
-use crate::keymap::Mods;
 use bevy_ecs::prelude::{Entity, World};
+
+use super::*;
+use crate::edit::document::Mode;
+use crate::keymap::Mods;
 
 impl Fixture {
     fn chord(key: &str, mods: Mods) -> KeyInput {
@@ -47,12 +49,12 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    pub(crate) fn with_mappings(specs: &[vmux_api::editor::KeyMapping], leader: &str) -> Self {
+    pub(crate) fn with_mappings(specs: &[KeyMapping], leader: &str) -> Self {
         let mut world = World::new();
         let entity = world
             .spawn((
                 VimKeymap::with_mappings(specs, leader),
-                crate::edit::document::Mode {
+                Mode {
                     value: EditMode::Normal,
                 },
             ))
@@ -63,7 +65,7 @@ impl Fixture {
     fn mapped(specs: &[(&str, &str, &str)]) -> Self {
         let mut mappings = Vec::with_capacity(specs.len());
         for (mode, lhs, rhs) in specs {
-            mappings.push(vmux_api::editor::KeyMapping {
+            mappings.push(KeyMapping {
                 mode: (*mode).into(),
                 lhs: (*lhs).into(),
                 rhs: (*rhs).into(),
@@ -85,10 +87,7 @@ impl Fixture {
     }
 
     pub(crate) fn mode(&self) -> EditMode {
-        self.world
-            .get::<crate::edit::document::Mode>(self.entity)
-            .unwrap()
-            .value
+        self.world.get::<Mode>(self.entity).unwrap().value
     }
 
     pub(crate) fn handle(&mut self, key: &KeyInput) -> Vec<EditCommand> {
@@ -110,10 +109,7 @@ impl Fixture {
             };
             (commands, input.mode)
         };
-        self.world
-            .get_mut::<crate::edit::document::Mode>(self.entity)
-            .unwrap()
-            .value = next;
+        self.world.get_mut::<Mode>(self.entity).unwrap().value = next;
         commands
     }
 
@@ -139,10 +135,7 @@ impl Fixture {
             _ => None,
         };
         if let Some(EditCommand::SetMode(next)) = command.as_ref() {
-            self.world
-                .get_mut::<crate::edit::document::Mode>(self.entity)
-                .unwrap()
-                .value = *next;
+            self.world.get_mut::<Mode>(self.entity).unwrap().value = *next;
         }
         command
     }

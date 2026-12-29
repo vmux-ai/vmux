@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::*;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
@@ -53,12 +55,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         out
     }
 
-    pub fn search_spans(
-        &self,
-        matches: &[std::ops::Range<usize>],
-        first: u32,
-        rows: u16,
-    ) -> Vec<SelSpan> {
+    pub fn search_spans(&self, matches: &[Range<usize>], first: u32, rows: u16) -> Vec<SelSpan> {
         if !self.search.highlight || rows == 0 {
             return Vec::new();
         }

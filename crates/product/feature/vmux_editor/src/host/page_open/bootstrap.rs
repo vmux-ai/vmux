@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::layout::surface::WarmPageSpare;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::page::PrewarmPage;
 
 pub(super) struct BootstrapPlugin;
 
@@ -12,11 +14,11 @@ impl Plugin for BootstrapPlugin {
 }
 
 fn prewarm(mut commands: Commands) {
-    commands.spawn(vmux_ecs::page::PrewarmPage::renderer("file://", "Code", 2));
+    commands.spawn(PrewarmPage::renderer("file://", "Code", 2));
 }
 
 fn seed_renderer(
-    added: On<Add<vmux_contract::layout::surface::WarmPageSpare>>,
+    added: On<Add<WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<vmux_contract::WorkspaceKind>>,
     mut commands: Commands,
 ) {

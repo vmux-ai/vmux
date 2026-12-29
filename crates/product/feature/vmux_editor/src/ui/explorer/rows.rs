@@ -9,6 +9,7 @@ use vmux_contract::event::{OutlineRow, TreeRow};
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::MotionRow;
+use crate::ui::outline_navigation::OutlineNavigation;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct TreeRows {
@@ -177,9 +178,7 @@ impl TreeFocus {
     }
 
     pub(super) fn goto_line(line: u32) {
-        if let Some(navigation) =
-            try_consume_context::<crate::ui::outline_navigation::OutlineNavigation>()
-        {
+        if let Some(navigation) = try_consume_context::<OutlineNavigation>() {
             navigation.select(line);
             return;
         }

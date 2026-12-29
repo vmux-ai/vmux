@@ -1,4 +1,5 @@
 use super::*;
+use crate::edit::register::Registers;
 
 impl VimInput<'_> {
     pub(super) fn visual_prefix(&mut self, key: &str) -> Option<Vec<EditCommand>> {
@@ -34,7 +35,7 @@ impl VimInput<'_> {
                     Op {
                         operator: Operator::Delete,
                         target: Target::Selection,
-                        register: Some(crate::edit::register::Registers::BLACKHOLE),
+                        register: Some(Registers::BLACKHOLE),
                     },
                     InsertText(ch.to_string()),
                     SetMode(EditMode::Normal),
@@ -90,7 +91,7 @@ impl VimInput<'_> {
 
         if let Some(m) = Self::motion_for(key) {
             let n = self.take_count();
-            return Some(std::iter::repeat_n(Select(m), n).collect());
+            return Some(repeat_n(Select(m), n).collect());
         }
 
         None

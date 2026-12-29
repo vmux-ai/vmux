@@ -1,5 +1,6 @@
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
+use crate::shape::BufferShape;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn line_indent(&self, line: usize) -> String {
@@ -35,7 +36,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         n
     }
 
-    pub(super) fn expand_linewise(&self, r: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    pub(super) fn expand_linewise(&self, r: Range<usize>) -> Range<usize> {
         let BufferCoords(l0, _) = (self.buffer, r.start).into();
         let BufferCoords(l1, _) = (self.buffer, r.end.max(r.start)).into();
         let start = LineStart::from((self.buffer, l0)).0;
@@ -47,7 +48,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         start..end
     }
 
-    pub(super) fn line_span(&self, from: usize, count: usize) -> std::ops::Range<usize> {
+    pub(super) fn line_span(&self, from: usize, count: usize) -> Range<usize> {
         let BufferCoords(l0, _) = (self.buffer, from).into();
         let last = l0
             .saturating_add(count.max(1).saturating_sub(1))
@@ -61,7 +62,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         start..end
     }
 
-    pub fn block_rows(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn block_rows(&self) -> Vec<Range<usize>> {
         let sel = self.primary();
         let BufferCoords(l0, c0) = (self.buffer, sel.anchor).into();
         let BufferCoords(l1, c1) = (self.buffer, sel.head).into();
@@ -78,7 +79,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             .collect()
     }
 
-    pub(super) fn ex_range(&self, range: ExRange) -> std::ops::Range<usize> {
+    pub(super) fn ex_range(&self, range: ExRange) -> Range<usize> {
         match range {
             ExRange::CurrentLine => self.line_span(self.primary().head, 1),
             ExRange::WholeFile => 0..CharLen::from(&self.buffer.rope).0,
@@ -128,16 +129,13 @@ impl EditCoreItem<'_, '_> {
         (false, yank)
     }
 
-    pub(crate) fn reshape_document(
-        &mut self,
-        shape: crate::shape::BufferShape,
-    ) -> (bool, Option<RegisterValue>) {
+    pub(crate) fn reshape_document(&mut self, shape: BufferShape) -> (bool, Option<RegisterValue>) {
         (self.reshape(shape), None)
     }
 
-    pub(super) fn reshape(&mut self, to: crate::shape::BufferShape) -> bool {
+    pub(super) fn reshape(&mut self, to: BufferShape) -> bool {
         let source: String = RopeChars::from(&self.buffer.rope).collect();
-        let from = crate::shape::BufferShape::detect(&self.buffer.rope).indent;
+        let from = BufferShape::detect(&self.buffer.rope).indent;
         let out = to.reindent(from, &source);
         if out == source {
             return false;
@@ -155,7 +153,7 @@ impl EditCoreItem<'_, '_> {
     pub(super) fn apply_line_shift(
         &mut self,
         operator: Operator,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
     ) -> (bool, Option<RegisterValue>) {
         let range = self.expand_linewise(range);
         let BufferCoords(l0, _) = (&self.buffer, range.start).into();

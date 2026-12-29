@@ -9,6 +9,7 @@ use vmux_git::event::GitLineStatus;
 use dioxus::html::geometry::{ClientPoint, ElementPoint};
 use dioxus::prelude::component;
 use dioxus::prelude::*;
+use vmux_api::editor::KeymapKind;
 use vmux_contract::event::{FileNoteEditRequest, NoteBlock};
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
@@ -20,6 +21,7 @@ pub(super) use properties::NoteProperties;
 
 use super::EditorFocus;
 use super::markdown::{NoteLineChunk, NoteSourceLine};
+use super::state::FileUi;
 use crate::event::DocumentPointerInput;
 
 mod block;
@@ -80,7 +82,7 @@ impl NoteCursor {
         editing: Memo<bool>,
         edit_line: Memo<Option<u32>>,
     ) -> Self {
-        let revision = super::state::FileUi::current().use_revision();
+        let revision = FileUi::current().use_revision();
         Self {
             active,
             editing,
@@ -135,11 +137,7 @@ impl NoteCursor {
                     break;
                 }
             }
-            if !self
-                .revision
-                .try_read()
-                .is_ok_and(|current| *current == document_revision)
-            {
+            if !self.is_current(document_revision) {
                 return;
             }
             let Some((index, rect)) = nearest else {
@@ -248,7 +246,7 @@ impl NoteCursor {
 }
 
 #[component]
-pub(super) fn NoteBlankLine(line: u32, col: u32, keymap: vmux_api::editor::KeymapKind) -> Element {
+pub(super) fn NoteBlankLine(line: u32, col: u32, keymap: KeymapKind) -> Element {
     let text = " ".repeat(col as usize);
     let chunks = NoteLineChunk::split(&text, Some(col), None);
     let caret_width_class = CaretStyle(keymap).width();

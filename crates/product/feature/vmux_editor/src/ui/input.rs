@@ -1,8 +1,10 @@
-use crate::event::{DocumentKeyInput, DocumentTextInput};
 use dioxus::prelude::*;
+use vmux_api::editor::EditMode;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{PressedKey, send};
 use vmux_ui::ime::ImeGuard;
+
+use crate::event::{DocumentKeyInput, DocumentTextInput};
 
 #[derive(Clone, Copy)]
 pub(crate) struct EditorFocus {
@@ -47,11 +49,7 @@ impl EditorInput {
         field.set(String::new());
     }
 
-    pub(super) fn forward_key(
-        self,
-        event: &Event<KeyboardData>,
-        mode: vmux_api::editor::EditMode,
-    ) -> bool {
+    pub(super) fn forward_key(self, event: &Event<KeyboardData>, mode: EditMode) -> bool {
         let Some(stroke) = PressedKey::new(&event.data()).stroke() else {
             return false;
         };

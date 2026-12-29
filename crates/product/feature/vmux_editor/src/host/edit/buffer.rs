@@ -1,5 +1,7 @@
-use bevy_ecs::prelude::Mut;
+use std::fmt;
 use std::path::PathBuf;
+
+use bevy_ecs::prelude::Mut;
 
 use crate::rope::{
     CharAt, CharLen, CharToLine, LineCount, LineSlice, LineToChar, Rope, RopeInsert, RopeRemove,
@@ -24,8 +26,8 @@ pub enum LspEditError {
     Overlapping,
 }
 
-impl std::fmt::Display for LspEditError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for LspEditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Inverted => f.write_str("edit range ends before it starts"),
             Self::Overlapping => f.write_str("edit ranges overlap"),
@@ -357,8 +359,8 @@ mod tests {
     #[test]
     fn line_len_excludes_newline() {
         let b = TextBuffer::sample("ab\ncde\n");
-        assert_eq!(crate::host::edit::buffer::LineLength::from((&b, 0)).0, 2);
-        assert_eq!(crate::host::edit::buffer::LineLength::from((&b, 1)).0, 3);
+        assert_eq!(LineLength::from((&b, 0)).0, 2);
+        assert_eq!(LineLength::from((&b, 1)).0, 3);
     }
 
     #[test]
@@ -366,33 +368,18 @@ mod tests {
         let b = TextBuffer::sample("ab\ncde\n");
         assert_eq!(
             {
-                let crate::host::edit::buffer::BufferCoords(line, col) =
-                    crate::host::edit::buffer::BufferCoords::from((&b, 4));
+                let BufferCoords(line, col) = BufferCoords::from((&b, 4));
                 (line, col)
             },
             (1, 1)
         );
-        assert_eq!(
-            crate::host::edit::buffer::BufferOffset::from((
-                &b,
-                crate::host::edit::buffer::BufferCoords(1, 1)
-            ))
-            .0,
-            4
-        );
+        assert_eq!(BufferOffset::from((&b, BufferCoords(1, 1))).0, 4);
     }
 
     #[test]
     fn coords_to_char_clamps_col() {
         let b = TextBuffer::sample("ab\ncde\n");
-        assert_eq!(
-            crate::host::edit::buffer::BufferOffset::from((
-                &b,
-                crate::host::edit::buffer::BufferCoords(0, 99)
-            ))
-            .0,
-            2
-        );
+        assert_eq!(BufferOffset::from((&b, BufferCoords(0, 99))).0, 2);
     }
 
     #[test]
@@ -508,7 +495,7 @@ mod tests {
     fn position_past_eof_without_trailing_newline_maps_to_len_chars() {
         let b = TextBuffer::sample("a\nb");
         assert_eq!(
-            crate::host::edit::buffer::BufferOffset::from((
+            BufferOffset::from((
                 &b,
                 lsp_types::Position {
                     line: 2,
@@ -575,13 +562,7 @@ mod tests {
         assert_eq!(multiline_lf, "a\r\nb\r\nc\r\n");
 
         let lone_cr = TextBuffer::sample("ab\rcd");
-        assert_eq!(
-            crate::host::edit::buffer::LineLength::from((&lone_cr, 0)).0,
-            2
-        );
-        assert_eq!(
-            crate::host::edit::buffer::LineLength::from((&lone_cr, 1)).0,
-            2
-        );
+        assert_eq!(LineLength::from((&lone_cr, 0)).0, 2);
+        assert_eq!(LineLength::from((&lone_cr, 1)).0, 2);
     }
 }

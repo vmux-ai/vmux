@@ -1,37 +1,36 @@
-use crate::EditorSettings;
-use crate::event::{
-    DocumentFindInput, DocumentKeyInput, DocumentPointerInput, DocumentPropertyInput,
-    DocumentTextInput,
-};
-use crate::host::editor::Editor;
-use crate::host::editor::{Edit, EditReadOnly};
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, Message, MessageWriter, On, Populated,
-    PopulatedMessageReader, Query, With,
-};
 use vmux_api::command_bar::ExRequest;
 use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
 #[cfg(test)]
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_ecs::scroll::ScrollWindow;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
-use vmux_feature::command::{KeyCombo, KeyContext, Keymap};
+use vmux_feature::command::{
+    CommandBarDismiss, CommandBarOpenRequest, CommandMessagePlugin, KeyCombo, KeyContext, Keymap,
+};
 
+use crate::EditorSettings;
 #[cfg(test)]
 use crate::edit::EditCommand;
-use crate::edit::{Motion, Selection};
+use crate::edit::document::Revision;
+use crate::edit::{EditMode, Motion, Selection};
+use crate::event::{
+    DocumentFindInput, DocumentKeyInput, DocumentPointerInput, DocumentPropertyInput,
+    DocumentTextInput,
+};
+use crate::host::edit::buffer::{BufferCoords, BufferOffset};
+use crate::host::editor::{Edit, EditReadOnly, Editor, FileDocumentRevision};
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::WikiCompletionRequest;
-use crate::host::markdown::ParsedNote;
+use crate::host::markdown::{FrontmatterPropertyPatch, ParsedNote};
 use crate::host::note::NoteSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
+use crate::keymap::vim::VimKeymap;
 use crate::keymap::{KeyInput, Mods};
-use vmux_ecs::scroll::ScrollWindow;
 
 pub(super) use execution::{ClipboardHandle, EditExecutionPlugin};
 
@@ -49,7 +48,7 @@ impl Plugin for EditorPlugin {
         app.add_plugins((
             PipelinePlugin,
             EditExecutionPlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[OpenExRequest::COMMAND_MESSAGE],
             },
         ))
@@ -110,7 +109,7 @@ fn open_ex(
 
 fn submit_ex(
     trigger: On<UiEvent<ExRequest>>,
-    focus: vmux_contract::layout::stack::FocusedStack,
+    focus: FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
     mut commands: Commands,
 ) {
@@ -241,7 +240,7 @@ impl EditRequest {
 
     #[cfg(test)]
     pub(super) fn emit_world(self, world: &mut World) {
-        let Some(revision) = world.get::<crate::edit::document::Revision>(self.entity) else {
+        let Some(revision) = world.get::<Revision>(self.entity) else {
             return;
         };
         let document = revision.identity;
@@ -270,7 +269,7 @@ fn reapply_keymap_on_change(
         Entity,
         Edit,
         &mut EditorKeymap,
-        &mut crate::keymap::vim::VimKeymap,
+        &mut VimKeymap,
         Option<&FileViewport>,
     )>,
     mut commands: Commands,
@@ -297,7 +296,7 @@ fn reapply_keymap_on_change(
 
 fn file_key(
     trigger: On<UiEvent<KeyStroke>>,
-    documents: Query<&crate::edit::document::Revision, (With<Editor>, With<EditorKeymap>)>,
+    documents: Query<&Revision, (With<Editor>, With<EditorKeymap>)>,
     app_keymaps: Query<&Keymap>,
     app_contexts: Query<&KeyContext>,
     mut commands: Commands,
@@ -333,7 +332,7 @@ fn file_key(
 
 fn file_text_input(
     trigger: On<UiEvent<DocumentTextInput>>,
-    q: Query<(EditReadOnly, &crate::host::editor::FileDocumentRevision)>,
+    q: Query<(EditReadOnly, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -359,7 +358,7 @@ fn file_text_input(
 
 fn file_property_edit(
     trigger: On<UiEvent<DocumentPropertyInput>>,
-    q: Query<(EditReadOnly, &crate::host::editor::FileDocumentRevision)>,
+    q: Query<(EditReadOnly, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -373,22 +372,19 @@ fn file_property_edit(
         return;
     }
     let text = edit.core.buffer.rope.to_string();
-    let updated =
-        match crate::host::markdown::FrontmatterPropertyPatch(&trigger.event().payload.edit)
-            .apply(&text)
-        {
-            Ok(updated) => updated,
-            Err(message) => {
-                commands.trigger(vmux_contract::FileUiStateWrite::from_event(
-                    entity,
-                    &FileErrorEvent {
-                        message,
-                        undecodable: false,
-                    },
-                ));
-                return;
-            }
-        };
+    let updated = match FrontmatterPropertyPatch(&trigger.event().payload.edit).apply(&text) {
+        Ok(updated) => updated,
+        Err(message) => {
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+                entity,
+                &FileErrorEvent {
+                    message,
+                    undecodable: false,
+                },
+            ));
+            return;
+        }
+    };
     if updated == text {
         return;
     }
@@ -402,7 +398,7 @@ fn file_property_edit(
 fn run_submitted_ex_lines(
     mut submitted: PopulatedMessageReader<ExLineSubmitted>,
     children: Query<&Children>,
-    q: Query<&crate::edit::document::Revision, (With<Editor>, With<EditorKeymap>)>,
+    q: Query<&Revision, (With<Editor>, With<EditorKeymap>)>,
     mut commands: Commands,
 ) {
     for message in submitted.read() {
@@ -428,11 +424,7 @@ fn run_submitted_ex_lines(
 
 fn file_find_request(
     trigger: On<UiEvent<DocumentFindInput>>,
-    mut q: Query<(
-        Edit,
-        &mut FileFindState,
-        &crate::host::editor::FileDocumentRevision,
-    )>,
+    mut q: Query<(Edit, &mut FileFindState, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -482,11 +474,7 @@ fn file_find_request(
 
 fn file_pointer(
     trigger: On<UiEvent<DocumentPointerInput>>,
-    mut q: Query<(
-        Edit,
-        &EditorKeymap,
-        &crate::host::editor::FileDocumentRevision,
-    )>,
+    mut q: Query<(Edit, &EditorKeymap, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -498,11 +486,7 @@ fn file_pointer(
         return;
     }
     let col = edit.core.char_at_cell(p.line as usize, p.col);
-    let at = crate::host::edit::buffer::BufferOffset::from((
-        &edit.core.buffer,
-        crate::host::edit::buffer::BufferCoords(p.line as usize, col),
-    ))
-    .0;
+    let at = BufferOffset::from((&edit.core.buffer, BufferCoords(p.line as usize, col))).0;
     if p.add {
         edit.core.toggle_caret(at);
     } else if p.extend {
@@ -513,10 +497,8 @@ fn file_pointer(
         edit.core.set_caret(at);
     }
     if let Some(mode) = match (keymap.0, p.extend, edit.core.mode.value) {
-        (KeymapKind::Vim, true, crate::edit::EditMode::Normal) => {
-            Some(crate::edit::EditMode::Visual)
-        }
-        (KeymapKind::Vim, false, mode) if mode.is_visual() => Some(crate::edit::EditMode::Normal),
+        (KeymapKind::Vim, true, EditMode::Normal) => Some(EditMode::Visual),
+        (KeymapKind::Vim, false, mode) if mode.is_visual() => Some(EditMode::Normal),
         _ => None,
     } {
         edit.core.set_mode(mode);
@@ -529,7 +511,7 @@ fn file_pointer(
 
 fn document_key(
     trigger: On<UiEvent<DocumentKeyInput>>,
-    revisions: Query<&crate::host::editor::FileDocumentRevision>,
+    revisions: Query<&FileDocumentRevision>,
     mut commands: Commands,
 ) {
     let event = trigger.event();

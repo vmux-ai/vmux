@@ -1,10 +1,24 @@
-use super::*;
-use dioxus::core::{AttributeValue, Mutation, VirtualDom};
-use dioxus::html::{EventData, SerializedMouseData, SerializedPointerData};
-use std::{cell::RefCell, future::Future, rc::Rc};
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::future::{Future, ready};
+use std::pin::pin;
+use std::rc::Rc;
+use std::task::{Context, Waker};
+
+use dioxus::core::{AttributeValue, Mutation, ScopeId, VirtualDom};
+use dioxus::html::{
+    EventData, SerializedHtmlEventConverter, SerializedMouseData, SerializedPointerData,
+    set_event_converter,
+};
+use rkyv::rancor::Error as RkyvError;
 use vmux_api::BinEvent;
-use vmux_contract::event::NoteBlock;
+use vmux_api::editor::CursorPos;
+use vmux_contract::event::{
+    FileDocumentKind, FileMetaEvent, FileUiState, NoteBlock, NoteInline, NoteListItem,
+};
 use vmux_ui::transport::{BytesListener, HostBinding, HostMeasurement, PageHost};
+
+use super::*;
 
 impl NoteCursor {
     fn block(start_line: u32, end_line: u32) -> NoteBlock {
@@ -23,7 +37,7 @@ impl NoteCursor {
 struct PointerHost {
     events: RefCell<Vec<String>>,
     positions: RefCell<Vec<DocumentPointerInput>>,
-    measured_elements: RefCell<std::collections::HashSet<String>>,
+    measured_elements: RefCell<HashSet<String>>,
     listeners: RefCell<Vec<BytesListener>>,
 }
 
@@ -36,15 +50,15 @@ impl PointerHost {
             send: Box::new(move |id, bytes| {
                 send_host.events.borrow_mut().push(id.to_string());
                 if id == DocumentPointerInput::id() {
-                    send_host.positions.borrow_mut().push(
-                        rkyv::from_bytes::<DocumentPointerInput, rkyv::rancor::Error>(bytes)
-                            .unwrap(),
-                    );
+                    send_host
+                        .positions
+                        .borrow_mut()
+                        .push(rkyv::from_bytes::<DocumentPointerInput, RkyvError>(bytes).unwrap());
                 }
                 Ok(())
             }),
             listen: Box::new(move |id, listener| {
-                if id == vmux_contract::event::FileUiState::id() {
+                if id == FileUiState::id() {
                     listen_host.listeners.borrow_mut().push(listener);
                 }
                 Ok(())
@@ -55,24 +69,24 @@ impl PointerHost {
                         .events
                         .borrow_mut()
                         .push(format!("measure:{element}"));
-                    Box::pin(std::future::ready(
+                    Box::pin(ready(
                         (element == "note-block-0"
                             || measure_host.measured_elements.borrow().contains(&element))
                         .then_some(8),
                     ))
                 }
-                _ => Box::pin(std::future::ready(None)),
+                _ => Box::pin(ready(None)),
             })),
             ..PageHost::default()
         })
     }
     fn publish(&self, revision: u64) {
-        let mut state = vmux_contract::event::FileUiState::default();
-        state.document.meta = Some(vmux_contract::event::FileMetaEvent {
+        let mut state = FileUiState::default();
+        state.document.meta = Some(FileMetaEvent {
             revision,
             path: "note.md".into(),
             abs_path: "/note.md".into(),
-            kind: vmux_contract::event::FileDocumentKind::Markdown,
+            kind: FileDocumentKind::Markdown,
             language: "Markdown".into(),
             total_lines: 5,
             indent: Default::default(),
@@ -80,10 +94,10 @@ impl PointerHost {
             encoding: Default::default(),
         });
         let frame = vmux_api::UiStateFrame::<
-            vmux_contract::event::FileUiState,
-            <vmux_contract::event::FileUiState as vmux_api::UiState>::Update,
+            FileUiState,
+            <FileUiState as vmux_api::UiState>::Update,
         >::Snapshot(state);
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
         for listener in self.listeners.borrow_mut().iter_mut() {
             listener(&bytes);
         }
@@ -99,9 +113,9 @@ fn ClickableNote() -> Element {
             source: "日本 `code` end".to_string(),
             block: NoteBlockKind::Paragraph {
                 inlines: vec![
-                    vmux_contract::event::NoteInline::Text("日本 ".to_string()),
-                    vmux_contract::event::NoteInline::Code("code".to_string()),
-                    vmux_contract::event::NoteInline::Text(" end".to_string()),
+                    NoteInline::Text("日本 ".to_string()),
+                    NoteInline::Code("code".to_string()),
+                    NoteInline::Text(" end".to_string()),
                 ],
             },
         }]
@@ -109,26 +123,26 @@ fn ClickableNote() -> Element {
     let active = use_memo(|| None);
     let editing = use_memo(|| false);
     let line = use_memo(|| None);
-    super::super::state::FileUi::use_root();
+    FileUi::use_root();
     let cursor = NoteCursor::new(active, editing, line);
     if let Some(capture) = try_consume_context::<Rc<RefCell<Option<NoteCursor>>>>() {
         *capture.borrow_mut() = Some(cursor);
     }
-    let source_cursor = use_signal(vmux_api::editor::CursorPos::default);
+    let source_cursor = use_signal(CursorPos::default);
     let selections = use_signal(Vec::new);
     let markers = use_signal(HashMap::new);
     let dragging = use_signal(|| false);
     rsx! { NoteBlockView {
         note_blocks: blocks, diff_markers: markers, index: 0, editing: false,
         source_cursor, source_selections: selections, note_diff_marker: None,
-        keymap: vmux_api::editor::KeymapKind::Vim, note_cursor: cursor,
+        keymap: KeymapKind::Vim, note_cursor: cursor,
         note_dragging: dragging, comp_open: false, comp_filtered: Vec::new(), comp_sel_clamped: 0,
     } }
 }
 
 #[test]
 fn one_click_measures_the_rendered_block_before_activating_the_note() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
     let mut dom = VirtualDom::new(ClickableNote);
     dom.provide_root_context(host.binding());
@@ -146,8 +160,8 @@ fn one_click_measures_the_rendered_block_before_activating_the_note() {
     let data = EventData::Mouse(SerializedMouseData::default());
     dom.runtime()
         .handle_event("click", Event::new(data.into_any(), true), target);
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+    let mut context = Context::from_waker(Waker::noop());
+    let _ = pin!(dom.wait_for_work()).poll(&mut context);
     dom.render_immediate_to_vec();
     assert_eq!(
         host.events.borrow().as_slice(),
@@ -178,7 +192,7 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
     dom.render_immediate_to_vec();
     let current = captured.borrow().unwrap();
     host.events.borrow_mut().clear();
-    dom.runtime().in_scope(dioxus::core::ScopeId::ROOT, || {
+    dom.runtime().in_scope(ScopeId::ROOT, || {
         previous.place_rendered(
             0,
             3,
@@ -187,8 +201,8 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
             false,
         );
     });
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+    let mut context = Context::from_waker(Waker::noop());
+    let _ = pin!(dom.wait_for_work()).poll(&mut context);
     dom.render_immediate_to_vec();
     assert!(host.positions.borrow().is_empty());
     assert!(
@@ -198,7 +212,7 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
             .iter()
             .any(|event| event == FileNoteEditRequest::id())
     );
-    dom.runtime().in_scope(dioxus::core::ScopeId::ROOT, || {
+    dom.runtime().in_scope(ScopeId::ROOT, || {
         current.place_rendered(
             0,
             3,
@@ -207,7 +221,7 @@ fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
             false,
         );
     });
-    let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+    let _ = pin!(dom.wait_for_work()).poll(&mut context);
     dom.render_immediate_to_vec();
     let positions = host.positions.borrow();
     assert_eq!(positions.len(), 1);
@@ -228,23 +242,21 @@ fn EditingList() -> Element {
                 ordered: false,
                 start: 1,
                 items: vec![
-                    vmux_contract::event::NoteListItem {
+                    NoteListItem {
                         source_line: 3,
                         task: None,
                         blocks: vec![NoteBlockKind::Paragraph {
-                            inlines: vec![vmux_contract::event::NoteInline::Text(
-                                "first".to_string(),
-                            )],
+                            inlines: vec![NoteInline::Text("first".to_string())],
                         }],
                     },
-                    vmux_contract::event::NoteListItem {
+                    NoteListItem {
                         source_line: 4,
                         task: None,
                         blocks: vec![NoteBlockKind::Paragraph {
                             inlines: vec![
-                                vmux_contract::event::NoteInline::Text("日本 ".to_string()),
-                                vmux_contract::event::NoteInline::Code("code".to_string()),
-                                vmux_contract::event::NoteInline::Text(" end".to_string()),
+                                NoteInline::Text("日本 ".to_string()),
+                                NoteInline::Code("code".to_string()),
+                                NoteInline::Text(" end".to_string()),
                             ],
                         }],
                     },
@@ -255,9 +267,9 @@ fn EditingList() -> Element {
     let active = use_memo(|| Some(0));
     let editing = use_memo(|| true);
     let line = use_memo(|| Some(3));
-    super::super::state::FileUi::use_root();
+    FileUi::use_root();
     let cursor = NoteCursor::new(active, editing, line);
-    let source_cursor = use_signal(|| vmux_api::editor::CursorPos {
+    let source_cursor = use_signal(|| CursorPos {
         line: 3,
         col: 2,
         ..Default::default()
@@ -268,14 +280,14 @@ fn EditingList() -> Element {
     rsx! { NoteBlockView {
         note_blocks: blocks, diff_markers: markers, index: 0, editing: true,
         source_cursor, source_selections: selections, note_diff_marker: None,
-        keymap: vmux_api::editor::KeymapKind::Vim, note_cursor: cursor,
+        keymap: KeymapKind::Vim, note_cursor: cursor,
         note_dragging: dragging, comp_open: false, comp_filtered: Vec::new(), comp_sel_clamped: 0,
     } }
 }
 
 #[test]
 fn clicking_another_list_item_uses_its_rendered_text_before_the_edit_overlay_exists() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
     let mut dom = VirtualDom::new(EditingList);
     dom.provide_root_context(host.binding());
@@ -332,8 +344,8 @@ fn clicking_another_list_item_uses_its_rendered_text_before_the_edit_overlay_exi
         ),
         block,
     );
-    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-    let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+    let mut context = Context::from_waker(Waker::noop());
+    let _ = pin!(dom.wait_for_work()).poll(&mut context);
     dom.render_immediate_to_vec();
     assert_eq!(
         host.positions
