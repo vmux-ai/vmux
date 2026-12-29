@@ -11,7 +11,7 @@ use vmux_api::session::{ModelOptionEntry, RemoteMediaEntry, RemoteModelState, Se
 use vmux_api::team::TeamMemberRow;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
 
-use super::rpc::ApiError;
+use super::rpc::{ApiError, RpcBrokerJsonFn, RpcMediaFn};
 use super::{ConnectionHandle, StreamHandle};
 use crate::client::{CollectSet, SubmitSet};
 
@@ -119,7 +119,11 @@ fn submit_read_models(
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let result = match handle.require_rpc() {
-                Ok(rpc) => rpc.broker_json(message).await,
+                Ok(rpc) => match RpcBrokerJsonFn::from(rpc)(message).await {
+                    Ok(json) => serde_json::from_str(&json)
+                        .map_err(|error| ApiError::Message(error.to_string())),
+                    Err(error) => Err(error),
+                },
                 Err(error) => Err(error),
             };
             ReadModelsReceipt::from(result)
@@ -166,7 +170,7 @@ fn submit_read_media(
         let sid = job.sid.0.clone();
         let query = job.query.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.media(sid, query).await
+            RpcMediaFn::from(handle.require_rpc()?)(sid, query).await
         });
         commands
             .entity(entity)
@@ -205,10 +209,9 @@ fn submit_read_team(
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle
-                .require_rpc()?
-                .broker_json(SharedMessage::AgentListTeam)
-                .await
+            let json =
+                RpcBrokerJsonFn::from(handle.require_rpc()?)(SharedMessage::AgentListTeam).await?;
+            serde_json::from_str(&json).map_err(|error| ApiError::Message(error.to_string()))
         });
         commands
             .entity(entity)

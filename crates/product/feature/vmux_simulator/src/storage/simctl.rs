@@ -36,21 +36,6 @@ impl SimctlProcess<'_> {
             .map_err(|error| error.to_string())
     }
 
-    pub(crate) fn pbsync(&self, source: &str, destination: &str) -> Result<(), String> {
-        let output = Command::new(self.0)
-            .args(["simctl", "pbsync", source, destination])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("could not sync simulator clipboard: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(format!(
-            "could not sync simulator clipboard: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
-    }
-
     pub(crate) fn start_recording(&self, udid: &str, path: &Path) -> Result<Child, String> {
         let raw = path.to_string_lossy();
         if raw.is_empty() || raw.starts_with('-') {
@@ -76,6 +61,28 @@ impl SimctlProcess<'_> {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|error| format!("could not start simulator video recording: {error}"))
+    }
+}
+
+pub(crate) type SimctlPbsyncFn<'a> = Box<dyn Fn(&str, &str) -> Result<(), String> + 'a>;
+
+impl<'a> From<SimctlProcess<'a>> for SimctlPbsyncFn<'a> {
+    fn from(process: SimctlProcess<'a>) -> Self {
+        let path = process.0;
+        Box::new(move |source, destination| {
+            let output = Command::new(path)
+                .args(["simctl", "pbsync", source, destination])
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|error| format!("could not sync simulator clipboard: {error}"))?;
+            if output.status.success() {
+                return Ok(());
+            }
+            Err(format!(
+                "could not sync simulator clipboard: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        })
     }
 }
 

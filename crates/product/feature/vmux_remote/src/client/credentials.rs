@@ -33,30 +33,39 @@ pub(crate) struct Credentials {
     pub(crate) device: String,
 }
 
-impl Credentials {
-    pub(crate) fn endpoint(&self) -> Option<Endpoint> {
-        if self.fingerprint.is_empty()
-            || self.device.is_empty()
-            || self.client_id.as_str().is_empty()
+impl From<&Credentials> for Option<Endpoint> {
+    fn from(credentials: &Credentials) -> Self {
+        if credentials.fingerprint.is_empty()
+            || credentials.device.is_empty()
+            || credentials.client_id.as_str().is_empty()
         {
             return None;
         }
-        let credential = self.credential.clone()?;
-        let parsed = Url::parse(&self.base_url).ok()?;
+        let credential = credentials.credential.clone()?;
+        let parsed = Url::parse(&credentials.base_url).ok()?;
         let host = parsed.host_str()?;
         let port = parsed.port().unwrap_or(443);
         Some(Endpoint {
             address: format!("{host}:{port}"),
-            relay_token: self.relay_token.clone(),
+            relay_token: credentials.relay_token.clone(),
             credential,
-            client_id: self.client_id.clone(),
-            fingerprint: self.fingerprint.clone(),
-            desktop: DeviceId::new(&self.device),
+            client_id: credentials.client_id.clone(),
+            fingerprint: credentials.fingerprint.clone(),
+            desktop: DeviceId::new(&credentials.device),
         })
     }
+}
 
+impl Credentials {
     pub(crate) fn parse(input: &str) -> Result<Self, String> {
-        let link = PairingLink::parse(input).map_err(Self::translate_error)?;
+        let link = PairingLink::parse(input).map_err(|error| match error {
+            PairingLinkError::MissingUrl => translate("mobile-url-paste-full"),
+            PairingLinkError::InvalidUrl => translate("mobile-url-invalid"),
+            PairingLinkError::MissingAddress => translate("mobile-url-no-address"),
+            PairingLinkError::InvalidAddress => translate("mobile-url-bad-address"),
+            PairingLinkError::UnsupportedScheme => translate("mobile-url-scheme"),
+            PairingLinkError::MissingToken => translate("mobile-url-no-token"),
+        })?;
         Ok(Self {
             base_url: link.base_url,
             relay_token: link.relay_token,
@@ -81,17 +90,6 @@ impl Credentials {
         vmux_transport::PairingWebUrl::try_from(&link)
             .map(|url| url.0)
             .unwrap_or_default()
-    }
-
-    fn translate_error(error: PairingLinkError) -> String {
-        match error {
-            PairingLinkError::MissingUrl => translate("mobile-url-paste-full"),
-            PairingLinkError::InvalidUrl => translate("mobile-url-invalid"),
-            PairingLinkError::MissingAddress => translate("mobile-url-no-address"),
-            PairingLinkError::InvalidAddress => translate("mobile-url-bad-address"),
-            PairingLinkError::UnsupportedScheme => translate("mobile-url-scheme"),
-            PairingLinkError::MissingToken => translate("mobile-url-no-token"),
-        }
     }
 }
 
@@ -129,7 +127,7 @@ mod tests {
         assert!(credentials.fingerprint.is_empty());
         assert_eq!(credentials.relay_token, "secret");
         assert!(
-            QuicSession::new(credentials).is_err(),
+            QuicSession::try_from(credentials).is_err(),
             "an unpinned pairing must be refused, not silently downgraded"
         );
     }

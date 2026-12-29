@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Resource;
 
+use super::memories::ExternalMemories;
 use super::vault::{KnowledgeVault, SkillsDir, VaultIo};
+use links::SyncClaudeSkills;
 
 mod links;
 #[cfg(test)]
@@ -79,8 +81,8 @@ impl AgentConfigPaths {
 
     pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
         let io = VaultIo(&vault.root);
-        io.memories().import_external_with(env)?;
         let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
+        ExternalMemories::from((memories.clone(), env)).import()?;
         fs::create_dir_all(&skills)?;
         fs::create_dir_all(&memories)?;
         Self::from(env).sync(&skills, &memories, &vault.root.join("AGENTS.md"))
@@ -89,12 +91,35 @@ impl AgentConfigPaths {
     fn sync(&self, skills_root: &Path, memories_root: &Path, canonical: &Path) -> io::Result<()> {
         let skills = SkillsDir::at(skills_root).skills();
         let claude_memories = memories_root.join("claude").join("auto");
+        let sync_claude_settings = || -> io::Result<()> {
+            fs::create_dir_all(&claude_memories)?;
+            let existing = Self::read_optional(&self.claude_settings)?;
+            let mut settings = if existing.is_empty() {
+                serde_json::json!({})
+            } else {
+                serde_json::from_str::<serde_json::Value>(&existing)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+            };
+            let object = settings.as_object_mut().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Claude settings root must be an object",
+                )
+            })?;
+            object.insert(
+                "autoMemoryDirectory".to_string(),
+                serde_json::Value::String(claude_memories.to_string_lossy().into_owned()),
+            );
+            let mut updated = serde_json::to_string_pretty(&settings)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            updated.push('\n');
+            Self::write_changed(&self.claude_settings, &existing, &updated)
+        };
         let mut error = None;
         for result in [
             Self::link_instructions(&self.claude_instructions, canonical),
-            fs::create_dir_all(&claude_memories)
-                .and_then(|_| Self::sync_claude_settings(&self.claude_settings, &claude_memories)),
-            Self::sync_claude_skills(&self.claude_skills, skills_root, &skills),
+            sync_claude_settings(),
+            SyncClaudeSkills::from(self)(skills_root, &skills),
             Self::link_instructions(&self.codex_instructions, canonical),
             Self::sync_codex_config(&self.codex_config, &skills, 0),
             Self::redirect_empty_directory(
@@ -108,41 +133,13 @@ impl AgentConfigPaths {
             Self::link_instructions(&self.vibe_instructions, canonical),
             Self::sync_vibe_config(&self.vibe_config, skills_root),
         ] {
-            Self::keep_first_error(&mut error, result);
+            if error.is_none()
+                && let Err(next) = result
+            {
+                error = Some(next);
+            }
         }
         error.map_or(Ok(()), Err)
-    }
-
-    fn keep_first_error(first: &mut Option<io::Error>, result: io::Result<()>) {
-        if first.is_none()
-            && let Err(error) = result
-        {
-            *first = Some(error);
-        }
-    }
-
-    fn sync_claude_settings(path: &Path, memories: &Path) -> io::Result<()> {
-        let existing = Self::read_optional(path)?;
-        let mut settings = if existing.is_empty() {
-            serde_json::json!({})
-        } else {
-            serde_json::from_str::<serde_json::Value>(&existing)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
-        };
-        let object = settings.as_object_mut().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Claude settings root must be an object",
-            )
-        })?;
-        object.insert(
-            "autoMemoryDirectory".to_string(),
-            serde_json::Value::String(memories.to_string_lossy().into_owned()),
-        );
-        let mut updated = serde_json::to_string_pretty(&settings)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        updated.push('\n');
-        Self::write_changed(path, &existing, &updated)
     }
 
     fn read_optional(path: &Path) -> io::Result<String> {

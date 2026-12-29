@@ -12,10 +12,29 @@ pub struct NoteOutline<'a>(pub &'a str);
 
 impl NoteOutline<'_> {
     pub fn parse(&self) -> Vec<HeadingSpan> {
-        let lines: Vec<&str> = self.0.lines().collect();
+        Vec::<HeadingSpan>::from(Self(self.0))
+    }
+
+    pub fn extract_tags_and_summary(&self) -> (Vec<String>, String) {
+        <(Vec<String>, String)>::from(Self(self.0))
+    }
+}
+
+impl From<NoteOutline<'_>> for Vec<HeadingSpan> {
+    fn from(outline: NoteOutline<'_>) -> Self {
+        let lines: Vec<&str> = outline.0.lines().collect();
         let total = lines.len();
         let mut headings: Vec<(u8, String, usize)> = Vec::new();
-        let mut index = MarkdownLines(&lines).body_start();
+        let mut index = if lines.first().map(|line| line.trim()) == Some("---") {
+            lines
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(idx, line)| (line.trim() == "---").then_some(idx + 1))
+                .unwrap_or(0)
+        } else {
+            0
+        };
         let mut in_fence = false;
         while index < total {
             let trimmed = lines[index].trim();
@@ -24,8 +43,17 @@ impl NoteOutline<'_> {
                 index += 1;
                 continue;
             }
-            if !in_fence && let Some((level, title)) = MarkdownLines::heading(trimmed) {
-                headings.push((level, title, index + 1));
+            if !in_fence {
+                let hashes = trimmed.bytes().take_while(|byte| *byte == b'#').count();
+                if (1..=6).contains(&hashes)
+                    && let Some(rest) = trimmed.get(hashes..)
+                    && (rest.starts_with(' ') || rest.starts_with('\t'))
+                {
+                    let title = rest.trim().trim_end_matches('#').trim();
+                    if !title.is_empty() {
+                        headings.push((hashes as u8, title.to_owned(), index + 1));
+                    }
+                }
             }
             index += 1;
         }
@@ -47,11 +75,13 @@ impl NoteOutline<'_> {
         }
         spans
     }
+}
 
-    pub fn extract_tags_and_summary(&self) -> (Vec<String>, String) {
-        let lines: Vec<&str> = self.0.lines().collect();
+impl From<NoteOutline<'_>> for (Vec<String>, String) {
+    fn from(outline: NoteOutline<'_>) -> Self {
+        let lines: Vec<&str> = outline.0.lines().collect();
         let mut tags = Vec::new();
-        for property in crate::MarkdownMetadata::parse(self.0).properties {
+        for property in crate::MarkdownMetadata::parse(outline.0).properties {
             if property.kind != KnowledgePropertyKind::Tags {
                 continue;
             }
@@ -62,7 +92,16 @@ impl NoteOutline<'_> {
                 }
             }
         }
-        let body_start = MarkdownLines(&lines).body_start();
+        let body_start = if lines.first().map(|line| line.trim()) == Some("---") {
+            lines
+                .iter()
+                .enumerate()
+                .skip(1)
+                .find_map(|(idx, line)| (line.trim() == "---").then_some(idx + 1))
+                .unwrap_or(0)
+        } else {
+            0
+        };
         let mut summary = String::new();
         let mut in_fence = false;
         for line in &lines[body_start..] {
@@ -71,12 +110,26 @@ impl NoteOutline<'_> {
                 in_fence = !in_fence;
                 continue;
             }
-            if in_fence || trimmed.is_empty() || MarkdownLines::heading(trimmed).is_some() {
+            let is_heading = {
+                let hashes = trimmed.bytes().take_while(|byte| *byte == b'#').count();
+                (1..=6).contains(&hashes)
+                    && trimmed.get(hashes..).is_some_and(|rest| {
+                        (rest.starts_with(' ') || rest.starts_with('\t'))
+                            && !rest.trim().trim_end_matches('#').trim().is_empty()
+                    })
+            };
+            if in_fence || trimmed.is_empty() || is_heading {
                 continue;
             }
             let cleaned = trimmed.trim_start_matches(['-', '*', '>', ' ']).trim();
             if !cleaned.is_empty() {
-                summary = MarkdownLines::truncate_chars(cleaned, 120);
+                summary = if cleaned.chars().count() <= 120 {
+                    cleaned.to_owned()
+                } else {
+                    let mut result: String = cleaned.chars().take(119).collect();
+                    result.push('…');
+                    result
+                };
                 break;
             }
         }
@@ -84,57 +137,32 @@ impl NoteOutline<'_> {
     }
 }
 
-struct MarkdownLines<'a>(&'a [&'a str]);
-
-impl MarkdownLines<'_> {
-    fn body_start(&self) -> usize {
-        if self.0.first().map(|line| line.trim()) != Some("---") {
-            return 0;
-        }
-        for (idx, line) in self.0.iter().enumerate().skip(1) {
-            if line.trim() == "---" {
-                return idx + 1;
-            }
-        }
-        0
-    }
-
-    fn heading(trimmed: &str) -> Option<(u8, String)> {
-        let hashes = trimmed.bytes().take_while(|byte| *byte == b'#').count();
-        if !(1..=6).contains(&hashes) {
-            return None;
-        }
-        let rest = trimmed.get(hashes..)?;
-        if !rest.starts_with(' ') && !rest.starts_with('\t') {
-            return None;
-        }
-        let title = rest.trim().trim_end_matches('#').trim();
-        if title.is_empty() {
-            return None;
-        }
-        Some((hashes as u8, title.to_owned()))
-    }
-
-    fn truncate_chars(text: &str, max_chars: usize) -> String {
-        if text.chars().count() <= max_chars {
-            return text.to_owned();
-        }
-        let mut result: String = text.chars().take(max_chars.saturating_sub(1)).collect();
-        result.push('…');
-        result
-    }
-}
-
 pub struct NotePatcher<'a>(pub &'a str);
 
 impl NotePatcher<'_> {
     pub fn find_section_range(&self, section: &str) -> Option<(usize, usize)> {
-        let needle = Self::normalize_key(section);
+        let normalize = |raw: &str| {
+            let mut out = String::new();
+            let mut prev_dash = false;
+            for ch in raw.trim().chars() {
+                if ch.is_alphanumeric() {
+                    for lower in ch.to_lowercase() {
+                        out.push(lower);
+                    }
+                    prev_dash = false;
+                } else if !prev_dash && !out.is_empty() {
+                    out.push('-');
+                    prev_dash = true;
+                }
+            }
+            out.trim_end_matches('-').to_owned()
+        };
+        let needle = normalize(section);
         if needle.is_empty() {
             return None;
         }
         for span in NoteOutline(self.0).parse() {
-            if Self::normalize_key(&span.title) == needle {
+            if normalize(&span.title) == needle {
                 return Some((span.line_start, span.line_end));
             }
         }
@@ -188,23 +216,6 @@ impl NotePatcher<'_> {
         out.push_str(content);
         out.push('\n');
         out
-    }
-
-    fn normalize_key(raw: &str) -> String {
-        let mut out = String::new();
-        let mut prev_dash = false;
-        for ch in raw.trim().chars() {
-            if ch.is_alphanumeric() {
-                for lower in ch.to_lowercase() {
-                    out.push(lower);
-                }
-                prev_dash = false;
-            } else if !prev_dash && !out.is_empty() {
-                out.push('-');
-                prev_dash = true;
-            }
-        }
-        out.trim_end_matches('-').to_owned()
     }
 }
 

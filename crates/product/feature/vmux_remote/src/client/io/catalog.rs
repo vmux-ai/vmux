@@ -1,18 +1,25 @@
 use std::task::Poll;
+use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
+use rkyv::rancor;
 use tokio::task::JoinHandle;
+use tokio::time;
 use vmux_api::protocol::{AgentNewChat, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, RemoteAgent, RemoteEvent, RemoteSession, SessionId};
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
-use super::quic::StreamFrame;
-use super::rpc::{ApiError, QuicRpc};
+use super::quic::{
+    ConnectedFuture, NextFrameFuture, PairedCredentialsFuture, QuicError, StreamFrame, Subscription,
+};
+use super::rpc::{ApiError, CreatedChatParser, QuicRpc, RpcBrokerJsonFn, RpcRequestFn};
 use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome};
 use crate::client::credentials::Credentials;
 use crate::client::{CollectSet, SubmitSet};
@@ -140,7 +147,7 @@ fn submit_read_sessions(
                 Err(error) => return (Err(error), None),
             };
             let rpc = QuicRpc(session.clone());
-            let result = match rpc.request(SharedMessage::ListSessions).await {
+            let result = match RpcRequestFn::from(rpc)(SharedMessage::ListSessions).await {
                 Ok(SharedResponse::Sessions(sessions)) => Ok(sessions),
                 Ok(_) => Err(ApiError::Message(translate(
                     "mobile-error-unexpected-answer",
@@ -148,7 +155,7 @@ fn submit_read_sessions(
                 Err(error) => Err(error.into()),
             };
             let upgraded = if result.is_err() {
-                session.paired_credentials().await
+                PairedCredentialsFuture::from(&session).await
             } else {
                 None
             };
@@ -197,10 +204,9 @@ fn submit_read_agents(
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle
-                .require_rpc()?
-                .broker_json(SharedMessage::AgentListAgents)
-                .await
+            let json = RpcBrokerJsonFn::from(handle.require_rpc()?)(SharedMessage::AgentListAgents)
+                .await?;
+            serde_json::from_str(&json).map_err(|error| ApiError::Message(error.to_string()))
         });
         commands
             .entity(entity)
@@ -243,7 +249,7 @@ fn submit_read_upgraded(
         let handle = job.handle.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let session = handle.session?;
-            session.paired_credentials().await
+            PairedCredentialsFuture::from(&session).await
         });
         commands
             .entity(entity)
@@ -286,7 +292,31 @@ fn submit_open_stream(
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let subscription = handle.require_session()?.subscribe(&sid).await?;
+            let session = handle.require_session()?;
+            let connection = ConnectedFuture::from(&session).await?;
+            let subscription = time::timeout(Duration::from_secs(15), async {
+                let (mut send, recv) = connection
+                    .open_bi()
+                    .await
+                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                let request = SharedMessage::AgentAttach { sid };
+                let body = rkyv::to_bytes::<rancor::Error>(&request)
+                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
+                FrameStream::CONTROL
+                    .open(&mut send, &frame)
+                    .await
+                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                send.finish()
+                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                Ok::<_, QuicError>(Subscription {
+                    connection,
+                    recv,
+                    opened: false,
+                })
+            })
+            .await
+            .map_err(|_| QuicError::Transport("remote subscribe timed out".to_string()))??;
             Ok(StreamHandle::live(subscription))
         });
         commands
@@ -351,7 +381,7 @@ fn submit_read_stream_event(
                         stream: None,
                     };
                 }
-                frame = subscription.next_frame() => frame,
+                frame = NextFrameFuture::from(subscription) => frame,
             };
             match frame {
                 StreamFrame::Event(shared) => match RemoteEvent::from_shared(*shared) {
@@ -433,7 +463,9 @@ fn submit_create_chat(
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             let rpc = handle.require_rpc()?;
-            QuicRpc::created_chat(&client_op_id, rpc.request(message).await)
+            let session = rpc.0.clone();
+            let outcome = RpcRequestFn::from(rpc)(message).await;
+            CreatedChatParser::from(QuicRpc(session))(&client_op_id, outcome)
         });
         commands
             .entity(entity)

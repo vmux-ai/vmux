@@ -11,26 +11,30 @@ impl<'a> From<&'a str> for Frontmatter<'a> {
     }
 }
 
-impl Frontmatter<'_> {
-    pub fn apply(&self, edit: &FilePropertyEdit) -> Result<String, String> {
-        let kind = match edit.kind {
-            KnowledgePropertyKind::Text => PropertyKind::Text,
-            KnowledgePropertyKind::Number => PropertyKind::Number,
-            KnowledgePropertyKind::Checkbox => PropertyKind::Checkbox,
-            KnowledgePropertyKind::Date => PropertyKind::Date,
-            KnowledgePropertyKind::List => PropertyKind::List,
-            KnowledgePropertyKind::Link => PropertyKind::Link,
-            KnowledgePropertyKind::Tags => PropertyKind::Tags,
-        };
-        FrontmatterEditor::from(self.0)
-            .apply(&FrontmatterEdit {
-                original_key: &edit.original_key,
-                key: &edit.key,
-                kind,
-                values: &edit.values,
-                remove: edit.remove,
-            })
-            .map_err(|error| error.to_string())
+pub type FrontmatterApply<'a> = Box<dyn Fn(&FilePropertyEdit) -> Result<String, String> + 'a>;
+
+impl<'a> From<Frontmatter<'a>> for FrontmatterApply<'a> {
+    fn from(frontmatter: Frontmatter<'a>) -> Self {
+        Box::new(move |edit| {
+            let kind = match edit.kind {
+                KnowledgePropertyKind::Text => PropertyKind::Text,
+                KnowledgePropertyKind::Number => PropertyKind::Number,
+                KnowledgePropertyKind::Checkbox => PropertyKind::Checkbox,
+                KnowledgePropertyKind::Date => PropertyKind::Date,
+                KnowledgePropertyKind::List => PropertyKind::List,
+                KnowledgePropertyKind::Link => PropertyKind::Link,
+                KnowledgePropertyKind::Tags => PropertyKind::Tags,
+            };
+            FrontmatterEditor::from(frontmatter.0)
+                .apply(&FrontmatterEdit {
+                    original_key: &edit.original_key,
+                    key: &edit.key,
+                    kind,
+                    values: &edit.values,
+                    remove: edit.remove,
+                })
+                .map_err(|error| error.to_string())
+        })
     }
 }
 
@@ -42,17 +46,16 @@ mod tests {
     #[test]
     fn edits_frontmatter_properties_without_touching_body() {
         let text = "---\ntitle: Old\ntags:\n  - alpha\nstatus: draft\n---\n\nBody\n";
-        let edited = Frontmatter::from(text)
-            .apply(&FilePropertyEdit {
-                original_key: "tags".into(),
-                key: "tags".into(),
-                kind: KnowledgePropertyKind::Tags,
-                values: vec!["alpha".into(), "beta".into()],
-                remove: false,
-            })
-            .unwrap();
-        let renamed = Frontmatter::from(edited.as_str())
-            .apply(&FilePropertyEdit {
+        let edited = FrontmatterApply::from(Frontmatter::from(text))(&FilePropertyEdit {
+            original_key: "tags".into(),
+            key: "tags".into(),
+            kind: KnowledgePropertyKind::Tags,
+            values: vec!["alpha".into(), "beta".into()],
+            remove: false,
+        })
+        .unwrap();
+        let renamed =
+            FrontmatterApply::from(Frontmatter::from(edited.as_str()))(&FilePropertyEdit {
                 original_key: "status".into(),
                 key: "stage".into(),
                 kind: KnowledgePropertyKind::Text,
@@ -65,19 +68,18 @@ mod tests {
         assert!(!renamed.contains("status:"));
         assert!(renamed.ends_with("\nBody\n"));
         assert!(
-            Frontmatter::from(renamed.as_str())
-                .apply(&FilePropertyEdit {
-                    original_key: "stage".into(),
-                    key: "title".into(),
-                    kind: KnowledgePropertyKind::Text,
-                    values: vec!["Duplicate".into()],
-                    remove: false,
-                })
-                .is_err()
+            FrontmatterApply::from(Frontmatter::from(renamed.as_str()))(&FilePropertyEdit {
+                original_key: "stage".into(),
+                key: "title".into(),
+                kind: KnowledgePropertyKind::Text,
+                values: vec!["Duplicate".into()],
+                remove: false,
+            })
+            .is_err()
         );
 
-        let with_link = Frontmatter::from(renamed.as_str())
-            .apply(&FilePropertyEdit {
+        let with_link =
+            FrontmatterApply::from(Frontmatter::from(renamed.as_str()))(&FilePropertyEdit {
                 original_key: String::new(),
                 key: "related".into(),
                 kind: KnowledgePropertyKind::Link,
@@ -85,8 +87,8 @@ mod tests {
                 remove: false,
             })
             .unwrap();
-        let with_date = Frontmatter::from(with_link.as_str())
-            .apply(&FilePropertyEdit {
+        let with_date =
+            FrontmatterApply::from(Frontmatter::from(with_link.as_str()))(&FilePropertyEdit {
                 original_key: String::new(),
                 key: "due".into(),
                 kind: KnowledgePropertyKind::Date,

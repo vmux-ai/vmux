@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::task::Poll;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
@@ -7,6 +8,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_transport::quic::CloseCode;
 
 use super::quic::QuicSession;
 use super::rpc::ApiError;
@@ -81,7 +83,7 @@ fn submit_open_connection(
     for (entity, job) in &jobs {
         let credentials = job.credentials.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let session = QuicSession::new(credentials)?;
+            let session = QuicSession::try_from(credentials)?;
             Ok(ConnectionHandle::live(session))
         });
         commands
@@ -126,7 +128,15 @@ fn submit_close_connection(
         handle.seal();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
             if let Some(session) = handle.session {
-                session.close_and_drain().await;
+                session.sealed.store(true, Ordering::Release);
+                if let Some(dialled) = session.connection.lock().await.take() {
+                    dialled
+                        .connection
+                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                    dialled
+                        .control
+                        .close(CloseCode::Normal.as_u32().into(), b"replaced");
+                }
             }
         });
         commands
@@ -169,8 +179,15 @@ fn submit_reset_connection(
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            if let Some(session) = handle.session {
-                session.reset().await;
+            if let Some(session) = handle.session
+                && let Some(dialled) = session.connection.lock().await.take()
+            {
+                dialled
+                    .connection
+                    .close(CloseCode::Normal.as_u32().into(), b"suspended");
+                dialled
+                    .control
+                    .close(CloseCode::Normal.as_u32().into(), b"suspended");
             }
         });
         commands
