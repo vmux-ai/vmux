@@ -36,11 +36,15 @@ impl FileConversation {
         tail_bytes: u64,
         decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
-        let mut file = FileCursor::from_open(file, metadata);
-        let physical_length = file.length;
-        let identity = file.identity(&self.path)?;
-        let length = file.complete_length()?;
-        let prefix = file.read_prefix()?;
+        let physical_length = metadata.len();
+        let identity = FileIdentity::try_from((self.path.as_path(), &metadata))?.0;
+        let mut file = FileCursor {
+            file,
+            length: physical_length,
+            position: 0,
+        };
+        let length = u64::try_from(&mut file)?;
+        let prefix = Vec::<u8>::try_from(&mut file)?;
         let unchanged = known.is_none_or(|known| {
             known.identity == identity
                 && physical_length >= known.length
@@ -54,60 +58,26 @@ impl FileConversation {
         } else {
             start.saturating_add(Self::TAIL_BYTES).min(length)
         };
-        let start_aligned = file.line_boundary(start)?;
-        let end_aligned = file.line_boundary(end)?;
-        file.seek_start(start)?;
-        let window = ForwardWindow {
+        file.position = start;
+        let start_aligned = bool::try_from(&mut file)?;
+        file.position = end;
+        let end_aligned = bool::try_from(&mut file)?;
+        file.file
+            .seek(SeekFrom::Start(start))
+            .map_err(|error| error.to_string())?;
+        ReadResult::try_from(ForwardWindow {
+            path: self.path.clone(),
             file: file.file,
+            physical_length,
+            length,
+            identity,
+            prefix,
             start,
             end,
             start_aligned,
             end_aligned,
             tail,
             decoder,
-        };
-        let (messages, discarded, partial_start, consumed) = window.read()?;
-        let cursor = if tail {
-            length
-        } else {
-            partial_start.unwrap_or(consumed)
-        };
-        let mut history = Received::messages(Vec::new(), tail);
-        let before = if tail && (discarded || start > 0) {
-            messages
-                .front()
-                .map(|(_, (byte, message))| HistoryBoundary {
-                    byte: *byte,
-                    message: *message,
-                })
-                .or_else(|| {
-                    (start > 0).then_some(HistoryBoundary {
-                        byte: start,
-                        message: 0,
-                    })
-                })
-        } else {
-            None
-        };
-        let mut positions = Vec::with_capacity(messages.len());
-        for (message, position) in messages {
-            history.entries.push((None, message));
-            positions.push(position);
-        }
-        history.file = Some(FileFacts {
-            before,
-            identity,
-            prefix,
-            length: physical_length,
-            cursor,
-            positions,
-        });
-        Ok(ReadResult {
-            path: Some(self.path.clone()),
-            history,
-            watch_paths: Vec::new(),
-            cursor,
-            complete: cursor == length,
         })
     }
 
@@ -119,7 +89,14 @@ impl FileConversation {
         known: Option<&FileFacts>,
         decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
-        FilePagination(&self.path).before(file, metadata, boundary, known, decoder)
+        ReadResult::try_from(FilePagination {
+            path: &self.path,
+            file,
+            metadata,
+            boundary,
+            known,
+            decoder,
+        })
     }
 
     #[cfg(test)]
@@ -154,23 +131,29 @@ impl FileConversation {
     }
 }
 
-struct FilePagination<'a>(&'a Path);
+struct FilePagination<'a, D> {
+    path: &'a Path,
+    file: File,
+    metadata: Metadata,
+    boundary: HistoryBoundary,
+    known: Option<&'a FileFacts>,
+    decoder: D,
+}
 
-impl FilePagination<'_> {
-    fn before(
-        &self,
-        file: File,
-        metadata: Metadata,
-        boundary: HistoryBoundary,
-        known: Option<&FileFacts>,
-        decoder: impl FnMut(&str) -> Vec<Message>,
-    ) -> Result<ReadResult, String> {
-        let mut file = FileCursor::from_open(file, metadata);
-        let length = file.length;
-        let identity = file.identity(self.0)?;
-        let prefix = file.read_prefix()?;
-        if boundary.byte > length
-            || known.is_some_and(|known| {
+impl<D: FnMut(&str) -> Vec<Message>> TryFrom<FilePagination<'_, D>> for ReadResult {
+    type Error = String;
+
+    fn try_from(page: FilePagination<'_, D>) -> Result<Self, Self::Error> {
+        let length = page.metadata.len();
+        let identity = FileIdentity::try_from((page.path, &page.metadata))?.0;
+        let mut file = FileCursor {
+            file: page.file,
+            length,
+            position: 0,
+        };
+        let prefix = Vec::<u8>::try_from(&mut file)?;
+        if page.boundary.byte > length
+            || page.known.is_some_and(|known| {
                 known.identity != identity
                     || length < known.length
                     || !prefix.starts_with(&known.prefix)
@@ -178,19 +161,29 @@ impl FilePagination<'_> {
         {
             return Err("provider history changed during pagination".into());
         }
-        let end = if boundary.message > 0 {
-            file.line_end(boundary.byte)?
+        let end = if page.boundary.message > 0 {
+            file.file
+                .seek(SeekFrom::Start(page.boundary.byte))
+                .map_err(|error| error.to_string())?;
+            let mut line = Vec::new();
+            let size =
+                BufReader::new(Read::by_ref(&mut file.file).take(PROVIDER_LINE_LIMIT as u64 + 1))
+                    .read_until(b'\n', &mut line)
+                    .map_err(|error| error.to_string())?;
+            page.boundary.byte.saturating_add(size as u64).min(length)
         } else {
-            boundary.byte
+            page.boundary.byte
         };
-        let ignore = boundary.message == 0 && !file.line_boundary(boundary.byte)?;
+        file.position = page.boundary.byte;
+        let ignore = page.boundary.message == 0 && !bool::try_from(&mut file)?;
         let scanner = BackwardScanner {
             file: &mut file.file,
-            boundary,
+            boundary: page.boundary,
+            end,
             ignore,
-            decoder,
+            decoder: page.decoder,
         };
-        let (position, records) = scanner.scan(end)?;
+        let (position, records) = TryFrom::try_from(scanner)?;
         let before = if records.len() == FileConversation::TAIL_MESSAGES {
             records
                 .front()
@@ -207,7 +200,7 @@ impl FilePagination<'_> {
         } else {
             None
         };
-        if before.is_some_and(|before| before >= boundary) {
+        if before.is_some_and(|before| before >= page.boundary) {
             return Err("provider history pagination did not advance".into());
         }
         let mut history = Received::messages(Vec::new(), true);
@@ -216,7 +209,7 @@ impl FilePagination<'_> {
             history.entries.push((None, message));
             positions.push((position.byte, position.message));
         }
-        let cursor = known.map_or(length, |known| known.cursor);
+        let cursor = page.known.map_or(length, |known| known.cursor);
         history.file = Some(FileFacts {
             identity,
             prefix,
@@ -226,7 +219,7 @@ impl FilePagination<'_> {
             before,
         });
         Ok(ReadResult {
-            path: Some(self.0.to_path_buf()),
+            path: Some(page.path.to_path_buf()),
             history,
             watch_paths: Vec::new(),
             cursor,
@@ -237,80 +230,74 @@ impl FilePagination<'_> {
 
 struct FileCursor {
     file: File,
-    metadata: Metadata,
     length: u64,
+    position: u64,
 }
 
-impl FileCursor {
-    fn from_open(file: File, metadata: Metadata) -> Self {
-        let length = metadata.len();
-        Self {
-            file,
-            metadata,
-            length,
-        }
-    }
+impl TryFrom<&mut FileCursor> for Vec<u8> {
+    type Error = String;
 
-    fn identity(&self, path: &Path) -> Result<String, String> {
-        FileIdentity::try_from((path, &self.metadata)).map(|identity| identity.0)
-    }
-
-    fn seek_start(&mut self, position: u64) -> Result<(), String> {
-        self.file
-            .seek(SeekFrom::Start(position))
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-
-    fn read_prefix(&mut self) -> Result<Vec<u8>, String> {
-        self.seek_start(0)?;
+    fn try_from(cursor: &mut FileCursor) -> Result<Self, Self::Error> {
+        cursor
+            .file
+            .seek(SeekFrom::Start(0))
+            .map_err(|error| error.to_string())?;
         let mut prefix = Vec::new();
-        Read::by_ref(&mut self.file)
+        Read::by_ref(&mut cursor.file)
             .take(4096)
             .read_to_end(&mut prefix)
             .map_err(|error| error.to_string())?;
         Ok(prefix)
     }
+}
 
-    fn line_end(&mut self, offset: u64) -> Result<u64, String> {
-        self.seek_start(offset)?;
-        let mut line = Vec::new();
-        let size =
-            BufReader::new(Read::by_ref(&mut self.file).take(PROVIDER_LINE_LIMIT as u64 + 1))
-                .read_until(b'\n', &mut line)
-                .map_err(|error| error.to_string())?;
-        Ok(offset.saturating_add(size as u64).min(self.length))
-    }
+impl TryFrom<&mut FileCursor> for bool {
+    type Error = String;
 
-    fn line_boundary(&mut self, position: u64) -> Result<bool, String> {
-        if position == 0 {
+    fn try_from(cursor: &mut FileCursor) -> Result<Self, Self::Error> {
+        if cursor.position == 0 {
             return Ok(true);
         }
-        self.seek_start(position - 1)?;
+        cursor
+            .file
+            .seek(SeekFrom::Start(cursor.position - 1))
+            .map_err(|error| error.to_string())?;
         let mut byte = [0];
-        self.file
+        cursor
+            .file
             .read_exact(&mut byte)
             .map_err(|error| error.to_string())?;
         Ok(byte[0] == b'\n')
     }
+}
 
-    fn complete_length(&mut self) -> Result<u64, String> {
-        if self.length == 0 {
+impl TryFrom<&mut FileCursor> for u64 {
+    type Error = String;
+
+    fn try_from(cursor: &mut FileCursor) -> Result<Self, Self::Error> {
+        if cursor.length == 0 {
             return Ok(0);
         }
-        self.seek_start(self.length - 1)?;
+        cursor
+            .file
+            .seek(SeekFrom::Start(cursor.length - 1))
+            .map_err(|error| error.to_string())?;
         let mut last = [0];
-        self.file
+        cursor
+            .file
             .read_exact(&mut last)
             .map_err(|error| error.to_string())?;
         if last[0] == b'\n' {
-            return Ok(self.length);
+            return Ok(cursor.length);
         }
-        let search_start = self.length.saturating_sub(PROVIDER_LINE_LIMIT as u64 + 1);
-        self.seek_start(search_start)?;
+        let search_start = cursor.length.saturating_sub(PROVIDER_LINE_LIMIT as u64 + 1);
+        cursor
+            .file
+            .seek(SeekFrom::Start(search_start))
+            .map_err(|error| error.to_string())?;
         let mut trailing = Vec::new();
-        Read::by_ref(&mut self.file)
-            .take(self.length - search_start)
+        Read::by_ref(&mut cursor.file)
+            .take(cursor.length - search_start)
             .read_to_end(&mut trailing)
             .map_err(|error| error.to_string())?;
         if let Some(offset) = trailing.iter().rposition(|byte| *byte == b'\n') {
@@ -319,12 +306,17 @@ impl FileCursor {
         if search_start == 0 {
             return Ok(0);
         }
-        Ok(self.length)
+        Ok(cursor.length)
     }
 }
 
 struct ForwardWindow<D> {
+    path: PathBuf,
     file: File,
+    physical_length: u64,
+    length: u64,
+    identity: String,
+    prefix: Vec<u8>,
     start: u64,
     end: u64,
     start_aligned: bool,
@@ -333,79 +325,101 @@ struct ForwardWindow<D> {
     decoder: D,
 }
 
-impl<D: FnMut(&str) -> Vec<Message>> ForwardWindow<D> {
-    fn read(
-        mut self,
-    ) -> Result<(VecDeque<(Message, (u64, usize))>, bool, Option<u64>, u64), String> {
-        let mut reader = BufReader::new(self.file.take(self.end.saturating_sub(self.start)));
-        let skipped = if self.start > 0 && !self.start_aligned {
+impl<D: FnMut(&str) -> Vec<Message>> TryFrom<ForwardWindow<D>> for ReadResult {
+    type Error = String;
+
+    fn try_from(mut window: ForwardWindow<D>) -> Result<Self, Self::Error> {
+        let mut reader = BufReader::new(window.file.take(window.end.saturating_sub(window.start)));
+        let skipped = if window.start > 0 && !window.start_aligned {
             reader
                 .skip_until(b'\n')
                 .map_err(|error| error.to_string())? as u64
         } else {
             0
         };
-        let base = self.start.saturating_add(skipped);
+        let base = window.start.saturating_add(skipped);
         let mut messages = VecDeque::new();
         let mut lines = BoundedLines::new(reader);
         let mut discarded = false;
         let mut partial_start = None;
         while let Some(line) = lines.next() {
-            let position = base.saturating_add(lines.line_start() as u64);
-            if !self.end_aligned && base.saturating_add(lines.consumed() as u64) == self.end {
+            let position = base.saturating_add(lines.line_start as u64);
+            if !window.end_aligned && base.saturating_add(lines.consumed as u64) == window.end {
                 partial_start = Some(position);
                 break;
             }
-            for (subrecord, message) in (self.decoder)(&line).into_iter().enumerate() {
-                if self.tail && messages.len() == FileConversation::TAIL_MESSAGES {
+            for (subrecord, message) in (window.decoder)(&line).into_iter().enumerate() {
+                if window.tail && messages.len() == FileConversation::TAIL_MESSAGES {
                     messages.pop_front();
                     discarded = true;
                 }
                 messages.push_back((message, (position, subrecord)));
             }
-            if !self.tail && messages.len() >= FileConversation::TAIL_MESSAGES {
+            if !window.tail && messages.len() >= FileConversation::TAIL_MESSAGES {
                 break;
             }
         }
-        let consumed = base.saturating_add(lines.consumed() as u64).min(self.end);
-        Ok((messages, discarded, partial_start, consumed))
+        let consumed = base.saturating_add(lines.consumed as u64).min(window.end);
+        let cursor = if window.tail {
+            window.length
+        } else {
+            partial_start.unwrap_or(consumed)
+        };
+        let mut history = Received::messages(Vec::new(), window.tail);
+        let before = if window.tail && (discarded || window.start > 0) {
+            messages
+                .front()
+                .map(|(_, (byte, message))| HistoryBoundary {
+                    byte: *byte,
+                    message: *message,
+                })
+                .or_else(|| {
+                    (window.start > 0).then_some(HistoryBoundary {
+                        byte: window.start,
+                        message: 0,
+                    })
+                })
+        } else {
+            None
+        };
+        let mut positions = Vec::with_capacity(messages.len());
+        for (message, position) in messages {
+            history.entries.push((None, message));
+            positions.push(position);
+        }
+        history.file = Some(FileFacts {
+            before,
+            identity: window.identity,
+            prefix: window.prefix,
+            length: window.physical_length,
+            cursor,
+            positions,
+        });
+        Ok(ReadResult {
+            path: Some(window.path),
+            history,
+            watch_paths: Vec::new(),
+            cursor,
+            complete: cursor == window.length,
+        })
     }
 }
 
 struct BackwardScanner<'a, D> {
     file: &'a mut File,
     boundary: HistoryBoundary,
+    end: u64,
     ignore: bool,
     decoder: D,
 }
 
-impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
-    fn push_reversed_line(
-        &mut self,
-        line: &mut [u8],
-        byte_offset: u64,
-        records: &mut VecDeque<(HistoryBoundary, Message)>,
-    ) -> bool {
-        line.reverse();
-        if let Ok(text) = str::from_utf8(line) {
-            for (message, content) in (self.decoder)(text).into_iter().enumerate().rev() {
-                let record = HistoryBoundary {
-                    byte: byte_offset,
-                    message,
-                };
-                if record < self.boundary {
-                    records.push_front((record, content));
-                    if records.len() == FileConversation::TAIL_MESSAGES {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
+impl<D: FnMut(&str) -> Vec<Message>> TryFrom<BackwardScanner<'_, D>>
+    for (u64, VecDeque<(HistoryBoundary, Message)>)
+{
+    type Error = String;
 
-    fn scan(mut self, end: u64) -> Result<(u64, VecDeque<(HistoryBoundary, Message)>), String> {
-        let mut position = end;
+    fn try_from(mut scanner: BackwardScanner<'_, D>) -> Result<Self, Self::Error> {
+        let mut position = scanner.end;
         let mut scanned = 0u64;
         let mut line = Vec::new();
         let mut oversized = false;
@@ -414,10 +428,12 @@ impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
         'scan: while position > 0 {
             let start = position.saturating_sub(block.len() as u64);
             let count = (position - start) as usize;
-            self.file
+            scanner
+                .file
                 .seek(SeekFrom::Start(start))
                 .map_err(|error| error.to_string())?;
-            self.file
+            scanner
+                .file
                 .read_exact(&mut block[..count])
                 .map_err(|error| error.to_string())?;
             for index in (0..count).rev() {
@@ -425,20 +441,32 @@ impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
                 scanned += 1;
                 position = at;
                 if block[index] == b'\n' {
-                    if !self.ignore
-                        && !oversized
-                        && !line.is_empty()
-                        && self.push_reversed_line(&mut line, at + 1, &mut records)
-                    {
-                        break 'scan;
+                    if !scanner.ignore && !oversized && !line.is_empty() {
+                        line.reverse();
+                        if let Ok(text) = str::from_utf8(&line) {
+                            for (message, content) in
+                                (scanner.decoder)(text).into_iter().enumerate().rev()
+                            {
+                                let record = HistoryBoundary {
+                                    byte: at + 1,
+                                    message,
+                                };
+                                if record < scanner.boundary {
+                                    records.push_front((record, content));
+                                    if records.len() == FileConversation::TAIL_MESSAGES {
+                                        break 'scan;
+                                    }
+                                }
+                            }
+                        }
                     }
                     line.clear();
                     oversized = false;
-                    self.ignore = false;
+                    scanner.ignore = false;
                     if scanned >= FileConversation::TAIL_BYTES {
                         break 'scan;
                     }
-                } else if !self.ignore && !oversized {
+                } else if !scanner.ignore && !oversized {
                     if line.len() == PROVIDER_LINE_LIMIT {
                         line.clear();
                         oversized = true;
@@ -446,18 +474,29 @@ impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
                         line.push(block[index]);
                     }
                 }
-                if scanned >= FileConversation::TAIL_BYTES && (self.ignore || oversized) {
+                if scanned >= FileConversation::TAIL_BYTES && (scanner.ignore || oversized) {
                     break 'scan;
                 }
             }
         }
         if position == 0
-            && !self.ignore
+            && !scanner.ignore
             && !oversized
             && !line.is_empty()
             && records.len() < FileConversation::TAIL_MESSAGES
         {
-            self.push_reversed_line(&mut line, 0, &mut records);
+            line.reverse();
+            if let Ok(text) = str::from_utf8(&line) {
+                for (message, content) in (scanner.decoder)(text).into_iter().enumerate().rev() {
+                    let record = HistoryBoundary { byte: 0, message };
+                    if record < scanner.boundary {
+                        records.push_front((record, content));
+                        if records.len() == FileConversation::TAIL_MESSAGES {
+                            break;
+                        }
+                    }
+                }
+            }
         }
         Ok((position, records))
     }

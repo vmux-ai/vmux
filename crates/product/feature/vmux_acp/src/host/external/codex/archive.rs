@@ -12,15 +12,17 @@ pub(crate) struct ArchiveFailure {
     pub retryable: bool,
 }
 
-impl ArchiveFailure {
-    fn fatal(message: String) -> Self {
+impl From<String> for ArchiveFailure {
+    fn from(message: String) -> Self {
         Self {
             message,
             retryable: false,
         }
     }
+}
 
-    fn sqlite(error: rusqlite::Error) -> Self {
+impl From<rusqlite::Error> for ArchiveFailure {
+    fn from(error: rusqlite::Error) -> Self {
         let retryable = matches!(&error, rusqlite::Error::SqliteFailure(code, _) if matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked));
         Self {
             message: error.to_string(),
@@ -32,21 +34,11 @@ impl ArchiveFailure {
 #[derive(Clone)]
 pub(crate) struct CodexArchiveReadJob(pub(crate) PathBuf);
 
-impl CodexArchiveReadJob {
-    fn milliseconds(value: i64) -> i64 {
-        if value == 0 || value.abs() >= 10_000_000_000 {
-            value
-        } else {
-            value.saturating_mul(1_000)
-        }
-    }
-}
-
 impl TryFrom<CodexArchiveReadJob> for Option<HashMap<String, ArchiveState>> {
     type Error = String;
 
     fn try_from(job: CodexArchiveReadJob) -> Result<Self, Self::Error> {
-        let Some(path) = StateDatabase(&job.0).locate()? else {
+        let Some(path) = Option::<PathBuf>::try_from(StateDatabase(&job.0))? else {
             return Ok(None);
         };
         let connection = rusqlite::Connection::open_with_flags(
@@ -76,12 +68,20 @@ impl TryFrom<CodexArchiveReadJob> for Option<HashMap<String, ArchiveState>> {
         let mut archives = HashMap::new();
         for row in rows {
             let (id, archived, archived_at, updated_at) = row.map_err(|error| error.to_string())?;
-            let state = if archived {
-                ArchiveState::Archived(CodexArchiveReadJob::milliseconds(
-                    archived_at.unwrap_or(updated_at),
-                ))
+            let raw = if archived {
+                archived_at.unwrap_or(updated_at)
             } else {
-                ArchiveState::Active(CodexArchiveReadJob::milliseconds(updated_at))
+                updated_at
+            };
+            let timestamp = if raw == 0 || raw.abs() >= 10_000_000_000 {
+                raw
+            } else {
+                raw.saturating_mul(1_000)
+            };
+            let state = if archived {
+                ArchiveState::Archived(timestamp)
+            } else {
+                ArchiveState::Active(timestamp)
             };
             archives.insert(id, state);
         }
@@ -100,11 +100,10 @@ impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
     type Error = ArchiveFailure;
 
     fn try_from(job: CodexArchiveWriteJob) -> Result<Self, Self::Error> {
-        let Some(path) = StateDatabase(&job.root)
-            .locate()
-            .map_err(ArchiveFailure::fatal)?
+        let Some(path) =
+            Option::<PathBuf>::try_from(StateDatabase(&job.root)).map_err(ArchiveFailure::from)?
         else {
-            return Err(ArchiveFailure::fatal(
+            return Err(ArchiveFailure::from(
                 "Codex state database is unavailable".to_string(),
             ));
         };
@@ -114,10 +113,10 @@ impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
                 | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
                 | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
-        .map_err(ArchiveFailure::sqlite)?;
+        .map_err(ArchiveFailure::from)?;
         connection
             .busy_timeout(Duration::from_millis(500))
-            .map_err(ArchiveFailure::sqlite)?;
+            .map_err(ArchiveFailure::from)?;
         let now = UnixEpoch::from(WallClock).secs;
         let archived_at = job.archived.then_some(now);
         let changed = connection
@@ -125,14 +124,18 @@ impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
                 "UPDATE threads SET archived = ?1, archived_at = ?2, updated_at = ?3 WHERE id = ?4",
                 rusqlite::params![job.archived, archived_at, now, job.sid],
             )
-            .map_err(ArchiveFailure::sqlite)?;
+            .map_err(ArchiveFailure::from)?;
         if changed != 1 {
-            return Err(ArchiveFailure::fatal(format!(
+            return Err(ArchiveFailure::from(format!(
                 "Codex session not found: {}",
                 job.sid
             )));
         }
-        let now = CodexArchiveReadJob::milliseconds(now);
+        let now = if now == 0 || now.abs() >= 10_000_000_000 {
+            now
+        } else {
+            now.saturating_mul(1_000)
+        };
         Ok(if job.archived {
             ArchiveState::Archived(now)
         } else {
@@ -143,9 +146,11 @@ impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
 
 struct StateDatabase<'a>(&'a Path);
 
-impl StateDatabase<'_> {
-    fn locate(&self) -> Result<Option<PathBuf>, String> {
-        let entries = match self.0.read_dir() {
+impl TryFrom<StateDatabase<'_>> for Option<PathBuf> {
+    type Error = String;
+
+    fn try_from(database: StateDatabase<'_>) -> Result<Self, Self::Error> {
+        let entries = match database.0.read_dir() {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
@@ -178,7 +183,10 @@ impl StateDatabase<'_> {
         let Some((_, path)) = selected else {
             return Ok(None);
         };
-        let root = self.0.canonicalize().map_err(|error| error.to_string())?;
+        let root = database
+            .0
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
         let path = path.canonicalize().map_err(|error| error.to_string())?;
         if path.parent() != Some(root.as_path()) {
             return Err("Codex state database escaped its root".to_string());

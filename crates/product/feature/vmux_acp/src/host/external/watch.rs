@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -52,7 +53,7 @@ struct ActivationPlan {
     sources: HashSet<SourceKind>,
     watch_codex_activity: bool,
     manager: bool,
-    conversation_paths: HashSet<ConversationTarget>,
+    conversation_paths: HashSet<(ProviderSessionKey, PathBuf)>,
 }
 
 fn plan_activation(
@@ -120,10 +121,8 @@ fn plan_activation(
                 .map(|watched| watched.0.clone())
                 .unwrap_or_else(|| vec![file.0.clone()]);
             for path in paths {
-                conversation_paths.insert(ConversationTarget {
-                    session: ProviderSessionKey::new(kind.clone(), sid.clone()),
-                    path,
-                });
+                conversation_paths
+                    .insert((ProviderSessionKey::new(kind.clone(), sid.clone()), path));
             }
         }
     }
@@ -149,7 +148,14 @@ fn apply_activation(
     let sources = plan.sources.clone();
     let watch_codex_activity = plan.watch_codex_activity;
     let manager = plan.manager;
-    let conversation_paths = plan.conversation_paths.clone();
+    let conversation_paths = plan
+        .conversation_paths
+        .iter()
+        .map(|(session, path)| ConversationTarget {
+            session: session.clone(),
+            path: path.clone(),
+        })
+        .collect::<HashSet<_>>();
     if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
         for (entity, _, _) in &mut runtime {
             commands.entity(entity).despawn();

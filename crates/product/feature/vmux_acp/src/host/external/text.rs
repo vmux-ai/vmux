@@ -8,8 +8,8 @@ pub(crate) const PROVIDER_LINE_LIMIT: usize = 2 * 1024 * 1024;
 pub(crate) struct BoundedLines<R> {
     reader: R,
     remaining: usize,
-    consumed: usize,
-    line_start: usize,
+    pub(crate) consumed: usize,
+    pub(crate) line_start: usize,
 }
 
 impl<R: BufRead> BoundedLines<R> {
@@ -20,14 +20,6 @@ impl<R: BufRead> BoundedLines<R> {
             consumed: 0,
             line_start: 0,
         }
-    }
-
-    pub(crate) fn consumed(&self) -> usize {
-        self.consumed
-    }
-
-    pub(crate) fn line_start(&self) -> usize {
-        self.line_start
     }
 }
 
@@ -111,7 +103,7 @@ mod tests {
             line_start: 0,
         };
         assert_eq!(lines.next(), None);
-        assert_eq!(lines.consumed(), PROVIDER_LINE_LIMIT + 10);
+        assert_eq!(lines.consumed, PROVIDER_LINE_LIMIT + 10);
         assert_eq!(lines.remaining, 0);
     }
 }

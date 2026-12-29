@@ -16,14 +16,14 @@ pub(super) struct ConversationTarget {
     pub(super) path: PathBuf,
 }
 
-impl ConversationTarget {
-    pub(super) fn change(&self) -> SourceChange {
+impl From<&ConversationTarget> for SourceChange {
+    fn from(target: &ConversationTarget) -> Self {
         let updated_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis()
             .min(i64::MAX as u128) as i64;
-        SourceChange::ConversationActivity(self.session.clone(), updated_at)
+        SourceChange::ConversationActivity(target.session.clone(), updated_at)
     }
 }
 
@@ -53,10 +53,11 @@ impl ConversationWatch {
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
                                 for (path, previous) in &mut files {
-                                    let current = ConversationStamp::read(&path.path);
+                                    let current =
+                                        ConversationStamp::try_from(path.path.as_path()).ok();
                                     if *previous != current {
                                         *previous = current;
-                                        let _ = changes.send(path.change());
+                                        let _ = changes.send(SourceChange::from(path));
                                     }
                                 }
                                 continue;
@@ -68,9 +69,10 @@ impl ConversationWatch {
                         if files.contains_key(&path) {
                             continue;
                         }
-                        let stamp = ConversationStamp::read(&path.path);
-                        files.insert(path.clone(), stamp);
-                        let _ = changes.send(path.change());
+                        let stamp = ConversationStamp::try_from(path.path.as_path()).ok();
+                        let change = SourceChange::from(&path);
+                        files.insert(path, stamp);
+                        let _ = changes.send(change);
                     }
                 }
             });
@@ -98,15 +100,17 @@ pub(super) struct ConversationStamp {
     pub(super) modified: SystemTime,
 }
 
-impl ConversationStamp {
-    pub(super) fn read(path: &Path) -> Option<Self> {
-        let metadata = path.symlink_metadata().ok()?;
+impl TryFrom<&Path> for ConversationStamp {
+    type Error = ();
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let metadata = path.symlink_metadata().map_err(|_| ())?;
         if !metadata.file_type().is_file() {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             length: metadata.len(),
-            modified: metadata.modified().ok()?,
+            modified: metadata.modified().map_err(|_| ())?,
         })
     }
 }
