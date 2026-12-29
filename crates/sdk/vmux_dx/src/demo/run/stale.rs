@@ -65,7 +65,7 @@ impl WatchedFilesHasher<'_> {
             hasher.update(bytes);
             hasher.update([0u8]);
         }
-        HexPrefix(&hasher.finalize()).short_hex()
+        String::from(HexPrefix(&hasher.finalize()))
     }
 }
 
@@ -109,7 +109,7 @@ impl DemoScenarioHash<'_> {
         let scope = demo_ui_hash.unwrap_or("-");
         format!(
             "{base_ui_hash}:{scope}:{}",
-            HexPrefix(&hasher.finalize()).short_hex()
+            String::from(HexPrefix(&hasher.finalize()))
         )
     }
 }
@@ -167,10 +167,10 @@ impl StaleAuditor<'_> {
 
 struct HexPrefix<'a>(&'a [u8]);
 
-impl HexPrefix<'_> {
-    fn short_hex(self) -> String {
+impl From<HexPrefix<'_>> for String {
+    fn from(prefix: HexPrefix<'_>) -> Self {
         let mut out = String::with_capacity(16);
-        for byte in self.0.iter().take(8) {
+        for byte in prefix.0.iter().take(8) {
             out.push_str(&format!("{byte:02x}"));
         }
         out

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -51,7 +52,7 @@ impl ScreenshotSession {
                 original_anchor_url: None,
             },
         };
-        let snapshot = session.read_layout()?;
+        let snapshot = Value::try_from(&mut session)?;
         session.guard.original_anchor_url = LayoutSnapshot(&snapshot).anchor_url();
         session.guard.saved_layout = Some(snapshot);
         Ok(session)
@@ -70,53 +71,19 @@ impl ScreenshotSession {
         stage: &ConversationStage,
         agent: &str,
     ) -> Result<String> {
-        let wire = ConversationStageWire(stage);
-        let sid = wire.parse_started_sid(
-            &(McpToolCall {
-                name: "start_session",
-                arguments: wire.args(agent),
-            })
-            .run(&mut self.guard.mcp)?,
-        )?;
-        let deadline = SystemTime::now().checked_add(Duration::from_millis(stage.timeout_ms));
-        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            let status_raw = McpToolCall {
-                name: "session_status",
-                arguments: json!({ "sid": sid }),
-            }
-            .run(&mut self.guard.mcp)?;
-            if wire.is_ready(&sid, &status_raw)?
-                && (stage.capture_on == CaptureTrigger::AwaitingApproval
-                    || !LayoutSnapshot(&self.read_layout()?).is_loading())
-            {
-                return Ok(sid);
-            }
-            thread::sleep(Duration::from_millis(400));
-        }
-        Err(format!(
-            "Timed out waiting for ACP session '{sid}' to reach {} after {}ms",
-            stage.capture_on, stage.timeout_ms
-        )
-        .into())
+        String::try_from(ConversationStageWire {
+            stage,
+            session: self,
+            agent,
+        })
     }
 
     pub(super) fn stage(&mut self, layout: &StagedLayout, timeout_ms: u64) -> Result<bool> {
-        if let Some(url) = layout.navigate_url() {
-            let _ = McpToolCall {
-                name: "browser_navigate",
-                arguments: json!({ "url": url }),
-            }
-            .run(&mut self.guard.mcp)?;
-        }
-        LayoutStageRetry(self).run(layout)?;
-        let deadline = SystemTime::now().checked_add(Duration::from_millis(timeout_ms));
-        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            if !LayoutSnapshot(&self.read_layout()?).is_loading() {
-                return Ok(true);
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-        Ok(false)
+        bool::try_from(LayoutStageRetry {
+            session: self,
+            layout,
+            timeout_ms,
+        })
     }
 
     pub(super) fn restore(&mut self) -> Result<()> {
@@ -138,91 +105,156 @@ impl ScreenshotSession {
         self.guard.saved_layout = None;
         Ok(())
     }
+}
 
-    fn read_layout(&mut self) -> Result<Value> {
+impl TryFrom<&mut ScreenshotSession> for Value {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(session: &mut ScreenshotSession) -> Result<Self> {
         let text = McpToolCall {
             name: "read_layout",
             arguments: json!({}),
         }
-        .run(&mut self.guard.mcp)?;
+        .run(&mut session.guard.mcp)?;
         serde_json::from_str(&text)
             .map_err(|error| format!("Failed to parse read_layout snapshot: {error}").into())
     }
 }
 
-struct ConversationStageWire<'a>(&'a ConversationStage);
+struct ConversationStageWire<'a> {
+    stage: &'a ConversationStage,
+    session: &'a mut ScreenshotSession,
+    agent: &'a str,
+}
 
-impl ConversationStageWire<'_> {
-    fn args(&self, agent: &str) -> Value {
+impl TryFrom<ConversationStageWire<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(wire: ConversationStageWire<'_>) -> Result<Self> {
+        let ConversationStageWire {
+            stage,
+            session,
+            agent,
+        } = wire;
         let mut arguments = json!({
-            "prompt": self.0.prompt,
+            "prompt": stage.prompt,
             "agent": agent,
         });
-        if let Some(cwd) = &self.0.cwd
+        if let Some(cwd) = &stage.cwd
             && let Some(obj) = arguments.as_object_mut()
         {
             obj.insert("cwd".to_owned(), json!(cwd.display().to_string()));
         }
-        arguments
-    }
-
-    fn parse_started_sid(&self, raw: &str) -> Result<String> {
-        let started: Value = serde_json::from_str(raw)
+        let started_raw = McpToolCall {
+            name: "start_session",
+            arguments,
+        }
+        .run(&mut session.guard.mcp)?;
+        let started: Value = serde_json::from_str(&started_raw)
             .map_err(|error| format!("Failed to parse start_session response: {error}"))?;
-        started
+        let sid = started
             .get("sid")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
-            .ok_or_else(|| "start_session response is missing 'sid'".into())
-    }
-
-    fn is_ready(&self, sid: &str, raw: &str) -> Result<bool> {
-        let status: Value = serde_json::from_str(raw)
-            .map_err(|error| format!("Failed to parse session_status response: {error}"))?;
-        let state = status
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        if state == "error" {
-            let message = status
-                .get("error")
+            .ok_or("start_session response is missing 'sid'")?;
+        let deadline = SystemTime::now().checked_add(Duration::from_millis(stage.timeout_ms));
+        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
+            let status_raw = McpToolCall {
+                name: "session_status",
+                arguments: json!({ "sid": sid }),
+            }
+            .run(&mut session.guard.mcp)?;
+            let status: Value = serde_json::from_str(&status_raw)
+                .map_err(|error| format!("Failed to parse session_status response: {error}"))?;
+            let state = status
+                .get("state")
                 .and_then(Value::as_str)
-                .unwrap_or("unknown session error");
-            return Err(format!("ACP session '{sid}' failed: {message}").into());
+                .unwrap_or("unknown");
+            if state == "error" {
+                let message = status
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .unwrap_or("unknown session error");
+                return Err(format!("ACP session '{sid}' failed: {message}").into());
+            }
+            let assistant_messages = status
+                .get("assistant_messages")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let ready = match stage.capture_on {
+                CaptureTrigger::AwaitingApproval => state == "awaiting_approval",
+                CaptureTrigger::Complete => state == "idle" && assistant_messages > 0,
+            };
+            if ready
+                && (stage.capture_on == CaptureTrigger::AwaitingApproval
+                    || !LayoutSnapshot(&Value::try_from(&mut *session)?).is_loading())
+            {
+                return Ok(sid);
+            }
+            thread::sleep(Duration::from_millis(400));
         }
-        let assistant_messages = status
-            .get("assistant_messages")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        Ok(match self.0.capture_on {
-            CaptureTrigger::AwaitingApproval => state == "awaiting_approval",
-            CaptureTrigger::Complete => state == "idle" && assistant_messages > 0,
-        })
+        Err(format!(
+            "Timed out waiting for ACP session '{sid}' to reach {} after {}ms",
+            stage.capture_on, stage.timeout_ms
+        )
+        .into())
     }
 }
 
-struct LayoutStageRetry<'a>(&'a mut ScreenshotSession);
+struct LayoutStageRetry<'a> {
+    session: &'a mut ScreenshotSession,
+    layout: &'a StagedLayout,
+    timeout_ms: u64,
+}
 
-impl LayoutStageRetry<'_> {
-    fn run(self, layout: &StagedLayout) -> Result<()> {
+impl TryFrom<LayoutStageRetry<'_>> for bool {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(retry: LayoutStageRetry<'_>) -> Result<Self> {
+        let LayoutStageRetry {
+            session,
+            layout,
+            timeout_ms,
+        } = retry;
+        if let Some(url) = layout.navigate_url() {
+            let _ = McpToolCall {
+                name: "browser_navigate",
+                arguments: json!({ "url": url }),
+            }
+            .run(&mut session.guard.mcp)?;
+        }
         let mut last_error = None;
+        let mut updated = false;
         for attempt in 0..4 {
             if attempt > 0 {
                 thread::sleep(Duration::from_millis(800));
             }
-            let current = self.0.read_layout()?;
+            let current = Value::try_from(&mut *session)?;
             let staged = layout.build(&current)?;
             match (McpToolCall {
                 name: "update_layout",
                 arguments: staged,
             })
-            .run(&mut self.0.guard.mcp)
+            .run(&mut session.guard.mcp)
             {
-                Ok(_) => return Ok(()),
+                Ok(_) => {
+                    updated = true;
+                    break;
+                }
                 Err(error) => last_error = Some(error),
             }
         }
-        Err(last_error.unwrap_or_else(|| "Failed to stage screenshot layout".into()))
+        if !updated {
+            return Err(last_error.unwrap_or_else(|| "Failed to stage screenshot layout".into()));
+        }
+        let deadline = SystemTime::now().checked_add(Duration::from_millis(timeout_ms));
+        while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
+            if !LayoutSnapshot(&Value::try_from(&mut *session)?).is_loading() {
+                return Ok(true);
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        Ok(false)
     }
 }

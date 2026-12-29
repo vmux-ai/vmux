@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -9,14 +10,14 @@ use crate::Result;
 
 pub(crate) type McpWire = (Child, ChildStdin, BufReader<ChildStdout>, u64);
 
-pub(crate) struct DemoMcp(McpWire);
+pub(crate) struct DemoMcp(pub(crate) McpWire);
 
-impl DemoMcp {
-    pub(crate) fn connect(
-        cli_bin: &Path,
-        profile: &str,
-        env_map: &BTreeMap<String, String>,
-    ) -> Result<McpWire> {
+impl TryFrom<(&Path, &str, &BTreeMap<String, String>)> for DemoMcp {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (cli_bin, profile, env_map): (&Path, &str, &BTreeMap<String, String>),
+    ) -> Result<Self> {
         let mut cmd = Command::new(cli_bin);
         cmd.args(["mcp", "--full-tools", "--profile", profile])
             .envs(env_map)
@@ -49,7 +50,7 @@ impl DemoMcp {
             Ok((stdin, stdout))
         })();
         match init_result {
-            Ok((stdin, stdout)) => Ok(Self((child, stdin, stdout, 2u64)).0),
+            Ok((stdin, stdout)) => Ok(Self((child, stdin, stdout, 2u64))),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -57,7 +58,9 @@ impl DemoMcp {
             }
         }
     }
+}
 
+impl DemoMcp {
     pub(crate) fn disconnect(wire: McpWire) {
         let mut session = Self(wire);
         let _ = session.0.0.kill();

@@ -195,8 +195,12 @@ impl DemoSessionConnector<'_> {
     pub(crate) fn connect_until_ready(self, max_attempts: u32) -> Result<DemoSession> {
         let mut last_error = String::from("desktop MCP did not respond before timeout");
         for _ in 0..max_attempts.max(1) {
-            match DemoMcp::connect(self.cli_bin, &self.catalog.defaults.profile, self.env_map) {
-                Ok(wire) => {
+            match DemoMcp::try_from((
+                self.cli_bin,
+                self.catalog.defaults.profile.as_str(),
+                self.env_map,
+            )) {
+                Ok(DemoMcp(wire)) => {
                     let mut session = DemoSession::new(wire);
                     if let Some(snap) = session.wait_settled(4.0)
                         && snap
@@ -225,7 +229,7 @@ pub(crate) struct SplitLayoutStager<'a> {
 }
 
 impl SplitLayoutStager<'_> {
-    pub(crate) fn split_beside(mut self, kind: &str, direction: Option<&str>, weights: &[f64]) {
+    pub(crate) fn split_beside(self, kind: &str, direction: Option<&str>, weights: &[f64]) {
         let Ok((false, txt)) = self.session.call("read_layout", json!({})) else {
             return;
         };
@@ -267,23 +271,19 @@ impl SplitLayoutStager<'_> {
             json!({ "tabs": tabs, "focused": snap["focused"] }),
         );
         if kind == "editor" {
-            self.nudge_editor(idx);
-        }
-    }
-
-    fn nudge_editor(&mut self, idx: usize) {
-        thread::sleep(Duration::from_millis(800));
-        if let Ok((false, next_txt)) = self.session.call("read_layout", json!({}))
-            && let Ok(mut next_snap) = serde_json::from_str::<Value>(&next_txt)
-            && let Some(next_tabs) = next_snap.get_mut("tabs").and_then(Value::as_array_mut)
-            && let Some(tab) = next_tabs.get_mut(idx)
-            && let Some(root) = tab.get_mut("root")
-        {
-            root["flex_weights"] = json!([0.96, 1.04]);
-            let _ = self.session.call(
-                "update_layout",
-                json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
-            );
+            thread::sleep(Duration::from_millis(800));
+            if let Ok((false, next_txt)) = self.session.call("read_layout", json!({}))
+                && let Ok(mut next_snap) = serde_json::from_str::<Value>(&next_txt)
+                && let Some(next_tabs) = next_snap.get_mut("tabs").and_then(Value::as_array_mut)
+                && let Some(tab) = next_tabs.get_mut(idx)
+                && let Some(root) = tab.get_mut("root")
+            {
+                root["flex_weights"] = json!([0.96, 1.04]);
+                let _ = self.session.call(
+                    "update_layout",
+                    json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
+                );
+            }
         }
     }
 }

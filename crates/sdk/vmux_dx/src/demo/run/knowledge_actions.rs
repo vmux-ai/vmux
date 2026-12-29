@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::thread;
 use std::time::Duration;
 
@@ -14,73 +15,81 @@ pub(crate) struct DemoKnowledgeActions<'a> {
     pub step: &'a StepSpec,
 }
 
-impl DemoKnowledgeActions<'_> {
-    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
-        match self.step.action.as_str() {
-            "write_knowledge" => self.run_write(hold),
-            "patch_knowledge" => self.run_patch(hold),
+impl TryFrom<(DemoKnowledgeActions<'_>, Duration)> for SegmentKind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((actions, hold): (DemoKnowledgeActions<'_>, Duration)) -> Result<Self> {
+        match actions.step.action.as_str() {
+            "write_knowledge" => {
+                let title = actions
+                    .step
+                    .title
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("write_knowledge step requires title")?;
+                let content = actions
+                    .step
+                    .value
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("write_knowledge step requires value")?;
+                let mut args = json!({ "title": title, "content": content });
+                if let Some(path) = actions
+                    .step
+                    .path
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                {
+                    args["path"] = json!(path);
+                }
+                let (err, txt) = actions.session.call("write_knowledge", args)?;
+                if err {
+                    return Err(format!("write_knowledge failed: {txt}").into());
+                }
+                let _ = actions.session.wait_settled(12.0);
+                thread::sleep(hold);
+                Ok(Self::Action)
+            }
+            "patch_knowledge" => {
+                let path = actions
+                    .step
+                    .path
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("patch_knowledge step requires path")?;
+                let content = actions
+                    .step
+                    .value
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("patch_knowledge step requires value")?;
+                let mut args = json!({ "path": path, "content": content });
+                if let Some(section) = actions
+                    .step
+                    .section
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                {
+                    args["section"] = json!(section);
+                }
+                if let Some(mode) = actions
+                    .step
+                    .mode
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                {
+                    args["mode"] = json!(mode);
+                }
+                let (err, txt) = actions.session.call("patch_knowledge", args)?;
+                if err {
+                    return Err(format!("patch_knowledge failed: {txt}").into());
+                }
+                let _ = actions.session.wait_settled(12.0);
+                thread::sleep(hold);
+                Ok(Self::Action)
+            }
             other => Err(format!("unknown knowledge step action '{other}'").into()),
         }
-    }
-
-    fn run_write(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let title = self
-            .step
-            .title
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("write_knowledge step requires title")?;
-        let content = self
-            .step
-            .value
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("write_knowledge step requires value")?;
-        let mut args = json!({ "title": title, "content": content });
-        if let Some(path) = self.step.path.as_deref().filter(|v| !v.trim().is_empty()) {
-            args["path"] = json!(path);
-        }
-        let (err, txt) = self.session.call("write_knowledge", args)?;
-        if err {
-            return Err(format!("write_knowledge failed: {txt}").into());
-        }
-        let _ = self.session.wait_settled(12.0);
-        thread::sleep(hold);
-        Ok(SegmentKind::Action)
-    }
-
-    fn run_patch(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let path = self
-            .step
-            .path
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("patch_knowledge step requires path")?;
-        let content = self
-            .step
-            .value
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("patch_knowledge step requires value")?;
-        let mut args = json!({ "path": path, "content": content });
-        if let Some(section) = self
-            .step
-            .section
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-        {
-            args["section"] = json!(section);
-        }
-        if let Some(mode) = self.step.mode.as_deref().filter(|v| !v.trim().is_empty()) {
-            args["mode"] = json!(mode);
-        }
-        let (err, txt) = self.session.call("patch_knowledge", args)?;
-        if err {
-            return Err(format!("patch_knowledge failed: {txt}").into());
-        }
-        let _ = self.session.wait_settled(12.0);
-        thread::sleep(hold);
-        Ok(SegmentKind::Action)
     }
 }
 
