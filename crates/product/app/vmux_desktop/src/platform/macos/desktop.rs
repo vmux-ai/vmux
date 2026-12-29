@@ -1,3 +1,5 @@
+use std::env::{self, consts};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
@@ -25,9 +27,9 @@ fn configure(
     mut commands: Commands,
 ) {
     let layout = CefLayoutQuery {
-        exe_path: std::env::current_exe().ok(),
+        exe_path: env::current_exe().ok(),
         cef_path_env: env.cef_path.clone(),
-        arch: std::env::consts::ARCH.to_string(),
+        arch: consts::ARCH.to_string(),
         ..Default::default()
     }
     .resolve_macos();

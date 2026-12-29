@@ -1,3 +1,5 @@
+use std::ptr;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use objc2::rc::Retained;
@@ -97,8 +99,8 @@ fn sync_edit_items(
         return;
     };
     let current = EditMenuHandles::current_main_menu();
-    let same_menu = handles.main_menu.as_deref().map(std::ptr::from_ref)
-        == current.as_deref().map(std::ptr::from_ref);
+    let same_menu =
+        handles.main_menu.as_deref().map(ptr::from_ref) == current.as_deref().map(ptr::from_ref);
     let refreshed = if !same_menu || handles.items.is_empty() {
         handles.main_menu = current;
         handles.items = handles

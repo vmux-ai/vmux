@@ -3,12 +3,16 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::SystemParam;
 use bevy_window::prelude::*;
 use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 use vmux_command::WriteCommandRequests;
+use vmux_contract::TuiWindow;
+use vmux_ecs::Active;
+use vmux_flex::NodeRect;
 use vmux_flex::prelude::ComputedNode;
 use vmux_input::RecordingSettings;
+use vmux_layout::protocol::NodeKind;
+use vmux_layout::window::WindowHost;
 use vmux_profile::ActiveProfileQuery;
 use vmux_profile::Product;
 
@@ -63,6 +67,7 @@ impl Plugin for CapturePlugin {
                 Update,
                 (
                     forward_recording_start_requests,
+                    arm_recording_profile_guard,
                     forward_recording_stop_requests,
                     watch_recording_profile,
                 )
@@ -81,67 +86,6 @@ impl Plugin for CapturePlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct CaptureSource<'w, 's> {
-    focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
-    hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
-    windows: Query<'w, 's, (Entity, &'static Window)>,
-    nodes: Query<'w, 's, &'static ComputedNode>,
-    parents: Query<'w, 's, &'static ChildOf>,
-}
-
-impl CaptureSource<'_, '_> {
-    fn resolve(&self, pane: Option<&str>) -> Result<CaptureTarget, String> {
-        let pane_window = pane.and_then(|id| {
-            let (_, bits) = vmux_layout::protocol::NodeKind::parse_id(id).ok()?;
-            self.hierarchy.get(Entity::try_from_bits(bits)?)
-        });
-        let window = pane_window
-            .or(self.focused_window.entity())
-            .ok_or_else(|| "no focused vmux window".to_string())?;
-        let (_, native_window) = self
-            .windows
-            .get(window)
-            .map_err(|_| "focused vmux window not found".to_string())?;
-        let size = CaptureSize::new(
-            native_window.resolution.physical_width(),
-            native_window.resolution.physical_height(),
-        );
-        let crop = match pane {
-            Some(id) => Some(
-                self.crop(id, size)
-                    .ok_or_else(|| format!("pane not found: {id}"))?,
-            ),
-            None => None,
-        };
-        Ok(CaptureTarget {
-            window,
-            size,
-            scale: native_window.resolution.scale_factor() as f64,
-            crop,
-        })
-    }
-
-    fn crop(&self, id: &str, image: CaptureSize) -> Option<CropRect> {
-        let (_, bits) = vmux_layout::protocol::NodeKind::parse_id(id).ok()?;
-        let mut entity = Entity::try_from_bits(bits)?;
-        for _ in 0..8 {
-            if let Ok(&computed) = self.nodes.get(entity) {
-                let min = vmux_flex::NodeRect::from(computed).min();
-                return Some(CropRect::clamp(
-                    min.x,
-                    min.y,
-                    computed.size.x,
-                    computed.size.y,
-                    image,
-                ));
-            }
-            entity = self.parents.get(entity).ok()?.get();
-        }
-        None
-    }
-}
-
 #[cfg(feature = "screenshots")]
 fn forward_screenshot_requests(
     mut requests: MessageReader<ScreenshotRequest>,
@@ -149,55 +93,91 @@ fn forward_screenshot_requests(
     mut responses: MessageWriter<ScreenshotResponse>,
     settings: Query<&RecordingSettings>,
     profiles: Query<ActiveProfileQuery>,
-    source: CaptureSource,
+    windows: Query<(Entity, &Window, Has<Active>, Has<TuiWindow>)>,
+    nodes: Query<(Option<&ComputedNode>, Option<&ChildOf>, Option<&WindowHost>)>,
 ) {
     let custom_dir = settings
         .iter()
         .next()
-        .and_then(|settings| settings.output_dir.as_deref())
+        .and_then(|s| s.output_dir.as_deref())
         .map(str::trim)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
-    let base_dir: Result<PathBuf, String> = match custom_dir {
-        Some(path) => Ok(path),
-        None => profiles
-            .single()
-            .map(|profile| profile.directories.0.recording())
-            .map_err(|_| "no active capture profile".to_string()),
-    };
+    let focused_window = windows
+        .iter()
+        .find(|(_, _, active, tui)| *active && !*tui)
+        .map(|(entity, ..)| entity);
     for req in requests.read() {
-        if !Product::screen() {
-            responses.write(ScreenshotResponse {
+        let resolved: Result<CaptureScreenshotRequest, String> = 'resolve: {
+            if !Product::screen() {
+                break 'resolve Err("Screen capture is disabled by this application.".into());
+            }
+            let pane = req.pane.as_deref();
+            let (mut pane_window, mut computed) = (None, None);
+            if let Some(mut entity) = pane
+                .and_then(|id| NodeKind::parse_id(id).ok())
+                .and_then(|(_, bits)| Entity::try_from_bits(bits))
+            {
+                let mut depth = 0usize;
+                while let Ok((node, parent, host)) = nodes.get(entity) {
+                    if depth < 8 {
+                        computed = computed.or(node.copied());
+                    }
+                    pane_window = pane_window.or(host.map(|host| host.0));
+                    if pane_window.is_some() && (computed.is_some() || depth >= 7) {
+                        break;
+                    }
+                    let Some(parent) = parent else { break };
+                    entity = parent.get();
+                    depth += 1;
+                }
+            }
+            let Some(window) = pane_window.or(focused_window) else {
+                break 'resolve Err("no focused vmux window".into());
+            };
+            let Ok((_, native_window, _, _)) = windows.get(window) else {
+                break 'resolve Err("focused vmux window not found".into());
+            };
+            let res = &native_window.resolution;
+            let size = CaptureSize::new(res.physical_width(), res.physical_height());
+            let crop = if let Some(id) = pane {
+                let Some(n) = computed else {
+                    break 'resolve Err(format!("pane not found: {id}"));
+                };
+                let min = NodeRect::from(n).min();
+                Some(CropRect::clamp(min.x, min.y, n.size.x, n.size.y, size))
+            } else {
+                None
+            };
+            let output_dir = match custom_dir.clone() {
+                Some(path) => path,
+                None => match profiles.single() {
+                    Ok(profile) => profile.directories.0.recording(),
+                    Err(_) => break 'resolve Err("no active capture profile".into()),
+                },
+            };
+            Ok(CaptureScreenshotRequest {
                 request_id: req.request_id,
-                result: Err("Screen capture is disabled by this application.".into()),
-            });
-            continue;
-        }
-        let target = match source.resolve(req.pane.as_deref()) {
-            Ok(target) => target,
+                target: CaptureTarget {
+                    window,
+                    size,
+                    scale: res.scale_factor() as f64,
+                    crop,
+                },
+                output_dir,
+            })
+        };
+        match resolved {
+            Ok(request) => {
+                capture_requests.write(request);
+            }
             Err(message) => {
                 responses.write(ScreenshotResponse {
                     request_id: req.request_id,
                     result: Err(message),
                 });
-                continue;
             }
-        };
-        let output_dir = match &base_dir {
-            Ok(path) => path.clone(),
-            Err(message) => {
-                responses.write(ScreenshotResponse {
-                    request_id: req.request_id,
-                    result: Err(message.clone()),
-                });
-                continue;
-            }
-        };
-        capture_requests.write(CaptureScreenshotRequest {
-            request_id: req.request_id,
-            target,
-            output_dir,
-        });
+        }
     }
 }
 
@@ -243,66 +223,121 @@ fn forward_recording_start_requests(
     mut requests: MessageReader<RecordStartRequest>,
     mut capture_requests: MessageWriter<CaptureRecordingStartRequest>,
     mut responses: MessageWriter<RecordStartResponse>,
-    mut guard: Query<&mut RecordingProfileGuard>,
-    status: Query<&RecordingStatus>,
     settings: Query<&RecordingSettings>,
     profiles: Query<ActiveProfileQuery>,
-    source: CaptureSource,
+    windows: Query<(Entity, &Window, Has<Active>, Has<TuiWindow>)>,
+    nodes: Query<(Option<&ComputedNode>, Option<&ChildOf>, Option<&WindowHost>)>,
 ) {
+    let focused_window = windows
+        .iter()
+        .find(|(_, _, active, tui)| *active && !*tui)
+        .map(|(entity, ..)| entity);
     for request in requests.read() {
-        if !Product::screen() {
-            responses.write(RecordStartResponse {
+        let resolved: Result<CaptureRecordingStartRequest, String> = 'resolve: {
+            if !Product::screen() {
+                break 'resolve Err("Screen recording is disabled by this application.".into());
+            }
+            let pane = request.pane.as_deref();
+            let (mut pane_window, mut computed) = (None, None);
+            if let Some(mut entity) = pane
+                .and_then(|id| NodeKind::parse_id(id).ok())
+                .and_then(|(_, bits)| Entity::try_from_bits(bits))
+            {
+                let mut depth = 0usize;
+                while let Ok((node, parent, host)) = nodes.get(entity) {
+                    if depth < 8 {
+                        computed = computed.or(node.copied());
+                    }
+                    pane_window = pane_window.or(host.map(|host| host.0));
+                    if pane_window.is_some() && (computed.is_some() || depth >= 7) {
+                        break;
+                    }
+                    let Some(parent) = parent else { break };
+                    entity = parent.get();
+                    depth += 1;
+                }
+            }
+            let Some(window) = pane_window.or(focused_window) else {
+                break 'resolve Err("no focused vmux window".into());
+            };
+            let Ok((_, native_window, _, _)) = windows.get(window) else {
+                break 'resolve Err("focused vmux window not found".into());
+            };
+            let res = &native_window.resolution;
+            let size = CaptureSize::new(res.physical_width(), res.physical_height());
+            let crop = if let Some(id) = pane {
+                let Some(n) = computed else {
+                    break 'resolve Err(format!("pane not found: {id}"));
+                };
+                let min = NodeRect::from(n).min();
+                Some(CropRect::clamp(min.x, min.y, n.size.x, n.size.y, size))
+            } else {
+                None
+            };
+            let Ok(current) = profiles.single() else {
+                break 'resolve Err("no active recording profile".into());
+            };
+            let paths = &current.directories.0;
+            let output_dir = settings
+                .iter()
+                .next()
+                .and_then(|s| s.output_dir.as_deref())
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| paths.recording());
+            Ok(CaptureRecordingStartRequest {
                 request_id: request.request_id,
-                result: Err("Screen recording is disabled by this application.".into()),
-            });
-            continue;
-        }
-        let target = match source.resolve(request.pane.as_deref()) {
-            Ok(target) => target,
+                target: CaptureTarget {
+                    window,
+                    size,
+                    scale: res.scale_factor() as f64,
+                    crop,
+                },
+                output_dir,
+                temporary_root: paths.recording(),
+                gif: request.gif,
+                max_secs: request.max_secs,
+                show_cursor: request.show_cursor,
+            })
+        };
+        match resolved {
+            Ok(start) => {
+                capture_requests.write(start);
+            }
             Err(error) => {
                 responses.write(RecordStartResponse {
                     request_id: request.request_id,
                     result: Err(error),
                 });
-                continue;
             }
-        };
-        let Ok(current) = profiles.single() else {
-            responses.write(RecordStartResponse {
-                request_id: request.request_id,
-                result: Err("no active recording profile".into()),
-            });
-            continue;
-        };
-        let (owner, identity, paths) = (current.entity, &current.profile.0, &current.directories.0);
-        let output_dir = settings
-            .iter()
-            .next()
-            .and_then(|settings| settings.output_dir.as_deref())
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| paths.recording());
-        let idle = status
-            .single()
-            .is_ok_and(|recording| matches!(recording, RecordingStatus::Idle));
-        if let Ok(mut guard) = guard.single_mut()
-            && (guard.0.is_none() || idle)
-        {
-            guard.0 = Some(RecordingProfileScope {
-                entity: EntityTarget::new(owner),
-                identity: identity.clone(),
-                namespace: paths.shared_data(),
-            });
         }
-        capture_requests.write(CaptureRecordingStartRequest {
-            request_id: request.request_id,
-            target,
-            output_dir,
-            temporary_root: paths.recording(),
-            gif: request.gif,
-            max_secs: request.max_secs,
-            show_cursor: request.show_cursor,
+    }
+}
+
+#[cfg(feature = "recording")]
+fn arm_recording_profile_guard(
+    mut started: MessageReader<CaptureRecordingStartRequest>,
+    mut guard: Query<&mut RecordingProfileGuard>,
+    status: Query<&RecordingStatus>,
+    profiles: Query<ActiveProfileQuery>,
+) {
+    if started.read().next().is_none() {
+        return;
+    }
+    let Ok(current) = profiles.single() else {
+        return;
+    };
+    let idle = status
+        .single()
+        .is_ok_and(|recording| matches!(recording, RecordingStatus::Idle));
+    if let Ok(mut guard) = guard.single_mut()
+        && (guard.0.is_none() || idle)
+    {
+        guard.0 = Some(RecordingProfileScope {
+            entity: EntityTarget::new(current.entity),
+            identity: current.profile.0.clone(),
+            namespace: current.directories.0.shared_data(),
         });
     }
 }
@@ -388,6 +423,7 @@ fn forward_recording_stop_responses(
 
 #[cfg(all(test, feature = "screenshots"))]
 mod tests {
+    use bevy_state::app::StatesPlugin;
     use vmux_ecs::time::TimePlugin;
 
     use super::*;
@@ -398,13 +434,13 @@ mod tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy_state::app::StatesPlugin,
+            StatesPlugin,
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()
         .add_message::<ScreenshotResponse>();
         app.world_mut().spawn(RecordingSettings::default());
-        app.world_mut().spawn((Window::default(), vmux_ecs::Active));
+        app.world_mut().spawn((Window::default(), Active));
         app.world_mut().write_message(ScreenshotRequest {
             request_id: [41; 16],
             pane: None,
@@ -429,13 +465,13 @@ mod tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy_state::app::StatesPlugin,
+            StatesPlugin,
             CapturePlugin,
         ))
         .add_message::<ScreenshotRequest>()
         .add_message::<ScreenshotResponse>();
         app.world_mut().spawn(RecordingSettings::default());
-        app.world_mut().spawn((Window::default(), vmux_ecs::Active));
+        app.world_mut().spawn((Window::default(), Active));
         for (idx, pane) in ["pane:0", "pane:4294967296"].into_iter().enumerate() {
             app.world_mut().write_message(ScreenshotRequest {
                 request_id: [idx as u8 + 1; 16],

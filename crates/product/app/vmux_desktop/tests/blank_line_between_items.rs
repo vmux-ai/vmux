@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 const ITEM_KEYWORDS: &[&str] = &[
@@ -104,7 +105,7 @@ fn starts_an_item(lines: &[&str], index: usize) -> bool {
 }
 
 fn walk(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -115,7 +116,7 @@ fn walk(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
             }
             walk(&path, visit);
         } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs")
-            && let Ok(source) = std::fs::read_to_string(&path)
+            && let Ok(source) = fs::read_to_string(&path)
         {
             visit(&path, &source);
         }

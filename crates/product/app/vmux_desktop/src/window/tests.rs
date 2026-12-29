@@ -2,6 +2,9 @@ use super::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::system::SystemState;
 use bevy_window::OnMonitor;
+use vmux_layout::settings::LayoutSettings;
+use vmux_layout::space::Space;
+use vmux_layout::window::{WindowHierarchy, WindowLayoutPlugin};
 
 fn test_monitor(x: i32, y: i32, width: u32, height: u32) -> Monitor {
     Monitor {
@@ -135,9 +138,8 @@ fn new_window_builds_its_layout_in_the_request_frame() {
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<crate::runtime::HideAllWindowsRequest>()
-        .add_plugins((vmux_layout::window::WindowLayoutPlugin, WindowPlugin));
-    app.world_mut()
-        .spawn(vmux_layout::settings::LayoutSettings::default());
+        .add_plugins((WindowLayoutPlugin, WindowPlugin));
+    app.world_mut().spawn(LayoutSettings::default());
     app.world_mut()
         .spawn((Window::default(), PrimaryWindow, vmux_ecs::Active));
     app.update();
@@ -159,10 +161,7 @@ fn new_window_builds_its_layout_in_the_request_frame() {
         .any(|(_, host)| host.0 == new_window);
     let has_space = {
         let world = app.world_mut();
-        let mut state = SystemState::<(
-            vmux_layout::window::WindowHierarchy,
-            Query<Entity, With<vmux_layout::space::Space>>,
-        )>::new(world);
+        let mut state = SystemState::<(WindowHierarchy, Query<Entity, With<Space>>)>::new(world);
         let (hierarchy, spaces) = state.get(world).unwrap();
         spaces
             .iter()

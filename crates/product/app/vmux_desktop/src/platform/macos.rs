@@ -1,3 +1,4 @@
+use std::env;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
@@ -19,9 +20,12 @@ use objc2_foundation::{NSNotification, NSNotificationCenter, NSObjectProtocol};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::overlay::PopupDismissRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
 use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
+use vmux_layout::pane::{Pane, PaneSplit};
+use vmux_layout::window::WindowHierarchy;
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::boot_status::SplashStatus;
@@ -71,7 +75,7 @@ impl From<()> for AfterPanicHook {
 
 impl From<()> for DesktopEnvConfig {
     fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 
@@ -92,7 +96,7 @@ impl Plugin for MacosRuntimePlugin {
             ))
             .add_observer(attach_activation)
             .add_systems(PostStartup, seed)
-            .add_message::<vmux_contract::overlay::PopupDismissRequest>()
+            .add_message::<PopupDismissRequest>()
             .add_message::<KeyWindowRequest>()
             .add_systems(Update, activate.run_if(not(on_message::<AppExit>)))
             .add_systems(
@@ -256,7 +260,7 @@ fn grab_key_window_on_pane_hover(
     env: Option<Res<DesktopEnvConfig>>,
     mut events: MessageReader<PointerUpdated>,
     windows: Query<&Window>,
-    hierarchy: vmux_layout::window::WindowHierarchy,
+    hierarchy: WindowHierarchy,
     popup_windows: Query<
         Option<&HostWindow>,
         (
@@ -264,13 +268,7 @@ fn grab_key_window_on_pane_hover(
             With<vmux_ecs::KeyboardOwner>,
         ),
     >,
-    panes: Query<
-        (Entity, &ComputedNode),
-        (
-            With<vmux_layout::pane::Pane>,
-            Without<vmux_layout::pane::PaneSplit>,
-        ),
-    >,
+    panes: Query<(Entity, &ComputedNode), (With<Pane>, Without<PaneSplit>)>,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
     if env.as_deref().map_or_else(

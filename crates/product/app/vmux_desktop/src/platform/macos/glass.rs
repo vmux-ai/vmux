@@ -4,7 +4,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_layout::window::ToggleFullscreenRequest;
+use vmux_layout::window::{
+    FocusedWindow, ToggleFullscreenRequest, WINDOW_BACKGROUND_DARK_SRGB,
+    WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
+};
 use vmux_window::macos_glass::{
     Backdrop, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet, Surface,
     ToggleNativeFullscreen,
@@ -204,7 +207,7 @@ fn activate_revealed_window(
 }
 
 fn toggle_fullscreen(
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut reader: MessageReader<ToggleFullscreenRequest>,
     mut commands: Commands,
 ) {
@@ -216,7 +219,7 @@ fn toggle_fullscreen(
 }
 
 fn sync_window_visibility(
-    mut clear_colors: Query<&mut vmux_layout::window::WindowBackground>,
+    mut clear_colors: Query<&mut WindowBackground>,
     appearance: Single<&vmux_setting::ResolvedColorScheme>,
     mut window_q: Query<(
         Entity,
@@ -225,7 +228,7 @@ fn sync_window_visibility(
         &GlassInstalled,
         &mut Backdrop,
     )>,
-    focused_window: vmux_layout::window::FocusedWindow,
+    focused_window: FocusedWindow,
     mut exit_fullscreen: MessageReader<crate::window::ExitFullscreenRequest>,
     mut shortcut: MessageReader<vmux_input::ExitFullscreenShortcut>,
     mut commands: Commands,
@@ -267,8 +270,8 @@ fn sync_window_visibility(
     }
 
     let [r, g, b] = match appearance.0 {
-        vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
-        vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
+        vmux_setting::ResolvedScheme::Light => WINDOW_BACKGROUND_LIGHT_SRGB,
+        vmux_setting::ResolvedScheme::Dark => WINDOW_BACKGROUND_DARK_SRGB,
     };
     let solid = focused_fullscreen || DesktopEnvConfig::from(()).background;
     let want_clear = if solid {
@@ -292,8 +295,8 @@ fn keep_surface_background(
     wallpapers: Query<&super::desktop::BackgroundWallpaper>,
 ) {
     let background = match appearance.0 {
-        vmux_setting::ResolvedScheme::Light => vmux_layout::window::WINDOW_BACKGROUND_LIGHT_SRGB,
-        vmux_setting::ResolvedScheme::Dark => vmux_layout::window::WINDOW_BACKGROUND_DARK_SRGB,
+        vmux_setting::ResolvedScheme::Light => WINDOW_BACKGROUND_LIGHT_SRGB,
+        vmux_setting::ResolvedScheme::Dark => WINDOW_BACKGROUND_DARK_SRGB,
     };
     let background_mode = DesktopEnvConfig::from(()).background;
     let wallpaper = background_mode

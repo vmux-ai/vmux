@@ -41,6 +41,7 @@ fn sync(
 mod tests {
     use super::*;
     use vmux_api::bookmark::BookmarkFolderSettings;
+    use vmux_feature::settings::SettingsSection;
 
     #[test]
     fn syncs_browser_settings_into_bookmark_defaults_on_startup_and_update() {
@@ -75,7 +76,7 @@ mod tests {
         assert_eq!(defaults.folders.len(), 1);
         assert_eq!(defaults.folders[0].name, "Work");
 
-        <BrowserSettings as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+        <BrowserSettings as SettingsSection>::get_mut_in(app.world_mut())
             .unwrap()
             .bookmarks
             .push("vmux://git/".into());

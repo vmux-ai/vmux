@@ -1,4 +1,4 @@
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -8,6 +8,8 @@ use bevy_math::prelude::*;
 use objc2::MainThreadMarker;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSEventType, NSWindow};
+use tokio::sync::Notify;
+use tokio::time;
 use vmux_api::input::KeyModifiers;
 use vmux_browser::{
     WindowedPageChanged, WindowedPageEdgeContains, WindowedPageFrames, WindowedPagePointQuery,
@@ -17,6 +19,7 @@ use vmux_ecs::time::Clock;
 use vmux_input::{
     NativeWheelInput, PointerButtons, PointerInbox, PointerInput, WheelInbox, WheelPhase,
 };
+use vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH;
 
 use super::window_input::WindowInputInbox;
 use super::window_interaction::WindowTitlebarGesture;
@@ -24,7 +27,7 @@ use super::window_interaction::WindowTitlebarGesture;
 #[derive(Clone)]
 pub(super) struct WakeThrottle {
     pending_interval_ns: Arc<AtomicU64>,
-    notify: Arc<tokio::sync::Notify>,
+    notify: Arc<Notify>,
 }
 
 impl WakeThrottle {
@@ -34,7 +37,7 @@ impl WakeThrottle {
     ) -> Self {
         let pending_interval_ns = Arc::new(AtomicU64::new(u64::MAX));
         let task_pending_interval_ns = Arc::clone(&pending_interval_ns);
-        let notify = Arc::new(tokio::sync::Notify::new());
+        let notify = Arc::new(Notify::new());
         let task_notify = Arc::clone(&notify);
         runtime.handle.spawn(async move {
             let mut last_fire: Option<Instant> = None;
@@ -49,7 +52,7 @@ impl WakeThrottle {
                     if let Some(last) = last_fire {
                         let elapsed = Clock::real().now().saturating_duration_since(last);
                         if elapsed < interval
-                            && tokio::time::timeout(interval - elapsed, task_notify.notified())
+                            && time::timeout(interval - elapsed, task_notify.notified())
                                 .await
                                 .is_ok()
                         {
@@ -123,7 +126,7 @@ impl InputWake {
             bool::from(WindowedPageEdgeContains {
                 mailbox: &self.windowed_frames.0,
                 point: position,
-                margin: vmux_layout::pane::RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
+                margin: RESIZE_GRIP_MINIMUM_WIDTH * scale * 0.5,
             })
         });
         let over_grip = position.is_some_and(|position| windows.grip_inside(source, position));
@@ -378,7 +381,7 @@ impl InputMonitor {
             motion,
         );
         if capture {
-            return std::ptr::null_mut();
+            return ptr::null_mut();
         }
         event.as_ptr()
     }

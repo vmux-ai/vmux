@@ -1,5 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+#[cfg(feature = "tray")]
+use bevy_state::app::StatesPlugin;
 use bevy_state::prelude::*;
 use bevy_window::{Monitor, Window};
 use bevy_winit::{EventLoopProxyWrapper, WinitSettings, WinitUserEvent};
@@ -21,6 +23,8 @@ use vmux_window::dialog::{
     DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec, NativeDialogPlugin,
     NativeDialogSet,
 };
+#[cfg(feature = "tray")]
+use vmux_window::menu::MenuSet;
 pub use vmux_window::{HideAllWindowsRequest, ShowAllWindowsRequest};
 use vmux_window::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 
@@ -71,7 +75,7 @@ impl Plugin for RuntimePlugin {
                 request_quit
                     .run_if(in_state(QuitConfirmationPhase::Idle))
                     .after(show_all_windows)
-                    .after(vmux_window::menu::MenuSet::Dispatch),
+                    .after(MenuSet::Dispatch),
             )
             .add_systems(Update, start_quit_confirmation.after(request_quit))
             .add_systems(
@@ -103,7 +107,7 @@ impl Plugin for RuntimePlugin {
     #[cfg(feature = "tray")]
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
+            app.is_plugin_added::<StatesPlugin>(),
             "RuntimePlugin requires StatesPlugin"
         );
     }
@@ -414,15 +418,18 @@ mod tests {
     use super::*;
 
     #[cfg(target_os = "macos")]
-    use bevy_ecs::schedule::{NodeId, Schedules};
+    use bevy_ecs::schedule::{NodeId, ScheduleLabel, Schedules};
     use bevy_winit::UpdateMode;
+    use std::fs;
     use std::path::Path;
+    #[cfg(feature = "tray")]
+    use vmux_ecs::page::PrewarmedPage;
 
     #[cfg(feature = "tray")]
     #[test]
     fn prewarmed_terminal_pages_do_not_trigger_quit_confirmation() {
         let mut app = App::new();
-        app.add_plugins(bevy_state::app::StatesPlugin)
+        app.add_plugins(StatesPlugin)
             .init_state::<QuitConfirmationPhase>()
             .add_message::<QuitRequest>()
             .add_message::<AppExit>()
@@ -431,8 +438,7 @@ mod tests {
                 request_quit.run_if(in_state(QuitConfirmationPhase::Idle)),
             );
         for _ in 0..2 {
-            app.world_mut()
-                .spawn((Terminal, vmux_ecs::page::PrewarmedPage));
+            app.world_mut().spawn((Terminal, PrewarmedPage));
         }
         app.world_mut()
             .resource_mut::<Messages<QuitRequest>>()
@@ -456,7 +462,7 @@ mod tests {
     #[test]
     fn a_live_terminal_process_still_requires_quit_confirmation() {
         let mut app = App::new();
-        app.add_plugins(bevy_state::app::StatesPlugin)
+        app.add_plugins(StatesPlugin)
             .init_state::<QuitConfirmationPhase>()
             .add_message::<QuitRequest>()
             .add_message::<AppExit>()
@@ -538,7 +544,7 @@ mod tests {
     }
 
     fn walk_rs_files(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
@@ -549,7 +555,7 @@ mod tests {
                 }
                 walk_rs_files(&path, visit);
             } else if path.extension().and_then(|e| e.to_str()) == Some("rs")
-                && let Ok(source) = std::fs::read_to_string(&path)
+                && let Ok(source) = fs::read_to_string(&path)
             {
                 visit(&path, &source);
             }
@@ -605,7 +611,7 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    fn platform_systems(label: impl bevy_ecs::schedule::ScheduleLabel) -> Vec<String> {
+    fn platform_systems(label: impl ScheduleLabel) -> Vec<String> {
         let mut app = App::new();
         app.add_plugins(RuntimePlatformPlugin);
         let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();

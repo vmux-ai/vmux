@@ -1,4 +1,6 @@
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+use std::env;
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 use std::time::Duration;
 
 #[cfg(not(target_os = "windows"))]
@@ -56,7 +58,7 @@ impl From<()> for AfterPanicHook {
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 impl From<()> for DesktopEnvConfig {
     fn from((): ()) -> Self {
-        Self::from(ProcessDesktopEnv(std::env::vars().collect()))
+        Self::from(ProcessDesktopEnv(env::vars().collect()))
     }
 }
 

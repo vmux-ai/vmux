@@ -1,20 +1,35 @@
 use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use bevy_window::prelude::*;
+use vmux_api::editor::KeymapKind;
 use vmux_api::input::KeyStroke;
+use vmux_app::knowledge::KnowledgeGraphPlugin;
+use vmux_app::lsp::LspPlugin;
+use vmux_app::project::ProjectPlugin;
 use vmux_cef::prelude::{Browsers, HostWindow};
 use vmux_contract::ArchivedPage;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::event::{FileResizeEvent, FileUiState};
+use vmux_contract::page_open::PageOpenTask;
+use vmux_contract::store::PageRestore;
+use vmux_ecs::page::{PageManifestPlugin, PagePlugin, PageReady};
 use vmux_ecs::{PageMetadata, UiState};
+use vmux_feature::settings::SettingsSection;
 use vmux_layout::{
+    archive::ArchivePlugin,
+    hosted_page::{HostedPagePlugin, SurfacePaintReady, SurfacePresentationReady},
     pane::PaneBundle,
+    presentation::{PresentationPlugin, Retiring},
     space::{Space, SpaceId},
-    stack::{Stack, StackBundle},
+    stack::{Stack, StackBundle, StackPlugin},
     tab::Tab,
+    tool::LayoutToolPlugin,
 };
+use vmux_tool::io::ObservationIoPlugin;
 
 struct ArchiveEditorFixture {
     app: App,
@@ -35,37 +50,34 @@ impl ArchiveEditorFixture {
                 vmux_job::BlockingPool::new("archive-long", 0, 0),
                 vmux_job::BlockingPool::new("archive-process", 0, 0),
             ))
-            .add_plugins(vmux_ecs::page::PageManifestPlugin::new(
+            .add_plugins(PageManifestPlugin::new(
                 vmux_layout::LayoutRuntimePlugin::manifest(),
             ))
-            .add_plugins(vmux_layout::tool::LayoutToolPlugin)
+            .add_plugins(LayoutToolPlugin)
             .add_plugins((
                 vmux_app::VmuxEcsPlugin,
                 vmux_ecs::UiIpcPlugin,
-                vmux_contract::agent::AgentRequestDispatchPlugin,
-                vmux_ecs::page::PagePlugin,
+                AgentRequestDispatchPlugin,
+                PagePlugin,
                 vmux_job::JobsPlugin,
             ))
-            .add_plugins(vmux_app::project::ProjectPlugin)
-            .add_plugins(vmux_app::lsp::LspPlugin)
+            .add_plugins(ProjectPlugin)
+            .add_plugins(LspPlugin)
             .add_plugins((
                 vmux_command::CommandRuntimePlugin,
-                vmux_app::knowledge::KnowledgeGraphPlugin,
-                vmux_tool::io::ObservationIoPlugin,
-                vmux_layout::archive::ArchivePlugin,
-                vmux_layout::stack::StackPlugin,
-                vmux_layout::presentation::PresentationPlugin,
-                vmux_layout::hosted_page::HostedPagePlugin,
+                KnowledgeGraphPlugin,
+                ObservationIoPlugin,
+                ArchivePlugin,
+                StackPlugin,
+                PresentationPlugin,
+                HostedPagePlugin,
                 vmux_editor::EditorPlugin,
             ));
         app.world_mut().spawn((
             vmux_contract::AppearanceState::default(),
             vmux_setting::MonospaceFont::default(),
         ));
-        <vmux_editor::EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
-            settings,
-            app.world_mut(),
-        );
+        <vmux_editor::EditorSettings as SettingsSection>::set_in(settings, app.world_mut());
         app
     }
 
@@ -73,7 +85,7 @@ impl ArchiveEditorFixture {
         let directory = vmux_test::TestTempDir::new("vmux-desktop-archive").unwrap();
         let path = directory.write_file("archive.txt", "original\n").unwrap();
         let settings = vmux_editor::EditorSettings {
-            keymap: vmux_api::editor::KeymapKind::Vim,
+            keymap: KeymapKind::Vim,
             ..Default::default()
         };
         let mut app = Self::build_app(settings);
@@ -124,13 +136,12 @@ impl ArchiveEditorFixture {
         app.world_mut()
             .entity_mut(stack)
             .insert(vmux_contract::PageNavigation(id));
-        app.world_mut()
-            .spawn(vmux_contract::page_open::PageOpenTask {
-                id,
-                stack,
-                url: url::Url::from_file_path(path).unwrap().into(),
-                request_id: None,
-            });
+        app.world_mut().spawn(PageOpenTask {
+            id,
+            stack,
+            url: url::Url::from_file_path(path).unwrap().into(),
+            request_id: None,
+        });
         Self {
             app,
             directory,
@@ -151,12 +162,7 @@ impl ArchiveEditorFixture {
             let mut current = view;
             let mut belongs = false;
             while let Some(parent) = self.app.world().get::<ChildOf>(current) {
-                if self
-                    .app
-                    .world()
-                    .get::<vmux_layout::presentation::Retiring>(current)
-                    .is_some()
-                {
+                if self.app.world().get::<Retiring>(current).is_some() {
                     return None;
                 }
                 current = parent.parent();
@@ -183,9 +189,9 @@ impl ArchiveEditorFixture {
                     vmux_ecs::UiIpcNavigationRevision(1),
                     vmux_ecs::UiIpcEpoch(1),
                     vmux_ecs::UiIpcReady,
-                    vmux_ecs::page::PageReady {},
-                    vmux_layout::hosted_page::SurfacePaintReady,
-                    vmux_layout::hosted_page::SurfacePresentationReady,
+                    PageReady {},
+                    SurfacePaintReady,
+                    SurfacePresentationReady,
                 ));
                 self.app.world_mut().trigger(vmux_ecs::UiEvent {
                     page: view,
@@ -209,7 +215,7 @@ impl ArchiveEditorFixture {
                 Instant::now() < deadline,
                 "production editor did not publish its document"
             );
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -327,20 +333,13 @@ impl ArchiveEditorFixture {
                 .world_mut()
                 .entity_mut(stack)
                 .insert(vmux_contract::PageNavigation(id));
-            let restore = self
-                .app
-                .world_mut()
-                .entity_mut(stack)
-                .take::<vmux_contract::store::PageRestore>();
-            let mut task = self
-                .app
-                .world_mut()
-                .spawn(vmux_contract::page_open::PageOpenTask {
-                    id,
-                    stack,
-                    url: request.url,
-                    request_id: request.request_id,
-                });
+            let restore = self.app.world_mut().entity_mut(stack).take::<PageRestore>();
+            let mut task = self.app.world_mut().spawn(PageOpenTask {
+                id,
+                stack,
+                url: request.url,
+                request_id: request.request_id,
+            });
             if let Some(restore) = restore {
                 task.insert(restore);
             }
@@ -407,7 +406,7 @@ fn archive_reopen_preserves_unsaved_text_selection_and_undo() {
     fixture.key(reopened, "u");
     assert_eq!(fixture.text(reopened).unwrap(), initial);
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("archive.txt")).unwrap(),
+        fs::read_to_string(fixture.directory.path().join("archive.txt")).unwrap(),
         "original\n"
     );
 }

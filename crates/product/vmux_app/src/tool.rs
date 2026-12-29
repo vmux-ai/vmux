@@ -1,4 +1,6 @@
 use bevy_app::{App, Plugin};
+use vmux_layout::tool::LayoutToolPlugin;
+use vmux_session::host::ChatToolPlugin;
 
 pub struct VmuxToolPlugin;
 
@@ -18,11 +20,11 @@ impl Plugin for VmuxToolPlugin {
             vmux_browser::BrowserToolPlugin,
             vmux_extension::ExtensionToolPlugin,
             vmux_input::CapturePlugin,
-            vmux_session::host::ChatToolPlugin,
+            ChatToolPlugin,
             vmux_editor::FileToolPlugin,
             vmux_knowledge::KnowledgeToolPlugin,
             vmux_vault::VaultToolPlugin,
-            vmux_layout::tool::LayoutToolPlugin,
+            LayoutToolPlugin,
             vmux_bookmark::BookmarkToolPlugin,
             vmux_setting::SettingToolPlugin,
             vmux_space::SpaceToolPlugin,

@@ -1,4 +1,7 @@
 use bevy_app::{App, Plugin};
+use vmux_contract::address::AddressPlugin;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::page::PagePlugin;
 
 pub struct VmuxRuntimePlugin;
 
@@ -8,9 +11,9 @@ impl Plugin for VmuxRuntimePlugin {
             vmux_flex::WindowViewportPlugin,
             vmux_profile::ProfilePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            vmux_ecs::page::PagePlugin,
-            vmux_contract::address::AddressPlugin,
+            AgentRequestDispatchPlugin,
+            PagePlugin,
+            AddressPlugin,
             vmux_runner::WinitWakePlugin,
         ));
         #[cfg(feature = "feature-flags")]

@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_state::app::StatesPlugin;
 use bevy_state::prelude::*;
 use vmux_capture::recording::{
     CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
@@ -43,7 +44,7 @@ impl Plugin for RecordingTrayPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<bevy_state::app::StatesPlugin>(),
+            app.is_plugin_added::<StatesPlugin>(),
             "RecordingTrayPlugin requires StatesPlugin"
         );
     }
@@ -245,17 +246,13 @@ mod tests {
     #[test]
     fn recording_tray_contribution_routes_pause_command() {
         let mut app = App::new();
-        app.add_plugins((
-            bevy_state::app::StatesPlugin,
-            CommandRuntimePlugin,
-            RecordingTrayPlugin,
-        ))
-        .add_message::<TrayItemSelected>()
-        .add_message::<TrayIconUpdate>()
-        .add_message::<TrayItemUpdate>()
-        .add_message::<CaptureRecordingPauseRequest>()
-        .add_message::<CaptureRecordingResumeRequest>()
-        .add_message::<CaptureRecordingFinishRequest>();
+        app.add_plugins((StatesPlugin, CommandRuntimePlugin, RecordingTrayPlugin))
+            .add_message::<TrayItemSelected>()
+            .add_message::<TrayIconUpdate>()
+            .add_message::<TrayItemUpdate>()
+            .add_message::<CaptureRecordingPauseRequest>()
+            .add_message::<CaptureRecordingResumeRequest>()
+            .add_message::<CaptureRecordingFinishRequest>();
         app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.update();
 
@@ -275,17 +272,13 @@ mod tests {
     #[test]
     fn recording_tray_transitions_emit_icon_and_item_updates_on_enter() {
         let mut app = App::new();
-        app.add_plugins((
-            bevy_state::app::StatesPlugin,
-            CommandRuntimePlugin,
-            RecordingTrayPlugin,
-        ))
-        .add_message::<TrayItemSelected>()
-        .add_message::<TrayIconUpdate>()
-        .add_message::<TrayItemUpdate>()
-        .add_message::<CaptureRecordingPauseRequest>()
-        .add_message::<CaptureRecordingResumeRequest>()
-        .add_message::<CaptureRecordingFinishRequest>();
+        app.add_plugins((StatesPlugin, CommandRuntimePlugin, RecordingTrayPlugin))
+            .add_message::<TrayItemSelected>()
+            .add_message::<TrayIconUpdate>()
+            .add_message::<TrayItemUpdate>()
+            .add_message::<CaptureRecordingPauseRequest>()
+            .add_message::<CaptureRecordingResumeRequest>()
+            .add_message::<CaptureRecordingFinishRequest>();
         app.world_mut().spawn(DefaultTrayIcon {
             data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
             template: true,

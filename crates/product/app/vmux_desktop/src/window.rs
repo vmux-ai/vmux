@@ -9,9 +9,10 @@ use bevy_window::{
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::WindowFullscreen;
+use vmux_layout::space::FocusedSpace;
 use vmux_layout::window::{
     CloseFocusedWindowRequest, FocusedWindow, NewWindowRequest, NewWindowWorkspace, VmuxWindow,
-    WindowGeometry,
+    WindowGeometry, WindowShellSet,
 };
 
 use crate::platform::{
@@ -91,14 +92,10 @@ impl Plugin for WindowPlugin {
             .add_systems(PreUpdate, ensure_state)
             .add_systems(
                 Update,
-                (
-                    open_windows,
-                    close_focused_windows,
-                    bevy_ecs::schedule::ApplyDeferred,
-                )
+                (open_windows, close_focused_windows, ApplyDeferred)
                     .chain()
                     .in_set(vmux_command::ReadCommandRequests)
-                    .before(vmux_layout::window::WindowShellSet),
+                    .before(WindowShellSet),
             )
             .add_systems(
                 Update,
@@ -245,7 +242,7 @@ fn relocate_to_live_display(
 fn open_windows(
     mut reader: MessageReader<NewWindowRequest>,
     focused: FocusedWindow,
-    focused_space: vmux_layout::space::FocusedSpace,
+    focused_space: FocusedSpace,
     mut commands: Commands,
 ) {
     for _ in reader.read() {

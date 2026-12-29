@@ -1,3 +1,5 @@
+use std::env;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
@@ -8,6 +10,7 @@ use vmux_cef::prelude::{JsEmitEventPlugin, Receive};
 use vmux_command::ReadCommandRequests;
 use vmux_contract::event::DeepLinkReceived;
 use vmux_ecs::{JobWake, PageMetadata};
+use vmux_layout::active_pane::FocusedStack;
 
 use crate::ShowAllWindowsRequest;
 use crate::runtime::ShowAllWindowsSet;
@@ -65,7 +68,7 @@ impl Plugin for DeepLinkPlugin {
 
 fn read_launch_args(mut opened: MessageWriter<ExternalUrlOpened>) {
     let argv = crate::launch::LaunchArgv {
-        args: std::env::args().collect(),
+        args: env::args().collect(),
     };
     for url in argv.deep_links() {
         opened.write(ExternalUrlOpened(url));
@@ -129,7 +132,7 @@ fn enqueue(mut reader: MessageReader<ExternalUrlOpened>, mut commands: Commands)
 
 fn dispatch(
     _windows: Populated<(), With<PrimaryWindow>>,
-    focus: vmux_layout::active_pane::FocusedStack,
+    focus: FocusedStack,
     splash: Query<&crate::boot_status::SplashStatus>,
     pending: Populated<(Entity, &PendingDeepLink)>,
     mut show_windows: MessageWriter<ShowAllWindowsRequest>,
@@ -157,6 +160,7 @@ fn dispatch(
 #[cfg(test)]
 mod tests {
     use bevy_ecs::schedule::{NodeId, Schedules};
+    use vmux_layout::active_pane::{ActiveStack, LocalActiveStackBundle};
     use vmux_test::TestJobWake;
 
     use super::*;
@@ -180,13 +184,11 @@ mod tests {
     fn spawn_focused_stack(app: &mut App) {
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .spawn(vmux_layout::active_pane::LocalActiveStackBundle::from(
-                vmux_layout::active_pane::ActiveStack {
-                    tab: None,
-                    pane: None,
-                    stack: Some(stack),
-                },
-            ));
+            .spawn(LocalActiveStackBundle::from(ActiveStack {
+                tab: None,
+                pane: None,
+                stack: Some(stack),
+            }));
     }
 
     fn probe_consumer() {}

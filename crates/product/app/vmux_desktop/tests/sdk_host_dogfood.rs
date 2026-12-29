@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -88,7 +89,7 @@ fn pump_until(
             "timed out waiting for async ECS operation to settle: {label}"
         );
         app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

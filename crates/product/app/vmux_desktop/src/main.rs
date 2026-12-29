@@ -1,10 +1,13 @@
+use std::process;
+
 use bevy_app::prelude::*;
 use vmux_desktop::{AfterPanicHook, BeforePanicHook, VmuxDesktopPlugin};
+use vmux_window::diagnostics::DiagnosticsPlugin;
 
 fn main() {
     let _ = BeforePanicHook::from(());
 
-    vmux_window::diagnostics::DiagnosticsPlugin::install_panic_hook();
+    DiagnosticsPlugin::install_panic_hook();
 
     let _ = AfterPanicHook::from(());
 
@@ -33,7 +36,7 @@ fn main() {
         Ok(lease) => lease,
         Err(error) => {
             eprintln!("Cannot open Vmux: {error}");
-            std::process::exit(1);
+            process::exit(1);
         }
     };
     let mut app = App::new();

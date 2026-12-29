@@ -2,12 +2,14 @@ use super::entries::LocalizedSubmenu;
 use super::*;
 #[cfg(target_os = "macos")]
 use crate::platform::EditMenuHandles;
+use bevy_state::app::StatesPlugin;
 use bevy_window::Window;
 #[cfg(target_os = "macos")]
 use vmux_browser::HostFocusIntent;
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::tab::TabClosed;
@@ -24,7 +26,7 @@ fn os_menu_app() -> App {
         vmux_app::VmuxEcsPlugin,
         FeaturePlugin::new(vmux_app::AppFeature::MANIFEST),
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin::default(),
@@ -465,7 +467,7 @@ fn delayed_window_close_request_after_hosted_page_open_is_suppressed() {
         let world = app.world_mut();
         let mut state = world.query::<&mut OsMenuState>();
         state.single_mut(world).unwrap().last_hosted_page_open_at =
-            Some(std::time::Instant::now() - std::time::Duration::from_millis(1000));
+            Some(Instant::now() - Duration::from_millis(1000));
     }
     app.world_mut()
         .resource_mut::<Messages<WindowCloseRequested>>()
@@ -586,10 +588,10 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            bevy_state::app::StatesPlugin,
+            StatesPlugin,
             vmux_app::VmuxEcsPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             vmux_setting::SettingsRuntimePlugin,
             MenuPlugin,
@@ -612,12 +614,8 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
 #[test]
 fn exit_guards_stop_power_mode_updates_on_app_exit() {
     let custom = bevy_winit::WinitSettings {
-        focused_mode: bevy_winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
-            99,
-        )),
-        unfocused_mode: bevy_winit::UpdateMode::reactive_low_power(std::time::Duration::from_secs(
-            99,
-        )),
+        focused_mode: bevy_winit::UpdateMode::reactive_low_power(Duration::from_secs(99)),
+        unfocused_mode: bevy_winit::UpdateMode::reactive_low_power(Duration::from_secs(99)),
     };
     let mut app = App::new();
     app.insert_resource(custom.clone())
@@ -626,7 +624,7 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
         .add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
-            bevy_state::app::StatesPlugin,
+            StatesPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             crate::runtime::RuntimePlugin,
         ));
