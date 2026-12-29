@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 pub(crate) use frame::{SplitLayout, ThemeFrame, ThemePaneBox};
@@ -20,10 +22,10 @@ pub(crate) enum BarPosition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Rgb(pub(crate) u8, pub(crate) u8, pub(crate) u8);
 
-impl Rgb {
-    pub(crate) fn lerp(self, other: Self, num: usize, den: usize) -> Self {
+impl From<(Rgb, Rgb, usize, usize)> for Rgb {
+    fn from((start, other, num, den): (Rgb, Rgb, usize, usize)) -> Self {
         if den == 0 {
-            return self;
+            return start;
         }
         let mix = |a: u8, b: u8| -> u8 {
             let a = i32::from(a);
@@ -31,14 +33,16 @@ impl Rgb {
             (a + ((b - a) * num as i32) / den as i32).clamp(0, 255) as u8
         };
         Self(
-            mix(self.0, other.0),
-            mix(self.1, other.1),
-            mix(self.2, other.2),
+            mix(start.0, other.0),
+            mix(start.1, other.1),
+            mix(start.2, other.2),
         )
     }
+}
 
+impl Rgb {
     pub(crate) fn lift(self, fg: Self, amount: usize) -> Self {
-        self.lerp(fg, amount, 100)
+        Self::from((self, fg, amount, 100))
     }
 }
 
@@ -75,6 +79,23 @@ pub(crate) enum ThemePreset {
     GithubLight,
     SolarizedDark,
     SolarizedLight,
+}
+
+impl From<ThemePreset> for usize {
+    fn from(preset: ThemePreset) -> Self {
+        ThemePreset::ALL
+            .iter()
+            .position(|candidate| *candidate == preset)
+            .unwrap_or(0)
+    }
+}
+
+impl From<(ThemePreset, isize)> for ThemePreset {
+    fn from((preset, delta): (ThemePreset, isize)) -> Self {
+        let len = ThemePreset::ALL.len() as isize;
+        let idx = (usize::from(preset) as isize + delta).rem_euclid(len) as usize;
+        ThemePreset::ALL[idx]
+    }
 }
 
 impl ThemePreset {
@@ -122,110 +143,94 @@ impl ThemePreset {
             .into_iter()
             .find(|preset| preset.id() == normalized)
     }
-
-    pub(crate) fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|preset| *preset == self)
-            .unwrap_or(0)
-    }
-
-    pub(crate) fn next(self) -> Self {
-        Self::ALL[(self.index() + 1) % Self::ALL.len()]
-    }
-
-    pub(crate) fn prev(self) -> Self {
-        Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Theme {
     pub(crate) preset: ThemePreset,
-    palette: Palette,
+    pub(crate) palette: Palette,
     pub(crate) color: bool,
 }
 
-impl Theme {
-    pub(crate) fn new(preset: ThemePreset, color: bool) -> Self {
+impl From<(ThemePreset, bool)> for Theme {
+    fn from((preset, color): (ThemePreset, bool)) -> Self {
         Self {
             preset,
             palette: Palette::from(preset),
             color,
         }
     }
+}
 
-    pub(crate) fn palette(self) -> Palette {
-        self.palette
-    }
-
-    pub(crate) fn fg(self, rgb: Rgb, text: &str) -> String {
-        if self.color {
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
+impl fmt::Display for Theme {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for rgb in [
+            self.palette.primary,
+            self.palette.accent,
+            self.palette.green,
+        ] {
+            if self.color {
+                write!(f, "\x1b[38;2;{};{};{}m●\x1b[0m", rgb.0, rgb.1, rgb.2)?;
+            } else {
+                f.write_str("●")?;
+            }
         }
+        Ok(())
     }
+}
 
-    pub(crate) fn fg_bold(self, rgb: Rgb, text: &str) -> String {
+impl Theme {
+    pub(crate) fn bold(self, text: &str) -> String {
         if self.color {
+            let rgb = self.palette.fg;
             format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
         } else {
             text.to_owned()
         }
     }
 
-    pub(crate) fn fg_bg_bold(self, fg: Rgb, bg: Rgb, text: &str) -> String {
-        if self.color {
-            format!(
-                "\x1b[1;38;2;{};{};{};48;2;{};{};{}m{text}\x1b[0m",
-                fg.0, fg.1, fg.2, bg.0, bg.1, bg.2
-            )
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn fg_bg(self, fg: Rgb, bg: Rgb, text: &str) -> String {
-        if self.color {
-            format!(
-                "\x1b[38;2;{};{};{};48;2;{};{};{}m{text}\x1b[0m",
-                fg.0, fg.1, fg.2, bg.0, bg.1, bg.2
-            )
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn bold(self, text: &str) -> String {
-        self.fg_bold(self.palette.fg, text)
-    }
-
-    pub(crate) fn text(self, text: &str) -> String {
-        self.fg(self.palette.fg, text)
-    }
-
     pub(crate) fn muted(self, text: &str) -> String {
-        self.fg(self.palette.muted, text)
+        if self.color {
+            let rgb = self.palette.muted;
+            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            text.to_owned()
+        }
     }
 
     pub(crate) fn primary(self, text: &str) -> String {
-        self.fg(self.palette.primary, text)
+        if self.color {
+            let rgb = self.palette.primary;
+            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            text.to_owned()
+        }
     }
 
     pub(crate) fn accent(self, text: &str) -> String {
-        self.fg(self.palette.accent, text)
+        if self.color {
+            let rgb = self.palette.accent;
+            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            text.to_owned()
+        }
     }
 
     pub(crate) fn gold(self, text: &str) -> String {
-        self.fg(self.palette.gold, text)
+        if self.color {
+            let rgb = self.palette.gold;
+            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            text.to_owned()
+        }
     }
 
     pub(crate) fn green(self, text: &str) -> String {
-        self.fg(self.palette.green, text)
-    }
-
-    pub(crate) fn red(self, text: &str) -> String {
-        self.fg(self.palette.red, text)
+        if self.color {
+            let rgb = self.palette.green;
+            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            text.to_owned()
+        }
     }
 }

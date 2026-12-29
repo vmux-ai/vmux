@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -5,12 +6,14 @@ use bevy_ecs::prelude::*;
 
 use crate::tui_theme::{Theme, ThemePreset};
 
-pub(crate) use bars::{BarRenderer, ByteSize};
+pub(crate) use bars::BarRenderer;
 pub(crate) use cards::CardRenderer;
 use input::CockpitInputPlugin;
 use layout::CockpitLayoutPlugin;
 pub(crate) use progress::ProgressRenderer;
+#[cfg(test)]
 pub(crate) use prompt::PromptRenderer;
+#[cfg(test)]
 pub(crate) use summary::SummaryRenderer;
 pub(crate) use text::CompactPath;
 #[cfg(test)]
@@ -61,52 +64,52 @@ pub(crate) struct TerminalModeOps(pub(crate) TerminalMode);
 
 impl TerminalModeOps {
     pub(crate) fn theme(self) -> Theme {
-        Theme::new(self.0.theme, self.0.color)
-    }
-
-    pub(crate) fn card_width(self) -> usize {
-        usize::from(self.0.width).clamp(56, 86)
+        Theme::from((self.0.theme, self.0.color))
     }
 }
 
 pub(crate) struct ErrorHint<'a>(pub(crate) &'a str);
 
-impl ErrorHint<'_> {
-    pub(crate) fn suggest(self) -> Option<&'static str> {
-        let message = self.0;
+impl TryFrom<ErrorHint<'_>> for &'static str {
+    type Error = ();
+
+    fn try_from(hint: ErrorHint<'_>) -> Result<Self, Self::Error> {
+        let message = hint.0;
         if message.contains("Insufficient build space") {
-            Some("Run `vmux cache clean --apply` or close unused builds to free disk space.")
+            Ok("Run `vmux cache clean --apply` or close unused builds to free disk space.")
         } else if message.contains("No completed") && message.contains("run vmux build") {
-            Some("Remove `--no-build` to auto-build, or run the `vmux build` command shown above.")
+            Ok("Remove `--no-build` to auto-build, or run the `vmux build` command shown above.")
         } else if message.contains("Branch has no worktree") {
-            Some(
+            Ok(
                 "Run `git worktree list` to see active checkouts, or `vmux tui` to pick interactively.",
             )
         } else if message.contains("ambiguous") || message.contains("matches multiple worktrees") {
-            Some("Pass the full branch name, or run `vmux tui` to select the exact worktree.")
+            Ok("Pass the full branch name, or run `vmux tui` to select the exact worktree.")
         } else if message.contains("Not inside a Vmux repository") {
-            Some("cd into a Vmux checkout or pass `--root /path/to/vmux`.")
+            Ok("cd into a Vmux checkout or pass `--root /path/to/vmux`.")
         } else if message.contains("target cache lock") || message.contains("Target lock") {
-            Some(
+            Ok(
                 "Another vmux build owns this target directory; wait for it or stop the other build.",
             )
         } else if message.contains("incomplete or has changed") {
-            Some("Rebuild cleanly with `vmux build` before launching.")
+            Ok("Rebuild cleanly with `vmux build` before launching.")
         } else if message.contains("Build command exited with") {
-            Some("Inspect the compiler diagnostic above, fix the issue, and re-run.")
+            Ok("Inspect the compiler diagnostic above, fix the issue, and re-run.")
         } else if message.contains("requires a terminal") {
-            Some(
+            Ok(
                 "Run explicit subcommands like `vmux desktop`, `vmux build`, or `vmux cache status`.",
             )
         } else {
-            None
+            Err(())
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NoticeStyle {
-    Detail,
+#[cfg(test)]
+impl ErrorHint<'_> {
+    pub(crate) fn suggest(self) -> Option<&'static str> {
+        <&'static str>::try_from(self).ok()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,8 +127,8 @@ pub(crate) enum Mascot {
     Celebrate,
 }
 
-impl Mascot {
-    pub(crate) fn from_step_name(name: &str) -> Self {
+impl From<&str> for Mascot {
+    fn from(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
         if lower.contains("cli") || lower.contains("bootstrap") {
             Self::Cli
@@ -164,38 +167,48 @@ impl Mascot {
             Self::Idle
         }
     }
+}
 
-    pub(crate) fn face(self, tick: usize) -> &'static str {
-        let frames: &[&str] = match self {
-            Self::Idle => &["(•‿•)", "(•ᴗ•)"],
-            Self::Cli => &["(•̀ᴗ•́)", "(•ᴗ•)✧"],
-            Self::Storage => &["(•_•)", "(•‿•)"],
-            Self::Lock => &["(·_·)", "(•_•)"],
-            Self::Seed => &["(˘‿˘)", "(•‿•)"],
-            Self::Tools => &["(•̀‿•́)", "(•ᴗ•)"],
-            Self::Cargo => &["(•̀_•́)", "(•̀ᴗ•́)"],
-            Self::Sign => &["(•ᴗ•)✧", "(•‿•)✦"],
-            Self::Launch => &["(•ᴗ•)✦", "(^‿^)✧"],
-            Self::Clean => &["(•‿•)✧", "(^‿^)"],
-            Self::Celebrate => &["(•ᴗ•)✦"],
-        };
-        frames[tick % frames.len()]
-    }
-
-    pub(crate) fn quip(self) -> &'static str {
-        match self {
-            Self::Idle => "working...",
-            Self::Cli => "updating dev cli...",
-            Self::Storage => "checking storage...",
-            Self::Lock => "waiting for target lock...",
-            Self::Seed => "warming target cache...",
-            Self::Tools => "preparing tools...",
-            Self::Cargo => "compiling workspace...",
-            Self::Sign => "signing & bundling...",
-            Self::Launch => "launching app...",
-            Self::Clean => "sweeping caches...",
-            Self::Celebrate => "ready",
+impl From<Mascot> for &'static [&'static str] {
+    fn from(mascot: Mascot) -> Self {
+        match mascot {
+            Mascot::Idle => &["(•‿•)", "(•ᴗ•)"],
+            Mascot::Cli => &["(•̀ᴗ•́)", "(•ᴗ•)✧"],
+            Mascot::Storage => &["(•_•)", "(•‿•)"],
+            Mascot::Lock => &["(·_·)", "(•_•)"],
+            Mascot::Seed => &["(˘‿˘)", "(•‿•)"],
+            Mascot::Tools => &["(•̀‿•́)", "(•ᴗ•)"],
+            Mascot::Cargo => &["(•̀_•́)", "(•̀ᴗ•́)"],
+            Mascot::Sign => &["(•ᴗ•)✧", "(•‿•)✦"],
+            Mascot::Launch => &["(•ᴗ•)✦", "(^‿^)✧"],
+            Mascot::Clean => &["(•‿•)✧", "(^‿^)"],
+            Mascot::Celebrate => &["(•ᴗ•)✦"],
         }
+    }
+}
+
+impl From<Mascot> for &'static str {
+    fn from(mascot: Mascot) -> Self {
+        match mascot {
+            Mascot::Idle => "working...",
+            Mascot::Cli => "updating dev cli...",
+            Mascot::Storage => "checking storage...",
+            Mascot::Lock => "waiting for target lock...",
+            Mascot::Seed => "warming target cache...",
+            Mascot::Tools => "preparing tools...",
+            Mascot::Cargo => "compiling workspace...",
+            Mascot::Sign => "signing & bundling...",
+            Mascot::Launch => "launching app...",
+            Mascot::Clean => "sweeping caches...",
+            Mascot::Celebrate => "ready",
+        }
+    }
+}
+
+#[cfg(test)]
+impl Mascot {
+    pub(crate) fn from_step_name(name: &str) -> Self {
+        Self::from(name)
     }
 }
 
@@ -211,32 +224,8 @@ pub(crate) enum CockpitAction {
     Quit,
 }
 
-impl CockpitAction {
-    pub(crate) const ALL: [Self; 8] = [
-        Self::Desktop,
-        Self::Build,
-        Self::CacheClean,
-        Self::CacheStatus,
-        Self::Doctor,
-        Self::Serve,
-        Self::ResetLayout,
-        Self::Quit,
-    ];
-
-    pub(crate) fn glyph(self) -> &'static str {
-        match self {
-            Self::Desktop => "▸",
-            Self::Build => "◆",
-            Self::CacheClean => "◇",
-            Self::CacheStatus => "◎",
-            Self::Doctor => "✦",
-            Self::Serve => "◉",
-            Self::ResetLayout => "↺",
-            Self::Quit => "×",
-        }
-    }
-
-    pub(crate) fn label(self) -> &'static str {
+impl AsRef<str> for CockpitAction {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Desktop => "Launch Desktop",
             Self::Build => "Build App",
@@ -248,19 +237,49 @@ impl CockpitAction {
             Self::Quit => "Quit",
         }
     }
+}
 
-    pub(crate) fn subtitle(self) -> &'static str {
-        match self {
-            Self::Desktop => "Open desktop app (auto-builds if stale)",
-            Self::Build => "Compile and bundle without launching",
-            Self::CacheClean => "Preview and reclaim unused build caches",
-            Self::CacheStatus => "Inspect free space and compile cache usage",
-            Self::Doctor => "Verify CEF, signing identity, and tools",
-            Self::Serve => "Run website and docs with live reload",
-            Self::ResetLayout => "Reset inactive local layout files",
-            Self::Quit => "Exit back to shell",
+impl fmt::Display for CockpitAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Desktop => "vmux desktop",
+            Self::Build => "vmux build",
+            Self::CacheClean => "vmux cache clean",
+            Self::CacheStatus => "vmux cache status",
+            Self::Doctor => "vmux doctor",
+            Self::Serve => "vmux serve",
+            Self::ResetLayout => "vmux reset-layout",
+            Self::Quit => "exit",
+        })
+    }
+}
+
+impl From<CockpitAction> for Mascot {
+    fn from(action: CockpitAction) -> Self {
+        match action {
+            CockpitAction::Desktop => Self::Launch,
+            CockpitAction::Build => Self::Cargo,
+            CockpitAction::CacheClean => Self::Clean,
+            CockpitAction::CacheStatus => Self::Storage,
+            CockpitAction::Doctor => Self::Tools,
+            CockpitAction::Serve => Self::Idle,
+            CockpitAction::ResetLayout => Self::Sign,
+            CockpitAction::Quit => Self::Idle,
         }
     }
+}
+
+impl CockpitAction {
+    pub(crate) const ALL: [Self; 8] = [
+        Self::Desktop,
+        Self::Build,
+        Self::CacheClean,
+        Self::CacheStatus,
+        Self::Doctor,
+        Self::Serve,
+        Self::ResetLayout,
+        Self::Quit,
+    ];
 
     pub(crate) fn command_id(self) -> Option<&'static str> {
         match self {
@@ -278,46 +297,6 @@ impl CockpitAction {
     pub(crate) fn uses_profile(self) -> bool {
         matches!(self, Self::Desktop | Self::Build | Self::ResetLayout)
     }
-
-    pub(crate) fn mascot(self) -> Mascot {
-        match self {
-            Self::Desktop => Mascot::Launch,
-            Self::Build => Mascot::Cargo,
-            Self::CacheClean => Mascot::Clean,
-            Self::CacheStatus => Mascot::Storage,
-            Self::Doctor => Mascot::Tools,
-            Self::Serve => Mascot::Idle,
-            Self::ResetLayout => Mascot::Sign,
-            Self::Quit => Mascot::Idle,
-        }
-    }
-
-    pub(crate) fn preview_command(self, branch: Option<&str>, profile: CockpitProfile) -> String {
-        let mut command = match self {
-            Self::Desktop => "vmux desktop".to_owned(),
-            Self::Build => "vmux build".to_owned(),
-            Self::CacheClean => "vmux cache clean".to_owned(),
-            Self::CacheStatus => "vmux cache status".to_owned(),
-            Self::Doctor => "vmux doctor".to_owned(),
-            Self::Serve => "vmux serve".to_owned(),
-            Self::ResetLayout => "vmux reset-layout".to_owned(),
-            Self::Quit => "exit".to_owned(),
-        };
-        if self == Self::Quit {
-            return command;
-        }
-        if let Some(branch) = branch {
-            if matches!(self, Self::CacheClean | Self::CacheStatus) {
-                command.push_str(&format!(" -b {branch}"));
-            } else {
-                command.push_str(&format!(" {branch}"));
-            }
-        }
-        if self.uses_profile() && profile != CockpitProfile::Dev {
-            command.push_str(&format!(" -p {}", CockpitProfileOps(profile).as_str()));
-        }
-        command
-    }
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,6 +304,22 @@ pub(crate) enum CockpitProfile {
     Dev,
     Local,
     Release,
+}
+
+impl From<(CockpitProfile, isize)> for CockpitProfile {
+    fn from((profile, delta): (CockpitProfile, isize)) -> Self {
+        const ALL: [CockpitProfile; 3] = [
+            CockpitProfile::Dev,
+            CockpitProfile::Local,
+            CockpitProfile::Release,
+        ];
+        let current = match profile {
+            CockpitProfile::Dev => 0isize,
+            CockpitProfile::Local => 1,
+            CockpitProfile::Release => 2,
+        };
+        ALL[(current + delta).rem_euclid(ALL.len() as isize) as usize]
+    }
 }
 
 pub(crate) struct CockpitProfileOps(pub(crate) CockpitProfile);
@@ -335,22 +330,6 @@ impl CockpitProfileOps {
             CockpitProfile::Dev => "dev",
             CockpitProfile::Local => "local",
             CockpitProfile::Release => "release",
-        }
-    }
-
-    pub(crate) fn next(self) -> CockpitProfile {
-        match self.0 {
-            CockpitProfile::Dev => CockpitProfile::Local,
-            CockpitProfile::Local => CockpitProfile::Release,
-            CockpitProfile::Release => CockpitProfile::Dev,
-        }
-    }
-
-    pub(crate) fn prev(self) -> CockpitProfile {
-        match self.0 {
-            CockpitProfile::Dev => CockpitProfile::Release,
-            CockpitProfile::Local => CockpitProfile::Dev,
-            CockpitProfile::Release => CockpitProfile::Local,
         }
     }
 }
@@ -421,11 +400,9 @@ pub(crate) struct CockpitSelection {
     pub worktree_index: usize,
 }
 
-pub(crate) struct CockpitSelectionOps(pub(crate) CockpitSelection);
-
-impl CockpitSelectionOps {
-    pub(crate) fn action(self) -> CockpitAction {
-        CockpitAction::ALL[self.0.action_index % CockpitAction::ALL.len()]
+impl From<CockpitSelection> for CockpitAction {
+    fn from(selection: CockpitSelection) -> Self {
+        CockpitAction::ALL[selection.action_index % CockpitAction::ALL.len()]
     }
 }
 
@@ -436,6 +413,7 @@ pub(crate) struct CockpitLayout {
     pub leader_active: bool,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct ToggledSidebar {
     pub(super) layout: CockpitLayout,
     pub(super) focus: CockpitFocus,
@@ -451,6 +429,7 @@ impl From<(CockpitLayout, CockpitFocus)> for ToggledSidebar {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct CycledPane(pub(super) CockpitFocus);
 
 impl From<(CockpitLayout, CockpitFocus, bool, isize)> for CycledPane {

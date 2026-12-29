@@ -4,9 +4,10 @@ use vmux_ecs::Order;
 
 use super::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitInput, CockpitLayout,
-    CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet, CockpitWorktree, PromptDecided,
-    PromptSelection, TerminalKey, TerminalMode,
+    CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet, CockpitWorktree, CycledPane,
+    PromptDecided, PromptSelection, TerminalKey, TerminalMode, ToggledSidebar,
 };
+use crate::tui_theme::ThemePreset;
 
 pub(super) struct CockpitInputPlugin;
 
@@ -52,29 +53,30 @@ fn advance_cockpit(
         for &input in &inputs {
             if layout.leader_active {
                 layout.leader_active = false;
-                if let Some(decision) = (CockpitLeaderDispatch {
+                if let Ok(decision) = CockpitDecided::try_from(CockpitLeaderDispatch {
                     root: parent.parent(),
                     items: &items,
-                })
-                .apply(input, &mut focus, &mut profile, &mut layout, &mut mode)
-                {
+                    input,
+                    focus: &mut focus,
+                    profile: &mut profile,
+                    layout: &mut layout,
+                    mode: &mut mode,
+                }) {
                     decided.write(decision);
                     break;
                 }
                 continue;
             }
-            if let Some(decision) = (CockpitDirectDispatch {
+            if let Ok(decision) = CockpitDecided::try_from(CockpitDirectDispatch {
                 root: parent.parent(),
                 items: &items,
-            })
-            .apply(
                 input,
-                &mut focus,
-                &mut selection,
-                &mut profile,
-                &mut layout,
-                &mut mode,
-            ) {
+                focus: &mut focus,
+                selection: &mut selection,
+                profile: &mut profile,
+                layout: &mut layout,
+                mode: &mut mode,
+            }) {
                 decided.write(decision);
                 break;
             }
@@ -85,119 +87,177 @@ fn advance_cockpit(
 struct CockpitLeaderDispatch<'a> {
     root: Entity,
     items: &'a [(&'a str, &'a CockpitWorktree)],
+    input: CockpitInput,
+    focus: &'a mut CockpitFocus,
+    profile: &'a mut CockpitProfile,
+    layout: &'a mut CockpitLayout,
+    mode: &'a mut TerminalMode,
 }
 
-impl CockpitLeaderDispatch<'_> {
-    fn apply(
-        &self,
-        input: CockpitInput,
-        focus: &mut CockpitFocus,
-        profile: &mut CockpitProfile,
-        layout: &mut CockpitLayout,
-        mode: &mut TerminalMode,
-    ) -> Option<CockpitDecided> {
-        match input {
+impl TryFrom<CockpitLeaderDispatch<'_>> for CockpitDecided {
+    type Error = ();
+
+    fn try_from(dispatch: CockpitLeaderDispatch<'_>) -> Result<Self, Self::Error> {
+        match dispatch.input {
             CockpitInput::Left => {
-                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), -1)).0;
+                *dispatch.focus = CycledPane::from((
+                    *dispatch.layout,
+                    *dispatch.focus,
+                    !dispatch.items.is_empty(),
+                    -1,
+                ))
+                .0;
             }
             CockpitInput::Right | CockpitInput::NextPane | CockpitInput::Tab => {
-                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), 1)).0;
+                *dispatch.focus = CycledPane::from((
+                    *dispatch.layout,
+                    *dispatch.focus,
+                    !dispatch.items.is_empty(),
+                    1,
+                ))
+                .0;
             }
-            CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
+            CockpitInput::ZoomPane => dispatch.layout.zoomed = !dispatch.layout.zoomed,
             CockpitInput::ToggleSidebar => {
-                let toggled = super::ToggledSidebar::from((*layout, *focus));
-                *layout = toggled.layout;
-                *focus = toggled.focus;
+                let toggled = ToggledSidebar::from((*dispatch.layout, *dispatch.focus));
+                *dispatch.layout = toggled.layout;
+                *dispatch.focus = toggled.focus;
             }
-            CockpitInput::ConfirmNo => *profile = super::CockpitProfileOps(*profile).next(),
-            CockpitInput::Profile => *profile = super::CockpitProfileOps(*profile).prev(),
-            CockpitInput::FocusSpaces if !self.items.is_empty() => {
-                layout.sidebar_open = true;
-                focus.0 = CockpitPanel::Spaces;
+            CockpitInput::ConfirmNo => {
+                *dispatch.profile = CockpitProfile::from((*dispatch.profile, 1));
             }
-            CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
-            CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
-            CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
-            CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
+            CockpitInput::Profile => {
+                *dispatch.profile = CockpitProfile::from((*dispatch.profile, -1));
+            }
+            CockpitInput::FocusSpaces if !dispatch.items.is_empty() => {
+                dispatch.layout.sidebar_open = true;
+                dispatch.focus.0 = CockpitPanel::Spaces;
+            }
+            CockpitInput::FocusActions => dispatch.focus.0 = CockpitPanel::Actions,
+            CockpitInput::FocusThemes => dispatch.focus.0 = CockpitPanel::Themes,
+            CockpitInput::ThemeNext => {
+                dispatch.mode.theme = ThemePreset::from((dispatch.mode.theme, 1));
+            }
+            CockpitInput::ThemePrev => {
+                dispatch.mode.theme = ThemePreset::from((dispatch.mode.theme, -1));
+            }
             CockpitInput::Quit | CockpitInput::Interrupt => {
-                return Some(CockpitDecided {
-                    root: self.root,
+                return Ok(Self {
+                    root: dispatch.root,
                     action: CockpitAction::Quit,
                     branch: None,
                     path: None,
-                    profile: *profile,
-                    theme: mode.theme,
+                    profile: *dispatch.profile,
+                    theme: dispatch.mode.theme,
                 });
             }
             _ => {}
         }
-        None
+        Err(())
     }
 }
 
 struct CockpitDirectDispatch<'a> {
     root: Entity,
     items: &'a [(&'a str, &'a CockpitWorktree)],
+    input: CockpitInput,
+    focus: &'a mut CockpitFocus,
+    selection: &'a mut CockpitSelection,
+    profile: &'a mut CockpitProfile,
+    layout: &'a mut CockpitLayout,
+    mode: &'a mut TerminalMode,
 }
 
-impl CockpitDirectDispatch<'_> {
-    fn apply(
-        &self,
-        input: CockpitInput,
-        focus: &mut CockpitFocus,
-        selection: &mut CockpitSelection,
-        profile: &mut CockpitProfile,
-        layout: &mut CockpitLayout,
-        mode: &mut TerminalMode,
-    ) -> Option<CockpitDecided> {
-        match input {
-            CockpitInput::Leader => layout.leader_active = true,
-            CockpitInput::Up => self.move_selection(focus.0, selection, mode, -1),
-            CockpitInput::Down => self.move_selection(focus.0, selection, mode, 1),
-            CockpitInput::Left => *profile = super::CockpitProfileOps(*profile).prev(),
+impl TryFrom<CockpitDirectDispatch<'_>> for CockpitDecided {
+    type Error = ();
+
+    fn try_from(dispatch: CockpitDirectDispatch<'_>) -> Result<Self, Self::Error> {
+        match dispatch.input {
+            CockpitInput::Leader => dispatch.layout.leader_active = true,
+            CockpitInput::Up | CockpitInput::Down => {
+                let delta = if dispatch.input == CockpitInput::Up {
+                    -1
+                } else {
+                    1
+                };
+                match dispatch.focus.0 {
+                    CockpitPanel::Actions => {
+                        let count = CockpitAction::ALL.len() as isize;
+                        dispatch.selection.action_index =
+                            (dispatch.selection.action_index as isize + delta).rem_euclid(count)
+                                as usize;
+                    }
+                    CockpitPanel::Spaces if !dispatch.items.is_empty() => {
+                        let count = dispatch.items.len() as isize;
+                        dispatch.selection.worktree_index =
+                            (dispatch.selection.worktree_index as isize + delta).rem_euclid(count)
+                                as usize;
+                    }
+                    CockpitPanel::Spaces => {}
+                    CockpitPanel::Themes => {
+                        dispatch.mode.theme = ThemePreset::from((dispatch.mode.theme, delta));
+                    }
+                }
+            }
+            CockpitInput::Left => {
+                *dispatch.profile = CockpitProfile::from((*dispatch.profile, -1));
+            }
             CockpitInput::Right | CockpitInput::Profile => {
-                *profile = super::CockpitProfileOps(*profile).next();
+                *dispatch.profile = CockpitProfile::from((*dispatch.profile, 1));
             }
-            CockpitInput::ThemeNext => mode.theme = mode.theme.next(),
-            CockpitInput::ThemePrev => mode.theme = mode.theme.prev(),
-            CockpitInput::ZoomPane => layout.zoomed = !layout.zoomed,
+            CockpitInput::ThemeNext => {
+                dispatch.mode.theme = ThemePreset::from((dispatch.mode.theme, 1));
+            }
+            CockpitInput::ThemePrev => {
+                dispatch.mode.theme = ThemePreset::from((dispatch.mode.theme, -1));
+            }
+            CockpitInput::ZoomPane => dispatch.layout.zoomed = !dispatch.layout.zoomed,
             CockpitInput::ToggleSidebar => {
-                let toggled = super::ToggledSidebar::from((*layout, *focus));
-                *layout = toggled.layout;
-                *focus = toggled.focus;
+                let toggled = ToggledSidebar::from((*dispatch.layout, *dispatch.focus));
+                *dispatch.layout = toggled.layout;
+                *dispatch.focus = toggled.focus;
             }
-            CockpitInput::FocusSpaces if !self.items.is_empty() => {
-                layout.sidebar_open = true;
-                focus.0 = CockpitPanel::Spaces;
+            CockpitInput::FocusSpaces if !dispatch.items.is_empty() => {
+                dispatch.layout.sidebar_open = true;
+                dispatch.focus.0 = CockpitPanel::Spaces;
             }
-            CockpitInput::FocusActions => focus.0 = CockpitPanel::Actions,
-            CockpitInput::FocusThemes => focus.0 = CockpitPanel::Themes,
+            CockpitInput::FocusActions => dispatch.focus.0 = CockpitPanel::Actions,
+            CockpitInput::FocusThemes => dispatch.focus.0 = CockpitPanel::Themes,
             CockpitInput::Tab | CockpitInput::NextPane => {
-                *focus = super::CycledPane::from((*layout, *focus, !self.items.is_empty(), 1)).0;
+                *dispatch.focus = CycledPane::from((
+                    *dispatch.layout,
+                    *dispatch.focus,
+                    !dispatch.items.is_empty(),
+                    1,
+                ))
+                .0;
             }
             CockpitInput::Enter => {
-                if focus.0 == CockpitPanel::Themes {
-                    focus.0 = CockpitPanel::Actions;
-                    return None;
+                if dispatch.focus.0 == CockpitPanel::Themes {
+                    dispatch.focus.0 = CockpitPanel::Actions;
+                    return Err(());
                 }
-                let selected = self.items.get(selection.worktree_index).map(|(_, wt)| *wt);
-                return Some(CockpitDecided {
-                    root: self.root,
-                    action: super::CockpitSelectionOps(*selection).action(),
+                let selected = dispatch
+                    .items
+                    .get(dispatch.selection.worktree_index)
+                    .map(|(_, wt)| *wt);
+                return Ok(Self {
+                    root: dispatch.root,
+                    action: CockpitAction::from(*dispatch.selection),
                     branch: selected.and_then(|wt| wt.branch.clone()),
                     path: selected.map(|wt| wt.path.clone()),
-                    profile: *profile,
-                    theme: mode.theme,
+                    profile: *dispatch.profile,
+                    theme: dispatch.mode.theme,
                 });
             }
             CockpitInput::Quit | CockpitInput::Interrupt | CockpitInput::Escape => {
-                return Some(CockpitDecided {
-                    root: self.root,
+                return Ok(Self {
+                    root: dispatch.root,
                     action: CockpitAction::Quit,
                     branch: None,
                     path: None,
-                    profile: *profile,
-                    theme: mode.theme,
+                    profile: *dispatch.profile,
+                    theme: dispatch.mode.theme,
                 });
             }
             CockpitInput::FocusSpaces
@@ -206,36 +266,7 @@ impl CockpitDirectDispatch<'_> {
             | CockpitInput::ToggleExpand
             | CockpitInput::ToggleFollow => {}
         }
-        None
-    }
-
-    fn move_selection(
-        &self,
-        panel: CockpitPanel,
-        selection: &mut CockpitSelection,
-        mode: &mut TerminalMode,
-        delta: isize,
-    ) {
-        match panel {
-            CockpitPanel::Actions => {
-                let count = CockpitAction::ALL.len() as isize;
-                selection.action_index =
-                    (selection.action_index as isize + delta).rem_euclid(count) as usize;
-            }
-            CockpitPanel::Spaces if !self.items.is_empty() => {
-                let count = self.items.len() as isize;
-                selection.worktree_index =
-                    (selection.worktree_index as isize + delta).rem_euclid(count) as usize;
-            }
-            CockpitPanel::Spaces => {}
-            CockpitPanel::Themes => {
-                mode.theme = if delta < 0 {
-                    mode.theme.prev()
-                } else {
-                    mode.theme.next()
-                };
-            }
-        }
+        Err(())
     }
 }
 

@@ -6,9 +6,96 @@ use super::cards::CardRenderer;
 use super::{Mascot, TerminalMode, TerminalModeOps};
 use crate::tui_theme::TextTitle;
 
+impl
+    From<(
+        TerminalMode,
+        &str,
+        (Option<&str>, Option<&str>),
+        Option<&str>,
+        Option<&Path>,
+        Option<u64>,
+        Duration,
+    )> for CardRenderer
+{
+    fn from(
+        (mode, command, (branch, commit), profile, artifact, free_bytes, elapsed): (
+            TerminalMode,
+            &str,
+            (Option<&str>, Option<&str>),
+            Option<&str>,
+            Option<&Path>,
+            Option<u64>,
+            Duration,
+        ),
+    ) -> Self {
+        let theme = TerminalModeOps(mode).theme();
+        let p = theme.palette;
+        let title = format!("ready · {}", DurationFormat(elapsed));
+        let celebration = match command {
+            "desktop" | "run" => "Vmux Desktop launched",
+            "build" => "Build packaged and ready",
+            "cache clean" => "Build caches cleaned",
+            "cache clean preview" => "Cache preview complete (no caches deleted)",
+            "cache status" => "Storage check complete",
+            "doctor" => "Toolchain looks healthy",
+            "setup" => "Development tools ready",
+            "stop" => "Development service stopped",
+            "reset-layout" => "Layout reset complete",
+            "workflow" => "Workflow completed",
+            _ => "Done",
+        };
+        let celebrate: &[&str] = Mascot::Celebrate.into();
+        let mut lines = vec![format!(
+            "{}  {}",
+            theme.accent(celebrate[0]),
+            theme.bold(celebration)
+        )];
+        let kv = |label: &str, value: &str| {
+            let styled = if theme.color {
+                format!("\x1b[38;2;{};{};{}m{value}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
+            } else {
+                value.to_owned()
+            };
+            format!("  {}  {styled}", theme.muted(&format!("{label:<8}")))
+        };
+        if let Some(branch) = branch {
+            let revision = match commit {
+                Some(sha) if sha != branch => format!("{branch} ({sha})"),
+                _ => branch.to_owned(),
+            };
+            lines.push(kv("branch", &revision));
+        }
+        if let Some(profile) = profile {
+            lines.push(kv("profile", profile));
+        }
+        if let Some(artifact) = artifact {
+            let max_w = usize::from(mode.width).clamp(56, 86).saturating_sub(15);
+            lines.push(kv(
+                "artifact",
+                &TextTitle(&artifact.display().to_string()).fit_title(max_w),
+            ));
+        }
+        if let Some(free) = free_bytes {
+            lines.push(kv(
+                "storage",
+                &format!("{:.1} GiB free", f64::from(ByteSize(free))),
+            ));
+        }
+        Self {
+            mode,
+            prefix: "└",
+            title,
+            title_rgb: p.green,
+            lines,
+        }
+    }
+}
+
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct SummaryRenderer(pub(crate) TerminalMode);
 
+#[cfg(test)]
 impl SummaryRenderer {
     pub(crate) fn summary_card(
         self,
@@ -19,58 +106,14 @@ impl SummaryRenderer {
         free_bytes: Option<u64>,
         elapsed: Duration,
     ) -> String {
-        let theme = TerminalModeOps(self.0).theme();
-        let (branch, commit) = branch_commit;
-        let p = theme.palette();
-        let title = format!("ready · {}", DurationFormat(elapsed).short());
-        let mut lines = vec![format!(
-            "{}  {}",
-            theme.accent(Mascot::Celebrate.face(0)),
-            theme.bold(&Self::celebration_line(command))
-        )];
-        let cards = CardRenderer(self.0);
-        if let Some(branch) = branch {
-            let revision = match commit {
-                Some(sha) if sha != branch => format!("{branch} ({sha})"),
-                _ => branch.to_owned(),
-            };
-            lines.push(cards.kv("branch", &revision));
-        }
-        if let Some(profile) = profile {
-            lines.push(cards.kv("profile", profile));
-        }
-        if let Some(artifact) = artifact {
-            lines.push(
-                cards.kv(
-                    "artifact",
-                    &TextTitle(&artifact.display().to_string())
-                        .fit_title(TerminalModeOps(self.0).card_width().saturating_sub(15)),
-                ),
-            );
-        }
-        if let Some(free) = free_bytes {
-            lines.push(cards.kv("storage", &format!("{:.1} GiB free", ByteSize(free).gib())));
-        }
-        format!(
-            "{}\n{}",
-            theme.muted("└"),
-            cards.card(&title, p.green, &lines)
-        )
-    }
-
-    fn celebration_line(command: &str) -> String {
-        match command {
-            "desktop" | "run" => "Vmux Desktop launched".into(),
-            "build" => "Build packaged and ready".into(),
-            "cache clean" => "Build caches cleaned".into(),
-            "cache clean preview" => "Cache preview complete (no caches deleted)".into(),
-            "cache status" => "Storage check complete".into(),
-            "doctor" => "Toolchain looks healthy".into(),
-            "setup" => "Development tools ready".into(),
-            "stop" => "Development service stopped".into(),
-            "reset-layout" => "Layout reset complete".into(),
-            "workflow" => "Workflow completed".into(),
-            _ => "Done".into(),
-        }
+        String::from(CardRenderer::from((
+            self.0,
+            command,
+            branch_commit,
+            profile,
+            artifact,
+            free_bytes,
+            elapsed,
+        )))
     }
 }

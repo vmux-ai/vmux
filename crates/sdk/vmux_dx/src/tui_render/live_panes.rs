@@ -1,32 +1,44 @@
 use std::time::Duration;
 
-use super::TerminalMode;
+use super::bars::{DurationFormat, FrameSpinner};
 use super::progress::{LiveProgressSummary, LiveStepRow, LiveStepState};
-use crate::tui_theme::{TextMeasure, Theme, ThemeFrame, ThemePaneBox, ThemeSurface};
+use super::{TerminalMode, TerminalModeOps};
+use crate::tui_theme::{Rgb, TextMeasure, Theme, ThemePaneBox};
 
 pub(super) struct PipelineStepsRenderer<'a> {
     pub(super) theme: Theme,
     pub(super) frame: usize,
     pub(super) steps: &'a [LiveStepRow],
+    pub(super) inner: usize,
+    pub(super) max_steps: usize,
+    pub(super) manual_scroll: Option<usize>,
 }
 
-impl PipelineStepsRenderer<'_> {
-    pub(super) fn push_rows(
-        &self,
-        rows: &mut Vec<String>,
-        inner: usize,
-        max_steps: usize,
-        manual_scroll: Option<usize>,
-    ) {
-        if self.steps.is_empty() {
-            return;
+impl From<PipelineStepsRenderer<'_>> for Vec<String> {
+    fn from(r: PipelineStepsRenderer<'_>) -> Self {
+        let mut rows = Vec::new();
+        if r.steps.is_empty() {
+            return rows;
         }
-        let spaced = self.steps.len().saturating_mul(2).saturating_sub(1) <= max_steps;
-        let visible = if spaced { self.steps.len() } else { max_steps };
-        let max_start = self.steps.len().saturating_sub(visible);
-        let start = match manual_scroll {
+        let (theme, p) = (r.theme, r.theme.palette);
+        let style_state = |state: LiveStepState, text: &str| match state {
+            LiveStepState::Done => theme.green(text),
+            LiveStepState::Running => theme.primary(text),
+            LiveStepState::Failed if theme.color => {
+                format!(
+                    "\x1b[38;2;{};{};{}m{text}\x1b[0m",
+                    p.red.0, p.red.1, p.red.2
+                )
+            }
+            LiveStepState::Failed => text.to_owned(),
+            LiveStepState::Pending => theme.muted(text),
+        };
+        let spaced = r.steps.len().saturating_mul(2).saturating_sub(1) <= r.max_steps;
+        let visible = if spaced { r.steps.len() } else { r.max_steps };
+        let max_start = r.steps.len().saturating_sub(visible);
+        let start = match r.manual_scroll {
             Some(offset) => offset.min(max_start),
-            None if self.steps.len() > visible => self
+            None if r.steps.len() > visible => r
                 .steps
                 .iter()
                 .position(|(_, st, _, _)| *st == LiveStepState::Running)
@@ -35,168 +47,235 @@ impl PipelineStepsRenderer<'_> {
                 .min(max_start),
             None => 0,
         };
-        let end = (start + visible).min(self.steps.len());
-        for (offset, (name, state, dur, _)) in self.steps[start..end].iter().enumerate() {
+        let end = (start + visible).min(r.steps.len());
+        for (offset, (name, state, dur, _)) in r.steps[start..end].iter().enumerate() {
             let step_num = start + offset + 1;
-            let last = step_num == self.steps.len();
+            let last = step_num == r.steps.len();
             let (glyph, label) = match state {
-                LiveStepState::Done => (self.theme.green("✓"), self.theme.muted(name)),
+                LiveStepState::Done => (theme.green("✓"), theme.muted(name)),
                 LiveStepState::Running => (
-                    self.theme
-                        .primary(super::bars::FrameSpinner(self.frame).glyph()),
-                    self.theme.bold(name),
+                    theme.primary(FrameSpinner(r.frame).into()),
+                    theme.bold(name),
                 ),
-                LiveStepState::Failed => (self.theme.red("✗"), self.theme.red(name)),
-                LiveStepState::Pending => (self.theme.muted("○"), self.theme.muted(name)),
+                LiveStepState::Failed => (style_state(*state, "✗"), style_state(*state, name)),
+                LiveStepState::Pending => (theme.muted("○"), theme.muted(name)),
             };
             let rail = if spaced {
                 String::new()
             } else {
-                let ch = if step_num == 1 && !last {
-                    "┌"
-                } else if last {
-                    "└"
-                } else {
-                    "├"
+                let ch = match (step_num == 1, last) {
+                    (true, false) => "┌",
+                    (_, true) => "└",
+                    _ => "├",
                 };
-                format!("{} ", self.style_state(*state, ch))
+                format!("{} ", style_state(*state, ch))
             };
             let left = format!(
                 " {rail}{glyph} {} {label}",
-                self.theme.muted(&format!("{step_num:02}"))
+                theme.muted(&format!("{step_num:02}"))
             );
             let timer = dur
-                .map(|d| self.theme.muted(&super::bars::DurationFormat(d).short()))
+                .map(|d| theme.muted(&DurationFormat(d).to_string()))
                 .unwrap_or_default();
             let line = if timer.is_empty() {
                 left
             } else {
                 let tw = TextMeasure(&timer).display_width();
-                let fitted = TextMeasure(&left).truncate_ellipsis(inner.saturating_sub(tw + 2));
-                let pad = inner.saturating_sub(TextMeasure(&fitted).display_width() + tw + 1);
+                let budget = r.inner.saturating_sub(tw + 2);
+                let fitted = format!("{:.budget$}", TextMeasure(&left));
+                let pad = r
+                    .inner
+                    .saturating_sub(TextMeasure(&fitted).display_width() + tw + 1);
                 format!("{fitted}{}{timer}", " ".repeat(pad))
             };
-            rows.push(if *state == LiveStepState::Running {
-                ThemeSurface(self.theme).surface_row(&line, inner)
+            if *state == LiveStepState::Running {
+                let trimmed = format!("{:.*}", r.inner, TextMeasure(&line));
+                let pad = r
+                    .inner
+                    .saturating_sub(TextMeasure(&trimmed).display_width());
+                if theme.color {
+                    let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
+                    let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
+                    rows.push(format!("{bg}{body}{}\x1b[0m", " ".repeat(pad)));
+                } else {
+                    rows.push(format!("{trimmed}{}", " ".repeat(pad)));
+                }
             } else {
-                line
-            });
+                rows.push(line);
+            }
             if spaced && !last {
-                rows.push(format!(" {}", self.style_state(*state, "│")));
+                rows.push(format!(" {}", style_state(*state, "│")));
             }
         }
-    }
-
-    fn style_state(&self, state: LiveStepState, text: &str) -> String {
-        match state {
-            LiveStepState::Done => self.theme.green(text),
-            LiveStepState::Running => self.theme.primary(text),
-            LiveStepState::Failed => self.theme.red(text),
-            LiveStepState::Pending => self.theme.muted(text),
-        }
+        rows
     }
 }
 
-pub(super) struct LiveStatusBars {
+pub(super) struct LiveStatusBars<'a> {
     pub(super) theme: Theme,
     pub(super) width: usize,
+    pub(super) command: &'a str,
+    pub(super) branch: Option<&'a str>,
+    pub(super) session_elapsed: Duration,
+    pub(super) progress: &'a LiveProgressSummary,
+    pub(super) follow_logs: bool,
+    pub(super) zoomed: bool,
+    pub(super) embedded_page: bool,
 }
 
-impl LiveStatusBars {
-    pub(super) fn bottom_bar(
-        &self,
-        command: &str,
-        branch: Option<&str>,
-        session_elapsed: Duration,
-        progress: &LiveProgressSummary<'_>,
-        follow_logs: bool,
-        zoomed: bool,
-        embedded_page: bool,
-    ) -> String {
-        let elapsed = super::bars::DurationFormat(session_elapsed).elapsed();
-        let follow_label = if follow_logs { "pause" } else { "follow" };
-        let zoom_tag = if zoomed { " · ZOOM" } else { "" };
-        if embedded_page {
+impl From<LiveStatusBars<'_>> for String {
+    fn from(bars: LiveStatusBars<'_>) -> Self {
+        let (theme, p) = (bars.theme, bars.theme.palette);
+        let bg_row = |color: Rgb, text: &str| {
+            let trimmed = format!("{:.*}", bars.width, TextMeasure(text));
+            let pad = bars
+                .width
+                .saturating_sub(TextMeasure(&trimmed).display_width());
+            if theme.color {
+                let bg = format!("\x1b[48;2;{};{};{}m", color.0, color.1, color.2);
+                let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
+                format!("{bg}{body}{}\x1b[0m", " ".repeat(pad))
+            } else {
+                format!("{trimmed}{}", " ".repeat(pad))
+            }
+        };
+        let secs = bars.session_elapsed.as_secs();
+        let elapsed = if secs < 60 {
+            format!("{secs}s")
+        } else {
+            format!("{}m {:02}s", secs / 60, secs % 60)
+        };
+        let follow_label = if bars.follow_logs { "pause" } else { "follow" };
+        let zoom_tag = if bars.zoomed { " · ZOOM" } else { "" };
+        if bars.embedded_page {
             let text = format!(
                 " {}{}  {}  {}  {}  {}  {}",
-                self.theme.muted(&elapsed),
-                self.theme.gold(zoom_tag),
-                self.theme.muted("^O collapse"),
-                self.theme.muted("z zoom"),
-                self.theme.muted("Tab pane"),
-                self.theme.muted("↑↓ scroll"),
-                self.theme.muted(&format!("f {follow_label}")),
+                theme.muted(&elapsed),
+                theme.gold(zoom_tag),
+                theme.muted("^O collapse"),
+                theme.muted("z zoom"),
+                theme.muted("Tab pane"),
+                theme.muted("↑↓ scroll"),
+                theme.muted(&format!("f {follow_label}")),
             );
-            return ThemeSurface(self.theme).canvas_row(&text, self.width);
+            return bg_row(p.bg, &text);
         }
-        let p = self.theme.palette();
-        let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
+        let fg_bg = |fg: Rgb, bg: Rgb, text: &str| {
+            if theme.color {
+                format!(
+                    "\x1b[38;2;{};{};{};48;2;{};{};{}m{text}\x1b[0m",
+                    fg.0, fg.1, fg.2, bg.0, bg.1, bg.2
+                )
+            } else {
+                text.to_owned()
+            }
+        };
+        let mode_label = format!(" ● {} ", bars.command);
+        let url = format!(
+            "vmux://{}/{}",
+            bars.command,
+            bars.branch.unwrap_or("current")
+        );
         let mid = format!(" {url}{zoom_tag} · ^O close · s/z/Tab · ↑↓ · f {follow_label} ");
-        let badge = match progress.percent() {
+        let badge = match bars.progress.progress_permille.map(|v| usize::from(v) / 10) {
             Some(pct) => format!(
                 " {pct}% {}/{} · {elapsed} ",
-                progress.completed, progress.effective_total
+                bars.progress.completed, bars.progress.effective_total
             ),
             None => format!(" {elapsed} "),
         };
-        ThemeFrame(self.theme).status_bar_row(
-            p.primary,
-            &format!(" ● {command} "),
-            &mid,
-            &badge,
-            self.width,
-        )
-    }
-
-    pub(super) fn active_status_line(&self, progress: &LiveProgressSummary<'_>) -> String {
-        format!(" {}", progress.active_status_styled(self.theme, true))
+        let mode_head = if theme.color {
+            format!(
+                "\x1b[1;38;2;{};{};{};48;2;{};{};{}m{mode_label}\x1b[0m",
+                p.bg.0, p.bg.1, p.bg.2, p.primary.0, p.primary.1, p.primary.2
+            )
+        } else {
+            mode_label
+        };
+        let seg1 = format!("{mode_head}{}", fg_bg(p.primary, p.surface, "\u{e0b0}"));
+        let seg2 = format!(
+            "{}{}",
+            fg_bg(p.fg, p.surface, &mid),
+            fg_bg(p.surface, p.header, "\u{e0b0}")
+        );
+        let right = format!(
+            "{}{}",
+            fg_bg(p.surface, p.header, "\u{e0b2}"),
+            fg_bg(p.fg, p.surface, &badge)
+        );
+        let right_w = TextMeasure(&right).display_width();
+        let left_budget = bars.width.saturating_sub(right_w);
+        let left_raw = format!("{seg1}{seg2}");
+        let left = format!("{:.left_budget$}", TextMeasure(&left_raw));
+        let pad = left_budget.saturating_sub(TextMeasure(&left).display_width());
+        bg_row(p.header, &format!("{left}{}{right}", " ".repeat(pad)))
     }
 }
 
 pub(super) struct LogsPaneRenderer<'a> {
     pub(super) mode: TerminalMode,
     pub(super) logs: &'a [String],
+    pub(super) width: usize,
+    pub(super) height: usize,
+    pub(super) log_scroll: usize,
+    pub(super) follow_logs: bool,
+    pub(super) focused: bool,
 }
 
-impl LogsPaneRenderer<'_> {
-    pub(super) fn build(
-        &self,
-        width: usize,
-        height: usize,
-        log_scroll: usize,
-        follow_logs: bool,
-        focused: bool,
-    ) -> Vec<String> {
-        let theme = super::TerminalModeOps(self.mode).theme();
-        let visible = height.saturating_sub(2).max(1);
-        let max_start = self.logs.len().saturating_sub(visible);
-        let start = if follow_logs {
+impl From<LogsPaneRenderer<'_>> for Vec<String> {
+    fn from(renderer: LogsPaneRenderer<'_>) -> Self {
+        let theme = TerminalModeOps(renderer.mode).theme();
+        let p = theme.palette;
+        let visible = renderer.height.saturating_sub(2).max(1);
+        let max_start = renderer.logs.len().saturating_sub(visible);
+        let start = if renderer.follow_logs {
             max_start
         } else {
-            log_scroll.min(max_start)
+            renderer.log_scroll.min(max_start)
         };
-        let end = (start + visible).min(self.logs.len());
-        let badge = if follow_logs { "FOLLOW" } else { "PAUSED" };
-        let title = if self.logs.is_empty() {
+        let end = (start + visible).min(renderer.logs.len());
+        let badge = if renderer.follow_logs {
+            "FOLLOW"
+        } else {
+            "PAUSED"
+        };
+        let title = if renderer.logs.is_empty() {
             "Logs".to_owned()
         } else {
-            format!("Logs ({}-{} / {})", start + 1, end, self.logs.len())
+            format!("Logs ({}-{} / {})", start + 1, end, renderer.logs.len())
         };
         let mut rows = Vec::with_capacity(visible);
-        if self.logs.is_empty() {
+        if renderer.logs.is_empty() {
             rows.push(format!(" {}", theme.muted("Waiting for build output...")));
         } else {
-            for line in &self.logs[start..end] {
+            for line in &renderer.logs[start..end] {
                 let styled = if line.contains("error") || line.starts_with('!') {
-                    theme.red(line)
+                    if theme.color {
+                        format!(
+                            "\x1b[38;2;{};{};{}m{line}\x1b[0m",
+                            p.red.0, p.red.1, p.red.2
+                        )
+                    } else {
+                        line.clone()
+                    }
                 } else if line.contains("warning") {
                     theme.gold(line)
+                } else if theme.color {
+                    format!("\x1b[38;2;{};{};{}m{line}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
                 } else {
-                    theme.text(line)
+                    line.clone()
                 };
                 rows.push(format!(" {styled}"));
             }
         }
-        ThemePaneBox(theme).rows(&title, badge, focused, width, height, &rows)
+        Self::from(ThemePaneBox {
+            theme,
+            title: &title,
+            badge,
+            focused: renderer.focused,
+            width: renderer.width,
+            height: renderer.height,
+            rows: &rows,
+        })
     }
 }

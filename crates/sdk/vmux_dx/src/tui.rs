@@ -12,9 +12,8 @@ use crate::environment::ProcessEnvironment;
 use crate::platform::SignalPending;
 use crate::steps::StorageCleanStep;
 use crate::tui_render::{
-    CleanPrompt, CockpitPlugin, CockpitSet, ErrorHint, NoticeStyle, ProgressRenderer,
-    PromptDecided, PromptFrame, PromptRenderer, PromptSelection, RenderedFrame, SummaryRenderer,
-    TerminalMode,
+    CardRenderer, CleanPrompt, CockpitPlugin, CockpitSet, ErrorHint, PromptDecided, PromptFrame,
+    PromptSelection, RenderedFrame, TerminalMode, TerminalModeOps,
 };
 use crate::tui_theme::ThemePreset;
 use crate::{Artifact, Attempt, ExecutionSet, Predecessor, Stage, Step, Tail};
@@ -53,7 +52,7 @@ impl bevy_app::Plugin for TuiPlugin {
         let process_env = app.world().resource::<ProcessEnvironment>().0.clone();
         let env_config = TuiEnvConfig::from(&process_env);
         ProgressFeed::global().set_verbose(env_config.verbose);
-        let probe = TerminalProbe::from_env(&process_env);
+        let probe = TerminalProbe::from(&process_env);
         if app
             .world_mut()
             .query_filtered::<Entity, With<TerminalMode>>()
@@ -80,8 +79,8 @@ impl bevy_app::Plugin for TuiPlugin {
         {
             app.world_mut().spawn((
                 Name::new("DX TUI session"),
-                LiveWriter::new(),
-                Hud::new(env_config, probe.theme),
+                LiveWriter::default(),
+                Hud::from((env_config, probe.theme)),
                 TerminalSession::default(),
             ));
         }
@@ -185,8 +184,8 @@ pub(crate) struct Hud {
     saved_theme: ThemePreset,
 }
 
-impl Hud {
-    pub(super) fn new(env_config: TuiEnvConfig, saved_theme: ThemePreset) -> Self {
+impl From<(TuiEnvConfig, ThemePreset)> for Hud {
+    fn from((env_config, saved_theme): (TuiEnvConfig, ThemePreset)) -> Self {
         Self {
             frame: 0,
             last_tick: Instant::now(),
@@ -374,8 +373,13 @@ fn finish_prompt(
             }
             tail.0 = Some(step.id());
         } else if mode.interactive {
-            let line = ProgressRenderer(**mode)
-                .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
+            let theme = TerminalModeOps(**mode).theme();
+            let line = format!(
+                "{}  {} {}\n",
+                theme.muted("│"),
+                theme.muted("·"),
+                theme.muted("Kept preview only; no caches deleted.")
+            );
             io.write_stderr(&line);
         }
     }
@@ -443,25 +447,28 @@ fn present_results(
                     } else {
                         s.command.as_str()
                     };
-                    let card = SummaryRenderer(**mode).summary_card(
+                    let card = String::from(CardRenderer::from((
+                        **mode,
                         cmd,
                         (s.branch.as_deref(), s.commit.as_deref()),
                         s.profile.as_deref(),
                         artifact,
                         s.free_bytes,
                         Clock::real().elapsed_since(s.started),
-                    );
+                    )));
                     output.write_stderr(&card);
                 }
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
-                    let card = PromptRenderer(**mode).error_card(&d.0, ErrorHint(&d.0).suggest());
+                    let hint = <&str>::try_from(ErrorHint(&d.0)).ok();
+                    let card = String::from(CardRenderer::from((**mode, d.0.as_str(), hint)));
                     output.write_stderr(&card);
                 }
             }
             Err(error) => {
-                let card = PromptRenderer(**mode).error_card(error, ErrorHint(error).suggest());
+                let hint = <&str>::try_from(ErrorHint(error)).ok();
+                let card = String::from(CardRenderer::from((**mode, error.as_str(), hint)));
                 output.write_stderr(&card);
                 result.0 = Ok(1);
             }

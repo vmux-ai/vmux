@@ -1,4 +1,4 @@
-use super::{Rgb, TextMeasure, Theme, ThemeSurface};
+use super::{TextMeasure, Theme};
 
 #[derive(Clone, Copy)]
 pub(crate) struct SplitLayout {
@@ -9,175 +9,159 @@ pub(crate) struct SplitLayout {
     pub(crate) max_side: usize,
 }
 
-impl SplitLayout {
-    pub(crate) fn widths(self) -> (usize, usize) {
-        if !self.sidebar_open || self.total_width < 78 {
-            return (0, self.total_width);
+impl From<SplitLayout> for (usize, usize) {
+    fn from(layout: SplitLayout) -> Self {
+        if !layout.sidebar_open || layout.total_width < 78 {
+            return (0, layout.total_width);
         }
-        let side = ((self.total_width * self.ratio_pct) / 100).clamp(self.min_side, self.max_side);
-        (side, self.total_width.saturating_sub(side + 1))
+        let side =
+            ((layout.total_width * layout.ratio_pct) / 100).clamp(layout.min_side, layout.max_side);
+        (side, layout.total_width.saturating_sub(side + 1))
     }
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ThemeFrame(pub(crate) Theme);
+pub(crate) struct ThemeFrame<'a> {
+    pub(crate) theme: Theme,
+    pub(crate) rows: &'a [String],
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) highlighted_edge: bool,
+}
 
-impl ThemeFrame {
-    pub(crate) fn space_header_row(self, title: &str, dropdown: bool, width: usize) -> String {
-        let content = if dropdown {
-            format!(
-                " {} {} {}",
-                self.0.primary("●"),
-                self.0.bold(title),
-                self.0.muted("▾")
-            )
-        } else {
-            format!(" {} {}", self.0.primary("●"), self.0.bold(title))
-        };
-        ThemeSurface(self.0).surface_row(&content, width)
-    }
-
-    pub(crate) fn sidebar_column(
-        self,
-        rows: &[String],
-        width: usize,
-        height: usize,
-        highlighted_edge: bool,
-    ) -> Vec<String> {
-        let p = self.0.palette();
-        let edge_color = if highlighted_edge {
+impl From<ThemeFrame<'_>> for Vec<String> {
+    fn from(frame: ThemeFrame<'_>) -> Self {
+        let p = frame.theme.palette;
+        let edge_color = if frame.highlighted_edge {
             p.gold
         } else {
             p.bg.lift(p.fg, 20)
         };
-        let edge = self.0.fg_bg(edge_color, p.header, "│");
-        let inner = width.saturating_sub(1);
-        let surface = ThemeSurface(self.0);
-        let mut out = Vec::with_capacity(height);
-        for index in 0..height {
-            let raw = rows.get(index).map(String::as_str).unwrap_or("");
-            let body = surface.panel_row(raw, inner);
+        let edge = if frame.theme.color {
+            format!(
+                "\x1b[38;2;{};{};{};48;2;{};{};{}m│\x1b[0m",
+                edge_color.0, edge_color.1, edge_color.2, p.header.0, p.header.1, p.header.2
+            )
+        } else {
+            "│".to_owned()
+        };
+        let inner = frame.width.saturating_sub(1);
+        let bg = format!("\x1b[48;2;{};{};{}m", p.header.0, p.header.1, p.header.2);
+        let reset_bg = format!("\x1b[0m{bg}");
+        let mut out = Vec::with_capacity(frame.height);
+        for index in 0..frame.height {
+            let raw = frame.rows.get(index).map(String::as_str).unwrap_or("");
+            let trimmed = format!("{:.inner$}", TextMeasure(raw));
+            let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+            let body = if frame.theme.color {
+                format!(
+                    "{bg}{}{}\x1b[0m",
+                    trimmed.replace("\x1b[0m", &reset_bg),
+                    " ".repeat(pad)
+                )
+            } else {
+                format!("{trimmed}{}", " ".repeat(pad))
+            };
             out.push(format!("{body}{edge}"));
         }
         out
     }
-
-    pub(crate) fn status_bar_row(
-        self,
-        mode_bg: Rgb,
-        mode_label: &str,
-        mid_text: &str,
-        right_badge: &str,
-        width: usize,
-    ) -> String {
-        let p = self.0.palette();
-        let seg1 = format!(
-            "{}{}",
-            self.0.fg_bg_bold(p.bg, mode_bg, mode_label),
-            self.0.fg_bg(mode_bg, p.surface, "\u{e0b0}")
-        );
-        let seg2 = format!(
-            "{}{}",
-            self.0.fg_bg(p.fg, p.surface, mid_text),
-            self.0.fg_bg(p.surface, p.header, "\u{e0b0}")
-        );
-        let right = format!(
-            "{}{}",
-            self.0.fg_bg(p.surface, p.header, "\u{e0b2}"),
-            self.0.fg_bg(p.fg, p.surface, right_badge)
-        );
-        let right_w = TextMeasure(&right).display_width();
-        let left_budget = width.saturating_sub(right_w);
-        let left = TextMeasure(&format!("{seg1}{seg2}")).truncate_ellipsis(left_budget);
-        let pad = left_budget.saturating_sub(TextMeasure(&left).display_width());
-        ThemeSurface(self.0).header_row(&format!("{left}{}{right}", " ".repeat(pad)), width)
-    }
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct ThemePaneBox(pub(crate) Theme);
+pub(crate) struct ThemePaneBox<'a> {
+    pub(crate) theme: Theme,
+    pub(crate) title: &'a str,
+    pub(crate) badge: &'a str,
+    pub(crate) focused: bool,
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) rows: &'a [String],
+}
 
-impl ThemePaneBox {
-    pub(crate) fn join_columns(columns: &[Vec<String>], separator: &str) -> Vec<String> {
-        let rows = columns.iter().map(Vec::len).max().unwrap_or(0);
-        let mut out = Vec::with_capacity(rows);
-        for row in 0..rows {
-            let line = columns
-                .iter()
-                .map(|col| col.get(row).map(String::as_str).unwrap_or(""))
-                .collect::<Vec<_>>()
-                .join(separator);
-            out.push(line);
-        }
-        out
-    }
-
-    pub(crate) fn rows(
-        self,
-        title: &str,
-        badge: &str,
-        focused: bool,
-        width: usize,
-        height: usize,
-        rows: &[String],
-    ) -> Vec<String> {
-        if width == 0 || height == 0 {
+impl From<ThemePaneBox<'_>> for Vec<String> {
+    fn from(pane: ThemePaneBox<'_>) -> Self {
+        if pane.width == 0 || pane.height == 0 {
             return Vec::new();
         }
-        let w = width;
+        let w = pane.width;
         let inner = w.saturating_sub(2);
-        let p = self.0.palette();
-        let border = if focused {
+        let p = pane.theme.palette;
+        let border = if pane.focused {
             p.primary
         } else {
             p.bg.lift(p.fg, 24)
         };
-        let header_budget = w.saturating_sub(3);
-        let raw_header = if badge.is_empty() {
-            format!(" {title} ")
-        } else {
-            format!(" {badge} {title} ")
+        let style_border = |text: &str| {
+            if pane.theme.color {
+                format!(
+                    "\x1b[38;2;{};{};{}m{text}\x1b[0m",
+                    border.0, border.1, border.2
+                )
+            } else {
+                text.to_owned()
+            }
         };
-        let fitted_header = TextMeasure(&raw_header).truncate_ellipsis(header_budget);
-        let header = if focused {
-            self.0.fg_bold(p.fg, &fitted_header)
+        let bg = format!("\x1b[48;2;{};{};{}m", p.bg.0, p.bg.1, p.bg.2);
+        let reset_bg = format!("\x1b[0m{bg}");
+        let canvas_row = |text: &str| {
+            let trimmed = format!("{:.w$}", TextMeasure(text));
+            let pad = w.saturating_sub(TextMeasure(&trimmed).display_width());
+            if pane.theme.color {
+                format!(
+                    "{bg}{}{}\x1b[0m",
+                    trimmed.replace("\x1b[0m", &reset_bg),
+                    " ".repeat(pad)
+                )
+            } else {
+                format!("{trimmed}{}", " ".repeat(pad))
+            }
+        };
+        let header_budget = w.saturating_sub(3);
+        let raw_header = if pane.badge.is_empty() {
+            format!(" {} ", pane.title)
         } else {
-            self.0.muted(&fitted_header)
+            format!(" {} {} ", pane.badge, pane.title)
+        };
+        let fitted_header = format!("{:.header_budget$}", TextMeasure(&raw_header));
+        let header = if pane.focused {
+            pane.theme.bold(&fitted_header)
+        } else {
+            pane.theme.muted(&fitted_header)
         };
         let fill = header_budget.saturating_sub(TextMeasure(&fitted_header).display_width());
         let top_raw = if w >= 3 {
             format!(
                 "{}{header}{}",
-                self.0.fg(border, "╭─"),
-                self.0.fg(border, &format!("{}╮", "─".repeat(fill)))
+                style_border("╭─"),
+                style_border(&format!("{}╮", "─".repeat(fill)))
             )
         } else {
-            self.0.fg(border, &"─".repeat(w))
+            style_border(&"─".repeat(w))
         };
-        let surface = ThemeSurface(self.0);
-        let mut out = Vec::with_capacity(height);
-        out.push(surface.canvas_row(&top_raw, w));
-        if height == 1 {
+        let mut out = Vec::with_capacity(pane.height);
+        out.push(canvas_row(&top_raw));
+        if pane.height == 1 {
             return out;
         }
-        let side = self.0.fg(border, "│");
-        for index in 0..height.saturating_sub(2) {
-            let line = rows.get(index).map(String::as_str).unwrap_or("");
-            let fitted = TextMeasure(line).truncate_ellipsis(inner);
+        let side = style_border("│");
+        for index in 0..pane.height.saturating_sub(2) {
+            let line = pane.rows.get(index).map(String::as_str).unwrap_or("");
+            let fitted = format!("{:.inner$}", TextMeasure(line));
             let pad = inner.saturating_sub(TextMeasure(&fitted).display_width());
             let row = if w >= 2 {
                 format!("{side}{fitted}{}{side}", " ".repeat(pad))
             } else {
                 side.clone()
             };
-            out.push(surface.canvas_row(&row, w));
+            out.push(canvas_row(&row));
         }
         let bottom = if w >= 2 {
-            self.0.fg(border, &format!("╰{}╯", "─".repeat(inner)))
+            style_border(&format!("╰{}╯", "─".repeat(inner)))
         } else {
-            self.0.fg(border, "─")
+            style_border("─")
         };
-        out.push(surface.canvas_row(&bottom, w));
+        out.push(canvas_row(&bottom));
         out
     }
 }
