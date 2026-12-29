@@ -1,31 +1,64 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, SystemParam};
-use vmux_api::address::PageAddressRequest;
+use bevy_ecs::query::QueryData;
+use bevy_ecs::system::Commands;
+use vmux_api::RoutePattern;
+use vmux_api::address::{AddressIntent, AddressOption, PageAddressRequest};
 use vmux_api::bookmark::{BookmarkNode, BookmarkStateEvent};
+use vmux_api::workflow::WorkflowRow;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::ActiveWorkflowRun;
+use vmux_contract::browser::{SensitivePaneMask, SensitiveUrl};
 use vmux_contract::event::team::TeamUiState;
-use vmux_contract::page::AddressContribution;
+use vmux_contract::page::{AddressContribution, AddressIntentRequest};
+use vmux_contract::team::TeamProjection;
 use vmux_ecs::page::PageManifest;
-use vmux_ecs::{PageMetadata, UiIpcEventPlugin};
-use vmux_feature::manifest::{AddressOptions, FeatureManifest};
+use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWrite};
+use vmux_feature::manifest::{AddressOptions, FeatureManifest, WorkflowExecution};
 
 use crate::cef::LayoutCef;
 use crate::event::{HeaderState, StackNavigationState};
 use crate::hosted_page::StackSurface;
+use crate::stack::FocusedStack;
 use crate::state::LayoutUiState;
+use crate::window::WindowScope;
 
 use super::{BookmarkProjection, LayoutUiProjectionSet, StackProjection};
-use vmux_contract::team::TeamProjection;
 
 pub(super) struct HeaderPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum HeaderDeriveSet {
+    Detect,
+    Base,
+    BaseFlush,
+    Enrich,
+}
+
 impl Plugin for HeaderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<PageAddressRequest>::default())
+        app.init_resource::<HeaderRevision>()
+            .add_plugins(UiIpcEventPlugin::<PageAddressRequest>::default())
             .add_observer(address_request)
-            .add_systems(PostUpdate, project.in_set(LayoutUiProjectionSet::Derive))
+            .configure_sets(
+                PostUpdate,
+                (
+                    HeaderDeriveSet::Detect,
+                    HeaderDeriveSet::Base,
+                    HeaderDeriveSet::BaseFlush,
+                    HeaderDeriveSet::Enrich,
+                )
+                    .chain()
+                    .in_set(LayoutUiProjectionSet::Derive),
+            )
+            .add_systems(
+                PostUpdate,
+                (detect_page_changes, detect_window_changes).in_set(HeaderDeriveSet::Detect),
+            )
+            .add_systems(PostUpdate, project_base.in_set(HeaderDeriveSet::Base))
+            .add_systems(PostUpdate, ApplyDeferred.in_set(HeaderDeriveSet::BaseFlush))
+            .add_systems(PostUpdate, project_address.in_set(HeaderDeriveSet::Enrich))
             .add_systems(PostUpdate, publish.in_set(LayoutUiProjectionSet::Publish));
     }
 }
@@ -35,6 +68,18 @@ pub(super) struct HeaderProjection(pub(super) HeaderState);
 
 #[derive(Component)]
 struct HeaderSource(Option<Entity>);
+
+#[derive(Resource, Default)]
+struct HeaderRevision(u64);
+
+#[derive(Component)]
+struct HeaderRevisionSeen(u64);
+
+#[derive(Component)]
+struct HeaderDraft {
+    state: HeaderState,
+    active: Option<Entity>,
+}
 
 #[cfg(test)]
 #[derive(Resource, Default)]
@@ -109,141 +154,7 @@ impl HeaderState {
     }
 }
 
-#[derive(SystemParam)]
-struct HeaderChanges<'w, 's> {
-    sources: Query<
-        'w,
-        's,
-        (),
-        Or<(
-            Changed<AddressContribution>,
-            Changed<PageMetadata>,
-            Changed<PageManifest>,
-            Changed<FeatureManifest>,
-            Changed<vmux_contract::ActiveWorkflowRun>,
-            Changed<vmux_contract::browser::SensitivePaneMask>,
-            Changed<ChildOf>,
-            Changed<HostWindow>,
-        )>,
-    >,
-    addresses: RemovedComponents<'w, 's, AddressContribution>,
-    metadata: RemovedComponents<'w, 's, PageMetadata>,
-    routes: RemovedComponents<'w, 's, PageManifest>,
-    manifests: RemovedComponents<'w, 's, FeatureManifest>,
-    sensitive_masks: RemovedComponents<'w, 's, vmux_contract::browser::SensitivePaneMask>,
-    parents: RemovedComponents<'w, 's, ChildOf>,
-    windows: RemovedComponents<'w, 's, HostWindow>,
-    stacks: RemovedComponents<'w, 's, StackProjection>,
-    bookmarks: RemovedComponents<'w, 's, BookmarkProjection>,
-    team: RemovedComponents<'w, 's, TeamProjection>,
-}
-
-impl HeaderChanges<'_, '_> {
-    fn take(&mut self) -> bool {
-        let addresses = self.addresses.read().count() > 0;
-        let metadata = self.metadata.read().count() > 0;
-        let routes = self.routes.read().count() > 0;
-        let manifests = self.manifests.read().count() > 0;
-        let sensitive_masks = self.sensitive_masks.read().count() > 0;
-        let parents = self.parents.read().count() > 0;
-        let windows = self.windows.read().count() > 0;
-        let stacks = self.stacks.read().count() > 0;
-        let bookmarks = self.bookmarks.read().count() > 0;
-        let team = self.team.read().count() > 0;
-        !self.sources.is_empty()
-            || addresses
-            || metadata
-            || routes
-            || manifests
-            || sensitive_masks
-            || parents
-            || windows
-            || stacks
-            || bookmarks
-            || team
-    }
-}
-
-#[derive(SystemParam)]
-struct HeaderAddresses<'w, 's> {
-    pages: Query<'w, 's, (&'static AddressContribution, &'static PageMetadata)>,
-    routes: Query<'w, 's, &'static PageManifest>,
-    manifests: Query<'w, 's, &'static FeatureManifest>,
-    active_runs: Query<'w, 's, &'static vmux_contract::ActiveWorkflowRun>,
-    sensitive_masks: Query<'w, 's, (), With<vmux_contract::browser::SensitivePaneMask>>,
-}
-
-impl HeaderAddresses<'_, '_> {
-    fn current(&self, owner: Entity) -> Option<vmux_api::address::PageAddress> {
-        let (address, metadata) = self.pages.get(owner).ok()?;
-        if address.0.url != metadata.url {
-            return None;
-        }
-        let mut contribution = address.0.clone();
-        if contribution.current.label.is_empty() && contribution.current.label_key.is_empty() {
-            let mut route = None;
-            let mut specificity = None;
-            for candidate in &self.routes {
-                let pattern = vmux_api::RoutePattern::new(candidate.route, candidate.owns_subtree);
-                if pattern.matches(&metadata.url) {
-                    let rank = pattern.specificity(&metadata.url);
-                    if route.is_none() || rank >= specificity {
-                        route = Some(candidate);
-                        specificity = rank;
-                    }
-                }
-            }
-            if let Some(route) = route {
-                contribution.current = vmux_api::address::AddressOption {
-                    label: route.title.to_string(),
-                    label_key: route.title_message_id.unwrap_or_default().to_string(),
-                    icon: route.icon,
-                    intent: Some(vmux_api::address::AddressIntent::Navigate {
-                        url: route.url.to_string(),
-                    }),
-                    ..Default::default()
-                };
-            }
-        }
-        if contribution.views.is_empty() {
-            contribution.views = self.options(&contribution.contextual);
-        }
-        Some(contribution)
-    }
-
-    fn options(
-        &self,
-        contextual: &[vmux_api::address::AddressOption],
-    ) -> Vec<vmux_api::address::AddressOption> {
-        let mut options = Vec::new();
-        for mut option in self.manifests.iter().collect::<AddressOptions>().0 {
-            if let Some(vmux_api::address::AddressIntent::Navigate { url }) = &option.intent {
-                for candidate in contextual {
-                    if let Some(vmux_api::address::AddressIntent::Navigate { url: target }) =
-                        &candidate.intent
-                        && vmux_api::RoutePattern::new(url, true).matches(target)
-                    {
-                        option = candidate.clone();
-                        break;
-                    }
-                }
-            }
-            options.push(option);
-        }
-        for candidate in contextual {
-            if !options.iter().any(|o| o.intent == candidate.intent) {
-                options.push(candidate.clone());
-            }
-        }
-        options
-    }
-
-    fn active_run(&self) -> Option<vmux_api::workflow::ActiveWorkflowRunRow> {
-        self.active_runs.iter().find_map(|run| run.0.clone())
-    }
-}
-
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 struct LayoutHeaderData {
     entity: Entity,
     stacks: Option<Ref<'static, StackProjection>>,
@@ -251,15 +162,78 @@ struct LayoutHeaderData {
     team: Option<Ref<'static, TeamProjection>>,
     current: Option<&'static HeaderProjection>,
     source: Option<&'static HeaderSource>,
+    seen: Option<&'static HeaderRevisionSeen>,
 }
 
-fn project(
+fn detect_page_changes(
+    sources: Query<
+        (),
+        Or<(
+            Changed<AddressContribution>,
+            Changed<PageMetadata>,
+            Changed<PageManifest>,
+            Changed<FeatureManifest>,
+            Changed<ActiveWorkflowRun>,
+            Changed<SensitivePaneMask>,
+            Changed<ChildOf>,
+            Changed<HostWindow>,
+        )>,
+    >,
+    mut addresses: RemovedComponents<AddressContribution>,
+    mut metadata: RemovedComponents<PageMetadata>,
+    mut routes: RemovedComponents<PageManifest>,
+    mut manifests: RemovedComponents<FeatureManifest>,
+    mut sensitive_masks: RemovedComponents<SensitivePaneMask>,
+    mut revision: ResMut<HeaderRevision>,
+) {
+    let addresses_removed = addresses.read().count() > 0;
+    let metadata_removed = metadata.read().count() > 0;
+    let routes_removed = routes.read().count() > 0;
+    let manifests_removed = manifests.read().count() > 0;
+    let masks_removed = sensitive_masks.read().count() > 0;
+    if !sources.is_empty()
+        || addresses_removed
+        || metadata_removed
+        || routes_removed
+        || manifests_removed
+        || masks_removed
+    {
+        revision.0 = revision.0.wrapping_add(1);
+    }
+}
+
+fn detect_window_changes(
+    mut parents: RemovedComponents<ChildOf>,
+    mut windows: RemovedComponents<HostWindow>,
+    mut stacks: RemovedComponents<StackProjection>,
+    mut bookmarks: RemovedComponents<BookmarkProjection>,
+    mut team: RemovedComponents<TeamProjection>,
+    focus: FocusedStack,
+    mut revision: ResMut<HeaderRevision>,
+) {
+    let parents_removed = parents.read().count() > 0;
+    let windows_removed = windows.read().count() > 0;
+    let stacks_removed = stacks.read().count() > 0;
+    let bookmarks_removed = bookmarks.read().count() > 0;
+    let team_removed = team.read().count() > 0;
+    if parents_removed
+        || windows_removed
+        || stacks_removed
+        || bookmarks_removed
+        || team_removed
+        || focus.is_changed()
+    {
+        revision.0 = revision.0.wrapping_add(1);
+    }
+}
+
+fn project_base(
     layouts: Query<LayoutHeaderData, With<LayoutCef>>,
-    addresses: HeaderAddresses,
-    mut changes: HeaderChanges,
-    focus: crate::stack::FocusedStack,
+    revision: Res<HeaderRevision>,
+    focus: FocusedStack,
     surfaces: StackSurface,
-    scope: crate::window::WindowScope,
+    manifests: Query<&FeatureManifest>,
+    active_runs: Query<&ActiveWorkflowRun>,
     #[cfg(test)] mut builds: Option<ResMut<HeaderBuilds>>,
     mut commands: Commands,
 ) {
@@ -269,8 +243,7 @@ fn project(
     let active = focus
         .stack
         .and_then(|stack| surfaces.incoming(stack).or_else(|| surfaces.current(stack)));
-    let changed = changes.take() || focus.is_changed();
-    let active_workflow = addresses.active_run();
+    let active_workflow = active_runs.iter().find_map(|run| run.0.clone());
     for LayoutHeaderDataItem {
         entity,
         stacks,
@@ -278,8 +251,10 @@ fn project(
         team,
         current,
         source,
+        seen,
     } in &layouts
     {
+        let changed = seen.is_none_or(|seen| seen.0 != revision.0);
         if current.is_some()
             && source.is_some_and(|source| source.0 == active)
             && !changed
@@ -296,8 +271,8 @@ fn project(
         let stacks = stacks.as_ref().map_or(&empty_stacks, |p| &p.0);
         let bookmarks = bookmarks.as_ref().map_or(&empty_bookmarks, |p| &p.0);
         let team = team.as_ref().map_or(&empty_team, |p| &p.0);
-        let mut next = HeaderProjection(HeaderState::from_projections(stacks, bookmarks, team));
-        let active_url = next.0.active.as_ref().map_or("", |row| row.url.as_str());
+        let mut state = HeaderState::from_projections(stacks, bookmarks, team);
+        let active_url = state.active.as_ref().map_or("", |row| row.url.as_str());
         let localized = |fallback: &str, key: &str| {
             if key.is_empty() {
                 fallback.to_string()
@@ -306,12 +281,12 @@ fn project(
             }
         };
         let mut workflows = Vec::new();
-        for manifest in &addresses.manifests {
+        for manifest in &manifests {
             for workflow in &manifest.workflows {
                 if !workflow.exposed_in_pane_menu() || !workflow.matches_url(active_url) {
                     continue;
                 }
-                workflows.push(vmux_api::workflow::WorkflowRow {
+                workflows.push(WorkflowRow {
                     id: workflow.id.clone(),
                     slash: workflow.slash.clone(),
                     title: localized(&workflow.title, &workflow.title_message_id),
@@ -319,8 +294,7 @@ fn project(
                     icon: workflow.icon.clone(),
                     default_tools: workflow.default_tools.clone(),
                     optional_tools: workflow.optional_tools.clone(),
-                    background: workflow.execution
-                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
+                    background: workflow.execution == WorkflowExecution::BackgroundOneShot,
                 });
             }
             for tool in &manifest.tools {
@@ -331,7 +305,7 @@ fn project(
                 else {
                     continue;
                 };
-                workflows.push(vmux_api::workflow::WorkflowRow {
+                workflows.push(WorkflowRow {
                     id: format!("tool:{}", tool.name),
                     slash: tool.name.clone(),
                     title: localized(&action.title, &action.title_message_id),
@@ -339,40 +313,113 @@ fn project(
                     icon: action.icon.clone(),
                     default_tools: vec![tool.name.clone()],
                     optional_tools: action.optional_tools.clone(),
-                    background: action.execution
-                        == vmux_feature::manifest::WorkflowExecution::BackgroundOneShot,
+                    background: action.execution == WorkflowExecution::BackgroundOneShot,
                 });
             }
         }
         workflows.sort_by(|first, second| first.id.cmp(&second.id));
-        next.0.workflows = workflows;
-        next.0.active_workflow = active_workflow.clone();
-        next.0.privacy_masked = active
-            .filter(|owner| scope.contains(entity, *owner))
-            .is_some_and(|owner| addresses.sensitive_masks.contains(owner))
-            || bool::from(vmux_contract::browser::SensitiveUrl(active_url));
-        if let Some(owner) = active
-            && scope.contains(entity, owner)
-            && let Some(contribution) = addresses.current(owner)
-        {
-            next.0.address = Some(contribution);
-        }
-        if current != Some(&next) {
-            commands.entity(entity).insert(next);
-        }
+        state.workflows = workflows;
+        state.active_workflow = active_workflow.clone();
+        state.privacy_masked = bool::from(SensitiveUrl(active_url));
+        commands.entity(entity).insert((
+            HeaderDraft { state, active },
+            HeaderRevisionSeen(revision.0),
+        ));
         if source.is_none_or(|source| source.0 != active) {
             commands.entity(entity).insert(HeaderSource(active));
         }
     }
 }
 
+fn project_address(
+    drafts: Populated<(Entity, &HeaderDraft, Option<&HeaderProjection>), With<LayoutCef>>,
+    scope: WindowScope,
+    pages: Query<(&AddressContribution, &PageMetadata)>,
+    routes: Query<&PageManifest>,
+    manifests: Query<&FeatureManifest>,
+    sensitive_masks: Query<(), With<SensitivePaneMask>>,
+    mut commands: Commands,
+) {
+    for (entity, draft, current) in &drafts {
+        commands.entity(entity).remove::<HeaderDraft>();
+        let mut next = draft.state.clone();
+        if let Some(owner) = draft.active
+            && scope.contains(entity, owner)
+        {
+            if sensitive_masks.contains(owner) {
+                next.privacy_masked = true;
+            }
+            if let Ok((address, metadata)) = pages.get(owner)
+                && address.0.url == metadata.url
+            {
+                let mut contribution = address.0.clone();
+                if contribution.current.label.is_empty()
+                    && contribution.current.label_key.is_empty()
+                {
+                    let mut route = None;
+                    let mut specificity = None;
+                    for candidate in &routes {
+                        let pattern = RoutePattern::new(candidate.route, candidate.owns_subtree);
+                        if pattern.matches(&metadata.url) {
+                            let rank = pattern.specificity(&metadata.url);
+                            if route.is_none() || rank >= specificity {
+                                route = Some(candidate);
+                                specificity = rank;
+                            }
+                        }
+                    }
+                    if let Some(route) = route {
+                        contribution.current = AddressOption {
+                            label: route.title.to_string(),
+                            label_key: route.title_message_id.unwrap_or_default().to_string(),
+                            icon: route.icon,
+                            intent: Some(AddressIntent::Navigate {
+                                url: route.url.to_string(),
+                            }),
+                            ..Default::default()
+                        };
+                    }
+                }
+                if contribution.views.is_empty() {
+                    let mut options = Vec::new();
+                    for mut option in manifests.iter().collect::<AddressOptions>().0 {
+                        if let Some(AddressIntent::Navigate { url }) = &option.intent {
+                            for candidate in &contribution.contextual {
+                                if let Some(AddressIntent::Navigate { url: target }) =
+                                    &candidate.intent
+                                    && RoutePattern::new(url, true).matches(target)
+                                {
+                                    option = candidate.clone();
+                                    break;
+                                }
+                            }
+                        }
+                        options.push(option);
+                    }
+                    for candidate in &contribution.contextual {
+                        if !options.iter().any(|o| o.intent == candidate.intent) {
+                            options.push(candidate.clone());
+                        }
+                    }
+                    contribution.views = options;
+                }
+                next.address = Some(contribution);
+            }
+        }
+        let next = HeaderProjection(next);
+        if current != Some(&next) {
+            commands.entity(entity).insert(next);
+        }
+    }
+}
+
 fn address_request(
-    event: On<vmux_ecs::UiEvent<PageAddressRequest>>,
+    event: On<UiEvent<PageAddressRequest>>,
     layouts: Query<&HeaderProjection, With<LayoutCef>>,
     addresses: Query<(&AddressContribution, &PageMetadata)>,
-    focus: crate::stack::FocusedStack,
+    focus: FocusedStack,
     surfaces: StackSurface,
-    scope: crate::window::WindowScope,
+    scope: WindowScope,
     mut commands: Commands,
 ) {
     let request = &event.payload;
@@ -397,7 +444,7 @@ fn address_request(
     if !current.0.accepts(request) || metadata.url != request.url {
         return;
     }
-    commands.trigger(vmux_contract::page::AddressIntentRequest {
+    commands.trigger(AddressIntentRequest {
         entity: owner,
         revision: request.revision,
         url: request.url.clone(),
@@ -410,7 +457,7 @@ fn publish(
     mut commands: Commands,
 ) {
     for (entity, projection) in &projections {
-        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+        commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
             entity,
             &projection.0,
         ));

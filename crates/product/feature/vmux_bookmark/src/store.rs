@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::Command;
 use bevy_reflect::Reflect;
 use std::io;
@@ -71,12 +72,15 @@ pub struct BookmarkDefaults {
     pub folders: Vec<BookmarkFolderSettings>,
 }
 
-pub(super) type BookmarkFilter = Or<(
-    With<Pin>,
-    With<Bookmark>,
-    With<Folder>,
-    With<OfferedBookmarkDefaults>,
-)>;
+#[derive(QueryFilter)]
+pub(super) struct BookmarkFilter {
+    _entry: Or<(
+        With<Pin>,
+        With<Bookmark>,
+        With<Folder>,
+        With<OfferedBookmarkDefaults>,
+    )>,
+}
 
 #[vmux_store::store(
     filter = BookmarkFilter,
