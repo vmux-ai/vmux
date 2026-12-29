@@ -8,9 +8,8 @@ use super::Workspace;
 #[test]
 fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
     let root = Workspace::current().0;
-    let audit = PublishAudit::new(&root).expect("workspace publish audit");
-    audit
-        .verify_manifests()
+    let audit = PublishAudit::try_from(root.as_path()).expect("workspace publish audit");
+    <()>::try_from(&audit)
         .expect("publishable SDK crate manifests must satisfy metadata and DAG policies");
 
     let output = Command::new("cargo")
@@ -25,7 +24,7 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
     );
     let metadata = String::from_utf8(output.stdout).expect("UTF-8 cargo metadata");
     LicenseAudit::default()
-        .verify_metadata(&metadata, audit.catalog())
+        .verify_metadata(&metadata, audit.as_ref())
         .expect("publishable SDK dependency closure must satisfy third-party license policy");
 
     assert!(
@@ -37,7 +36,7 @@ fn publishable_sdk_crates_satisfy_metadata_topology_and_license_policies() {
         root.join("crates/product/LICENSE").is_file(),
         "crates/product/ must include LICENSE (GPL-3.0-or-later)"
     );
-    for spec in audit.catalog() {
+    for spec in audit.as_ref() {
         match spec.tier {
             LicenseTier::Sdk => {
                 assert!(
@@ -64,16 +63,16 @@ fn publish_workflow_crate_lists_match_publish_catalog() {
     let root = Workspace::current().0;
     let workflow = fs::read_to_string(root.join(".github/workflows/publish-sdk.yml"))
         .expect("read .github/workflows/publish-sdk.yml");
-    let audit = PublishAudit::new(&root).expect("workspace publish audit");
+    let audit = PublishAudit::try_from(root.as_path()).expect("workspace publish audit");
 
     let expected_sdk = audit
-        .catalog()
+        .as_ref()
         .iter()
         .filter(|spec| spec.in_sdk_closure)
         .map(|spec| spec.name.as_str())
         .collect::<Vec<_>>();
     let expected_all = audit
-        .catalog()
+        .as_ref()
         .iter()
         .map(|spec| spec.name.as_str())
         .collect::<Vec<_>>();

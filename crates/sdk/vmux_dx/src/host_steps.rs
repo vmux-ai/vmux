@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::panic::{self, AssertUnwindSafe};
 use std::result;
 use std::sync::mpsc;
@@ -15,12 +15,14 @@ use vmux_ecs::cli::CliOutcome;
 use crate::consumer::Consumer;
 use crate::debug;
 use crate::environment::Environment;
-use crate::example::{Catalog, LaunchPlan};
+use crate::example::{Catalog, ExampleEntry, LaunchPlan};
 use crate::execution::Failure;
 use crate::native::dependencies::Doctor;
 use crate::native::integration::IntegrationDispatcher;
 use crate::native::ios::resources::IosVerifier;
-use crate::native::{Native, NativeWeb};
+use crate::native::serve::NativeServe;
+use crate::native::tailwind::NativeTailwind;
+use crate::native::{Native, NativeCargo, NativeWeb};
 use crate::platform::SignalChecked;
 use crate::repository::Checkout;
 use crate::serve::{ServePlan, ServePlatform};
@@ -29,6 +31,7 @@ use crate::steps::{
     FlattenWebStep, InternalStep, ProducedArtifacts, ScreenshotCommandStep, ServeStep,
     SimulatorStep, VerifyIosStep,
 };
+use crate::tailwind::TailwindPlan;
 use crate::{
     Assigned, Attempt, Completion, ExecutionSet, InputRow, Lease, Mailbox, NativeSubmitted, Result,
     Running, Settings,
@@ -247,7 +250,7 @@ fn run_doctor(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Inspect tools", |checkout, env, _, _, _| {
-            Doctor(Native::new(checkout, env)).run()
+            <()>::try_from(Doctor(Native::new(checkout, env)))
         }) {
             break;
         }
@@ -260,16 +263,23 @@ fn run_example(
 ) {
     for (step, target) in &steps {
         let step = step.clone();
-        if runner.spawn(&target, "Run example", move |checkout, env, _, _, _| {
-            let catalog = Catalog::load(&checkout.root)?;
+        if runner.spawn(&target, "Run example", move |checkout, mut env, _, _, _| {
+            let catalog = Catalog::try_from(checkout.root.as_path())?;
             if step.list || step.name.is_none() {
                 print!("{catalog}");
                 return Ok(());
             }
             let query = step.name.as_deref().unwrap_or_default();
-            let entry = catalog.resolve(query)?;
-            let plan = LaunchPlan::from_entry(entry, step.headless, &step.forward);
-            plan.execute(checkout, env)
+            let entry = <&ExampleEntry>::try_from((&catalog, query))?;
+            let plan = LaunchPlan::from((entry, step.headless, step.forward.as_slice()));
+            if plan.headless {
+                env.set("VMUX_EXAMPLE_HEADLESS", "1");
+            }
+            let native = Native::new(checkout, env);
+            if let Some(tailwind) = TailwindPlan::detect(&checkout.root.join("examples"), false) {
+                NativeTailwind(native.clone()).compile(&tailwind)?;
+            }
+            NativeCargo(native).tool(OsStr::new("cargo"), &plan.args)
         }) {
             break;
         }
@@ -283,11 +293,16 @@ fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner
             let platform = step
                 .platform
                 .as_deref()
-                .map(ServePlatform::parse)
+                .map(ServePlatform::try_from)
                 .transpose()?;
-            let plan =
-                ServePlan::resolve(&checkout.root, platform, step.release, &step.forward, &env)?;
-            plan.execute(checkout, env)
+            let plan = ServePlan::try_from((
+                checkout.root.as_path(),
+                platform,
+                step.release,
+                step.forward.as_slice(),
+                &env,
+            ))?;
+            <()>::try_from(NativeServe(Native::new(checkout, env), &plan))
         }) {
             break;
         }

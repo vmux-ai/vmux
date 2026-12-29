@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -26,8 +27,8 @@ pub enum FrontendPackageManager {
     Npm,
 }
 
-impl FrontendPackageManager {
-    pub fn detect(frontend_dir: &Path, project_root: &Path) -> Self {
+impl From<(&Path, &Path)> for FrontendPackageManager {
+    fn from((frontend_dir, project_root): (&Path, &Path)) -> Self {
         for base in [frontend_dir, project_root] {
             if ReadSymlinkMetadata::try_from(base.join("pnpm-lock.yaml")).is_ok() {
                 return Self::Pnpm;
@@ -46,8 +47,10 @@ impl FrontendPackageManager {
         }
         Self::Npm
     }
+}
 
-    pub fn label(self) -> &'static str {
+impl AsRef<str> for FrontendPackageManager {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Pnpm => "pnpm",
             Self::Bun => "bun",
@@ -55,13 +58,15 @@ impl FrontendPackageManager {
             Self::Npm => "npm",
         }
     }
+}
 
-    pub fn script_command(self, script: &str) -> String {
-        match self {
-            Self::Pnpm => format!("pnpm {script}"),
-            Self::Bun => format!("bun run {script}"),
-            Self::Yarn => format!("yarn {script}"),
-            Self::Npm => format!("npm run {script}"),
+impl From<FrontendPackageManager> for &'static str {
+    fn from(pm: FrontendPackageManager) -> Self {
+        match pm {
+            FrontendPackageManager::Pnpm => "pnpm",
+            FrontendPackageManager::Bun => "bun run",
+            FrontendPackageManager::Yarn => "yarn",
+            FrontendPackageManager::Npm => "npm run",
         }
     }
 }
@@ -95,20 +100,58 @@ pub struct FrontendPlanner<'a> {
     pub config: &'a FrontendTargetConfig,
 }
 
-impl FrontendPlanner<'_> {
-    pub(crate) fn serve_plan(&self, env: &Environment) -> Result<FrontendServePlan> {
-        let dir = self.resolve_path(&self.config.dir);
-        let pm = FrontendPackageManager::detect(&dir, self.root);
-        let dev_str = self
+impl From<&FrontendPlanner<'_>> for Option<FrontendCodegenPlan> {
+    fn from(planner: &FrontendPlanner<'_>) -> Self {
+        let resolve = |raw: &str| {
+            let candidate = PathBuf::from(raw);
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                planner.root.join(candidate)
+            }
+        };
+        let out_raw = planner
+            .config
+            .codegen_out
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())?;
+        let src_raw = planner
+            .config
+            .codegen_src
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("src");
+        Some(FrontendCodegenPlan {
+            src: resolve(src_raw),
+            out: resolve(out_raw),
+        })
+    }
+}
+
+impl TryFrom<(&FrontendPlanner<'_>, &Environment)> for FrontendServePlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((planner, env): (&FrontendPlanner<'_>, &Environment)) -> Result<Self> {
+        let dir_raw = PathBuf::from(planner.config.dir.as_str());
+        let dir = if dir_raw.is_absolute() {
+            dir_raw
+        } else {
+            planner.root.join(dir_raw)
+        };
+        let pm = FrontendPackageManager::from((dir.as_path(), planner.root));
+        let cmd_prefix: &'static str = pm.into();
+        let dev_str = planner
             .config
             .dev
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| pm.script_command("dev"));
-        let dev_command = CommandSplitter(&dev_str).split()?;
-        let url = self
+            .unwrap_or_else(|| format!("{cmd_prefix} dev"));
+        let dev_command = Vec::<OsString>::try_from(CommandSplitter(&dev_str))?;
+        let url = planner
             .config
             .url
             .as_deref()
@@ -127,20 +170,31 @@ impl FrontendPlanner<'_> {
             .and_then(OsStr::to_str)
             .filter(|value| !value.trim().is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| BridgeTokenSeed(self.root).generate());
-        Ok(FrontendServePlan {
+            .unwrap_or_else(|| String::from(BridgeTokenSeed(planner.root)));
+        Ok(Self {
             dir,
             dev_command,
             url,
             host_url,
             bridge_token,
-            codegen: self.codegen_plan(),
+            codegen: Option::<FrontendCodegenPlan>::from(planner),
         })
     }
+}
 
+impl FrontendPlanner<'_> {
     pub fn build_plan(&self) -> Result<FrontendBuildPlan> {
-        let dir = self.resolve_path(&self.config.dir);
-        let pm = FrontendPackageManager::detect(&dir, self.root);
+        let resolve = |raw: &str| {
+            let candidate = PathBuf::from(raw);
+            if candidate.is_absolute() {
+                candidate
+            } else {
+                self.root.join(candidate)
+            }
+        };
+        let dir = resolve(self.config.dir.as_str());
+        let pm = FrontendPackageManager::from((dir.as_path(), self.root));
+        let cmd_prefix: &'static str = pm.into();
         let build_str = self
             .config
             .build
@@ -148,58 +202,29 @@ impl FrontendPlanner<'_> {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
-            .unwrap_or_else(|| pm.script_command("build"));
-        let build_command = CommandSplitter(&build_str).split()?;
+            .unwrap_or_else(|| format!("{cmd_prefix} build"));
+        let build_command = Vec::<OsString>::try_from(CommandSplitter(&build_str))?;
         let dist = self
             .config
             .dist
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| self.resolve_path(value))
+            .map(resolve)
             .unwrap_or_else(|| dir.join("dist"));
         Ok(FrontendBuildPlan {
             dir,
             build_command,
             dist,
-            codegen: self.codegen_plan(),
+            codegen: Option::<FrontendCodegenPlan>::from(self),
         })
-    }
-
-    fn codegen_plan(&self) -> Option<FrontendCodegenPlan> {
-        let out_raw = self
-            .config
-            .codegen_out
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())?;
-        let src_raw = self
-            .config
-            .codegen_src
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or("src");
-        Some(FrontendCodegenPlan {
-            src: self.resolve_path(src_raw),
-            out: self.resolve_path(out_raw),
-        })
-    }
-
-    fn resolve_path(&self, raw: &str) -> PathBuf {
-        let candidate = PathBuf::from(raw);
-        if candidate.is_absolute() {
-            candidate
-        } else {
-            self.root.join(candidate)
-        }
     }
 }
 
 struct BridgeTokenSeed<'a>(&'a Path);
 
-impl BridgeTokenSeed<'_> {
-    fn generate(&self) -> String {
+impl From<BridgeTokenSeed<'_>> for String {
+    fn from(seed: BridgeTokenSeed<'_>) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
@@ -209,9 +234,9 @@ impl BridgeTokenSeed<'_> {
         hasher.update(process::id().to_le_bytes());
         hasher.update(nanos.to_le_bytes());
         hasher.update(seq.to_le_bytes());
-        hasher.update(self.0.to_string_lossy().as_bytes());
+        hasher.update(seed.0.to_string_lossy().as_bytes());
         let digest = hasher.finalize();
-        let mut token = String::with_capacity(32);
+        let mut token = Self::with_capacity(32);
         for byte in &digest[..16] {
             token.push_str(&format!("{byte:02x}"));
         }
@@ -221,12 +246,14 @@ impl BridgeTokenSeed<'_> {
 
 pub(crate) struct CommandSplitter<'a>(pub(crate) &'a str);
 
-impl CommandSplitter<'_> {
-    pub(crate) fn split(&self) -> Result<Vec<OsString>> {
-        let mut args = Vec::new();
+impl TryFrom<CommandSplitter<'_>> for Vec<OsString> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(splitter: CommandSplitter<'_>) -> Result<Self> {
+        let mut args = Self::new();
         let mut current = String::new();
         let mut quote: Option<char> = None;
-        let mut chars = self.0.chars().peekable();
+        let mut chars = splitter.0.chars().peekable();
         while let Some(ch) = chars.next() {
             match quote {
                 Some(active) if ch == active => {
@@ -250,7 +277,7 @@ impl CommandSplitter<'_> {
             }
         }
         if quote.is_some() {
-            return Err(format!("Unterminated quote in frontend command '{}'", self.0).into());
+            return Err(format!("Unterminated quote in frontend command '{}'", splitter.0).into());
         }
         if !current.is_empty() {
             args.push(OsString::from(current));

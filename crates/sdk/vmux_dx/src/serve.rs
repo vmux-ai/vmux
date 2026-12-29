@@ -7,11 +7,8 @@ use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 use crate::Result;
 use crate::environment::Environment;
 use crate::frontend::{FrontendPlanner, FrontendServePlan};
-use crate::native::Native;
-use crate::native::serve::NativeServe;
 use crate::project_config::DxProjectConfig;
 use crate::project_kind::ProjectKind;
-use crate::repository::Checkout;
 use crate::tailwind::TailwindPlan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,8 +20,10 @@ pub enum ServePlatform {
     Service,
 }
 
-impl ServePlatform {
-    pub fn parse(value: &str) -> Result<Self> {
+impl TryFrom<&str> for ServePlatform {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(value: &str) -> Result<Self> {
         match value {
             "desktop" => Ok(Self::Desktop),
             "web" => Ok(Self::Web),
@@ -37,18 +36,22 @@ impl ServePlatform {
             .into()),
         }
     }
+}
 
-    fn feature_candidates(self) -> &'static [&'static str] {
-        match self {
-            Self::Desktop => &["desktop", "window"],
-            Self::Web => &["web"],
-            Self::Tui => &["tui"],
-            Self::Mobile => &["mobile"],
-            Self::Service => &["service", "service-daemon"],
+impl From<ServePlatform> for &'static [&'static str] {
+    fn from(platform: ServePlatform) -> Self {
+        match platform {
+            ServePlatform::Desktop => &["desktop", "window"],
+            ServePlatform::Web => &["web"],
+            ServePlatform::Tui => &["tui"],
+            ServePlatform::Mobile => &["mobile"],
+            ServePlatform::Service => &["service", "service-daemon"],
         }
     }
+}
 
-    fn tailwind_scope(self) -> &'static str {
+impl AsRef<str> for ServePlatform {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Desktop => "desktop",
             Self::Web => "web",
@@ -224,13 +227,25 @@ pub struct ServePlan {
     pub cargo_args: Vec<OsString>,
 }
 
-impl ServePlan {
-    pub fn resolve(
-        dir: &Path,
-        platform: Option<ServePlatform>,
-        release: bool,
-        forward: &[OsString],
-        env: &Environment,
+impl
+    TryFrom<(
+        &Path,
+        Option<ServePlatform>,
+        bool,
+        &[OsString],
+        &Environment,
+    )> for ServePlan
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (dir, platform, release, forward, env): (
+            &Path,
+            Option<ServePlatform>,
+            bool,
+            &[OsString],
+            &Environment,
+        ),
     ) -> Result<Self> {
         let project = ProjectKind::detect(dir)?;
         let work_dir = project.root().to_path_buf();
@@ -238,15 +253,16 @@ impl ServePlan {
             ProjectKind::VmuxMonorepo { root } => {
                 let config = DxProjectConfig::load(root)?;
                 let platform = platform.unwrap_or(ServePlatform::Desktop);
-                let tailwind =
-                    TailwindPlan::detect_workspace(root, platform.tailwind_scope(), release)
-                        .into_iter()
-                        .next();
+                let tailwind = TailwindPlan::detect_workspace(root, platform.as_ref(), release)
+                    .into_iter()
+                    .next();
                 let frontend = config
                     .targets
                     .frontend
                     .as_ref()
-                    .map(|fe| FrontendPlanner { root, config: fe }.serve_plan(env))
+                    .map(|fe| {
+                        FrontendServePlan::try_from((&FrontendPlanner { root, config: fe }, env))
+                    })
                     .transpose()?;
                 let args = WorkspaceCargoArgs::try_from((&config, platform, release, forward))?.0;
                 (platform, tailwind, frontend, args)
@@ -257,7 +273,9 @@ impl ServePlan {
                 let frontend = DxProjectConfig::load(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
-                    .map(|fe| FrontendPlanner { root, config: &fe }.serve_plan(env))
+                    .map(|fe| {
+                        FrontendServePlan::try_from((&FrontendPlanner { root, config: &fe }, env))
+                    })
                     .transpose()?;
                 let platform = platform.unwrap_or(if *has_ui {
                     ServePlatform::Desktop
@@ -266,18 +284,17 @@ impl ServePlan {
                 });
                 let tailwind = TailwindPlan::detect(root, release);
                 let declared = project.declared_features();
-                let feature = platform
-                    .feature_candidates()
+                let candidates: &'static [&'static str] = platform.into();
+                let feature = candidates
                     .iter()
                     .copied()
                     .find(|candidate| declared.iter().any(|item| item == candidate));
-                let args = ExternalServeArgs {
+                let args = Vec::<OsString>::from(ExternalServeArgs {
                     bin: bin.as_deref(),
                     feature,
                     release,
                     forward,
-                }
-                .build();
+                });
                 (platform, tailwind, frontend, args)
             }
         };
@@ -291,7 +308,18 @@ impl ServePlan {
             cargo_args,
         })
     }
+}
 
+impl From<&ServePlan> for Option<Vec<OsString>> {
+    fn from(plan: &ServePlan) -> Self {
+        let tailwind = plan.tailwind.as_ref()?;
+        let mut args = tailwind.args();
+        args.push(OsString::from("--watch"));
+        Some(args)
+    }
+}
+
+impl ServePlan {
     pub fn is_monorepo_website_serve(invocation: &CliInvocation, root: &Path) -> bool {
         (invocation.command == "dx.serve")
             && CliArgValue::from((invocation, "platform")).0.is_none()
@@ -308,17 +336,6 @@ impl ServePlan {
                     .is_some_and(|web| web.default_serve_website)
             })
     }
-
-    pub fn tailwind_watch_args(&self) -> Option<Vec<OsString>> {
-        let tailwind = self.tailwind.as_ref()?;
-        let mut args = tailwind.args();
-        args.push(OsString::from("--watch"));
-        Some(args)
-    }
-
-    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        NativeServe(Native::new(checkout, environment)).run(self)
-    }
 }
 
 struct ExternalServeArgs<'a> {
@@ -328,23 +345,23 @@ struct ExternalServeArgs<'a> {
     forward: &'a [OsString],
 }
 
-impl ExternalServeArgs<'_> {
-    fn build(&self) -> Vec<OsString> {
+impl From<ExternalServeArgs<'_>> for Vec<OsString> {
+    fn from(input: ExternalServeArgs<'_>) -> Self {
         let mut args = vec![OsString::from("run")];
-        if self.release {
+        if input.release {
             args.push(OsString::from("--release"));
         }
-        if let Some(bin) = self.bin {
+        if let Some(bin) = input.bin {
             args.push(OsString::from("--bin"));
             args.push(OsString::from(bin));
         }
-        if let Some(feature) = self.feature {
+        if let Some(feature) = input.feature {
             args.push(OsString::from("--features"));
             args.push(OsString::from(feature));
         }
-        if !self.forward.is_empty() {
+        if !input.forward.is_empty() {
             args.push(OsString::from("--"));
-            args.extend(self.forward.iter().cloned());
+            args.extend(input.forward.iter().cloned());
         }
         args
     }
@@ -383,13 +400,13 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         )
         .unwrap();
 
-        let plan = ServePlan::resolve(
-            &root,
+        let plan = ServePlan::try_from((
+            root.as_path(),
             Some(ServePlatform::Web),
             true,
-            &[OsString::from("--port"), OsString::from("8080")],
+            [OsString::from("--port"), OsString::from("8080")].as_slice(),
             &Environment::current(),
-        )
+        ))
         .unwrap();
         assert_eq!(plan.platform, ServePlatform::Web);
         assert!(plan.release);
@@ -406,7 +423,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
             ]
         );
         assert_eq!(
-            plan.tailwind_watch_args().unwrap(),
+            Option::<Vec<OsString>>::from(&plan).unwrap(),
             vec![
                 OsString::from("-i"),
                 "assets/tailwind.css".into(),
@@ -453,8 +470,14 @@ dir = "crates/sdk/demo_ui"
         .unwrap();
 
         let env = Environment::current();
-        let desktop =
-            ServePlan::resolve(&root, Some(ServePlatform::Desktop), false, &[], &env).unwrap();
+        let desktop = ServePlan::try_from((
+            root.as_path(),
+            Some(ServePlatform::Desktop),
+            false,
+            [].as_slice(),
+            &env,
+        ))
+        .unwrap();
         assert_eq!(desktop.platform, ServePlatform::Desktop);
         assert!(desktop.tailwind.is_some());
         assert_eq!(
@@ -469,8 +492,14 @@ dir = "crates/sdk/demo_ui"
             ]
         );
 
-        let service =
-            ServePlan::resolve(&root, Some(ServePlatform::Service), true, &[], &env).unwrap();
+        let service = ServePlan::try_from((
+            root.as_path(),
+            Some(ServePlatform::Service),
+            true,
+            [].as_slice(),
+            &env,
+        ))
+        .unwrap();
         assert!(service.tailwind.is_none());
         assert!(service.cargo_args.contains(&OsString::from("--release")));
         assert!(service.cargo_args.contains(&OsString::from("demo_service")));
@@ -487,7 +516,14 @@ dir = "crates/sdk/demo_ui"
         )
         .unwrap();
 
-        let plan = ServePlan::resolve(&root, None, false, &[], &Environment::current()).unwrap();
+        let plan = ServePlan::try_from((
+            root.as_path(),
+            None,
+            false,
+            [].as_slice(),
+            &Environment::current(),
+        ))
+        .unwrap();
         assert_eq!(plan.platform, ServePlatform::Service);
         assert_eq!(plan.cargo_args, vec![OsString::from("run")]);
         assert!(plan.tailwind.is_none());
@@ -514,13 +550,13 @@ no_default_features_in_dev = true
         )
         .unwrap();
 
-        let release = ServePlan::resolve(
-            &root,
+        let release = ServePlan::try_from((
+            root.as_path(),
             Some(ServePlatform::Desktop),
             true,
-            &[],
+            [].as_slice(),
             &Environment::current(),
-        )
+        ))
         .unwrap();
         assert_eq!(
             release.cargo_args,

@@ -1,16 +1,13 @@
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString};
+use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 use std::path::Path;
 
 use serde::Deserialize;
+use vmux_path::BoundedFile;
 
 use crate::Result;
-use crate::environment::Environment;
-use crate::native::tailwind::NativeTailwind;
-use crate::native::{Native, NativeCargo};
-use crate::repository::Checkout;
-use crate::tailwind::TailwindPlan;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -35,8 +32,8 @@ pub enum Category {
     Other,
 }
 
-impl Category {
-    pub fn from_path(path: Option<&str>) -> Self {
+impl From<Option<&str>> for Category {
+    fn from(path: Option<&str>) -> Self {
         match path {
             Some(path) if path.starts_with("apps/") => Self::Apps,
             Some(path) if path.starts_with("features/") => Self::Features,
@@ -44,8 +41,10 @@ impl Category {
             _ => Self::Other,
         }
     }
+}
 
-    pub fn label(self) -> &'static str {
+impl AsRef<str> for Category {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Apps => "apps",
             Self::Features => "features",
@@ -63,34 +62,31 @@ pub struct ExampleEntry {
     pub required_features: Vec<String>,
 }
 
-impl ExampleEntry {
-    fn stem(&self) -> Option<&str> {
-        let path = self.path.as_deref()?;
-        let file = path.rsplit('/').next()?;
-        file.strip_suffix(".rs").filter(|stem| !stem.is_empty())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Catalog {
     examples: Vec<ExampleEntry>,
 }
 
-impl Catalog {
-    pub fn load(root: &Path) -> Result<Self> {
-        let path = root.join("examples/Cargo.toml");
-        let source =
-            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
-                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
-        Self::parse(&source)
-    }
+impl TryFrom<&Path> for Catalog {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn parse(source: &str) -> Result<Self> {
+    fn try_from(root: &Path) -> Result<Self> {
+        let path = root.join("examples/Cargo.toml");
+        let source = BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+            .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+        Self::try_from(source.as_str())
+    }
+}
+
+impl TryFrom<&str> for Catalog {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(source: &str) -> Result<Self> {
         let manifest: Manifest = toml::from_str(source)
             .map_err(|error| format!("Invalid examples/Cargo.toml: {error}"))?;
         let mut examples = Vec::with_capacity(manifest.examples.len());
         for entry in manifest.examples {
-            let category = Category::from_path(entry.path.as_deref());
+            let category = Category::from(entry.path.as_deref());
             examples.push(ExampleEntry {
                 name: entry.name,
                 path: entry.path,
@@ -100,27 +96,22 @@ impl Catalog {
         }
         Ok(Self { examples })
     }
+}
 
-    pub fn grouped(&self) -> BTreeMap<Category, Vec<&ExampleEntry>> {
-        let mut groups: BTreeMap<Category, Vec<&ExampleEntry>> = BTreeMap::new();
-        for entry in &self.examples {
+impl<'a> From<&'a Catalog> for BTreeMap<Category, Vec<&'a ExampleEntry>> {
+    fn from(catalog: &'a Catalog) -> Self {
+        let mut groups: Self = Self::new();
+        for entry in &catalog.examples {
             groups.entry(entry.category).or_default().push(entry);
         }
         groups
     }
+}
 
-    pub fn short_alias<'a>(&self, entry: &'a ExampleEntry) -> Option<&'a str> {
-        let stem = entry.stem()?;
-        if stem == entry.name {
-            return None;
-        }
-        self.resolve(stem)
-            .ok()
-            .filter(|resolved| resolved.name == entry.name)
-            .map(|_| stem)
-    }
+impl<'a> TryFrom<(&'a Catalog, &str)> for &'a ExampleEntry {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn resolve(&self, query: &str) -> Result<&ExampleEntry> {
+    fn try_from((catalog, query): (&'a Catalog, &str)) -> Result<Self> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
             return Err(
@@ -128,14 +119,18 @@ impl Catalog {
                     .into(),
             );
         }
-        if let Some(entry) = self.examples.iter().find(|entry| entry.name == trimmed) {
+        if let Some(entry) = catalog.examples.iter().find(|entry| entry.name == trimmed) {
             return Ok(entry);
         }
         let normalized = trimmed.replace('-', "_");
-        if let Some(entry) = self.examples.iter().find(|entry| entry.name == normalized) {
+        if let Some(entry) = catalog
+            .examples
+            .iter()
+            .find(|entry| entry.name == normalized)
+        {
             return Ok(entry);
         }
-        let matches: Vec<&ExampleEntry> = self
+        let matches: Vec<&ExampleEntry> = catalog
             .examples
             .iter()
             .filter(|entry| {
@@ -148,11 +143,11 @@ impl Catalog {
         match matches.as_slice() {
             [entry] => Ok(entry),
             [] => Err(UnknownExampleError {
-                examples: &self.examples,
+                examples: &catalog.examples,
                 query: trimmed,
                 normalized: &normalized,
             }
-            .format()
+            .to_string()
             .into()),
             multiple => {
                 let names: Vec<&str> = multiple.iter().map(|entry| entry.name.as_str()).collect();
@@ -173,8 +168,8 @@ struct UnknownExampleError<'a> {
     normalized: &'a str,
 }
 
-impl UnknownExampleError<'_> {
-    fn format(self) -> String {
+impl fmt::Display for UnknownExampleError<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let needle = self.normalized.to_ascii_lowercase();
         let mut suggestions = Vec::new();
         for entry in self.examples {
@@ -184,7 +179,8 @@ impl UnknownExampleError<'_> {
             }
         }
         if !suggestions.is_empty() {
-            return format!(
+            return write!(
+                formatter,
                 "Unknown example '{}'. Did you mean: {}? Run 'vmux example --list' to see all examples.",
                 self.query,
                 suggestions.join(", ")
@@ -195,7 +191,8 @@ impl UnknownExampleError<'_> {
             .iter()
             .map(|entry| entry.name.as_str())
             .collect();
-        format!(
+        write!(
+            formatter,
             "Unknown example '{}'. Available examples: {} (run 'vmux example --list' for grouped details)",
             self.query,
             available.join(", ")
@@ -204,12 +201,28 @@ impl UnknownExampleError<'_> {
 }
 
 impl fmt::Display for Catalog {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let groups = self.grouped();
+    fn fmt<'a>(&'a self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let short_alias = |entry: &'a ExampleEntry| -> Option<&'a str> {
+            let stem = entry
+                .path
+                .as_deref()?
+                .rsplit('/')
+                .next()?
+                .strip_suffix(".rs")
+                .filter(|stem| !stem.is_empty())?;
+            if stem == entry.name {
+                return None;
+            }
+            <&ExampleEntry>::try_from((self, stem))
+                .ok()
+                .filter(|resolved| resolved.name == entry.name)
+                .map(|_| stem)
+        };
+        let groups = BTreeMap::<Category, Vec<&ExampleEntry>>::from(self);
         let mut max_label = 0usize;
         for entries in groups.values() {
             for entry in entries {
-                let width = match self.short_alias(entry) {
+                let width = match short_alias(entry) {
                     Some(alias) => entry.name.len() + alias.len() + 3,
                     None => entry.name.len(),
                 };
@@ -222,9 +235,9 @@ impl fmt::Display for Catalog {
             if index > 0 {
                 writeln!(formatter)?;
             }
-            writeln!(formatter, "{}:", category.label())?;
+            writeln!(formatter, "{}:", category.as_ref())?;
             for entry in entries {
-                let label = match self.short_alias(entry) {
+                let label = match short_alias(entry) {
                     Some(alias) => format!("{} ({alias})", entry.name),
                     None => entry.name.clone(),
                 };
@@ -252,8 +265,8 @@ pub struct LaunchPlan {
     pub headless: bool,
 }
 
-impl LaunchPlan {
-    pub fn from_entry(entry: &ExampleEntry, headless: bool, forward: &[OsString]) -> Self {
+impl From<(&ExampleEntry, bool, &[OsString])> for LaunchPlan {
+    fn from((entry, headless, forward): (&ExampleEntry, bool, &[OsString])) -> Self {
         let mut args = vec![
             OsString::from("run"),
             OsString::from("-p"),
@@ -274,21 +287,6 @@ impl LaunchPlan {
             args,
             headless,
         }
-    }
-
-    pub fn apply_environment(&self, environment: &mut Environment) {
-        if self.headless {
-            environment.set("VMUX_EXAMPLE_HEADLESS", "1");
-        }
-    }
-
-    pub fn execute(&self, checkout: &Checkout, mut environment: Environment) -> Result<()> {
-        self.apply_environment(&mut environment);
-        let native = Native::new(checkout, environment);
-        if let Some(tailwind) = TailwindPlan::detect(&checkout.root.join("examples"), false) {
-            NativeTailwind(native.clone()).compile(&tailwind)?;
-        }
-        NativeCargo(native).tool(OsStr::new("cargo"), &self.args)
     }
 }
 
@@ -357,8 +355,8 @@ required-features = ["window", "web"]
 
     #[test]
     fn parses_examples_and_groups_by_directory_category() {
-        let catalog = Catalog::parse(SAMPLE_MANIFEST).unwrap();
-        let grouped = catalog.grouped();
+        let catalog = Catalog::try_from(SAMPLE_MANIFEST).unwrap();
+        let grouped = BTreeMap::<Category, Vec<&ExampleEntry>>::from(&catalog);
         let total: usize = grouped.values().map(Vec::len).sum();
         assert_eq!(total, 11);
         let apps: Vec<&str> = grouped[&Category::Apps]
@@ -407,30 +405,59 @@ required-features = ["window", "web"]
 
     #[test]
     fn resolves_exact_and_unambiguous_suffix_matches() {
-        let catalog = Catalog::parse(SAMPLE_MANIFEST).unwrap();
+        let catalog = Catalog::try_from(SAMPLE_MANIFEST).unwrap();
         assert_eq!(
-            catalog.resolve("desktop_counter").unwrap().name,
+            <&ExampleEntry>::try_from((&catalog, "desktop_counter"))
+                .unwrap()
+                .name,
             "desktop_counter"
         );
-        assert_eq!(catalog.resolve("counter").unwrap().name, "desktop_counter");
-        assert_eq!(catalog.resolve("notes").unwrap().name, "desktop_notes");
-        assert_eq!(catalog.resolve("project").unwrap().name, "feature_project");
         assert_eq!(
-            catalog.resolve("desktop-counter").unwrap().name,
+            <&ExampleEntry>::try_from((&catalog, "counter"))
+                .unwrap()
+                .name,
             "desktop_counter"
         );
-        assert_eq!(catalog.resolve("service").unwrap().name, "service");
         assert_eq!(
-            catalog.resolve("feature_service").unwrap().name,
+            <&ExampleEntry>::try_from((&catalog, "notes")).unwrap().name,
+            "desktop_notes"
+        );
+        assert_eq!(
+            <&ExampleEntry>::try_from((&catalog, "project"))
+                .unwrap()
+                .name,
+            "feature_project"
+        );
+        assert_eq!(
+            <&ExampleEntry>::try_from((&catalog, "desktop-counter"))
+                .unwrap()
+                .name,
+            "desktop_counter"
+        );
+        assert_eq!(
+            <&ExampleEntry>::try_from((&catalog, "service"))
+                .unwrap()
+                .name,
+            "service"
+        );
+        assert_eq!(
+            <&ExampleEntry>::try_from((&catalog, "feature_service"))
+                .unwrap()
+                .name,
             "feature_service"
         );
-        assert_eq!(catalog.resolve("tui").unwrap().name, "tui");
+        assert_eq!(
+            <&ExampleEntry>::try_from((&catalog, "tui")).unwrap().name,
+            "tui"
+        );
     }
 
     #[test]
     fn reports_ambiguous_suffix_with_all_matching_candidates() {
-        let catalog = Catalog::parse(SAMPLE_MANIFEST).unwrap();
-        let task_error = catalog.resolve("task").unwrap_err().to_string();
+        let catalog = Catalog::try_from(SAMPLE_MANIFEST).unwrap();
+        let task_error = <&ExampleEntry>::try_from((&catalog, "task"))
+            .unwrap_err()
+            .to_string();
         assert!(
             task_error.contains("Ambiguous example 'task'"),
             "{task_error}"
@@ -438,7 +465,9 @@ required-features = ["window", "web"]
         assert!(task_error.contains("async_task"), "{task_error}");
         assert!(task_error.contains("io_task"), "{task_error}");
 
-        let host_error = catalog.resolve("web_host").unwrap_err().to_string();
+        let host_error = <&ExampleEntry>::try_from((&catalog, "web_host"))
+            .unwrap_err()
+            .to_string();
         assert!(
             host_error.contains("Ambiguous example 'web_host'"),
             "{host_error}"
@@ -449,8 +478,10 @@ required-features = ["window", "web"]
 
     #[test]
     fn reports_unknown_example_with_suggestions_or_available_names() {
-        let catalog = Catalog::parse(SAMPLE_MANIFEST).unwrap();
-        let suggestion_error = catalog.resolve("count").unwrap_err().to_string();
+        let catalog = Catalog::try_from(SAMPLE_MANIFEST).unwrap();
+        let suggestion_error = <&ExampleEntry>::try_from((&catalog, "count"))
+            .unwrap_err()
+            .to_string();
         assert!(
             suggestion_error.contains("Unknown example 'count'"),
             "{suggestion_error}"
@@ -460,7 +491,9 @@ required-features = ["window", "web"]
             "{suggestion_error}"
         );
 
-        let unknown_error = catalog.resolve("nonexistent").unwrap_err().to_string();
+        let unknown_error = <&ExampleEntry>::try_from((&catalog, "nonexistent"))
+            .unwrap_err()
+            .to_string();
         assert!(
             unknown_error.contains("Unknown example 'nonexistent'"),
             "{unknown_error}"
@@ -474,9 +507,13 @@ required-features = ["window", "web"]
 
     #[test]
     fn builds_cargo_args_and_headless_environment() {
-        let catalog = Catalog::parse(SAMPLE_MANIFEST).unwrap();
+        let catalog = Catalog::try_from(SAMPLE_MANIFEST).unwrap();
 
-        let plain = LaunchPlan::from_entry(catalog.resolve("tui").unwrap(), false, &[]);
+        let plain = LaunchPlan::from((
+            <&ExampleEntry>::try_from((&catalog, "tui")).unwrap(),
+            false,
+            [].as_slice(),
+        ));
         assert_eq!(
             plain.args,
             vec![
@@ -487,16 +524,13 @@ required-features = ["window", "web"]
                 "tui".into(),
             ]
         );
-        let mut env = Environment::current();
-        env.remove("VMUX_EXAMPLE_HEADLESS");
-        plain.apply_environment(&mut env);
-        assert_eq!(env.get("VMUX_EXAMPLE_HEADLESS"), None);
+        assert!(!plain.headless);
 
-        let featured = LaunchPlan::from_entry(
-            catalog.resolve("multi_feature").unwrap(),
+        let featured = LaunchPlan::from((
+            <&ExampleEntry>::try_from((&catalog, "multi_feature")).unwrap(),
             true,
-            &[OsString::from("--port"), OsString::from("9000")],
-        );
+            [OsString::from("--port"), OsString::from("9000")].as_slice(),
+        ));
         assert_eq!(
             featured.args,
             vec![
@@ -512,8 +546,7 @@ required-features = ["window", "web"]
                 "9000".into(),
             ]
         );
-        featured.apply_environment(&mut env);
-        assert_eq!(env.get("VMUX_EXAMPLE_HEADLESS"), Some(OsStr::new("1")));
+        assert!(featured.headless);
     }
 
     #[test]
@@ -522,10 +555,10 @@ required-features = ["window", "web"]
             .join("../../..")
             .canonicalize()
             .unwrap();
-        let catalog = Catalog::load(&root).unwrap();
-        let entry = catalog.resolve("js_todo").unwrap();
+        let catalog = Catalog::try_from(root.as_path()).unwrap();
+        let entry = <&ExampleEntry>::try_from((&catalog, "js_todo")).unwrap();
         assert_eq!(entry.required_features, vec!["js-sdk".to_string()]);
-        let plan = LaunchPlan::from_entry(entry, false, &[]);
+        let plan = LaunchPlan::from((entry, false, [].as_slice()));
         assert_eq!(
             plan.args,
             vec![

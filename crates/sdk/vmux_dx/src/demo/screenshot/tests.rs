@@ -8,6 +8,13 @@ use vmux_ecs::cli::CliInvocation;
 
 use super::*;
 
+fn browser_page(url: &str) -> StagePage {
+    StagePage {
+        url: url.to_owned(),
+        kind: "browser".to_owned(),
+    }
+}
+
 fn invocation(pairs: &[(&str, &str)]) -> CliInvocation {
     let mut arguments = BTreeMap::new();
     for (key, value) in pairs {
@@ -59,8 +66,8 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     assert_eq!(
         split_shots[0].stage_pages,
         vec![
-            StagePage::browser("https://example.com/"),
-            StagePage::browser("vmux://a/"),
+            browser_page("https://example.com/"),
+            browser_page("vmux://a/"),
         ]
     );
 
@@ -89,7 +96,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     assert_eq!(
         standalone[0].stage_pages,
         vec![
-            StagePage::browser("https://example.com/"),
+            browser_page("https://example.com/"),
             StagePage {
                 url: "vmux://terminal/".into(),
                 kind: "terminal".into(),
@@ -146,8 +153,8 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
     let staged = StagedLayout {
         arrangement: StageArrangement::PrimaryWithColumn,
         pages: vec![
-            StagePage::browser("https://example.com/"),
-            StagePage::browser("vmux://a/"),
+            browser_page("https://example.com/"),
+            browser_page("vmux://a/"),
             StagePage {
                 url: "vmux://terminal/".into(),
                 kind: "terminal".into(),
@@ -192,8 +199,8 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
     let anchored_http = StagedLayout {
         arrangement: StageArrangement::Row,
         pages: vec![
-            StagePage::browser("https://example.com/"),
-            StagePage::browser("vmux://a/"),
+            browser_page("https://example.com/"),
+            browser_page("vmux://a/"),
         ],
     };
     assert_eq!(anchored_http.navigate_url(), Some("https://example.com/"));
@@ -208,7 +215,7 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
 
     let single_vmux = StagedLayout {
         arrangement: StageArrangement::Row,
-        pages: vec![StagePage::browser("vmux://single/")],
+        pages: vec![browser_page("vmux://single/")],
     }
     .build(&live)
     .unwrap();
@@ -223,10 +230,7 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
 
     let multi_vmux = StagedLayout {
         arrangement: StageArrangement::Row,
-        pages: vec![
-            StagePage::browser("vmux://a/"),
-            StagePage::browser("vmux://b/"),
-        ],
+        pages: vec![browser_page("vmux://a/"), browser_page("vmux://b/")],
     }
     .build(&live)
     .unwrap();
@@ -238,9 +242,9 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
     let anchored_col = StagedLayout {
         arrangement: StageArrangement::PrimaryWithColumn,
         pages: vec![
-            StagePage::browser("https://example.com/"),
-            StagePage::browser("vmux://a/"),
-            StagePage::browser("vmux://b/"),
+            browser_page("https://example.com/"),
+            browser_page("vmux://a/"),
+            browser_page("vmux://b/"),
         ],
     }
     .build(&live)
@@ -291,7 +295,7 @@ fn clamps_capture_frame_and_formats_catalog() {
         height: 600,
     };
     assert_eq!(
-        CaptureFrame::frame_window(centered, display, 72).unwrap(),
+        CaptureFrame::try_from((centered, display, 72)).unwrap(),
         CaptureFrame {
             x: 128,
             y: 78,
@@ -300,7 +304,7 @@ fn clamps_capture_frame_and_formats_catalog() {
         }
     );
     assert_eq!(
-        CaptureFrame::frame_window(centered, display, DEFAULT_PADDING).unwrap(),
+        CaptureFrame::try_from((centered, display, DEFAULT_PADDING)).unwrap(),
         centered
     );
 
@@ -310,8 +314,8 @@ fn clamps_capture_frame_and_formats_catalog() {
     assert!(rendered.contains("hero"));
     assert!(rendered.contains("out/split.png"));
     assert!(rendered.contains("out/grid.png"));
-    assert!(CaptureFrame::parse_line("FRAME 128 78 1144 744").is_ok());
-    assert!(CaptureFrame::parse_line("FRAME 0 0 0 100").is_err());
+    assert!(CaptureFrame::try_from("FRAME 128 78 1144 744").is_ok());
+    assert!(CaptureFrame::try_from("FRAME 0 0 0 100").is_err());
 }
 
 #[test]
@@ -438,7 +442,7 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
 
 #[test]
 fn screenshot_catalog_parses_implicit_some_identically_to_explicit_some() {
-    let explicit = ScreenshotCatalog::parse(
+    let explicit = ScreenshotCatalog::try_from(
         r#"(
             presets: [(
                 name: "hero",
@@ -453,7 +457,7 @@ fn screenshot_catalog_parses_implicit_some_identically_to_explicit_some() {
         )"#,
     )
     .unwrap();
-    let implicit = ScreenshotCatalog::parse(
+    let implicit = ScreenshotCatalog::try_from(
         r#"(
             presets: [(
                 name: "hero",

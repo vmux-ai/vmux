@@ -20,22 +20,21 @@ fn detects_package_manager_from_lockfiles_with_npm_fallback() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(lockfile), "").unwrap();
         assert_eq!(
-            FrontendPackageManager::detect(dir.path(), dir.path()),
+            FrontendPackageManager::from((dir.path(), dir.path())),
             expected
         );
     }
     let empty = tempfile::tempdir().unwrap();
     assert_eq!(
-        FrontendPackageManager::detect(empty.path(), empty.path()),
+        FrontendPackageManager::from((empty.path(), empty.path())),
         FrontendPackageManager::Npm
     );
 }
 
 #[test]
 fn parses_quoted_frontend_commands_and_rejects_unterminated_quotes() {
-    let args = CommandSplitter("pnpm run \"dev:web\" --port '5173'")
-        .split()
-        .unwrap();
+    let args =
+        Vec::<OsString>::try_from(CommandSplitter("pnpm run \"dev:web\" --port '5173'")).unwrap();
     assert_eq!(
         args,
         vec![
@@ -46,8 +45,8 @@ fn parses_quoted_frontend_commands_and_rejects_unterminated_quotes() {
             OsString::from("5173"),
         ]
     );
-    assert!(CommandSplitter("pnpm \"unclosed").split().is_err());
-    assert!(CommandSplitter("   ").split().is_err());
+    assert!(Vec::<OsString>::try_from(CommandSplitter("pnpm \"unclosed")).is_err());
+    assert!(Vec::<OsString>::try_from(CommandSplitter("   ")).is_err());
 }
 
 #[test]
@@ -68,7 +67,7 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     )
     .unwrap();
 
-    let plan = FrontendInitPlan::build(root, None, false).unwrap();
+    let plan = FrontendInitPlan::try_from((root, None, false)).unwrap();
     assert_eq!(plan.package_manager, FrontendPackageManager::Pnpm);
     assert_eq!(plan.frontend_rel_dir, "web");
     assert_eq!(plan.dev, "pnpm dev");
@@ -76,7 +75,7 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert_eq!(plan.dist, "web/dist");
     assert_eq!(plan.url, "http://127.0.0.1:5173");
     assert_eq!(plan.codegen_out.as_deref(), Some("web/src/contracts.ts"));
-    plan.write().unwrap();
+    <()>::try_from(&plan).unwrap();
 
     let config = DxProjectConfig::load(root).unwrap();
     let frontend = config.targets.frontend.as_ref().unwrap();
@@ -96,17 +95,17 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
         "{updated_pkg}"
     );
 
-    assert!(FrontendInitPlan::build(root, None, false).is_err());
-    assert!(FrontendInitPlan::build(root, None, true).is_ok());
+    assert!(FrontendInitPlan::try_from((root, None, false)).is_err());
+    assert!(FrontendInitPlan::try_from((root, None, true)).is_ok());
 
     let canonical = root.canonicalize().unwrap();
-    let serve = ServePlan::resolve(
+    let serve = ServePlan::try_from((
         root,
         None,
         false,
-        &[],
+        [].as_slice(),
         &crate::environment::Environment::current(),
-    )
+    ))
     .unwrap();
     let fe_serve = serve.frontend.expect("frontend serve plan");
     assert_eq!(fe_serve.dir, canonical.join("web"));
@@ -144,7 +143,7 @@ fn init_js_detects_bun_nextjs_at_root() {
     )
     .unwrap();
 
-    let plan = FrontendInitPlan::build(root, None, false).unwrap();
+    let plan = FrontendInitPlan::try_from((root, None, false)).unwrap();
     assert_eq!(plan.project_name, "portal");
     assert_eq!(plan.package_manager, FrontendPackageManager::Bun);
     assert_eq!(plan.frontend_rel_dir, ".");
