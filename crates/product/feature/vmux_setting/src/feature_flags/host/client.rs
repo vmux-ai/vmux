@@ -6,8 +6,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use sha2::{Digest, Sha256};
 use url::Url;
-use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 pub(crate) use vmux_flag::http::AdminEndpoint as Endpoint;
+use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::snapshot::Document;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
@@ -98,6 +99,42 @@ impl From<&Endpoint> for EndpointSummary {
     }
 }
 
+impl
+    TryFrom<(
+        &Endpoint,
+        Option<&CredentialSource>,
+        Option<(&Credential, &Revision)>,
+        u64,
+    )> for EndpointSummary
+{
+    type Error = String;
+
+    fn try_from(
+        (endpoint, source, credential, now): (
+            &Endpoint,
+            Option<&CredentialSource>,
+            Option<(&Credential, &Revision)>,
+            u64,
+        ),
+    ) -> Result<Self, Self::Error> {
+        match (source, endpoint.source) {
+            (None, None) => Ok(Self::from(endpoint)),
+            (Some(source), Some((expected, revision))) if source.0 == expected => {
+                let (credential, current) =
+                    credential.ok_or_else(|| "features-authorization-unavailable".to_string())?;
+                if current.0 != revision
+                    || credential.as_ref().environment != endpoint.environment
+                    || credential.as_ref().expires_at <= now
+                {
+                    return Err("features-authorization-unavailable".into());
+                }
+                Ok(Self::from(endpoint))
+            }
+            _ => Err("features-authorization-unavailable".into()),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct AdminHttpClient {
     url: Url,
@@ -119,6 +156,48 @@ impl From<&Endpoint> for AdminHttpClient {
             bearer,
             schema: endpoint.schema,
         }
+    }
+}
+
+impl
+    TryFrom<(
+        &Endpoint,
+        Option<&CredentialSource>,
+        Option<(&Credential, &Revision)>,
+        u64,
+    )> for AdminHttpClient
+{
+    type Error = String;
+
+    fn try_from(
+        (endpoint, source, credential, now): (
+            &Endpoint,
+            Option<&CredentialSource>,
+            Option<(&Credential, &Revision)>,
+            u64,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let captured = match (source, endpoint.source) {
+            (None, None) => None,
+            (Some(source), Some((expected, revision))) if source.0 == expected => {
+                let (credential, current) =
+                    credential.ok_or_else(|| "features-authorization-unavailable".to_string())?;
+                if current.0 != revision
+                    || credential.as_ref().environment != endpoint.environment
+                    || credential.as_ref().expires_at <= now
+                {
+                    return Err("features-authorization-unavailable".into());
+                }
+                Some(credential.as_ref().token.as_str().to_owned())
+            }
+            _ => return Err("features-authorization-unavailable".into()),
+        };
+        Ok(Self {
+            url: endpoint.url.clone(),
+            environment: endpoint.environment.clone(),
+            bearer: captured.or_else(|| endpoint.credential.clone()),
+            schema: endpoint.schema,
+        })
     }
 }
 

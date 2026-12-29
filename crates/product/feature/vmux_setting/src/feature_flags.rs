@@ -5,8 +5,6 @@ use vmux_feature::manifest::FeaturePlugin;
 #[cfg(not(target_os = "ios"))]
 pub use vmux_flag::http::AdminEndpoint as Endpoint;
 
-#[cfg(not(target_os = "ios"))]
-mod access;
 pub mod administration;
 #[cfg(not(target_os = "ios"))]
 mod host;
