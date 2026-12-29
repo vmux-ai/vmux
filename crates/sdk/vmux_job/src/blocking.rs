@@ -156,7 +156,15 @@ impl BlockingPool {
                 .name(format!("{name}-{index}"))
                 .spawn(move || {
                     while let Some(work) = receiver.lock().ok().and_then(|rx| rx.recv().ok()) {
-                        capacity_wake.notify();
+                        let waiters = capacity_wake
+                            .waiters
+                            .lock()
+                            .ok()
+                            .map(|mut guard| mem::take(&mut *guard))
+                            .unwrap_or_default();
+                        for wake in waiters {
+                            drop(CompletionWake(Some(wake)));
+                        }
                         work();
                     }
                 });
@@ -175,7 +183,7 @@ impl BlockingPool {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.enqueue(wake, move |_| run(), false).ok()
+        BlockingTask::try_from((self, wake, move |_| run(), false)).ok()
     }
 
     pub fn try_spawn<T: Send + 'static>(
@@ -183,7 +191,7 @@ impl BlockingPool {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.enqueue(wake, move |_| run(), true)
+        BlockingTask::try_from((self, wake, move |_| run(), true))
     }
 
     pub fn try_spawn_with_cancel<T: Send + 'static>(
@@ -191,16 +199,26 @@ impl BlockingPool {
         wake: Option<Waker>,
         run: impl FnOnce(CancelToken) -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.enqueue(wake, run, true)
+        BlockingTask::try_from((self, wake, run, true))
     }
+}
 
-    fn enqueue<T: Send + 'static>(
-        &self,
-        wake: Option<Waker>,
-        run: impl FnOnce(CancelToken) -> T + Send + 'static,
-        notify_on_full: bool,
-    ) -> Result<BlockingTask<T>, SpawnError> {
-        let sender = self.sender.as_ref().ok_or(SpawnError::Unavailable)?;
+#[derive(Default)]
+struct CapacityWake {
+    waiters: Mutex<Vec<Waker>>,
+}
+
+impl<T, F> TryFrom<(&BlockingPool, Option<Waker>, F, bool)> for BlockingTask<T>
+where
+    T: Send + 'static,
+    F: FnOnce(CancelToken) -> T + Send + 'static,
+{
+    type Error = SpawnError;
+
+    fn try_from(
+        (pool, wake, run, notify_on_full): (&BlockingPool, Option<Waker>, F, bool),
+    ) -> Result<Self, SpawnError> {
+        let sender = pool.sender.as_ref().ok_or(SpawnError::Unavailable)?;
         let retry_wake = notify_on_full.then(|| wake.clone()).flatten();
         let state = Arc::new(Mutex::new(None));
         let canceled = Arc::new(AtomicBool::new(false));
@@ -210,7 +228,7 @@ impl BlockingPool {
             Arc::clone(&canceled),
             Arc::clone(&finished),
         );
-        let work = Box::new(move || {
+        let work: Work = Box::new(move || {
             let _completion = TaskCompletion {
                 finished: worker_finished,
                 wake: CompletionWake(wake),
@@ -227,31 +245,15 @@ impl BlockingPool {
                 *slot = Some(result);
             }
         });
-        self.capacity_wake.send(sender, work, retry_wake)?;
-        Ok(BlockingTask {
-            guard: BlockingTaskGuard { state, canceled },
-            finished,
-        })
-    }
-}
-
-#[derive(Default)]
-struct CapacityWake {
-    waiters: Mutex<Vec<Waker>>,
-}
-
-impl CapacityWake {
-    fn send(
-        &self,
-        sender: &mpsc::SyncSender<Work>,
-        work: Work,
-        wake: Option<Waker>,
-    ) -> Result<(), SpawnError> {
         let result = {
-            let mut waiters = self.waiters.lock().map_err(|_| SpawnError::Unavailable)?;
+            let mut waiters = pool
+                .capacity_wake
+                .waiters
+                .lock()
+                .map_err(|_| SpawnError::Unavailable)?;
             let result = sender.try_send(work);
             if matches!(&result, Err(mpsc::TrySendError::Full(_)))
-                && let Some(waker) = wake
+                && let Some(waker) = retry_wake
             {
                 let mut registered = false;
                 for current in &*waiters {
@@ -267,21 +269,12 @@ impl CapacityWake {
             result
         };
         match result {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(Self {
+                guard: BlockingTaskGuard { state, canceled },
+                finished,
+            }),
             Err(mpsc::TrySendError::Full(_)) => Err(SpawnError::Full),
             Err(mpsc::TrySendError::Disconnected(_)) => Err(SpawnError::Unavailable),
-        }
-    }
-
-    fn notify(&self) {
-        let waiters = {
-            let Ok(mut waiters) = self.waiters.lock() else {
-                return;
-            };
-            mem::take(&mut *waiters)
-        };
-        for wake in waiters {
-            drop(CompletionWake(Some(wake)));
         }
     }
 }

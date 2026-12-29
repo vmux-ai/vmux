@@ -39,91 +39,28 @@ pub(super) struct NamedPipeSpec {
     pub(super) role: String,
 }
 
-impl NamedPipeSpec {
-    pub(super) fn for_profile(profile: &str, role: &str) -> Self {
+impl From<(&str, &str)> for NamedPipeSpec {
+    fn from((profile, role): (&str, &str)) -> Self {
         Self {
             product: Product::config_name().to_string(),
             profile: profile.to_string(),
             role: role.to_string(),
         }
     }
+}
 
-    pub(super) fn service(profile: &str) -> Self {
-        Self::for_profile(profile, "service")
-    }
-
-    pub(super) fn control(profile: &str) -> Self {
-        Self::for_profile(profile, "control")
-    }
-
-    pub(super) fn from_socket_path(path: &Path, profile: &str) -> Self {
+impl From<(&Path, &str)> for NamedPipeSpec {
+    fn from((path, profile): (&Path, &str)) -> Self {
         let raw = path.to_string_lossy();
         let leaf = raw.rsplit(['/', '\\']).next().unwrap_or("");
         let stem = leaf.rsplit_once('.').map_or(leaf, |(stem, _)| stem).trim();
         let role = if stem.is_empty() { "service" } else { stem };
-        Self::for_profile(profile, role)
-    }
-
-    fn sanitize_segment(raw: &str) -> String {
-        let mut out = String::with_capacity(raw.len());
-        let mut pending_dash = false;
-        for ch in raw.chars() {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.') {
-                if pending_dash && !out.is_empty() {
-                    out.push('-');
-                }
-                pending_dash = false;
-                out.push(ch.to_ascii_lowercase());
-            } else {
-                pending_dash = true;
-            }
-        }
-        out.trim_matches(|ch| matches!(ch, '-' | '.')).to_string()
-    }
-
-    fn fnv1a_suffix(input: &str) -> String {
-        let mut hash: u32 = 0x811c_9dc5;
-        for byte in input.as_bytes() {
-            hash ^= u32::from(*byte);
-            hash = hash.wrapping_mul(0x0100_0193);
-        }
-        format!("{hash:08x}")
+        Self::from((profile, role))
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct WindowsNamedPipe(String);
-
-impl WindowsNamedPipe {
-    pub(super) fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub(super) fn pipe_name(&self) -> &str {
-        self.0
-            .strip_prefix(WINDOWS_NAMED_PIPE_PREFIX)
-            .unwrap_or(&self.0)
-    }
-
-    pub(super) fn is_pipe_path(raw: &str) -> bool {
-        raw.starts_with(WINDOWS_NAMED_PIPE_PREFIX)
-    }
-
-    pub(super) fn from_socket_or_pipe(path: &Path, profile: &str) -> Result<Self, NamedPipeError> {
-        let raw = path.to_string_lossy();
-        if Self::is_pipe_path(&raw) {
-            return Self::try_from(raw.as_ref());
-        }
-        Self::try_from(&NamedPipeSpec::from_socket_path(path, profile))
-    }
-
-    fn is_valid_pipe_char(ch: char) -> bool {
-        ch.is_ascii()
-            && !ch.is_ascii_control()
-            && !ch.is_ascii_whitespace()
-            && !matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-    }
-}
+pub(super) struct WindowsNamedPipe(pub(super) String);
 
 impl fmt::Display for WindowsNamedPipe {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -147,15 +84,31 @@ impl TryFrom<&NamedPipeSpec> for WindowsNamedPipe {
     type Error = NamedPipeError;
 
     fn try_from(spec: &NamedPipeSpec) -> Result<Self, Self::Error> {
-        let product = NamedPipeSpec::sanitize_segment(&spec.product);
+        let sanitize = |raw: &str| {
+            let mut out = String::with_capacity(raw.len());
+            let mut pending_dash = false;
+            for ch in raw.chars() {
+                if ch.is_ascii_alphanumeric() || matches!(ch, '_' | '.') {
+                    if pending_dash && !out.is_empty() {
+                        out.push('-');
+                    }
+                    pending_dash = false;
+                    out.push(ch.to_ascii_lowercase());
+                } else {
+                    pending_dash = true;
+                }
+            }
+            out.trim_matches(|ch| matches!(ch, '-' | '.')).to_string()
+        };
+        let product = sanitize(&spec.product);
         if product.is_empty() {
             return Err(NamedPipeError::EmptyProduct);
         }
-        let profile = NamedPipeSpec::sanitize_segment(&spec.profile);
+        let profile = sanitize(&spec.profile);
         if profile.is_empty() {
             return Err(NamedPipeError::EmptyProfile);
         }
-        let role = NamedPipeSpec::sanitize_segment(&spec.role);
+        let role = sanitize(&spec.role);
         if role.is_empty() {
             return Err(NamedPipeError::EmptyRole);
         }
@@ -164,7 +117,12 @@ impl TryFrom<&NamedPipeSpec> for WindowsNamedPipe {
         let bounded_name = if full_name.len() <= max_name_len {
             full_name
         } else {
-            let suffix = NamedPipeSpec::fnv1a_suffix(&full_name);
+            let mut hash: u32 = 0x811c_9dc5;
+            for byte in full_name.as_bytes() {
+                hash ^= u32::from(*byte);
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+            let suffix = format!("{hash:08x}");
             let keep = max_name_len.saturating_sub(suffix.len() + 1);
             let prefix = full_name
                 .get(..keep)
@@ -186,10 +144,29 @@ impl TryFrom<&str> for WindowsNamedPipe {
         let Some(name) = raw.strip_prefix(WINDOWS_NAMED_PIPE_PREFIX) else {
             return Err(NamedPipeError::InvalidPipePath);
         };
-        if name.is_empty() || !name.chars().all(Self::is_valid_pipe_char) {
+        let valid = !name.is_empty()
+            && name.chars().all(|ch| {
+                ch.is_ascii()
+                    && !ch.is_ascii_control()
+                    && !ch.is_ascii_whitespace()
+                    && !matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+            });
+        if !valid {
             return Err(NamedPipeError::InvalidPipePath);
         }
         Ok(Self(raw.to_string()))
+    }
+}
+
+impl TryFrom<(&Path, &str)> for WindowsNamedPipe {
+    type Error = NamedPipeError;
+
+    fn try_from((path, profile): (&Path, &str)) -> Result<Self, Self::Error> {
+        let raw = path.to_string_lossy();
+        if raw.starts_with(WINDOWS_NAMED_PIPE_PREFIX) {
+            return Self::try_from(raw.as_ref());
+        }
+        Self::try_from(&NamedPipeSpec::from((path, profile)))
     }
 }
 
@@ -206,43 +183,55 @@ mod tests {
     #[test]
     fn builds_standard_service_and_control_named_pipe_paths() {
         let slug = product_slug();
-        let service = WindowsNamedPipe::try_from(&NamedPipeSpec::service("release")).unwrap();
+        let service =
+            WindowsNamedPipe::try_from(&NamedPipeSpec::from(("release", "service"))).unwrap();
         assert_eq!(
-            service.as_str(),
+            service.0.as_str(),
             format!(r"\\.\pipe\{slug}-release-service")
         );
-        assert_eq!(service.pipe_name(), format!("{slug}-release-service"));
-        assert_eq!(service.to_string(), service.as_str());
-        assert_eq!(AsRef::<Path>::as_ref(&service), Path::new(service.as_str()));
-        assert_eq!(AsRef::<str>::as_ref(&service), service.as_str());
+        assert_eq!(
+            service
+                .0
+                .strip_prefix(WINDOWS_NAMED_PIPE_PREFIX)
+                .unwrap_or(&service.0),
+            format!("{slug}-release-service")
+        );
+        assert_eq!(service.to_string(), service.0);
+        assert_eq!(
+            AsRef::<Path>::as_ref(&service),
+            Path::new(service.0.as_str())
+        );
+        assert_eq!(AsRef::<str>::as_ref(&service), service.0.as_str());
 
-        let control = WindowsNamedPipe::try_from(&NamedPipeSpec::control("dev")).unwrap();
-        assert_eq!(control.as_str(), format!(r"\\.\pipe\{slug}-dev-control"));
+        let control = WindowsNamedPipe::try_from(&NamedPipeSpec::from(("dev", "control"))).unwrap();
+        assert_eq!(control.0.as_str(), format!(r"\\.\pipe\{slug}-dev-control"));
     }
 
     #[test]
     fn sanitizes_invalid_pipe_characters_and_preserves_valid_tokens() {
         let slug = product_slug();
-        let spec = NamedPipeSpec::for_profile("Work/Dev\\Test:1 *?\"<>|", "Control Pane\t01");
+        let spec = NamedPipeSpec::from(("Work/Dev\\Test:1 *?\"<>|", "Control Pane\t01"));
         let pipe = WindowsNamedPipe::try_from(&spec).unwrap();
         assert_eq!(
-            pipe.as_str(),
+            pipe.0.as_str(),
             format!(r"\\.\pipe\{slug}-work-dev-test-1-control-pane-01")
         );
-        assert_eq!(WindowsNamedPipe::try_from(pipe.as_str()), Ok(pipe));
+        assert_eq!(WindowsNamedPipe::try_from(pipe.0.as_str()), Ok(pipe));
     }
 
     #[test]
     fn enforces_256_char_windows_pipe_limit_without_colliding_long_profiles() {
         let long_a = format!("{}a", "x".repeat(300));
         let long_b = format!("{}b", "x".repeat(300));
-        let pipe_a = WindowsNamedPipe::try_from(&NamedPipeSpec::service(&long_a)).unwrap();
-        let pipe_b = WindowsNamedPipe::try_from(&NamedPipeSpec::service(&long_b)).unwrap();
+        let pipe_a =
+            WindowsNamedPipe::try_from(&NamedPipeSpec::from((long_a.as_str(), "service"))).unwrap();
+        let pipe_b =
+            WindowsNamedPipe::try_from(&NamedPipeSpec::from((long_b.as_str(), "service"))).unwrap();
 
-        assert!(pipe_a.as_str().len() <= WINDOWS_NAMED_PIPE_MAX_LEN);
-        assert!(pipe_b.as_str().len() <= WINDOWS_NAMED_PIPE_MAX_LEN);
+        assert!(pipe_a.0.len() <= WINDOWS_NAMED_PIPE_MAX_LEN);
+        assert!(pipe_b.0.len() <= WINDOWS_NAMED_PIPE_MAX_LEN);
         assert_ne!(pipe_a, pipe_b);
-        assert!(WindowsNamedPipe::try_from(pipe_a.as_str()).is_ok());
+        assert!(WindowsNamedPipe::try_from(pipe_a.0.as_str()).is_ok());
 
         let exact = format!(
             "{WINDOWS_NAMED_PIPE_PREFIX}{}",
@@ -268,11 +257,11 @@ mod tests {
             Err(NamedPipeError::EmptyProduct)
         );
         assert_eq!(
-            WindowsNamedPipe::try_from(&NamedPipeSpec::service("   ***   ")),
+            WindowsNamedPipe::try_from(&NamedPipeSpec::from(("   ***   ", "service"))),
             Err(NamedPipeError::EmptyProfile)
         );
         assert_eq!(
-            WindowsNamedPipe::try_from(&NamedPipeSpec::for_profile("dev", "\\/")),
+            WindowsNamedPipe::try_from(&NamedPipeSpec::from(("dev", "\\/"))),
             Err(NamedPipeError::EmptyRole)
         );
         assert_eq!(
@@ -296,21 +285,20 @@ mod tests {
     #[test]
     fn derives_pipe_from_socket_path_or_passes_through_existing_pipe() {
         let slug = product_slug();
-        let from_sock = WindowsNamedPipe::from_socket_or_pipe(
+        let from_sock = WindowsNamedPipe::try_from((
             Path::new(r"C:\Users\alice\AppData\Local\Vmux\control.sock"),
             "release",
-        )
+        ))
         .unwrap();
         assert_eq!(
-            from_sock.as_str(),
+            from_sock.0.as_str(),
             format!(r"\\.\pipe\{slug}-release-control")
         );
 
         let passthrough =
-            WindowsNamedPipe::from_socket_or_pipe(Path::new(r"\\.\pipe\vmux-custom-ipc"), "dev")
-                .unwrap();
-        assert_eq!(passthrough.as_str(), r"\\.\pipe\vmux-custom-ipc");
-        assert!(WindowsNamedPipe::is_pipe_path(passthrough.as_str()));
-        assert!(!WindowsNamedPipe::is_pipe_path(r"C:\vmux\service.sock"));
+            WindowsNamedPipe::try_from((Path::new(r"\\.\pipe\vmux-custom-ipc"), "dev")).unwrap();
+        assert_eq!(passthrough.0.as_str(), r"\\.\pipe\vmux-custom-ipc");
+        assert!(passthrough.0.starts_with(WINDOWS_NAMED_PIPE_PREFIX));
+        assert!(!r"C:\vmux\service.sock".starts_with(WINDOWS_NAMED_PIPE_PREFIX));
     }
 }

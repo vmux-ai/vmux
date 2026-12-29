@@ -1,7 +1,7 @@
 use std::fs;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::process::{self, Command};
+use std::process::{self, Command, ExitStatus};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -213,9 +213,8 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
 fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
     let mut command = Command::new("/bin/sleep");
     command.arg("10");
-    let mut group = OwnedProcessGroup::spawn(&mut command).unwrap();
-    let child = group.child.child.as_mut().unwrap();
-    let status = ProcessGroup::terminate_then_kill(child, Duration::MAX).unwrap();
+    let mut group = OwnedProcessGroup::new(&mut command, Duration::MAX).unwrap();
+    let status = ExitStatus::try_from(&mut group.child).unwrap();
     assert!(!status.success());
 }
 

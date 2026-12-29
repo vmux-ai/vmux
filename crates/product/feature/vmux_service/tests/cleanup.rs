@@ -12,25 +12,35 @@ fn finds_and_lists_legacy_plists() {
     dir.write_file("com.unrelated.app.plist", "<plist/>")
         .unwrap();
 
-    let found = LegacyRegistrations::in_directory(dir.path()).unwrap();
+    let found = LegacyRegistrations::try_from(dir.path()).unwrap();
     assert_eq!(
-        found.paths().len(),
+        found.as_ref().len(),
         3,
         "should find 3 vmux plists, ignoring unrelated: {found:?}"
     );
 }
 
 #[test]
-fn extracts_label_from_filename() {
+fn filters_plists_by_service_label_prefix() {
+    let dir = TempDir::new("vmux-svc-cleanup-labels").unwrap();
+    dir.write_file("ai.vmux.service.dev.plist", "<plist/>")
+        .unwrap();
+    dir.write_file("ai.vmux.service.plist", "<plist/>").unwrap();
+    dir.write_file("ai.vmux.service2.plist", "<plist/>")
+        .unwrap();
+    dir.write_file("com.other.plist", "<plist/>").unwrap();
+
+    let found = LegacyRegistrations::try_from(dir.path()).unwrap();
+    let mut names: Vec<_> = found
+        .as_ref()
+        .iter()
+        .filter_map(|path| path.file_name().and_then(|name| name.to_str()))
+        .collect();
+    names.sort_unstable();
     assert_eq!(
-        LegacyRegistrations::label("ai.vmux.service.dev.plist"),
-        Some("ai.vmux.service.dev")
+        names,
+        vec!["ai.vmux.service.dev.plist", "ai.vmux.service.plist"]
     );
-    assert_eq!(
-        LegacyRegistrations::label("ai.vmux.service.plist"),
-        Some("ai.vmux.service")
-    );
-    assert_eq!(LegacyRegistrations::label("com.other.plist"), None);
 }
 
 #[test]
@@ -41,16 +51,14 @@ fn cleanup_removes_files() {
         .unwrap();
     assert!(plist.exists());
 
-    LegacyRegistrations::in_directory(dir.path())
-        .unwrap()
-        .remove_files()
-        .unwrap();
+    let found = LegacyRegistrations::try_from(dir.path()).unwrap();
+    assert_eq!(usize::try_from(found).unwrap(), 1);
     assert!(!plist.exists());
 }
 
 #[test]
 fn cleanup_is_idempotent_when_no_files_present() {
     let dir = TempDir::new("vmux-svc-cleanup-empty").unwrap();
-    let found = LegacyRegistrations::in_directory(dir.path()).unwrap();
-    assert!(found.paths().is_empty());
+    let found = LegacyRegistrations::try_from(dir.path()).unwrap();
+    assert!(found.as_ref().is_empty());
 }

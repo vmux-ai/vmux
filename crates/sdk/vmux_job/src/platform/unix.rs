@@ -131,7 +131,7 @@ impl OwnedProcessGroupIo {
     pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
         let io = Self { reap_group: true };
         if io.reap_group {
-            ProcessGroup::reap_handle(&mut group.child);
+            let _ = bool::from(&mut group.child);
         }
     }
 }
