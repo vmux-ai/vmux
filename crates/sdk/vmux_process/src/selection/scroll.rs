@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use super::CopyModeState;
 use crate::emulator::{EmulatorRow, TerminalEmulator};
 use crate::grid::TerminalModes;
@@ -185,16 +187,16 @@ impl CopyModeAltScroll {
             return None;
         }
         let button = match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => 64,
-            std::cmp::Ordering::Less => 65,
-            std::cmp::Ordering::Equal => return None,
+            Ordering::Greater => 64,
+            Ordering::Less => 65,
+            Ordering::Equal => return None,
         };
         let x = cols.saturating_div(2).saturating_add(1).max(1);
         let y = rows.saturating_div(2).saturating_add(1).max(1);
         let scroll_rows = match delta.cmp(&0) {
-            std::cmp::Ordering::Greater => 2,
-            std::cmp::Ordering::Less => -2,
-            std::cmp::Ordering::Equal => 0,
+            Ordering::Greater => 2,
+            Ordering::Less => -2,
+            Ordering::Equal => 0,
         };
         Some((format!("\x1b[<{button};{x};{y}M").into_bytes(), scroll_rows))
     }

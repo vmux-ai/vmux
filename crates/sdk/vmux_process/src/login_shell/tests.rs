@@ -1,8 +1,18 @@
-use super::*;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::process;
+#[cfg(unix)]
+use std::sync::Arc;
+#[cfg(unix)]
+use std::time::Instant;
+
 #[cfg(unix)]
 use bevy_ecs::prelude::{Commands, Res, ResMut};
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use vmux_job::process::ProcessGroup;
+
+use super::*;
 
 #[cfg(unix)]
 struct CaptureFixture {
@@ -20,8 +30,8 @@ struct CaptureInput {
 #[derive(bevy_ecs::prelude::Resource)]
 struct CapturePaths {
     _directory: tempfile::TempDir,
-    shell: std::path::PathBuf,
-    pid: std::path::PathBuf,
+    shell: PathBuf,
+    pid: PathBuf,
 }
 
 #[cfg(unix)]
@@ -47,7 +57,7 @@ struct CaptureProcess(Option<libc::pid_t>);
 
 #[cfg(unix)]
 fn observe(paths: Res<CapturePaths>, mut process: ResMut<CaptureProcess>) {
-    if let Ok(text) = std::fs::read_to_string(&paths.pid)
+    if let Ok(text) = fs::read_to_string(&paths.pid)
         && let Ok(pid) = text.parse::<libc::pid_t>()
         && pid > 0
     {
@@ -62,12 +72,12 @@ impl CapturePaths {
         let shell = directory.path().join(name);
         let pid = directory.path().join("pid");
         let quoted = pid.to_string_lossy().replace('\'', "'\\''");
-        std::fs::write(
+        fs::write(
             &shell,
             format!("#!/bin/sh\nprintf '%s' $$ > '{quoted}'\n{body}\n"),
         )
         .unwrap();
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
         Self {
             _directory: directory,
             shell,
@@ -94,17 +104,17 @@ impl CaptureFixture {
     }
 
     fn process(&mut self) -> libc::pid_t {
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
             if let Some(pid) = self.app.world().resource::<CaptureProcess>().0 {
                 return pid;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "fixture child must report its owned PID"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -141,18 +151,18 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
         .unwrap();
     let pid = fixture.process();
     task.cancel();
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    while !task.is_finished() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(1));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !task.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
     }
     let canceled_before_timeout = task.is_finished();
     if !canceled_before_timeout {
         if let Ok(pid) = u32::try_from(pid) {
-            vmux_job::process::ProcessGroup::kill_pid(pid);
+            ProcessGroup::kill_pid(pid);
         }
-        let cleanup = std::time::Instant::now() + Duration::from_secs(3);
-        while !task.is_finished() && std::time::Instant::now() < cleanup {
-            std::thread::sleep(Duration::from_millis(1));
+        let cleanup = Instant::now() + Duration::from_secs(3);
+        while !task.is_finished() && Instant::now() < cleanup {
+            thread::sleep(Duration::from_millis(1));
         }
     }
     assert!(
@@ -178,7 +188,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         "ready-shell",
         &format!("printf '%s\n' '{ENV_BEGIN}' 'VMUX_CAPTURE_FIXTURE=retained' '{ENV_END}'"),
     );
-    let cache = std::sync::Arc::new(EnvironmentCache::native());
+    let cache = Arc::new(EnvironmentCache::native());
     let captured = cache.clone();
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::BlockingRuntime::default();
@@ -187,18 +197,18 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         .unwrap();
     let pid = blocked.process();
     task.cancel();
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    while !task.is_finished() && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(1));
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !task.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
     }
     let canceled = task.is_finished();
     if !canceled {
         if let Ok(pid) = u32::try_from(pid) {
-            vmux_job::process::ProcessGroup::kill_pid(pid);
+            ProcessGroup::kill_pid(pid);
         }
-        let cleanup = std::time::Instant::now() + Duration::from_secs(3);
-        while !task.is_finished() && std::time::Instant::now() < cleanup {
-            std::thread::sleep(Duration::from_millis(1));
+        let cleanup = Instant::now() + Duration::from_secs(3);
+        while !task.is_finished() && Instant::now() < cleanup {
+            thread::sleep(Duration::from_millis(1));
         }
     }
     assert!(
@@ -377,7 +387,7 @@ fn profile_credentials_cannot_escape_through_explicit_agent_environment() {
 
 #[test]
 fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credentials() {
-    let fixture = std::path::Path::new("/fixture/home");
+    let fixture = Path::new("/fixture/home");
     let environment = LoginShellEnvironment::isolated(
         fixture,
         [
@@ -408,7 +418,7 @@ fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credent
     assert!(output.contains("RUSTUP_HOME=/real/home/.rustup\n"));
     assert!(output.contains("CARGO_HOME=/fixture/home/.cargo\n"));
     let mut pty = CommandBuilder::new("/usr/bin/printenv");
-    pty.cwd(std::env::temp_dir());
+    pty.cwd(env::temp_dir());
     pty.env("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited");
     LoginShellEnvironment::isolate_pty(&mut pty, &environment);
     let pair = NativePtySystem::default()
@@ -433,9 +443,9 @@ fn isolated_installation_can_use_the_installed_toolchain_without_host_cargo_conf
     assert!(active.status.success());
     let output = String::from_utf8(active.stdout).unwrap();
     let toolchain = output.split_whitespace().next().unwrap();
-    let home = std::env::temp_dir().join(format!("vmux-rustup-fixture-{}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
-    let environment = LoginShellEnvironment::isolated(&home, std::env::vars());
+    let home = env::temp_dir().join(format!("vmux-rustup-fixture-{}", process::id()));
+    fs::create_dir_all(&home).unwrap();
+    let environment = LoginShellEnvironment::isolated(&home, env::vars());
     let output = Command::new("rustup")
         .args(["run", toolchain, "rustc", "--version"])
         .current_dir(&home)
@@ -443,7 +453,7 @@ fn isolated_installation_can_use_the_installed_toolchain_without_host_cargo_conf
         .envs(environment)
         .output()
         .unwrap();
-    std::fs::remove_dir_all(home).unwrap();
+    fs::remove_dir_all(home).unwrap();
     assert!(
         output.status.success(),
         "{}",

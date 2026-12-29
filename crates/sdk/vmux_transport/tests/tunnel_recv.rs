@@ -1,9 +1,11 @@
+use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use quinn::AsyncUdpSocket;
 use quinn::udp::RecvMeta;
+use tokio::time::timeout;
 use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
 use vmux_transport::quic::tunnel::TunnelSocket;
 
@@ -40,14 +42,14 @@ async fn a_closed_control_connection_reports_an_error_quinn_will_not_swallow() {
     let trust: Trust = relay.trust();
     let server = relay.endpoint;
     let accepting = tokio::spawn(async move {
-        match tokio::time::timeout(Duration::from_secs(5), server.accept()).await {
+        match timeout(Duration::from_secs(5), server.accept()).await {
             Ok(Some(incoming)) => incoming.await.is_ok(),
             _ => false,
         }
     });
 
     let client = trust.endpoint(relay.address).expect("bind client");
-    let control = tokio::time::timeout(
+    let control = timeout(
         Duration::from_secs(5),
         client.connect(relay.address, "localhost").expect("dial"),
     )
@@ -60,9 +62,9 @@ async fn a_closed_control_connection_reports_an_error_quinn_will_not_swallow() {
     control.close(0u32.into(), b"relay went away");
 
     let mut buffer = [0u8; 1500];
-    let error = tokio::time::timeout(
+    let error = timeout(
         Duration::from_secs(5),
-        std::future::poll_fn(|cx| {
+        poll_fn(|cx| {
             let mut bufs = [io::IoSliceMut::new(&mut buffer)];
             let mut meta = [RecvMeta::default()];
             socket.poll_recv(cx, &mut bufs, &mut meta)

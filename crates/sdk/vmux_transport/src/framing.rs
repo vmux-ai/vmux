@@ -1,3 +1,8 @@
+use std::error::Error;
+use std::fmt;
+use std::io;
+
+use serde::de::DeserializeOwned;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::quic::endpoint::RECEIVE_WINDOW;
@@ -14,37 +19,33 @@ struct FrameLimit(usize);
 struct RetryIo<'a, T>(&'a mut T);
 
 impl<R: AsyncReadExt + Unpin> RetryIo<'_, R> {
-    async fn read_exact(&mut self, buf: &mut [u8]) -> std::io::Result<()> {
+    async fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
         let mut offset = 0;
         while offset < buf.len() {
             match self.0.read(&mut buf[offset..]).await {
                 Ok(0) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
                         "truncated frame",
                     ));
                 }
                 Ok(n) => offset += n,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             }
         }
         Ok(())
     }
 
-    async fn read_exact_into(
-        &mut self,
-        body: &mut Vec<u8>,
-        expected: usize,
-    ) -> std::io::Result<()> {
+    async fn read_exact_into(&mut self, body: &mut Vec<u8>, expected: usize) -> io::Result<()> {
         let mut chunk = [0u8; 8192];
         let mut remaining = expected;
         while remaining > 0 {
             let want = remaining.min(chunk.len());
             match self.0.read(&mut chunk[..want]).await {
                 Ok(0) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::UnexpectedEof,
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
                         "truncated frame",
                     ));
                 }
@@ -52,7 +53,7 @@ impl<R: AsyncReadExt + Unpin> RetryIo<'_, R> {
                     body.extend_from_slice(&chunk[..n]);
                     remaining -= n;
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             }
         }
@@ -61,28 +62,28 @@ impl<R: AsyncReadExt + Unpin> RetryIo<'_, R> {
 }
 
 impl<W: AsyncWriteExt + Unpin> RetryIo<'_, W> {
-    async fn write_all(&mut self, mut buf: &[u8]) -> std::io::Result<()> {
+    async fn write_all(&mut self, mut buf: &[u8]) -> io::Result<()> {
         while !buf.is_empty() {
             match self.0.write(buf).await {
                 Ok(0) => {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::WriteZero,
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
                         "failed to write whole buffer",
                     ));
                 }
                 Ok(n) => buf = &buf[n..],
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             }
         }
         Ok(())
     }
 
-    async fn flush(&mut self) -> std::io::Result<()> {
+    async fn flush(&mut self) -> io::Result<()> {
         loop {
             match self.0.flush().await {
                 Ok(()) => return Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             }
         }
@@ -92,20 +93,20 @@ impl<W: AsyncWriteExt + Unpin> RetryIo<'_, W> {
 struct FramePrefix([u8; 4]);
 
 impl TryFrom<(FrameLimit, usize)> for FramePrefix {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from((limit, length): (FrameLimit, usize)) -> std::io::Result<Self> {
+    fn try_from((limit, length): (FrameLimit, usize)) -> io::Result<Self> {
         if length > limit.0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
                 format!("frame of {length} bytes over the {} byte limit", limit.0),
             ));
         }
         u32::try_from(length)
             .map(|value| Self(value.to_le_bytes()))
             .map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
                     format!("frame of {length} bytes exceeds u32 length prefix"),
                 )
             })
@@ -115,12 +116,12 @@ impl TryFrom<(FrameLimit, usize)> for FramePrefix {
 struct FrameLength(usize);
 
 impl TryFrom<(FrameLimit, [u8; 4])> for FrameLength {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from((limit, prefix): (FrameLimit, [u8; 4])) -> std::io::Result<Self> {
+    fn try_from((limit, prefix): (FrameLimit, [u8; 4])) -> io::Result<Self> {
         let length = u32::from_le_bytes(prefix) as usize;
         if length > limit.0 {
-            return Err(std::io::Error::other(format!(
+            return Err(io::Error::other(format!(
                 "frame of {length} bytes over the {} byte limit",
                 limit.0
             )));
@@ -130,25 +131,25 @@ impl TryFrom<(FrameLimit, [u8; 4])> for FrameLength {
 }
 
 impl FrameLimit {
-    fn is_peer_gone(error: &std::io::Error) -> bool {
+    fn is_peer_gone(error: &io::Error) -> bool {
         matches!(
             error.kind(),
-            std::io::ErrorKind::UnexpectedEof
-                | std::io::ErrorKind::ConnectionReset
-                | std::io::ErrorKind::ConnectionAborted
-                | std::io::ErrorKind::BrokenPipe
+            io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
         )
     }
 
     async fn fill_or_end<R: AsyncReadExt + Unpin>(
         reader: &mut R,
         buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
+    ) -> io::Result<bool> {
         loop {
             match reader.read(&mut buffer[..1]).await {
                 Ok(0) => return Ok(false),
                 Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if Self::is_peer_gone(&error) => return Ok(false),
                 Err(error) => return Err(error),
             }
@@ -157,15 +158,12 @@ impl FrameLimit {
         Ok(true)
     }
 
-    fn fill_or_end_blocking<R: std::io::Read>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> std::io::Result<bool> {
+    fn fill_or_end_blocking<R: io::Read>(reader: &mut R, buffer: &mut [u8]) -> io::Result<bool> {
         loop {
             match reader.read(&mut buffer[..1]) {
                 Ok(0) => return Ok(false),
                 Ok(_) => break,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if Self::is_peer_gone(&error) => return Ok(false),
                 Err(error) => return Err(error),
             }
@@ -186,7 +184,7 @@ impl LengthPrefixed {
         self,
         writer: &mut W,
         body: &[u8],
-    ) -> std::io::Result<()> {
+    ) -> io::Result<()> {
         let prefix = FramePrefix::try_from((FrameLimit(self.max_frame_bytes), body.len()))?.0;
         let mut writer = RetryIo(writer);
         writer.write_all(&prefix).await?;
@@ -197,7 +195,7 @@ impl LengthPrefixed {
     pub async fn read<R: AsyncReadExt + Unpin>(
         self,
         reader: &mut R,
-    ) -> std::io::Result<Option<Vec<u8>>> {
+    ) -> io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
         if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(None);
@@ -212,7 +210,7 @@ impl LengthPrefixed {
         self,
         reader: &mut R,
         body: &mut Vec<u8>,
-    ) -> std::io::Result<bool> {
+    ) -> io::Result<bool> {
         let mut length = [0u8; 4];
         if !FrameLimit::fill_or_end(reader, &mut length).await? {
             return Ok(false);
@@ -224,31 +222,24 @@ impl LengthPrefixed {
         Ok(true)
     }
 
-    pub fn write_blocking<W: std::io::Write>(
-        self,
-        writer: &mut W,
-        body: &[u8],
-    ) -> std::io::Result<()> {
+    pub fn write_blocking<W: io::Write>(self, writer: &mut W, body: &[u8]) -> io::Result<()> {
         let prefix = FramePrefix::try_from((FrameLimit(self.max_frame_bytes), body.len()))?.0;
         writer.write_all(&prefix)?;
         writer.write_all(body)?;
         writer.flush()
     }
 
-    pub fn read_blocking<R: std::io::Read>(
-        self,
-        reader: &mut R,
-    ) -> std::io::Result<Option<Vec<u8>>> {
+    pub fn read_blocking<R: io::Read>(self, reader: &mut R) -> io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
         if !FrameLimit::fill_or_end_blocking(reader, &mut length)? {
             return Ok(None);
         }
         let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
-        std::io::Read::read_to_end(&mut std::io::Read::take(reader, expected as u64), &mut body)?;
+        io::Read::read_to_end(&mut io::Read::take(reader, expected as u64), &mut body)?;
         if body.len() != expected {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
                 "truncated frame",
             ));
         }
@@ -262,12 +253,12 @@ pub enum FrameError {
     UnexpectedType(MessageType),
     Truncated,
     Malformed,
-    Io(std::io::Error),
+    Io(io::Error),
 }
 
-impl From<std::io::Error> for FrameError {
-    fn from(error: std::io::Error) -> Self {
-        if error.kind() == std::io::ErrorKind::UnexpectedEof {
+impl From<io::Error> for FrameError {
+    fn from(error: io::Error) -> Self {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
             return Self::Truncated;
         }
         Self::Io(error)
@@ -299,10 +290,7 @@ impl Frame {
         Ok(&self.body)
     }
 
-    pub fn read_json<T: serde::de::DeserializeOwned>(
-        &self,
-        want: MessageType,
-    ) -> Result<T, FrameError> {
+    pub fn read_json<T: DeserializeOwned>(&self, want: MessageType) -> Result<T, FrameError> {
         serde_json::from_slice(self.body_of(want)?).map_err(|_| FrameError::Malformed)
     }
 }
@@ -312,13 +300,13 @@ pub enum RoundTripError {
     OpenStream(quinn::ConnectionError),
     Encode(serde_json::Error),
     FrameTooLarge { len: usize, max: usize },
-    Write(std::io::Error),
+    Write(io::Error),
     Finish(quinn::ClosedStream),
     Receive(FrameError),
 }
 
-impl std::fmt::Display for RoundTripError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for RoundTripError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OpenStream(error) => write!(formatter, "{error}"),
             Self::Encode(error) => write!(formatter, "{error}"),
@@ -332,7 +320,7 @@ impl std::fmt::Display for RoundTripError {
     }
 }
 
-impl std::error::Error for RoundTripError {}
+impl Error for RoundTripError {}
 
 #[derive(Clone, Copy, Debug)]
 pub struct FrameStream {
@@ -358,7 +346,7 @@ impl FrameStream {
     ) -> Result<Resp, RoundTripError>
     where
         Req: serde::Serialize,
-        Resp: serde::de::DeserializeOwned,
+        Resp: DeserializeOwned,
     {
         let frame = Frame::json(request_type, request).map_err(RoundTripError::Encode)?;
         if frame.body.len() > self.codec.max_frame_bytes {
@@ -382,7 +370,7 @@ impl FrameStream {
             .map_err(RoundTripError::Receive)
     }
 
-    pub async fn open<W>(self, writer: &mut W, frame: &Frame) -> std::io::Result<()>
+    pub async fn open<W>(self, writer: &mut W, frame: &Frame) -> io::Result<()>
     where
         W: AsyncWriteExt + Unpin,
     {
@@ -391,7 +379,7 @@ impl FrameStream {
         self.send(writer, frame).await
     }
 
-    pub async fn send<W>(self, writer: &mut W, frame: &Frame) -> std::io::Result<()>
+    pub async fn send<W>(self, writer: &mut W, frame: &Frame) -> io::Result<()>
     where
         W: AsyncWriteExt + Unpin,
     {
@@ -452,16 +440,16 @@ mod tests {
             mut self: Pin<&mut Self>,
             _cx: &mut Context<'_>,
             _buf: &mut ReadBuf<'_>,
-        ) -> Poll<std::io::Result<()>> {
+        ) -> Poll<io::Result<()>> {
             let kind = self.0.take().expect("reader polled again after error");
-            Poll::Ready(Err(std::io::Error::from(kind)))
+            Poll::Ready(Err(io::Error::from(kind)))
         }
     }
 
-    impl std::io::Read for FailsWith {
-        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+    impl io::Read for FailsWith {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
             let kind = self.0.take().expect("reader read again after error");
-            Err(std::io::Error::from(kind))
+            Err(io::Error::from(kind))
         }
     }
 

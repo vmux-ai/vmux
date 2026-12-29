@@ -3,6 +3,8 @@ use std::process::{Child, ExitStatus};
 use std::thread;
 use std::time::Duration;
 
+use libc::pid_t;
+
 use super::Deadline;
 
 pub(super) struct ChildHandle {
@@ -18,11 +20,11 @@ impl Drop for ChildHandle {
     }
 }
 
-pub struct ProcessGroup(libc::pid_t);
+pub struct ProcessGroup(pid_t);
 
 impl ProcessGroup {
     pub fn of(pid: u32) -> io::Result<Self> {
-        let pid = libc::pid_t::try_from(pid).map_err(|_| io::Error::other("invalid child PID"))?;
+        let pid = pid_t::try_from(pid).map_err(|_| io::Error::other("invalid child PID"))?;
         if pid <= 1 {
             return Err(io::Error::other("invalid child PID"));
         }
@@ -30,7 +32,7 @@ impl ProcessGroup {
     }
 
     pub fn alive(pid: i32) -> bool {
-        pid > 0 && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0
+        pid > 0 && unsafe { libc::kill(pid as pid_t, 0) } == 0
     }
 
     pub fn kill_pid(pid: u32) {

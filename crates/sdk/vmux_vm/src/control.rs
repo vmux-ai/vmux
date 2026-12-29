@@ -115,6 +115,7 @@ fn receive(
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
     use std::time::Duration;
 
     use super::*;
@@ -123,10 +124,10 @@ mod tests {
     fn a_fragmented_stop_frame_is_read_after_accepting_a_nonblocking_socket() {
         let (stream, mut client) = UnixStream::pair().unwrap();
         stream.set_nonblocking(true).unwrap();
-        let worker = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(10));
+        let worker = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(10));
             client.write_all(b"ST").unwrap();
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
             client.write_all(b"OP\n").unwrap();
         });
         StopFrameStream::try_from(stream).unwrap();

@@ -1,5 +1,14 @@
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+#[cfg(feature = "http")]
+use std::sync::mpsc::{self, Receiver, SyncSender};
+#[cfg(feature = "http")]
+use std::task::{Wake, Waker};
+use std::thread;
 use std::time::{Duration, Instant};
+#[cfg(feature = "http")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(feature = "http")]
 use super::reclaim::Clear;
@@ -8,9 +17,13 @@ use crate::flag::{
     Class, Configuration, Decision, Declaration, Lifecycle, OfflinePolicy, Source, Value, ValueType,
 };
 #[cfg(feature = "http")]
+use crate::http::tests::Server;
+#[cfg(feature = "http")]
 use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
 use crate::snapshot::Document;
 use crate::{Current, Definition, FlagDeclarations, Receive, Tick};
+#[cfg(feature = "http")]
+use io::tests::run_blocking;
 #[cfg(feature = "http")]
 use io::{Write, WriteOutcome};
 
@@ -64,10 +77,10 @@ struct Fixture {
 }
 
 #[cfg(feature = "http")]
-struct Notify(std::sync::mpsc::SyncSender<()>);
+struct Notify(SyncSender<()>);
 
 #[cfg(feature = "http")]
-impl std::task::Wake for Notify {
+impl Wake for Notify {
     fn wake(self: Arc<Self>) {
         let _ = self.0.try_send(());
     }
@@ -78,12 +91,10 @@ impl std::task::Wake for Notify {
 
 impl Fixture {
     #[cfg(feature = "http")]
-    fn wakes(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (send, receive) = std::sync::mpsc::sync_channel(16);
+    fn wakes(&mut self) -> Receiver<()> {
+        let (send, receive) = mpsc::sync_channel(16);
         self.app
-            .insert_resource(vmux_ecs::JobWake(std::task::Waker::from(Arc::new(Notify(
-                send,
-            )))));
+            .insert_resource(vmux_ecs::JobWake(Waker::from(Arc::new(Notify(send)))));
         receive
     }
 
@@ -112,10 +123,10 @@ impl Fixture {
                 return;
             }
             assert!(Instant::now() < until, "cache transactions did not drain");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
-    fn new(path: &std::path::Path, identity: &str) -> Self {
+    fn new(path: &Path, identity: &str) -> Self {
         let mut app = App::new();
         app.add_plugins((vmux_job::JobsPlugin, crate::RuntimePlugin, CachePlugin));
         let declarations = fixture_declarations();
@@ -190,7 +201,7 @@ impl Fixture {
                 return Err(failure.0.clone());
             }
             assert!(Instant::now() < until, "cache restoration did not finish");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -213,7 +224,7 @@ impl Fixture {
                 return accepted;
             }
             assert!(Instant::now() < until, "cache write was not acknowledged");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -250,9 +261,9 @@ impl Fixture {
     }
 
     #[cfg(feature = "http")]
-    fn authenticate(&mut self, revision: u64) -> crate::http::tests::Server {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+    fn authenticate(&mut self, revision: u64) -> Server {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs();
         let body = serde_json::to_string(&Document {
@@ -264,11 +275,7 @@ impl Fixture {
             flags: BTreeMap::from([("remote.live".into(), Configuration::boolean(true))]),
         })
         .unwrap();
-        let server = crate::http::tests::Server::new(vec![crate::http::tests::Server::reply(
-            200,
-            &body,
-            "\"clear\"",
-        )]);
+        let server = Server::new(vec![Server::reply(200, &body, "\"clear\"")]);
         let credential = self
             .app
             .world_mut()
@@ -307,7 +314,7 @@ impl Fixture {
                 Instant::now() < until,
                 "authenticated HTTP snapshot did not arrive"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         let request = server
             .requests()
@@ -336,7 +343,7 @@ impl Fixture {
                 return;
             }
             assert!(Instant::now() < until, "authorized clear was not prepared");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -369,7 +376,7 @@ fn authenticated_newer_on_is_durable_before_reopening_and_survives_offline_resta
             .next()
             .unwrap();
         assert_eq!(receipt.revision, 7);
-        let persisted = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
+        let persisted = Envelope::try_from(fs::read(&path).unwrap().as_slice()).unwrap();
         assert!(persisted.retained.is_empty());
         assert_eq!(persisted.snapshots[0].document.revision, 7);
     }
@@ -428,7 +435,7 @@ fn changed_context_cancels_a_queued_clear_without_replacing_the_retained_disable
             .resource::<Messages<RetentionCleared>>()
             .is_empty()
     );
-    let persisted = Envelope::try_from(std::fs::read(path).unwrap().as_slice()).unwrap();
+    let persisted = Envelope::try_from(fs::read(path).unwrap().as_slice()).unwrap();
     assert_eq!(persisted.retained[0].revision, 6);
 }
 
@@ -458,15 +465,13 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
     );
     let request = request.clone();
     world.entity_mut(io).remove::<Write>();
-    let result = io::tests::run_blocking::<_, WriteOutcome>(request)
-        .0
-        .unwrap();
+    let result = run_blocking::<_, WriteOutcome>(request).0.unwrap();
     assert!(result.error.is_none(), "real pending-journal write failed");
-    let bytes = std::fs::read(&path).unwrap();
+    let bytes = fs::read(&path).unwrap();
     let persisted = Envelope::try_from(bytes.as_slice()).unwrap();
     assert!(!persisted.clear.as_ref().unwrap().admitted);
     assert_eq!(persisted.retained[0].revision, 6);
-    std::fs::write(&interrupted, bytes).unwrap();
+    fs::write(&interrupted, bytes).unwrap();
     drop(fixture);
     let mut restored = Fixture::new(&interrupted, "account-b");
     restored.app.world_mut().write_message(Tick(u64::MAX - 100));
@@ -511,8 +516,8 @@ fn a_newer_off_during_clear_stays_closed_and_keeps_the_newest_durable_disable() 
         .clone();
     let pause = writer.pause();
     fixture.app.update();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
     let generation = fixture
@@ -547,7 +552,7 @@ fn a_newer_off_during_clear_stays_closed_and_keeps_the_newest_durable_disable() 
             .is_empty()
     );
     assert_eq!(
-        Envelope::try_from(std::fs::read(&path).unwrap().as_slice())
+        Envelope::try_from(fs::read(&path).unwrap().as_slice())
             .unwrap()
             .retained[0]
             .revision,
@@ -593,7 +598,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
                 Instant::now() < until,
                 "injected native write failure did not arrive"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert!(!fixture.app.world().get::<Current>(fixture.live).unwrap().0);
         assert!(
@@ -604,7 +609,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
                 .is_empty()
         );
         assert!(
-            !Envelope::try_from(std::fs::read(&path).unwrap().as_slice())
+            !Envelope::try_from(fs::read(&path).unwrap().as_slice())
                 .unwrap()
                 .retained
                 .is_empty()
@@ -625,7 +630,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
         assert_eq!(receipt.operation, operation);
         assert!(fixture.app.world().get::<Current>(fixture.live).unwrap().0);
         assert!(
-            Envelope::try_from(std::fs::read(path).unwrap().as_slice())
+            Envelope::try_from(fs::read(path).unwrap().as_slice())
                 .unwrap()
                 .retained
                 .is_empty()
@@ -668,7 +673,7 @@ fn an_authenticated_snapshot_for_another_account_cannot_clear_retention() {
             .is_empty()
     );
     assert_eq!(
-        Envelope::try_from(std::fs::read(path).unwrap().as_slice())
+        Envelope::try_from(fs::read(path).unwrap().as_slice())
             .unwrap()
             .retained[0]
             .revision,
@@ -684,7 +689,7 @@ fn snapshot_restart_restores_only_the_selected_identity_and_preserves_the_lease(
         let mut writer = Fixture::new(&path, "account-a");
         writer.ready().unwrap();
         let receipt = writer.save("account-a", 7, true);
-        let envelope = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
+        let envelope = Envelope::try_from(fs::read(&path).unwrap().as_slice()).unwrap();
         assert_eq!(envelope.operation, Some(receipt.operation));
         assert_eq!(envelope.sequence, receipt.sequence);
     }
@@ -749,7 +754,7 @@ fn expired_snapshot_and_changed_identity_do_not_clear_a_durable_disable() {
         assignments: Vec::new(),
         clear: None,
     };
-    std::fs::write(&path, Vec::<u8>::try_from(&envelope).unwrap()).unwrap();
+    fs::write(&path, Vec::<u8>::try_from(&envelope).unwrap()).unwrap();
     let mut fixture = Fixture::new(&path, "account-b");
     fixture.ready().unwrap();
     assert!(!fixture.app.world().get::<Current>(fixture.live).unwrap().0);
@@ -785,12 +790,12 @@ fn corrupt_or_newer_cache_is_preserved_and_retention_fails_closed() {
     for bytes in [b"corrupt cache".to_vec(), b"{\"schema_version\":3,\"sequence\":0,\"operation\":null,\"snapshots\":[],\"retained\":[]}".to_vec()] {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("flags.json");
-        std::fs::write(&path, &bytes).unwrap();
+        fs::write(&path, &bytes).unwrap();
         let mut fixture = Fixture::new(&path, "anonymous");
         assert!(fixture.ready().is_err());
         fixture.app.update();
         assert!(!fixture.app.world().get::<Current>(fixture.live).unwrap().0);
-        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
     }
 }
 
@@ -804,7 +809,7 @@ fn a_competing_cache_writer_cannot_replace_a_live_writer() {
     assert!(second.ready().is_err());
     first.save("anonymous", 1, false);
     assert_eq!(
-        Envelope::try_from(std::fs::read(path).unwrap().as_slice())
+        Envelope::try_from(fs::read(path).unwrap().as_slice())
             .unwrap()
             .sequence,
         1
@@ -878,7 +883,7 @@ fn a_type_error_default_false_cannot_be_saved_as_a_cloud_disable() {
         .world_mut()
         .query_filtered::<Entity, With<Retained>>();
     assert_eq!(records.iter(fixture.app.world()).count(), 0);
-    let envelope = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
+    let envelope = Envelope::try_from(fs::read(&path).unwrap().as_slice()).unwrap();
     assert!(envelope.retained.is_empty());
 }
 
@@ -935,10 +940,10 @@ fn accepted_cloud_off_closes_immediately_and_survives_expired_offline_restart() 
                 Instant::now() < until,
                 "durable disable was not acknowledged"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(receipt.evaluation, fixture.live);
-        let persisted = Envelope::try_from(std::fs::read(&path).unwrap().as_slice()).unwrap();
+        let persisted = Envelope::try_from(fs::read(&path).unwrap().as_slice()).unwrap();
         assert_eq!(persisted.retained[0].revision, 6);
         fixture.idle();
     }

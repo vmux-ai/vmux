@@ -1,3 +1,5 @@
+use std::path::{Component, Path, PathBuf};
+
 #[cfg(feature = "filesystem")]
 use crate::platform::{EnsuredDirectory, ImportedDirectoryLink, PathSymlinkStatus};
 
@@ -55,11 +57,7 @@ impl ProjectRoute<'_> {
     pub const HOST: &'static str = "projects";
 
     #[cfg(feature = "filesystem")]
-    pub fn attach(
-        scheme: &str,
-        root: &std::path::Path,
-        directory: &std::path::Path,
-    ) -> Result<String, crate::Error> {
+    pub fn attach(scheme: &str, root: &Path, directory: &Path) -> Result<String, crate::Error> {
         EnsuredDirectory::try_from(root)?;
         let root = root
             .canonicalize()
@@ -85,7 +83,7 @@ impl ProjectRoute<'_> {
         ProjectTail::try_from(*self).is_ok_and(|tail| tail.0.trim_end_matches('/').is_empty())
     }
 
-    pub fn route_path(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
+    pub fn route_path(&self, root: &Path) -> Option<Result<PathBuf, String>> {
         let root = root.to_path_buf();
         let relative = ProjectTail::try_from(*self)
             .ok()?
@@ -102,9 +100,9 @@ impl ProjectRoute<'_> {
             let Ok(decoded) = percent_encoding::percent_decode_str(encoded).decode_utf8() else {
                 return Some(Err("project URL contains invalid UTF-8".to_string()));
             };
-            let mut components = std::path::Path::new(decoded.as_ref()).components();
+            let mut components = Path::new(decoded.as_ref()).components();
             match (components.next(), components.next()) {
-                (Some(std::path::Component::Normal(component)), None) => path.push(component),
+                (Some(Component::Normal(component)), None) => path.push(component),
                 _ => return Some(Err("project URL contains an invalid path".to_string())),
             }
         }
@@ -112,7 +110,7 @@ impl ProjectRoute<'_> {
     }
 
     #[cfg(feature = "filesystem")]
-    pub fn resolve(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
+    pub fn resolve(&self, root: &Path) -> Option<Result<PathBuf, String>> {
         let root = match root.canonicalize() {
             Ok(root) => root,
             Err(error) => {
@@ -137,18 +135,14 @@ impl ProjectRoute<'_> {
         Some(Ok(canonical))
     }
 
-    pub fn from_path(
-        scheme: &str,
-        root: &std::path::Path,
-        path: &std::path::Path,
-    ) -> Option<String> {
+    pub fn from_path(scheme: &str, root: &Path, path: &Path) -> Option<String> {
         let scheme = String::try_from(CustomScheme(scheme)).ok()?;
         let relative = path.strip_prefix(root).ok()?;
         let mut url = url::Url::parse(&format!("{scheme}://{}/", Self::HOST)).ok()?;
         let mut segments = url.path_segments_mut().ok()?;
         segments.pop_if_empty();
         for component in relative.components() {
-            let std::path::Component::Normal(component) = component else {
+            let Component::Normal(component) = component else {
                 return None;
             };
             segments.push(component.to_str()?);
@@ -160,6 +154,9 @@ impl ProjectRoute<'_> {
 
 #[cfg(all(test, feature = "filesystem", unix))]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -167,10 +164,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let external = tempfile::tempdir().unwrap();
         let managed = root.path().join("managed");
-        std::fs::create_dir(&managed).unwrap();
+        fs::create_dir(&managed).unwrap();
         let worktree = external.path().join("worktree");
-        std::fs::create_dir(&worktree).unwrap();
-        std::fs::write(
+        fs::create_dir(&worktree).unwrap();
+        fs::write(
             worktree.join(".git"),
             "gitdir: /tmp/repository/worktrees/test",
         )
@@ -184,9 +181,7 @@ mod tests {
             assert_eq!(ProjectRoute::attach("app", root.path(), path).unwrap(), url);
         }
         assert_eq!(
-            std::fs::read_dir(root.path().join("imported"))
-                .unwrap()
-                .count(),
+            fs::read_dir(root.path().join("imported")).unwrap().count(),
             2
         );
     }
@@ -195,7 +190,7 @@ mod tests {
     fn route_round_trips_a_project_path() {
         let root = tempfile::tempdir().unwrap();
         let project = root.path().join("github.com/example/a project");
-        std::fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(&project).unwrap();
 
         let url = ProjectRoute::from_path("app", root.path(), &project).unwrap();
         let resolved = ProjectRoute(&url).resolve(root.path()).unwrap().unwrap();
@@ -222,7 +217,7 @@ mod tests {
     fn route_rejects_unmanaged_symlinks_outside_the_projects_root() {
         let root = tempfile::tempdir().unwrap();
         let external = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
+        symlink(external.path(), root.path().join("external")).unwrap();
 
         let result = ProjectRoute("vmux://projects/external")
             .resolve(root.path())

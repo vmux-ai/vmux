@@ -1,5 +1,9 @@
+#[cfg(test)]
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::process::Child;
 
 pub use preparation::Owner;
 pub(crate) use preparation::Preparation;
@@ -79,19 +83,19 @@ impl EngineClient {
     #[cfg(test)]
     fn wait_ready(
         &self,
-        child: Option<&mut std::process::Child>,
+        child: Option<&mut Child>,
         preparation: &Preparation<'_>,
     ) -> io::Result<Status> {
         ReadinessWait::new(&self.settings).wait_ready(child, preparation)
     }
 
     #[cfg(test)]
-    fn lock(&self) -> io::Result<std::fs::File> {
+    fn lock(&self) -> io::Result<File> {
         EngineLocks::new(&self.settings.directory).lock_named("engine.lock")
     }
 
     #[cfg(test)]
-    fn lock_named(&self, name: &str) -> io::Result<std::fs::File> {
+    fn lock_named(&self, name: &str) -> io::Result<File> {
         EngineLocks::new(&self.settings.directory).lock_named(name)
     }
 }

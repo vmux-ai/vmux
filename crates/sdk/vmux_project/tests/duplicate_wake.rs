@@ -1,10 +1,13 @@
 #![cfg(all(unix, feature = "filesystem"))]
 
+use std::fs;
+use std::os::unix::fs::symlink;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Wake, Waker};
 
 use bevy_app::App;
+use vmux_ecs::time::TimePlugin;
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{Error, LoadError, ProjectPlugin, Root};
 
@@ -20,14 +23,14 @@ impl Wake for CountWake {
 fn duplicate_canonical_root_rejection_signals_file_wake_for_next_reactive_frame() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real");
-    std::fs::create_dir_all(&real).unwrap();
+    fs::create_dir_all(&real).unwrap();
     let alias = dir.path().join("alias");
-    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    symlink(&real, &alias).unwrap();
 
     let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         ProjectPlugin,
         FilesystemPlugin,

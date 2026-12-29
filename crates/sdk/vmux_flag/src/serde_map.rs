@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::de::{MapAccess, Visitor};
+use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
 pub struct UniqueMap<K, V>(BTreeMap<K, V>);
@@ -47,7 +47,7 @@ where
     {
         while let Some((key, value)) = access.next_entry()? {
             if self.0.insert(key, value).is_some() {
-                return Err(serde::de::Error::custom("duplicate key in map"));
+                return Err(Error::custom("duplicate key in map"));
             }
         }
         Ok(self)

@@ -1,13 +1,15 @@
+use std::fs;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 
-fn write_file(root: &std::path::Path, relative: &str, contents: &[u8]) {
+fn write_file(root: &Path, relative: &str, contents: &[u8]) {
     let path = root.join(relative);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        fs::create_dir_all(parent).unwrap();
     }
-    std::fs::write(path, contents).unwrap();
+    fs::write(path, contents).unwrap();
 }
 
 #[test]
@@ -109,7 +111,7 @@ fn fuzzy_matcher_tie_breaks_deterministically_by_length_then_lexicographically()
 #[test]
 fn workspace_file_index_respects_gitignore_hidden_max_entries_and_cancellation() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
     write_file(dir.path(), ".gitignore", b"ignored/\n*.tmp\n");
     write_file(dir.path(), ".secret", b"hidden");
     write_file(dir.path(), "ignored/skip.rs", b"skip");
@@ -156,7 +158,7 @@ fn workspace_file_index_respects_gitignore_hidden_max_entries_and_cancellation()
 #[test]
 fn content_search_matches_literal_regex_whole_word_utf16_and_skips_binary_and_ignored() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
     write_file(dir.path(), ".gitignore", b"ignored.txt\n");
     write_file(dir.path(), "ignored.txt", b"needle");
     write_file(dir.path(), "blob.bin", b"need\0le needle");
@@ -192,7 +194,7 @@ fn content_search_matches_literal_regex_whole_word_utf16_and_skips_binary_and_ig
 #[test]
 fn content_search_honors_cancellation_and_rejects_empty_or_invalid_queries() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
     write_file(dir.path(), "a.rs", b"needle\n");
     write_file(dir.path(), "b.rs", b"needle\n");
 
@@ -232,7 +234,7 @@ fn content_search_honors_cancellation_and_rejects_empty_or_invalid_queries() {
     let mut streamed = 0usize;
     let (_, was_canceled) = search.stream_with_reader(
         &mid_cancel,
-        |path| std::fs::read_to_string(path).ok(),
+        |path| fs::read_to_string(path).ok(),
         |_file| {
             streamed += 1;
             mid_cancel.store(true, Ordering::Relaxed);
@@ -263,7 +265,7 @@ fn file_walk_find_first_skips_hidden_and_directories() {
 #[test]
 fn content_search_enforces_per_file_and_global_match_caps() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    fs::create_dir_all(dir.path().join(".git")).unwrap();
     write_file(dir.path(), "a.rs", b"hit\nhit\nhit\nhit\n");
     write_file(dir.path(), "b.rs", b"hit\nhit\nhit\n");
 

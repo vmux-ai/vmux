@@ -1,3 +1,4 @@
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -138,7 +139,7 @@ impl From<(&Path, &Path)> for RelativeRootPath {
 
 impl From<&Path> for PathSymlinkStatus {
     fn from(path: &Path) -> Self {
-        Self(std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()))
+        Self(fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()))
     }
 }
 

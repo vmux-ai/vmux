@@ -1,9 +1,12 @@
+use std::error::Error;
 use std::fmt;
+use std::mem;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::task::Waker;
+use std::thread;
 
 use bevy_ecs::prelude::Resource;
 
@@ -149,7 +152,7 @@ impl BlockingPool {
         let mut running = 0;
         for index in 0..workers {
             let (receiver, capacity_wake) = (Arc::clone(&receiver), Arc::clone(&capacity_wake));
-            let spawned = std::thread::Builder::new()
+            let spawned = thread::Builder::new()
                 .name(format!("{name}-{index}"))
                 .spawn(move || {
                     while let Some(work) = receiver.lock().ok().and_then(|rx| rx.recv().ok()) {
@@ -275,7 +278,7 @@ impl CapacityWake {
             let Ok(mut waiters) = self.waiters.lock() else {
                 return;
             };
-            std::mem::take(&mut *waiters)
+            mem::take(&mut *waiters)
         };
         for wake in waiters {
             drop(CompletionWake(Some(wake)));
@@ -298,7 +301,7 @@ impl fmt::Display for SpawnError {
     }
 }
 
-impl std::error::Error for SpawnError {}
+impl Error for SpawnError {}
 
 struct CompletionWake(Option<Waker>);
 
@@ -323,7 +326,7 @@ impl Drop for TaskCompletion {
 }
 
 struct BlockingTaskGuard<T> {
-    state: Arc<Mutex<Option<std::thread::Result<T>>>>,
+    state: Arc<Mutex<Option<thread::Result<T>>>>,
     canceled: Arc<AtomicBool>,
 }
 
@@ -350,7 +353,7 @@ impl<T> BlockingTask<T> {
         (Arc::clone(&self.guard.canceled), Arc::clone(&self.finished))
     }
 
-    pub fn poll(&mut self) -> Option<std::thread::Result<T>> {
+    pub fn poll(&mut self) -> Option<thread::Result<T>> {
         self.guard.state.lock().ok()?.take()
     }
 

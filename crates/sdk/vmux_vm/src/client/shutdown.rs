@@ -1,5 +1,6 @@
 use std::io;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 
 use super::Status;
@@ -141,7 +142,7 @@ impl EngineShutdown {
                     "VM did not finish shutdown",
                 ));
             }
-            std::thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(100));
         }
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -116,7 +117,7 @@ impl ClearAuthority<'_, '_> {
         if declaration.offline != OfflinePolicy::RetainOff {
             return None;
         }
-        let mut flags = std::collections::BTreeMap::new();
+        let mut flags = BTreeMap::new();
         for (key, parent, configuration) in &self.data.configurations {
             if parent.parent() == provider {
                 flags.insert(key.as_str().to_string(), configuration.clone());

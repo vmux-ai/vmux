@@ -1,5 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
+use std::str;
 use std::time::Duration;
 
 use crate::platform::{UnixHttpRequest, UnixHttpResponse};
@@ -67,7 +68,7 @@ impl TryFrom<Vec<u8>> for Response {
             .windows(4)
             .position(|part| part == b"\r\n\r\n")
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing HTTP headers"))?;
-        let headers = std::str::from_utf8(&bytes[..boundary]).map_err(io::Error::other)?;
+        let headers = str::from_utf8(&bytes[..boundary]).map_err(io::Error::other)?;
         let mut lines = headers.split("\r\n");
         let mut status_line = lines.next().unwrap_or_default().split_whitespace();
         let version = status_line.next().unwrap_or_default();

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::io;
 use std::process::Child;
@@ -89,7 +90,7 @@ impl fmt::Display for ProcessError {
     }
 }
 
-impl std::error::Error for ProcessError {}
+impl Error for ProcessError {}
 
 pub struct Reaper(pub Child);
 

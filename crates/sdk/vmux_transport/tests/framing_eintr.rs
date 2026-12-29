@@ -3,6 +3,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::runtime::Builder;
 use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
 use vmux_transport::quic::{FRAME_VERSION, MessageType};
 
@@ -88,10 +89,7 @@ impl AsyncWrite for InterruptingWriter {
 
 #[test]
 fn length_prefixed_and_frame_stream_retry_eintr_across_headers_bodies_and_writes() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let codec = LengthPrefixed::new(1024);
         let mut writer = InterruptingWriter::new();

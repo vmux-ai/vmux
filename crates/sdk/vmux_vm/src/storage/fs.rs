@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
+use std::net::TcpListener;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -31,7 +32,7 @@ impl ProcessFs {
 
     pub(crate) fn named_helper(&self, helper: &Path, role: &str) -> io::Result<PathBuf> {
         let directory = self.0.join("helpers");
-        std::fs::create_dir_all(&directory)?;
+        fs::create_dir_all(&directory)?;
         let name = self
             .0
             .file_name()
@@ -59,7 +60,7 @@ impl ProcessFs {
                 return Ok(path);
             }
         }
-        let mode = std::fs::metadata(helper)?.permissions().mode();
+        let mode = fs::metadata(helper)?.permissions().mode();
         AtomicFile::write_with_mode(&path, &source, mode)?;
         Ok(path)
     }
@@ -102,9 +103,7 @@ impl ProcessFs {
     }
 
     pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
-        Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port())
+        Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
     }
 }
 
@@ -166,7 +165,7 @@ impl RegularFile {
     }
 
     pub(crate) fn dev_ino(&self) -> io::Result<Option<(u64, u64)>> {
-        match std::fs::symlink_metadata(&self.0) {
+        match fs::symlink_metadata(&self.0) {
             Ok(meta) if !meta.file_type().is_file() => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "VM stop marker must be a regular file",

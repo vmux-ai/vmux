@@ -1,6 +1,6 @@
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -121,7 +121,7 @@ fn queue_aliases(
 
 impl From<&Path> for PathSymlinkStatus {
     fn from(path: &Path) -> Self {
-        Self(std::fs::symlink_metadata(path).is_ok_and(|metadata| {
+        Self(fs::symlink_metadata(path).is_ok_and(|metadata| {
             let status = WindowsReparseStatus::from(WindowsReparseAttributes {
                 file_attributes: metadata.file_attributes(),
                 reparse_tag: None,
@@ -135,7 +135,7 @@ impl TryFrom<&Path> for ProjectStoreFile {
     type Error = io::Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        let meta = std::fs::symlink_metadata(path)?;
+        let meta = fs::symlink_metadata(path)?;
         let meta_status = WindowsReparseStatus::from(WindowsReparseAttributes {
             file_attributes: meta.file_attributes(),
             reparse_tag: None,
@@ -199,10 +199,7 @@ impl TryFrom<(&Path, &Path)> for DirectorySymlink {
             WindowsNormalizedPath::try_from(original_text.as_ref()).map_err(Error::Unavailable)?;
         let normalized_link =
             WindowsNormalizedPath::try_from(link_text.as_ref()).map_err(Error::Unavailable)?;
-        match std::os::windows::fs::symlink_dir(
-            &normalized_original.display,
-            &normalized_link.display,
-        ) {
+        match symlink_dir(&normalized_original.display, &normalized_link.display) {
             Ok(()) => Ok(Self),
             Err(error)
                 if error.kind() == io::ErrorKind::PermissionDenied

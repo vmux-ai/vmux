@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -196,7 +197,7 @@ fn answer_server_requests(
     mut commands: Commands,
     lookup: crate::Lookup,
 ) {
-    let mut answered = std::collections::HashSet::new();
+    let mut answered = HashSet::new();
     for reply in replies.read() {
         let Ok((entity, request, _, _)) = pending.get(reply.request) else {
             continue;
@@ -240,6 +241,8 @@ fn answer_server_requests(
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::component::StorageType;
+
     use super::*;
 
     struct Harness {
@@ -271,7 +274,7 @@ mod tests {
                 .apply_edits
                 .send(ApplyEditInput {
                     reply,
-                    root: std::path::PathBuf::from("/tmp/project"),
+                    root: PathBuf::from("/tmp/project"),
                     server: None,
                     transport: None,
                     params: lsp_types::ApplyWorkspaceEditParams {
@@ -385,7 +388,7 @@ mod tests {
         let id = world.register_component::<ServerRequestExpired>();
         assert_eq!(
             world.components().get_info(id).unwrap().storage_type(),
-            bevy_ecs::component::StorageType::SparseSet
+            StorageType::SparseSet
         );
     }
 }

@@ -4,6 +4,8 @@ use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 
 use bounded::BoundedRunner;
+#[cfg(target_os = "linux")]
+use libc::c_uint;
 pub use process_group::ProcessGroup;
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
@@ -32,11 +34,11 @@ impl Descriptors {
             command.pre_exec(move || {
                 #[cfg(target_os = "linux")]
                 {
-                    const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
+                    const CLOSE_RANGE_CLOEXEC: c_uint = 1 << 2;
                     if libc::syscall(
                         libc::SYS_close_range,
-                        3 as libc::c_uint,
-                        libc::c_uint::MAX,
+                        3 as c_uint,
+                        c_uint::MAX,
                         CLOSE_RANGE_CLOEXEC,
                     ) == 0
                     {

@@ -1,9 +1,11 @@
+use std::env;
 use std::io;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use vmux_vm::{EngineClient, NativeVm, NetworkProxy, Settings};
 
-fn main() -> std::process::ExitCode {
+fn main() -> ExitCode {
     let invocation = match Invocation::read() {
         Ok(invocation) => invocation,
         Err(error) => return Invocation::failed(error),
@@ -13,7 +15,7 @@ fn main() -> std::process::ExitCode {
         Err(error) => return Invocation::failed(error),
     };
     match invocation.run(settings) {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => Invocation::failed(error),
     }
 }
@@ -26,7 +28,7 @@ struct Invocation {
 
 impl Invocation {
     fn read() -> io::Result<Self> {
-        let mut arguments = std::env::args_os().skip(1);
+        let mut arguments = env::args_os().skip(1);
         let command = arguments
             .next()
             .and_then(|value| value.into_string().ok())
@@ -39,7 +41,7 @@ impl Invocation {
             .ok_or_else(|| io::Error::other("missing VM data path"))?;
         let shared = match arguments.next() {
             Some(path) => PathBuf::from(path),
-            None => std::env::current_dir()?,
+            None => env::current_dir()?,
         };
         if arguments.next().is_some() {
             return Err(io::Error::other("unexpected extra argument"));
@@ -63,9 +65,9 @@ impl Invocation {
         }
     }
 
-    fn failed(error: io::Error) -> std::process::ExitCode {
+    fn failed(error: io::Error) -> ExitCode {
         eprintln!("vmux container engine: {error}");
-        std::process::ExitCode::FAILURE
+        ExitCode::FAILURE
     }
 
     fn run(self, settings: Settings) -> io::Result<()> {
@@ -85,13 +87,13 @@ impl Invocation {
             if self.command == "native" {
                 return NativeVm::new(settings).run();
             }
-            return EngineClient::new(settings).foreground(&std::env::current_exe()?);
+            return EngineClient::new(settings).foreground(&env::current_exe()?);
         }
         let engine = EngineClient::new(settings);
         match self.command.as_str() {
             "prepare" => engine.prepare(),
             "start" => {
-                let status = engine.start(&std::env::current_exe()?)?;
+                let status = engine.start(&env::current_exe()?)?;
                 println!("Docker ready: unix://{}", status.socket.display());
                 Ok(())
             }

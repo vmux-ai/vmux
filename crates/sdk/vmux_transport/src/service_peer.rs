@@ -1,3 +1,4 @@
+use std::io;
 use std::path::Path;
 
 use crate::local_endpoint::PeerCredentials;
@@ -10,7 +11,7 @@ use crate::platform::{
 pub struct CodeRequirement(String);
 
 impl CodeRequirement {
-    pub fn for_binary(path: &Path) -> std::io::Result<Self> {
+    pub fn for_binary(path: &Path) -> io::Result<Self> {
         CodeRequirementText::try_from(path).map(|text| Self(text.0))
     }
 }
@@ -27,7 +28,7 @@ impl LocalPeer {
     pub fn inspect(
         stream: &LocalStream,
         requirement: Option<&CodeRequirement>,
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         let credentials = LocalPeerCredentials::try_from(stream)?.0;
         let verified_code = match requirement {
             Some(requirement) => PeerCodeVerification::try_from((stream, requirement.0.as_str()))
@@ -91,16 +92,23 @@ mod host_name_tests {
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests {
+    use std::env;
+    #[cfg(target_os = "macos")]
+    use std::fs;
+    use std::process;
+
+    use tokio::net::UnixStream;
+
     use super::*;
 
     #[tokio::test]
     async fn kernel_peer_matches_its_live_signed_executable_and_refuses_a_foreign_requirement() {
-        let (server, _client) = tokio::net::UnixStream::pair().unwrap();
-        let expected = CodeRequirement::for_binary(&std::env::current_exe().unwrap()).unwrap();
+        let (server, _client) = UnixStream::pair().unwrap();
+        let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
         let peer = LocalPeer::inspect(&server, Some(&expected)).unwrap();
         assert_eq!(peer.uid(), unsafe { libc::geteuid() });
         assert_eq!(peer.gid(), Some(unsafe { libc::getegid() }));
-        assert_eq!(peer.pid(), Some(std::process::id()));
+        assert_eq!(peer.pid(), Some(process::id()));
         assert!(peer.verified_code());
         let foreign_path = if cfg!(target_os = "macos") {
             "/bin/ls"
@@ -119,19 +127,18 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn an_unsigned_file_cannot_become_a_trusted_executable_requirement() {
-        let path = std::env::temp_dir().join(format!("vmx235-unsigned-{}", std::process::id()));
-        std::fs::write(&path, b"not a signed executable").unwrap();
+        let path = env::temp_dir().join(format!("vmx235-unsigned-{}", process::id()));
+        fs::write(&path, b"not a signed executable").unwrap();
         let rejected = CodeRequirement::for_binary(&path).is_err();
-        std::fs::remove_file(path).unwrap();
+        fs::remove_file(path).unwrap();
         assert!(rejected);
     }
 
     #[cfg(target_os = "linux")]
     #[test]
     fn a_directory_or_missing_path_cannot_become_a_trusted_executable_requirement() {
-        let missing =
-            std::env::temp_dir().join(format!("vmx974-missing-exe-{}", std::process::id()));
+        let missing = env::temp_dir().join(format!("vmx974-missing-exe-{}", process::id()));
         assert!(CodeRequirement::for_binary(&missing).is_err());
-        assert!(CodeRequirement::for_binary(&std::env::temp_dir()).is_err());
+        assert!(CodeRequirement::for_binary(&env::temp_dir()).is_err());
     }
 }

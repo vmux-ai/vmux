@@ -1,3 +1,5 @@
+use std::mem;
+
 use vmux_api::{
     FLAG_BOLD, FLAG_DASHED_UNDERLINE, FLAG_DIM, FLAG_DOTTED_UNDERLINE, FLAG_DOUBLE_UNDERLINE,
     FLAG_HIDDEN, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERCURL, FLAG_UNDERLINE,
@@ -126,13 +128,13 @@ impl TermLineBuilder {
         {
             if !self.text.is_empty() {
                 self.spans.push(TermSpan {
-                    text: std::mem::take(&mut self.text),
-                    fg: std::mem::replace(&mut self.cur_fg, cell.fg),
-                    bg: std::mem::replace(&mut self.cur_bg, cell.bg),
-                    flags: std::mem::replace(&mut self.cur_flags, cell.flags),
+                    text: mem::take(&mut self.text),
+                    fg: mem::replace(&mut self.cur_fg, cell.fg),
+                    bg: mem::replace(&mut self.cur_bg, cell.bg),
+                    flags: mem::replace(&mut self.cur_flags, cell.flags),
                     col: self.span_col_start,
                     grid_cols: self.span_grid_cols,
-                    underline_color: std::mem::replace(&mut self.cur_ul, cell.underline_color),
+                    underline_color: mem::replace(&mut self.cur_ul, cell.underline_color),
                 });
                 self.span_col_start = cell.col_idx as u16;
                 self.span_grid_cols = 0;

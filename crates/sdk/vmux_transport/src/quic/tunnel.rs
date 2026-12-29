@@ -1,5 +1,5 @@
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -7,9 +7,11 @@ use std::task::{Context, Poll};
 use bytes::Bytes;
 use quinn::udp::{RecvMeta, Transmit};
 use quinn::{AsyncUdpSocket, UdpPoller};
+use tokio::sync::{Mutex, mpsc};
+use tokio::task::JoinHandle;
 
 #[derive(Debug)]
-struct PumpAbortGuard(tokio::task::JoinHandle<()>);
+struct PumpAbortGuard(JoinHandle<()>);
 
 impl Drop for PumpAbortGuard {
     fn drop(&mut self) {
@@ -20,21 +22,18 @@ impl Drop for PumpAbortGuard {
 #[derive(Debug)]
 pub struct TunnelSocket {
     control: quinn::Connection,
-    inbox: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Bytes>>,
+    inbox: Mutex<mpsc::Receiver<Bytes>>,
     _pump: PumpAbortGuard,
 }
 
 impl TunnelSocket {
     pub const DESKTOP_TAG: u16 = 1;
     const TAG_BYTES: usize = 2;
-    const TUNNEL_LOCAL: SocketAddr = SocketAddr::new(
-        std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 2)),
-        443,
-    );
+    const TUNNEL_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2)), 443);
     const INBOX_DEPTH: usize = 256;
 
     pub fn new(control: quinn::Connection) -> Arc<Self> {
-        let (tx, rx) = tokio::sync::mpsc::channel(Self::INBOX_DEPTH);
+        let (tx, rx) = mpsc::channel(Self::INBOX_DEPTH);
         let control_pump = control.clone();
         let pump = tokio::spawn(async move {
             loop {
@@ -53,7 +52,7 @@ impl TunnelSocket {
         });
         Arc::new(Self {
             control,
-            inbox: tokio::sync::Mutex::new(rx),
+            inbox: Mutex::new(rx),
             _pump: PumpAbortGuard(pump),
         })
     }
@@ -65,10 +64,7 @@ impl TunnelSocket {
     }
 
     pub fn relayed_peer(tag: u16) -> SocketAddr {
-        SocketAddr::new(
-            std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1)),
-            tag,
-        )
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), tag)
     }
 }
 

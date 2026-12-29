@@ -1,16 +1,23 @@
+use std::env;
 use std::fmt::Write;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
 use quinn::{
     AsyncUdpSocket, ClientConfig, Endpoint, EndpointConfig, ServerConfig, TokioRuntime,
     TransportConfig,
 };
+use ring::digest;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::crypto::ring::default_provider;
+use rustls::crypto::{CryptoProvider, verify_tls13_signature};
 use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::version::TLS13;
 use rustls::{DigitallySignedStruct, SignatureScheme};
+use tokio::net::lookup_host;
 
 pub use super::QuicEndpointError;
 use super::{ALPN, PROBE_ALPN};
@@ -64,7 +71,7 @@ impl SelfSignedIdentity {
     }
 
     pub fn fingerprint_of(certificate: &CertificateDer<'_>) -> String {
-        let digest = ring::digest::digest(&ring::digest::SHA256, certificate.as_ref());
+        let digest = digest::digest(&digest::SHA256, certificate.as_ref());
         let mut hex = String::with_capacity(digest.as_ref().len() * 2);
         for byte in digest.as_ref() {
             let _ = write!(hex, "{byte:02x}");
@@ -120,7 +127,7 @@ impl SelfSignedIdentity {
             };
 
         let mut crypto = rustls::ServerConfig::builder_with_provider(Trust::crypto_provider())
-            .with_protocol_versions(&[&rustls::version::TLS13])
+            .with_protocol_versions(&[&TLS13])
             .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?
             .with_no_client_auth()
             .with_single_cert(certificates, key)
@@ -144,16 +151,16 @@ pub enum Trust {
 impl Trust {
     pub fn endpoint(&self, remote: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
         let local: SocketAddr = if remote.is_ipv4() {
-            (std::net::Ipv4Addr::UNSPECIFIED, 0).into()
+            (Ipv4Addr::UNSPECIFIED, 0).into()
         } else {
-            (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
+            (Ipv6Addr::UNSPECIFIED, 0).into()
         };
         let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
         let mut trust = self.clone();
         if matches!(self, Self::Relay)
             && remote.ip().is_loopback()
             && matches!(option_env!("VMUX_BUILD_PROFILE"), Some("dev" | "local"))
-            && let Ok(fingerprint) = std::env::var("VMUX_LOCAL_QUIC_FINGERPRINT")
+            && let Ok(fingerprint) = env::var("VMUX_LOCAL_QUIC_FINGERPRINT")
         {
             trust = Self::Desktop { fingerprint };
         }
@@ -181,9 +188,9 @@ impl Trust {
         server_name: &str,
     ) -> Result<(), QuicEndpointError> {
         let local: SocketAddr = if remote.is_ipv4() {
-            (std::net::Ipv4Addr::UNSPECIFIED, 0).into()
+            (Ipv4Addr::UNSPECIFIED, 0).into()
         } else {
-            (std::net::Ipv6Addr::UNSPECIFIED, 0).into()
+            (Ipv6Addr::UNSPECIFIED, 0).into()
         };
         let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
         endpoint.set_default_client_config(self.client_config_offering(PROBE_ALPN)?);
@@ -204,7 +211,7 @@ impl Trust {
 
     fn client_config_offering(&self, alpn: &[u8]) -> Result<ClientConfig, QuicEndpointError> {
         let builder = rustls::ClientConfig::builder_with_provider(Self::crypto_provider())
-            .with_protocol_versions(&[&rustls::version::TLS13])
+            .with_protocol_versions(&[&TLS13])
             .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
 
         let mut crypto = match self {
@@ -230,18 +237,18 @@ impl Trust {
         Ok(config)
     }
 
-    fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
-        Arc::new(rustls::crypto::ring::default_provider())
+    fn crypto_provider() -> Arc<CryptoProvider> {
+        Arc::new(default_provider())
     }
 
     fn transport_config() -> Arc<TransportConfig> {
         let mut transport = TransportConfig::default();
         transport.max_idle_timeout(Some(
-            std::time::Duration::from_millis(MAX_IDLE_TIMEOUT_MS as u64)
+            Duration::from_millis(MAX_IDLE_TIMEOUT_MS as u64)
                 .try_into()
                 .expect("idle timeout fits"),
         ));
-        transport.keep_alive_interval(Some(std::time::Duration::from_millis(KEEP_ALIVE_MS)));
+        transport.keep_alive_interval(Some(Duration::from_millis(KEEP_ALIVE_MS)));
         transport.receive_window(RECEIVE_WINDOW.into());
         transport.max_concurrent_bidi_streams(MAX_CONCURRENT_BIDI_STREAMS.into());
         transport.max_concurrent_uni_streams(MAX_CONCURRENT_UNI_STREAMS.into());
@@ -317,7 +324,7 @@ impl<'a> QuicAddress<'a> {
     }
 
     pub async fn resolve(&self) -> Result<SocketAddr, QuicEndpointError> {
-        let all: Vec<SocketAddr> = tokio::net::lookup_host((self.host, self.port))
+        let all: Vec<SocketAddr> = lookup_host((self.host, self.port))
             .await
             .map_err(|e| QuicEndpointError::ResolveFailed(self.host.into(), e.to_string()))?
             .collect();
@@ -385,7 +392,7 @@ impl ServerCertVerifier for PinnedCertificate {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
+        verify_tls13_signature(
             message,
             cert,
             dss,
