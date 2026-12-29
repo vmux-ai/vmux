@@ -1,22 +1,26 @@
+use std::path::PathBuf;
+
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::{Data, DeriveInput, Fields, Ident, LitStr, Path, Token};
 
-use crate::manifest_gen::{CliCodegen, ManifestFile, ManifestSource};
+use crate::manifest_gen::{CliCodegen, GeneratedCli, ManifestFile, ManifestSource};
 
 pub(crate) struct Declaration {
     item: DeriveInput,
     path: Option<LitStr>,
     crate_path: Path,
+    pub(crate) call_site_file: Option<PathBuf>,
+    manifest: Option<(ManifestFile, LitStr)>,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        item: DeriveInput,
-        default_crate: &str,
+impl TryFrom<(TokenStream, DeriveInput, &str)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from(
+        (args, item, default_crate): (TokenStream, DeriveInput, &str),
     ) -> syn::Result<Self> {
         if !matches!(&item.data, Data::Struct(data) if matches!(&data.fields, Fields::Unit)) {
             return Err(syn::Error::new_spanned(
@@ -39,32 +43,39 @@ impl Declaration {
             item,
             path: parsed.path,
             crate_path,
+            call_site_file: None,
+            manifest: None,
         })
     }
+}
 
-    pub(crate) fn expand(
-        &self,
-        call_site_file: Option<&std::path::Path>,
-    ) -> syn::Result<TokenStream> {
-        let span = self
-            .path
-            .as_ref()
-            .map_or_else(Span::call_site, LitStr::span);
-        let (manifest, include_path) =
-            ManifestSource(self.path.as_ref(), span).load(call_site_file)?;
-        Ok(self.expand_with_manifest(&manifest, &include_path))
-    }
+impl TryFrom<Declaration> for TokenStream {
+    type Error = syn::Error;
 
-    fn expand_with_manifest(&self, manifest: &ManifestFile, include_path: &LitStr) -> TokenStream {
-        let item = &self.item;
+    fn try_from(declaration: Declaration) -> syn::Result<Self> {
+        let (manifest, include_path) = match declaration.manifest {
+            Some(loaded) => loaded,
+            None => {
+                let span = declaration
+                    .path
+                    .as_ref()
+                    .map_or_else(Span::call_site, LitStr::span);
+                let source = ManifestSource::try_from((
+                    declaration.path.as_ref(),
+                    span,
+                    declaration.call_site_file.as_deref(),
+                ))?;
+                (source.manifest, source.include)
+            }
+        };
+        let item = &declaration.item;
         let name = &item.ident;
-        let crate_path = &self.crate_path;
-        let generated = CliCodegen {
-            manifest,
+        let crate_path = &declaration.crate_path;
+        let generated = GeneratedCli::from(CliCodegen {
+            manifest: &manifest,
             vis: &item.vis,
             crate_path,
-        }
-        .generate();
+        });
         let module = generated.module;
         let (cli_commands_const, with_cli_commands) = if generated.registrations.is_empty() {
             (TokenStream::new(), TokenStream::new())
@@ -81,7 +92,7 @@ impl Declaration {
                 },
             )
         };
-        quote! {
+        Ok(quote! {
             #item
 
             impl #name {
@@ -100,7 +111,7 @@ impl Declaration {
             }
 
             #module
-        }
+        })
     }
 }
 
@@ -110,44 +121,36 @@ struct Arguments {
     crate_path: Option<Path>,
 }
 
-impl Arguments {
-    fn parse_entry(&mut self, input: ParseStream) -> syn::Result<()> {
-        if input.peek(LitStr) {
-            let path: LitStr = input.parse()?;
-            if path.value().trim().is_empty() {
-                return Err(syn::Error::new_spanned(
-                    path,
-                    "manifest path cannot be empty",
-                ));
-            }
-            if self.path.is_some() {
-                return Err(syn::Error::new_spanned(path, "duplicate manifest path"));
-            }
-            self.path = Some(path);
-            return Ok(());
-        }
-        if input.peek(Token![crate]) {
-            let key = input.parse::<Token![crate]>()?;
-            if self.crate_path.is_some() {
-                return Err(syn::Error::new_spanned(key, "duplicate `crate`"));
-            }
-            input.parse::<Token![=]>()?;
-            self.crate_path = Some(input.parse()?);
-            return Ok(());
-        }
-        let key = Ident::parse_any(input)?;
-        Err(syn::Error::new_spanned(
-            key,
-            "expected a manifest path string literal or `crate = path`",
-        ))
-    }
-}
-
 impl Parse for Arguments {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let mut args = Self::default();
         while !input.is_empty() {
-            args.parse_entry(input)?;
+            if input.peek(LitStr) {
+                let path: LitStr = input.parse()?;
+                if path.value().trim().is_empty() {
+                    return Err(syn::Error::new_spanned(
+                        path,
+                        "manifest path cannot be empty",
+                    ));
+                }
+                if args.path.is_some() {
+                    return Err(syn::Error::new_spanned(path, "duplicate manifest path"));
+                }
+                args.path = Some(path);
+            } else if input.peek(Token![crate]) {
+                let key = input.parse::<Token![crate]>()?;
+                if args.crate_path.is_some() {
+                    return Err(syn::Error::new_spanned(key, "duplicate `crate`"));
+                }
+                input.parse::<Token![=]>()?;
+                args.crate_path = Some(input.parse()?);
+            } else {
+                let key = Ident::parse_any(input)?;
+                return Err(syn::Error::new_spanned(
+                    key,
+                    "expected a manifest path string literal or `crate = path`",
+                ));
+            }
             if input.peek(Token![,]) {
                 input.parse::<Token![,]>()?;
             } else if !input.is_empty() {
@@ -168,12 +171,13 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub(crate) struct Feature;
         };
-        let empty = ManifestFile::default();
-        let default_lit = LitStr::new("vmux.ron", Span::call_site());
-        let default_output = Declaration::parse(quote!(), item.clone(), "::vmux_feature")
-            .unwrap()
-            .expand_with_manifest(&empty, &default_lit)
-            .to_string();
+        let mut default_decl =
+            Declaration::try_from((quote!(), item.clone(), "::vmux_feature")).unwrap();
+        default_decl.manifest = Some((
+            ManifestFile::default(),
+            LitStr::new("vmux.ron", Span::call_site()),
+        ));
+        let default_output = TokenStream::try_from(default_decl).unwrap().to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
         assert!(default_output.contains(
             "pub const MANIFEST : :: vmux_feature :: manifest :: FeatureDeclaration < Self >"
@@ -184,11 +188,13 @@ mod tests {
         assert!(!default_output.contains("FeatureManifestSource"));
         assert!(!default_output.contains("mod cli_commands"));
 
-        let relative_lit = LitStr::new("../feature.ron", Span::call_site());
-        let relative_output = Declaration::parse(quote!("../feature.ron"), item, "::vmux_feature")
-            .unwrap()
-            .expand_with_manifest(&empty, &relative_lit)
-            .to_string();
+        let mut relative_decl =
+            Declaration::try_from((quote!("../feature.ron"), item, "::vmux_feature")).unwrap();
+        relative_decl.manifest = Some((
+            ManifestFile::default(),
+            LitStr::new("../feature.ron", Span::call_site()),
+        ));
+        let relative_output = TokenStream::try_from(relative_decl).unwrap().to_string();
         assert!(relative_output.contains(":: core :: include_str ! (\"../feature.ron\")"));
     }
 
@@ -197,16 +203,17 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub struct Feature;
         };
-        let empty = ManifestFile::default();
-        let ci_lit = LitStr::new("ci/feature.ron", Span::call_site());
-        let output = Declaration::parse(
+        let mut decl = Declaration::try_from((
             quote!("ci/feature.ron", crate = crate),
             item,
             "::vmux_feature",
-        )
-        .unwrap()
-        .expand_with_manifest(&empty, &ci_lit)
-        .to_string();
+        ))
+        .unwrap();
+        decl.manifest = Some((
+            ManifestFile::default(),
+            LitStr::new("ci/feature.ron", Span::call_site()),
+        ));
+        let output = TokenStream::try_from(decl).unwrap().to_string();
         assert!(
             output
                 .contains("pub const MANIFEST : crate :: manifest :: FeatureDeclaration < Self >")
@@ -214,16 +221,18 @@ mod tests {
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
 
         let span = LitStr::new("vmux.ron", Span::call_site());
-        let with_cli = ManifestSource(Some(&span), span.span())
-            .parse(r#"(cli: (commands: [(id: "sample.run", name: "run")]))"#)
-            .unwrap();
+        let with_cli = ManifestFile::try_from((
+            r#"(cli: (commands: [(id: "sample.run", name: "run")]))"#,
+            span.span(),
+        ))
+        .unwrap();
         let cli_item: DeriveInput = parse_quote! {
             pub(crate) struct CliFeature;
         };
-        let cli_out = Declaration::parse(quote!("vmux.ron"), cli_item, "::vmux_feature")
-            .unwrap()
-            .expand_with_manifest(&with_cli, &span)
-            .to_string();
+        let mut cli_decl =
+            Declaration::try_from((quote!("vmux.ron"), cli_item, "::vmux_feature")).unwrap();
+        cli_decl.manifest = Some((with_cli, span));
+        let cli_out = TokenStream::try_from(cli_decl).unwrap().to_string();
         assert!(cli_out.contains(
             "pub const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"
         ));
@@ -300,7 +309,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item, "::vmux_feature").is_err());
+            assert!(Declaration::try_from((args, item, "::vmux_feature")).is_err());
         }
     }
 }

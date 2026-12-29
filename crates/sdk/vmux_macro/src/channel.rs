@@ -13,11 +13,11 @@ pub(crate) struct Declaration {
     fields: Vec<ChannelField>,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        mut item: DeriveInput,
-        default_crate: &str,
+impl TryFrom<(TokenStream, DeriveInput, &str)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from(
+        (args, mut item, default_crate): (TokenStream, DeriveInput, &str),
     ) -> syn::Result<Self> {
         let crate_path = if args.is_empty() {
             syn::parse_str::<Path>(default_crate)?
@@ -45,7 +45,7 @@ impl Declaration {
         let mut fields = Vec::new();
         let mut has_channel = false;
         for field in &mut named.named {
-            let parsed = ChannelField::parse(field)?;
+            let parsed = ChannelField::try_from(field)?;
             if !matches!(parsed.kind, FieldKind::Default) {
                 has_channel = true;
             }
@@ -63,17 +63,21 @@ impl Declaration {
             fields,
         })
     }
+}
 
-    pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let item = &declaration.item;
         let name = &item.ident;
         let vis = &item.vis;
-        let crate_path = &self.crate_path;
+        let crate_path = &declaration.crate_path;
 
-        let mut expanded = ExpandedChannels::default();
-        for (index, field) in self.fields.iter().enumerate() {
-            field.expand(index, crate_path, &mut expanded);
-        }
+        let expanded: ExpandedChannels = declaration
+            .fields
+            .iter()
+            .enumerate()
+            .map(|(index, field)| (index, crate_path, field))
+            .collect();
 
         let open_stmts = &expanded.open_stmts;
         let open_waker_stmts = &expanded.open_waker_stmts;
@@ -131,6 +135,58 @@ struct ExpandedChannels {
     plugin_exprs: Vec<TokenStream>,
 }
 
+impl<'a> FromIterator<(usize, &'a Path, &'a ChannelField)> for ExpandedChannels {
+    fn from_iter<T: IntoIterator<Item = (usize, &'a Path, &'a ChannelField)>>(iter: T) -> Self {
+        let mut out = Self::default();
+        for (index, crate_path, field) in iter {
+            let ident = &field.ident;
+            match &field.kind {
+                FieldKind::Default => {
+                    out.sender_inits
+                        .push(quote!(#ident: ::core::default::Default::default()));
+                }
+                FieldKind::Spawn { payload, manual } => {
+                    let rx = format_ident!("__vmux_channel_rx_{index}");
+                    out.open_stmts.push(quote! {
+                        let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded();
+                    });
+                    out.open_waker_stmts.push(quote! {
+                        let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded_with_waker(
+                            ::core::clone::Clone::clone(&__vmux_channel_waker),
+                        );
+                    });
+                    out.sender_inits.push(quote!(#ident));
+                    out.receiver_idents.push(rx);
+                    if !manual {
+                        out.plugin_exprs.push(quote! {
+                            #crate_path::AsyncChannelPlugin::spawn::<#payload>().components()
+                        });
+                    }
+                }
+                FieldKind::Entity { payload, manual } => {
+                    let rx = format_ident!("__vmux_channel_rx_{index}");
+                    out.open_stmts.push(quote! {
+                        let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded();
+                    });
+                    out.open_waker_stmts.push(quote! {
+                        let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded_with_waker(
+                            ::core::clone::Clone::clone(&__vmux_channel_waker),
+                        );
+                    });
+                    out.sender_inits.push(quote!(#ident));
+                    out.receiver_idents.push(rx);
+                    if !manual {
+                        out.plugin_exprs.push(quote! {
+                            #crate_path::AsyncChannelPlugin::<#payload>::default()
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 fn chunk_tuple(items: Vec<TokenStream>) -> TokenStream {
     if items.is_empty() {
         return quote!(());
@@ -175,13 +231,15 @@ enum FieldKind {
     Entity { payload: Type, manual: bool },
 }
 
-impl ChannelField {
-    fn parse(field: &mut Field) -> syn::Result<Self> {
+impl TryFrom<&mut Field> for ChannelField {
+    type Error = syn::Error;
+
+    fn try_from(field: &mut Field) -> syn::Result<Self> {
         let ident = field
             .ident
             .clone()
             .ok_or_else(|| syn::Error::new_spanned(&*field, "expected named field"))?;
-        let options = FieldOptions::take(&mut field.attrs)?;
+        let options = FieldOptions::try_from(&mut field.attrs)?;
         if options.default {
             if options.manual {
                 return Err(syn::Error::new_spanned(
@@ -213,52 +271,6 @@ impl ChannelField {
         };
         Ok(Self { ident, kind })
     }
-
-    fn expand(&self, index: usize, crate_path: &Path, out: &mut ExpandedChannels) {
-        let ident = &self.ident;
-        match &self.kind {
-            FieldKind::Default => {
-                out.sender_inits
-                    .push(quote!(#ident: ::core::default::Default::default()));
-            }
-            FieldKind::Spawn { payload, manual } => {
-                let rx = format_ident!("__vmux_channel_rx_{index}");
-                out.open_stmts.push(quote! {
-                    let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded();
-                });
-                out.open_waker_stmts.push(quote! {
-                    let (#ident, #rx) = #crate_path::SpawnQueue::<#payload>::unbounded_with_waker(
-                        ::core::clone::Clone::clone(&__vmux_channel_waker),
-                    );
-                });
-                out.sender_inits.push(quote!(#ident));
-                out.receiver_idents.push(rx);
-                if !manual {
-                    out.plugin_exprs.push(quote! {
-                        #crate_path::AsyncChannelPlugin::spawn::<#payload>().components()
-                    });
-                }
-            }
-            FieldKind::Entity { payload, manual } => {
-                let rx = format_ident!("__vmux_channel_rx_{index}");
-                out.open_stmts.push(quote! {
-                    let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded();
-                });
-                out.open_waker_stmts.push(quote! {
-                    let (#ident, #rx) = #crate_path::ChannelSender::<#payload>::unbounded_with_waker(
-                        ::core::clone::Clone::clone(&__vmux_channel_waker),
-                    );
-                });
-                out.sender_inits.push(quote!(#ident));
-                out.receiver_idents.push(rx);
-                if !manual {
-                    out.plugin_exprs.push(quote! {
-                        #crate_path::AsyncChannelPlugin::<#payload>::default()
-                    });
-                }
-            }
-        }
-    }
 }
 
 #[derive(Default)]
@@ -267,8 +279,10 @@ struct FieldOptions {
     default: bool,
 }
 
-impl FieldOptions {
-    fn take(attrs: &mut Vec<Attribute>) -> syn::Result<Self> {
+impl TryFrom<&mut Vec<Attribute>> for FieldOptions {
+    type Error = syn::Error;
+
+    fn try_from(attrs: &mut Vec<Attribute>) -> syn::Result<Self> {
         let mut options = Self::default();
         let mut kept = Vec::with_capacity(attrs.len());
         for attr in attrs.drain(..) {
@@ -349,8 +363,8 @@ mod tests {
                 status: ChannelSender<RunStatus>,
             }
         };
-        let declaration = Declaration::parse(quote!(), item, "::vmux_channel").unwrap();
-        let output = declaration.expand().to_string();
+        let declaration = Declaration::try_from((quote!(), item, "::vmux_channel")).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("SpawnQueue :: < SpawnWork > :: unbounded_with_waker"));
         assert!(output.contains("ChannelSender :: < OrderedEvent > :: unbounded_with_waker"));
         assert!(output.contains("ChannelSender :: < RunStatus > :: unbounded_with_waker"));
@@ -366,14 +380,14 @@ mod tests {
                 items: SpawnSender<T>,
             }
         };
-        assert!(Declaration::parse(quote!(), generic, "::vmux_channel").is_err());
+        assert!(Declaration::try_from((quote!(), generic, "::vmux_channel")).is_err());
 
         let unknown: DeriveInput = parse_quote! {
             struct Bad {
                 plain: String,
             }
         };
-        assert!(Declaration::parse(quote!(), unknown, "::vmux_channel").is_err());
+        assert!(Declaration::try_from((quote!(), unknown, "::vmux_channel")).is_err());
 
         let conditional: DeriveInput = parse_quote! {
             struct BadCfg {
@@ -381,7 +395,7 @@ mod tests {
                 items: SpawnSender<Work>,
             }
         };
-        assert!(Declaration::parse(quote!(), conditional, "::vmux_channel").is_err());
+        assert!(Declaration::try_from((quote!(), conditional, "::vmux_channel")).is_err());
     }
 
     #[test]
@@ -393,8 +407,9 @@ mod tests {
             }
         };
         let declaration =
-            Declaration::parse(quote!(crate = ::my_ecs::channel), item, "::vmux_channel").unwrap();
-        let output = declaration.expand().to_string();
+            Declaration::try_from((quote!(crate = ::my_ecs::channel), item, "::vmux_channel"))
+                .unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("__vmux_channel_waker : :: std :: task :: Waker"));
         assert!(output.contains(":: my_ecs :: channel :: ChannelSender :: < WakeEvent >"));
     }

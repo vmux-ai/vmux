@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::io::Read;
+use std::mem;
 use std::path::PathBuf;
 
 use syn::Path;
@@ -10,11 +11,13 @@ use crate::plugin::PluginPaths;
 use crate::storage::ReadOnlyFile;
 
 pub(crate) struct CallerDeps {
-    package: Option<String>,
-    prefer_dev_over_optional: bool,
-    required: Vec<ResolvedDep>,
-    optional: Vec<ResolvedDep>,
-    dev: Vec<ResolvedDep>,
+    pub(crate) menu_crate: String,
+    pub(crate) channel_crate: String,
+    pub(crate) store_crate: String,
+    pub(crate) api_crate: String,
+    pub(crate) page_crate: String,
+    pub(crate) wire_paths: WirePaths,
+    pub(crate) plugin_paths: PluginPaths,
 }
 
 struct ResolvedDep {
@@ -22,8 +25,8 @@ struct ResolvedDep {
     package: String,
 }
 
-impl CallerDeps {
-    pub(crate) fn current() -> Self {
+impl Default for CallerDeps {
+    fn default() -> Self {
         let package = cargo_env("CARGO_PKG_NAME").and_then(|value| value.into_string().ok());
         let crate_name = cargo_env("CARGO_CRATE_NAME").and_then(|value| value.into_string().ok());
         let Some(manifest_dir) = cargo_env("CARGO_MANIFEST_DIR").map(PathBuf::from) else {
@@ -34,78 +37,6 @@ impl CallerDeps {
             let _ = file.0.read_to_string(&mut body);
         }
         from_manifest(package, crate_name, &body)
-    }
-
-    pub(crate) fn menu_crate(&self) -> String {
-        resolve_first(
-            self,
-            &[
-                ("vmux_window", "::menu"),
-                ("vmux_app", "::menu"),
-                ("vmux_sdk", "::menu"),
-            ],
-            "::vmux_window::menu",
-        )
-    }
-
-    pub(crate) fn channel_crate(&self) -> String {
-        resolve_first(
-            self,
-            &[
-                ("vmux_channel", ""),
-                ("vmux_ecs", "::channel"),
-                ("vmux_sdk", "::channel"),
-            ],
-            "::vmux_channel",
-        )
-    }
-
-    pub(crate) fn store_crate(&self) -> String {
-        resolve_first(
-            self,
-            &[("vmux_store", ""), ("vmux_sdk", "::store")],
-            "::vmux_store",
-        )
-    }
-
-    pub(crate) fn api_crate(&self) -> String {
-        resolve_first(
-            self,
-            &[("vmux_api", ""), ("vmux_sdk", "::api")],
-            "::vmux_api",
-        )
-    }
-
-    pub(crate) fn page_crate(&self) -> String {
-        resolve_first(
-            self,
-            &[("vmux_page", ""), ("vmux_sdk", "::page")],
-            "::vmux_page",
-        )
-    }
-
-    pub(crate) fn wire_paths(&self) -> WirePaths {
-        WirePaths::new(
-            resolve_wire_crate(self, "serde", "::__private::serde"),
-            resolve_wire_crate(self, "rkyv", "::__private::rkyv"),
-        )
-    }
-
-    pub(crate) fn plugin_paths(&self) -> PluginPaths {
-        let app = resolve_first(
-            self,
-            &[("bevy_app", ""), ("vmux_sdk", "::bevy::app")],
-            "::bevy_app",
-        );
-        let ecs = resolve_first(
-            self,
-            &[("vmux_ecs", ""), ("vmux_sdk", "::ecs")],
-            "::vmux_ecs",
-        );
-        PluginPaths::new(
-            parse_path_or_fallback(&app, syn::parse_quote!(::bevy_app)),
-            parse_path_or_fallback(&ecs, syn::parse_quote!(::vmux_ecs)),
-        )
     }
 }
 
@@ -128,7 +59,7 @@ fn from_manifest(
             required.push(resolved);
         }
     }
-    let dev = parsed
+    let dev: Vec<ResolvedDep> = parsed
         .dev
         .values()
         .map(|entry| ResolvedDep {
@@ -136,33 +67,104 @@ fn from_manifest(
             package: normalize_ident(&entry.package),
         })
         .collect();
-    let prefer_dev_over_optional = match (package.as_deref(), crate_name.as_deref()) {
+    let prefer_dev = match (package.as_deref(), crate_name.as_deref()) {
         (Some(pkg), Some(crate_ident)) => normalize_ident(pkg) != normalize_ident(crate_ident),
         _ => false,
     };
+    let ctx = (
+        package.as_deref(),
+        prefer_dev,
+        required.as_slice(),
+        optional.as_slice(),
+        dev.as_slice(),
+    );
+    let menu_crate = resolve_first(
+        ctx,
+        &[
+            ("vmux_window", "::menu"),
+            ("vmux_app", "::menu"),
+            ("vmux_sdk", "::menu"),
+        ],
+        "::vmux_window::menu",
+    );
+    let channel_crate = resolve_first(
+        ctx,
+        &[
+            ("vmux_channel", ""),
+            ("vmux_ecs", "::channel"),
+            ("vmux_sdk", "::channel"),
+        ],
+        "::vmux_channel",
+    );
+    let store_crate = resolve_first(
+        ctx,
+        &[("vmux_store", ""), ("vmux_sdk", "::store")],
+        "::vmux_store",
+    );
+    let api_crate = resolve_first(
+        ctx,
+        &[("vmux_api", ""), ("vmux_sdk", "::api")],
+        "::vmux_api",
+    );
+    let page_crate = resolve_first(
+        ctx,
+        &[("vmux_page", ""), ("vmux_sdk", "::page")],
+        "::vmux_page",
+    );
+    let wire_paths = WirePaths::from((
+        resolve_wire_crate(ctx, "serde", "::__private::serde"),
+        resolve_wire_crate(ctx, "rkyv", "::__private::rkyv"),
+    ));
+    let app = resolve_first(
+        ctx,
+        &[("bevy_app", ""), ("vmux_sdk", "::bevy::app")],
+        "::bevy_app",
+    );
+    let ecs = resolve_first(
+        ctx,
+        &[("vmux_ecs", ""), ("vmux_sdk", "::ecs")],
+        "::vmux_ecs",
+    );
+    let plugin_paths = PluginPaths {
+        app: parse_path_or_fallback(&app, syn::parse_quote!(::bevy_app)),
+        ecs: parse_path_or_fallback(&ecs, syn::parse_quote!(::vmux_ecs)),
+    };
     CallerDeps {
-        package,
-        prefer_dev_over_optional,
-        required,
-        optional,
-        dev,
+        menu_crate,
+        channel_crate,
+        store_crate,
+        api_crate,
+        page_crate,
+        wire_paths,
+        plugin_paths,
     }
 }
 
-fn resolve_first(deps: &CallerDeps, candidates: &[(&str, &str)], fallback: &str) -> String {
-    let self_pkg = deps.package.as_deref().map(normalize_ident);
+fn resolve_first(
+    ctx: (
+        Option<&str>,
+        bool,
+        &[ResolvedDep],
+        &[ResolvedDep],
+        &[ResolvedDep],
+    ),
+    candidates: &[(&str, &str)],
+    fallback: &str,
+) -> String {
+    let (package, prefer_dev_over_optional, required, optional, dev) = ctx;
+    let self_pkg = package.map(normalize_ident);
     for &(target, suffix) in candidates {
         if self_pkg.as_deref() == Some(target) {
             return format!("::{target}{suffix}");
         }
-        if let Some(dep) = deps.required.iter().find(|dep| dep.package == target) {
+        if let Some(dep) = required.iter().find(|dep| dep.package == target) {
             return format!("::{}{suffix}", dep.alias);
         }
     }
-    let secondary = if deps.prefer_dev_over_optional {
-        [deps.dev.as_slice(), deps.optional.as_slice()]
+    let secondary = if prefer_dev_over_optional {
+        [dev, optional]
     } else {
-        [deps.optional.as_slice(), deps.dev.as_slice()]
+        [optional, dev]
     };
     for tier in secondary {
         for &(target, suffix) in candidates {
@@ -174,13 +176,19 @@ fn resolve_first(deps: &CallerDeps, candidates: &[(&str, &str)], fallback: &str)
     fallback.to_string()
 }
 
-fn resolve_wire_crate(deps: &CallerDeps, direct: &str, sdk_suffix: &str) -> Option<Path> {
+fn resolve_wire_crate(
+    ctx: (
+        Option<&str>,
+        bool,
+        &[ResolvedDep],
+        &[ResolvedDep],
+        &[ResolvedDep],
+    ),
+    direct: &str,
+    sdk_suffix: &str,
+) -> Option<Path> {
     let direct_path = format!("::{direct}");
-    let resolved = resolve_first(
-        deps,
-        &[(direct, ""), ("vmux_sdk", sdk_suffix)],
-        &direct_path,
-    );
+    let resolved = resolve_first(ctx, &[(direct, ""), ("vmux_sdk", sdk_suffix)], &direct_path);
     if resolved == direct_path {
         None
     } else {
@@ -418,7 +426,7 @@ fn split_top_level(text: &str, delimiter: char) -> Vec<String> {
     for ch in text.chars() {
         if !advance_quote(&mut quotes, ch) {
             if ch == delimiter && depth == 0 {
-                parts.push(std::mem::take(&mut current));
+                parts.push(mem::take(&mut current));
                 continue;
             }
             match ch {
@@ -483,9 +491,8 @@ mod tests {
     use super::{CallerDeps, from_manifest};
 
     fn render_wire(deps: &CallerDeps) -> (String, String) {
-        let wire = deps.wire_paths();
-        let serde = wire.serde_path();
-        let rkyv = wire.rkyv_path();
+        let serde = &deps.wire_paths.serde;
+        let rkyv = &deps.wire_paths.rkyv;
         (
             quote!(#serde).to_string().replace(' ', ""),
             quote!(#rkyv).to_string().replace(' ', ""),
@@ -493,9 +500,8 @@ mod tests {
     }
 
     fn render_plugin(deps: &CallerDeps) -> (String, String) {
-        let paths = deps.plugin_paths();
-        let app = &paths.app;
-        let ecs = &paths.ecs;
+        let app = &deps.plugin_paths.app;
+        let ecs = &deps.plugin_paths.ecs;
         (
             quote!(#app).to_string().replace(' ', ""),
             quote!(#ecs).to_string().replace(' ', ""),
@@ -525,11 +531,11 @@ vmux_sdk = { path = "../vmux_sdk" }
             Some("demo_feature".into()),
             manifest,
         );
-        assert_eq!(deps.menu_crate(), "::vmux_window::menu");
-        assert_eq!(deps.channel_crate(), "::vmux_channel");
-        assert_eq!(deps.store_crate(), "::vmux_store");
-        assert_eq!(deps.api_crate(), "::vmux_api");
-        assert_eq!(deps.page_crate(), "::vmux_page");
+        assert_eq!(deps.menu_crate, "::vmux_window::menu");
+        assert_eq!(deps.channel_crate, "::vmux_channel");
+        assert_eq!(deps.store_crate, "::vmux_store");
+        assert_eq!(deps.api_crate, "::vmux_api");
+        assert_eq!(deps.page_crate, "::vmux_page");
         assert_eq!(
             render_wire(&deps),
             ("::serde".to_string(), "::rkyv".to_string())
@@ -552,9 +558,9 @@ vmux_app = { path = "../vmux_app", features = ["menu"] }
             Some("app_consumer".into()),
             manifest,
         );
-        assert_eq!(deps.menu_crate(), "::vmux_app::menu");
-        assert_eq!(deps.channel_crate(), "::vmux_ecs::channel");
-        assert_eq!(deps.store_crate(), "::vmux_store");
+        assert_eq!(deps.menu_crate, "::vmux_app::menu");
+        assert_eq!(deps.channel_crate, "::vmux_ecs::channel");
+        assert_eq!(deps.store_crate, "::vmux_store");
     }
 
     #[test]
@@ -568,8 +574,8 @@ bevy_app = { workspace = true, optional = true }
 vmux_ecs = { path = "../../../sdk/vmux_ecs", optional = true }
 "#;
         let deps = from_manifest(Some("vmux_acp".into()), Some("vmux_acp".into()), manifest);
-        assert_eq!(deps.channel_crate(), "::vmux_ecs::channel");
-        assert_eq!(deps.store_crate(), "::vmux_store");
+        assert_eq!(deps.channel_crate, "::vmux_ecs::channel");
+        assert_eq!(deps.store_crate, "::vmux_store");
         assert_eq!(
             render_plugin(&deps),
             ("::bevy_app".to_string(), "::vmux_ecs".to_string())
@@ -584,11 +590,11 @@ bevy_ecs = "0.20"
 vmux_sdk = { path = "../vmux_sdk", features = ["ecs", "contracts", "store", "menu", "window"] }
 "#;
         let deps = from_manifest(Some("sdk-pure".into()), Some("sdk".into()), manifest);
-        assert_eq!(deps.menu_crate(), "::vmux_sdk::menu");
-        assert_eq!(deps.channel_crate(), "::vmux_sdk::channel");
-        assert_eq!(deps.store_crate(), "::vmux_sdk::store");
-        assert_eq!(deps.api_crate(), "::vmux_sdk::api");
-        assert_eq!(deps.page_crate(), "::vmux_sdk::page");
+        assert_eq!(deps.menu_crate, "::vmux_sdk::menu");
+        assert_eq!(deps.channel_crate, "::vmux_sdk::channel");
+        assert_eq!(deps.store_crate, "::vmux_sdk::store");
+        assert_eq!(deps.api_crate, "::vmux_sdk::api");
+        assert_eq!(deps.page_crate, "::vmux_sdk::page");
         assert_eq!(
             render_wire(&deps),
             (
@@ -624,11 +630,11 @@ path = "../vmux_window"
             Some("renamed_app".into()),
             manifest,
         );
-        assert_eq!(deps.menu_crate(), "::custom_window::menu");
-        assert_eq!(deps.store_crate(), "::my_sdk::store");
-        assert_eq!(deps.channel_crate(), "::my_sdk::channel");
-        assert_eq!(deps.api_crate(), "::my_sdk::api");
-        assert_eq!(deps.page_crate(), "::my_sdk::page");
+        assert_eq!(deps.menu_crate, "::custom_window::menu");
+        assert_eq!(deps.store_crate, "::my_sdk::store");
+        assert_eq!(deps.channel_crate, "::my_sdk::channel");
+        assert_eq!(deps.api_crate, "::my_sdk::api");
+        assert_eq!(deps.page_crate, "::my_sdk::page");
         assert_eq!(
             render_wire(&deps),
             (
@@ -664,10 +670,10 @@ vmux_sdk = { path = "../vmux_sdk", features = ["window", "ui"] }
             Some("sdk_docs".into()),
             manifest,
         );
-        assert_eq!(integration_test.api_crate(), "::vmux_sdk::api");
-        assert_eq!(integration_test.page_crate(), "::vmux_sdk::page");
-        assert_eq!(integration_test.menu_crate(), "::vmux_app::menu");
-        assert_eq!(integration_test.store_crate(), "::vmux_sdk::store");
+        assert_eq!(integration_test.api_crate, "::vmux_sdk::api");
+        assert_eq!(integration_test.page_crate, "::vmux_sdk::page");
+        assert_eq!(integration_test.menu_crate, "::vmux_app::menu");
+        assert_eq!(integration_test.store_crate, "::vmux_sdk::store");
         assert_eq!(
             render_wire(&integration_test),
             (
@@ -681,8 +687,8 @@ vmux_sdk = { path = "../vmux_sdk", features = ["window", "ui"] }
             Some("vmux_examples".into()),
             manifest,
         );
-        assert_eq!(library_target.api_crate(), "::vmux_api");
-        assert_eq!(library_target.page_crate(), "::vmux_sdk::page");
+        assert_eq!(library_target.api_crate, "::vmux_api");
+        assert_eq!(library_target.page_crate, "::vmux_sdk::page");
         assert_eq!(
             render_wire(&library_target),
             ("::serde".to_string(), "::rkyv".to_string())
@@ -705,7 +711,7 @@ vmux_api = { path = "../vmux_api" }
             Some("integration".into()),
             manifest,
         );
-        assert_eq!(deps.api_crate(), "::vmux_sdk::api");
+        assert_eq!(deps.api_crate, "::vmux_sdk::api");
         assert_eq!(
             render_wire(&deps),
             (
@@ -715,6 +721,6 @@ vmux_api = { path = "../vmux_api" }
         );
 
         let self_store = from_manifest(Some("vmux_store".into()), Some("vmux_store".into()), "");
-        assert_eq!(self_store.store_crate(), "::vmux_store");
+        assert_eq!(self_store.store_crate, "::vmux_store");
     }
 }

@@ -1,47 +1,50 @@
 use proc_macro2::TokenStream;
-use quote::quote;
+use quote::{ToTokens, quote};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Path, Token, parse_quote};
 
 #[derive(Clone)]
 pub(crate) struct WirePaths {
-    pub(crate) serde: Option<Path>,
-    pub(crate) rkyv: Option<Path>,
+    pub(crate) serde: Path,
+    pub(crate) rkyv: Path,
+    pub(crate) serde_crate_attr: Option<String>,
+    pub(crate) rkyv_crate_attr: Option<Path>,
 }
 
-impl WirePaths {
-    pub(crate) fn direct() -> Self {
+impl Default for WirePaths {
+    fn default() -> Self {
         Self {
-            serde: None,
-            rkyv: None,
+            serde: parse_quote!(::serde),
+            rkyv: parse_quote!(::rkyv),
+            serde_crate_attr: None,
+            rkyv_crate_attr: None,
         }
     }
+}
 
-    pub(crate) fn new(serde: Option<Path>, rkyv: Option<Path>) -> Self {
-        Self { serde, rkyv }
-    }
-
-    pub(crate) fn serde_path(&self) -> Path {
-        self.serde.clone().unwrap_or_else(|| parse_quote!(::serde))
-    }
-
-    pub(crate) fn rkyv_path(&self) -> Path {
-        self.rkyv.clone().unwrap_or_else(|| parse_quote!(::rkyv))
-    }
-
-    pub(crate) fn crate_attrs(&self) -> TokenStream {
-        let serde_attr = self.serde.as_ref().map(|path| {
-            let text = quote!(#path).to_string().replace(' ', "");
-            quote!(#[serde(crate = #text)])
-        });
-        let rkyv_attr = self
-            .rkyv
+impl From<(Option<Path>, Option<Path>)> for WirePaths {
+    fn from((serde, rkyv): (Option<Path>, Option<Path>)) -> Self {
+        let serde_crate_attr = serde
             .as_ref()
-            .map(|path| quote!(#[rkyv(crate = #path)]));
-        quote! {
-            #serde_attr
-            #rkyv_attr
+            .map(|path| quote!(#path).to_string().replace(' ', ""));
+        let rkyv_crate_attr = rkyv.clone();
+        Self {
+            serde: serde.unwrap_or_else(|| parse_quote!(::serde)),
+            rkyv: rkyv.unwrap_or_else(|| parse_quote!(::rkyv)),
+            serde_crate_attr,
+            rkyv_crate_attr,
+        }
+    }
+}
+
+impl ToTokens for WirePaths {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        if let Some(text) = &self.serde_crate_attr {
+            quote!(#[serde(crate = #text)]).to_tokens(tokens);
+        }
+        if let Some(path) = &self.rkyv_crate_attr {
+            quote!(#[rkyv(crate = #path)]).to_tokens(tokens);
         }
     }
 }
@@ -61,7 +64,7 @@ pub(crate) fn expand(
 }
 
 fn add_recursive_rkyv_attributes(input: &mut DeriveInput, paths: &WirePaths) {
-    let rkyv = paths.rkyv_path();
+    let rkyv = &paths.rkyv;
     input.attrs.push(parse_quote!(
         #[rkyv(serialize_bounds(
             __S: #rkyv::ser::Writer + #rkyv::ser::Allocator,
@@ -130,9 +133,8 @@ pub(crate) fn expand_with_derives<'a>(
         }
         extra_derives.push(derive.clone());
     }
-    let serde = paths.serde_path();
-    let rkyv = paths.rkyv_path();
-    let crate_attrs = paths.crate_attrs();
+    let serde = &paths.serde;
+    let rkyv = &paths.rkyv;
     quote! {
         #[derive(
             Debug,
@@ -145,7 +147,7 @@ pub(crate) fn expand_with_derives<'a>(
             #rkyv::Deserialize,
             #(#extra_derives),*
         )]
-        #crate_attrs
+        #paths
         #input
     }
 }
@@ -160,7 +162,7 @@ mod tests {
         let output = expand(
             quote! { Copy, Eq },
             parse_quote! { pub struct Event { value: u32 } },
-            &WirePaths::direct(),
+            &WirePaths::default(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
@@ -203,7 +205,7 @@ mod tests {
         let output = expand(
             quote! { Copy, Eq },
             parse_quote! { pub struct Event; },
-            &WirePaths::direct(),
+            &WirePaths::default(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();
@@ -252,7 +254,7 @@ mod tests {
                     Branch(Vec<Node>),
                 }
             },
-            &WirePaths::direct(),
+            &WirePaths::default(),
         )
         .unwrap();
         let file = parse2::<syn::File>(output).unwrap();

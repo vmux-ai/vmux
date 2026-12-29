@@ -8,8 +8,10 @@ pub(crate) struct Declaration {
     typed_arity: Option<usize>,
 }
 
-impl Declaration {
-    pub(crate) fn parse(args: TokenStream, item: DeriveInput) -> syn::Result<Self> {
+impl TryFrom<(TokenStream, DeriveInput)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from((args, item): (TokenStream, DeriveInput)) -> syn::Result<Self> {
         let parsed = syn::parse2::<Arguments>(args)?;
         if matches!(item.data, Data::Union(_)) {
             return Err(syn::Error::new_spanned(
@@ -18,17 +20,68 @@ impl Declaration {
             ));
         }
         let typed_arity = if parsed.typed {
-            Some(Self::validate_typed(&item)?)
+            if !item.generics.params.is_empty() {
+                return Err(syn::Error::new_spanned(
+                    &item.generics,
+                    "#[system_set(typed)] cannot be used on a generic struct",
+                ));
+            }
+            let Data::Struct(data) = &item.data else {
+                return Err(syn::Error::new_spanned(
+                    &item,
+                    "#[system_set(typed)] requires a tuple struct of TypeId fields",
+                ));
+            };
+            let Fields::Unnamed(fields) = &data.fields else {
+                return Err(syn::Error::new_spanned(
+                    &data.fields,
+                    "#[system_set(typed)] requires a tuple struct of TypeId fields",
+                ));
+            };
+            let arity = fields.unnamed.len();
+            if !(1..=3).contains(&arity) {
+                return Err(syn::Error::new_spanned(
+                    fields,
+                    "#[system_set(typed)] supports 1 to 3 TypeId fields",
+                ));
+            }
+            for field in &fields.unnamed {
+                if !is_type_id(&field.ty) {
+                    return Err(syn::Error::new_spanned(
+                        &field.ty,
+                        "#[system_set(typed)] fields must have type TypeId",
+                    ));
+                }
+            }
+            Some(arity)
         } else {
             None
         };
         Ok(Self { item, typed_arity })
     }
+}
 
-    pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
-        let constructor = match self.typed_arity {
-            Some(arity) => Self::expand_constructor(&item.ident, arity),
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let item = &declaration.item;
+        let constructor = match declaration.typed_arity {
+            Some(arity) => {
+                let name = &item.ident;
+                let params: Vec<Ident> = if arity == 1 {
+                    vec![format_ident!("T")]
+                } else {
+                    (0..arity).map(|index| format_ident!("T{index}")).collect()
+                };
+                quote! {
+                    impl #name {
+                        pub fn of<
+                            #(#params: ::core::marker::Send + ::core::marker::Sync + 'static),*
+                        >() -> Self {
+                            Self(#(::core::any::TypeId::of::<#params>()),*)
+                        }
+                    }
+                }
+            }
             None => TokenStream::new(),
         };
         quote! {
@@ -43,60 +96,6 @@ impl Declaration {
             )]
             #item
             #constructor
-        }
-    }
-
-    fn validate_typed(item: &DeriveInput) -> syn::Result<usize> {
-        if !item.generics.params.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &item.generics,
-                "#[system_set(typed)] cannot be used on a generic struct",
-            ));
-        }
-        let Data::Struct(data) = &item.data else {
-            return Err(syn::Error::new_spanned(
-                item,
-                "#[system_set(typed)] requires a tuple struct of TypeId fields",
-            ));
-        };
-        let Fields::Unnamed(fields) = &data.fields else {
-            return Err(syn::Error::new_spanned(
-                &data.fields,
-                "#[system_set(typed)] requires a tuple struct of TypeId fields",
-            ));
-        };
-        let arity = fields.unnamed.len();
-        if !(1..=3).contains(&arity) {
-            return Err(syn::Error::new_spanned(
-                fields,
-                "#[system_set(typed)] supports 1 to 3 TypeId fields",
-            ));
-        }
-        for field in &fields.unnamed {
-            if !is_type_id(&field.ty) {
-                return Err(syn::Error::new_spanned(
-                    &field.ty,
-                    "#[system_set(typed)] fields must have type TypeId",
-                ));
-            }
-        }
-        Ok(arity)
-    }
-
-    fn expand_constructor(name: &Ident, arity: usize) -> TokenStream {
-        let params: Vec<Ident> = if arity == 1 {
-            vec![format_ident!("T")]
-        } else {
-            (0..arity).map(|index| format_ident!("T{index}")).collect()
-        };
-        quote! {
-            impl #name {
-                pub fn of<
-                    #(#params: ::core::marker::Send + ::core::marker::Sync + 'static),*
-                >() -> Self {
-                    Self(#(::core::any::TypeId::of::<#params>()),*)
-                }
-            }
         }
     }
 }
@@ -153,10 +152,8 @@ mod tests {
         let unit: DeriveInput = parse_quote! {
             pub struct OrderSet;
         };
-        let output = Declaration::parse(quote!(), unit)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(), unit)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(":: bevy_ecs :: schedule :: SystemSet"));
         assert!(output.contains(":: core :: hash :: Hash"));
         assert!(!output.contains("pub fn of"));
@@ -167,10 +164,8 @@ mod tests {
                 Apply,
             }
         };
-        let output = Declaration::parse(quote!(), phases)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(), phases)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(":: bevy_ecs :: schedule :: SystemSet"));
         assert!(output.contains("pub enum JobSet"));
     }
@@ -180,30 +175,24 @@ mod tests {
         let one: DeriveInput = parse_quote! {
             pub struct TaskSet(TypeId);
         };
-        let output = Declaration::parse(quote!(typed), one)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(typed), one)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("pub fn of < T : :: core :: marker :: Send"));
         assert!(output.contains(":: core :: any :: TypeId :: of :: < T > ()"));
 
         let two: DeriveInput = parse_quote! {
             pub struct IdentityIndexSet(std::any::TypeId, std::any::TypeId);
         };
-        let output = Declaration::parse(quote!(typed), two)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(typed), two)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(":: core :: any :: TypeId :: of :: < T0 > ()"));
         assert!(output.contains(":: core :: any :: TypeId :: of :: < T1 > ()"));
 
         let three: DeriveInput = parse_quote! {
             pub struct ExternalIdentityIndexSet(TypeId, TypeId, TypeId);
         };
-        let output = Declaration::parse(quote!(typed), three)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(typed), three)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(":: core :: any :: TypeId :: of :: < T2 > ()"));
     }
 
@@ -256,7 +245,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item).is_err());
+            assert!(Declaration::try_from((args, item)).is_err());
         }
     }
 }

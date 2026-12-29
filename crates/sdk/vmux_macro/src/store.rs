@@ -1,4 +1,4 @@
-use proc_macro2::TokenStream;
+use proc_macro2::{TokenStream, TokenTree};
 use quote::quote;
 use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
@@ -6,17 +6,23 @@ use syn::{Data, DeriveInput, Fields, Ident, Path, Token, Type};
 
 pub(crate) struct Declaration {
     item: DeriveInput,
-    crate_path: Path,
+    crate_path: Option<Path>,
     args: Arguments,
 }
 
-impl Declaration {
-    pub(crate) fn parse(
-        args: TokenStream,
-        item: DeriveInput,
-        default_crate: &str,
+impl TryFrom<(TokenStream, DeriveInput, Option<&str>)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from(
+        (args, item, default_crate): (TokenStream, DeriveInput, Option<&str>),
     ) -> syn::Result<Self> {
-        let crate_path = syn::parse_str::<Path>(default_crate)?;
+        let crate_path = match default_crate {
+            Some(path) => Some(syn::parse_str::<Path>(path)?),
+            None => {
+                Punctuated::<Type, Token![,]>::parse_terminated.parse2(args.clone())?;
+                None
+            }
+        };
         if !matches!(&item.data, Data::Struct(data) if matches!(&data.fields, Fields::Unit)) {
             return Err(syn::Error::new_spanned(
                 &item,
@@ -42,41 +48,33 @@ impl Declaration {
             args,
         })
     }
+}
 
-    pub(crate) fn parse_types(args: TokenStream, item: DeriveInput) -> syn::Result<Self> {
-        Punctuated::<Type, Token![,]>::parse_terminated.parse2(args.clone())?;
-        Self::parse(args, item, "::vmux_store")
-    }
-
-    pub(crate) fn expand_types(&self) -> TokenStream {
-        let item = &self.item;
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let item = &declaration.item;
         let name = &item.ident;
-        let types = &self.args.types;
-        quote! {
-            #item
+        let types = &declaration.args.types;
+        let Some(crate_path) = &declaration.crate_path else {
+            return quote! {
+                #item
 
-            impl ::vmux_ecs::types::Schema for #name {
-                fn register(registry: &mut ::vmux_ecs::types::TypeRegistry) {
-                    #(registry.register::<#types>();)*
+                impl ::vmux_ecs::types::Schema for #name {
+                    fn register(registry: &mut ::vmux_ecs::types::TypeRegistry) {
+                        #(registry.register::<#types>();)*
+                    }
                 }
-            }
-        }
-    }
-
-    pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
-        let name = &item.ident;
-        let crate_path = &self.crate_path;
-        let types = &self.args.types;
-        let domain = match &self.args.domain {
+            };
+        };
+        let domain = match &declaration.args.domain {
             Some(domain) => quote!(#domain),
             None => quote!(Self),
         };
-        let filter = match &self.args.filter {
+        let filter = match &declaration.args.filter {
             Some(filter) => quote!(#filter),
             None => quote!(#crate_path::With<#crate_path::Save>),
         };
-        let tracking = if self.args.track {
+        let tracking = if declaration.args.track {
             quote! {
                 fn track(app: &mut #crate_path::App) {
                     #(app.add_plugins(#crate_path::TrackDomainPlugin::<#domain, #filter, #types>::default());)*
@@ -117,27 +115,23 @@ struct Arguments {
     types: Vec<Type>,
 }
 
-impl Arguments {
-    fn has_options(input: ParseStream) -> bool {
-        let fork = input.fork();
-        while !fork.is_empty() {
-            if fork.peek(Token![;]) {
-                return true;
-            }
-            if fork.parse::<proc_macro2::TokenTree>().is_err() {
-                return false;
-            }
-        }
-        false
-    }
-}
-
 impl Parse for Arguments {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let mut domain = None;
         let mut filter = None;
         let mut track = false;
-        if Self::has_options(input) {
+        let mut has_options = false;
+        let fork = input.fork();
+        while !fork.is_empty() {
+            if fork.peek(Token![;]) {
+                has_options = true;
+                break;
+            }
+            if fork.parse::<TokenTree>().is_err() {
+                break;
+            }
+        }
+        if has_options {
             while !input.peek(Token![;]) {
                 let option: Ident = input.parse()?;
                 match option.to_string().as_str() {
@@ -254,47 +248,47 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item, "::vmux_store").is_err());
+            assert!(Declaration::try_from((args, item, Some("::vmux_store"))).is_err());
         }
     }
 
     #[test]
     fn store_schemas_support_standalone_track_and_custom_filters() {
-        let standalone = Declaration::parse(
+        let standalone = Declaration::try_from((
             quote!(track; Name, Title),
             parse_quote!(
                 struct NotesStore;
             ),
-            "::vmux_sdk::store",
-        )
+            Some("::vmux_sdk::store"),
+        ))
         .unwrap();
-        let expanded = standalone.expand().to_string();
+        let expanded = TokenStream::from(standalone).to_string();
         assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_sdk :: store :: With < :: vmux_sdk :: store :: Save > , Name > :: default ()"));
         assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_sdk :: store :: With < :: vmux_sdk :: store :: Save > , Title > :: default ()"));
 
-        let direct = Declaration::parse(
+        let direct = Declaration::try_from((
             quote!(track; Name, Title),
             parse_quote!(
                 struct DirectNotesStore;
             ),
-            "::vmux_store",
-        )
+            Some("::vmux_store"),
+        ))
         .unwrap();
-        let expanded = direct.expand().to_string();
+        let expanded = TokenStream::from(direct).to_string();
         assert!(expanded.contains("impl :: vmux_store :: Schema for DirectNotesStore"));
         assert!(expanded.contains(
             "TrackDomainPlugin :: < Self , :: vmux_store :: With < :: vmux_store :: Save > , Name > :: default ()"
         ));
 
-        let filtered = Declaration::parse(
+        let filtered = Declaration::try_from((
             quote!(filter = BookmarkFilter, track; Pin, Name),
             parse_quote!(
                 struct BookmarkStore;
             ),
-            "::vmux_store",
-        )
+            Some("::vmux_store"),
+        ))
         .unwrap();
-        let expanded = filtered.expand().to_string();
+        let expanded = TokenStream::from(filtered).to_string();
         assert!(
             expanded.contains("TrackDomainPlugin :: < Self , BookmarkFilter , Pin > :: default ()")
         );
@@ -333,15 +327,16 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse_types(args, item).is_err());
+            assert!(Declaration::try_from((args, item, None)).is_err());
         }
         assert!(
-            Declaration::parse_types(
+            Declaration::try_from((
                 quote!(Name, Cwd),
                 parse_quote!(
                     struct Types;
-                )
-            )
+                ),
+                None,
+            ))
             .is_ok()
         );
     }

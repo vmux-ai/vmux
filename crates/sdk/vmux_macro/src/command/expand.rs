@@ -122,7 +122,7 @@ fn collect_named_initializers(
     let mut found_mapped = mapped_field.is_none();
     let mut initializers = Vec::with_capacity(fields.named.len());
     for field in &mut fields.named {
-        let spec = FieldSpec::parse(field)?;
+        let spec = FieldSpec::try_from(&mut *field)?;
         let field_ident = field.ident.as_ref().expect("named field");
         if mapped_field.is_some_and(|mapped| mapped == field_ident) {
             if spec.has_attr {

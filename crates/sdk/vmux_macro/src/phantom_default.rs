@@ -9,24 +9,59 @@ pub(crate) struct Declaration {
     fields: FieldLayout,
 }
 
-impl Declaration {
-    pub(crate) fn parse(args: TokenStream, item: DeriveInput) -> syn::Result<Self> {
+impl TryFrom<(TokenStream, DeriveInput)> for Declaration {
+    type Error = syn::Error;
+
+    fn try_from((args, item): (TokenStream, DeriveInput)) -> syn::Result<Self> {
         let args = syn::parse2::<Arguments>(args)?;
-        let fields = FieldLayout::parse(&item)?;
+        let fields = FieldLayout::try_from(&item)?;
         Ok(Self { item, args, fields })
     }
+}
 
-    pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
+impl From<Declaration> for TokenStream {
+    fn from(declaration: Declaration) -> Self {
+        let item = &declaration.item;
         let name = &item.ident;
         let (impl_generics, ty_generics, _) = item.generics.split_for_impl();
         let default_where = where_with_bounds(
             &item.generics.where_clause,
-            self.fields.non_phantom(),
+            &declaration.fields.non_phantom,
             quote!(::core::default::Default),
         );
-        let default_body = self.fields.kind.default_body();
-        let clone_copy = self.clone_copy_impls();
+        let (default_body, clone_body) =
+            <(TokenStream, TokenStream)>::from(&declaration.fields.kind);
+        let clone_copy = if declaration.args.copy {
+            let copy_where = where_with_bounds(
+                &item.generics.where_clause,
+                &declaration.fields.non_phantom,
+                quote!(::core::marker::Copy),
+            );
+            quote! {
+                impl #impl_generics ::core::clone::Clone for #name #ty_generics #copy_where {
+                    fn clone(&self) -> Self {
+                        *self
+                    }
+                }
+
+                impl #impl_generics ::core::marker::Copy for #name #ty_generics #copy_where {}
+            }
+        } else if declaration.args.clone {
+            let clone_where = where_with_bounds(
+                &item.generics.where_clause,
+                &declaration.fields.non_phantom,
+                quote!(::core::clone::Clone),
+            );
+            quote! {
+                impl #impl_generics ::core::clone::Clone for #name #ty_generics #clone_where {
+                    fn clone(&self) -> Self {
+                        #clone_body
+                    }
+                }
+            }
+        } else {
+            TokenStream::new()
+        };
         quote! {
             #item
 
@@ -37,43 +72,6 @@ impl Declaration {
             }
 
             #clone_copy
-        }
-    }
-
-    fn clone_copy_impls(&self) -> TokenStream {
-        let name = &self.item.ident;
-        let (impl_generics, ty_generics, _) = self.item.generics.split_for_impl();
-        if self.args.copy {
-            let copy_where = where_with_bounds(
-                &self.item.generics.where_clause,
-                self.fields.non_phantom(),
-                quote!(::core::marker::Copy),
-            );
-            return quote! {
-                impl #impl_generics ::core::clone::Clone for #name #ty_generics #copy_where {
-                    fn clone(&self) -> Self {
-                        *self
-                    }
-                }
-
-                impl #impl_generics ::core::marker::Copy for #name #ty_generics #copy_where {}
-            };
-        }
-        if !self.args.clone {
-            return TokenStream::new();
-        }
-        let clone_where = where_with_bounds(
-            &self.item.generics.where_clause,
-            self.fields.non_phantom(),
-            quote!(::core::clone::Clone),
-        );
-        let clone_body = self.fields.kind.clone_body();
-        quote! {
-            impl #impl_generics ::core::clone::Clone for #name #ty_generics #clone_where {
-                fn clone(&self) -> Self {
-                    #clone_body
-                }
-            }
         }
     }
 }
@@ -88,8 +86,10 @@ enum FieldKind {
     Unnamed(Vec<bool>),
 }
 
-impl FieldLayout {
-    fn parse(item: &DeriveInput) -> syn::Result<Self> {
+impl TryFrom<&DeriveInput> for FieldLayout {
+    type Error = syn::Error;
+
+    fn try_from(item: &DeriveInput) -> syn::Result<Self> {
         let Data::Struct(data) = &item.data else {
             return Err(syn::Error::new_spanned(
                 item,
@@ -142,52 +142,40 @@ impl FieldLayout {
         }
         Ok(Self { kind, non_phantom })
     }
-
-    fn non_phantom(&self) -> &[Type] {
-        &self.non_phantom
-    }
 }
 
-impl FieldKind {
-    fn default_body(&self) -> TokenStream {
-        match self {
-            Self::Named(entries) => {
-                let inits = entries.iter().map(|(ident, phantom)| {
+impl From<&FieldKind> for (TokenStream, TokenStream) {
+    fn from(kind: &FieldKind) -> Self {
+        match kind {
+            FieldKind::Named(entries) => {
+                let default_inits = entries.iter().map(|(ident, phantom)| {
                     if *phantom {
                         quote!(#ident: ::core::marker::PhantomData)
                     } else {
                         quote!(#ident: ::core::default::Default::default())
                     }
                 });
-                quote!(Self { #(#inits,)* })
-            }
-            Self::Unnamed(entries) => {
-                let inits = entries.iter().map(|phantom| {
-                    if *phantom {
-                        quote!(::core::marker::PhantomData)
-                    } else {
-                        quote!(::core::default::Default::default())
-                    }
-                });
-                quote!(Self(#(#inits),*))
-            }
-        }
-    }
-
-    fn clone_body(&self) -> TokenStream {
-        match self {
-            Self::Named(entries) => {
-                let inits = entries.iter().map(|(ident, phantom)| {
+                let clone_inits = entries.iter().map(|(ident, phantom)| {
                     if *phantom {
                         quote!(#ident: ::core::marker::PhantomData)
                     } else {
                         quote!(#ident: ::core::clone::Clone::clone(&self.#ident))
                     }
                 });
-                quote!(Self { #(#inits,)* })
+                (
+                    quote!(Self { #(#default_inits,)* }),
+                    quote!(Self { #(#clone_inits,)* }),
+                )
             }
-            Self::Unnamed(entries) => {
-                let inits = entries.iter().enumerate().map(|(index, phantom)| {
+            FieldKind::Unnamed(entries) => {
+                let default_inits = entries.iter().map(|phantom| {
+                    if *phantom {
+                        quote!(::core::marker::PhantomData)
+                    } else {
+                        quote!(::core::default::Default::default())
+                    }
+                });
+                let clone_inits = entries.iter().enumerate().map(|(index, phantom)| {
                     if *phantom {
                         quote!(::core::marker::PhantomData)
                     } else {
@@ -195,7 +183,10 @@ impl FieldKind {
                         quote!(::core::clone::Clone::clone(&self.#slot))
                     }
                 });
-                quote!(Self(#(#inits),*))
+                (
+                    quote!(Self(#(#default_inits),*)),
+                    quote!(Self(#(#clone_inits),*)),
+                )
             }
         }
     }
@@ -282,10 +273,8 @@ mod tests {
         let item: DeriveInput = parse_quote! {
             pub struct DirtyPlugin<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
         };
-        let output = Declaration::parse(quote!(), item)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(), item)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(
             "impl < Tag : Send + Sync + 'static > :: core :: default :: Default for DirtyPlugin < Tag >"
         ));
@@ -305,10 +294,8 @@ mod tests {
                 marker: PhantomData<fn() -> M>,
             }
         };
-        let output = Declaration::parse(quote!(clone), item)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(clone), item)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("where I : Send , Vec < I > : :: core :: default :: Default"));
         assert!(output.contains("where I : Send , Vec < I > : :: core :: clone :: Clone"));
         assert!(!output.contains("M :"));
@@ -319,10 +306,8 @@ mod tests {
         let copy_marker: DeriveInput = parse_quote! {
             pub struct Dirty<S: Send + Sync + 'static>(PhantomData<fn() -> S>);
         };
-        let output = Declaration::parse(quote!(clone, copy), copy_marker)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(clone, copy), copy_marker)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains(":: core :: marker :: Copy for Dirty < S >"));
         assert!(!output.contains("where"));
         assert!(output.contains("* self"));
@@ -333,10 +318,8 @@ mod tests {
                 marker: PhantomData<fn() -> B>,
             }
         };
-        let output = Declaration::parse(quote!(copy), mixed_copy)
-            .unwrap()
-            .expand()
-            .to_string();
+        let declaration = Declaration::try_from((quote!(copy), mixed_copy)).unwrap();
+        let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("where A : :: core :: default :: Default"));
         assert!(output.contains("where A : :: core :: marker :: Copy"));
         assert!(!output.contains("B :"));
@@ -379,7 +362,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::parse(args, item).is_err());
+            assert!(Declaration::try_from((args, item)).is_err());
         }
     }
 }

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::{ToTokens, format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::{Data, DeriveInput, Field, Fields, Ident, LitInt, Path, Token, parenthesized};
 
@@ -57,8 +57,8 @@ impl Parse for Args {
     }
 }
 
-impl Args {
-    fn event_args(&self) -> TokenStream {
+impl ToTokens for Args {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
         let mut args = self
             .derives
             .iter()
@@ -67,7 +67,7 @@ impl Args {
         if let Some(version) = &self.version {
             args.push(quote!(version = #version));
         }
-        quote!(#(#args),*)
+        quote!(#(#args),*).to_tokens(tokens);
     }
 }
 
@@ -95,7 +95,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
         ));
     };
     let visibility = &input.vis;
-    let event_args = args.event_args();
+    let event_args = args.to_token_stream();
     let shared_idents = field_idents(&args.shared)?;
     let mut requests = Vec::new();
     let mut request_idents = Vec::new();
@@ -158,7 +158,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
         let ty = &field.ty;
         quote!(#ident: #ty)
     });
-    let operation = expand_with_derives(input.clone(), args.derives.iter(), &WirePaths::direct());
+    let operation = expand_with_derives(input.clone(), args.derives.iter(), &WirePaths::default());
 
     Ok(quote! {
         #operation

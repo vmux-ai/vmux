@@ -2,6 +2,8 @@ use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
+use syn::token::Brace;
 use syn::{Attribute, Expr, Field, Ident, LitStr, Path, Token, braced};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,18 +21,30 @@ pub(super) struct CommandKey {
     path: Option<Path>,
 }
 
-impl CommandKey {
-    pub(super) fn from_literal(literal: LitStr) -> Self {
+impl From<LitStr> for CommandKey {
+    fn from(literal: LitStr) -> Self {
         Self {
             literal: Some(literal),
             path: None,
         }
     }
+}
 
-    pub(super) fn from_path(path: Path) -> Self {
+impl From<Path> for CommandKey {
+    fn from(path: Path) -> Self {
         Self {
             literal: None,
             path: Some(path),
+        }
+    }
+}
+
+impl Parse for CommandKey {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(LitStr) {
+            Ok(Self::from(input.parse::<LitStr>()?))
+        } else {
+            Ok(Self::from(input.parse::<Path>()?))
         }
     }
 }
@@ -52,11 +66,7 @@ pub(super) struct MappingArm {
 
 impl Parse for MappingArm {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
-        let id = if input.peek(LitStr) {
-            CommandKey::from_literal(input.parse()?)
-        } else {
-            CommandKey::from_path(input.parse()?)
-        };
+        let id: CommandKey = input.parse()?;
         input.parse::<Token![=>]>()?;
         let expr: Expr = input.parse()?;
         Ok(Self { id, expr })
@@ -73,74 +83,6 @@ pub(super) struct Args {
     pub(super) arms: Vec<MappingArm>,
 }
 
-impl Args {
-    fn set_kind(&mut self, next: CommandKind, span: proc_macro2::Span) -> syn::Result<()> {
-        if self.kind == CommandKind::UnitBinding || self.kind == next {
-            self.kind = next;
-            return Ok(());
-        }
-        Err(syn::Error::new(span, "conflicting command attribute forms"))
-    }
-
-    fn parse_keyword_item(&mut self, input: ParseStream<'_>) -> syn::Result<()> {
-        let key: Ident = input.parse()?;
-        if key == "message" && !input.peek(Token![=]) {
-            return self.set_kind(CommandKind::ManualMessage, key.span());
-        }
-        if key == "binding" && !input.peek(Token![=]) {
-            return self.set_kind(CommandKind::ManualBinding, key.span());
-        }
-        if key == "decode" && !input.peek(Token![=]) {
-            if self.decode {
-                return Err(syn::Error::new_spanned(key, "duplicate `decode` option"));
-            }
-            self.decode = true;
-            return Ok(());
-        }
-        if !input.peek(Token![=]) {
-            let span = key.span();
-            self.set_kind(CommandKind::SingleMessage, span)?;
-            if self.single.is_some() {
-                return Err(syn::Error::new(span, "duplicate command id"));
-            }
-            self.single = Some(CommandKey::from_path(Path::from(key)));
-            return Ok(());
-        }
-        input.parse::<Token![=]>()?;
-        if key == "id" {
-            self.id = Some(input.parse()?);
-            return Ok(());
-        }
-        if key == "owner" {
-            self.owner = Some(input.parse()?);
-            return Ok(());
-        }
-        if input.peek(syn::token::Brace) {
-            let content;
-            braced!(content in input);
-            let parsed: Punctuated<MappingArm, Token![,]> =
-                content.parse_terminated(MappingArm::parse, Token![,])?;
-            if parsed.is_empty() {
-                return Err(syn::Error::new_spanned(
-                    key,
-                    "command field mapping must have at least one arm",
-                ));
-            }
-            self.set_kind(CommandKind::FieldMapping, key.span())?;
-            if self.field.is_some() {
-                return Err(syn::Error::new_spanned(
-                    key,
-                    "only one mapped command field is supported",
-                ));
-            }
-            self.field = Some(key);
-            self.arms = parsed.into_iter().collect();
-            return Ok(());
-        }
-        Err(syn::Error::new_spanned(key, "unknown command option"))
-    }
-}
-
 impl Parse for Args {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let mut args = Self {
@@ -153,47 +95,82 @@ impl Parse for Args {
             arms: Vec::new(),
         };
         while !input.is_empty() {
-            if input.peek(LitStr) {
-                let literal: LitStr = input.parse()?;
-                let span = literal.span();
-                if input.peek(Token![=>]) {
-                    input.parse::<Token![=>]>()?;
-                    let expr: Expr = input.parse()?;
-                    args.set_kind(CommandKind::DirectMapping, span)?;
-                    args.arms.push(MappingArm {
-                        id: CommandKey::from_literal(literal),
-                        expr,
-                    });
-                } else {
-                    args.set_kind(CommandKind::SingleMessage, span)?;
-                    if args.single.is_some() {
-                        return Err(syn::Error::new(span, "duplicate command id"));
+            let next_kind;
+            let span;
+            if input.peek(Ident) && !input.peek2(Token![::]) && !input.peek2(Token![=>]) {
+                let key: Ident = input.parse()?;
+                span = key.span();
+                if !input.peek(Token![=]) {
+                    if key == "message" {
+                        next_kind = Some(CommandKind::ManualMessage);
+                    } else if key == "binding" {
+                        next_kind = Some(CommandKind::ManualBinding);
+                    } else if key == "decode" {
+                        if args.decode {
+                            return Err(syn::Error::new_spanned(key, "duplicate `decode` option"));
+                        }
+                        args.decode = true;
+                        next_kind = None;
+                    } else {
+                        if args.single.is_some() {
+                            return Err(syn::Error::new(span, "duplicate command id"));
+                        }
+                        args.single = Some(CommandKey::from(Path::from(key)));
+                        next_kind = Some(CommandKind::SingleMessage);
                     }
-                    args.single = Some(CommandKey::from_literal(literal));
+                } else {
+                    input.parse::<Token![=]>()?;
+                    if key == "id" {
+                        args.id = Some(input.parse()?);
+                        next_kind = None;
+                    } else if key == "owner" {
+                        args.owner = Some(input.parse()?);
+                        next_kind = None;
+                    } else if input.peek(Brace) {
+                        let content;
+                        braced!(content in input);
+                        let parsed: Punctuated<MappingArm, Token![,]> =
+                            content.parse_terminated(MappingArm::parse, Token![,])?;
+                        if parsed.is_empty() {
+                            return Err(syn::Error::new_spanned(
+                                key,
+                                "command field mapping must have at least one arm",
+                            ));
+                        }
+                        if args.field.is_some() {
+                            return Err(syn::Error::new_spanned(
+                                key,
+                                "only one mapped command field is supported",
+                            ));
+                        }
+                        args.field = Some(key);
+                        args.arms = parsed.into_iter().collect();
+                        next_kind = Some(CommandKind::FieldMapping);
+                    } else {
+                        return Err(syn::Error::new_spanned(key, "unknown command option"));
+                    }
                 }
-            } else if input.peek(Ident) && !input.peek2(Token![::]) && !input.peek2(Token![=>]) {
-                args.parse_keyword_item(input)?;
             } else {
-                let path: Path = input.parse()?;
-                let span = path
-                    .segments
-                    .first()
-                    .map_or_else(proc_macro2::Span::call_site, |segment| segment.ident.span());
+                let key: CommandKey = input.parse()?;
+                span = key.span();
                 if input.peek(Token![=>]) {
                     input.parse::<Token![=>]>()?;
                     let expr: Expr = input.parse()?;
-                    args.set_kind(CommandKind::DirectMapping, span)?;
-                    args.arms.push(MappingArm {
-                        id: CommandKey::from_path(path),
-                        expr,
-                    });
+                    args.arms.push(MappingArm { id: key, expr });
+                    next_kind = Some(CommandKind::DirectMapping);
                 } else {
-                    args.set_kind(CommandKind::SingleMessage, span)?;
                     if args.single.is_some() {
                         return Err(syn::Error::new(span, "duplicate command id"));
                     }
-                    args.single = Some(CommandKey::from_path(path));
+                    args.single = Some(key);
+                    next_kind = Some(CommandKind::SingleMessage);
                 }
+            }
+            if let Some(next) = next_kind {
+                if args.kind != CommandKind::UnitBinding && args.kind != next {
+                    return Err(syn::Error::new(span, "conflicting command attribute forms"));
+                }
+                args.kind = next;
             }
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
@@ -219,8 +196,10 @@ pub(super) struct FieldSpec {
     pub(super) default_expr: Option<Expr>,
 }
 
-impl FieldSpec {
-    pub(super) fn parse(field: &mut Field) -> syn::Result<Self> {
+impl TryFrom<&mut Field> for FieldSpec {
+    type Error = syn::Error;
+
+    fn try_from(field: &mut Field) -> syn::Result<Self> {
         let mut spec = Self {
             kind: FieldKind::Argument,
             has_attr: false,
@@ -240,71 +219,75 @@ impl FieldSpec {
         });
         for attr in extracted {
             spec.has_attr = true;
-            attr.parse_args_with(|input: ParseStream<'_>| spec.parse_meta(input))?;
+            attr.parse_args_with(|input: ParseStream<'_>| {
+                while !input.is_empty() {
+                    let key: Ident = input.parse()?;
+                    let name = key.to_string();
+                    match name.as_str() {
+                        "caller" if !input.peek(Token![=]) => {
+                            if spec.kind != FieldKind::Argument
+                                || spec.arg_name.is_some()
+                                || spec.has_default
+                            {
+                                return Err(syn::Error::new_spanned(
+                                    key,
+                                    "`caller` cannot be combined with other field options",
+                                ));
+                            }
+                            spec.kind = FieldKind::Caller;
+                        }
+                        "value" => {
+                            input.parse::<Token![=]>()?;
+                            let expr: Expr = input.parse()?;
+                            if spec.kind != FieldKind::Argument
+                                || spec.arg_name.is_some()
+                                || spec.has_default
+                            {
+                                return Err(syn::Error::new_spanned(
+                                    key,
+                                    "`value` cannot be combined with other field options",
+                                ));
+                            }
+                            spec.kind = FieldKind::Value;
+                            spec.value_expr = Some(expr);
+                        }
+                        "arg" => {
+                            input.parse::<Token![=]>()?;
+                            if spec.kind != FieldKind::Argument {
+                                return Err(syn::Error::new_spanned(
+                                    key,
+                                    "`arg` cannot be combined with `caller` or `value`",
+                                ));
+                            }
+                            spec.arg_name = Some(input.parse()?);
+                        }
+                        "default" => {
+                            if spec.kind != FieldKind::Argument {
+                                return Err(syn::Error::new_spanned(
+                                    key,
+                                    "`default` cannot be combined with `caller` or `value`",
+                                ));
+                            }
+                            spec.has_default = true;
+                            if input.peek(Token![=]) {
+                                input.parse::<Token![=]>()?;
+                                spec.default_expr = Some(input.parse()?);
+                            }
+                        }
+                        _ => {
+                            return Err(syn::Error::new_spanned(
+                                key,
+                                "unknown command field option",
+                            ));
+                        }
+                    }
+                    if !input.is_empty() {
+                        input.parse::<Token![,]>()?;
+                    }
+                }
+                Ok(())
+            })?;
         }
         Ok(spec)
-    }
-
-    fn parse_meta(&mut self, input: ParseStream<'_>) -> syn::Result<()> {
-        while !input.is_empty() {
-            let key: Ident = input.parse()?;
-            match key.to_string().as_str() {
-                "caller" if !input.peek(Token![=]) => {
-                    if self.kind != FieldKind::Argument
-                        || self.arg_name.is_some()
-                        || self.has_default
-                    {
-                        return Err(syn::Error::new_spanned(
-                            key,
-                            "`caller` cannot be combined with other field options",
-                        ));
-                    }
-                    self.kind = FieldKind::Caller;
-                }
-                "value" => {
-                    input.parse::<Token![=]>()?;
-                    let expr: Expr = input.parse()?;
-                    if self.kind != FieldKind::Argument
-                        || self.arg_name.is_some()
-                        || self.has_default
-                    {
-                        return Err(syn::Error::new_spanned(
-                            key,
-                            "`value` cannot be combined with other field options",
-                        ));
-                    }
-                    self.kind = FieldKind::Value;
-                    self.value_expr = Some(expr);
-                }
-                "arg" => {
-                    input.parse::<Token![=]>()?;
-                    if self.kind != FieldKind::Argument {
-                        return Err(syn::Error::new_spanned(
-                            key,
-                            "`arg` cannot be combined with `caller` or `value`",
-                        ));
-                    }
-                    self.arg_name = Some(input.parse()?);
-                }
-                "default" => {
-                    if self.kind != FieldKind::Argument {
-                        return Err(syn::Error::new_spanned(
-                            key,
-                            "`default` cannot be combined with `caller` or `value`",
-                        ));
-                    }
-                    self.has_default = true;
-                    if input.peek(Token![=]) {
-                        input.parse::<Token![=]>()?;
-                        self.default_expr = Some(input.parse()?);
-                    }
-                }
-                _ => return Err(syn::Error::new_spanned(key, "unknown command field option")),
-            }
-            if !input.is_empty() {
-                input.parse::<Token![,]>()?;
-            }
-        }
-        Ok(())
     }
 }
