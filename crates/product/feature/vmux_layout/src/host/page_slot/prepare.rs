@@ -2,8 +2,8 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::Clock;
@@ -25,36 +25,69 @@ impl Plugin for PreparePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             PostUpdate,
-            (prepare, ApplyDeferred).chain().in_set(SlotStep::Prepare),
+            (
+                prepare,
+                ApplyDeferred,
+                advance_initial_readiness,
+                ApplyDeferred,
+            )
+                .chain()
+                .in_set(SlotStep::Prepare),
         );
     }
 }
 
-#[derive(SystemParam)]
-struct SlotMetadataResolver<'w, 's> {
-    currents: Query<'w, 's, &'static Current>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    metadata: Query<'w, 's, &'static PageMetadata>,
-    surfaces: Query<'w, 's, (), With<Browser>>,
+#[derive(QueryData)]
+struct SlotNode {
+    current: Option<&'static Current>,
+    parent: Option<&'static ChildOf>,
+    metadata: Option<&'static PageMetadata>,
+    browser: Has<Browser>,
+    transition: Option<&'static PresentationTransition>,
+    navigation: Option<&'static PageNavigation>,
 }
 
-impl SlotMetadataResolver<'_, '_> {
-    fn resolve(
-        &self,
-        stack: Entity,
-        incoming: Entity,
-        handoff: &SurfaceHandoff,
-        previous_stack: Option<Entity>,
-    ) -> (Option<Entity>, PageMetadata, PageMetadata) {
-        let current = self
-            .currents
-            .get(stack)
-            .ok()
-            .and_then(|current| current.surface)
-            .filter(|surface| {
-                self.parents
-                    .get(*surface)
-                    .is_ok_and(|parent| parent.parent() == stack)
+fn prepare(
+    handoffs: Populated<(Entity, &SurfaceHandoff, &ChildOf), Changed<SurfaceHandoff>>,
+    nodes: Query<SlotNode>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    for (incoming, handoff, parent) in &handoffs {
+        let stack = parent.parent();
+        let Ok(stack_node) = nodes.get(stack) else {
+            continue;
+        };
+        if !stack_node
+            .navigation
+            .is_some_and(|n| n.0 == handoff.navigation)
+        {
+            continue;
+        }
+        let mut cursor = stack;
+        let mut previous_stack = None;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&cursor) {
+                break;
+            }
+            visited.push(cursor);
+            let Some(step) = nodes.get(cursor).ok().and_then(|n| n.transition) else {
+                break;
+            };
+            previous_stack = Some(step.outgoing);
+            cursor = step.outgoing;
+        }
+        let current = stack_node
+            .current
+            .and_then(|c| c.surface)
+            .filter(|s| {
+                nodes
+                    .get(*s)
+                    .ok()
+                    .and_then(|n| n.parent)
+                    .is_some_and(|p| p.parent() == stack)
             })
             .or_else(|| handoff.retain_visible.then_some(incoming))
             .or_else(|| {
@@ -62,54 +95,58 @@ impl SlotMetadataResolver<'_, '_> {
                     .previous
                     .iter()
                     .copied()
-                    .find(|surface| self.surfaces.contains(*surface))
+                    .find(|s| nodes.get(*s).is_ok_and(|n| n.browser))
             });
-        let pending = self
-            .metadata
+        let pending = nodes
             .get(incoming)
             .ok()
+            .and_then(|n| n.metadata)
+            .or(stack_node.metadata)
             .cloned()
-            .or_else(|| self.metadata.get(stack).ok().cloned())
             .unwrap_or_default();
-        let committed = handoff
-            .fallback
-            .clone()
-            .or_else(|| {
-                current
-                    .filter(|surface| *surface != incoming)
-                    .and_then(|surface| self.metadata.get(surface).ok().cloned())
-            })
-            .or_else(|| {
-                self.currents
-                    .get(stack)
-                    .ok()
-                    .filter(|current| !current.metadata.url.is_empty())
-                    .map(|current| current.metadata.clone())
-            })
-            .or_else(|| {
-                previous_stack.and_then(|stack| {
-                    self.currents
-                        .get(stack)
-                        .ok()
-                        .filter(|current| !current.metadata.url.is_empty())
-                        .map(|current| current.metadata.clone())
+        let prev_node = previous_stack.and_then(|p| nodes.get(p).ok());
+        let current_meta = current.and_then(|s| nodes.get(s).ok().and_then(|n| n.metadata));
+        let mut committed = handoff.fallback.clone();
+        if committed.is_none() && current.is_some_and(|s| s != incoming) {
+            committed = current_meta.cloned();
+        }
+        if committed.is_none() {
+            committed = [
+                stack_node.current,
+                prev_node.as_ref().and_then(|n| n.current),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|c| !c.metadata.url.is_empty())
+            .map(|c| c.metadata.clone());
+        }
+        if committed.is_none() {
+            committed = prev_node
+                .and_then(|n| n.metadata)
+                .or_else(|| {
+                    stack_node
+                        .metadata
+                        .filter(|c| !c.url.is_empty() && c.url != pending.url)
                 })
-            })
-            .or_else(|| previous_stack.and_then(|stack| self.metadata.get(stack).ok().cloned()))
-            .or_else(|| {
-                self.metadata
-                    .get(stack)
-                    .ok()
-                    .filter(|current| !current.url.is_empty() && current.url != pending.url)
-                    .cloned()
-            })
-            .or_else(|| current.and_then(|surface| self.metadata.get(surface).ok().cloned()))
-            .unwrap_or_default();
-        (current, pending, committed)
+                .or(current_meta)
+                .cloned();
+        }
+        let committed = committed.unwrap_or_default();
+        let mut transition =
+            Transition::from((handoff.navigation, incoming, Duration::from_secs(10)));
+        transition.deadline = now.checked_add(Duration::from_secs(10));
+        commands.entity(stack).insert((
+            Current {
+                surface: current,
+                metadata: committed,
+            },
+            transition,
+            pending,
+        ));
     }
 }
 
-fn prepare(
+fn advance_initial_readiness(
     handoffs: Populated<
         (
             Entity,
@@ -123,101 +160,61 @@ fn prepare(
         ),
         Changed<SurfaceHandoff>,
     >,
-    resolver: SlotMetadataResolver,
     hosted: Query<(), With<HostsPage>>,
-    transitions: Query<&PresentationTransition>,
-    navigations: Query<&PageNavigation>,
-    clock: Option<Res<Clock>>,
+    mut stacks: Query<(&mut Transition, Option<&Current>)>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
     for (incoming, handoff, parent, ready, painted, native_presented, presented, failed) in
         &handoffs
     {
-        let stack = parent.parent();
-        if !navigations
-            .get(stack)
-            .is_ok_and(|navigation| navigation.0 == handoff.navigation)
-        {
+        let Ok((mut transition, current)) = stacks.get_mut(parent.parent()) else {
+            continue;
+        };
+        if transition.incoming != incoming || transition.request != handoff.navigation {
             continue;
         }
-        let mut current_stack = stack;
-        let mut previous_stack = None;
-        let mut visited = Vec::new();
-        for _ in 0..32 {
-            if visited.contains(&current_stack) {
-                break;
-            }
-            visited.push(current_stack);
-            let Ok(step) = transitions.get(current_stack) else {
-                break;
-            };
-            previous_stack = Some(step.outgoing);
-            current_stack = step.outgoing;
-        }
-        let (current, pending, committed) =
-            resolver.resolve(stack, incoming, handoff, previous_stack);
-        let mut transition =
-            Transition::from((handoff.navigation, incoming, Duration::from_secs(10)));
-        transition.deadline = now.checked_add(Duration::from_secs(10));
         transition.previous = handoff.previous.clone();
-        if let Some(current) = current
-            && current != incoming
-            && !transition.previous.contains(&current)
+        if let Some(surface) = current.and_then(|c| c.surface)
+            && surface != incoming
+            && !transition.previous.contains(&surface)
         {
-            transition.previous.push(current);
+            transition.previous.push(surface);
         }
-        if failed {
-            let _ = super::ReadinessAdvance::from((
-                &mut transition.readiness,
-                &mut transition.phase,
-                &mut transition.deadline,
-                AckKind::Failed,
-            ));
+        let acks = if failed {
+            [
+                (true, AckKind::Failed),
+                (false, AckKind::Loaded),
+                (false, AckKind::Painted),
+            ]
         } else {
-            if ready {
-                let _ = super::ReadinessAdvance::from((
-                    &mut transition.readiness,
-                    &mut transition.phase,
-                    &mut transition.deadline,
-                    AckKind::Loaded,
-                ));
-            }
-            if painted {
-                let _ = super::ReadinessAdvance::from((
-                    &mut transition.readiness,
-                    &mut transition.phase,
-                    &mut transition.deadline,
-                    AckKind::Painted,
-                ));
-            }
-            if native_presented || (!hosted.contains(incoming) && presented) {
-                let _ = super::ReadinessAdvance::from((
-                    &mut transition.readiness,
-                    &mut transition.phase,
-                    &mut transition.deadline,
+            [
+                (ready, AckKind::Loaded),
+                (painted, AckKind::Painted),
+                (
+                    native_presented || (!hosted.contains(incoming) && presented),
                     AckKind::Presented,
+                ),
+            ]
+        };
+        for (active, ack) in acks {
+            if active {
+                let transition = &mut *transition;
+                let _ = super::ReadinessAdvance::from((
+                    &mut transition.readiness,
+                    &mut transition.phase,
+                    &mut transition.deadline,
+                    ack,
                 ));
             }
         }
-        commands.entity(stack).insert((
-            Current {
-                surface: current,
-                metadata: committed,
-            },
-            transition,
-            pending,
-        ));
         commands
             .entity(incoming)
             .try_insert(SurfaceOpacity(1.0))
             .try_remove::<SurfaceTransitionReady>();
-        if let Some(current) = current
-            && current != incoming
+        if let Some(surface) = current.and_then(|c| c.surface)
+            && surface != incoming
         {
-            commands.entity(current).try_insert(SurfaceOpacity(1.0));
+            commands.entity(surface).try_insert(SurfaceOpacity(1.0));
         }
     }
 }

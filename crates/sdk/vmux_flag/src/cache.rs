@@ -3,17 +3,17 @@ use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::Revision;
 use vmux_job::JobSet;
 pub use vmux_job::JobsPlugin;
 
+use crate::Set;
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};
-use crate::flag::{Assignment, Configuration, Context};
-use crate::runtime::Lease;
-use crate::{FlagDeclarations, Generation, Provider, Set};
+use crate::flag::Assignment;
+use crate::snapshot::Document;
 use io::Writer;
 
 mod allocations;
@@ -178,7 +178,7 @@ struct Restored {
 pub struct SaveSnapshot {
     pub store: Entity,
     pub identity: String,
-    pub document: crate::snapshot::Document,
+    pub document: Document,
 }
 
 #[derive(Message)]
@@ -227,7 +227,7 @@ pub struct Accepted {
 #[derive(Component)]
 struct Save {
     identity: String,
-    document: crate::snapshot::Document,
+    document: Document,
 }
 
 #[derive(Component)]
@@ -307,68 +307,63 @@ struct RetryAt(u64);
 #[derive(Component)]
 pub struct WriteFailure(pub String);
 
-#[derive(SystemParam)]
-struct RetentionData<'w, 's> {
-    providers: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static Revision,
-            &'static Generation,
-            &'static Lease,
-            &'static Binding,
-        ),
-        With<Provider>,
-    >,
-    sources: Query<'w, 's, &'static FlagDeclarations>,
-    contexts: Query<'w, 's, &'static Context>,
-    configurations: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Configuration)>,
+#[derive(QueryData)]
+struct StoreRecord {
+    owner: &'static ChildOf,
+    artifact: Option<&'static Artifact>,
+    assignment: Option<&'static Assignment>,
+    retained: Option<(
+        &'static Name,
+        &'static Environment,
+        &'static Installation,
+        &'static DurableRevision,
+    )>,
+    is_retained: Has<Retained>,
 }
 
-#[derive(SystemParam)]
-struct Stored<'w, 's> {
-    headers: Query<'w, 's, (&'static Revision, &'static LastOperation), With<Store>>,
-    artifacts: Query<'w, 's, (&'static ChildOf, &'static Artifact)>,
-    assignments: Query<'w, 's, (&'static ChildOf, &'static Assignment)>,
-    retained: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static Environment,
-            &'static Installation,
-            &'static DurableRevision,
-            &'static ChildOf,
-        ),
-        With<Retained>,
-    >,
+#[derive(QueryFilter)]
+struct StoreRecordFilter {
+    _kind: Or<(With<Artifact>, With<Assignment>, With<Retained>)>,
 }
 
-impl Stored<'_, '_> {
-    fn envelope(&self, store: Entity) -> Result<Envelope, String> {
+impl<'w, 's>
+    TryFrom<(
+        Entity,
+        &Revision,
+        &LastOperation,
+        &Query<'w, 's, StoreRecord, StoreRecordFilter>,
+    )> for Envelope
+{
+    type Error = String;
+
+    fn try_from(
+        (store, sequence, operation, records): (
+            Entity,
+            &Revision,
+            &LastOperation,
+            &Query<'w, 's, StoreRecord, StoreRecordFilter>,
+        ),
+    ) -> Result<Self, Self::Error> {
         let mut envelope = Envelope::empty();
-        let (sequence, operation) = self
-            .headers
-            .get(store)
-            .map_err(|_| "cache Store is missing")?;
         envelope.sequence = sequence.0;
         envelope.operation = operation.0;
-        for (owner, assignment) in &self.assignments {
-            if owner.parent() == store {
+        for record in records {
+            if record.owner.parent() != store {
+                continue;
+            }
+            if let Some(assignment) = record.assignment {
                 envelope.assignments.push(assignment.clone());
             }
-        }
-        for (owner, artifact) in &self.artifacts {
-            if owner.parent() == store {
+            if let Some(artifact) = record.artifact {
                 envelope.snapshots.push(SavedSnapshot {
                     identity: artifact.identity.clone(),
-                    document: crate::snapshot::Document::try_from(artifact.bytes.as_slice())?,
+                    document: Document::try_from(artifact.bytes.as_slice())?,
                 });
             }
-        }
-        for (flag, environment, installation, revision, owner) in &self.retained {
-            if owner.parent() == store && revision.0 > 0 {
+            if record.is_retained
+                && let Some((flag, environment, installation, revision)) = record.retained
+                && revision.0 > 0
+            {
                 envelope.retained.push(OffRecord {
                     environment: environment.0.clone(),
                     installation: installation.0.clone(),

@@ -2,10 +2,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_flag::cache::{Binding, RetireAssignments};
-use vmux_flag::inspection::{
-    AssignmentSummary, ContextEntry, InspectionEntry, OverrideError, OverrideTargets,
-};
-use vmux_flag::{FlagDeclarations, OverridePolicy, Provider};
+use vmux_flag::flag::{Context, Value};
+use vmux_flag::inspection::{AssignmentSummary, ContextEntry, InspectionEntry};
+use vmux_flag::{Definition, DevelopmentOverride, FlagDeclarations, OverridePolicy, Provider};
 
 use super::Selection;
 use crate::feature_flags::state::{
@@ -97,29 +96,63 @@ fn input_override(
 
 fn apply(
     trigger: On<UiEvent<FeatureOverrideRequest>>,
-    targets: OverrideTargets,
+    sources: Query<&FlagDeclarations>,
+    evaluations: Query<(Entity, &Definition, &ChildOf)>,
+    contexts: Query<&Context>,
+    providers: Query<&Name, With<Provider>>,
+    policy: Query<&OverridePolicy>,
     mut selections: Query<&mut Selection>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let message = match targets.apply(
-        &request.key,
-        &request.environment,
-        &request.scope,
-        request.context_generation,
-        &request.value,
-        &mut commands,
-    ) {
-        Ok(()) => {
-            if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
-                selection.override_inputs.remove(&request.scope);
+    let mut target = None;
+    if policy
+        .single()
+        .is_ok_and(|policy| *policy == OverridePolicy::development())
+    {
+        for (entity, definition, parent) in &evaluations {
+            let Ok(context) = contexts.get(definition.scope) else {
+                continue;
+            };
+            let Ok(provider) = providers.get(parent.parent()) else {
+                continue;
+            };
+            if context.subject.key != request.scope
+                || context.generation != request.context_generation
+                || provider.as_str() != request.environment
+            {
+                continue;
             }
-            String::new()
+            let Ok(source) = sources.get(definition.source) else {
+                continue;
+            };
+            let Some(declaration) = source
+                .0
+                .get(definition.index)
+                .filter(|d| d.key == request.key)
+            else {
+                continue;
+            };
+            if target.replace((entity, declaration)).is_some() {
+                target = None;
+                break;
+            }
         }
-        Err(OverrideError::InvalidValue) => "features-override-invalid".into(),
-        Err(OverrideError::Unavailable | OverrideError::AssignmentUnavailable) => {
-            "features-override-unavailable".into()
+    }
+    let message = match target {
+        Some((entity, declaration)) => {
+            match Value::try_from((declaration.value_type, request.value.as_str())) {
+                Ok(value) => {
+                    commands.entity(entity).insert(DevelopmentOverride(value));
+                    if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
+                        selection.override_inputs.remove(&request.scope);
+                    }
+                    String::new()
+                }
+                Err(_) => "features-override-invalid".into(),
+            }
         }
+        None => "features-override-unavailable".into(),
     };
     commands
         .entity(trigger.event().page)
@@ -128,25 +161,58 @@ fn apply(
 
 fn clear(
     trigger: On<UiEvent<FeatureOverrideClearRequest>>,
-    targets: OverrideTargets,
+    sources: Query<&FlagDeclarations>,
+    evaluations: Query<(Entity, &Definition, &ChildOf)>,
+    contexts: Query<&Context>,
+    providers: Query<&Name, With<Provider>>,
+    policy: Query<&OverridePolicy>,
     mut selections: Query<&mut Selection>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
-    let message = match targets.clear(
-        &request.key,
-        &request.environment,
-        &request.scope,
-        request.context_generation,
-        &mut commands,
-    ) {
-        Ok(()) => {
+    let mut target = None;
+    if policy
+        .single()
+        .is_ok_and(|policy| *policy == OverridePolicy::development())
+    {
+        for (entity, definition, parent) in &evaluations {
+            let Ok(context) = contexts.get(definition.scope) else {
+                continue;
+            };
+            let Ok(provider) = providers.get(parent.parent()) else {
+                continue;
+            };
+            if context.subject.key != request.scope
+                || context.generation != request.context_generation
+                || provider.as_str() != request.environment
+            {
+                continue;
+            }
+            let Ok(source) = sources.get(definition.source) else {
+                continue;
+            };
+            if source
+                .0
+                .get(definition.index)
+                .is_none_or(|d| d.key != request.key)
+            {
+                continue;
+            }
+            if target.replace(entity).is_some() {
+                target = None;
+                break;
+            }
+        }
+    }
+    let message = match target {
+        Some(entity) => {
+            commands.entity(entity).remove::<DevelopmentOverride>();
             if let Ok(mut selection) = selections.get_mut(trigger.event().page) {
                 selection.override_inputs.remove(&request.scope);
             }
             String::new()
         }
-        Err(_) => "features-override-unavailable".into(),
+        None => "features-override-unavailable".into(),
     };
     commands
         .entity(trigger.event().page)

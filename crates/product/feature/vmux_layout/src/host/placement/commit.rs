@@ -1,22 +1,19 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use bevy_ecs::system::SystemParam;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
-use vmux_contract::agent::{AgentCommandResponse, AgentReply};
+use vmux_contract::agent::AgentReply;
 use vmux_ecs::{
     EntityTarget, EntityTargetOps, LastActivatedAt, OperationState, Order, PageMetadata,
     PageOpenRequest, PageOpenTarget,
 };
 
 use crate::host::command::LayoutRequestSet;
-use crate::pane::{
-    Pane, PaneBundle, PaneSplitBundle, PaneSplitDirection, SpawnCounter, SpawnSeq, SplitEntrance,
-};
+use crate::pane::{Pane, PaneSplitDirection};
 use crate::stack::{Stack, StackBundle};
 
-use super::fit::SplitFit;
+use super::fit::{SplitPane, TouchPane};
 use super::query::Scope;
 use super::{
     CreatedStack, OpenIntent, Pending, PlacementAdmissionSet, PlacementCommitSet, PlacementPolicy,
@@ -92,126 +89,118 @@ fn commit(world: &mut World, operations: &mut QueryState<(Entity, Option<&Order>
     }
 }
 
-#[derive(SystemParam)]
-struct Writer<'w, 's> {
-    commands: Commands<'w, 's>,
-    counter: Single<'w, 's, &'static mut SpawnCounter>,
-    sequences: Query<'w, 's, &'static SpawnSeq>,
-    requests: MessageWriter<'w, PageOpenRequest>,
-    responses: MessageWriter<'w, AgentCommandResponse>,
+struct FinishOpen {
+    operation: Entity,
+    request_id: Option<[u8; 16]>,
+    error: Option<&'static str>,
+    focus: Option<(Entity, Entity, Option<Entity>)>,
 }
 
-impl Writer<'_, '_> {
-    fn touch(&mut self, pane: Entity) {
-        for sequence in &self.sequences {
-            self.counter.0 = self.counter.0.max(sequence.0);
-        }
-        self.counter.0 += 1;
-        self.commands.entity(pane).insert(SpawnSeq(self.counter.0));
-    }
+impl Command for FinishOpen {
+    type Out = ();
 
-    fn split(
-        &mut self,
-        anchor: Entity,
-        direction: PaneSplitDirection,
-        stacks: &[Entity],
-        focus: bool,
-        split: bool,
-        before: bool,
-    ) -> Entity {
-        let entrance = SplitEntrance { direction, before };
-        if split {
-            let activity = focus
-                .then(LastActivatedAt::now)
-                .unwrap_or(LastActivatedAt(0));
-            let target = if before {
-                let pane = self
-                    .commands
-                    .spawn((PaneBundle::default(), activity, entrance))
-                    .id();
-                self.commands.entity(anchor).insert_children(0, &[pane]);
-                pane
-            } else {
-                self.commands
-                    .spawn((PaneBundle::default(), activity, entrance, ChildOf(anchor)))
-                    .id()
-            };
-            self.touch(target);
-            return target;
+    fn apply(self, world: &mut World) {
+        if let Some((stack, pane, tab)) = self.focus {
+            let now = LastActivatedAt::now();
+            for entity in [Some(stack), Some(pane), tab].into_iter().flatten() {
+                if let Ok(mut target) = world.get_entity_mut(entity) {
+                    target.insert(now);
+                }
+            }
         }
-        let now = LastActivatedAt::now().0;
-        let (existing_activity, new_activity) = if focus {
-            (LastActivatedAt(now.saturating_sub(1)), LastActivatedAt(now))
-        } else {
-            (LastActivatedAt(now), LastActivatedAt(0))
-        };
-        let new_bundle = (
-            PaneBundle::default(),
-            new_activity,
-            entrance,
-            ChildOf(anchor),
-        );
-        let existing_bundle = (PaneBundle::default(), existing_activity, ChildOf(anchor));
-        let (holder, target) = if before {
-            let new = self.commands.spawn(new_bundle).id();
-            (self.commands.spawn(existing_bundle).id(), new)
-        } else {
-            let existing = self.commands.spawn(existing_bundle).id();
-            (existing, self.commands.spawn(new_bundle).id())
-        };
-        for tab in stacks {
-            self.commands.entity(*tab).insert(ChildOf(holder));
-        }
-        self.commands
-            .entity(anchor)
-            .insert(PaneSplitBundle::from(direction));
-        self.touch(holder);
-        self.touch(target);
-        target
-    }
-
-    fn focus(&mut self, stack: Entity, pane: Entity, tab: Option<Entity>) {
-        self.commands.entity(stack).insert(LastActivatedAt::now());
-        self.commands.entity(pane).insert(LastActivatedAt::now());
-        if let Some(tab) = tab {
-            self.commands.entity(tab).insert(LastActivatedAt::now());
-        }
-    }
-
-    fn open(&mut self, stack: Entity, intent: &OpenIntent) {
-        self.requests.write(PageOpenRequest {
-            target: PageOpenTarget::Stack(stack),
-            url: intent.url.clone(),
-            request_id: intent.request_id,
-        });
-    }
-
-    fn finish_open(
-        &mut self,
-        operation: Entity,
-        request_id: Option<[u8; 16]>,
-        error: Option<&str>,
-    ) {
-        if let Some(id) = request_id {
+        if let Some(id) = self.request_id {
             let reply = AgentReply::new(AgentRequestId(id));
-            self.responses.write(match error {
-                Some(msg) => reply.response(AgentCommandResult::Error(msg.into())),
+            world.write_message(match self.error {
+                Some(message) => reply.response(AgentCommandResult::Error(message.into())),
                 None => reply.ok(),
             });
         }
-        self.commands.entity(operation).despawn();
+        if let Ok(entity) = world.get_entity_mut(self.operation) {
+            entity.despawn();
+        }
+    }
+}
+
+struct RouteOpen {
+    operation: Entity,
+    stack: Entity,
+    previous_navigation: Option<vmux_ecs::PageOpenId>,
+    created: bool,
+    new_stack: Option<(Entity, bool)>,
+    focus: Option<(Entity, Option<Entity>)>,
+    request: Option<(String, Option<[u8; 16]>)>,
+}
+
+impl Command for RouteOpen {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some((pane, focus)) = self.new_stack
+            && let Ok(mut target) = world.get_entity_mut(self.stack)
+        {
+            let activity = focus
+                .then(LastActivatedAt::now)
+                .unwrap_or(LastActivatedAt(0));
+            let url = self
+                .request
+                .as_ref()
+                .map(|(u, _)| u.clone())
+                .unwrap_or_default();
+            target
+                .insert((StackBundle::default(), activity, ChildOf(pane)))
+                .insert(PageMetadata {
+                    url,
+                    ..Default::default()
+                });
+        }
+        if let Some((pane, tab)) = self.focus {
+            let now = LastActivatedAt::now();
+            for entity in [Some(self.stack), Some(pane), tab].into_iter().flatten() {
+                if let Ok(mut target) = world.get_entity_mut(entity) {
+                    target.insert(now);
+                }
+            }
+        }
+        if let Some((url, request_id)) = self.request {
+            world.write_message(PageOpenRequest {
+                target: PageOpenTarget::Stack(self.stack),
+                url,
+                request_id,
+            });
+        }
+        let stale: Vec<Entity> = world
+            .query_filtered::<(Entity, &EntityTarget<Stack>), With<Routed>>()
+            .iter(world)
+            .filter_map(|(previous, target)| {
+                (previous != self.operation && EntityTargetOps(*target).entity() == self.stack)
+                    .then_some(previous)
+            })
+            .collect();
+        for previous in stale {
+            if let Ok(entity) = world.get_entity_mut(previous) {
+                entity.despawn();
+            }
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.operation) {
+            entity.remove::<Pending>().insert((
+                EntityTarget::<Stack>::new(self.stack),
+                PreviousNavigation(self.previous_navigation),
+                Routed,
+            ));
+            if self.created {
+                entity.insert(CreatedStack);
+            }
+        }
     }
 }
 
 fn open(
     event: On<CommitOpen>,
     operations: Query<(&EntityTarget<Pane>, &Scope, &OpenIntent, &OperationState)>,
-    routed: Query<(Entity, &EntityTarget<Stack>), With<Routed>>,
     topology: PlacementTopology,
     stacks: PlacementStacks,
     policy: PlacementPolicy,
-    fit: SplitFit,
-    mut writer: Writer,
+    mut commands: Commands,
 ) {
     let operation = event.operation;
     let Ok((origin, scope, intent, state)) = operations.get(operation) else {
@@ -221,77 +210,84 @@ fn open(
     if !matches!(state, OperationState::Pending | OperationState::Running)
         || !topology.valid(anchor, *scope)
     {
-        let err = "placement source changed before commit";
-        writer.finish_open(operation, intent.request_id, Some(err));
+        commands.queue(FinishOpen {
+            operation,
+            request_id: intent.request_id,
+            error: Some("placement source changed before commit"),
+            focus: None,
+        });
         return;
     }
-    let auto = intent.direction.is_none();
-    let reuse = stacks.reuse(anchor, &intent.url, auto, &topology, &policy);
-    let (stack, pane, requested, created) = if let Some(stack) = reuse {
+    let reuse = stacks.reuse(
+        anchor,
+        &intent.url,
+        intent.direction.is_none(),
+        &topology,
+        &policy,
+    );
+    let (stack, pane, requested, created, new_stack) = if let Some(stack) = reuse {
         let pane = topology.parent(stack).unwrap_or(anchor);
         let requested = policy.stack_url(stack, &stacks) != Some(intent.url.as_str());
-        if requested {
-            writer.open(stack, intent);
-        }
-        (stack, pane, requested, stacks.fresh(stack))
+        (stack, pane, requested, stacks.fresh(stack), None)
     } else {
-        let (mut pane, split) = match intent.direction {
+        let before = matches!(
+            intent.direction,
+            Some(PaneDirection::Left | PaneDirection::Top)
+        );
+        let (mut pane, split_cmd) = match intent.direction {
             Some(dir) => match topology.sibling(anchor, dir) {
                 Some(sibling) => (sibling, None),
-                None => fit.constrain(anchor, anchor, Some(dir.into()), true, &topology),
+                None => (
+                    anchor,
+                    SplitPane::try_from((anchor, anchor, Some(dir.into()), true, &topology)).ok(),
+                ),
             },
             None => {
-                let (dst, s) = policy.destination(anchor, &intent.url, &topology, &stacks, &fit);
-                fit.constrain(anchor, dst, s, false, &topology)
+                let (dst, s) = policy.destination(anchor, &intent.url, &topology, &stacks);
+                match s.map(|e| SplitPane::try_from((anchor, dst, e, false, &topology))) {
+                    Some(Ok(cmd)) => (dst, Some(cmd)),
+                    Some(Err(())) => (anchor, None),
+                    None => (dst, None),
+                }
             }
         };
-        if let Some(dir) = split {
-            let before = matches!(
-                intent.direction,
-                Some(PaneDirection::Left | PaneDirection::Top)
-            );
-            let existing = stacks.stacks(pane, &topology);
-            let is_split = topology.is_split(pane);
-            pane = writer.split(pane, dir, &existing, intent.focus, is_split, before);
+        if let Some(mut cmd) = split_cmd {
+            cmd.stacks = stacks.stacks(pane, &topology);
+            cmd.focus = intent.focus;
+            cmd.before = before;
+            cmd.target = commands.spawn_empty().id();
+            pane = cmd.target;
+            commands.queue(cmd);
         } else if policy.placement(&intent.url).refresh {
-            writer.touch(pane);
+            commands.queue(TouchPane(pane));
         }
-        let activity = if intent.focus {
-            LastActivatedAt::now()
-        } else {
-            LastActivatedAt(0)
-        };
-        let meta = PageMetadata {
-            url: intent.url.clone(),
-            ..Default::default()
-        };
-        let bundle = (StackBundle::default(), activity, ChildOf(pane));
-        let stack = writer.commands.spawn(bundle).insert(meta).id();
-        writer.open(stack, intent);
-        (stack, pane, true, true)
+        (
+            commands.spawn_empty().id(),
+            pane,
+            true,
+            true,
+            Some((pane, intent.focus)),
+        )
     };
-    if intent.focus {
-        let tab = topology.tab(pane).or_else(|| topology.tab(anchor));
-        writer.focus(stack, pane, tab);
-    }
+    let focus_tab = topology.tab(pane).or_else(|| topology.tab(anchor));
     if !requested {
-        writer.finish_open(operation, intent.request_id, None);
+        commands.queue(FinishOpen {
+            operation,
+            request_id: intent.request_id,
+            error: None,
+            focus: intent.focus.then_some((stack, pane, focus_tab)),
+        });
         return;
     }
-    for (previous, target) in &routed {
-        if previous != operation && EntityTargetOps(*target).entity() == stack {
-            writer.commands.entity(previous).despawn();
-        }
-    }
-    let mut cmd = writer.commands.entity(operation);
-    cmd.remove::<Pending>().insert((
-        EntityTarget::<Stack>::new(stack),
-        PreviousNavigation(stacks.navigation(stack)),
-        Routed,
-    ));
-    if created {
-        cmd.insert(CreatedStack);
-    }
+    commands.queue(RouteOpen {
+        operation,
+        stack,
+        previous_navigation: stacks.navigation(stack),
+        created,
+        new_stack,
+        focus: intent.focus.then_some((pane, focus_tab)),
+        request: Some((intent.url.clone(), intent.request_id)),
+    });
 }
 
 fn place(
@@ -306,8 +302,7 @@ fn place(
     topology: PlacementTopology,
     stacks: PlacementStacks,
     policy: PlacementPolicy,
-    fit: SplitFit,
-    mut writer: Writer,
+    mut commands: Commands,
 ) {
     let operation = event.operation;
     let Ok((origin, target, scope, intent, state)) = operations.get(operation) else {
@@ -319,10 +314,10 @@ fn place(
         || !stacks.unadmitted(stack, &topology)
     {
         if stacks.stack_exists(stack) && topology.parent(stack).is_some() {
-            writer.commands.entity(stack).remove::<Unplaced>();
+            commands.entity(stack).remove::<Unplaced>();
         }
-        writer.commands.entity(operation).remove::<Pending>();
-        writer.commands.trigger(StackPlaced {
+        commands.entity(operation).remove::<Pending>();
+        commands.trigger(StackPlaced {
             operation,
             stack,
             result: Err("placement source changed before commit".into()),
@@ -334,48 +329,59 @@ fn place(
     } else {
         EntityTargetOps(*origin).entity()
     };
-    let (mut pane, split) = if let Some(direction) = intent.direction {
-        (anchor, Some(PaneSplitDirection::from(direction)))
-    } else if intent.automatic {
-        let (target, split) = policy.destination(anchor, &intent.url, &topology, &stacks, &fit);
-        fit.constrain(anchor, target, split, false, &topology)
-    } else {
-        (anchor, None)
-    };
     let before = matches!(
         intent.direction,
         Some(PaneDirection::Left | PaneDirection::Top)
     );
-    if let Some(direction) = split {
-        let existing: Vec<_> = stacks
+    let (mut pane, split_cmd) = if let Some(direction) = intent.direction {
+        (
+            anchor,
+            Some(SplitPane {
+                anchor,
+                target: Entity::PLACEHOLDER,
+                direction: PaneSplitDirection::from(direction),
+                stacks: Vec::new(),
+                focus: intent.focus,
+                split: topology.is_split(anchor),
+                before,
+            }),
+        )
+    } else if intent.automatic {
+        let (target, split) = policy.destination(anchor, &intent.url, &topology, &stacks);
+        match split.map(|e| SplitPane::try_from((anchor, target, e, false, &topology))) {
+            Some(Ok(cmd)) => (target, Some(cmd)),
+            Some(Err(())) => (anchor, None),
+            None => (target, None),
+        }
+    } else {
+        (anchor, None)
+    };
+    if let Some(mut cmd) = split_cmd {
+        cmd.stacks = stacks
             .stacks(pane, &topology)
             .into_iter()
             .filter(|existing| *existing != stack)
             .collect();
-        pane = writer.split(
-            pane,
-            direction,
-            &existing,
-            intent.focus,
-            topology.is_split(pane),
-            before,
-        );
+        cmd.focus = intent.focus;
+        cmd.before = before;
+        cmd.target = commands.spawn_empty().id();
+        pane = cmd.target;
+        commands.queue(cmd);
     }
-    writer
-        .commands
+    commands
         .entity(stack)
         .insert(ChildOf(pane))
         .remove::<Unplaced>();
-    writer.touch(pane);
+    commands.queue(TouchPane(pane));
     if intent.focus {
-        writer.focus(
-            stack,
-            pane,
-            topology.tab(pane).or_else(|| topology.tab(anchor)),
-        );
+        commands.entity(stack).insert(LastActivatedAt::now());
+        commands.entity(pane).insert(LastActivatedAt::now());
+        if let Some(tab) = topology.tab(pane).or_else(|| topology.tab(anchor)) {
+            commands.entity(tab).insert(LastActivatedAt::now());
+        }
     }
-    writer.commands.entity(operation).remove::<Pending>();
-    writer.commands.trigger(StackPlaced {
+    commands.entity(operation).remove::<Pending>();
+    commands.trigger(StackPlaced {
         operation,
         stack,
         result: Ok(pane),

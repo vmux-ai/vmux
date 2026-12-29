@@ -4,7 +4,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
 
-use super::reclaim::{Clear, ClearAuthority, ClearCommitted};
+use super::reclaim::{
+    Clear, ClearApproval, ClearCommitted, ClearConfiguration, ClearLookup, ClearProvider,
+};
 use super::{
     Abandoned, Artifact, Disable, DurableRevision, LastOperation, Phase, Plan, Retained,
     RetentionCleared, StagePhase, Store, StoreFailure, Writing,
@@ -34,7 +36,9 @@ fn admit_clear(
     >,
     stores: Query<&Writing, (With<Store>, Without<StoreFailure>)>,
     records: Query<(&Revision, &DurableRevision), (With<Retained>, Without<Provider>)>,
-    authority: ClearAuthority,
+    providers: Query<ClearProvider, With<Provider>>,
+    lookup: Query<ClearLookup>,
+    configurations: Query<ClearConfiguration>,
     now: Query<&Now>,
     mut commands: Commands,
 ) {
@@ -56,9 +60,14 @@ fn admit_clear(
         });
         if abandoned
             || !is_current
-            || authority
-                .approval(clear.evaluation, fresh)
-                .is_none_or(|current| current != clear.approval)
+            || !ClearApproval::try_from((
+                clear.evaluation,
+                fresh,
+                &providers,
+                &lookup,
+                &configurations,
+            ))
+            .is_ok_and(|current| current == clear.approval)
         {
             commands
                 .entity(store)

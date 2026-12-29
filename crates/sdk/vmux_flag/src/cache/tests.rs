@@ -14,14 +14,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use super::reclaim::Clear;
 use super::*;
 use crate::flag::{
-    Class, Configuration, Decision, Declaration, Lifecycle, OfflinePolicy, Source, Value, ValueType,
+    Class, Configuration, Context, Decision, Declaration, Lifecycle, OfflinePolicy, Source, Value,
+    ValueType,
 };
 #[cfg(feature = "http")]
 use crate::http::tests::Server;
 #[cfg(feature = "http")]
 use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAuthorization};
 use crate::snapshot::Document;
-use crate::{Current, Definition, FlagDeclarations, Receive, Tick};
+use crate::{Current, Definition, FlagDeclarations, Generation, Receive, Tick};
 #[cfg(feature = "http")]
 use io::tests::run_blocking;
 #[cfg(feature = "http")]

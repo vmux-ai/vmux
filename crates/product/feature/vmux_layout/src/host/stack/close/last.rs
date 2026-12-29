@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, SystemParam};
 use vmux_contract::EffectiveStartupUrl;
 use vmux_ecs::page::{PageManifest, ResolvedStartupPageUrl, StartupPage};
 use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget};
@@ -7,86 +6,142 @@ use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget};
 use crate::page_context::PendingWorkspaceSelection;
 use crate::presentation::{Retiring, Transition};
 use crate::space::Space;
-use crate::stack::StackBundle;
+use crate::stack::{Stack, StackBundle};
 
-use super::StackCloser;
-
-#[derive(Clone, Copy)]
-pub(super) struct LastStackTarget {
-    pub(super) pane: Entity,
+pub(super) struct ActivateSuccessor {
     pub(super) stack: Entity,
-    pub(super) tab: Entity,
-    pub(super) close_tab: bool,
+    pub(super) stacks_in_pane: Vec<Entity>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct LeafStackReplacer<'w, 's> {
-    startup_urls: Query<'w, 's, &'static EffectiveStartupUrl, With<Space>>,
-    startup_pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
-    page_open_requests: MessageWriter<'w, PageOpenRequest>,
-}
+impl Command for ActivateSuccessor {
+    type Out = ();
 
-impl LeafStackReplacer<'_, '_> {
-    fn startup_url(&self, entity: Entity, closer: &StackCloser) -> String {
-        let mut current = entity;
-        let startup = self.startup_pages.single().ok();
-        loop {
-            if let Ok(url) = self.startup_urls.get(current) {
-                return ResolvedStartupPageUrl::from((startup, Some(url.0.as_str()))).0;
+    fn apply(self, world: &mut World) {
+        let successor = vmux_ecs::LastActivatedAtOps::latest(
+            self.stacks_in_pane
+                .iter()
+                .filter(|&&entity| entity != self.stack)
+                .filter_map(|&entity| {
+                    world
+                        .get::<Stack>(entity)
+                        .and_then(|_| world.get::<LastActivatedAt>(entity))
+                        .map(|ts| (entity, *ts))
+                }),
+        );
+        let Some(successor) = successor else {
+            return;
+        };
+        let pending = world.get::<Transition>(self.stack).cloned();
+        let mut current = self.stack;
+        let mut visible = self.stack;
+        let mut visited = Vec::new();
+        for _ in 0..32 {
+            if visited.contains(&current) {
+                break;
             }
-            let Ok(parent) = closer.child_of.get(current) else {
-                return ResolvedStartupPageUrl::from((startup, None)).0;
+            visited.push(current);
+            let Some(transition) = world.get::<Transition>(current) else {
+                break;
             };
-            current = parent.parent();
+            visible = transition.outgoing;
+            current = transition.outgoing;
+        }
+        if successor == visible {
+            if let Some(pending) = pending {
+                for entity in &pending.retire {
+                    if let Ok(mut target) = world.get_entity_mut(*entity) {
+                        target.remove::<Retiring>();
+                    }
+                }
+            }
+            if let Ok(mut target) = world.get_entity_mut(successor) {
+                target.insert(LastActivatedAt::now());
+            }
+            if let Ok(target) = world.get_entity_mut(self.stack) {
+                target.despawn();
+            }
+            return;
+        }
+        if let Ok(mut target) = world.get_entity_mut(self.stack) {
+            target.insert(Retiring);
+        }
+        if let Ok(mut target) = world.get_entity_mut(successor) {
+            target.insert((
+                LastActivatedAt::now(),
+                Transition::from((visible, self.stack, pending.as_ref())),
+            ));
         }
     }
+}
 
-    pub(super) fn replace(
-        &mut self,
-        leaf: Entity,
-        target: LastStackTarget,
-        closer: &StackCloser,
-        commands: &mut Commands,
-    ) {
-        let mut visible = target.stack;
+pub(super) struct ReplaceLeafStack {
+    pub(super) leaf: Entity,
+    pub(super) stack: Entity,
+    pub(super) tab: Entity,
+    pub(super) retire_siblings: Vec<Entity>,
+}
+
+impl Command for ReplaceLeafStack {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut visible = self.stack;
         let mut visited = Vec::new();
         for _ in 0..32 {
             if visited.contains(&visible) {
                 break;
             }
             visited.push(visible);
-            let Ok((_, step, _)) = closer.transitions.get(visible) else {
+            let Some(step) = world.get::<Transition>(visible) else {
                 break;
             };
             visible = step.outgoing;
         }
-        let pending = closer.transitions.get(target.stack).ok().map(|(_, t, _)| t);
-        commands.entity(target.stack).insert(Retiring);
-        commands
-            .entity(target.tab)
-            .remove::<PendingWorkspaceSelection>();
-        let mut transition = Transition::from((visible, target.stack, pending));
-        if !target.close_tab
-            && let Some(children) = closer.panes.children(target.pane)
-        {
-            for sibling in children.iter() {
-                if sibling != target.stack && closer.stacks.contains(sibling) {
-                    commands.entity(sibling).insert(Retiring);
-                    transition = Transition::from((transition, sibling));
-                }
+        let pending = world.get::<Transition>(self.stack).cloned();
+        let startup = world
+            .query_filtered::<&PageManifest, With<StartupPage>>()
+            .single(world)
+            .ok()
+            .cloned();
+        let mut current = self.stack;
+        let mut space_url = None;
+        loop {
+            if world.get::<Space>(current).is_some()
+                && let Some(url) = world.get::<EffectiveStartupUrl>(current)
+            {
+                space_url = Some(url.0.clone());
+                break;
             }
+            let Some(parent) = world.get::<ChildOf>(current) else {
+                break;
+            };
+            current = parent.parent();
         }
-        let replacement = commands
+        let url = ResolvedStartupPageUrl::from((startup.as_ref(), space_url.as_deref())).0;
+        if let Ok(mut stack) = world.get_entity_mut(self.stack) {
+            stack.insert(Retiring);
+        }
+        if let Ok(mut tab) = world.get_entity_mut(self.tab) {
+            tab.remove::<PendingWorkspaceSelection>();
+        }
+        let mut transition = Transition::from((visible, self.stack, pending.as_ref()));
+        for sibling in self.retire_siblings {
+            if let Ok(mut entity) = world.get_entity_mut(sibling) {
+                entity.insert(Retiring);
+            }
+            transition = Transition::from((transition, sibling));
+        }
+        let replacement = world
             .spawn((
                 StackBundle::default(),
                 LastActivatedAt::now(),
                 transition,
-                ChildOf(leaf),
+                ChildOf(self.leaf),
             ))
             .id();
-        self.page_open_requests.write(PageOpenRequest {
+        world.write_message(PageOpenRequest {
             target: PageOpenTarget::Stack(replacement),
-            url: self.startup_url(target.stack, closer),
+            url,
             request_id: None,
         });
     }

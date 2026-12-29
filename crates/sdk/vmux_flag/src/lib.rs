@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 #[cfg(feature = "manifest-gate")]
 pub use manifest_gate::{
     GatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagGatePlugin,
-    ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
+    ManifestFlagGateSet, ManifestGateIndex,
 };
 #[cfg(feature = "ecs")]
 pub use model::Index;

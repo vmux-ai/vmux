@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
 pub use vmux_api::flag::FlagDeclarations;
 use vmux_ecs::Revision;
 
@@ -209,6 +209,13 @@ struct Published;
 #[derive(Component, Default)]
 pub struct Now(pub u64);
 
+#[derive(QueryData)]
+pub(crate) struct BindingTarget {
+    pub(crate) declarations: Option<&'static FlagDeclarations>,
+    pub(crate) context: Option<&'static Context>,
+    pub(crate) failure: Option<&'static ContextFailure>,
+}
+
 fn advance(mut ticks: MessageReader<Tick>, mut now: Single<&mut Now>) {
     for tick in ticks.read() {
         now.0 = now.0.max(tick.0);
@@ -327,21 +334,42 @@ fn evaluate(
         ),
         Without<Provider>,
     >,
-    bindings: Bindings,
+    targets: Query<BindingTarget>,
     now: Single<&Now>,
     overrides: Single<&OverridePolicy>,
     mut commands: Commands,
 ) {
     for (entity, owner, definition, retained, development_override) in &definitions {
-        let (declaration, context) = match bindings.resolve(definition) {
-            Ok(bound) => bound,
-            Err(failure) => {
-                commands
-                    .entity(entity)
-                    .remove::<EvaluatedDecision>()
-                    .insert(EvaluatedFailure(failure.0));
-                continue;
-            }
+        let Some(source) = targets
+            .get(definition.source)
+            .ok()
+            .and_then(|target| target.declarations)
+        else {
+            commands
+                .entity(entity)
+                .remove::<EvaluatedDecision>()
+                .insert(EvaluatedFailure(
+                    "flag declaration source is missing".into(),
+                ));
+            continue;
+        };
+        let Some(declaration) = source.0.get(definition.index) else {
+            commands
+                .entity(entity)
+                .remove::<EvaluatedDecision>()
+                .insert(EvaluatedFailure("flag declaration is missing".into()));
+            continue;
+        };
+        let scope = targets.get(definition.scope).ok();
+        let Some(context) = scope.as_ref().and_then(|target| target.context) else {
+            let reason = scope
+                .and_then(|target| target.failure)
+                .map_or("flag context is missing", |failure| failure.0.as_str());
+            commands
+                .entity(entity)
+                .remove::<EvaluatedDecision>()
+                .insert(EvaluatedFailure(reason.into()));
+            continue;
         };
         let mut snapshot = None;
         let mut configuration = None;
@@ -398,38 +426,6 @@ fn evaluate(
                     .insert(EvaluatedFailure(error.to_string()));
             }
         }
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct Bindings<'w, 's> {
-    sources: Query<'w, 's, &'static FlagDeclarations>,
-    contexts: Query<'w, 's, &'static Context>,
-    failures: Query<'w, 's, &'static ContextFailure>,
-}
-
-impl Bindings<'_, '_> {
-    pub(crate) fn resolve(
-        &self,
-        definition: &Definition,
-    ) -> Result<(&Declaration, &Context), EvaluationFailure> {
-        let source = self
-            .sources
-            .get(definition.source)
-            .map_err(|_| EvaluationFailure("flag declaration source is missing".into()))?;
-        let declaration = source
-            .0
-            .get(definition.index)
-            .ok_or_else(|| EvaluationFailure("flag declaration is missing".into()))?;
-        let context = self.contexts.get(definition.scope).map_err(|_| {
-            EvaluationFailure(
-                self.failures
-                    .get(definition.scope)
-                    .map_or("flag context is missing", |failure| failure.0.as_str())
-                    .into(),
-            )
-        })?;
-        Ok((declaration, context))
     }
 }
 

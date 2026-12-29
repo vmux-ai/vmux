@@ -8,13 +8,13 @@ use vmux_cef::prelude::HostWindow;
 use vmux_contract::PageOpenTask;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
 use vmux_ecs::{EntityTarget, PageMetadata};
+use vmux_flex::ComputedNode;
 
-use crate::pane::{Pane, PaneSplit, PaneSplitDirection, SpawnSeq};
+use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq};
 use crate::space::Space;
 use crate::stack::Stack;
 use crate::tab::Tab;
 
-use super::fit::SplitFit;
 use super::{CreatedStack, OpenIntent, Routed, Unplaced};
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -26,14 +26,16 @@ pub(super) struct Scope {
 
 #[derive(SystemParam)]
 pub(crate) struct PlacementTopology<'w, 's> {
-    panes: Query<'w, 's, (), With<Pane>>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    children: Query<'w, 's, &'static Children>,
-    parents: Query<'w, 's, &'static ChildOf>,
+    pub(super) panes: Query<'w, 's, (), With<Pane>>,
+    pub(super) splits: Query<'w, 's, &'static PaneSplit>,
+    pub(super) children: Query<'w, 's, &'static Children>,
+    pub(super) parents: Query<'w, 's, &'static ChildOf>,
     tabs: Query<'w, 's, (), With<Tab>>,
     spaces: Query<'w, 's, (), With<Space>>,
     hosts: Query<'w, 's, &'static HostWindow>,
     windows: Query<'w, 's, (), With<Window>>,
+    pub(super) nodes: Query<'w, 's, &'static ComputedNode>,
+    pub(super) weights: Query<'w, 's, &'static PaneSize>,
 }
 
 impl PlacementTopology<'_, '_> {
@@ -277,8 +279,7 @@ impl PlacementPolicy<'_, '_> {
         url: &str,
         topology: &PlacementTopology,
         stacks: &PlacementStacks,
-        fit: &SplitFit,
-    ) -> (Entity, Option<PaneSplitDirection>) {
+    ) -> (Entity, Option<Option<PaneSplitDirection>>) {
         let placement = self.placement(url);
         let leaves: Vec<_> = topology
             .leaves(anchor)
@@ -312,7 +313,7 @@ impl PlacementPolicy<'_, '_> {
                 PageSplitAxis::Row => PaneSplitDirection::Row,
                 PageSplitAxis::Column => PaneSplitDirection::Column,
             };
-            return (pane, Some(dir));
+            return (pane, Some(Some(dir)));
         }
         let primary = leaves
             .iter()
@@ -321,8 +322,8 @@ impl PlacementPolicy<'_, '_> {
             .or_else(|| leaves.first());
         match primary {
             Some(&(_, _, aux, _)) if placement.auxiliary && aux => (anchor, None),
-            Some(&(p, _, _, _)) => (p, Some(fit.axis(p))),
-            None => (anchor, Some(fit.axis(anchor))),
+            Some(&(p, _, _, _)) => (p, Some(None)),
+            None => (anchor, Some(None)),
         }
     }
 }

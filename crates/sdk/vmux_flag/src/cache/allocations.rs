@@ -4,8 +4,10 @@ use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     ApplyPhase, Assign, AssignmentCapacity, Binding, CacheLimits, LastOperation, Phase, Plan,
-    Ready, RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, Stored, Writing,
+    Ready, RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, StoreRecord,
+    StoreRecordFilter, Writing,
 };
+use crate::cache_document::Envelope;
 use crate::flag::{Assignment, Configuration, ValidatedAssignment};
 
 pub(super) struct AllocationsPlugin;
@@ -80,8 +82,11 @@ fn receive_assignment(
 
 fn prepare_assignment(
     operations: Query<(Entity, &ChildOf, &Assign), Without<Plan>>,
-    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
-    stored: Stored,
+    stores: Query<
+        (Has<Store>, Option<(&Revision, &LastOperation)>),
+        (With<Ready>, Without<Writing>, Without<StoreFailure>),
+    >,
+    records: Query<StoreRecord, StoreRecordFilter>,
     limits: Query<&CacheLimits>,
     mut commands: Commands,
 ) {
@@ -90,10 +95,16 @@ fn prepare_assignment(
     };
     for (entity, owner, assign) in &operations {
         let store = owner.parent();
-        if !stores.contains(store) {
+        let Ok((is_store, header)) = stores.get(store) else {
             continue;
-        }
-        let mut envelope = match stored.envelope(store) {
+        };
+        let envelope = match (is_store, header) {
+            (true, Some((sequence, operation))) => {
+                Envelope::try_from((store, sequence, operation, &records))
+            }
+            _ => Err("cache Store is missing".into()),
+        };
+        let mut envelope = match envelope {
             Ok(envelope) => envelope,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));
@@ -225,15 +236,24 @@ fn receive_retirement(
 
 fn prepare_retirement(
     operations: Query<(Entity, &RetireAssignments), Without<Plan>>,
-    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
-    stored: Stored,
+    stores: Query<
+        (Has<Store>, Option<(&Revision, &LastOperation)>),
+        (With<Ready>, Without<Writing>, Without<StoreFailure>),
+    >,
+    records: Query<StoreRecord, StoreRecordFilter>,
     mut commands: Commands,
 ) {
     for (entity, request) in &operations {
-        if !stores.contains(request.store) {
+        let Ok((is_store, header)) = stores.get(request.store) else {
             continue;
-        }
-        let mut envelope = match stored.envelope(request.store) {
+        };
+        let envelope = match (is_store, header) {
+            (true, Some((sequence, operation))) => {
+                Envelope::try_from((request.store, sequence, operation, &records))
+            }
+            _ => Err("cache Store is missing".into()),
+        };
+        let mut envelope = match envelope {
             Ok(envelope) => envelope,
             Err(error) => {
                 commands.entity(request.store).insert(StoreFailure(error));

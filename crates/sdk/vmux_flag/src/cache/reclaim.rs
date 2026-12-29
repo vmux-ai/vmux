@@ -1,23 +1,25 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
 use uuid::Uuid;
 use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
-    Abandoned, DurableRevision, Environment, Installation, Plan, Ready, Retained, RetentionData,
-    StagePhase, StoreFailure, Stored, Writing,
+    Abandoned, Binding, DurableRevision, Environment, Installation, LastOperation, Plan, Ready,
+    Retained, StagePhase, Store, StoreFailure, StoreRecord, StoreRecordFilter, Writing,
 };
-use crate::cache_document::{ClearJournal, OffRecord, SavedSnapshot};
+use crate::cache_document::{ClearJournal, Envelope, OffRecord, SavedSnapshot};
 use crate::flag::{
-    Context, Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value,
+    Attribute, Configuration, Context, Decision, OfflinePolicy, Retention, Snapshot, Source,
+    SubjectKind, Value,
 };
-use crate::runtime::Now;
-use crate::{Definition, Provider};
+use crate::http::{Authentication, Credential, CredentialSource};
+use crate::runtime::{Lease, Now};
+use crate::snapshot::Document;
+use crate::{Definition, FlagDeclarations, Generation, Provider};
 
 pub(super) struct ReclaimPlugin;
 
@@ -56,128 +58,193 @@ pub(super) struct ClearApproval {
     pub(super) store: Entity,
     pub(super) identity: String,
     pub(super) installation: String,
-    pub(super) document: crate::snapshot::Document,
+    pub(super) document: Document,
     pub(super) flag: String,
 }
 
 #[derive(Component)]
 pub(super) struct ClearCommitted;
 
-#[derive(SystemParam)]
-pub(super) struct ClearAuthority<'w, 's> {
-    data: RetentionData<'w, 's>,
-    definitions: Query<'w, 's, (&'static Definition, &'static ChildOf)>,
-    authorizations: Query<
-        'w,
-        's,
-        (
-            &'static crate::http::CredentialSource,
-            &'static crate::http::Authentication,
-        ),
-    >,
-    credentials: Query<'w, 's, (&'static crate::http::Credential, &'static Revision)>,
+#[derive(QueryData)]
+pub(super) struct ClearProvider {
+    environment: &'static Name,
+    revision: &'static Revision,
+    generation: &'static Generation,
+    lease: &'static Lease,
+    binding: &'static Binding,
+    source: &'static CredentialSource,
+    proof: &'static Authentication,
 }
 
-impl ClearAuthority<'_, '_> {
-    pub(super) fn approval(&self, evaluation: Entity, now: u64) -> Option<ClearApproval> {
-        let (definition, owner) = self.definitions.get(evaluation).ok()?;
-        let provider = owner.parent();
-        let (environment, revision, generation, lease, binding) =
-            self.data.providers.get(provider).ok()?;
-        let (source, proof) = self.authorizations.get(provider).ok()?;
-        let (credential, credential_revision) = self.credentials.get(source.0).ok()?;
-        let context = self.data.contexts.get(definition.scope).ok()?;
-        if !lease.available
-            || lease.source != Source::Cloud
-            || lease.generation != generation.0
-            || now >= lease.valid_until
-            || credential.as_ref().expires_at <= now
-            || credential.as_ref().environment != environment.as_str()
-            || proof.source != source.0
-            || proof.source_revision != credential_revision.0
-            || proof.generation != generation.0
-            || proof.revision != revision.0
-            || !proof
-                .contexts
-                .iter()
-                .any(|(scope, captured)| *scope == definition.scope && captured == context)
-            || context.subject.kind != SubjectKind::Installation
-            || context.subject.key != binding.installation
-        {
-            return None;
-        }
-        if let Some(Value::String(account)) =
-            context.attributes.get(&crate::flag::Attribute::Account)
-            && *account != credential.as_ref().account_id.to_string()
-        {
-            return None;
-        }
-        let source = self.data.sources.get(definition.source).ok()?;
-        let declaration = source.0.get(definition.index)?;
-        if declaration.offline != OfflinePolicy::RetainOff {
-            return None;
-        }
-        let mut flags = BTreeMap::new();
-        for (key, parent, configuration) in &self.data.configurations {
-            if parent.parent() == provider {
-                flags.insert(key.as_str().to_string(), configuration.clone());
-            }
-        }
-        let document = crate::snapshot::Document {
+#[derive(QueryData)]
+pub(super) struct ClearLookup {
+    definition: Option<(&'static Definition, &'static ChildOf)>,
+    credential: Option<(&'static Credential, &'static Revision)>,
+    declarations: Option<&'static FlagDeclarations>,
+    context: Option<&'static Context>,
+    ready: Has<Ready>,
+    store_failed: Has<StoreFailure>,
+}
+
+#[derive(QueryData)]
+pub(super) struct ClearConfiguration {
+    key: &'static Name,
+    parent: &'static ChildOf,
+    configuration: &'static Configuration,
+}
+
+impl<'w, 's>
+    From<(
+        Entity,
+        &str,
+        u64,
+        &Lease,
+        &Query<'w, 's, ClearConfiguration>,
+    )> for Document
+{
+    fn from(
+        (provider, environment, revision, lease, configurations): (
+            Entity,
+            &str,
+            u64,
+            &Lease,
+            &Query<'w, 's, ClearConfiguration>,
+        ),
+    ) -> Self {
+        let flags = configurations
+            .iter()
+            .filter(|r| r.parent.parent() == provider)
+            .map(|r| (r.key.as_str().to_string(), r.configuration.clone()))
+            .collect();
+        Self {
             schema_version: 2,
-            environment: environment.as_str().into(),
-            revision: revision.0,
+            environment: environment.into(),
+            revision,
             issued_at: lease.issued_at,
             valid_until: lease.valid_until,
             flags,
-        };
-        if !document.is_valid(environment.as_str(), now)
-            || document.fingerprint() != lease.fingerprint
-        {
-            return None;
         }
-        let configuration = document.flags.get(&declaration.key)?;
-        let snapshot = Snapshot {
-            environment: environment.as_str().into(),
-            revision: revision.0,
+    }
+}
+
+impl<'w1, 's1, 'w2, 's2, 'w3, 's3>
+    TryFrom<(
+        Entity,
+        u64,
+        &Query<'w1, 's1, ClearProvider, With<Provider>>,
+        &Query<'w2, 's2, ClearLookup>,
+        &Query<'w3, 's3, ClearConfiguration>,
+    )> for ClearApproval
+{
+    type Error = ();
+
+    fn try_from(
+        (evaluation, now, providers, lookup, configurations): (
+            Entity,
+            u64,
+            &Query<'w1, 's1, ClearProvider, With<Provider>>,
+            &Query<'w2, 's2, ClearLookup>,
+            &Query<'w3, 's3, ClearConfiguration>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let (def, owner) = lookup
+            .get(evaluation)
+            .map_err(|_| ())?
+            .definition
+            .ok_or(())?;
+        let provider = owner.parent();
+        let p = providers.get(provider).map_err(|_| ())?;
+        let (cred, cred_rev) = lookup
+            .get(p.source.0)
+            .map_err(|_| ())?
+            .credential
+            .ok_or(())?;
+        let ctx = lookup.get(def.scope).map_err(|_| ())?.context.ok_or(())?;
+        let (env, rev, generation, lease) = (
+            p.environment.as_str(),
+            p.revision.0,
+            p.generation.0,
+            p.lease,
+        );
+        let proof_ok = (
+            p.proof.source,
+            p.proof.source_revision,
+            p.proof.generation,
+            p.proof.revision,
+        ) == (p.source.0, cred_rev.0, generation, rev)
+            && p.proof
+                .contexts
+                .iter()
+                .any(|(s, c)| *s == def.scope && c == ctx);
+        let account_ok = !matches!(ctx.attributes.get(&Attribute::Account), Some(Value::String(a)) if *a != cred.as_ref().account_id.to_string());
+        if !(lease.available
+            && lease.source == Source::Cloud
+            && lease.generation == generation
+            && now < lease.valid_until
+            && cred.as_ref().expires_at > now
+            && cred.as_ref().environment == env
+            && proof_ok
+            && ctx.subject.kind == SubjectKind::Installation
+            && ctx.subject.key == p.binding.installation
+            && account_ok)
+        {
+            return Err(());
+        }
+        let decl = lookup
+            .get(def.source)
+            .map_err(|_| ())?
+            .declarations
+            .and_then(|s| s.0.get(def.index))
+            .filter(|d| d.offline == OfflinePolicy::RetainOff)
+            .ok_or(())?;
+        let document = Document::from((provider, env, rev, lease, configurations));
+        let config = (document.is_valid(env, now) && document.fingerprint() == lease.fingerprint)
+            .then(|| document.flags.get(&decl.key))
+            .flatten()
+            .ok_or(())?;
+        let snap = Snapshot {
+            environment: env.into(),
+            revision: rev,
             issued_at: lease.issued_at,
             valid_until: lease.valid_until,
             source: Source::Cloud,
         };
         let decision = Decision::try_from((
-            declaration,
-            context,
-            Some(configuration),
-            Some(&snapshot),
+            decl,
+            ctx,
+            Some(config),
+            Some(&snap),
             None,
             Retention::absent(),
             now,
         ))
-        .ok()?;
+        .map_err(|_| ())?;
         if decision.value != Value::Boolean(true) || decision.details.source != Source::Cloud {
-            return None;
+            return Err(());
         }
-        Some(ClearApproval {
+        Ok(Self {
             provider,
-            generation: generation.0,
-            credential: proof.source,
-            credential_revision: credential_revision.0,
-            declaration: definition.source,
-            index: definition.index,
-            scope: definition.scope,
-            context: context.clone(),
-            store: binding.store,
-            identity: binding.identity.clone(),
-            installation: binding.installation.clone(),
+            generation,
+            credential: p.proof.source,
+            credential_revision: cred_rev.0,
+            declaration: def.source,
+            index: def.index,
+            scope: def.scope,
+            context: ctx.clone(),
+            store: p.binding.store,
+            identity: p.binding.identity.clone(),
+            installation: p.binding.installation.clone(),
             document,
-            flag: declaration.key.clone(),
+            flag: decl.key.clone(),
         })
     }
 }
 
 fn propose_clear(
     evaluations: Query<Entity, With<Definition>>,
-    authority: ClearAuthority,
+    providers: Query<ClearProvider, With<Provider>>,
+    lookup: Query<ClearLookup>,
+    configurations: Query<ClearConfiguration>,
     records: Query<
         (
             Entity,
@@ -191,16 +258,20 @@ fn propose_clear(
         (With<Retained>, Without<Provider>),
     >,
     pending: Query<&Clear>,
-    stores: Query<(), (With<Ready>, Without<StoreFailure>)>,
     now: Query<&Now>,
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
     for evaluation in &evaluations {
-        let Some(approval) = authority.approval(evaluation, now) else {
+        let Ok(approval) =
+            ClearApproval::try_from((evaluation, now, &providers, &lookup, &configurations))
+        else {
             continue;
         };
-        if !stores.contains(approval.store) {
+        if !lookup
+            .get(approval.store)
+            .is_ok_and(|store| store.ready && !store.store_failed)
+        {
             continue;
         }
         for (record, key, environment, installation, revision, durable, owner) in &records {
@@ -233,7 +304,9 @@ fn propose_clear(
 
 fn invalidate_clear(
     operations: Query<(Entity, &Clear, Has<Plan>), (Without<Abandoned>, Without<ClearCommitted>)>,
-    authority: ClearAuthority,
+    providers: Query<ClearProvider, With<Provider>>,
+    lookup: Query<ClearLookup>,
+    configurations: Query<ClearConfiguration>,
     records: Query<(&Revision, &DurableRevision), With<Retained>>,
     now: Query<&Now>,
     mut commands: Commands,
@@ -242,9 +315,14 @@ fn invalidate_clear(
     for (entity, clear, planned) in &operations {
         let valid = records.get(clear.record).is_ok_and(|(revision, durable)| {
             revision.0 == clear.retained_revision && durable.0 == clear.retained_revision
-        }) && authority
-            .approval(clear.evaluation, now)
-            .is_some_and(|current| current == clear.approval);
+        }) && ClearApproval::try_from((
+            clear.evaluation,
+            now,
+            &providers,
+            &lookup,
+            &configurations,
+        ))
+        .is_ok_and(|current| current == clear.approval);
         if !valid {
             clear.permit.store(false, Ordering::Release);
             if planned {
@@ -258,16 +336,25 @@ fn invalidate_clear(
 
 fn prepare_clear(
     operations: Query<(Entity, &ChildOf, &Clear), (Without<Plan>, Without<Abandoned>)>,
-    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
-    stored: Stored,
+    stores: Query<
+        (Has<Store>, Option<(&Revision, &LastOperation)>),
+        (With<Ready>, Without<Writing>, Without<StoreFailure>),
+    >,
+    records: Query<StoreRecord, StoreRecordFilter>,
     mut commands: Commands,
 ) {
     for (entity, owner, clear) in &operations {
         let store = owner.parent();
-        if !stores.contains(store) {
+        let Ok((is_store, header)) = stores.get(store) else {
             continue;
-        }
-        let mut envelope = match stored.envelope(store) {
+        };
+        let envelope = match (is_store, header) {
+            (true, Some((sequence, operation))) => {
+                Envelope::try_from((store, sequence, operation, &records))
+            }
+            _ => Err("cache Store is missing".into()),
+        };
+        let mut envelope = match envelope {
             Ok(envelope) => envelope,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));

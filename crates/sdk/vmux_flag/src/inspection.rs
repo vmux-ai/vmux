@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::time::{CivilDateTime, EpochSecs, Utc};
 
@@ -252,95 +251,4 @@ fn sync_assignments(
         .into_iter()
         .map(|(environment, rows)| (environment, rows.into_values().collect()))
         .collect();
-}
-
-#[derive(SystemParam)]
-pub struct OverrideTargets<'w, 's> {
-    sources: Query<'w, 's, (Entity, &'static FlagDeclarations)>,
-    evaluations: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Definition,
-            &'static ChildOf,
-            Option<&'static Decision<Value>>,
-            Option<&'static DevelopmentOverride>,
-        ),
-    >,
-    contexts: Query<'w, 's, &'static Context>,
-    providers: Query<'w, 's, &'static Name, With<Provider>>,
-    policy: Query<'w, 's, &'static OverridePolicy>,
-}
-
-impl OverrideTargets<'_, '_> {
-    pub fn resolve(
-        &self,
-        key: &str,
-        environment: &str,
-        scope: &str,
-        generation: u64,
-    ) -> Option<(Entity, &Declaration)> {
-        if !self.policy.single().is_ok_and(|policy| policy.allowed) {
-            return None;
-        }
-        let mut target = None;
-        for (entity, definition, parent, _, _) in &self.evaluations {
-            let Ok(context) = self.contexts.get(definition.scope) else {
-                continue;
-            };
-            let Ok(provider) = self.providers.get(parent.parent()) else {
-                continue;
-            };
-            if context.subject.key != scope
-                || context.generation != generation
-                || provider.as_str() != environment
-            {
-                continue;
-            }
-            let Ok((_, source)) = self.sources.get(definition.source) else {
-                continue;
-            };
-            let Some(declaration) = source.0.get(definition.index).filter(|d| d.key == key) else {
-                continue;
-            };
-            if target.replace((entity, declaration)).is_some() {
-                return None;
-            }
-        }
-        target
-    }
-
-    pub fn apply(
-        &self,
-        key: &str,
-        environment: &str,
-        scope: &str,
-        generation: u64,
-        raw_value: &str,
-        commands: &mut Commands,
-    ) -> Result<(), OverrideError> {
-        let Some((target, declaration)) = self.resolve(key, environment, scope, generation) else {
-            return Err(OverrideError::Unavailable);
-        };
-        let value = Value::try_from((declaration.value_type, raw_value))
-            .map_err(|_| OverrideError::InvalidValue)?;
-        commands.entity(target).insert(DevelopmentOverride(value));
-        Ok(())
-    }
-
-    pub fn clear(
-        &self,
-        key: &str,
-        environment: &str,
-        scope: &str,
-        generation: u64,
-        commands: &mut Commands,
-    ) -> Result<(), OverrideError> {
-        let Some((target, _)) = self.resolve(key, environment, scope, generation) else {
-            return Err(OverrideError::Unavailable);
-        };
-        commands.entity(target).remove::<DevelopmentOverride>();
-        Ok(())
-    }
 }
