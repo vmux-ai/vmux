@@ -1,7 +1,6 @@
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -25,18 +24,11 @@ impl AtomicFile {
     }
 
     pub fn write_observed(path: impl AsRef<Path>, bytes: &[u8]) -> AtomicPublication {
-        let mut publication = AtomicPublication {
-            published: false,
-            result: Ok(()),
-        };
-        publication.result =
-            AtomicWriter(path.as_ref()).publish(bytes, None, &mut publication.published);
-        publication
+        AtomicPublication::from((path.as_ref(), bytes, None))
     }
 
     pub fn write_with_mode(path: impl AsRef<Path>, bytes: &[u8], mode: u32) -> io::Result<()> {
-        let mut published = false;
-        AtomicWriter(path.as_ref()).publish(bytes, Some(mode), &mut published)
+        AtomicPublication::from((path.as_ref(), bytes, Some(mode))).result
     }
 
     pub fn write_private(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
@@ -98,18 +90,6 @@ impl AtomicFile {
         STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     }
 
-    pub fn stage_path(target: impl AsRef<Path>, fallback_name: &str) -> io::Result<PathBuf> {
-        AtomicWriter(target.as_ref()).stage_path(fallback_name)
-    }
-
-    pub fn commit_temp(temp: impl AsRef<Path>, target: impl AsRef<Path>) -> io::Result<()> {
-        AtomicWriter(target.as_ref()).commit_temp(temp.as_ref())
-    }
-
-    pub fn remove_temp(temp: impl AsRef<Path>) {
-        let _ = fs::remove_file(temp);
-    }
-
     pub fn backup_regular(
         path: impl AsRef<Path>,
         max_bytes: u64,
@@ -125,72 +105,63 @@ impl AtomicFile {
         Self::write(&backup, &raw)?;
         Ok(backup)
     }
+}
 
-    pub fn as_path(&self) -> &Path {
+impl AsRef<Path> for AtomicFile {
+    fn as_ref(&self) -> &Path {
         &self.0
     }
 }
 
-struct AtomicWriter<'a>(&'a Path);
-
-impl AtomicWriter<'_> {
-    fn stage_path(&self, fallback_name: &str) -> io::Result<PathBuf> {
-        let parent = self
-            .0
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        fs::create_dir_all(parent)?;
-        let seq = AtomicFile::next_temp_sequence();
-        let name = self
-            .0
-            .file_name()
-            .and_then(|value| value.to_str())
-            .unwrap_or(fallback_name);
-        Ok(parent.join(format!(".{name}.{}.{seq}.tmp", process::id())))
-    }
-
-    fn commit_temp(&self, temp: &Path) -> io::Result<()> {
-        let parent = self
-            .0
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let file = OpenOptions::new().read(true).open(temp)?;
-        file.sync_all()?;
-        drop(file);
-        if let Err(error) = fs::rename(temp, self.0) {
-            let _ = fs::remove_file(temp);
-            return Err(error);
-        }
-        ParentDirSynced::try_from(parent).map(|_| ())
-    }
-
-    fn publish(&self, bytes: &[u8], mode: Option<u32>, published: &mut bool) -> io::Result<()> {
-        let parent = self
-            .0
+impl From<(&Path, &[u8], Option<u32>)> for AtomicPublication {
+    fn from((target, bytes, mode): (&Path, &[u8], Option<u32>)) -> Self {
+        let mut publication = Self {
+            published: false,
+            result: Ok(()),
+        };
+        let parent = target
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let existing_permissions = match mode {
             Some(_) => None,
-            None => fs::metadata(self.0)
+            None => fs::metadata(target)
                 .ok()
                 .map(|metadata| metadata.permissions()),
         };
-        fs::create_dir_all(parent)?;
-        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        if let Some(mode) = mode {
-            SecurePath::set_file_mode(temporary.as_file(), mode)?;
-        } else if let Some(permissions) = existing_permissions {
-            temporary.as_file().set_permissions(permissions)?;
+        if let Err(error) = fs::create_dir_all(parent) {
+            publication.result = Err(error);
+            return publication;
         }
-        temporary.write_all(bytes)?;
-        temporary.flush()?;
-        temporary.as_file().sync_all()?;
-        temporary.persist(self.0).map_err(|error| error.error)?;
-        *published = true;
-        ParentDirSynced::try_from(parent).map(|_| ())
+        let mut temporary = match tempfile::NamedTempFile::new_in(parent) {
+            Ok(temporary) => temporary,
+            Err(error) => {
+                publication.result = Err(error);
+                return publication;
+            }
+        };
+        let mode_result = if let Some(mode) = mode {
+            SecurePath::set_file_mode(temporary.as_file(), mode)
+        } else if let Some(permissions) = existing_permissions {
+            temporary.as_file().set_permissions(permissions)
+        } else {
+            Ok(())
+        };
+        if let Err(error) = mode_result
+            .and_then(|()| temporary.write_all(bytes))
+            .and_then(|()| temporary.flush())
+            .and_then(|()| temporary.as_file().sync_all())
+        {
+            publication.result = Err(error);
+            return publication;
+        }
+        if let Err(error) = temporary.persist(target) {
+            publication.result = Err(error.error);
+            return publication;
+        }
+        publication.published = true;
+        publication.result = ParentDirSynced::try_from(parent).map(|_| ());
+        publication
     }
 }
 

@@ -40,7 +40,7 @@ impl TryFrom<&Context> for ValidContext {
     fn try_from(context: &Context) -> Result<Self, Self::Error> {
         context.subject.validate()?;
         for (attribute, value) in &context.attributes {
-            attribute.validate(value)?;
+            ValidAttribute::try_from((*attribute, value))?;
         }
         Ok(Self)
     }
@@ -102,20 +102,24 @@ pub enum Attribute {
     Entitled,
 }
 
-impl Attribute {
-    pub(super) fn validate(self, value: &Value) -> Result<(), String> {
-        let valid = match (self, value) {
-            (Self::AppBuild, Value::Integer(build)) => *build >= 0,
-            (Self::Entitled, Value::Boolean(_)) => true,
-            (Self::AppBuild | Self::Entitled, _) => false,
+pub(super) struct ValidAttribute;
+
+impl TryFrom<(Attribute, &Value)> for ValidAttribute {
+    type Error = String;
+
+    fn try_from((attribute, value): (Attribute, &Value)) -> Result<Self, Self::Error> {
+        let valid = match (attribute, value) {
+            (Attribute::AppBuild, Value::Integer(build)) => *build >= 0,
+            (Attribute::Entitled, Value::Boolean(_)) => true,
+            (Attribute::AppBuild | Attribute::Entitled, _) => false,
             (_, Value::String(text)) => {
                 !text.is_empty() && text.len() <= 256 && !text.chars().any(char::is_control)
             }
             _ => false,
         };
         if !valid {
-            return Err(format!("invalid targeting attribute {self:?}"));
+            return Err(format!("invalid targeting attribute {attribute:?}"));
         }
-        Ok(())
+        Ok(Self)
     }
 }

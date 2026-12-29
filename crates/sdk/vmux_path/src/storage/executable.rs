@@ -66,12 +66,14 @@ impl Executable {
             .map(Self)
     }
 
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-
     pub fn into_path(self) -> PathBuf {
         self.0
+    }
+}
+
+impl AsRef<Path> for Executable {
+    fn as_ref(&self) -> &Path {
+        &self.0
     }
 }
 

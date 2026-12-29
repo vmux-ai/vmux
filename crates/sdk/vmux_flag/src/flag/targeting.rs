@@ -6,6 +6,7 @@ use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::context::ValidAttribute;
 use super::{Attribute, Context, FlagError, Subject, Value, ValueType};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,7 +89,7 @@ impl TryFrom<&Configuration> for ValidConfiguration {
             return Err("too many targeting rules".into());
         }
         for rule in &configuration.rules {
-            rule.validate(configuration.value.value_type())?;
+            ValidRule::try_from((rule, configuration.value.value_type()))?;
         }
         Ok(Self)
     }
@@ -106,30 +107,36 @@ pub struct Rule {
     pub variant: Option<String>,
 }
 
-impl Rule {
-    fn validate(&self, expected: ValueType) -> Result<(), String> {
-        self.value.validate().map_err(|error| error.to_string())?;
-        if self.value.value_type() != expected || self.conditions.len() > 32 {
+struct ValidRule;
+
+impl TryFrom<(&Rule, ValueType)> for ValidRule {
+    type Error = String;
+
+    fn try_from((rule, expected): (&Rule, ValueType)) -> Result<Self, Self::Error> {
+        rule.value.validate().map_err(|error| error.to_string())?;
+        if rule.value.value_type() != expected || rule.conditions.len() > 32 {
             return Err("incompatible targeting rule".into());
         }
-        if let Some(value) = &self.variant
+        if let Some(value) = &rule.variant
             && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
         {
             return Err("invalid flag variant or experiment generation".into());
         }
-        for condition in &self.conditions {
-            condition.validate()?;
+        for condition in &rule.conditions {
+            ValidCondition::try_from(condition)?;
         }
-        if let Some(rollout) = &self.rollout {
-            rollout.validate().map_err(|error| error.to_string())?;
+        if let Some(rollout) = &rule.rollout {
+            ValidRollout::try_from(rollout).map_err(|error| error.to_string())?;
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub(super) fn matches(&self, context: &Context, key: &str) -> Match {
+impl From<(&Rule, &Context, &str)> for Match {
+    fn from((rule, context, key): (&Rule, &Context, &str)) -> Self {
         let mut missing = false;
-        for condition in &self.conditions {
-            match condition.matches(context) {
+        for condition in &rule.conditions {
+            match Match::from((condition, context)) {
                 Match::Yes => {}
                 Match::No => return Match::No,
                 Match::MissingContext => missing = true,
@@ -138,8 +145,8 @@ impl Rule {
         if missing {
             return Match::MissingContext;
         }
-        if let Some(rollout) = &self.rollout
-            && !rollout.contains(key, &context.subject)
+        if let Some(rollout) = &rule.rollout
+            && !RolloutMatch::from((rollout, key, &context.subject)).0
         {
             return Match::No;
         }
@@ -155,64 +162,83 @@ pub struct Condition {
     pub values: Vec<Value>,
 }
 
-impl Condition {
-    fn validate(&self) -> Result<(), String> {
-        if self.values.is_empty() || self.values.len() > 64 {
+struct ValidCondition;
+
+impl TryFrom<&Condition> for ValidCondition {
+    type Error = String;
+
+    fn try_from(condition: &Condition) -> Result<Self, Self::Error> {
+        if condition.values.is_empty() || condition.values.len() > 64 {
             return Err("invalid targeting operand count".into());
         }
-        if !matches!(self.operator, Operator::OneOf | Operator::NotOneOf) && self.values.len() != 1
+        if !matches!(condition.operator, Operator::OneOf | Operator::NotOneOf)
+            && condition.values.len() != 1
         {
             return Err("targeting operator requires one operand".into());
         }
-        for value in &self.values {
-            self.attribute.validate(value)?;
+        for value in &condition.values {
+            ValidAttribute::try_from((condition.attribute, value))?;
         }
-        if self.operator == Operator::SemverMatches {
-            if self.attribute != Attribute::AppVersion {
+        if condition.operator == Operator::SemverMatches {
+            if condition.attribute != Attribute::AppVersion {
                 return Err("semantic-version targeting requires app_version".into());
             }
-            let Value::String(requirement) = &self.values[0] else {
+            let Value::String(requirement) = &condition.values[0] else {
                 return Err("semantic-version targeting requires a string".into());
             };
             semver::VersionReq::parse(requirement).map_err(|error| error.to_string())?;
         }
         if matches!(
-            self.operator,
+            condition.operator,
             Operator::Less | Operator::LessOrEqual | Operator::Greater | Operator::GreaterOrEqual
-        ) && matches!(self.values[0], Value::Boolean(_) | Value::Json(_))
+        ) && matches!(condition.values[0], Value::Boolean(_) | Value::Json(_))
         {
             return Err("targeting operand is not ordered".into());
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    fn matches(&self, context: &Context) -> Match {
-        let Some(actual) = context.attributes.get(&self.attribute) else {
+impl From<(&Condition, &Context)> for Match {
+    fn from((condition, context): (&Condition, &Context)) -> Self {
+        let Some(actual) = context.attributes.get(&condition.attribute) else {
             return Match::MissingContext;
         };
-        let Some(expected) = self.values.first() else {
+        let Some(expected) = condition.values.first() else {
             return Match::No;
         };
         if actual.value_type() != expected.value_type() {
             return Match::MissingContext;
         }
-        let matches = match self.operator {
+        let matches = match condition.operator {
             Operator::Equal => actual == expected,
             Operator::NotEqual => actual != expected,
-            Operator::OneOf => self.values.contains(actual),
-            Operator::NotOneOf => !self.values.contains(actual),
-            Operator::Less => Self::compare(actual, expected) == Some(Ordering::Less),
-            Operator::LessOrEqual => {
+            Operator::OneOf => condition.values.contains(actual),
+            Operator::NotOneOf => !condition.values.contains(actual),
+            Operator::Less
+            | Operator::LessOrEqual
+            | Operator::Greater
+            | Operator::GreaterOrEqual => {
+                let ordering = match (actual, expected) {
+                    (Value::String(actual), Value::String(expected)) => Some(actual.cmp(expected)),
+                    (Value::Integer(actual), Value::Integer(expected)) => {
+                        Some(actual.cmp(expected))
+                    }
+                    (Value::Float(actual), Value::Float(expected)) => actual.partial_cmp(expected),
+                    _ => None,
+                };
                 matches!(
-                    Self::compare(actual, expected),
-                    Some(Ordering::Less | Ordering::Equal)
-                )
-            }
-            Operator::Greater => Self::compare(actual, expected) == Some(Ordering::Greater),
-            Operator::GreaterOrEqual => {
-                matches!(
-                    Self::compare(actual, expected),
-                    Some(Ordering::Greater | Ordering::Equal)
+                    (condition.operator, ordering),
+                    (Operator::Less, Some(Ordering::Less))
+                        | (
+                            Operator::LessOrEqual,
+                            Some(Ordering::Less | Ordering::Equal)
+                        )
+                        | (Operator::Greater, Some(Ordering::Greater))
+                        | (
+                            Operator::GreaterOrEqual,
+                            Some(Ordering::Greater | Ordering::Equal)
+                        )
                 )
             }
             Operator::SemverMatches => {
@@ -229,15 +255,6 @@ impl Condition {
             }
         };
         if matches { Match::Yes } else { Match::No }
-    }
-
-    fn compare(actual: &Value, expected: &Value) -> Option<Ordering> {
-        match (actual, expected) {
-            (Value::String(actual), Value::String(expected)) => Some(actual.cmp(expected)),
-            (Value::Integer(actual), Value::Integer(expected)) => Some(actual.cmp(expected)),
-            (Value::Float(actual), Value::Float(expected)) => actual.partial_cmp(expected),
-            _ => None,
-        }
     }
 }
 
@@ -262,33 +279,45 @@ pub struct Rollout {
     pub percent: u16,
 }
 
-impl Rollout {
-    pub fn validate(&self) -> Result<(), FlagError> {
-        if self.salt.is_empty()
-            || self.salt.len() > 128
-            || self.salt.chars().any(char::is_control)
-            || self.percent > 10000
+struct ValidRollout;
+
+impl TryFrom<&Rollout> for ValidRollout {
+    type Error = FlagError;
+
+    fn try_from(rollout: &Rollout) -> Result<Self, Self::Error> {
+        if rollout.salt.is_empty()
+            || rollout.salt.len() > 128
+            || rollout.salt.chars().any(char::is_control)
+            || rollout.percent > 10000
         {
             return Err(FlagError::InvalidRollout);
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn bucket(&self, key: &str, subject: &Subject) -> u16 {
+struct RolloutBucket(u16);
+
+impl From<(&Rollout, &str, &Subject)> for RolloutBucket {
+    fn from((rollout, key, subject): (&Rollout, &str, &Subject)) -> Self {
         let mut hash = Sha256::new();
-        for field in [key, &self.salt, subject.kind.as_str(), &subject.key] {
+        for field in [key, &rollout.salt, subject.kind.as_str(), &subject.key] {
             hash.update((field.len() as u64).to_be_bytes());
             hash.update(field.as_bytes());
         }
         let bytes: [u8; 8] = hash.finalize()[..8].try_into().expect("SHA-256 prefix");
-        (u64::from_be_bytes(bytes) % 10000) as u16
+        Self((u64::from_be_bytes(bytes) % 10000) as u16)
     }
+}
 
-    pub fn contains(&self, key: &str, subject: &Subject) -> bool {
-        if self.validate().is_err() || subject.validate().is_err() {
-            return false;
+struct RolloutMatch(bool);
+
+impl From<(&Rollout, &str, &Subject)> for RolloutMatch {
+    fn from((rollout, key, subject): (&Rollout, &str, &Subject)) -> Self {
+        if ValidRollout::try_from(rollout).is_err() || subject.validate().is_err() {
+            return Self(false);
         }
-        self.bucket(key, subject) < self.percent
+        Self(RolloutBucket::from((rollout, key, subject)).0 < rollout.percent)
     }
 }
 
@@ -346,14 +375,14 @@ mod tests {
                 salt: salt.into(),
                 percent: 0,
             };
-            assert_eq!(rollout.bucket(key, &subject), expected);
-            assert!(!rollout.contains(key, &subject));
+            assert_eq!(RolloutBucket::from((&rollout, key, &subject)).0, expected);
+            assert!(!RolloutMatch::from((&rollout, key, &subject)).0);
             rollout.percent = expected;
-            assert!(!rollout.contains(key, &subject));
+            assert!(!RolloutMatch::from((&rollout, key, &subject)).0);
             rollout.percent = expected + 1;
-            assert!(rollout.contains(key, &subject));
+            assert!(RolloutMatch::from((&rollout, key, &subject)).0);
             rollout.percent = 10000;
-            assert!(rollout.contains(key, &subject));
+            assert!(RolloutMatch::from((&rollout, key, &subject)).0);
         }
     }
 

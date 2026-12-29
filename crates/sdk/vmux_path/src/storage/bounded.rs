@@ -13,45 +13,43 @@ pub struct BoundedFile {
 
 impl BoundedFile {
     pub fn read_regular(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<Vec<u8>> {
-        Self::at(path, max_bytes).reader().read_bytes(false)
+        Vec::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
     }
 
     pub fn read_regular_to_string(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<String> {
-        Self::at(path, max_bytes).reader().read_utf8(false)
+        String::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
     }
 
     pub fn read_optional_regular(
         path: impl AsRef<Path>,
         max_bytes: u64,
     ) -> io::Result<Option<Vec<u8>>> {
-        Self::at(path, max_bytes)
-            .reader()
-            .read_optional_bytes(false)
+        Option::<Vec<u8>>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
     }
 
     pub fn read_optional_regular_to_string(
         path: impl AsRef<Path>,
         max_bytes: u64,
     ) -> io::Result<Option<String>> {
-        Self::at(path, max_bytes).reader().read_optional_utf8(false)
+        Option::<String>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), false))
     }
 
     pub fn read_optional_following_symlinks_to_string(
         path: impl AsRef<Path>,
         max_bytes: u64,
     ) -> io::Result<Option<String>> {
-        Self::at(path, max_bytes).reader().read_optional_utf8(true)
+        Option::<String>::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
     }
 
     pub fn read_following_symlinks(path: impl AsRef<Path>, max_bytes: u64) -> io::Result<Vec<u8>> {
-        Self::at(path, max_bytes).reader().read_bytes(true)
+        Vec::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
     }
 
     pub fn read_following_symlinks_to_string(
         path: impl AsRef<Path>,
         max_bytes: u64,
     ) -> io::Result<String> {
-        Self::at(path, max_bytes).reader().read_utf8(true)
+        String::try_from(BoundedRead(&Self::from((path.as_ref(), max_bytes)), true))
     }
 
     pub fn read_decoded<T, E>(
@@ -95,35 +93,7 @@ impl BoundedFile {
     }
 
     pub fn sync_regular(path: impl AsRef<Path>) -> io::Result<()> {
-        BoundedReader::sync_regular(path.as_ref())
-    }
-
-    pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
-        ParentDirSynced::try_from(path.as_ref()).map(|_| ())
-    }
-
-    fn at(path: impl AsRef<Path>, max_bytes: u64) -> Self {
-        Self {
-            path: path.as_ref().to_path_buf(),
-            max_bytes,
-        }
-    }
-
-    fn reader(&self) -> BoundedReader<'_> {
-        BoundedReader {
-            path: &self.path,
-            max_bytes: self.max_bytes,
-        }
-    }
-}
-
-struct BoundedReader<'a> {
-    path: &'a Path,
-    max_bytes: u64,
-}
-
-impl BoundedReader<'_> {
-    fn sync_regular(path: &Path) -> io::Result<()> {
+        let path = path.as_ref();
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = RegularOpenFlagsApplied::from((&mut options, false));
@@ -140,38 +110,38 @@ impl BoundedReader<'_> {
         }
         Ok(())
     }
-    fn read_utf8(&self, follow_symlinks: bool) -> io::Result<String> {
-        String::from_utf8(self.read_bytes(follow_symlinks)?)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-    }
 
-    fn read_optional_bytes(&self, follow_symlinks: bool) -> io::Result<Option<Vec<u8>>> {
-        match self.read_bytes(follow_symlinks) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+    pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
+        ParentDirSynced::try_from(path.as_ref()).map(|_| ())
+    }
+}
+
+impl From<(&Path, u64)> for BoundedFile {
+    fn from((path, max_bytes): (&Path, u64)) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            max_bytes,
         }
     }
+}
 
-    fn read_optional_utf8(&self, follow_symlinks: bool) -> io::Result<Option<String>> {
-        self.read_optional_bytes(follow_symlinks)?
-            .map(|bytes| {
-                String::from_utf8(bytes)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-            })
-            .transpose()
-    }
+struct BoundedRead<'a>(&'a BoundedFile, bool);
 
-    fn read_bytes(&self, follow_symlinks: bool) -> io::Result<Vec<u8>> {
+impl TryFrom<BoundedRead<'_>> for Vec<u8> {
+    type Error = io::Error;
+
+    fn try_from(BoundedRead(file, follow_symlinks): BoundedRead<'_>) -> io::Result<Self> {
+        let path = file.path.as_path();
+        let max_bytes = file.max_bytes;
         if !follow_symlinks {
-            let pre_meta = fs::symlink_metadata(self.path)?;
+            let pre_meta = fs::symlink_metadata(path)?;
             if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "path must be a regular file",
                 ));
             }
-            if pre_meta.len() > self.max_bytes {
+            if pre_meta.len() > max_bytes {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "file exceeds size limit",
@@ -181,30 +151,65 @@ impl BoundedReader<'_> {
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = RegularOpenFlagsApplied::from((&mut options, follow_symlinks));
-        let file = options.open(self.path)?;
-        let metadata = file.metadata()?;
+        let opened = options.open(path)?;
+        let metadata = opened.metadata()?;
         if !metadata.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "path must be a regular file",
             ));
         }
-        if metadata.len() > self.max_bytes {
+        if metadata.len() > max_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "file exceeds size limit",
             ));
         }
         let mut bytes = Vec::with_capacity(metadata.len() as usize);
-        file.take(self.max_bytes.saturating_add(1))
+        opened
+            .take(max_bytes.saturating_add(1))
             .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > self.max_bytes {
+        if bytes.len() as u64 > max_bytes {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "file exceeds size limit",
             ));
         }
         Ok(bytes)
+    }
+}
+
+impl TryFrom<BoundedRead<'_>> for String {
+    type Error = io::Error;
+
+    fn try_from(read: BoundedRead<'_>) -> io::Result<Self> {
+        Self::from_utf8(Vec::try_from(read)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+impl TryFrom<BoundedRead<'_>> for Option<Vec<u8>> {
+    type Error = io::Error;
+
+    fn try_from(read: BoundedRead<'_>) -> io::Result<Self> {
+        match Vec::try_from(read) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+impl TryFrom<BoundedRead<'_>> for Option<String> {
+    type Error = io::Error;
+
+    fn try_from(read: BoundedRead<'_>) -> io::Result<Self> {
+        Option::<Vec<u8>>::try_from(read)?
+            .map(|bytes| {
+                String::from_utf8(bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            })
+            .transpose()
     }
 }
 

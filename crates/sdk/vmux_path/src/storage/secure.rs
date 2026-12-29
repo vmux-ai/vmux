@@ -14,7 +14,7 @@ impl SecurePath {
     pub const PRIVATE_FILE_MODE: u32 = 0o600;
 
     pub fn ensure_private_dir(path: impl AsRef<Path>) -> io::Result<()> {
-        Self::ensure_dir_with_mode(path, Self::PRIVATE_DIR_MODE)
+        DirAllCreatedWithMode::try_from((path.as_ref(), Self::PRIVATE_DIR_MODE)).map(|_| ())
     }
 
     pub fn ensure_private_parent(path: impl AsRef<Path>) -> io::Result<()> {
@@ -26,10 +26,6 @@ impl SecurePath {
             return Ok(());
         };
         Self::ensure_private_dir(parent)
-    }
-
-    pub fn ensure_dir_with_mode(path: impl AsRef<Path>, mode: u32) -> io::Result<()> {
-        DirAllCreatedWithMode::try_from((path.as_ref(), mode)).map(|_| ())
     }
 
     pub fn restrict_dir(path: impl AsRef<Path>) -> io::Result<()> {
@@ -48,16 +44,8 @@ impl SecurePath {
         FilePermissionsModeSet::try_from((file, mode)).map(|_| ())
     }
 
-    pub fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
-        let _ = CreateModeApplied::from((options, mode));
-    }
-
     pub fn apply_private_create_mode(options: &mut OpenOptions) {
         let _ = CreateModeApplied::from((options, Self::PRIVATE_FILE_MODE));
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
     }
 }
 
@@ -81,7 +69,7 @@ impl From<SecurePath> for PathBuf {
 
 impl AsRef<Path> for SecurePath {
     fn as_ref(&self) -> &Path {
-        self.as_path()
+        &self.0
     }
 }
 

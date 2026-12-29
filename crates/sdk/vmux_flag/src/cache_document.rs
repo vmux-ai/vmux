@@ -32,32 +32,41 @@ impl Envelope {
             clear: None,
         }
     }
+}
 
-    fn validate(&self) -> Result<(), String> {
-        if !matches!(self.schema_version, 1 | 2)
-            || self.snapshots.len() > 256
-            || self.retained.len() > 2048
-            || self.assignments.len() > 4096
+struct ValidEnvelope;
+
+impl TryFrom<&Envelope> for ValidEnvelope {
+    type Error = String;
+
+    fn try_from(envelope: &Envelope) -> Result<Self, Self::Error> {
+        if !matches!(envelope.schema_version, 1 | 2)
+            || envelope.snapshots.len() > 256
+            || envelope.retained.len() > 2048
+            || envelope.assignments.len() > 4096
         {
             return Err("unsupported or oversized feature cache".into());
         }
-        if self.sequence == 0
-            && (self.operation.is_some()
-                || !self.snapshots.is_empty()
-                || !self.retained.is_empty()
-                || !self.assignments.is_empty())
+        if envelope.sequence == 0
+            && (envelope.operation.is_some()
+                || !envelope.snapshots.is_empty()
+                || !envelope.retained.is_empty()
+                || !envelope.assignments.is_empty())
         {
             return Err("nonempty feature cache needs a storage sequence".into());
         }
-        if self.sequence > 0 && self.operation.is_none() {
+        if envelope.sequence > 0 && envelope.operation.is_none() {
             return Err("committed feature cache needs an operation identity".into());
         }
-        let mut snapshots = BTreeSet::new();
-        if let Some(clear) = &self.clear {
-            clear.validate(&self.snapshots, &self.retained)?;
+        if let Some(clear) = &envelope.clear {
+            ValidClearJournal::try_from((
+                clear,
+                envelope.snapshots.as_slice(),
+                envelope.retained.as_slice(),
+            ))?;
         }
         let mut assignments = BTreeSet::new();
-        for assignment in &self.assignments {
+        for assignment in &envelope.assignments {
             ValidatedAssignment::try_from(assignment)?;
             let key = (
                 &assignment.environment,
@@ -70,7 +79,8 @@ impl Envelope {
                 return Err("duplicate experiment assignment".into());
             }
         }
-        for snapshot in &self.snapshots {
+        let mut snapshots = BTreeSet::new();
+        for snapshot in &envelope.snapshots {
             let doc = &snapshot.document;
             if snapshot.identity.is_empty()
                 || snapshot.identity.len() > 256
@@ -81,7 +91,8 @@ impl Envelope {
                 return Err("invalid or duplicate cached snapshot partition".into());
             }
         }
-        RetainedRecords(&self.retained).validate()
+        ValidRetainedRecords::try_from(envelope.retained.as_slice())?;
+        Ok(Self)
     }
 }
 
@@ -93,7 +104,7 @@ impl TryFrom<&[u8]> for Envelope {
             return Err("feature cache exceeds 16 MiB".into());
         }
         let envelope: Self = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
-        envelope.validate()?;
+        ValidEnvelope::try_from(&envelope)?;
         Ok(envelope)
     }
 }
@@ -102,7 +113,7 @@ impl TryFrom<&Envelope> for Vec<u8> {
     type Error = String;
 
     fn try_from(envelope: &Envelope) -> Result<Self, Self::Error> {
-        envelope.validate()?;
+        ValidEnvelope::try_from(envelope)?;
         let bytes = serde_json::to_vec(envelope).map_err(|error| error.to_string())?;
         if bytes.len() > 16 * 1024 * 1024 {
             return Err("feature cache exceeds 16 MiB".into());
@@ -111,12 +122,14 @@ impl TryFrom<&Envelope> for Vec<u8> {
     }
 }
 
-struct RetainedRecords<'a>(&'a [OffRecord]);
+struct ValidRetainedRecords;
 
-impl RetainedRecords<'_> {
-    fn validate(self) -> Result<(), String> {
+impl TryFrom<&[OffRecord]> for ValidRetainedRecords {
+    type Error = String;
+
+    fn try_from(records: &[OffRecord]) -> Result<Self, Self::Error> {
         let mut seen = BTreeSet::new();
-        for record in self.0 {
+        for record in records {
             if record.environment.is_empty()
                 || record.environment.len() > 64
                 || record.installation.is_empty()
@@ -132,7 +145,7 @@ impl RetainedRecords<'_> {
                 return Err("invalid or duplicate retained disable".into());
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -145,27 +158,33 @@ pub(crate) struct ClearJournal {
     pub(crate) admitted: bool,
 }
 
-impl ClearJournal {
-    fn validate(&self, snapshots: &[SavedSnapshot], retained: &[OffRecord]) -> Result<(), String> {
+struct ValidClearJournal;
+
+impl TryFrom<(&ClearJournal, &[SavedSnapshot], &[OffRecord])> for ValidClearJournal {
+    type Error = String;
+
+    fn try_from(
+        (journal, snapshots, retained): (&ClearJournal, &[SavedSnapshot], &[OffRecord]),
+    ) -> Result<Self, Self::Error> {
         let valid_snapshot = snapshots.iter().any(|snapshot| {
-            snapshot.document.environment == self.previous.environment
-                && snapshot.document.revision == self.revision
+            snapshot.document.environment == journal.previous.environment
+                && snapshot.document.revision == journal.revision
         });
-        let valid_retained = self.admitted
+        let valid_retained = journal.admitted
             || retained.iter().any(|record| {
-                record.environment == self.previous.environment
-                    && record.installation == self.previous.installation
-                    && record.flag == self.previous.flag
-                    && record.revision >= self.previous.revision
+                record.environment == journal.previous.environment
+                    && record.installation == journal.previous.installation
+                    && record.flag == journal.previous.flag
+                    && record.revision >= journal.previous.revision
             });
-        if self.operation.is_nil()
-            || self.revision <= self.previous.revision
+        if journal.operation.is_nil()
+            || journal.revision <= journal.previous.revision
             || !valid_snapshot
             || !valid_retained
         {
             return Err("invalid retained-disable clear journal".into());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

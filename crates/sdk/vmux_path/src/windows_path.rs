@@ -18,78 +18,106 @@ impl<'a> WindowsPath<'a> {
         Self(raw)
     }
 
-    pub fn kind(self) -> WindowsPathKind {
-        let raw = self.0;
-        if raw.starts_with(r"\\?\") || raw.starts_with(r"\\.\") {
-            return WindowsPathKind::ExtendedLength;
-        }
-        if Self::parse_unc_prefix(raw).is_some() {
-            return WindowsPathKind::Unc;
-        }
-        let bytes = raw.as_bytes();
-        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-            return if bytes.get(2).is_some_and(|b| matches!(b, b'\\' | b'/')) {
-                WindowsPathKind::DriveAbsolute
-            } else {
-                WindowsPathKind::DriveRelative
-            };
-        }
-        if raw.starts_with('\\') {
-            WindowsPathKind::RootRelative
-        } else {
-            WindowsPathKind::Relative
-        }
-    }
-
     pub fn is_windows_absolute(self) -> bool {
         matches!(
-            self.kind(),
+            WindowsPathKind::from(self),
             WindowsPathKind::DriveAbsolute | WindowsPathKind::Unc | WindowsPathKind::ExtendedLength
         )
     }
+}
 
-    pub fn strip_extended_prefix(self) -> String {
-        if let Some(rest) = self.0.strip_prefix(r"\\?\UNC\") {
-            return format!(r"\\{rest}");
-        }
-        if let Some(rest) = self.0.strip_prefix(r"\\?\") {
-            return rest.to_string();
-        }
-        self.0.to_string()
-    }
+struct UncPrefix<'a> {
+    #[cfg(test)]
+    server: &'a str,
+    #[cfg(test)]
+    share: &'a str,
+    tail: &'a str,
+}
 
-    pub fn normalize_lexical(self) -> String {
-        NormalizedWindowsPath::from(self).0
-    }
+impl<'a> TryFrom<&'a str> for UncPrefix<'a> {
+    type Error = ();
 
-    pub(crate) fn parse_unc_prefix(raw: &str) -> Option<(&str, &str, &str)> {
-        let rest = raw.strip_prefix(r"\\").or_else(|| raw.strip_prefix("//"))?;
+    fn try_from(raw: &'a str) -> Result<Self, Self::Error> {
+        let rest = raw
+            .strip_prefix(r"\\")
+            .or_else(|| raw.strip_prefix("//"))
+            .ok_or(())?;
         if rest.starts_with("?\\") || rest.starts_with(".\\") || rest.starts_with(['\\', '/']) {
-            return None;
+            return Err(());
         }
-        let (server, after_server) = rest.split_once(['\\', '/'])?;
+        let (server, after_server) = rest.split_once(['\\', '/']).ok_or(())?;
         if server.is_empty() {
-            return None;
+            return Err(());
         }
         let (share, tail) = after_server
             .split_once(['\\', '/'])
             .unwrap_or((after_server, ""));
-        (!share.is_empty()).then_some((server, share, tail))
+        if share.is_empty() {
+            return Err(());
+        }
+        Ok(Self {
+            #[cfg(test)]
+            server,
+            #[cfg(test)]
+            share,
+            tail,
+        })
     }
 }
 
+impl From<WindowsPath<'_>> for WindowsPathKind {
+    fn from(path: WindowsPath<'_>) -> Self {
+        let raw = path.0;
+        if raw.starts_with(r"\\?\") || raw.starts_with(r"\\.\") {
+            return Self::ExtendedLength;
+        }
+        if UncPrefix::try_from(raw).is_ok() {
+            return Self::Unc;
+        }
+        let bytes = raw.as_bytes();
+        if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+            return if bytes.get(2).is_some_and(|b| matches!(b, b'\\' | b'/')) {
+                Self::DriveAbsolute
+            } else {
+                Self::DriveRelative
+            };
+        }
+        if raw.starts_with('\\') {
+            Self::RootRelative
+        } else {
+            Self::Relative
+        }
+    }
+}
+
+struct StrippedWindowsPath(String);
+
+impl From<WindowsPath<'_>> for StrippedWindowsPath {
+    fn from(path: WindowsPath<'_>) -> Self {
+        if let Some(rest) = path.0.strip_prefix(r"\\?\UNC\") {
+            return Self(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = path.0.strip_prefix(r"\\?\") {
+            return Self(rest.to_string());
+        }
+        Self(path.0.to_string())
+    }
+}
+
+#[cfg(test)]
 struct NormalizedWindowsPath(String);
 
+#[cfg(test)]
 impl From<WindowsPath<'_>> for NormalizedWindowsPath {
     fn from(path: WindowsPath<'_>) -> Self {
         let raw = path.0;
-        let (prefix, rest, rooted) = match path.kind() {
+        let (prefix, rest, rooted) = match WindowsPathKind::from(path) {
             WindowsPathKind::ExtendedLength => return Self(raw.to_string()),
             WindowsPathKind::Unc => {
-                let Some((server, share, tail)) = WindowsPath::parse_unc_prefix(raw) else {
+                let Ok(unc) = UncPrefix::try_from(raw) else {
                     return Self(raw.replace('/', r"\"));
                 };
-                (format!(r"\\{server}\{share}"), tail, true)
+                (format!(r"\\{}\{}", unc.server, unc.share), unc.tail, true)
             }
             WindowsPathKind::DriveAbsolute => {
                 let drive = raw.as_bytes()[0].to_ascii_uppercase() as char;
@@ -145,12 +173,12 @@ impl<'a> WindowsPathValidator<'a> {
     }
 
     pub fn has_reserved_component(self) -> bool {
-        let stripped = WindowsPath::new(self.0).strip_extended_prefix();
-        let tail = match WindowsPath::new(&stripped).kind() {
+        let stripped = StrippedWindowsPath::from(WindowsPath::new(self.0)).0;
+        let tail = match WindowsPathKind::from(WindowsPath::new(&stripped)) {
             WindowsPathKind::DriveAbsolute => stripped.get(3..).unwrap_or_default(),
             WindowsPathKind::DriveRelative => stripped.get(2..).unwrap_or_default(),
-            WindowsPathKind::Unc => WindowsPath::parse_unc_prefix(&stripped)
-                .map(|(_, _, rest)| rest)
+            WindowsPathKind::Unc => UncPrefix::try_from(stripped.as_str())
+                .map(|unc| unc.tail)
                 .unwrap_or(&stripped),
             WindowsPathKind::RootRelative => stripped.get(1..).unwrap_or_default(),
             WindowsPathKind::ExtendedLength | WindowsPathKind::Relative => &stripped,
@@ -163,7 +191,16 @@ impl<'a> WindowsPathValidator<'a> {
                 return true;
             }
             let stem = component.split('.').next().unwrap_or(component);
-            if Self::is_reserved_device_stem(stem) {
+            let stem_bytes = stem.as_bytes();
+            let reserved = stem.eq_ignore_ascii_case("CON")
+                || stem.eq_ignore_ascii_case("PRN")
+                || stem.eq_ignore_ascii_case("AUX")
+                || stem.eq_ignore_ascii_case("NUL")
+                || (stem_bytes.len() == 4
+                    && matches!(stem_bytes[3], b'1'..=b'9')
+                    && (stem_bytes[..3].eq_ignore_ascii_case(b"COM")
+                        || stem_bytes[..3].eq_ignore_ascii_case(b"LPT")));
+            if reserved {
                 return true;
             }
         }
@@ -191,20 +228,6 @@ impl<'a> WindowsPathValidator<'a> {
         }
         None
     }
-
-    fn is_reserved_device_stem(stem: &str) -> bool {
-        if stem.eq_ignore_ascii_case("CON")
-            || stem.eq_ignore_ascii_case("PRN")
-            || stem.eq_ignore_ascii_case("AUX")
-            || stem.eq_ignore_ascii_case("NUL")
-        {
-            return true;
-        }
-        let bytes = stem.as_bytes();
-        bytes.len() == 4
-            && matches!(bytes[3], b'1'..=b'9')
-            && (bytes[..3].eq_ignore_ascii_case(b"COM") || bytes[..3].eq_ignore_ascii_case(b"LPT"))
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -217,29 +240,12 @@ impl<'a> WindowsPathExt<'a> {
         Self(pathext)
     }
 
-    pub fn extensions(self) -> Vec<&'a str> {
-        let mut exts = Vec::new();
-        if let Some(raw) = self.0 {
-            for item in raw.split(';') {
-                let trimmed = item.trim();
-                if trimmed.starts_with('.') && trimmed.len() > 1 {
-                    exts.push(trimmed);
-                }
-            }
-        }
-        if exts.is_empty() {
-            Self::DEFAULT_EXTENSIONS.to_vec()
-        } else {
-            exts
-        }
-    }
-
     pub fn matches_path(self, path: &Path) -> bool {
         let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
             return false;
         };
         let dotted = format!(".{ext}");
-        self.extensions()
+        Vec::from(self)
             .into_iter()
             .any(|candidate| candidate.eq_ignore_ascii_case(&dotted))
     }
@@ -252,11 +258,30 @@ impl<'a> WindowsPathExt<'a> {
             results.push(direct);
         }
         if !has_known_ext {
-            for ext in self.extensions() {
+            for ext in Vec::from(self) {
                 results.push(directory.join(format!("{command}{ext}")));
             }
         }
         results
+    }
+}
+
+impl<'a> From<WindowsPathExt<'a>> for Vec<&'a str> {
+    fn from(pathext: WindowsPathExt<'a>) -> Self {
+        let mut exts = Self::new();
+        if let Some(raw) = pathext.0 {
+            for item in raw.split(';') {
+                let trimmed = item.trim();
+                if trimmed.starts_with('.') && trimmed.len() > 1 {
+                    exts.push(trimmed);
+                }
+            }
+        }
+        if exts.is_empty() {
+            WindowsPathExt::DEFAULT_EXTENSIONS.to_vec()
+        } else {
+            exts
+        }
     }
 }
 
@@ -292,35 +317,35 @@ mod tests {
     #[test]
     fn classifies_drive_unc_extended_and_relative_windows_paths() {
         assert_eq!(
-            WindowsPath::new(r"C:\Users\me\repo").kind(),
+            WindowsPathKind::from(WindowsPath::new(r"C:\Users\me\repo")),
             WindowsPathKind::DriveAbsolute
         );
         assert_eq!(
-            WindowsPath::new("d:/work/file.rs").kind(),
+            WindowsPathKind::from(WindowsPath::new("d:/work/file.rs")),
             WindowsPathKind::DriveAbsolute
         );
         assert_eq!(
-            WindowsPath::new("C:relative/path").kind(),
+            WindowsPathKind::from(WindowsPath::new("C:relative/path")),
             WindowsPathKind::DriveRelative
         );
         assert_eq!(
-            WindowsPath::new(r"\\fileserver\share\dir").kind(),
+            WindowsPathKind::from(WindowsPath::new(r"\\fileserver\share\dir")),
             WindowsPathKind::Unc
         );
         assert_eq!(
-            WindowsPath::new("//fileserver/share/dir").kind(),
+            WindowsPathKind::from(WindowsPath::new("//fileserver/share/dir")),
             WindowsPathKind::Unc
         );
         assert_eq!(
-            WindowsPath::new(r"\\?\C:\Users\me").kind(),
+            WindowsPathKind::from(WindowsPath::new(r"\\?\C:\Users\me")),
             WindowsPathKind::ExtendedLength
         );
         assert_eq!(
-            WindowsPath::new(r"\Windows\System32").kind(),
+            WindowsPathKind::from(WindowsPath::new(r"\Windows\System32")),
             WindowsPathKind::RootRelative
         );
         assert_eq!(
-            WindowsPath::new(r"src\lib.rs").kind(),
+            WindowsPathKind::from(WindowsPath::new(r"src\lib.rs")),
             WindowsPathKind::Relative
         );
         assert!(WindowsPath::new(r"C:\Users\me").is_windows_absolute());
@@ -332,25 +357,31 @@ mod tests {
     #[test]
     fn normalizes_separators_and_parent_traversal_within_drive_and_unc_roots() {
         assert_eq!(
-            WindowsPath::new("c:/Users/me//docs/../repo/./src").normalize_lexical(),
+            NormalizedWindowsPath::from(WindowsPath::new("c:/Users/me//docs/../repo/./src")).0,
             r"C:\Users\me\repo\src"
         );
         assert_eq!(
-            WindowsPath::new(r"c:\..\..\Windows").normalize_lexical(),
+            NormalizedWindowsPath::from(WindowsPath::new(r"c:\..\..\Windows")).0,
             r"C:\Windows"
         );
         assert_eq!(
-            WindowsPath::new(r"\\server\share\a\b\..\..\..\c").normalize_lexical(),
+            NormalizedWindowsPath::from(WindowsPath::new(r"\\server\share\a\b\..\..\..\c")).0,
             r"\\server\share\c"
         );
-        assert_eq!(WindowsPath::new("a/b/../c").normalize_lexical(), r"a\c");
-        assert_eq!(WindowsPath::new(r"..\a\..\b").normalize_lexical(), r"..\b");
         assert_eq!(
-            WindowsPath::new(r"\\?\C:\Users\me").strip_extended_prefix(),
+            NormalizedWindowsPath::from(WindowsPath::new("a/b/../c")).0,
+            r"a\c"
+        );
+        assert_eq!(
+            NormalizedWindowsPath::from(WindowsPath::new(r"..\a\..\b")).0,
+            r"..\b"
+        );
+        assert_eq!(
+            StrippedWindowsPath::from(WindowsPath::new(r"\\?\C:\Users\me")).0,
             r"C:\Users\me"
         );
         assert_eq!(
-            WindowsPath::new(r"\\?\UNC\server\share\file.txt").strip_extended_prefix(),
+            StrippedWindowsPath::from(WindowsPath::new(r"\\?\UNC\server\share\file.txt")).0,
             r"\\server\share\file.txt"
         );
     }
