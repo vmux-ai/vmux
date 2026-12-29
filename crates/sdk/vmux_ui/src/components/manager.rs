@@ -33,14 +33,6 @@ struct SidebarState {
     open: Signal<bool>,
 }
 
-impl SidebarState {
-    fn is_open() -> bool {
-        try_consume_context::<Self>()
-            .map(|state| (state.open)())
-            .unwrap_or(true)
-    }
-}
-
 const NARROW_SIDEBAR_THRESHOLD_PX: f64 = 560.0;
 
 #[component]
@@ -199,7 +191,7 @@ pub fn WorkspaceLayout(
 
 #[component]
 pub fn ManagerSidebarSection(title: String, children: Element) -> Element {
-    let open = SidebarState::is_open();
+    let open = try_consume_context::<SidebarState>().is_none_or(|state| (state.open)());
     let duration = crate::motion::Motion::LAYOUT_MS;
     let height = if open { 24 } else { 0 };
     let padding = if open { 4 } else { 0 };
@@ -230,7 +222,7 @@ pub fn ManagerSidebarItem(
     #[props(default)] dot: String,
     onclick: EventHandler<MouseEvent>,
 ) -> Element {
-    let open = SidebarState::is_open();
+    let open = try_consume_context::<SidebarState>().is_none_or(|state| (state.open)());
     let duration = crate::motion::Motion::LAYOUT_MS;
     let gap = if open { 8 } else { 0 };
     let opacity = if open { 1 } else { 0 };

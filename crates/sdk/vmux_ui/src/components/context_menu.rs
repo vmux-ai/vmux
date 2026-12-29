@@ -65,39 +65,7 @@ struct ContextMenuState {
     disabled: ReadSignal<bool>,
     roving_loop: ReadSignal<bool>,
     on_open_change: Callback<bool>,
-}
-
-impl ContextMenuState {
-    fn open_at(mut self, position: (i32, i32)) {
-        self.position.set(position);
-        let activation = *self.activation.peek();
-        self.activation.set(activation.wrapping_add(1));
-        self.focused.set(None);
-        self.set_open(true);
-    }
-
-    fn set_open(mut self, open: bool) {
-        self.open.set(open);
-        if !open {
-            self.focused.set(None);
-            self.next_index.set(0);
-            self.max_index.set(0);
-        }
-        self.on_open_change.call(open);
-    }
-}
-
-#[derive(Clone)]
-struct ContextMenuOverlay(String);
-
-impl ContextMenuOverlay {
-    fn next() -> Self {
-        Self(format!("vmux-context-menu-{}", current_scope_id().0))
-    }
-
-    fn id(&self) -> String {
-        self.0.clone()
-    }
+    set_open: Callback<bool>,
 }
 
 #[component]
@@ -110,6 +78,18 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
     let max_index = use_signal(|| 0usize);
     let next_index = use_signal(|| 0usize);
     let on_open_change = use_callback(move |next: bool| props.on_open_change.call(next));
+    let set_open = use_callback(move |next: bool| {
+        open.set(next);
+        if !next {
+            let mut focused = focused;
+            let mut next_index = next_index;
+            let mut max_index = max_index;
+            focused.set(None);
+            next_index.set(0);
+            max_index.set(0);
+        }
+        on_open_change.call(next);
+    });
     let state = use_context_provider(|| ContextMenuState {
         open,
         position,
@@ -120,6 +100,7 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
         disabled: props.disabled,
         roving_loop: props.roving_loop,
         on_open_change,
+        set_open,
     });
 
     use_effect(move || {
@@ -153,7 +134,7 @@ pub fn ContextMenu(props: ContextMenuProps) -> Element {
 
 #[component]
 pub fn ContextMenuTrigger(props: ContextMenuTriggerProps) -> Element {
-    let state: ContextMenuState = use_context();
+    let mut state: ContextMenuState = use_context();
 
     rsx! {
         div {
@@ -163,10 +144,14 @@ pub fn ContextMenuTrigger(props: ContextMenuTriggerProps) -> Element {
             user_select: "none",
             oncontextmenu: move |event: Event<MouseData>| {
                 if !(state.disabled)() {
-                    state.open_at((
+                    state.position.set((
                         event.data().client_coordinates().x as i32,
                         event.data().client_coordinates().y as i32,
                     ));
+                    let activation = *state.activation.peek();
+                    state.activation.set(activation.wrapping_add(1));
+                    state.focused.set(None);
+                    state.set_open.call(true);
                     event.prevent_default();
                     event.stop_propagation();
                 }
@@ -180,13 +165,15 @@ pub fn ContextMenuTrigger(props: ContextMenuTriggerProps) -> Element {
 #[component]
 pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
     let mut state: ContextMenuState = use_context();
-    let overlay = use_hook(ContextMenuOverlay::next);
-    let overlay_id = overlay.id();
+    let overlay_id = use_hook(|| format!("vmux-context-menu-{}", current_scope_id().0));
     let (x, y) = (state.position)();
     let animation = Surface::ENTER;
     let motion_style = Surface::style();
     let open = (state.open)();
-    Dismissal::use_listener(open, EventHandler::new(move |()| state.set_open(false)));
+    Dismissal::use_listener(
+        open,
+        EventHandler::new(move |()| state.set_open.call(false)),
+    );
     let mut outside_watch = use_signal(|| None::<Task>);
     let watch_id = overlay_id.clone();
     use_effect(use_reactive!(|open| {
@@ -199,7 +186,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
         let id = watch_id.clone();
         outside_watch.set(Some(spawn(async move {
             if crate::transport::HostBinding::watch_outside_dismiss(&id, None).await {
-                state.set_open(false);
+                state.set_open.call(false);
             }
         })));
     }));
@@ -232,11 +219,11 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             },
             onpointerdown: move |event| {
                 event.prevent_default();
-                state.set_open(false);
+                state.set_open.call(false);
             },
             oncontextmenu: move |event| {
                 event.prevent_default();
-                state.set_open(false);
+                state.set_open.call(false);
             },
             onkeydown: move |event: Event<KeyboardData>| {
                 let len = (state.max_index)().saturating_add(1);
@@ -246,7 +233,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
                     (state.roving_loop)(),
                     &event.key(),
                 ) {
-                    Some(ListNavIntent::Cancel) => state.set_open(false),
+                    Some(ListNavIntent::Cancel) => state.set_open.call(false),
                     Some(ListNavIntent::Move(next)) => state.focused.set(Some(next)),
                     _ => return,
                 }
@@ -316,7 +303,7 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
             onpointerdown: move |event| {
                 if !disabled {
                     props.on_select.call(click_value.clone());
-                    state.set_open(false);
+                    state.set_open.call(false);
                 }
                 event.prevent_default();
                 event.stop_propagation();
@@ -330,7 +317,7 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
                 if select {
                     if !disabled {
                         props.on_select.call(key_value.clone());
-                        state.set_open(false);
+                        state.set_open.call(false);
                     }
                     event.prevent_default();
                     event.stop_propagation();

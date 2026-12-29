@@ -409,11 +409,8 @@ pub struct PromptFocus(Cow<'static, str>);
 
 impl PromptFocus {
     pub fn end(input_id: impl Into<Cow<'static, str>>) {
-        Self(input_id.into()).request();
-    }
-
-    fn request(self) {
-        crate::focus::FocusClaim::new(self.0)
+        let target = Self(input_id.into());
+        crate::focus::FocusClaim::new(target.0)
             .caret_at_end()
             .request();
     }

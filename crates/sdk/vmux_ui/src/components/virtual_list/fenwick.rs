@@ -1,4 +1,4 @@
-use std::mem;
+use std::ops::AddAssign;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FenwickSize(pub(super) f64);
@@ -13,10 +13,22 @@ impl From<f64> for FenwickSize {
     }
 }
 
+impl From<(&FenwickTree, usize)> for FenwickSize {
+    fn from((tree, count): (&FenwickTree, usize)) -> Self {
+        let mut idx = count.min(tree.values.len());
+        let mut sum = 0.0;
+        while idx > 0 {
+            sum += tree.tree[idx];
+            idx &= idx - 1;
+        }
+        Self(sum)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FenwickTree {
-    values: Vec<f64>,
-    tree: Vec<f64>,
+    pub(super) values: Vec<f64>,
+    pub(super) tree: Vec<f64>,
 }
 
 impl From<Vec<f64>> for FenwickTree {
@@ -35,69 +47,62 @@ impl From<Vec<f64>> for FenwickTree {
     }
 }
 
-impl FenwickTree {
-    pub fn filled(len: usize, value: f64) -> Self {
-        Self::from(vec![FenwickSize::from(value).0; len])
+impl From<(usize, f64)> for FenwickTree {
+    fn from((len, fill): (usize, f64)) -> Self {
+        Self::from(vec![FenwickSize::from(fill).0; len])
     }
+}
 
-    pub fn from_sparse(len: usize, estimated: f64, measured: &[Option<f64>]) -> Option<Self> {
-        let has = len > 0
-            && measured
-                .iter()
-                .take(len)
-                .any(|h| h.is_some_and(|v| v.is_finite() && v >= 1.0));
-        has.then(|| Self::from_measured(len, estimated, measured))
+impl From<(Vec<f64>, usize, f64)> for FenwickTree {
+    fn from((mut values, new_len, fill): (Vec<f64>, usize, f64)) -> Self {
+        values.resize(new_len, FenwickSize::from(fill).0);
+        Self::from(values)
     }
+}
 
-    pub fn from_measured(len: usize, estimated: f64, measured: &[Option<f64>]) -> Self {
+impl From<(usize, f64, &[Option<f64>], &[f64])> for FenwickTree {
+    fn from((count, estimated, heights, existing): (usize, f64, &[Option<f64>], &[f64])) -> Self {
         let fallback = FenwickSize::from(estimated).0;
-        let mut values = Vec::with_capacity(len);
-        for index in 0..len {
-            let size = measured
+        let mut next = Vec::with_capacity(count + existing.len());
+        for index in 0..count {
+            let size = heights
                 .get(index)
                 .copied()
                 .flatten()
                 .filter(|height| height.is_finite() && *height >= 1.0)
                 .unwrap_or(fallback);
-            values.push(size);
+            next.push(size);
         }
-        Self::from(values)
+        next.extend_from_slice(existing);
+        Self::from(next)
     }
+}
 
-    pub fn len(&self) -> usize {
-        self.values.len()
-    }
+impl TryFrom<(usize, f64, &[Option<f64>])> for FenwickTree {
+    type Error = ();
 
-    pub fn is_empty(&self) -> bool {
-        self.values.is_empty()
-    }
-
-    pub fn get(&self, index: usize) -> Option<f64> {
-        self.values.get(index).copied()
-    }
-
-    pub fn total(&self) -> f64 {
-        self.prefix_sum(self.values.len())
-    }
-
-    pub fn prefix_sum(&self, count: usize) -> f64 {
-        let mut idx = count.min(self.values.len());
-        let mut sum = 0.0;
-        while idx > 0 {
-            sum += self.tree[idx];
-            idx &= idx - 1;
+    fn try_from((len, estimated, measured): (usize, f64, &[Option<f64>])) -> Result<Self, ()> {
+        let has = len > 0
+            && measured
+                .iter()
+                .take(len)
+                .any(|h| h.is_some_and(|v| v.is_finite() && v >= 1.0));
+        if !has {
+            return Err(());
         }
-        sum
+        Ok(Self::from((len, estimated, measured, &[][..])))
     }
+}
 
-    pub fn update(&mut self, index: usize, value: f64) -> f64 {
+impl AddAssign<(usize, f64)> for FenwickTree {
+    fn add_assign(&mut self, (index, value): (usize, f64)) {
         let Some(slot) = self.values.get_mut(index) else {
-            return 0.0;
+            return;
         };
         let next = FenwickSize::from(value).0;
         let delta = next - *slot;
         if delta.abs() <= f64::EPSILON {
-            return 0.0;
+            return;
         }
         *slot = next;
         let len = self.values.len();
@@ -106,40 +111,5 @@ impl FenwickTree {
             self.tree[idx] += delta;
             idx += idx & idx.wrapping_neg();
         }
-        delta
-    }
-
-    pub fn find_index(&self, offset: f64) -> usize {
-        let len = self.values.len();
-        if len == 0 || !offset.is_finite() || offset <= 0.0 {
-            return 0;
-        }
-        let (mut idx, mut acc, mut bit) = (0usize, 0.0_f64, len.next_power_of_two());
-        while bit > 0 {
-            let next = idx + bit;
-            if next <= len && acc + self.tree[next] <= offset {
-                acc += self.tree[next];
-                idx = next;
-            }
-            bit >>= 1;
-        }
-        idx.min(len - 1)
-    }
-
-    pub fn resize(&mut self, new_len: usize, fill: f64) {
-        let mut values = mem::take(&mut self.values);
-        values.resize(new_len, FenwickSize::from(fill).0);
-        *self = Self::from(values);
-    }
-
-    pub fn prepend(&mut self, count: usize, estimated: f64, heights: &[Option<f64>]) -> f64 {
-        if count == 0 {
-            return 0.0;
-        }
-        let mut next = Self::from_measured(count, estimated, heights).values;
-        let delta: f64 = next.iter().sum();
-        next.extend_from_slice(&self.values);
-        *self = Self::from(next);
-        delta
     }
 }

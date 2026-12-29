@@ -16,25 +16,6 @@ pub enum DrawerSide {
     Top,
 }
 
-impl DrawerSide {
-    fn panel_class(self) -> &'static str {
-        match self {
-            Self::Right => {
-                "inset-y-0 right-0 h-full w-full max-w-md border-l data-[state=open]:animate-[vmux-drawer-in-right_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-right_180ms_ease-in_forwards]"
-            }
-            Self::Left => {
-                "inset-y-0 left-0 h-full w-full max-w-md border-r data-[state=open]:animate-[vmux-drawer-in-left_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-left_180ms_ease-in_forwards]"
-            }
-            Self::Bottom => {
-                "inset-x-0 bottom-0 max-h-[85vh] w-full rounded-t-2xl border-t data-[state=open]:animate-[vmux-drawer-in-bottom_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-bottom_180ms_ease-in_forwards]"
-            }
-            Self::Top => {
-                "inset-x-0 top-0 max-h-[85vh] w-full rounded-b-2xl border-b data-[state=open]:animate-[vmux-drawer-in-top_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-top_180ms_ease-in_forwards]"
-            }
-        }
-    }
-}
-
 #[component]
 pub fn Drawer(
     open: bool,
@@ -113,6 +94,20 @@ fn DrawerPanel(
     use_drop(move || {
         FocusTrap::new(drop_id).deactivate();
     });
+    let side_class = match side {
+        DrawerSide::Right => {
+            "inset-y-0 right-0 h-full w-full max-w-md border-l data-[state=open]:animate-[vmux-drawer-in-right_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-right_180ms_ease-in_forwards]"
+        }
+        DrawerSide::Left => {
+            "inset-y-0 left-0 h-full w-full max-w-md border-r data-[state=open]:animate-[vmux-drawer-in-left_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-left_180ms_ease-in_forwards]"
+        }
+        DrawerSide::Bottom => {
+            "inset-x-0 bottom-0 max-h-[85vh] w-full rounded-t-2xl border-t data-[state=open]:animate-[vmux-drawer-in-bottom_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-bottom_180ms_ease-in_forwards]"
+        }
+        DrawerSide::Top => {
+            "inset-x-0 top-0 max-h-[85vh] w-full rounded-b-2xl border-b data-[state=open]:animate-[vmux-drawer-in-top_220ms_var(--ease-out)_forwards] data-[state=closed]:animate-[vmux-drawer-out-top_180ms_ease-in_forwards]"
+        }
+    };
     rsx! {
         div {
             id: panel_id,
@@ -131,7 +126,7 @@ fn DrawerPanel(
             onclick: move |event: MouseEvent| event.stop_propagation(),
             class: cn([
                 "fixed z-[1001] flex flex-col border-border bg-popover text-foreground shadow-[var(--shadow-modal)] focus:outline-none motion-reduce:animate-none",
-                side.panel_class(),
+                side_class,
                 class.as_str(),
             ]),
             if !title.is_empty() || !description.is_empty() {
