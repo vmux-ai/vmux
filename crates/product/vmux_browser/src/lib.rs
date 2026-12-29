@@ -2,6 +2,7 @@
 use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy_app::prelude::*;
+#[cfg(feature = "host")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "host")]
 use bevy_math::Vec2;
