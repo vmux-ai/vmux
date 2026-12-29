@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -18,40 +17,40 @@ pub(crate) struct McpConfigStore {
     config_dir: PathBuf,
 }
 
-impl McpConfigStore {
-    pub(crate) fn at(config_dir: &Path) -> Self {
+impl From<&Path> for McpConfigStore {
+    fn from(config_dir: &Path) -> Self {
         Self {
             config_dir: config_dir.to_path_buf(),
         }
     }
+}
 
-    pub(crate) fn read(&self) -> Result<ConfigFile, String> {
-        LegacyToolsMigration(&self.config_dir)
+impl TryFrom<&McpConfigStore> for ConfigFile {
+    type Error = String;
+
+    fn try_from(store: &McpConfigStore) -> Result<Self, Self::Error> {
+        LegacyToolsMigration(&store.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
-        let path = self.config_dir.join("mcp.ron");
+        let path = store.config_dir.join("mcp.ron");
         match LocalFs(&path).read_to_string() {
             Ok(source) => ConfigFile::parse(&source).map_err(|error| error.to_string()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(ConfigFile::default()),
             Err(error) => Err(error.to_string()),
         }
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn write(&self, config: &ConfigFile) -> Result<(), String> {
-        let _lock = self.lock()?;
-        let encoded = String::try_from(config)?;
-        vmux_path::AtomicFile::write(self.config_dir.join("mcp.ron"), encoded.as_bytes())
-            .map_err(|error| error.to_string())
-    }
+impl TryFrom<(&McpConfigStore, &str, Option<ServerOverride>)> for McpConfigWritten {
+    type Error = String;
 
-    pub(crate) fn update_entry(
-        &self,
-        id: &str,
-        entry: Option<ServerOverride>,
-    ) -> Result<(), String> {
-        let _lock = self.lock()?;
-        let mut config = self.read()?;
+    fn try_from(
+        (store, id, entry): (&McpConfigStore, &str, Option<ServerOverride>),
+    ) -> Result<Self, Self::Error> {
+        let lock = vmux_path::FileLock::open_regular(store.config_dir.join(".mcp.ron.lock"))
+            .map_err(|error| error.to_string())?;
+        vmux_path::FileLock::lock_exclusive(&lock).map_err(|error| error.to_string())?;
+        let mut config = ConfigFile::try_from(store)?;
         match entry {
             Some(entry) => {
                 config.servers.insert(id.to_string(), entry);
@@ -61,14 +60,20 @@ impl McpConfigStore {
             }
         }
         let encoded = String::try_from(&config)?;
+        vmux_path::AtomicFile::write(store.config_dir.join("mcp.ron"), encoded.as_bytes())
+            .map_err(|error| error.to_string())?;
+        Ok(Self)
+    }
+}
+
+#[cfg(test)]
+impl McpConfigStore {
+    pub(crate) fn write(&self, config: &ConfigFile) -> Result<(), String> {
+        let lock = vmux_path::FileLock::open_regular(self.config_dir.join(".mcp.ron.lock"))
+            .map_err(|error| error.to_string())?;
+        vmux_path::FileLock::lock_exclusive(&lock).map_err(|error| error.to_string())?;
+        let encoded = String::try_from(config)?;
         vmux_path::AtomicFile::write(self.config_dir.join("mcp.ron"), encoded.as_bytes())
             .map_err(|error| error.to_string())
-    }
-
-    fn lock(&self) -> Result<File, String> {
-        let file = vmux_path::FileLock::open_regular(self.config_dir.join(".mcp.ron.lock"))
-            .map_err(|error| error.to_string())?;
-        vmux_path::FileLock::lock_exclusive(&file).map_err(|error| error.to_string())?;
-        Ok(file)
     }
 }

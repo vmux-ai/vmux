@@ -267,8 +267,8 @@ fn route_auth(
                     continue;
                 };
                 let result = crate::OauthFlow::for_profile(profile, paths)
-                    .and_then(|flow| flow.logout(id))
-                    .map(|()| {
+                    .and_then(|flow| crate::mcp_oauth::OauthLoggedOut::try_from((&flow, id)))
+                    .map(|_| {
                         println!("logged out MCP server {id}");
                         0
                     })
@@ -318,7 +318,7 @@ fn route_ops(
                     target.insert(CliOutcome(Err("--agent is required".into())));
                     continue;
                 };
-                let agent = match crate::SyncAgent::parse(agent_raw) {
+                let agent = match crate::SyncAgent::try_from(agent_raw) {
                     Ok(agent) => agent,
                     Err(error) => {
                         target.insert(CliOutcome(Err(error.to_string())));

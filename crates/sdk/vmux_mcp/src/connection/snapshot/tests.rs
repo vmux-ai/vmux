@@ -126,7 +126,7 @@ impl Fixture {
             server.id.clone(),
             crate::mcp_config::ServerOverride::Define(spec.clone()),
         );
-        crate::mcp_config::McpConfigStore::at(self.store.paths.config_dir())
+        crate::mcp_config::McpConfigStore::from(self.store.paths.config_dir())
             .write(&config)
             .unwrap();
         let resolved = vec![crate::mcp_config::ResolvedServer {
@@ -241,7 +241,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
         "custom".into(),
         crate::mcp_config::ServerOverride::Define(first),
     );
-    crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(fixture.store.paths.config_dir())
         .write(&config)
         .unwrap();
     let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");
@@ -295,7 +295,7 @@ fn complete_snapshot_materializes_each_catalog_slot_and_keeps_foreign_configurat
 fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentials() {
     let mut fixture = Fixture::new();
     let config = crate::mcp_config::ConfigFile::default();
-    crate::mcp_config::McpConfigStore::at(fixture.store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(fixture.store.paths.config_dir())
         .write(&config)
         .unwrap();
     let mcp_path = fixture.store.paths.config_dir().join("mcp.ron");

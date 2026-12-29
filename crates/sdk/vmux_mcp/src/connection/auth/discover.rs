@@ -70,7 +70,8 @@ fn inspect(
         } else {
             let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                McpConfigStore::at(&config_dir).read().map(McpConfigLoaded)
+                crate::ConfigFile::try_from(&McpConfigStore::from(config_dir.as_path()))
+                    .map(McpConfigLoaded)
             }));
         }
     }

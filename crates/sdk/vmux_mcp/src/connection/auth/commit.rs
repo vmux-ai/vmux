@@ -113,9 +113,11 @@ fn manifest_write(
             let id = source.id.clone();
             let config_dir = store.paths.config_dir().to_path_buf();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                McpConfigStore::at(&config_dir)
-                    .update_entry(&id, Some(entry))
-                    .map(|()| McpConfigWritten)
+                McpConfigWritten::try_from((
+                    &McpConfigStore::from(config_dir.as_path()),
+                    id.as_str(),
+                    Some(entry),
+                ))
             }));
         }
     }
@@ -185,9 +187,11 @@ fn rollback(
                 let id = source.id.clone();
                 let config_dir = store.paths.config_dir().to_path_buf();
                 commands.entity(entity).insert(IoTask::spawn(async move {
-                    McpConfigStore::at(&config_dir)
-                        .update_entry(&id, prior)
-                        .map(|()| McpConfigWritten)
+                    McpConfigWritten::try_from((
+                        &McpConfigStore::from(config_dir.as_path()),
+                        id.as_str(),
+                        prior,
+                    ))
                 }));
             }
         } else if matches!(phase.0, Phase::CredentialRollback) {

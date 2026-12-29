@@ -679,12 +679,12 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     );
     std::fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
 
-    let gateway = crate::GatewayHandle::spawn(crate::Gateway::at_dir(
+    let gateway = crate::GatewayHandle::spawn(crate::Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,
         Some(vec!["notion".into()]),
-    ));
+    )));
     let mut harness = McpHarness::new(
         ToolDisclosureMode::Compact,
         McpConfig {

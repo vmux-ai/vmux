@@ -103,12 +103,12 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
     )
     .unwrap();
 
-    let handle = GatewayHandle::spawn(Gateway::at_dir(
+    let handle = GatewayHandle::spawn(Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,
         Some(vec!["linear".into()]),
-    ));
+    )));
 
     let skipped = handle.list_tools(Some("browser".into()));
     assert!(skipped.tools.is_empty());
@@ -253,12 +253,12 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
     )
     .unwrap();
 
-    let handle = GatewayHandle::spawn(Gateway::at_dir(
+    let handle = GatewayHandle::spawn(Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,
         Some(vec!["sse-srv".into()]),
-    ));
+    )));
 
     let listed = handle.list_tools(Some("sse-srv".into()));
     assert_eq!(listed.tools.len(), 1);

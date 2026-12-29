@@ -405,15 +405,20 @@ fn only_connector_pages_load_account_connections_on_page_ready() {
 #[test]
 fn oauth_callback_requires_the_matching_state() {
     assert_eq!(
-        OauthCallbackTarget("/callback?code=abc&state=expected")
-            .parse_code("expected")
-            .unwrap(),
+        crate::oauth_callback::OauthCallbackCode::try_from((
+            OauthCallbackTarget("/callback?code=abc&state=expected"),
+            "expected"
+        ))
+        .unwrap()
+        .0,
         "abc"
     );
     assert!(
-        OauthCallbackTarget("/callback?code=abc&state=wrong")
-            .parse_code("expected")
-            .is_err()
+        crate::oauth_callback::OauthCallbackCode::try_from((
+            OauthCallbackTarget("/callback?code=abc&state=wrong"),
+            "expected"
+        ))
+        .is_err()
     );
 }
 
