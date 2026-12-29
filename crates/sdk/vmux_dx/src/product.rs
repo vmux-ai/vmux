@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
@@ -68,39 +68,6 @@ pub struct ProductMetadata {
 }
 
 impl ProductMetadata {
-    pub fn parse(
-        root: &Path,
-        input: &BTreeMap<String, String>,
-    ) -> Result<Self, ProductMetadataError> {
-        let source = ProductInput(input);
-        let name = source.get("VMUX_HOST_NAME", "Vmux");
-        let namespace = source.get("VMUX_HOST_NAMESPACE", "ai.vmux");
-        ValidSegment::try_from(name.as_str())?;
-        ValidNamespace::try_from(namespace.as_str())?;
-        let custom = namespace != "ai.vmux";
-        if custom != (name != "Vmux") {
-            return Err(ProductMetadataError::CustomIdentityMismatch);
-        }
-        if custom && name.eq_ignore_ascii_case("Vmux") {
-            return Err(ProductMetadataError::CustomNameAliasesDefault);
-        }
-        let mut values = BTreeMap::new();
-        IdentitySpec {
-            input: source,
-            name: &name,
-            namespace: &namespace,
-            custom,
-        }
-        .apply(&mut values)?;
-        AssetSpec {
-            input: source,
-            root,
-            custom,
-        }
-        .apply(&mut values)?;
-        Ok(Self { values })
-    }
-
     pub fn value(&self, key: &str) -> &str {
         self.values.get(key).expect("accepted host metadata key")
     }
@@ -115,101 +82,102 @@ impl ProductMetadata {
             if index != 0 {
                 output.push(',');
             }
-            QuotedJson(key).write_to(&mut output);
-            output.push(':');
-            QuotedJson(value).write_to(&mut output);
+            let _ = write!(output, "{}:{}", QuotedJson(key), QuotedJson(value));
         }
         output.push('}');
         output
     }
 }
 
-#[derive(Clone, Copy)]
-struct ProductInput<'a>(&'a BTreeMap<String, String>);
+impl TryFrom<(&Path, &BTreeMap<String, String>)> for ProductMetadata {
+    type Error = ProductMetadataError;
 
-impl ProductInput<'_> {
-    fn get(self, key: &str, default: &str) -> String {
-        match self.0.get(key) {
-            Some(value) => value.clone(),
-            None => default.into(),
+    fn try_from((root, input): (&Path, &BTreeMap<String, String>)) -> Result<Self, Self::Error> {
+        let name = input
+            .get("VMUX_HOST_NAME")
+            .cloned()
+            .unwrap_or_else(|| "Vmux".into());
+        let namespace = input
+            .get("VMUX_HOST_NAMESPACE")
+            .cloned()
+            .unwrap_or_else(|| "ai.vmux".into());
+        ValidSegment::try_from(name.as_str())?;
+        ValidNamespace::try_from(namespace.as_str())?;
+        let custom = namespace != "ai.vmux";
+        if custom != (name != "Vmux") {
+            return Err(ProductMetadataError::CustomIdentityMismatch);
         }
+        if custom && name.eq_ignore_ascii_case("Vmux") {
+            return Err(ProductMetadataError::CustomNameAliasesDefault);
+        }
+        let mut values =
+            IdentityValues::try_from((input, name.as_str(), namespace.as_str(), custom))?.0;
+        let assets = AssetValues::try_from((input, root, custom))?.0;
+        values.extend(assets);
+        Ok(Self { values })
     }
 }
 
-struct IdentitySpec<'a> {
-    input: ProductInput<'a>,
-    name: &'a str,
-    namespace: &'a str,
-    custom: bool,
-}
+struct IdentityValues(BTreeMap<&'static str, String>);
 
-impl IdentitySpec<'_> {
-    fn apply(
-        self,
-        values: &mut BTreeMap<&'static str, String>,
-    ) -> Result<(), ProductMetadataError> {
-        let config = if self.custom {
-            format!(".{}", self.namespace.replace('.', "-"))
+impl TryFrom<(&BTreeMap<String, String>, &str, &str, bool)> for IdentityValues {
+    type Error = ProductMetadataError;
+
+    fn try_from(
+        (input, name, namespace, custom): (&BTreeMap<String, String>, &str, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let config = if custom {
+            format!(".{}", namespace.replace('.', "-"))
         } else {
             ".vmux".into()
         };
-        let data_default = if self.custom {
-            self.namespace
-        } else {
-            self.name
-        };
-        let remote_data = if self.custom {
-            format!("{} Remote", self.namespace)
+        let data_default = if custom { namespace } else { name };
+        let remote_data = if custom {
+            format!("{namespace} Remote")
         } else {
             "Vmux Remote".into()
         };
-        let runtime_stem = if self.custom {
-            self.namespace.replace('.', "-")
+        let runtime_stem = if custom {
+            namespace.replace('.', "-")
         } else {
             "vmux".into()
         };
+        let data_name = input
+            .get("VMUX_HOST_DATA_NAME")
+            .cloned()
+            .unwrap_or_else(|| data_default.into());
+        let config_name = input
+            .get("VMUX_HOST_CONFIG_NAME")
+            .cloned()
+            .unwrap_or(config);
+        let mut values = BTreeMap::new();
         for (key, value) in [
-            ("VMUX_HOST_NAME", self.name.to_string()),
-            ("VMUX_HOST_NAMESPACE", self.namespace.to_string()),
-            (
-                "VMUX_HOST_DATA_NAME",
-                self.input.get("VMUX_HOST_DATA_NAME", data_default),
-            ),
-            (
-                "VMUX_HOST_CONFIG_NAME",
-                self.input.get("VMUX_HOST_CONFIG_NAME", &config),
-            ),
-            ("VMUX_HOST_SERVICE_NAME", format!("{} Service", self.name)),
-            (
-                "VMUX_HOST_SERVICE_BUNDLE",
-                format!("{} Service.app", self.name),
-            ),
-            ("VMUX_HOST_BUNDLE_ID", format!("{}.desktop", self.namespace)),
-            ("VMUX_HOST_MOBILE_ID", format!("{}.mobile", self.namespace)),
+            ("VMUX_HOST_NAME", name.to_string()),
+            ("VMUX_HOST_NAMESPACE", namespace.to_string()),
+            ("VMUX_HOST_DATA_NAME", data_name),
+            ("VMUX_HOST_CONFIG_NAME", config_name),
+            ("VMUX_HOST_SERVICE_NAME", format!("{name} Service")),
+            ("VMUX_HOST_SERVICE_BUNDLE", format!("{name} Service.app")),
+            ("VMUX_HOST_BUNDLE_ID", format!("{namespace}.desktop")),
+            ("VMUX_HOST_MOBILE_ID", format!("{namespace}.mobile")),
             ("VMUX_HOST_REMOTE_DATA_NAME", remote_data),
-            (
-                "VMUX_HOST_SERVICE_ID",
-                format!("{}.service", self.namespace),
-            ),
+            ("VMUX_HOST_SERVICE_ID", format!("{namespace}.service")),
             (
                 "VMUX_HOST_AGENT_PLIST",
-                format!("{}.service.plist", self.namespace),
+                format!("{namespace}.service.plist"),
             ),
             ("VMUX_HOST_RUNTIME_STEM", runtime_stem),
-            ("VMUX_HOST_CLI_ID", format!("{}.cli", self.namespace)),
+            ("VMUX_HOST_CLI_ID", format!("{namespace}.cli")),
             (
                 "VMUX_HOST_KEYCHAIN_SERVICE",
-                format!("{}.safe-storage", self.namespace),
+                format!("{namespace}.safe-storage"),
             ),
-            (
-                "VMUX_HOST_KEYCHAIN_LABEL",
-                format!("{} Safe Storage", self.name),
-            ),
+            ("VMUX_HOST_KEYCHAIN_LABEL", format!("{name} Safe Storage")),
         ] {
             ValidSegment::try_from(value.as_str())?;
             values.insert(key, value);
         }
-        if self.custom
+        if custom
             && (values
                 .get("VMUX_HOST_DATA_NAME")
                 .is_some_and(|v| v.eq_ignore_ascii_case("Vmux"))
@@ -219,21 +187,19 @@ impl IdentitySpec<'_> {
         {
             return Err(ProductMetadataError::CustomDirectoryConflict);
         }
-        Ok(())
+        Ok(Self(values))
     }
 }
 
-struct AssetSpec<'a> {
-    input: ProductInput<'a>,
-    root: &'a Path,
-    custom: bool,
-}
+struct AssetValues(BTreeMap<&'static str, String>);
 
-impl AssetSpec<'_> {
-    fn apply(
-        self,
-        values: &mut BTreeMap<&'static str, String>,
-    ) -> Result<(), ProductMetadataError> {
+impl TryFrom<(&BTreeMap<String, String>, &Path, bool)> for AssetValues {
+    type Error = ProductMetadataError;
+
+    fn try_from(
+        (input, root, custom): (&BTreeMap<String, String>, &Path, bool),
+    ) -> Result<Self, Self::Error> {
+        let mut values = BTreeMap::new();
         for (key, default) in [
             ("VMUX_HOST_ICON", "packaging/macos/Vmux.icns"),
             ("VMUX_HOST_TRAY_ICON", "packaging/macos/tray.png"),
@@ -271,12 +237,12 @@ impl AssetSpec<'_> {
                 "packaging/ios/Vmux.entitlements",
             ),
         ] {
-            let value = self.input.get(key, default);
+            let value = input.get(key).cloned().unwrap_or_else(|| default.into());
             let path = PathBuf::from(&value);
             let full = if path.is_absolute() {
                 path
             } else {
-                self.root.join(path)
+                root.join(path)
             };
             let canonical =
                 full.canonicalize()
@@ -302,7 +268,8 @@ impl AssetSpec<'_> {
                 "https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json",
             ),
         ] {
-            let endpoint = self.input.get(key, if self.custom { "" } else { default });
+            let fallback = if custom { "" } else { default };
+            let endpoint = input.get(key).cloned().unwrap_or_else(|| fallback.into());
             ValidEndpoint::try_from((key, endpoint.as_str()))?;
             values.insert(key, endpoint);
         }
@@ -311,31 +278,30 @@ impl AssetSpec<'_> {
             "VMUX_HOST_MICROPHONE",
             "VMUX_HOST_SCREEN",
         ] {
-            let value = self
-                .input
-                .get(key, if self.custom { "false" } else { "true" });
+            let fallback = if custom { "false" } else { "true" };
+            let value = input.get(key).cloned().unwrap_or_else(|| fallback.into());
             if !matches!(value.as_str(), "true" | "false") {
                 return Err(ProductMetadataError::InvalidBooleanFlag(key));
             }
             values.insert(key, value);
         }
-        Ok(())
+        Ok(Self(values))
     }
 }
 
 struct QuotedJson<'a>(&'a str);
 
-impl QuotedJson<'_> {
-    fn write_to(self, output: &mut String) {
-        output.push('"');
+impl fmt::Display for QuotedJson<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("\"")?;
         for character in self.0.chars() {
             match character {
-                '"' => output.push_str("\\\""),
-                '\\' => output.push_str("\\\\"),
-                other => output.push(other),
+                '"' => formatter.write_str("\\\"")?,
+                '\\' => formatter.write_str("\\\\")?,
+                other => formatter.write_char(other)?,
             }
         }
-        output.push('"');
+        formatter.write_str("\"")
     }
 }
 

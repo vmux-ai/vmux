@@ -43,7 +43,7 @@ impl Environment {
                 .ok_or_else(|| format!("{name} must be UTF-8"))?;
             input.insert(name.into(), value.into());
         }
-        Ok(ProductMetadata::parse(root, &input)?)
+        Ok(ProductMetadata::try_from((root, &input))?)
     }
 
     pub fn current() -> Self {
@@ -145,17 +145,13 @@ impl Environment {
         self.values.insert(name.into(), value.into());
     }
 
-    pub fn apply(&self, command: &mut Command) {
-        command.env_clear().envs(&self.values);
-    }
-
     pub fn remove(&mut self, name: &str) {
         self.values.remove(OsStr::new(name));
     }
 
     pub fn command(&self, program: impl AsRef<OsStr>, root: &Path) -> Command {
         let mut command = Command::new(program);
-        self.apply(&mut command);
+        command.env_clear().envs(&self.values);
         command.current_dir(root);
         command
     }

@@ -81,16 +81,21 @@ fn development() {
         println!("cargo:rustc-env=VMUX_DX_SOURCE_KEY=external");
         return;
     }
-    let key = source::Source::key(root, || false).expect("DX compiler inputs");
+    let key = source::Source::try_from((root, || false))
+        .expect("DX compiler inputs")
+        .0;
     println!("cargo:rustc-env=VMUX_DX_SOURCE_KEY={key}");
     println!(
         "cargo:rerun-if-changed={}",
         root.join("vmux.toml").display()
     );
-    for path in source::Source::paths(root, &|| false).expect("DX compiler paths") {
+    for path in source::SourcePaths::try_from((root, &|| false))
+        .expect("DX compiler paths")
+        .0
+    {
         println!("cargo:rerun-if-changed={}", path.display());
     }
-    for dir in source::Source::bootstrap_dirs(root) {
+    for dir in source::BootstrapDirs::from(root).0 {
         println!(
             "cargo:rerun-if-changed={}",
             root.join(dir).join("src").display()

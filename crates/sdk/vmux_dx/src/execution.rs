@@ -57,9 +57,9 @@ impl Execution {
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
         let out_tail = Arc::clone(&tail);
-        let out_handle = thread::spawn(move || Self::stream_progress(stdout, out_tail));
+        let out_handle = thread::spawn(move || ProgressStream::from((stdout, out_tail)));
         let err_tail = Arc::clone(&tail);
-        let err_handle = thread::spawn(move || Self::stream_progress(stderr, err_tail));
+        let err_handle = thread::spawn(move || ProgressStream::from((stderr, err_tail)));
         let status = group.wait(&mut child, true, &self.cancel);
         let _ = out_handle.join();
         let _ = err_handle.join();
@@ -77,7 +77,64 @@ impl Execution {
     }
 
     #[cfg(any(feature = "development", test))]
-    fn stream_progress(mut stream: impl Read, tail: Arc<Mutex<VecDeque<String>>>) {
+    pub fn output(&mut self, input: Option<&[u8]>) -> Result<Output> {
+        let output = self.output_any(input)?;
+        if !output.status.success() {
+            io::stderr().write_all(&output.stderr)?;
+            return Err(Failure::status(output.status).into());
+        }
+        Ok(output)
+    }
+
+    pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+        let _ = crate::platform::ProcessGroupConfigured::from(&mut self.command);
+        self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        if input.is_some() {
+            self.command.stdin(Stdio::piped());
+        }
+        let mut child = self.command.spawn()?;
+        let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
+        let stdout = child.stdout.take().ok_or("Missing command output")?;
+        let stderr = child.stderr.take().ok_or("Missing command error output")?;
+        let out = thread::spawn(move || CapturedStream::try_from((stdout,)).map(|stream| stream.0));
+        let err = thread::spawn(move || CapturedStream::try_from((stderr,)).map(|stream| stream.0));
+        let input = if let Some(input) = input {
+            let bytes = input.to_vec();
+            let mut pipe = child.stdin.take().ok_or("Missing command input")?;
+            Some(thread::spawn(move || pipe.write_all(&bytes)))
+        } else {
+            None
+        };
+        let status = group.wait(&mut child, true, &self.cancel);
+        let stdout = out.join().map_err(|_| "Command output reader panicked")??;
+        let stderr = err.join().map_err(|_| "Command error reader panicked")??;
+        let input = match input {
+            Some(handle) => handle.join().map_err(|_| "Command input writer panicked")?,
+            None => Ok(()),
+        };
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+        let status = status?;
+        if status.success() {
+            input?;
+        }
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+#[cfg(any(feature = "development", test))]
+type ProgressTail = Arc<Mutex<VecDeque<String>>>;
+
+#[cfg(any(feature = "development", test))]
+struct ProgressStream(());
+
+#[cfg(any(feature = "development", test))]
+impl<R: Read> From<(R, ProgressTail)> for ProgressStream {
+    fn from((mut stream, tail): (R, ProgressTail)) -> Self {
         const MAX_LINE_BYTES: usize = 8192;
         let mut raw = Vec::new();
         let mut discarding = false;
@@ -128,58 +185,16 @@ impl Execution {
                 }
             }
         }
+        Self(())
     }
+}
 
-    #[cfg(any(feature = "development", test))]
-    pub fn output(&mut self, input: Option<&[u8]>) -> Result<Output> {
-        let output = self.output_any(input)?;
-        if !output.status.success() {
-            io::stderr().write_all(&output.stderr)?;
-            return Err(Failure::status(output.status).into());
-        }
-        Ok(output)
-    }
+struct CapturedStream(Vec<u8>);
 
-    pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
-        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
-        let _ = crate::platform::ProcessGroupConfigured::from(&mut self.command);
-        self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        if input.is_some() {
-            self.command.stdin(Stdio::piped());
-        }
-        let mut child = self.command.spawn()?;
-        let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
-        let stdout = child.stdout.take().ok_or("Missing command output")?;
-        let stderr = child.stderr.take().ok_or("Missing command error output")?;
-        let out = thread::spawn(move || Self::capture(stdout));
-        let err = thread::spawn(move || Self::capture(stderr));
-        let input = if let Some(input) = input {
-            let bytes = input.to_vec();
-            let mut pipe = child.stdin.take().ok_or("Missing command input")?;
-            Some(thread::spawn(move || pipe.write_all(&bytes)))
-        } else {
-            None
-        };
-        let status = group.wait(&mut child, true, &self.cancel);
-        let stdout = out.join().map_err(|_| "Command output reader panicked")??;
-        let stderr = err.join().map_err(|_| "Command error reader panicked")??;
-        let input = match input {
-            Some(handle) => handle.join().map_err(|_| "Command input writer panicked")?,
-            None => Ok(()),
-        };
-        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
-        let status = status?;
-        if status.success() {
-            input?;
-        }
-        Ok(Output {
-            status,
-            stdout,
-            stderr,
-        })
-    }
+impl<R: Read> TryFrom<(R,)> for CapturedStream {
+    type Error = io::Error;
 
-    fn capture(mut stream: impl Read) -> io::Result<Vec<u8>> {
+    fn try_from((mut stream,): (R,)) -> io::Result<Self> {
         let mut bytes = Vec::new();
         let mut buffer = [0; 8192];
         let mut oversized = false;
@@ -221,7 +236,7 @@ impl Execution {
         if oversized {
             return Err(io::Error::other("Tool output exceeds 16 MiB"));
         }
-        Ok(bytes)
+        Ok(Self(bytes))
     }
 }
 
