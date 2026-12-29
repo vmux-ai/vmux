@@ -59,7 +59,7 @@ fn create(
         outcome
     });
     commands.spawn((
-        OperationBundle::try_new("file.create").unwrap().running(),
+        OperationBundle::named("file.create").running(),
         OperationTarget::new(entity),
         ChildOf(entity),
         ExplorerCreateTask(task),
@@ -100,7 +100,7 @@ fn delete(
         outcome
     });
     commands.spawn((
-        OperationBundle::try_new("file.delete").unwrap().running(),
+        OperationBundle::named("file.delete").running(),
         OperationTarget::new(entity),
         ChildOf(entity),
         ExplorerDeleteTask(task),

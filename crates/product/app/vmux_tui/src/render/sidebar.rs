@@ -74,12 +74,12 @@ impl SidebarCanvas<'_> {
         hits: &mut HitMap,
     ) {
         if let Some(session) = &ui.active_session {
-            let title = if session
+            let title = if let Some(task) = session
                 .task
                 .as_ref()
-                .is_some_and(|task| !task.name.trim().is_empty())
+                .filter(|task| !task.name.trim().is_empty())
             {
-                session.task.as_ref().unwrap().name.as_str()
+                task.name.as_str()
             } else if !session.page.title.trim().is_empty() {
                 session.page.title.as_str()
             } else {

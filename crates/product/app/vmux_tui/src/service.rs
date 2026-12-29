@@ -27,8 +27,7 @@ impl Default for ServiceBridgePlugin {
 
 impl Plugin for ServiceBridgePlugin {
     fn build(&self, app: &mut App) {
-        let driver =
-            ServiceDriver::new(self.prefer_daemon).expect("service bridge must initialize");
+        let driver = ServiceDriver::new(self.prefer_daemon);
         app.insert_resource(ServiceBridge(driver))
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
@@ -43,12 +42,22 @@ impl Plugin for ServiceBridgePlugin {
 }
 
 #[derive(Resource)]
-struct ServiceBridge(ServiceDriver);
+struct ServiceBridge(Result<ServiceDriver, String>);
 
 fn connect(bridge: Res<ServiceBridge>, mut commands: Commands) {
-    let mut entity = commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
-    if bridge.0.is_daemon {
-        entity.insert(ServicePersistent);
+    match &bridge.0 {
+        Ok(driver) => {
+            let mut entity = commands.spawn((Name::new("TUI service bridge"), ServiceConnected));
+            if driver.is_daemon {
+                entity.insert(ServicePersistent);
+            }
+        }
+        Err(error) => {
+            commands.spawn((
+                Name::new("TUI service bridge"),
+                ServiceUnavailable(error.clone()),
+            ));
+        }
     }
 }
 
@@ -59,13 +68,16 @@ fn ingress(
     mut inbound: MessageWriter<ServiceInbound>,
     mut commands: Commands,
 ) {
+    let Ok(driver) = &bridge.0 else {
+        return;
+    };
     if let Some(wake) = wake.as_ref()
         && wake.is_changed()
     {
-        bridge.0.msg_tx.bind_waker(wake.0.clone());
+        driver.msg_tx.bind_waker(wake.0.clone());
     }
-    let mut disconnected = bridge.0.disconnected.load(Ordering::Acquire);
-    while let Some(event) = bridge.0.msg_rx.try_recv() {
+    let mut disconnected = driver.disconnected.load(Ordering::Acquire);
+    while let Some(event) = driver.msg_rx.try_recv() {
         match event {
             Some(message) => {
                 inbound.write(ServiceInbound(message));
@@ -76,7 +88,7 @@ fn ingress(
         }
     }
     if disconnected {
-        bridge.0.disconnected.store(true, Ordering::Release);
+        driver.disconnected.store(true, Ordering::Release);
         for entity in &connected {
             commands
                 .entity(entity)
@@ -87,14 +99,17 @@ fn ingress(
 }
 
 fn egress(bridge: Res<ServiceBridge>, mut requests: MessageReader<ServiceRequest>) {
+    let Ok(driver) = &bridge.0 else {
+        return;
+    };
     for request in requests.read() {
-        if let Ok(tx) = bridge.0.cmd_tx.lock()
+        if let Ok(tx) = driver.cmd_tx.lock()
             && tx
                 .as_ref()
                 .is_none_or(|sender| sender.send(request.0.clone()).is_err())
         {
-            bridge.0.disconnected.store(true, Ordering::Release);
-            let _ = bridge.0.msg_tx.send(None);
+            driver.disconnected.store(true, Ordering::Release);
+            let _ = driver.msg_tx.send(None);
         }
     }
 }

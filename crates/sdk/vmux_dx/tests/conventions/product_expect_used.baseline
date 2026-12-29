@@ -1,4 +1,3 @@
-crates/product/app/vmux_tui/src/service.rs|1
 crates/product/feature/vmux_account/src/control/session.rs|1
 crates/product/feature/vmux_account/src/flags.rs|1
 crates/product/feature/vmux_account/src/flags/identity.rs|3
@@ -19,9 +18,6 @@ crates/product/feature/vmux_service/src/host/control.rs|3
 crates/product/feature/vmux_service/src/host/control_delivery/lease.rs|2
 crates/product/feature/vmux_service/src/host/control_delivery/session.rs|3
 crates/product/feature/vmux_session/src/conversation/native_append.rs|1
-crates/product/feature/vmux_session/src/host/group.rs|1
-crates/product/feature/vmux_session/src/host/manager_fixture.rs|1
-crates/product/feature/vmux_session/src/model/stage.rs|2
 crates/product/feature/vmux_session/src/provider/import.rs|2
 crates/product/feature/vmux_session/src/provider/ingest.rs|1
 crates/product/feature/vmux_space/src/host/agent_workspace.rs|1
@@ -29,5 +25,4 @@ crates/product/feature/vmux_space/src/host/agent_workspace/checkout.rs|2
 crates/product/feature/vmux_space/src/host/plugin/spawn.rs|2
 crates/product/feature/vmux_start/src/workspace/checkout.rs|1
 crates/product/vmux_browser/src/host/agent/open.rs|2
-crates/product/vmux_browser/src/platform/macos.rs|1
 crates/product/vmux_browser/src/platform/macos/surface_open.rs|2

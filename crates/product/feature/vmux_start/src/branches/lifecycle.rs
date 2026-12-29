@@ -107,7 +107,7 @@ fn request(
     commands.spawn((
         Name::new("start.branch.request"),
         vmux_ecs::Active,
-        OperationBundle::try_new("start.branches").unwrap(),
+        OperationBundle::named("start.branches"),
         OperationTarget::new(owner),
         OperationRetained,
         BranchQuery {

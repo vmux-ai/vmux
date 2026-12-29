@@ -58,7 +58,7 @@ fn rename(
     sequence.0 = sequence.0.wrapping_add(1);
     let entity = commands
         .spawn((
-            OperationBundle::try_new("file.rename").unwrap().running(),
+            OperationBundle::named("file.rename").running(),
             OperationTarget::new(view),
             OperationRetained,
             Order(sequence.0),

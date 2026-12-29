@@ -222,7 +222,7 @@ fn save(
         let ticket = scope.0.clone();
         let operation = commands
             .spawn((
-                OperationBundle::try_new("fold.save").unwrap().running(),
+                OperationBundle::named("fold.save").running(),
                 OperationTarget::new(owner),
                 OperationTargetRevision(revision),
                 Accepted(ticket.clone()),

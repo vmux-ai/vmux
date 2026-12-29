@@ -109,7 +109,7 @@ impl Plugin for CefPageBackendPlugin {
             PostUpdate,
             (
                 sync_revisions.before(PageAutomationSet::Prepare),
-                (dispatch_scripts, dispatch_snapshots, dispatch_evals)
+                (submit_scripts, submit_snapshots, submit_evals)
                     .chain()
                     .in_set(PageAutomationSet::Dispatch),
                 (drain_snapshots, drain_evals, drain_console, drain_network)
@@ -150,7 +150,7 @@ fn sync_revisions(
     }
 }
 
-fn dispatch_scripts(
+fn submit_scripts(
     mut scripts: PopulatedMessageReader<PageScriptDispatch>,
     If(cef_browsers): If<NonSend<Browsers>>,
 ) {
@@ -161,7 +161,7 @@ fn dispatch_scripts(
     }
 }
 
-fn dispatch_snapshots(
+fn submit_snapshots(
     mut requests: PopulatedMessageReader<PageSnapshotDispatch>,
     If(cef_browsers): If<NonSend<Browsers>>,
     mut dispatched: Single<&mut PageDispatchedSnapshots>,
@@ -185,7 +185,7 @@ fn dispatch_snapshots(
     }
 }
 
-fn dispatch_evals(
+fn submit_evals(
     mut requests: PopulatedMessageReader<PageEvalDispatch>,
     If(cef_browsers): If<NonSend<Browsers>>,
     mut dispatched: Single<&mut PageDispatchedEvals>,
