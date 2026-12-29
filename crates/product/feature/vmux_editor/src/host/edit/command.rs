@@ -53,9 +53,9 @@ pub enum Motion {
     GotoLine(u32),
 }
 
-impl Motion {
-    pub fn kind(self) -> MotionKind {
-        match self {
+impl From<Motion> for MotionKind {
+    fn from(motion: Motion) -> Self {
+        match motion {
             Motion::Up
             | Motion::Down
             | Motion::PageUp
@@ -153,12 +153,6 @@ pub enum Operator {
     Upper,
     Lower,
     ToggleCase,
-}
-
-impl Operator {
-    pub fn is_linewise_only(self) -> bool {
-        matches!(self, Operator::Indent | Operator::Outdent)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

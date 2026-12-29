@@ -68,7 +68,7 @@ impl EditCoreItem<'_, '_> {
                 let span = rows.first().map(|r| r.start).unwrap_or_default()
                     ..rows.last().map(|r| r.end).unwrap_or_default();
                 self.mode.value = EditMode::Normal;
-                self.apply_line_shift(operator, span)
+                super::ranges::LineShift::from((self, operator, span)).0
             }
         }
     }

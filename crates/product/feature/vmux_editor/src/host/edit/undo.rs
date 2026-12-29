@@ -22,8 +22,8 @@ pub struct Restored {
     pub rev: u64,
 }
 
-impl History {
-    pub fn new(rope: Rope, selections: Vec<Selection>, rev: u64) -> Self {
+impl From<(Rope, Vec<Selection>, u64)> for History {
+    fn from((rope, selections, rev): (Rope, Vec<Selection>, u64)) -> Self {
         Self {
             ropes: vec![rope],
             selections: vec![selections],

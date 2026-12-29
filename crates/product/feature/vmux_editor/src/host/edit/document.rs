@@ -36,7 +36,7 @@ impl Document {
             &FoldState::default(),
             LineCount::from(&buffer.rope).0 as u32,
         ));
-        let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
+        let tree = History::from((buffer.rope.clone(), vec![Selection::caret(0)], 0));
         Self {
             buffer,
             carets: Carets::default(),

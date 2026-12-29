@@ -39,10 +39,36 @@ pub(crate) struct ConfigFormatCodec(pub(crate) ConfigFormat);
 impl ConfigFormatCodec {
     pub(crate) fn parse(self, text: &str) -> Result<(Option<String>, ConfigNode), String> {
         match self.0 {
-            ConfigFormat::Ron => RonText(text).parse(),
-            ConfigFormat::Toml => TomlText(text).parse().map(|node| (None, node)),
-            ConfigFormat::Json => JsonText(text).parse().map(|node| (None, node)),
-            ConfigFormat::Yaml => YamlText(text).parse().map(|node| (None, node)),
+            ConfigFormat::Ron => {
+                let mut header_lines = Vec::new();
+                for line in text.lines() {
+                    if line.trim_start().starts_with("#![") {
+                        header_lines.push(line);
+                    } else if !line.trim().is_empty() {
+                        break;
+                    }
+                }
+                let header = (!header_lines.is_empty()).then(|| header_lines.join("\n"));
+                let value: ron::Value = ron::from_str(text).map_err(|e| e.to_string())?;
+                Ok((header, ConfigNode::from(value)))
+            }
+            ConfigFormat::Toml => {
+                let value: toml::Value = toml::from_str(text).map_err(|e| e.to_string())?;
+                Ok((None, ConfigNode::from(value)))
+            }
+            ConfigFormat::Json => {
+                let value: serde_json::Value =
+                    serde_json::from_str(text).map_err(|e| e.to_string())?;
+                Ok((None, ConfigNode::from(value)))
+            }
+            ConfigFormat::Yaml => {
+                let docs = YamlLoader::load_from_str(text).map_err(|e| e.to_string())?;
+                let node = docs
+                    .into_iter()
+                    .next()
+                    .map_or_else(|| ConfigNode::Map(Vec::new()), ConfigNode::from);
+                Ok((None, node))
+            }
         }
     }
 
@@ -52,10 +78,33 @@ impl ConfigFormatCodec {
         node: &ConfigNode,
     ) -> Result<String, String> {
         match self.0 {
-            ConfigFormat::Ron => RonNode(node).serialize(header),
-            ConfigFormat::Toml => TomlNode(node).serialize(),
-            ConfigFormat::Json => JsonNode(node).serialize(),
-            ConfigFormat::Yaml => YamlNode(node).serialize(),
+            ConfigFormat::Ron => {
+                let pretty = ser::PrettyConfig::new()
+                    .struct_names(false)
+                    .indentor("    ".to_string());
+                let body = ser::to_string_pretty(&ron::Value::from(node), pretty)
+                    .map_err(|e| e.to_string())?;
+                Ok(match header {
+                    Some(h) if !h.is_empty() => format!("{h}\n{body}\n"),
+                    _ => format!("{body}\n"),
+                })
+            }
+            ConfigFormat::Toml => {
+                toml::to_string_pretty(&toml::Value::from(node)).map_err(|e| e.to_string())
+            }
+            ConfigFormat::Json => {
+                let out = serde_json::to_string_pretty(&serde_json::Value::from(node))
+                    .map_err(|e| e.to_string())?;
+                Ok(format!("{out}\n"))
+            }
+            ConfigFormat::Yaml => {
+                let mut out = String::new();
+                YamlEmitter::new(&mut out)
+                    .dump(&Yaml::from(node))
+                    .map_err(|e| format!("{e:?}"))?;
+                let trimmed = out.strip_prefix("---\n").unwrap_or(&out).to_string();
+                Ok(format!("{trimmed}\n"))
+            }
         }
     }
 
@@ -67,24 +116,6 @@ impl ConfigFormatCodec {
             parse_error: None,
             revision,
         }
-    }
-}
-
-struct RonText<'a>(&'a str);
-
-impl RonText<'_> {
-    fn parse(self) -> Result<(Option<String>, ConfigNode), String> {
-        let mut header_lines = Vec::new();
-        for line in self.0.lines() {
-            if line.trim_start().starts_with("#![") {
-                header_lines.push(line);
-            } else if !line.trim().is_empty() {
-                break;
-            }
-        }
-        let header = (!header_lines.is_empty()).then(|| header_lines.join("\n"));
-        let value: ron::Value = ron::from_str(self.0).map_err(|e| e.to_string())?;
-        Ok((header, ConfigNode::from(value)))
     }
 }
 
@@ -148,32 +179,6 @@ impl From<&ConfigNode> for ron::Value {
     }
 }
 
-#[derive(Clone, Copy)]
-struct RonNode<'a>(&'a ConfigNode);
-
-impl RonNode<'_> {
-    fn serialize(self, header: Option<&str>) -> Result<String, String> {
-        let pretty = ser::PrettyConfig::new()
-            .struct_names(false)
-            .indentor("    ".to_string());
-        let body =
-            ser::to_string_pretty(&ron::Value::from(self.0), pretty).map_err(|e| e.to_string())?;
-        Ok(match header {
-            Some(h) if !h.is_empty() => format!("{h}\n{body}\n"),
-            _ => format!("{body}\n"),
-        })
-    }
-}
-
-struct TomlText<'a>(&'a str);
-
-impl TomlText<'_> {
-    fn parse(self) -> Result<ConfigNode, String> {
-        let value: toml::Value = toml::from_str(self.0).map_err(|e| e.to_string())?;
-        Ok(ConfigNode::from(value))
-    }
-}
-
 impl From<toml::Value> for ConfigNode {
     fn from(value: toml::Value) -> Self {
         match value {
@@ -207,24 +212,6 @@ impl From<&ConfigNode> for toml::Value {
                 toml::Value::Table(table)
             }
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TomlNode<'a>(&'a ConfigNode);
-
-impl TomlNode<'_> {
-    fn serialize(self) -> Result<String, String> {
-        toml::to_string_pretty(&toml::Value::from(self.0)).map_err(|e| e.to_string())
-    }
-}
-
-struct JsonText<'a>(&'a str);
-
-impl JsonText<'_> {
-    fn parse(self) -> Result<ConfigNode, String> {
-        let value: serde_json::Value = serde_json::from_str(self.0).map_err(|e| e.to_string())?;
-        Ok(ConfigNode::from(value))
     }
 }
 
@@ -274,29 +261,6 @@ impl From<&ConfigNode> for serde_json::Value {
     }
 }
 
-#[derive(Clone, Copy)]
-struct JsonNode<'a>(&'a ConfigNode);
-
-impl JsonNode<'_> {
-    fn serialize(self) -> Result<String, String> {
-        let out = serde_json::to_string_pretty(&serde_json::Value::from(self.0))
-            .map_err(|e| e.to_string())?;
-        Ok(format!("{out}\n"))
-    }
-}
-
-struct YamlText<'a>(&'a str);
-
-impl YamlText<'_> {
-    fn parse(self) -> Result<ConfigNode, String> {
-        let docs = YamlLoader::load_from_str(self.0).map_err(|e| e.to_string())?;
-        Ok(docs
-            .into_iter()
-            .next()
-            .map_or_else(|| ConfigNode::Map(Vec::new()), ConfigNode::from))
-    }
-}
-
 impl From<Yaml> for ConfigNode {
     fn from(value: Yaml) -> Self {
         match value {
@@ -340,19 +304,5 @@ impl From<&ConfigNode> for Yaml {
                 Yaml::Hash(hash)
             }
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct YamlNode<'a>(&'a ConfigNode);
-
-impl YamlNode<'_> {
-    fn serialize(self) -> Result<String, String> {
-        let mut out = String::new();
-        YamlEmitter::new(&mut out)
-            .dump(&Yaml::from(self.0))
-            .map_err(|e| format!("{e:?}"))?;
-        let trimmed = out.strip_prefix("---\n").unwrap_or(&out).to_string();
-        Ok(format!("{trimmed}\n"))
     }
 }
