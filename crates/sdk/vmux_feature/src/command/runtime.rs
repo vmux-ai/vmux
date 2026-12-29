@@ -1,3 +1,4 @@
+use std::any::TypeId;
 use std::collections::HashSet;
 use std::marker::PhantomData;
 
@@ -5,6 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::error::{BevyError, Result as EcsResult};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemId;
 use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
 use vmux_ecs::{CommandSet, DomainSet, PipelinePlugin};
@@ -131,7 +133,7 @@ where
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
-    pub(crate) type_id: fn() -> std::any::TypeId,
+    pub(crate) type_id: fn() -> TypeId,
     pub(crate) feature: crate::CommandBindingRegistration,
     pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
@@ -145,7 +147,7 @@ impl CommandBindingRegistration {
         T: Bundle + for<'a> TryFrom<&'a str>,
     {
         Self {
-            type_id: std::any::TypeId::of::<T>,
+            type_id: TypeId::of::<T>,
             feature: crate::CommandBindingRegistration::of(declaration, selector),
             attach: |entity, definition, commands| {
                 if let Ok(bundle) = T::try_from(definition.id.as_str()) {
@@ -158,22 +160,22 @@ impl CommandBindingRegistration {
 
 #[derive(Component, Clone, Copy)]
 pub(crate) struct RegisteredCommandBinding {
-    pub(crate) type_id: std::any::TypeId,
+    pub(crate) type_id: TypeId,
     pub(crate) owner: FeatureId,
-    pub(crate) bind: bevy_ecs::system::SystemId<In<(Entity, CommandDefinition)>>,
+    pub(crate) bind: SystemId<In<(Entity, CommandDefinition)>>,
 }
 
 #[derive(Component, Clone, Copy)]
 pub(crate) struct RegisteredCommandMessage {
-    pub(crate) type_id: std::any::TypeId,
+    pub(crate) type_id: TypeId,
     pub(crate) owner: FeatureId,
     pub(crate) ids: Option<&'static [&'static str]>,
-    pub(crate) bind: bevy_ecs::system::SystemId<In<(Entity, CommandDefinition)>>,
+    pub(crate) bind: SystemId<In<(Entity, CommandDefinition)>>,
 }
 
 #[derive(Clone, Copy)]
 pub struct CommandMessageRegistration {
-    pub(crate) type_id: fn() -> std::any::TypeId,
+    pub(crate) type_id: fn() -> TypeId,
     pub(crate) owner: fn() -> FeatureId,
     pub(crate) ids: Option<&'static [&'static str]>,
     pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
@@ -185,7 +187,7 @@ impl CommandMessageRegistration {
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
         Self {
-            type_id: std::any::TypeId::of::<T>,
+            type_id: TypeId::of::<T>,
             owner: FeatureId::of::<M>,
             ids: None,
             attach: |entity, definition, commands| {
@@ -204,7 +206,7 @@ impl CommandMessageRegistration {
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
         Self {
-            type_id: std::any::TypeId::of::<T>,
+            type_id: TypeId::of::<T>,
             owner: FeatureId::of::<M>,
             ids: Some(ids),
             attach: |entity, _, commands| {

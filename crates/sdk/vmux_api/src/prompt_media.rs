@@ -1,3 +1,5 @@
+use std::str;
+
 pub use crate::media::{PromptComposerAttachment, PromptMediaOption};
 
 #[vmux_api::contract(Default, Eq)]
@@ -98,7 +100,7 @@ impl TryFrom<FileUrlToken<'_>> for String {
         while idx < raw.len() {
             if raw[idx] == b'%'
                 && let Some(hex) = raw.get(idx + 1..idx + 3)
-                && let Ok(text) = std::str::from_utf8(hex)
+                && let Ok(text) = str::from_utf8(hex)
                 && let Ok(byte) = u8::from_str_radix(text, 16)
             {
                 decoded.push(byte);

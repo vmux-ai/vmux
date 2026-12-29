@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use bevy_input::keyboard::KeyCode;
@@ -152,15 +153,15 @@ impl CandidatePool {
         (
             candidate.explicit,
             candidate_spec,
-            std::cmp::Reverse(candidate.contribution.section.order),
-            std::cmp::Reverse(candidate.contribution.order),
-            std::cmp::Reverse(candidate.sequence),
+            Reverse(candidate.contribution.section.order),
+            Reverse(candidate.contribution.order),
+            Reverse(candidate.sequence),
         ) > (
             existing.explicit,
             existing_spec,
-            std::cmp::Reverse(existing.contribution.section.order),
-            std::cmp::Reverse(existing.contribution.order),
-            std::cmp::Reverse(existing.sequence),
+            Reverse(existing.contribution.section.order),
+            Reverse(existing.contribution.order),
+            Reverse(existing.sequence),
         )
     }
 }

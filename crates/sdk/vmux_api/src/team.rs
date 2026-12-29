@@ -225,6 +225,8 @@ pub struct TeamProfilesRetryRequest;
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -277,9 +279,9 @@ mod tests {
             profile_form: None,
             account: None,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
         let recovered =
-            rkyv::from_bytes::<TeamUiState, rkyv::rancor::Error>(&bytes).expect("deserialize");
+            rkyv::from_bytes::<TeamUiState, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 
@@ -289,8 +291,8 @@ mod tests {
             profile_id: "work".to_string(),
             name: "Work".to_string(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
-        let recovered = rkyv::from_bytes::<TeamProfileUpdateRequest, rkyv::rancor::Error>(&bytes)
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
+        let recovered = rkyv::from_bytes::<TeamProfileUpdateRequest, rancor::Error>(&bytes)
             .expect("deserialize");
         assert_eq!(original, recovered);
     }

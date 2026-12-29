@@ -7,6 +7,8 @@ pub struct FileDirEntry {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -16,9 +18,9 @@ mod tests {
             path: "/tmp/repo/src".to_string(),
             is_dir: true,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&entry).expect("serialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&entry).expect("serialize");
         let recovered =
-            rkyv::from_bytes::<FileDirEntry, rkyv::rancor::Error>(&bytes).expect("deserialize");
+            rkyv::from_bytes::<FileDirEntry, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(entry, recovered);
     }
 }

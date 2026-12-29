@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 #[vmux_api::contract(Copy, Default, Eq, Hash)]
 pub struct RgbColor([u8; 3]);
 
@@ -47,7 +49,7 @@ impl CursorStyle {
     }
 }
 
-impl std::str::FromStr for CursorStyle {
+impl FromStr for CursorStyle {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {

@@ -1,4 +1,7 @@
 use std::any::TypeId;
+#[cfg(feature = "ecs")]
+use std::any::type_name;
+use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -7,6 +10,7 @@ use std::sync::OnceLock;
 use bevy_app::{App, Plugin};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
+use ron::extensions::Extensions;
 use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -99,7 +103,7 @@ impl FeatureManifest {
 
     pub fn try_parse(source: &str) -> Result<Self, ManifestError> {
         let manifest: Self = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| ManifestError::InvalidRon(error.to_string()))?;
         ValidFeatureManifest::try_from(&manifest)?;
@@ -149,7 +153,7 @@ impl ManifestSection {
             .as_deref()
             .map(|value| {
                 ron::Options::default()
-                    .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                    .with_default_extension(Extensions::IMPLICIT_SOME)
                     .from_str(value.get_ron())
             })
             .transpose()
@@ -210,7 +214,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
         }
         for start in &manifest.flags {
             let mut stack = vec![start.key.as_str()];
-            let mut visited = std::collections::BTreeSet::new();
+            let mut visited = BTreeSet::new();
             while let Some(current) = stack.pop() {
                 let Some(decl) = manifest.flags.iter().find(|item| item.key == current) else {
                     continue;
@@ -438,7 +442,7 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
         let declarations = FlagDeclarations(manifest.flags.clone());
         app.world_mut().spawn((
-            Name::new(std::any::type_name::<M>()),
+            Name::new(type_name::<M>()),
             FeatureId::of::<M>(),
             FeatureManifestOwner::<M>(PhantomData),
             declarations,
@@ -479,6 +483,12 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "ecs")]
+    use std::collections::BTreeMap;
+    use std::iter;
+    use std::panic;
+    use std::ptr;
+
     use super::*;
 
     const SOURCE: &str = r#"(
@@ -604,10 +614,10 @@ mod tests {
     #[test]
     fn cached_declarations_keep_owner_identity_and_isolate_invalid_sources() {
         let first = Feature::MANIFEST.manifest();
-        assert!(std::panic::catch_unwind(|| InvalidFeature::MANIFEST.manifest()).is_err());
+        assert!(panic::catch_unwind(|| InvalidFeature::MANIFEST.manifest()).is_err());
         let repeated = Feature::MANIFEST.manifest();
-        assert!(std::ptr::eq(first, repeated));
-        assert!(!std::ptr::eq(first, OtherFeature::MANIFEST.manifest()));
+        assert!(ptr::eq(first, repeated));
+        assert!(!ptr::eq(first, OtherFeature::MANIFEST.manifest()));
         assert_eq!(first.pages[0].permissions, ["PageReady"]);
     }
 
@@ -636,7 +646,7 @@ mod tests {
             .cli
             .as_ref()
             .unwrap()
-            .providers::<std::collections::BTreeMap<String, Provider>>()
+            .providers::<BTreeMap<String, Provider>>()
             .unwrap()
             .unwrap();
         let policy = manifests[0].policy.parse::<Policy>().unwrap();
@@ -694,7 +704,7 @@ mod tests {
                 (url: "vmux://hidden/", title: "Hidden", icon: "Code"),
             ])"#,
         );
-        let options = std::iter::once(&manifest).collect::<AddressOptions>().0;
+        let options = iter::once(&manifest).collect::<AddressOptions>().0;
         assert_eq!(
             options
                 .iter()

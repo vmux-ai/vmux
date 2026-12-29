@@ -1,3 +1,7 @@
+use std::error::Error;
+use std::fmt;
+use std::num::ParseIntError;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     Tab,
@@ -56,12 +60,12 @@ pub enum LayoutIdParseError {
     },
     InvalidValue {
         input: String,
-        source: std::num::ParseIntError,
+        source: ParseIntError,
     },
 }
 
-impl std::fmt::Display for LayoutIdParseError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for LayoutIdParseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingSeparator { input } => {
                 write!(formatter, "id missing ':' separator: {input:?}")
@@ -76,8 +80,8 @@ impl std::fmt::Display for LayoutIdParseError {
     }
 }
 
-impl std::error::Error for LayoutIdParseError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for LayoutIdParseError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidValue { source, .. } => Some(source),
             Self::MissingSeparator { .. } | Self::UnknownPrefix { .. } => None,
@@ -253,6 +257,8 @@ pub struct WorkspaceBranch {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -382,9 +388,9 @@ mod tests {
             }],
             focused: Focus::default(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&snapshot).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&snapshot).unwrap();
         let recovered: LayoutSnapshot =
-            rkyv::from_bytes::<LayoutSnapshot, rkyv::rancor::Error>(&bytes).unwrap();
+            rkyv::from_bytes::<LayoutSnapshot, rancor::Error>(&bytes).unwrap();
         assert_eq!(recovered, snapshot);
     }
 
@@ -403,8 +409,8 @@ mod tests {
                 dismiss_on_outside: true,
             }],
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&overlays).unwrap();
-        let decoded = rkyv::from_bytes::<OverlaysUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&overlays).unwrap();
+        let decoded = rkyv::from_bytes::<OverlaysUiState, rancor::Error>(&bytes).unwrap();
         assert_eq!(decoded, overlays);
 
         let panel = SidePanelUiState {
@@ -415,8 +421,8 @@ mod tests {
             edge: SidePanelEdgeContract::Right,
             mode: SidePanelModeContract::Overlay,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&panel).unwrap();
-        let decoded = rkyv::from_bytes::<SidePanelUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&panel).unwrap();
+        let decoded = rkyv::from_bytes::<SidePanelUiState, rancor::Error>(&bytes).unwrap();
         assert_eq!(decoded, panel);
     }
 }

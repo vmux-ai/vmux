@@ -1,3 +1,5 @@
+use std::slice;
+
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
@@ -200,7 +202,7 @@ fn keymap_overrides_attach_accelerators_and_shortcut_labels_and_respect_when() {
         icon: BuiltinIcon::Planet,
         rank: 1,
     });
-    let mut keymap = Keymap::defaults_with(std::slice::from_ref(&def));
+    let mut keymap = Keymap::defaults_with(slice::from_ref(&def));
     keymap.extend(
         Source::Settings,
         [Binding {

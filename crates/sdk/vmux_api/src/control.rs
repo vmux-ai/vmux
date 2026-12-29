@@ -1,5 +1,7 @@
+use std::error::Error;
 use std::fmt;
 
+use serde::de;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
@@ -18,7 +20,7 @@ impl fmt::Display for ControlTokenError {
     }
 }
 
-impl std::error::Error for ControlTokenError {}
+impl Error for ControlTokenError {}
 
 #[derive(Clone, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct ControlToken(ZeroizedString);
@@ -64,7 +66,7 @@ impl Serialize for ControlToken {
 impl<'de> Deserialize<'de> for ControlToken {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(serde::de::Error::custom)
+        Self::new(value).map_err(de::Error::custom)
     }
 }
 
@@ -186,6 +188,7 @@ pub struct ControlCredentialSet;
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
     use zeroize::Zeroize;
 
     use super::*;
@@ -204,8 +207,8 @@ mod tests {
         let lease: ControlLease = serde_json::from_value(wire.clone()).unwrap();
         assert!(lease.valid());
         assert!(!format!("{lease:?}").contains(secret));
-        let mut bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&lease).unwrap();
-        let decoded = rkyv::from_bytes::<ControlLease, rkyv::rancor::Error>(&bytes).unwrap();
+        let mut bytes = rkyv::to_bytes::<rancor::Error>(&lease).unwrap();
+        let decoded = rkyv::from_bytes::<ControlLease, rancor::Error>(&bytes).unwrap();
         bytes.as_mut_slice().zeroize();
         assert_eq!(serde_json::to_value(&decoded).unwrap(), wire);
         assert!(!format!("{decoded:?}").contains(secret));

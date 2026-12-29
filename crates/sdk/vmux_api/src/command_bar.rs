@@ -18,6 +18,8 @@ mod state;
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -53,9 +55,8 @@ mod tests {
             native_windowed: true,
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
 
         assert!(recovered.native_windowed);
     }
@@ -88,9 +89,8 @@ mod tests {
             target: Some(crate::open_target::OpenTarget::InNewStack),
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
         assert_eq!(
             recovered.target,
             Some(crate::open_target::OpenTarget::InNewStack)
@@ -101,9 +101,8 @@ mod tests {
     fn command_bar_open_event_target_none_round_trips() {
         let event = CommandBarOpenEvent::default();
         assert_eq!(event.target, None);
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
         assert_eq!(recovered.target, None);
     }
 
@@ -122,9 +121,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
         assert_eq!(recovered.pages.len(), 1);
         assert_eq!(recovered.pages[0].title, "Settings");
     }
@@ -135,9 +133,8 @@ mod tests {
             picker: Some(CommandBarPicker::new("editor.encoding-reopen")),
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
 
         assert_eq!(
             recovered.picker,
@@ -159,9 +156,8 @@ mod tests {
             }],
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).expect("ser");
-        let recovered =
-            rkyv::from_bytes::<CommandBarOpenEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).expect("ser");
+        let recovered = rkyv::from_bytes::<CommandBarOpenEvent, rancor::Error>(&bytes).expect("de");
         assert_eq!(recovered.work_dirs.len(), 1);
         assert_eq!(recovered.work_dirs[0].path, "/work/proj/main.rs");
         assert!(!recovered.work_dirs[0].is_dir);

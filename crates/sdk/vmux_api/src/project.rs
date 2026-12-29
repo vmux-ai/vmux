@@ -1,3 +1,5 @@
+use std::path::Path;
+
 #[vmux_api::contract(Default, Eq)]
 pub struct ProjectRow {
     pub path: String,
@@ -21,7 +23,7 @@ impl ProjectRow {
         if directory.is_empty() {
             return None;
         }
-        let directory = std::path::Path::new(directory);
+        let directory = Path::new(directory);
         let mut selected: Option<&Self> = None;
         for project in projects {
             if project.depth != 0
@@ -65,6 +67,8 @@ pub struct ProjectBranch {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -82,9 +86,8 @@ mod tests {
             kind: ProjectRowKind::Project,
             expanded: true,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&row).expect("serialize");
-        let recovered =
-            rkyv::from_bytes::<ProjectRow, rkyv::rancor::Error>(&bytes).expect("deserialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&row).expect("serialize");
+        let recovered = rkyv::from_bytes::<ProjectRow, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(row, recovered);
     }
 

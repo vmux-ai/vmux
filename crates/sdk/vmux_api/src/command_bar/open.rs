@@ -1,3 +1,5 @@
+use url::form_urlencoded;
+
 use super::{AgentModels, AgentModes, CommandBarPickRow, CommandBarPicker};
 
 #[vmux_api::contract(Copy, Default, Eq, Hash)]
@@ -41,7 +43,7 @@ impl SearchEngine {
     }
 
     pub fn query_url(&self, query: &str) -> String {
-        let query: String = url::form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
+        let query: String = form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
         self.query_url.replace("{query}", &query)
     }
 }

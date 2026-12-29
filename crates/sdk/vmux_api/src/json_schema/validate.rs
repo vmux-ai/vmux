@@ -1,3 +1,5 @@
+use std::ptr;
+
 use serde_json::{Map, Value};
 
 use super::{JsonSchema, JsonSchemaError as E, JsonSchemaType};
@@ -37,7 +39,7 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
         for property in schema.properties.values() {
             self.check(property, &mut Vec::new(), depth + 1)?;
         }
-        if std::ptr::eq(schema, self.root) {
+        if ptr::eq(schema, self.root) {
             for (name, definition) in &schema.definitions {
                 self.check(definition, &mut vec![name.as_str()], depth + 1)?;
             }
@@ -77,15 +79,13 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
             .get(name)
             .ok_or_else(|| E::UnknownReference(reference.to_string()))?;
         active_refs.push(name);
-        let result = self
-            .check_ref_chain(target, active_refs, depth + 1)
-            .and_then(|()| {
-                target
-                    .one_of
-                    .iter()
-                    .chain(&target.any_of)
-                    .try_for_each(|branch| self.check_ref_chain(branch, active_refs, depth + 1))
-            });
+        let mut result = self.check_ref_chain(target, active_refs, depth + 1);
+        for branch in target.one_of.iter().chain(&target.any_of) {
+            if result.is_err() {
+                break;
+            }
+            result = self.check_ref_chain(branch, active_refs, depth + 1);
+        }
         active_refs.pop();
         result
     }

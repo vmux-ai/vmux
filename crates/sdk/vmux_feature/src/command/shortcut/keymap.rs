@@ -1,3 +1,6 @@
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+use std::iter;
 use std::ops::{Deref, DerefMut};
 
 use bevy_ecs::component::Component;
@@ -10,7 +13,7 @@ use crate::command::definition::CommandDefinition;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeymapTable {
     pub bindings: Vec<(Source, Binding)>,
-    registered: std::collections::BTreeSet<String>,
+    registered: BTreeSet<String>,
     pub leader: Option<KeyCombo>,
     pub chord_timeout_ms: u64,
     pub repeat_timeout_ms: u64,
@@ -132,7 +135,7 @@ impl Keymap {
     pub fn defaults() -> Self {
         Self(KeymapTable {
             bindings: Vec::new(),
-            registered: std::collections::BTreeSet::new(),
+            registered: BTreeSet::new(),
             leader: None,
             chord_timeout_ms: Self::DEFAULT_CHORD_TIMEOUT_MS,
             repeat_timeout_ms: Self::DEFAULT_REPEAT_TIMEOUT_MS,
@@ -144,7 +147,7 @@ impl Keymap {
         let mut bindings = Vec::new();
         for definition in definitions {
             keymap.register(
-                std::iter::once(definition.id.as_str())
+                iter::once(definition.id.as_str())
                     .chain(definition.aliases.iter().map(String::as_str)),
             );
             bindings.extend(Vec::<Binding>::from(definition));
@@ -191,7 +194,7 @@ impl KeymapTable {
             .extend(bindings.into_iter().map(|binding| (source, binding)));
         self.bindings.sort_by_key(|(source, binding)| {
             let specificity = binding.when.as_ref().map_or(0, When::specificity);
-            (std::cmp::Reverse(*source), std::cmp::Reverse(specificity))
+            (Reverse(*source), Reverse(specificity))
         });
     }
 
@@ -204,7 +207,7 @@ impl KeymapTable {
     }
 
     pub fn conflicts(&self) -> Vec<KeymapConflict> {
-        let mut found = std::collections::BTreeSet::new();
+        let mut found = BTreeSet::new();
         for (index, (_, left)) in self.bindings.iter().enumerate() {
             if !self.recognizes(&left.command) {
                 continue;
@@ -248,7 +251,7 @@ impl KeymapTable {
 
 pub struct KeymapView<'a> {
     keymap: &'a KeymapTable,
-    keys: &'a std::collections::BTreeSet<String>,
+    keys: &'a BTreeSet<String>,
 }
 
 impl<'a> KeymapView<'a> {

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,7 +20,7 @@ impl fmt::Display for BrowserUrlError {
     }
 }
 
-impl std::error::Error for BrowserUrlError {}
+impl Error for BrowserUrlError {}
 
 #[vmux_api::agent]
 pub struct AgentOpenBrowser {

@@ -211,6 +211,11 @@ impl Claims<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::panic::{self, AssertUnwindSafe};
+    use std::path::Path;
+    use std::sync::OnceLock;
+
     use super::*;
     use crate::FeatureBindingPlugin;
     use crate::manifest::{FeatureDeclaration, FeatureManifestOwner, FeaturePlugin};
@@ -226,7 +231,7 @@ mod tests {
                 commands: [(id: "example.open", aliases: ["open"], label: "Open", group: "File")],
             )"#,
             || {
-                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
         );
@@ -238,7 +243,7 @@ mod tests {
                 commands: [(id: "open", label: "Open", group: "File")],
             )"#,
             || {
-                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
         );
@@ -248,7 +253,7 @@ mod tests {
         const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
             r#"(commands: [(id: "present", label: "Present", group: "File")])"#,
             || {
-                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
         );
@@ -260,7 +265,7 @@ mod tests {
                 url: "vmux://restricted/", title: "Restricted", permissions: ["Allowed"],
             )])"#,
             || {
-                static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
                 &CACHE
             },
         );
@@ -392,7 +397,7 @@ mod tests {
 
     #[test]
     fn bundled_manifests_have_unique_ownership() {
-        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(2)
             .unwrap();
@@ -400,7 +405,7 @@ mod tests {
         let mut claims = Claims(&mut claim_entries);
         let mut count = 0;
         for group in ["product/feature", "product", "sdk", "product/app"] {
-            for entry in std::fs::read_dir(crates.join(group)).unwrap() {
+            for entry in fs::read_dir(crates.join(group)).unwrap() {
                 let crate_dir = entry.unwrap().path();
                 let Some(path) = crate::manifest::ManifestLocation::try_from(crate_dir.as_path())
                     .unwrap()
@@ -409,7 +414,7 @@ mod tests {
                     continue;
                 };
                 let owner = Box::leak(path.display().to_string().into_boxed_str());
-                let manifest = FeatureManifest::parse(&std::fs::read_to_string(&path).unwrap());
+                let manifest = FeatureManifest::parse(&fs::read_to_string(&path).unwrap());
                 claims.include(owner, &manifest).unwrap();
                 count += 1;
             }
@@ -426,7 +431,7 @@ mod tests {
         )"#;
 
         const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(Self::SOURCE, || {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
             &CACHE
         });
     }
@@ -451,9 +456,7 @@ mod tests {
                 FeatureBindingPlugin::page(page_binding),
                 FeatureBindingPlugin::command(command_binding),
             ));
-            assert!(
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.finish())).is_err()
-            );
+            assert!(panic::catch_unwind(AssertUnwindSafe(|| app.finish())).is_err());
         }
         let source = ExternalBindings::SOURCE.replacen(
             '(',

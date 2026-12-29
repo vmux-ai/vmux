@@ -1,3 +1,6 @@
+#[cfg(feature = "bevy")]
+use bevy_ecs::message::Message;
+
 pub const RUN_OSC: &str = "6973";
 
 #[cfg(feature = "bevy")]
@@ -5,7 +8,7 @@ pub const RUN_OSC: &str = "6973";
 pub struct ServiceMessageSet;
 
 #[cfg(feature = "bevy")]
-pub trait ServiceMessageVariant: bevy_ecs::message::Message + Sized {
+pub trait ServiceMessageVariant: Message + Sized {
     fn from_service_message(message: &crate::protocol::ServiceMessage) -> Option<Self>;
 }
 

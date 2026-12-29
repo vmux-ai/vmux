@@ -1,7 +1,10 @@
+use rkyv::rancor;
+use rkyv::util::AlignedVec;
 use vmux_api::protocol::{
     AgentAttachment, AgentListModels, AgentNewChat, AgentPayload, AgentRequest, AgentSelectModel,
     AgentSetEffort, ApprovalDecision, ClientMessage, SharedMessage,
 };
+use vmux_api::session::ClientOpId;
 
 const FROZEN_PREFIX: usize = 48;
 
@@ -39,7 +42,7 @@ fn name_of(message: &SharedMessage) -> &'static str {
 }
 
 fn encode(message: SharedMessage) -> Vec<u8> {
-    rkyv::to_bytes::<rkyv::rancor::Error>(&ClientMessage::Shared(message))
+    rkyv::to_bytes::<rancor::Error>(&ClientMessage::Shared(message))
         .expect("encode")
         .to_vec()
 }
@@ -68,7 +71,7 @@ fn every_shared_variant_still_encodes_to_its_frozen_bytes() {
         SharedMessage::ListSessions,
         SharedMessage::AgentNewChat {
             request: AgentNewChat {
-                client_op_id: vmux_api::session::ClientOpId::new("o"),
+                client_op_id: ClientOpId::new("o"),
                 prompt: "p".into(),
                 agent_url: None,
             },
@@ -121,7 +124,7 @@ fn a_frame_round_trips_with_its_payload_intact() {
         decision: ApprovalDecision::Allow,
     });
 
-    let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).expect("decode");
+    let decoded = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).expect("decode");
 
     let ClientMessage::Shared(SharedMessage::AgentApprove {
         sid,
@@ -172,22 +175,22 @@ fn canonical_payloads_decode_and_reencode_complete_vmux11_frames_from_main_4aead
         ),
     ];
     for (direct, wrapped, selector, body) in fixtures {
-        let mut direct_aligned = rkyv::util::AlignedVec::<16>::new();
+        let mut direct_aligned = AlignedVec::<16>::new();
         direct_aligned.extend_from_slice(direct);
         let direct_value =
-            rkyv::from_bytes::<SharedMessage, rkyv::rancor::Error>(&direct_aligned).unwrap();
+            rkyv::from_bytes::<SharedMessage, rancor::Error>(&direct_aligned).unwrap();
         assert_eq!(
-            rkyv::to_bytes::<rkyv::rancor::Error>(&direct_value)
+            rkyv::to_bytes::<rancor::Error>(&direct_value)
                 .unwrap()
                 .as_slice(),
             *direct
         );
-        let mut wrapped_aligned = rkyv::util::AlignedVec::<16>::new();
+        let mut wrapped_aligned = AlignedVec::<16>::new();
         wrapped_aligned.extend_from_slice(wrapped);
         let wrapped_value =
-            rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&wrapped_aligned).unwrap();
+            rkyv::from_bytes::<ClientMessage, rancor::Error>(&wrapped_aligned).unwrap();
         assert_eq!(
-            rkyv::to_bytes::<rkyv::rancor::Error>(&wrapped_value)
+            rkyv::to_bytes::<rancor::Error>(&wrapped_value)
                 .unwrap()
                 .as_slice(),
             *wrapped
