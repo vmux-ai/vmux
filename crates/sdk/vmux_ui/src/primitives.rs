@@ -35,24 +35,9 @@ impl Attributes {
         self
     }
 
-    pub fn attrs<I, V>(mut self, entries: I) -> Self
-    where
-        I: IntoIterator<Item = (&'static str, V)>,
-        V: Into<String>,
-    {
-        for (name, value) in entries {
-            self.0.push(Attribute::new(name, value.into(), None, false));
-        }
-        self
-    }
-
     pub fn merge(self, extra: Vec<Attribute>) -> Vec<Attribute> {
-        Self::merge_all(vec![self.0, extra])
-    }
-
-    pub fn merge_all(lists: Vec<Vec<Attribute>>) -> Vec<Attribute> {
         let mut merged: Vec<Attribute> = Vec::new();
-        for list in lists {
+        for list in [self.0, extra] {
             for attr in list {
                 let existing = merged.iter_mut().find(|current| {
                     current.name == attr.name && current.namespace == attr.namespace

@@ -184,11 +184,6 @@ impl GridLayout {
         }
     }
 
-    fn index(self, col: u16, row: u16) -> Option<usize> {
-        (col < self.cols && row < self.rows)
-            .then(|| usize::from(row) * usize::from(self.cols) + usize::from(col))
-    }
-
     pub fn write_cell(
         self,
         grid: &mut CellGrid,
@@ -198,21 +193,20 @@ impl GridLayout {
         width: u8,
         style: CellStyle,
     ) {
-        let Some(idx) = self.index(col, row) else {
+        if col >= self.cols || row >= self.rows {
             return;
-        };
-        if grid.back[idx].continuation
-            && col > 0
-            && let Some(prev) = self.index(col - 1, row)
-        {
+        }
+        let cols = usize::from(self.cols);
+        let idx = usize::from(row) * cols + usize::from(col);
+        if grid.back[idx].continuation && col > 0 {
+            let prev = idx - 1;
             grid.back[prev] = Cell {
                 style: grid.back[prev].style,
                 ..Cell::default()
             };
         }
-        if grid.back[idx].width > 1
-            && let Some(next) = self.index(col + 1, row)
-        {
+        if grid.back[idx].width > 1 && col + 1 < self.cols {
+            let next = idx + 1;
             grid.back[next] = Cell {
                 style: grid.back[next].style,
                 ..Cell::default()
@@ -226,10 +220,10 @@ impl GridLayout {
                 };
                 return;
             }
-            if let Some(next) = self.index(col + 1, row) {
-                if grid.back[next].width > 1
-                    && let Some(after) = self.index(col + 2, row)
-                {
+            if col + 1 < self.cols {
+                let next = idx + 1;
+                if grid.back[next].width > 1 && usize::from(col) + 2 < cols {
+                    let after = idx + 2;
                     grid.back[after] = Cell {
                         style: grid.back[after].style,
                         ..Cell::default()
@@ -252,25 +246,27 @@ impl GridLayout {
     }
 
     pub fn cell(self, grid: &CellGrid, col: u16, row: u16) -> Option<&Cell> {
-        grid.back.get(self.index(col, row)?)
+        if col >= self.cols || row >= self.rows {
+            return None;
+        }
+        grid.back
+            .get(usize::from(row) * usize::from(self.cols) + usize::from(col))
     }
 
     pub fn plain_text(self, grid: &CellGrid) -> String {
-        (0..self.rows)
-            .map(|row| self.format_row(grid, row))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    fn format_row(self, grid: &CellGrid, row: u16) -> String {
-        let start = usize::from(row) * usize::from(self.cols);
-        let mut line = String::new();
-        for cell in &grid.back[start..start + usize::from(self.cols)] {
-            if !cell.continuation {
-                line.push_str(&cell.symbol);
+        let cols = usize::from(self.cols);
+        let mut lines = Vec::with_capacity(usize::from(self.rows));
+        for row in 0..self.rows {
+            let start = usize::from(row) * cols;
+            let mut line = String::new();
+            for cell in &grid.back[start..start + cols] {
+                if !cell.continuation {
+                    line.push_str(&cell.symbol);
+                }
             }
+            lines.push(line.trim_end().to_string());
         }
-        line.trim_end().to_string()
+        lines.join("\n")
     }
 }
 

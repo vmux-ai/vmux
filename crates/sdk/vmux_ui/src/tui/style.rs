@@ -29,59 +29,56 @@ impl From<Rgb> for Color {
     }
 }
 
-impl Color {
-    pub fn downgrade(self, profile: ColorProfile) -> Self {
-        match (self, profile) {
+impl From<(Color, ColorProfile)> for Color {
+    fn from((color, profile): (Color, ColorProfile)) -> Self {
+        match (color, profile) {
             (_, ColorProfile::Monochrome) => Self::Reset,
             (Self::Rgb(r, g, b), ColorProfile::Ansi256) => {
-                Self::Indexed(Self::rgb_to_ansi256(r, g, b))
+                if r == g && g == b {
+                    let index = if r < 8 {
+                        16
+                    } else if r > 248 {
+                        231
+                    } else {
+                        232 + (((u16::from(r) - 8) * 24) / 247) as u8
+                    };
+                    return Self::Indexed(index);
+                }
+                let ri = (u16::from(r) * 5 / 255) as u8;
+                let gi = (u16::from(g) * 5 / 255) as u8;
+                let bi = (u16::from(b) * 5 / 255) as u8;
+                Self::Indexed(16 + 36 * ri + 6 * gi + bi)
             }
-            (Self::Rgb(r, g, b), ColorProfile::Ansi16) => Self::Ansi(Self::rgb_to_ansi16(r, g, b)),
-            (Self::Indexed(idx), ColorProfile::Ansi16) => Self::Ansi(Self::ansi256_to_ansi16(idx)),
+            (Self::Rgb(r, g, b), ColorProfile::Ansi16) => {
+                let bright = u16::from(r) + u16::from(g) + u16::from(b) > 382;
+                let code =
+                    u8::from(r >= 128) | (u8::from(g >= 128) << 1) | (u8::from(b >= 128) << 2);
+                Self::Ansi(if bright { code + 8 } else { code })
+            }
+            (Self::Indexed(index), ColorProfile::Ansi16) => {
+                if index < 16 {
+                    return Self::Ansi(index);
+                }
+                if index >= 232 {
+                    let gray = index - 232;
+                    return Self::Ansi(match gray {
+                        0..=5 => 0,
+                        6..=11 => 8,
+                        12..=17 => 7,
+                        _ => 15,
+                    });
+                }
+                let offset = index - 16;
+                let r = (offset / 36) * 51;
+                let g = ((offset % 36) / 6) * 51;
+                let b = (offset % 6) * 51;
+                let bright = u16::from(r) + u16::from(g) + u16::from(b) > 382;
+                let code =
+                    u8::from(r >= 128) | (u8::from(g >= 128) << 1) | (u8::from(b >= 128) << 2);
+                Self::Ansi(if bright { code + 8 } else { code })
+            }
             (color, _) => color,
         }
-    }
-
-    fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
-        if r == g && g == b {
-            if r < 8 {
-                return 16;
-            }
-            if r > 248 {
-                return 231;
-            }
-            return 232 + (((u16::from(r) - 8) * 24) / 247) as u8;
-        }
-        let ri = (u16::from(r) * 5 / 255) as u8;
-        let gi = (u16::from(g) * 5 / 255) as u8;
-        let bi = (u16::from(b) * 5 / 255) as u8;
-        16 + 36 * ri + 6 * gi + bi
-    }
-
-    fn rgb_to_ansi16(r: u8, g: u8, b: u8) -> u8 {
-        let bright = u16::from(r) + u16::from(g) + u16::from(b) > 382;
-        let code = u8::from(r >= 128) | (u8::from(g >= 128) << 1) | (u8::from(b >= 128) << 2);
-        if bright { code + 8 } else { code }
-    }
-
-    fn ansi256_to_ansi16(index: u8) -> u8 {
-        if index < 16 {
-            return index;
-        }
-        if index >= 232 {
-            let gray = index - 232;
-            return match gray {
-                0..=5 => 0,
-                6..=11 => 8,
-                12..=17 => 7,
-                _ => 15,
-            };
-        }
-        let offset = index - 16;
-        let r = (offset / 36) * 51;
-        let g = ((offset % 36) / 6) * 51;
-        let b = (offset % 6) * 51;
-        Self::rgb_to_ansi16(r, g, b)
     }
 }
 

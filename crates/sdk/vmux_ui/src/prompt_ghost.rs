@@ -1,4 +1,8 @@
+use std::fmt::{self, Write as _};
+
 pub use component::PromptGhost;
+
+const PROMPT_PAUSE_TICKS: usize = 40;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PromptTypewriter {
@@ -7,62 +11,60 @@ pub struct PromptTypewriter {
     typed: usize,
 }
 
-impl PromptTypewriter {
-    const PAUSE_TICKS: usize = 40;
-
-    pub fn examples_for(terminal: bool) -> &'static [&'static str] {
-        if terminal {
-            TERMINAL_PROMPT_EXAMPLES
+impl From<(&'static [&'static str], usize)> for PromptTypewriter {
+    fn from((examples, candidate): (&'static [&'static str], usize)) -> Self {
+        let index = if examples.len() <= 1 {
+            0
         } else {
-            AGENT_PROMPT_EXAMPLES
-        }
-    }
-
-    pub fn new(examples: &'static [&'static str], candidate: usize) -> Self {
+            candidate.min(examples.len() - 1)
+        };
         Self {
             examples,
-            index: Self::distinct_index(examples.len(), None, candidate),
+            index,
             typed: 0,
         }
     }
+}
 
-    pub fn examples_len(&self) -> usize {
-        self.examples.len()
-    }
-
-    pub fn shown(&self) -> String {
-        let example = self.example();
-        let full = example.chars().count();
-        example.chars().take(self.typed.min(full)).collect()
-    }
-
-    pub fn advance(&mut self, candidate: usize) {
-        if self.examples.is_empty() {
-            return;
+impl From<(PromptTypewriter, usize)> for PromptTypewriter {
+    fn from((mut current, candidate): (PromptTypewriter, usize)) -> Self {
+        if current.examples.is_empty() {
+            return current;
         }
-        let full = self.example().chars().count();
-        if self.typed < full + Self::PAUSE_TICKS {
-            self.typed += 1;
-            return;
+        let full = current
+            .examples
+            .get(current.index)
+            .copied()
+            .unwrap_or_default()
+            .chars()
+            .count();
+        if current.typed < full + PROMPT_PAUSE_TICKS {
+            current.typed += 1;
+            return current;
         }
-        self.typed = 0;
-        self.index = Self::distinct_index(self.examples.len(), Some(self.index), candidate);
-    }
-
-    fn example(&self) -> &'static str {
-        self.examples.get(self.index).copied().unwrap_or_default()
-    }
-
-    fn distinct_index(len: usize, current: Option<usize>, candidate: usize) -> usize {
-        if len <= 1 {
-            return 0;
-        }
-        let next = candidate.min(len - 1);
-        if current == Some(next) {
-            (next + 1) % len
+        current.typed = 0;
+        let len = current.examples.len();
+        current.index = if len <= 1 {
+            0
         } else {
-            next
+            let next = candidate.min(len - 1);
+            if current.index == next {
+                (next + 1) % len
+            } else {
+                next
+            }
+        };
+        current
+    }
+}
+
+impl fmt::Display for PromptTypewriter {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let example = self.examples.get(self.index).copied().unwrap_or_default();
+        for ch in example.chars().take(self.typed) {
+            f.write_char(ch)?;
         }
+        Ok(())
     }
 }
 
@@ -127,34 +129,39 @@ pub const TERMINAL_PROMPT_EXAMPLES: &[&str] = &[
 mod component {
     use dioxus::prelude::*;
 
-    use super::PromptTypewriter;
+    use super::{AGENT_PROMPT_EXAMPLES, PromptTypewriter, TERMINAL_PROMPT_EXAMPLES};
     use crate::platform::Platform;
 
     #[component]
     pub fn PromptGhost(accent_bg: String, terminal: bool) -> Element {
-        let examples = PromptTypewriter::examples_for(terminal);
+        let examples = if terminal {
+            TERMINAL_PROMPT_EXAMPLES
+        } else {
+            AGENT_PROMPT_EXAMPLES
+        };
         let mut last_terminal = use_signal(|| terminal);
-        let mut typewriter =
-            use_signal(|| PromptTypewriter::new(examples, Platform::random_index(examples.len())));
+        let mut typewriter = use_signal(|| {
+            PromptTypewriter::from((examples, Platform::random_index(examples.len())))
+        });
 
         if *last_terminal.peek() != terminal {
             last_terminal.set(terminal);
-            typewriter.set(PromptTypewriter::new(
+            typewriter.set(PromptTypewriter::from((
                 examples,
                 Platform::random_index(examples.len()),
-            ));
+            )));
         }
 
         use_future(move || async move {
             loop {
                 Platform::sleep(50).await;
-                let mut next = *typewriter.peek();
-                next.advance(Platform::random_index(next.examples_len()));
-                typewriter.set(next);
+                let current = *typewriter.peek();
+                let candidate = Platform::random_index(current.examples.len());
+                typewriter.set(PromptTypewriter::from((current, candidate)));
             }
         });
 
-        let shown = typewriter().shown();
+        let shown = typewriter().to_string();
         let ghost_class = if terminal {
             "w-80 whitespace-pre-wrap break-words font-mono text-sm text-muted-foreground/50"
         } else {
@@ -187,42 +194,44 @@ mod tests {
 
     #[test]
     fn prompt_example_index_never_repeats_current() {
+        const FOUR: &[&str] = &["a", "b", "c", "d"];
         for current in 0..4 {
-            assert_ne!(
-                PromptTypewriter::distinct_index(4, Some(current), current),
-                current
-            );
+            let mut typewriter = PromptTypewriter::from((FOUR, current));
+            for _ in 0..=1 + PROMPT_PAUSE_TICKS {
+                typewriter = PromptTypewriter::from((typewriter, current));
+            }
+            assert_ne!(typewriter.index, current);
         }
     }
 
     #[test]
     fn prompt_typewriter_resets_after_pause() {
-        let mut typewriter = PromptTypewriter::new(EXAMPLES, 0);
+        let mut typewriter = PromptTypewriter::from((EXAMPLES, 0));
         let full = EXAMPLES[0].chars().count();
-        for _ in 0..full + PromptTypewriter::PAUSE_TICKS {
-            typewriter.advance(0);
+        for _ in 0..full + PROMPT_PAUSE_TICKS {
+            typewriter = PromptTypewriter::from((typewriter, 0));
         }
-        assert_eq!(typewriter.shown(), "abc");
+        assert_eq!(typewriter.to_string(), "abc");
 
-        typewriter.advance(1);
-        assert_eq!(typewriter.shown(), "");
+        typewriter = PromptTypewriter::from((typewriter, 1));
+        assert_eq!(typewriter.to_string(), "");
         assert_eq!(typewriter.index, 1);
     }
 
     #[test]
     fn prompt_examples_match_terminal_mode_and_length() {
-        let agent = PromptTypewriter::new(PromptTypewriter::examples_for(false), 0);
-        let terminal = PromptTypewriter::new(PromptTypewriter::examples_for(true), 0);
-        assert_eq!(agent.examples_len(), AGENT_PROMPT_EXAMPLES.len());
-        assert_eq!(terminal.examples_len(), TERMINAL_PROMPT_EXAMPLES.len());
-        assert_ne!(agent.examples_len(), terminal.examples_len());
+        let agent = PromptTypewriter::from((AGENT_PROMPT_EXAMPLES, 0));
+        let terminal = PromptTypewriter::from((TERMINAL_PROMPT_EXAMPLES, 0));
+        assert_eq!(agent.examples.len(), AGENT_PROMPT_EXAMPLES.len());
+        assert_eq!(terminal.examples.len(), TERMINAL_PROMPT_EXAMPLES.len());
+        assert_ne!(agent.examples.len(), terminal.examples.len());
     }
 
     #[test]
     fn prompt_typewriter_handles_empty_examples_without_panicking() {
-        let mut typewriter = PromptTypewriter::new(&[], 0);
-        assert!(typewriter.shown().is_empty());
-        typewriter.advance(0);
-        assert!(typewriter.shown().is_empty());
+        let mut typewriter = PromptTypewriter::from((&[][..], 0));
+        assert!(typewriter.to_string().is_empty());
+        typewriter = PromptTypewriter::from((typewriter, 0));
+        assert!(typewriter.to_string().is_empty());
     }
 }

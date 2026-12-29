@@ -1,37 +1,6 @@
 use super::Theme;
 
 impl Theme {
-    pub fn truncate_start_ellipsis(text: &str, max_width: usize) -> String {
-        if Self::display_width(text) <= max_width {
-            return text.to_owned();
-        }
-        if max_width == 0 {
-            return String::new();
-        }
-        if max_width == 1 {
-            return "…".to_owned();
-        }
-        let plain = Self::strip_ansi(text);
-        let limit = max_width - 1;
-        let mut kept = Vec::new();
-        let mut width = 0usize;
-        for ch in plain.chars().rev() {
-            let w = Self::char_width(ch);
-            if width + w > limit {
-                break;
-            }
-            kept.push(ch);
-            width += w;
-        }
-        kept.reverse();
-        let mut out = String::with_capacity(kept.len() + 3);
-        out.push('…');
-        for ch in kept {
-            out.push(ch);
-        }
-        out
-    }
-
     pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
         if max_width == 0 {
             return String::new();

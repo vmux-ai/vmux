@@ -31,21 +31,20 @@ impl Rgb {
         self.lerp(fg, amount, 100)
     }
 
-    pub fn relative_luminance(self) -> f64 {
-        let linear = |channel: u8| {
-            let s = f64::from(channel) / 255.0;
-            if s <= 0.03928 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * linear(self.0) + 0.7152 * linear(self.1) + 0.0722 * linear(self.2)
-    }
-
     pub fn contrast_ratio(self, other: Self) -> f64 {
-        let la = self.relative_luminance();
-        let lb = other.relative_luminance();
+        let luminance = |rgb: Self| {
+            let linear = |channel: u8| {
+                let s = f64::from(channel) / 255.0;
+                if s <= 0.03928 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+        };
+        let la = luminance(self);
+        let lb = luminance(other);
         let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
         (hi + 0.05) / (lo + 0.05)
     }
@@ -54,7 +53,16 @@ impl Rgb {
         if self == bg || self.contrast_ratio(bg) >= min_ratio {
             return self;
         }
-        let extreme = if bg.relative_luminance() < 0.5 {
+        let linear = |channel: u8| {
+            let s = f64::from(channel) / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let bg_luminance = 0.2126 * linear(bg.0) + 0.7152 * linear(bg.1) + 0.0722 * linear(bg.2);
+        let extreme = if bg_luminance < 0.5 {
             Self(255, 255, 255)
         } else {
             Self(0, 0, 0)
@@ -93,6 +101,27 @@ pub struct Palette {
     ansi16: Option<[Rgb; 16]>,
 }
 
+impl From<[[u8; 3]; 8]> for Palette {
+    fn from(colors: [[u8; 3]; 8]) -> Self {
+        let bg = Rgb::from(colors[0]);
+        let fg = Rgb::from(colors[1]);
+        Self {
+            bg,
+            fg,
+            muted: bg.lift(fg, 66),
+            header: bg.lift(fg, 7),
+            surface: bg.lift(fg, 18),
+            primary: Rgb::from(colors[2]),
+            accent: Rgb::from(colors[3]),
+            gold: Rgb::from(colors[4]),
+            green: Rgb::from(colors[5]),
+            red: Rgb::from(colors[6]),
+            cyan: Rgb::from(colors[7]),
+            ansi16: None,
+        }
+    }
+}
+
 impl Palette {
     pub fn from_ansi(bg: Rgb, fg: Rgb, ansi: [Rgb; 16]) -> Self {
         Self {
@@ -111,28 +140,16 @@ impl Palette {
         }
     }
 
-    pub(crate) fn from_desktop(colors: [[u8; 3]; 8]) -> Self {
-        let rgb = |c: [u8; 3]| Rgb(c[0], c[1], c[2]);
-        let bg = rgb(colors[0]);
-        let fg = rgb(colors[1]);
-        Self {
-            bg,
-            fg,
-            muted: bg.lift(fg, 66),
-            header: bg.lift(fg, 7),
-            surface: bg.lift(fg, 18),
-            primary: rgb(colors[2]),
-            accent: rgb(colors[3]),
-            gold: rgb(colors[4]),
-            green: rgb(colors[5]),
-            red: rgb(colors[6]),
-            cyan: rgb(colors[7]),
-            ansi16: None,
-        }
-    }
-
     pub fn is_light(self) -> bool {
-        self.bg.relative_luminance() >= 0.5
+        let linear = |channel: u8| {
+            let s = f64::from(channel) / 255.0;
+            if s <= 0.03928 {
+                s / 12.92
+            } else {
+                ((s + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(self.bg.0) + 0.7152 * linear(self.bg.1) + 0.0722 * linear(self.bg.2) >= 0.5
     }
 
     pub fn ansi(self, index: u8) -> Rgb {

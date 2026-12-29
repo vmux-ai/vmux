@@ -19,28 +19,6 @@ pub struct TuiDomNode {
 }
 
 impl TuiDomNode {
-    pub(super) fn root() -> Self {
-        Self {
-            id: ElementId(0),
-            spec: NodeSpec {
-                kind: NodeKind::Box,
-                id: None,
-                focusable: false,
-                style: TuiStyle {
-                    width: vmux_flex::Val::Percent(100.0),
-                    height: vmux_flex::Val::Percent(100.0),
-                    ..TuiStyle::default()
-                },
-            },
-            parent: None,
-            children: Vec::new(),
-            listeners: HashSet::new(),
-            scroll_override: None,
-            caret_override: None,
-            placeholder: false,
-        }
-    }
-
     pub(super) fn placeholder(id: ElementId) -> Self {
         Self {
             id,
@@ -118,7 +96,28 @@ impl Default for TuiDomTree {
 impl From<Palette> for TuiDomTree {
     fn from(palette: Palette) -> Self {
         let mut nodes = HashMap::new();
-        nodes.insert(ElementId(0), TuiDomNode::root());
+        nodes.insert(
+            ElementId(0),
+            TuiDomNode {
+                id: ElementId(0),
+                spec: NodeSpec {
+                    kind: NodeKind::Box,
+                    id: None,
+                    focusable: false,
+                    style: TuiStyle {
+                        width: vmux_flex::Val::Percent(100.0),
+                        height: vmux_flex::Val::Percent(100.0),
+                        ..TuiStyle::default()
+                    },
+                },
+                parent: None,
+                children: Vec::new(),
+                listeners: HashSet::new(),
+                scroll_override: None,
+                caret_override: None,
+                placeholder: false,
+            },
+        );
         Self {
             nodes,
             stack: Vec::new(),
@@ -183,14 +182,6 @@ impl TuiDomTree {
             cursor = node.parent;
         }
         None
-    }
-
-    pub fn first_listener(&self, event_name: &'static str) -> Option<ElementId> {
-        self.nodes
-            .values()
-            .filter(|n| n.listeners.contains(event_name))
-            .max_by_key(|n| n.spec.style.z_index)
-            .map(|n| n.id)
     }
 
     pub fn topmost_modal(&self) -> Option<ElementId> {
