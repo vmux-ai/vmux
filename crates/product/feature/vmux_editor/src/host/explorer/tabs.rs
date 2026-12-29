@@ -1,6 +1,7 @@
 use crate::host::editor::EditReadOnly;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{Dirty, UiEvent};
 
 use bevy_app::prelude::*;
@@ -14,7 +15,9 @@ use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest};
 
 use super::{ExplorerState, TabsPlugin};
 use crate::host::editor::{FileNavigateRequest, FileView};
-use crate::host::parked_edits::{Buffers, Parked};
+use crate::host::parked_edits::{
+    Parked, ResumeParkedBuffer, RetainParkedBuffer, TransferParkedBuffers,
+};
 use vmux_contract::store::WorkspaceStoredPlugin;
 
 impl Plugin for TabsPlugin {
@@ -27,7 +30,6 @@ impl Plugin for TabsPlugin {
             .add_observer(reopen_item)
             .add_observer(capture)
             .add_observer(retain)
-            .add_observer(transfer)
             .add_observer(restore)
             .add_observer(restore_buffers)
             .add_observer(resume);
@@ -73,7 +75,6 @@ fn restore_buffers(
     request: On<RestoreEditors>,
     mut archives: Query<(&mut ArchivedEditorState, Option<&mut ClosedEditors>)>,
     mut views: Query<(&FileView, Option<&mut ExplorerState>)>,
-    mut buffers: Buffers,
     mut commands: Commands,
 ) {
     let stack = request.stack;
@@ -93,7 +94,10 @@ fn restore_buffers(
     commands
         .entity(stack)
         .remove::<(ArchivedEditorState, ClosedEditors)>();
-    buffers.transfer(stack, view);
+    commands.queue(TransferParkedBuffers {
+        source: stack,
+        target: view,
+    });
     if let Some(mut explorer) = explorer {
         explorer.open_editors = state.paths.iter().map(PathBuf::from).collect();
         let _ = super::OpenEditorNoted::from((&mut *explorer, path.as_path()));
@@ -129,7 +133,7 @@ fn resume(
     request: On<ResumeEditors>,
     views: Query<&FileView>,
     settings: Query<&crate::EditorSettings>,
-    mut buffers: Buffers,
+    mut commands: Commands,
 ) {
     let Ok(file) = views.get(request.view) else {
         return;
@@ -138,7 +142,11 @@ fn resume(
         return;
     }
     let keymap = crate::host::keymap::KeymapConfig::resolve(settings.iter().next()).keymap();
-    buffers.resume(request.view, &request.path, keymap);
+    commands.queue(ResumeParkedBuffer {
+        owner: request.view,
+        path: request.path.clone(),
+        keymap,
+    });
 }
 
 fn close_item(
@@ -215,13 +223,6 @@ struct Captured {
     buffer: Option<Entity>,
 }
 
-#[derive(EntityEvent)]
-struct Transfer {
-    source: Entity,
-    #[event_target]
-    target: Entity,
-}
-
 fn capture(
     request: On<vmux_ecs::page::ArchiveCaptureRequest>,
     documents: Query<(
@@ -288,38 +289,31 @@ fn capture(
     });
 }
 
-fn retain(
-    mut request: On<Captured>,
-    entities: Query<()>,
-    mut buffers: Buffers,
-    mut commands: Commands,
-) {
+fn retain(mut request: On<Captured>, entities: Query<()>, mut commands: Commands) {
     let request = request.event_mut();
     if !entities.contains(request.archive) || !entities.contains(request.source) {
         return;
     }
     if let Some(buffer) = request.buffer.take() {
-        buffers.retain(request.source, buffer);
+        commands.queue(RetainParkedBuffer {
+            owner: request.source,
+            incoming: buffer,
+        });
     }
     commands.entity(request.archive).insert((
         std::mem::take(&mut request.state),
         std::mem::take(&mut request.closed),
     ));
-    commands.trigger(Transfer {
+    commands.queue(TransferParkedBuffers {
         source: request.source,
         target: request.archive,
     });
-}
-
-fn transfer(request: On<Transfer>, mut buffers: Buffers) {
-    buffers.transfer(request.source, request.target);
 }
 
 fn restore(
     request: On<vmux_ecs::page::ArchiveRestoreRequest>,
     mut archives: Query<(&mut ArchivedEditorState, Option<&mut ClosedEditors>)>,
     targets: Query<()>,
-    mut buffers: Buffers,
     mut commands: Commands,
 ) {
     let archive = request.archive;
@@ -338,11 +332,12 @@ fn restore(
     commands
         .entity(archive)
         .remove::<(ArchivedEditorState, ClosedEditors)>();
-    buffers.transfer(archive, stack);
+    commands.queue(TransferParkedBuffers {
+        source: archive,
+        target: stack,
+    });
     commands.entity(stack).insert((state, closed));
 }
-
-type OpenEditorsDirtyReady = (With<Dirty<ExplorerState>>, With<vmux_ecs::page::PageReady>);
 
 fn sync_open_editors(
     mut query: Populated<(Entity, &FileView, &mut ExplorerState), Changed<FileView>>,
@@ -366,7 +361,7 @@ fn sync_open_editors(
 fn emit_open_editors(
     query: Populated<
         (Entity, &FileView, &ExplorerState, Option<EditReadOnly>),
-        OpenEditorsDirtyReady,
+        (With<Dirty<ExplorerState>>, With<PageReady>),
     >,
     children: Query<&Children>,
     parked: Query<

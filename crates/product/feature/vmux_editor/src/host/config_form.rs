@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use crate::event::DocumentConfigInput;
@@ -32,13 +33,6 @@ pub(crate) struct ConfigFormSent;
 
 #[derive(Component, Default)]
 struct ConfigTextFingerprint(u64);
-
-type ReadyConfigFile = (
-    Without<ConfigFormSent>,
-    With<vmux_ecs::page::PageReady>,
-    With<FileInitialMetaSent>,
-    With<Editor>,
-);
 
 fn on_edit(
     trigger: On<UiEvent<DocumentConfigInput>>,
@@ -153,7 +147,15 @@ fn invalidate_on_buffer_change(
 
 fn send(
     mode: Single<&SharedFileViewMode>,
-    pending: Populated<(Entity, &FileView, &FileDocumentRevision, EditReadOnly), ReadyConfigFile>,
+    pending: Populated<
+        (Entity, &FileView, &FileDocumentRevision, EditReadOnly),
+        (
+            Without<ConfigFormSent>,
+            With<PageReady>,
+            With<FileInitialMetaSent>,
+            With<Editor>,
+        ),
+    >,
     browsers: NonSend<Browsers>,
     mut commands: Commands,
 ) {

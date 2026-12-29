@@ -2,8 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    CLOSE_FIND, EditApply, NONE, PER_CARET, PRESERVES_VERTICAL, PREVIEW_ALLOWED, RENDER_CURSOR,
+    ApplyDocumentEdit, CLOSE_FIND, NONE, PER_CARET, PRESERVES_VERTICAL, PREVIEW_ALLOWED,
+    RENDER_CURSOR,
 };
+use crate::edit::core::EditCoreItem;
 use crate::edit::ex::ExRange;
 use crate::edit::{EditMode, Motion};
 
@@ -124,135 +126,162 @@ pub(in crate::host::editing) struct YankLinesRequest {
     pub(in crate::host::editing) range: ExRange,
 }
 
-fn on_move(trigger: On<MoveRequest>, mut apply: EditApply) {
+fn on_move(trigger: On<MoveRequest>, mut commands: Commands) {
     let event = trigger.event();
+    let motion = event.motion;
     let vertical = if matches!(
-        event.motion,
+        motion,
         Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
     ) {
         PRESERVES_VERTICAL
     } else {
         NONE
     };
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET | PREVIEW_ALLOWED | vertical,
-        None,
-        |core| core.move_caret(event.motion),
-    );
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET | PREVIEW_ALLOWED | vertical,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.move_caret(motion),
+    });
 }
 
-fn on_select(trigger: On<SelectRequest>, mut apply: EditApply) {
+fn on_select(trigger: On<SelectRequest>, mut commands: Commands) {
     let event = trigger.event();
+    let motion = event.motion;
     let vertical = if matches!(
-        event.motion,
+        motion,
         Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
     ) {
         PRESERVES_VERTICAL
     } else {
         NONE
     };
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET | PREVIEW_ALLOWED | vertical,
-        None,
-        |core| core.select_caret(event.motion),
-    );
-}
-
-fn on_mode(trigger: On<ModeRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.set_mode(event.mode),
-    );
-}
-
-fn on_undo(trigger: On<UndoRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.undo()
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET | PREVIEW_ALLOWED | vertical,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.select_caret(motion),
     });
 }
 
-fn on_redo(trigger: On<RedoRequest>, mut apply: EditApply) {
+fn on_mode(trigger: On<ModeRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.redo()
+    let mode = event.mode;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.set_mode(mode),
     });
 }
 
-fn on_undo_time(trigger: On<UndoTimeRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.undo_time(event.forward, event.count)
+fn on_undo(trigger: On<UndoRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: NONE,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.undo(),
     });
 }
 
-fn on_search(trigger: On<SearchRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED | RENDER_CURSOR,
-        None,
-        |core| core.set_search(event.pattern.clone(), event.forward),
-    );
-}
-
-fn on_search_word(trigger: On<SearchWordRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED | RENDER_CURSOR,
-        None,
-        |core| core.search_word(event.forward),
-    );
-}
-
-fn on_clear_search_highlight(trigger: On<ClearSearchHighlightRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED | RENDER_CURSOR | CLOSE_FIND,
-        None,
-        |core| core.clear_search(),
-    );
-}
-
-fn on_substitute(trigger: On<SubstituteRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.substitution(
-            event.range,
-            event.pattern.clone(),
-            event.replacement.clone(),
-            event.all,
-        )
+fn on_redo(trigger: On<RedoRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: NONE,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.redo(),
     });
 }
 
-fn on_delete_lines(trigger: On<DeleteLinesRequest>, mut apply: EditApply) {
+fn on_undo_time(trigger: On<UndoTimeRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.delete_lines(event.range)
+    let (forward, count) = (event.forward, event.count);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.undo_time(forward, count),
     });
 }
 
-fn on_yank_lines(trigger: On<YankLinesRequest>, mut apply: EditApply) {
+fn on_search(trigger: On<SearchRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.yank_lines(event.range),
-    );
+    let pattern = event.pattern.clone();
+    let forward = event.forward;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED | RENDER_CURSOR,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.set_search(pattern.clone(), forward),
+    });
+}
+
+fn on_search_word(trigger: On<SearchWordRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let forward = event.forward;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED | RENDER_CURSOR,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.search_word(forward),
+    });
+}
+
+fn on_clear_search_highlight(trigger: On<ClearSearchHighlightRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PREVIEW_ALLOWED | RENDER_CURSOR | CLOSE_FIND,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.clear_search(),
+    });
+}
+
+fn on_substitute(trigger: On<SubstituteRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let range = event.range;
+    let pattern = event.pattern.clone();
+    let replacement = event.replacement.clone();
+    let all = event.all;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            core.substitution(range, pattern.clone(), replacement.clone(), all)
+        },
+    });
+}
+
+fn on_delete_lines(trigger: On<DeleteLinesRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let range = event.range;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.delete_lines(range),
+    });
+}
+
+fn on_yank_lines(trigger: On<YankLinesRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let range = event.range;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.yank_lines(range),
+    });
 }

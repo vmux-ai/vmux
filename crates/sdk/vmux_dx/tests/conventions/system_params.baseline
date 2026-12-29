@@ -58,15 +58,6 @@ crates/product/feature/vmux_command/src/host/command_bar/controller/requests.rs|
 crates/product/feature/vmux_command/src/host/command_bar/controller/requests.rs|OpenSources
 crates/product/feature/vmux_container/src/control.rs|Admission
 crates/product/feature/vmux_container/src/host/completion.rs|Completion
-crates/product/feature/vmux_editor/src/host/editing/document.rs|EditApply
-crates/product/feature/vmux_editor/src/host/lsp/manager.rs|LspManager
-crates/product/feature/vmux_editor/src/host/lsp/manager.rs|LspResponseWriters
-crates/product/feature/vmux_editor/src/host/lsp/manager_page.rs|PackageDelivery
-crates/product/feature/vmux_editor/src/host/navigation.rs|CheckoutContext
-crates/product/feature/vmux_editor/src/host/page_open.rs|FileOpenContext
-crates/product/feature/vmux_editor/src/host/parked_edits.rs|Buffers
-crates/product/feature/vmux_editor/src/host/search.rs|SearchPageLauncher
-crates/product/feature/vmux_editor/src/host/workspace_edit.rs|WorkspaceEdits
 crates/product/feature/vmux_extension/src/catalog.rs|PublishSources
 crates/product/feature/vmux_extension/src/core.rs|Catalog
 crates/product/feature/vmux_extension/src/core/pipeline.rs|Proposals

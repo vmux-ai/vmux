@@ -13,7 +13,6 @@ crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_choose_com
 crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_dismiss_command
 crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_next_command
 crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_previous_command
-crates/product/feature/vmux_editor/src/host/page_open.rs|handle_file
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_queries
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_trace_control
 crates/product/feature/vmux_remote/src/client/connection/lifecycle.rs|handle_unauthorized

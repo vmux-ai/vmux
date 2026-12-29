@@ -1,7 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::{CLIPBOARD_REGISTER, EditApply, NONE, PER_CARET};
+use super::{ApplyDocumentEdit, CLIPBOARD_REGISTER, NONE, PER_CARET};
+use crate::edit::core::EditCoreItem;
 use crate::edit::{Operator, Target};
 
 pub(super) struct TextPlugin;
@@ -129,129 +130,148 @@ pub(in crate::host::editing) struct OpenLineRequest {
     pub(in crate::host::editing) above: bool,
 }
 
-fn on_insert(trigger: On<InsertTextRequest>, mut apply: EditApply) {
+fn on_insert(trigger: On<InsertTextRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.insert(event.text.clone()),
-    );
-}
-
-fn on_overtype(trigger: On<OvertypeTextRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.overtype(event.text.clone()),
-    );
-}
-
-fn on_replace(trigger: On<ReplaceTextRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.replace(event.text.clone())
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.insert(text.clone()),
     });
 }
 
-fn on_insert_newline(trigger: On<InsertNewlineRequest>, mut apply: EditApply) {
+fn on_overtype(trigger: On<OvertypeTextRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.newline(),
-    );
-}
-
-fn on_insert_tab(trigger: On<InsertTabRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.tab(),
-    );
-}
-
-fn on_delete_back(trigger: On<DeleteBackRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.backspace(),
-    );
-}
-
-fn on_delete_forward(trigger: On<DeleteForwardRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.delete_forward(),
-    );
-}
-
-fn on_delete_word_back(trigger: On<DeleteWordBackRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.delete_word_back(),
-    );
-}
-
-fn on_operator(trigger: On<OperatorRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.operate(event.operator, event.target, event.register)
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.overtype(text.clone()),
     });
 }
 
-fn on_put(trigger: On<PutRequest>, mut apply: EditApply) {
+fn on_replace(trigger: On<ReplaceTextRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        CLIPBOARD_REGISTER,
-        None,
-        |core| core.put(event.before, event.count, event.register),
-    );
-}
-
-fn on_replace_char(trigger: On<ReplaceCharRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| core.replace_char(event.ch, event.count),
-    );
-}
-
-fn on_join_lines(trigger: On<JoinLinesRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.join_lines(event.count, event.spaces)
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.replace(text.clone()),
     });
 }
 
-fn on_open_line(trigger: On<OpenLineRequest>, mut apply: EditApply) {
+fn on_insert_newline(trigger: On<InsertNewlineRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.newline(),
+    });
+}
+
+fn on_insert_tab(trigger: On<InsertTabRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.tab(),
+    });
+}
+
+fn on_delete_back(trigger: On<DeleteBackRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.backspace(),
+    });
+}
+
+fn on_delete_forward(trigger: On<DeleteForwardRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.delete_forward(),
+    });
+}
+
+fn on_delete_word_back(trigger: On<DeleteWordBackRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.delete_word_back(),
+    });
+}
+
+fn on_operator(trigger: On<OperatorRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.open_line(event.above)
+    let (operator, target, register) = (event.operator, event.target, event.register);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.operate(operator, target, register),
+    });
+}
+
+fn on_put(trigger: On<PutRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let (before, count, register) = (event.before, event.count, event.register);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: CLIPBOARD_REGISTER,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.put(before, count, register),
+    });
+}
+
+fn on_replace_char(trigger: On<ReplaceCharRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let (ch, count) = (event.ch, event.count);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.replace_char(ch, count),
+    });
+}
+
+fn on_join_lines(trigger: On<JoinLinesRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let (count, spaces) = (event.count, event.spaces);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.join_lines(count, spaces),
+    });
+}
+
+fn on_open_line(trigger: On<OpenLineRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let above = event.above;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.open_line(above),
     });
 }

@@ -1,13 +1,14 @@
-use crate::host::highlight::HighlightScheme;
 use crate::lsp::client::ServerClient;
+use crate::lsp::semantic::SemanticLegend;
+use crate::lsp::uri::LspFileUri;
 use std::path::{Path, PathBuf};
-use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::FileUiStateWrite;
-use vmux_contract::event::{CompletionItem, FileCodeActions};
+use vmux_contract::event::CompletionItem;
 use vmux_ecs::OperationState;
+use vmux_lsp::Lookup;
 use vmux_lsp::lsp_types;
 use vmux_lsp::lsp_types::GotoDefinitionResponse::*;
 use vmux_lsp::lsp_types::{
@@ -15,12 +16,15 @@ use vmux_lsp::lsp_types::{
 };
 use vmux_path::PathIdentity;
 
+use super::lines::LspFoldsParser;
 use super::{
-    DiagnosticsSet, DocumentSet, GuardedOffer, GuardedResponse, LspCodeActionRequest, LspFolds,
-    LspGoto, LspManager, LspOrigin, LspPendingRequest, LspRequestOperation, LspRequestedEdit,
-    LspResponseWriters, LspSemantic, ReqKind, Response,
+    BuiltLspRequest, CapturedBuffers, DiagnosticsSet, DocumentSet, LspCodeActionRequest, LspFolds,
+    LspGoto, LspLine, LspOrigin, LspRequestInput, LspRequestOperation, LspRequestedEdit,
+    LspSemantic, OpenDocParent, OriginCurrent, ReqKind, Response, SnapshotView, StampCurrent,
 };
-use crate::host::editor::{Edit, FileView};
+use crate::host::editor::{Edit, EditReadOnly, FileView};
+use crate::host::feedback::EditFailure;
+use crate::host::panel::{CompletionResult, ReferencesResult};
 use crate::host::viewport::ViewportRenderRequest;
 
 pub(super) struct RequestsPlugin;
@@ -28,11 +32,12 @@ pub(super) struct RequestsPlugin;
 impl Plugin for RequestsPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(respond::<FileUiStateWrite>)
-            .add_observer(respond::<crate::host::feedback::EditFailure>)
-            .add_observer(respond::<crate::host::panel::ReferencesResult>)
-            .add_observer(respond::<crate::host::panel::CompletionResult>)
+            .add_observer(respond::<EditFailure>)
+            .add_observer(respond::<ReferencesResult>)
+            .add_observer(respond::<CompletionResult>)
             .add_observer(respond::<crate::host::editing::document::CompletionInsertRequest>)
             .add_observer(respond::<crate::host::editing::document::InsertTextRequest>)
+            .add_observer(publish_message_response)
             .add_message::<LspGoto>()
             .add_message::<LspCodeActionRequest>()
             .add_message::<LspFolds>()
@@ -49,212 +54,19 @@ impl Plugin for RequestsPlugin {
             )
             .add_systems(
                 Update,
-                (drain_requests, apply_semantic_tokens)
+                (drain_requests, ApplyDeferred, apply_semantic_tokens)
                     .chain()
                     .after(vmux_lsp::Set::Requests),
             );
     }
 }
 
-impl LspManager<'_, '_> {
-    pub(super) fn send_doc_request(
-        &self,
-        entity: Entity,
-        path: &Path,
-        method: &str,
-        line: u32,
-        utf16_col: u32,
-        extra: serde_json::Value,
-        kind: ReqKind,
-    ) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let client = self.client(key)?;
-        if !client.provides(method) {
-            return None;
-        }
-        let mut params = serde_json::json!({
-            "textDocument": { "uri": uri },
-            "position": { "line": line, "character": utf16_col },
-        });
-        if let (Some(obj), Some(ex)) = (params.as_object_mut(), extra.as_object()) {
-            for (k, v) in ex {
-                obj.insert(k.clone(), v.clone());
-            }
-        }
-        let stamp = self.request_stamp(entity, path)?;
-        let buffers = self.request_buffers(&kind, stamp.core.server);
-        let request = self.lookup.request(entity, path, method, params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind,
-                stamp,
-            },
-            buffers,
-        })
-    }
-
-    pub(crate) fn hover(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-        echo_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.send_doc_request(
-            entity,
-            path,
-            "textDocument/hover",
-            line,
-            utf16_col,
-            serde_json::json!({}),
-            ReqKind::Hover {
-                line,
-                col: echo_col,
-            },
-        )
-    }
-
-    pub(crate) fn definition(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.send_doc_request(
-            entity,
-            path,
-            "textDocument/definition",
-            line,
-            utf16_col,
-            serde_json::json!({}),
-            ReqKind::Definition,
-        )
-    }
-
-    pub(crate) fn declaration(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.goto(entity, path, "textDocument/declaration", line, utf16_col)
-    }
-
-    pub(crate) fn type_definition(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.goto(entity, path, "textDocument/typeDefinition", line, utf16_col)
-    }
-}
-
-impl LspResponseWriters<'_> {
-    pub(super) fn dispatch_rename(
-        &mut self,
-        target: Entity,
-        value: &serde_json::Value,
-        root: &Path,
-        origin: LspOrigin,
-    ) {
-        let payload = value.get("result").cloned().unwrap_or_default();
-        let result = if payload.is_null() {
-            Err("the language server would not rename this".to_string())
-        } else {
-            serde_json::from_value::<lsp_types::WorkspaceEdit>(payload)
-                .map_err(|e| format!("the rename could not be read: {e}"))
-        };
-        self.edit.write(LspRequestedEdit {
-            entity: target,
-            root: root.to_path_buf(),
-            result,
-            origin: Some(origin),
-        });
-    }
-
-    pub(super) fn dispatch_code_actions(
-        &self,
-        target: Entity,
-        value: &serde_json::Value,
-        origin: LspOrigin,
-        ready: bool,
-        commands: &mut Commands,
-    ) {
-        let payload = value.get("result").cloned().unwrap_or_default();
-        let offered = serde_json::from_value::<Vec<lsp_types::CodeActionOrCommand>>(payload)
-            .unwrap_or_default();
-        let mut titles = Vec::with_capacity(offered.len());
-        for item in &offered {
-            let title = match item {
-                lsp_types::CodeActionOrCommand::Command(c) => c.title.clone(),
-                lsp_types::CodeActionOrCommand::CodeAction(a) => a.title.clone(),
-            };
-            titles.push(title);
-        }
-        commands.queue(GuardedOffer {
-            origin,
-            actions: offered,
-        });
-        if !ready {
-            return;
-        }
-        if titles.is_empty() {
-            commands.queue(GuardedResponse {
-                origin,
-                event: crate::host::feedback::EditFailure::new(
-                    target,
-                    "no code actions here".to_string(),
-                ),
-            });
-            return;
-        }
-        commands.queue(GuardedResponse {
-            origin,
-            event: FileUiStateWrite::from_event(
-                target,
-                &FileCodeActions {
-                    titles,
-                    selected: 0,
-                },
-            ),
-        });
-    }
-
-    pub(super) fn dispatch_formatting(
-        &mut self,
-        target: Entity,
-        value: &serde_json::Value,
-        path: &Path,
-        root: &Path,
-        origin: LspOrigin,
-    ) {
-        if value.get("error").is_none()
-            && value.get("result").is_some_and(serde_json::Value::is_null)
-        {
-            return;
-        }
-        let payload = value.get("result").cloned().unwrap_or_default();
-        let result = match serde_json::from_value::<Vec<lsp_types::TextEdit>>(payload) {
-            Ok(edits) if edits.is_empty() => return,
-            Ok(edits) => LspResponseDecoder::one_document_edit(path, edits)
-                .ok_or_else(|| format!("{} has no URI to format", path.display())),
-            Err(_) => Err("the language server would not format this".to_string()),
-        };
-        self.edit.write(LspRequestedEdit {
-            entity: target,
-            root: root.to_path_buf(),
-            result,
-            origin: Some(origin),
-        });
-    }
+#[derive(Event)]
+pub(super) struct LspResponseReady {
+    pub(super) target: Entity,
+    pub(super) kind: ReqKind,
+    pub(super) value: serde_json::Value,
+    pub(super) origin: LspOrigin,
 }
 
 pub(super) struct LspResponseDecoder<'a>(pub(super) &'a serde_json::Value);
@@ -270,7 +82,7 @@ impl LspResponseDecoder<'_> {
 
     pub(super) fn parse_semantic_tokens(
         self,
-        legend: Option<&crate::lsp::semantic::SemanticLegend>,
+        legend: Option<&SemanticLegend>,
     ) -> Vec<crate::lsp::semantic::SemanticToken> {
         let (Some(legend), Some(data)) = (
             legend,
@@ -292,7 +104,7 @@ impl LspResponseDecoder<'_> {
         path: &Path,
         edits: Vec<lsp_types::TextEdit>,
     ) -> Option<lsp_types::WorkspaceEdit> {
-        let uri: lsp_types::Uri = LspManager::uri_for(path)?.parse().ok()?;
+        let uri: lsp_types::Uri = LspFileUri::try_from(path).ok()?.0.parse().ok()?;
         let text_document = OptionalVersionedTextDocumentIdentifier { uri, version: None };
         let edits = edits.into_iter().map(OneOf::Left).collect();
         let edits = vec![TextDocumentEdit {
@@ -364,12 +176,27 @@ impl LspResponseDecoder<'_> {
     }
 }
 
-fn respond<E>(mut response: On<Response<E>>, manager: LspManager, mut commands: Commands)
-where
+fn respond<E>(
+    mut response: On<Response<E>>,
+    views: Query<(&FileView, EditReadOnly)>,
+    lookup: Lookup,
+    mut commands: Commands,
+) where
     E: Event,
     for<'a> E::Trigger<'a>: Default,
 {
-    if !manager.origin_current(&response.origin) {
+    let origin = response.origin;
+    let Ok((view, editor)) = views.get(origin.owner) else {
+        return;
+    };
+    if !OriginCurrent::from((
+        &origin,
+        view.path.as_path(),
+        editor.core.content_version(),
+        &lookup,
+    ))
+    .0
+    {
         return;
     }
     if let Some(event) = response.event_mut().event.take() {
@@ -379,35 +206,74 @@ where
 
 fn request_code_actions(
     mut reader: PopulatedMessageReader<LspCodeActionRequest>,
-    manager: LspManager,
+    views: Query<SnapshotView>,
+    documents: Query<OpenDocParent>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        let diagnostics = manager
-            .lookup
+        let Ok(row) = views.get(request.entity) else {
+            continue;
+        };
+        let Some(core) = lookup.document(request.entity, &request.path) else {
+            continue;
+        };
+        let diagnostics = lookup
             .diagnostics(request.entity)
             .map(|diagnostics| diagnostics.0.as_slice())
             .unwrap_or_default();
-        let request = manager.code_actions(
-            request.entity,
-            &request.path,
-            request.from_line,
-            request.to_line,
-            diagnostics,
-        );
-        if let Some(request) = request {
-            commands.spawn(request.bundle());
+        let overlapping: Vec<&lsp_types::Diagnostic> = diagnostics
+            .iter()
+            .filter(|d| {
+                d.range.start.line <= request.to_line && d.range.end.line >= request.from_line
+            })
+            .collect();
+        let end_col =
+            LspLine::from_rope(&row.editor.core.buffer.rope, request.to_line).utf16_col(u32::MAX);
+        let buffers = CapturedBuffers::from((core.server, &views, &documents)).0;
+        if let Some(pending) = BuiltLspRequest::from(LspRequestInput {
+            entity: request.entity,
+            path: &request.path,
+            content_version: row.editor.core.content_version(),
+            synced: row.synced,
+            unsent: row.unsent,
+            lookup: &lookup,
+            method: "textDocument/codeAction",
+            extra: serde_json::json!({
+                "range": {
+                    "start": { "line": request.from_line, "character": 0 },
+                    "end": { "line": request.to_line, "character": end_col },
+                },
+                "context": { "diagnostics": overlapping },
+            }),
+            kind: ReqKind::CodeAction,
+            buffers: Some(buffers),
+        })
+        .0
+        {
+            commands.spawn(pending.bundle());
         }
     }
 }
 
 fn cancel_requests(
-    manager: LspManager,
+    views: Query<(&FileView, EditReadOnly)>,
+    lookup: Lookup,
     requests: Populated<(Entity, &LspRequestOperation, &OperationState)>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &requests {
-        if manager.stamp_current(request.target, &request.stamp) {
+        let current = views.get(request.target).is_ok_and(|(view, editor)| {
+            StampCurrent::from((
+                request.target,
+                &request.stamp,
+                view.path.as_path(),
+                editor.core.content_version(),
+                &lookup,
+            ))
+            .0
+        });
+        if current {
             continue;
         }
         if matches!(state, OperationState::Pending | OperationState::Running) {
@@ -418,19 +284,14 @@ fn cancel_requests(
 }
 
 fn drain_requests(
-    manager: LspManager,
     mut requests: Populated<(
         Entity,
         &LspRequestOperation,
         &OperationState,
         Option<&mut vmux_lsp::Response>,
     )>,
-    schemes: Query<&HighlightScheme>,
-    browsers: NonSend<Browsers>,
-    mut writers: LspResponseWriters,
     mut commands: Commands,
 ) {
-    let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     for (request_entity, request, state, response) in &mut requests {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -448,7 +309,6 @@ fn drain_requests(
         commands
             .entity(request_entity)
             .remove::<vmux_lsp::Response>();
-        let ready = browsers.can_emit_to(&request.target);
         let origin = LspOrigin {
             owner: request.target,
             stamp: request.stamp,
@@ -457,26 +317,127 @@ fn drain_requests(
                 _ => None,
             },
         };
-        writers.dispatch_response(request, value, origin, ready, dark, &manager, &mut commands);
+        commands.trigger(LspResponseReady {
+            target: request.target,
+            kind: request.kind.clone(),
+            value,
+            origin,
+        });
+    }
+}
+
+fn publish_message_response(
+    trigger: On<LspResponseReady>,
+    lookup: Lookup,
+    mut goto: MessageWriter<LspGoto>,
+    mut folds: MessageWriter<LspFolds>,
+    mut semantic: MessageWriter<LspSemantic>,
+    mut edit: MessageWriter<LspRequestedEdit>,
+) {
+    let event = trigger.event();
+    let origin = event.origin;
+    match &event.kind {
+        ReqKind::Definition => {
+            if let Some((path, line, utf16_col)) =
+                LspResponseDecoder(&event.value).parse_definition()
+            {
+                goto.write(LspGoto {
+                    entity: event.target,
+                    path,
+                    line,
+                    utf16_col,
+                    origin: Some(origin),
+                });
+            }
+        }
+        ReqKind::Rename { root } => {
+            let payload = event.value.get("result").cloned().unwrap_or_default();
+            let result = if payload.is_null() {
+                Err("the language server would not rename this".to_string())
+            } else {
+                serde_json::from_value::<lsp_types::WorkspaceEdit>(payload)
+                    .map_err(|e| format!("the rename could not be read: {e}"))
+            };
+            edit.write(LspRequestedEdit {
+                entity: event.target,
+                root: root.clone(),
+                result,
+                origin: Some(origin),
+            });
+        }
+        ReqKind::Formatting { path, root } => {
+            if event.value.get("error").is_none()
+                && event
+                    .value
+                    .get("result")
+                    .is_some_and(serde_json::Value::is_null)
+            {
+                return;
+            }
+            let payload = event.value.get("result").cloned().unwrap_or_default();
+            let result = match serde_json::from_value::<Vec<lsp_types::TextEdit>>(payload) {
+                Ok(edits) if edits.is_empty() => return,
+                Ok(edits) => LspResponseDecoder::one_document_edit(path, edits)
+                    .ok_or_else(|| format!("{} has no URI to format", path.display())),
+                Err(_) => Err("the language server would not format this".to_string()),
+            };
+            edit.write(LspRequestedEdit {
+                entity: event.target,
+                root: root.clone(),
+                result,
+                origin: Some(origin),
+            });
+        }
+        ReqKind::Folding { path } => {
+            let result = event
+                .value
+                .get("result")
+                .unwrap_or(&serde_json::Value::Null);
+            folds.write(LspFolds {
+                entity: event.target,
+                path: path.clone(),
+                regions: LspFoldsParser(result).regions(),
+                origin: Some(origin),
+            });
+        }
+        ReqKind::SemanticTokens { key, path } => {
+            let legend = lookup
+                .server(key)
+                .and_then(|server| lookup.transport(server))
+                .and_then(|client| SemanticLegend::from_capabilities(client.capabilities()));
+            semantic.write(LspSemantic {
+                entity: event.target,
+                path: path.clone(),
+                tokens: LspResponseDecoder(&event.value).parse_semantic_tokens(legend.as_ref()),
+                origin: Some(origin),
+            });
+        }
+        _ => {}
     }
 }
 
 fn apply_semantic_tokens(
     mut reader: PopulatedMessageReader<LspSemantic>,
-    mut view_params: ParamSet<(LspManager, Query<(Edit, &FileView)>)>,
+    mut views: Query<(Edit, &FileView)>,
+    lookup: Lookup,
     mut commands: Commands,
 ) {
     for message in reader.read() {
-        if message
-            .origin
-            .is_some_and(|origin| !view_params.p0().origin_current(&origin))
-        {
-            continue;
-        }
-        let mut views = view_params.p1();
         let Ok((mut edit, view)) = views.get_mut(message.entity) else {
             continue;
         };
+        if message.origin.is_some_and(|origin| {
+            origin.owner != message.entity
+                || !OriginCurrent::from((
+                    &origin,
+                    view.path.as_path(),
+                    edit.core.revision.content,
+                    &lookup,
+                ))
+                .0
+        }) {
+            continue;
+        }
         if PathIdentity::resolve(&view.path) != PathIdentity::resolve(&message.path) {
             continue;
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::language::LspChangeElapsed;
 use vmux_lsp::{StartServer, Stopped};
 use vmux_path::PathIdentity;
 
@@ -176,7 +177,7 @@ fn decoded_reload_resynchronizes_before_initial_metadata_requests() {
         );
         assert_eq!(
             fixture.message(0, "textDocument/foldingRange", 2)["params"]["textDocument"]["uri"],
-            LspManager::uri_for(&path).unwrap()
+            LspFileUri::try_from(path.as_path()).unwrap().0
         );
         fixture.message(0, "textDocument/documentSymbol", 2);
         fixture.message(0, "textDocument/semanticTokens/full", 2);

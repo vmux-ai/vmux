@@ -1,8 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::{EditApply, NONE, PER_CARET, PREVIEW_ALLOWED};
+use super::{ApplyDocumentEdit, NONE, PER_CARET, PREVIEW_ALLOWED};
 use crate::edit::EditMode;
+use crate::edit::core::EditCoreItem;
 
 pub(super) struct CommandsPlugin;
 
@@ -157,177 +158,208 @@ pub(crate) struct CompletionInsertRequest {
     pub(crate) replace_from_col: u32,
 }
 
-fn on_reshape(trigger: On<ReshapeRequest>, mut apply: EditApply) {
+fn on_reshape(trigger: On<ReshapeRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.reshape_document(event.shape)
+    let shape = event.shape;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.reshape_document(shape),
     });
 }
 
-fn on_mark(trigger: On<MarkRequest>, mut apply: EditApply) {
+fn on_mark(trigger: On<MarkRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.set_mark(event.name),
-    );
-}
-
-fn on_goto_mark(trigger: On<GotoMarkRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.goto_mark(event.name, event.linewise),
-    );
-}
-
-fn on_jump(trigger: On<JumpRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.jump_list(event.back, event.count),
-    );
-}
-
-fn on_change(trigger: On<ChangeRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.change_list(event.back, event.count),
-    );
-}
-
-fn on_begin_block_insert(trigger: On<BeginBlockInsertRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.begin_block(event.after)
+    let name = event.name;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.set_mark(name),
     });
 }
 
-fn on_finish_block_insert(trigger: On<FinishBlockInsertRequest>, mut apply: EditApply) {
+fn on_goto_mark(trigger: On<GotoMarkRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.finish_block(event.text.clone())
+    let (name, linewise) = (event.name, event.linewise);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.goto_mark(name, linewise),
     });
 }
 
-fn on_increment(trigger: On<IncrementRequest>, mut apply: EditApply) {
+fn on_jump(trigger: On<JumpRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        core.increment(event.delta)
+    let (back, count) = (event.back, event.count);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.jump_list(back, count),
     });
 }
 
-fn on_swap_selection(trigger: On<SwapSelectionRequest>, mut apply: EditApply) {
+fn on_change(trigger: On<ChangeRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET | PREVIEW_ALLOWED,
-        None,
-        |core| core.swap_selection(),
-    );
+    let (back, count) = (event.back, event.count);
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.change_list(back, count),
+    });
 }
 
-fn on_select_object(trigger: On<SelectObjectRequest>, mut apply: EditApply) {
+fn on_begin_block_insert(trigger: On<BeginBlockInsertRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET | PREVIEW_ALLOWED,
-        None,
-        |core| core.select_object(event.object),
-    );
+    let after = event.after;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.begin_block(after),
+    });
 }
 
-fn on_select_occurrences(trigger: On<SelectOccurrencesRequest>, mut apply: EditApply) {
+fn on_finish_block_insert(trigger: On<FinishBlockInsertRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.select_occurrences(),
-    );
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.finish_block(text.clone()),
+    });
 }
 
-fn on_collapse_carets(trigger: On<CollapseCaretsRequest>, mut apply: EditApply) {
+fn on_increment(trigger: On<IncrementRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.collapse(),
-    );
+    let delta = event.delta;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.increment(delta),
+    });
 }
 
-fn on_add_caret(trigger: On<AddCaretRequest>, mut apply: EditApply) {
-    let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PREVIEW_ALLOWED,
-        None,
-        |core| core.add_caret(event.direction),
-    );
+fn on_swap_selection(trigger: On<SwapSelectionRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PER_CARET | PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.swap_selection(),
+    });
 }
 
-fn on_paste_text(trigger: On<PasteTextRequest>, mut apply: EditApply) {
+fn on_select_object(trigger: On<SelectObjectRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        None,
-        |core| (core.paste(&event.text), None),
-    );
+    let object = event.object;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET | PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.select_object(object),
+    });
 }
 
-fn on_committed_text(trigger: On<CommittedTextRequest>, mut apply: EditApply) {
+fn on_select_occurrences(trigger: On<SelectOccurrencesRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.select_occurrences(),
+    });
+}
+
+fn on_collapse_carets(trigger: On<CollapseCaretsRequest>, mut commands: Commands) {
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: trigger.event().document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: |core: &mut EditCoreItem<'_, '_>| core.collapse(),
+    });
+}
+
+fn on_add_caret(trigger: On<AddCaretRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(
-        trigger.event_target(),
-        event.document,
-        PER_CARET,
-        Some(&event.text),
-        |core| {
+    let direction = event.direction;
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PREVIEW_ALLOWED,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| core.add_caret(direction),
+    });
+}
+
+fn on_paste_text(trigger: On<PasteTextRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| (core.paste(&text), None),
+    });
+}
+
+fn on_committed_text(trigger: On<CommittedTextRequest>, mut commands: Commands) {
+    let event = trigger.event();
+    let text = event.text.clone();
+    let accepted = text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: PER_CARET,
+        accepted_text: Some(accepted),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
             if core.mode.value == EditMode::Replace {
-                core.overtype(event.text.clone())
+                core.overtype(text.clone())
             } else {
-                core.insert(event.text.clone())
+                core.insert(text.clone())
             }
         },
-    );
+    });
 }
 
-fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut apply: EditApply) {
+fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut commands: Commands) {
     let event = trigger.event();
-    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
-        let start = crate::host::edit::buffer::BufferOffset::from((
-            &core.buffer,
-            crate::host::edit::buffer::BufferCoords(
-                event.line as usize,
-                event.replace_from_col as usize,
-            ),
-        ))
-        .0;
-        let head = core.primary().head;
-        core.carets.selections = vec![crate::edit::Selection {
-            anchor: start.min(head),
-            head: start.max(head),
-        }];
-        core.insert(event.text.clone())
+    let (line, replace_from_col) = (event.line, event.replace_from_col);
+    let text = event.text.clone();
+    commands.queue(ApplyDocumentEdit {
+        entity: trigger.event_target(),
+        document: event.document,
+        flags: NONE,
+        accepted_text: None,
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            let start = crate::host::edit::buffer::BufferOffset::from((
+                &core.buffer,
+                crate::host::edit::buffer::BufferCoords(line as usize, replace_from_col as usize),
+            ))
+            .0;
+            let head = core.primary().head;
+            core.carets.selections = vec![crate::edit::Selection {
+                anchor: start.min(head),
+                head: start.max(head),
+            }];
+            core.insert(text.clone())
+        },
     });
 }

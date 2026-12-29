@@ -1,31 +1,30 @@
-use crate::host::language::LspChangeElapsed;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_contract::FileUiStateWrite;
-use vmux_contract::event::{
-    FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent,
-};
+use vmux_contract::event::{FileDiagnostic, LspServerState};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
-use vmux_lsp::{
-    DocumentBinding, DocumentPath, LaunchServer, LspEnvConfig, Root as WorkspaceRoot, Server,
-    ServerCompleted, lsp_types,
-};
+use vmux_lsp::{LaunchServer, LspEnvConfig, ServerCompleted, lsp_types};
 
-use crate::host::editor::{EditReadOnly, FileView};
 use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
-use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, OpenDoc, ServerKey};
+use crate::lsp::uri::LspFileUri;
+use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, ServerKey};
 use crate::platform::PlatformEditorPlugin;
 
+pub(crate) use buffers::{
+    CapturedBuffers, DocumentOriginCurrent, OpenDocParent, OriginCurrent, SnapshotView,
+    StampCurrent,
+};
 pub use lines::LspFolds;
 pub(crate) use lines::LspLine;
+pub(crate) use queries::{
+    BuffersCurrent, DocumentEntry, DocumentVersionAt, SnapshotEntry, WorkspaceView,
+};
 #[cfg(test)]
 pub(crate) use tests::DocumentFixture;
 pub use vmux_lsp::RestartServer as LspRestartRequest;
@@ -91,7 +90,8 @@ impl Plugin for ManagerPlugin {
     }
 }
 
-enum ReqKind {
+#[derive(Clone)]
+pub(crate) enum ReqKind {
     Hover { line: u32, col: u32 },
     Definition,
     References,
@@ -128,20 +128,22 @@ impl LspPendingRequest {
 }
 
 #[derive(Clone, Copy)]
-struct RequestStamp {
-    core: vmux_lsp::Stamp,
-    buffer: uuid::Uuid,
+pub(crate) struct RequestStamp {
+    pub(crate) core: vmux_lsp::Stamp,
+    pub(crate) buffer: uuid::Uuid,
 }
 
 #[derive(Clone, Copy)]
 pub struct LspOrigin {
-    owner: Entity,
-    stamp: RequestStamp,
-    operation: Option<Entity>,
+    pub(crate) owner: Entity,
+    pub(crate) stamp: RequestStamp,
+    pub(crate) operation: Option<Entity>,
 }
 
 #[derive(Component, Default)]
-struct BufferSnapshot(Vec<(Entity, uuid::Uuid, Option<Entity>, PathBuf, bool)>);
+pub(crate) struct BufferSnapshot(
+    pub(crate) Vec<(Entity, uuid::Uuid, Option<Entity>, PathBuf, bool)>,
+);
 
 impl LspOrigin {
     pub(crate) fn server(&self) -> Entity {
@@ -206,27 +208,75 @@ pub struct LspRequestedEdit {
     pub origin: Option<LspOrigin>,
 }
 
-#[derive(SystemParam)]
-pub struct LspManager<'w, 's> {
-    servers: Query<'w, 's, (Entity, &'static ServerKey), With<Server>>,
-    documents: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static DocumentPath,
-            &'static OpenDoc,
-            &'static ChildOf,
-        ),
-    >,
-    lookup: vmux_lsp::Lookup<'w, 's>,
-    bindings: Query<'w, 's, &'static DocumentBinding>,
-    editors: Query<'w, 's, (Entity, EditReadOnly)>,
-    snapshots: Query<'w, 's, &'static BufferSnapshot>,
-    synced: Query<'w, 's, &'static LspSynced>,
-    views: Query<'w, 's, &'static FileView>,
-    unsent: Query<'w, 's, (), With<vmux_ecs::Dirty<LspChangeElapsed>>>,
-    roots: Query<'w, 's, (Entity, &'static vmux_ecs::Cwd), With<WorkspaceRoot>>,
+pub(crate) struct LspRequestInput<'a, 'w, 's> {
+    pub(crate) entity: Entity,
+    pub(crate) path: &'a Path,
+    pub(crate) content_version: uuid::Uuid,
+    pub(crate) synced: Option<&'a LspSynced>,
+    pub(crate) unsent: bool,
+    pub(crate) lookup: &'a vmux_lsp::Lookup<'w, 's>,
+    pub(crate) method: &'static str,
+    pub(crate) extra: serde_json::Value,
+    pub(crate) kind: ReqKind,
+    pub(crate) buffers: Option<BufferSnapshot>,
+}
+
+pub(crate) struct BuiltLspRequest(pub(crate) Option<LspPendingRequest>);
+
+impl From<LspRequestInput<'_, '_, '_>> for BuiltLspRequest {
+    fn from(input: LspRequestInput<'_, '_, '_>) -> Self {
+        if input.unsent {
+            return Self(None);
+        }
+        let Some(core) = input.lookup.document(input.entity, input.path) else {
+            return Self(None);
+        };
+        if input.synced.is_some_and(|synced| synced.1 != core.version) {
+            return Self(None);
+        }
+        let Some(uri) = LspFileUri::try_from(input.path).ok().map(|uri| uri.0) else {
+            return Self(None);
+        };
+        let Some(key) = input.lookup.key(core.server) else {
+            return Self(None);
+        };
+        let Some(server) = input.lookup.server(key) else {
+            return Self(None);
+        };
+        if server != core.server {
+            return Self(None);
+        }
+        let Some(client) = input.lookup.transport(server) else {
+            return Self(None);
+        };
+        if !client.provides(input.method) {
+            return Self(None);
+        }
+        let mut params = serde_json::json!({ "textDocument": { "uri": uri } });
+        if let (Some(obj), Some(ex)) = (params.as_object_mut(), input.extra.as_object()) {
+            for (k, v) in ex {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+        let Some(request) = input
+            .lookup
+            .request(input.entity, input.path, input.method, params)
+        else {
+            return Self(None);
+        };
+        Self(Some(LspPendingRequest {
+            request,
+            projection: LspRequestOperation {
+                target: input.entity,
+                kind: input.kind,
+                stamp: RequestStamp {
+                    core,
+                    buffer: input.content_version,
+                },
+            },
+            buffers: input.buffers,
+        }))
+    }
 }
 
 #[derive(Component)]
@@ -325,35 +375,6 @@ fn finish_server_starts(
     }
 }
 
-impl LspManager<'_, '_> {
-    pub(crate) fn semantic_tokens(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let key = key.clone();
-        let client = self.client(&key)?;
-        if !client.provides("textDocument/semanticTokens/full") {
-            return None;
-        }
-        let params = serde_json::json!({ "textDocument": { "uri": uri } });
-        let stamp = self.request_stamp(entity, path)?;
-        let request =
-            self.lookup
-                .request(entity, path, "textDocument/semanticTokens/full", params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind: ReqKind::SemanticTokens {
-                    key,
-                    path: path.to_path_buf(),
-                },
-                stamp,
-            },
-            buffers: None,
-        })
-    }
-}
-
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub struct LspOpened;
@@ -362,127 +383,7 @@ pub struct LspOpened;
 struct LspInitialized(i32);
 
 #[derive(Component)]
-struct LspSynced(uuid::Uuid, i32);
-
-#[derive(SystemParam)]
-struct LspResponseWriters<'w> {
-    goto: MessageWriter<'w, LspGoto>,
-    folds: MessageWriter<'w, LspFolds>,
-    semantic: MessageWriter<'w, LspSemantic>,
-    edit: MessageWriter<'w, LspRequestedEdit>,
-}
-
-impl LspResponseWriters<'_> {
-    pub(super) fn dispatch_response(
-        &mut self,
-        request: &LspRequestOperation,
-        value: serde_json::Value,
-        origin: LspOrigin,
-        ready: bool,
-        dark: bool,
-        manager: &LspManager,
-        commands: &mut Commands,
-    ) {
-        match &request.kind {
-            ReqKind::Hover { line, col } => {
-                let blocks = offers::HoverMarkdown::parse_hover(&value, dark);
-                if !blocks.is_empty() && ready {
-                    commands.queue(GuardedResponse {
-                        origin,
-                        event: FileUiStateWrite::from_event(
-                            request.target,
-                            &FileHoverState {
-                                value: Some(FileHover {
-                                    line: *line,
-                                    col: *col,
-                                    blocks,
-                                }),
-                            },
-                        ),
-                    });
-                }
-            }
-            ReqKind::Definition => {
-                if let Some((path, line, utf16_col)) =
-                    dispatch::LspResponseDecoder(&value).parse_definition()
-                {
-                    self.goto.write(LspGoto {
-                        entity: request.target,
-                        path,
-                        line,
-                        utf16_col,
-                        origin: Some(origin),
-                    });
-                }
-            }
-            ReqKind::Rename { root } => self.dispatch_rename(request.target, &value, root, origin),
-            ReqKind::CodeAction => {
-                self.dispatch_code_actions(request.target, &value, origin, ready, commands);
-            }
-            ReqKind::Formatting { path, root } => {
-                self.dispatch_formatting(request.target, &value, path, root, origin);
-            }
-            ReqKind::References => {
-                self.dispatch_references(request.target, &value, origin, commands);
-            }
-            ReqKind::Completion {
-                line,
-                replace_from_col,
-            } => {
-                let items = dispatch::LspResponseDecoder(&value).parse_completion();
-                commands.queue(GuardedResponse {
-                    origin,
-                    event: crate::host::panel::CompletionResult::new(
-                        request.target,
-                        items,
-                        *replace_from_col,
-                        *line,
-                    )
-                    .with_origin(origin),
-                });
-            }
-            ReqKind::Folding { path } => {
-                let result = value.get("result").unwrap_or(&serde_json::Value::Null);
-                self.folds.write(LspFolds {
-                    entity: request.target,
-                    path: path.clone(),
-                    regions: lines::LspFoldsParser(result).regions(),
-                    origin: Some(origin),
-                });
-            }
-            ReqKind::DocumentSymbol if ready => {
-                let result = value.get("result").unwrap_or(&serde_json::Value::Null);
-                let items = Vec::from(crate::host::explorer::OutlineRows::from_lsp(result));
-                let event = FileUiStateWrite::from_event(request.target, &OutlineEvent { items });
-                commands.queue(GuardedResponse { origin, event });
-            }
-            ReqKind::DocumentSymbol => {}
-            ReqKind::SemanticTokens { key, path } => {
-                self.semantic.write(LspSemantic {
-                    entity: request.target,
-                    path: path.clone(),
-                    tokens: dispatch::LspResponseDecoder(&value)
-                        .parse_semantic_tokens(manager.semantic_legend(key).as_ref()),
-                    origin: Some(origin),
-                });
-            }
-        }
-    }
-
-    pub(super) fn dispatch_references(
-        &self,
-        target: Entity,
-        value: &serde_json::Value,
-        origin: LspOrigin,
-        commands: &mut Commands,
-    ) {
-        let items = lines::LspReferencesParser(value).items();
-        commands.queue(GuardedResponse {
-            origin,
-            event: crate::host::panel::ReferencesResult::new(target, items).with_origin(origin),
-        });
-    }
-}
+pub(crate) struct LspSynced(pub(crate) uuid::Uuid, pub(crate) i32);
 
 #[derive(Message)]
 pub struct LspSemantic {

@@ -90,15 +90,15 @@ pub(crate) struct FileViewModeSent;
 #[component(storage = "SparseSet")]
 pub(crate) struct FileKeymapSent;
 
-type ReadyUnsentMeta = (Without<FileInitialMetaSent>, With<PageReady>);
-type ReadyUnsentTheme = (With<FileView>, Without<FileThemeSent>, With<PageReady>);
-type ReadyUnsentViewMode = (With<FileView>, Without<FileViewModeSent>, With<PageReady>);
-type ReadySentViewMode = (With<FileView>, With<FileViewModeSent>, With<PageReady>);
-type ReadyUnsentKeymap = (With<FileView>, Without<FileKeymapSent>, With<PageReady>);
-type ReadySentKeymap = (With<FileView>, With<FileKeymapSent>, With<PageReady>);
-
 fn send_initial_meta(
-    buffers: Populated<(Entity, &FileBuffer), (ReadyUnsentMeta, With<FileView>)>,
+    buffers: Populated<
+        (Entity, &FileBuffer),
+        (
+            Without<FileInitialMetaSent>,
+            With<PageReady>,
+            With<FileView>,
+        ),
+    >,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -122,7 +122,15 @@ fn send_initial_meta(
 }
 
 fn send_initial_text_meta(
-    files: Populated<Entity, (ReadyUnsentMeta, With<FileView>, With<Editor>)>,
+    files: Populated<
+        Entity,
+        (
+            Without<FileInitialMetaSent>,
+            With<PageReady>,
+            With<FileView>,
+            With<Editor>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for entity in &files {
@@ -204,7 +212,7 @@ fn resend_file_theme_on_change(
 }
 
 fn send_file_theme(
-    pending: Populated<Entity, ReadyUnsentTheme>,
+    pending: Populated<Entity, (With<FileView>, Without<FileThemeSent>, With<PageReady>)>,
     fonts: Query<&MonospaceFont>,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
@@ -231,8 +239,8 @@ fn send_file_theme(
 
 fn send_file_view_mode(
     state: Single<(Ref<SharedFileViewMode>, Ref<FileViewModeRevision>)>,
-    pending: Query<Entity, ReadyUnsentViewMode>,
-    sent: Query<Entity, ReadySentViewMode>,
+    pending: Query<Entity, (With<FileView>, Without<FileViewModeSent>, With<PageReady>)>,
+    sent: Query<Entity, (With<FileView>, With<FileViewModeSent>, With<PageReady>)>,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -260,8 +268,8 @@ fn send_file_view_mode(
 
 fn send_file_keymap(
     settings: Query<Ref<EditorSettings>>,
-    pending: Query<Entity, ReadyUnsentKeymap>,
-    sent: Query<Entity, ReadySentKeymap>,
+    pending: Query<Entity, (With<FileView>, Without<FileKeymapSent>, With<PageReady>)>,
+    sent: Query<Entity, (With<FileView>, With<FileKeymapSent>, With<PageReady>)>,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {

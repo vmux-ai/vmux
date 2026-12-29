@@ -3,6 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_contract::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget};
 
 use super::{CompletionResult, CompletionSource, FilePanel, FilePanelSource, ReferencesResult};
+use crate::edit::buffer::TextBuffer;
+use crate::edit::document::Carets;
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 
 pub(super) struct UpdatesPlugin;
@@ -84,14 +86,11 @@ fn receive_references(
     ));
 }
 
-type PanelChanges = Or<(
-    Changed<crate::edit::buffer::TextBuffer>,
-    Changed<crate::edit::document::Carets>,
-    Changed<Editor>,
-)>;
-
 fn refresh_changed(
-    mut panels: Populated<(Entity, EditReadOnly, &mut FilePanel), PanelChanges>,
+    mut panels: Populated<
+        (Entity, EditReadOnly, &mut FilePanel),
+        Or<(Changed<TextBuffer>, Changed<Carets>, Changed<Editor>)>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, edit, mut panel) in &mut panels {

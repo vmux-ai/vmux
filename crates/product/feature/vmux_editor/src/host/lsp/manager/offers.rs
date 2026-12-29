@@ -1,5 +1,9 @@
-use crate::host::editor::EditReadOnly;
-use std::path::Path;
+use crate::host::editor::{EditReadOnly, FileView};
+use crate::host::explorer::OutlineRows;
+use crate::host::feedback::EditFailure;
+use crate::host::highlight::{HighlightScheme, Highlighter};
+use crate::host::panel::{CompletionResult, ReferencesResult};
+use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
@@ -7,126 +11,127 @@ use bevy_ecs::prelude::*;
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
     FileCodeActionDismissRequest, FileCodeActionMoveRequest, FileCodeActionPick, FileCodeActions,
-    HoverBlock,
+    FileHover, FileHoverState, HoverBlock, OutlineEvent,
 };
+use vmux_lsp::Lookup;
 use vmux_lsp::lsp_types::{self, HoverContents, MarkedString};
 
+use super::dispatch::{LspResponseDecoder, LspResponseReady};
+use super::lines::LspReferencesParser;
 use super::{
-    CodeActionSelection, GuardedOffer, LspManager, LspPendingRequest, LspRequestOperation,
-    LspRequestedEdit, OfferedCodeActions, ReqKind,
+    CodeActionSelection, GuardedOffer, GuardedResponse, LspRequestedEdit, OfferedCodeActions,
+    OriginCurrent, ReqKind,
 };
-use crate::host::highlight::Highlighter;
 
 pub(super) struct CodeActionsPlugin;
 
 impl Plugin for CodeActionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(move_code_action)
+        app.add_observer(project_ui_response)
+            .add_observer(move_code_action)
             .add_observer(file_code_action_pick)
             .add_observer(dismiss_code_actions)
             .add_observer(offer);
     }
 }
 
-impl LspManager<'_, '_> {
-    pub(crate) fn implementation(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.goto(entity, path, "textDocument/implementation", line, utf16_col)
-    }
-
-    pub(super) fn goto(
-        &self,
-        entity: Entity,
-        path: &Path,
-        method: &str,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.send_doc_request(
-            entity,
-            path,
-            method,
-            line,
-            utf16_col,
-            serde_json::json!({}),
-            ReqKind::Definition,
-        )
-    }
-
-    pub(crate) fn references(
-        &self,
-        entity: Entity,
-        path: &Path,
-        line: u32,
-        utf16_col: u32,
-    ) -> Option<LspPendingRequest> {
-        self.send_doc_request(
-            entity,
-            path,
-            "textDocument/references",
-            line,
-            utf16_col,
-            serde_json::json!({ "context": { "includeDeclaration": true } }),
-            ReqKind::References,
-        )
-    }
-
-    pub(crate) fn code_actions(
-        &self,
-        entity: Entity,
-        path: &Path,
-        from_line: u32,
-        to_line: u32,
-        diagnostics: &[lsp_types::Diagnostic],
-    ) -> Option<LspPendingRequest> {
-        let overlapping: Vec<&lsp_types::Diagnostic> = diagnostics
-            .iter()
-            .filter(|d| d.range.start.line <= to_line && d.range.end.line >= from_line)
-            .collect();
-        let end_col = self.line_len_utf16(entity, path, to_line);
-        self.send_doc_request_at(
-            entity,
-            path,
-            "textDocument/codeAction",
-            serde_json::json!({
-                "range": {
-                    "start": { "line": from_line, "character": 0 },
-                    "end": { "line": to_line, "character": end_col },
-                },
-                "context": { "diagnostics": overlapping },
-            }),
-            ReqKind::CodeAction,
-        )
-    }
-
-    pub(crate) fn folding_range(&self, entity: Entity, path: &Path) -> Option<LspPendingRequest> {
-        let key = self.document_key_for(entity, path)?;
-        let uri = LspManager::uri_for(path)?;
-        let client = self.client(key)?;
-        if !client.provides("textDocument/foldingRange") {
-            return None;
+fn project_ui_response(
+    trigger: On<LspResponseReady>,
+    schemes: Query<&HighlightScheme>,
+    browsers: NonSend<Browsers>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let ready = browsers.can_emit_to(&event.target);
+    let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
+    let origin = event.origin;
+    match &event.kind {
+        ReqKind::Hover { line, col } => {
+            let blocks = HoverMarkdown::parse_hover(&event.value, dark);
+            if !blocks.is_empty() && ready {
+                commands.queue(GuardedResponse {
+                    origin,
+                    event: FileUiStateWrite::from_event(
+                        event.target,
+                        &FileHoverState {
+                            value: Some(FileHover {
+                                line: *line,
+                                col: *col,
+                                blocks,
+                            }),
+                        },
+                    ),
+                });
+            }
         }
-        let params = serde_json::json!({ "textDocument": { "uri": uri } });
-        let stamp = self.request_stamp(entity, path)?;
-        let request = self
-            .lookup
-            .request(entity, path, "textDocument/foldingRange", params)?;
-        Some(LspPendingRequest {
-            request,
-            projection: LspRequestOperation {
-                target: entity,
-                kind: ReqKind::Folding {
-                    path: path.to_path_buf(),
-                },
-                stamp,
-            },
-            buffers: None,
-        })
+        ReqKind::CodeAction => {
+            let payload = event.value.get("result").cloned().unwrap_or_default();
+            let offered = serde_json::from_value::<Vec<lsp_types::CodeActionOrCommand>>(payload)
+                .unwrap_or_default();
+            let mut titles = Vec::with_capacity(offered.len());
+            for item in &offered {
+                let title = match item {
+                    lsp_types::CodeActionOrCommand::Command(c) => c.title.clone(),
+                    lsp_types::CodeActionOrCommand::CodeAction(a) => a.title.clone(),
+                };
+                titles.push(title);
+            }
+            commands.queue(GuardedOffer {
+                origin,
+                actions: offered,
+            });
+            if !ready {
+                return;
+            }
+            if titles.is_empty() {
+                commands.queue(GuardedResponse {
+                    origin,
+                    event: EditFailure::new(event.target, "no code actions here".to_string()),
+                });
+                return;
+            }
+            commands.queue(GuardedResponse {
+                origin,
+                event: FileUiStateWrite::from_event(
+                    event.target,
+                    &FileCodeActions {
+                        titles,
+                        selected: 0,
+                    },
+                ),
+            });
+        }
+        ReqKind::References => {
+            let items = LspReferencesParser(&event.value).items();
+            commands.queue(GuardedResponse {
+                origin,
+                event: ReferencesResult::new(event.target, items).with_origin(origin),
+            });
+        }
+        ReqKind::Completion {
+            line,
+            replace_from_col,
+        } => {
+            let items = LspResponseDecoder(&event.value).parse_completion();
+            commands.queue(GuardedResponse {
+                origin,
+                event: CompletionResult::new(event.target, items, *replace_from_col, *line)
+                    .with_origin(origin),
+            });
+        }
+        ReqKind::DocumentSymbol if ready => {
+            let result = event
+                .value
+                .get("result")
+                .unwrap_or(&serde_json::Value::Null);
+            let items = Vec::from(OutlineRows::from_lsp(result));
+            let write = FileUiStateWrite::from_event(event.target, &OutlineEvent { items });
+            commands.queue(GuardedResponse {
+                origin,
+                event: write,
+            });
+        }
+        _ => {}
     }
 }
 
@@ -212,11 +217,26 @@ impl From<HoverMarkdown<'_>> for Vec<HoverBlock> {
     }
 }
 
-fn offer(mut request: On<GuardedOffer>, manager: LspManager, mut commands: Commands) {
-    if !manager.origin_current(&request.origin) {
+fn offer(
+    mut request: On<GuardedOffer>,
+    views: Query<(&FileView, EditReadOnly)>,
+    lookup: Lookup,
+    mut commands: Commands,
+) {
+    let origin = request.origin;
+    let Ok((view, editor)) = views.get(origin.owner) else {
+        return;
+    };
+    if !OriginCurrent::from((
+        &origin,
+        view.path.as_path(),
+        editor.core.content_version(),
+        &lookup,
+    ))
+    .0
+    {
         return;
     }
-    let origin = request.origin;
     let actions = std::mem::take(&mut request.event_mut().actions);
     commands.entity(origin.owner).insert((
         OfferedCodeActions(actions, origin),
@@ -259,8 +279,8 @@ fn move_code_action(
 
 fn file_code_action_pick(
     trigger: On<UiEvent<FileCodeActionPick>>,
-    views: Query<(EditReadOnly, &OfferedCodeActions)>,
-    manager: LspManager,
+    views: Query<(&FileView, EditReadOnly, &OfferedCodeActions)>,
+    lookup: Lookup,
     mut edits: MessageWriter<LspRequestedEdit>,
     mut commands: Commands,
 ) {
@@ -275,10 +295,18 @@ fn file_code_action_pick(
     commands
         .entity(entity)
         .remove::<(OfferedCodeActions, CodeActionSelection)>();
-    let Ok((editor, actions)) = views.get(entity) else {
+    let Ok((view, editor, actions)) = views.get(entity) else {
         return;
     };
-    if !manager.origin_current(&actions.1) {
+    if actions.1.owner != entity
+        || !OriginCurrent::from((
+            &actions.1,
+            view.path.as_path(),
+            editor.core.content_version(),
+            &lookup,
+        ))
+        .0
+    {
         return;
     }
     let Some(action) = actions
@@ -289,7 +317,7 @@ fn file_code_action_pick(
         return;
     };
     let path = &editor.core.buffer.path;
-    let Some(key) = manager.document_key_for(entity, path) else {
+    let Some(key) = lookup.key_for(entity, path) else {
         return;
     };
     let root = key.root.clone();
@@ -306,7 +334,9 @@ fn file_code_action_pick(
         });
     }
     if let Some(command) = command
-        && let Some(client) = manager.client(key)
+        && let Some(client) = lookup
+            .server(key)
+            .and_then(|server| lookup.transport(server))
     {
         let _response = client.request(
             "workspace/executeCommand",

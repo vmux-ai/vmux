@@ -488,23 +488,26 @@ fn file_fold_toggle(
 
 fn apply_lsp_folds(
     mut folds: PopulatedMessageReader<crate::host::lsp::manager::LspFolds>,
-    mut view_params: ParamSet<(
-        crate::lsp::manager::LspManager,
-        Query<(Edit, &FileView), (With<EditorKeymap>, With<FileViewport>)>,
-    )>,
+    mut views: Query<(Edit, &FileView), (With<EditorKeymap>, With<FileViewport>)>,
+    lookup: vmux_lsp::Lookup,
     mut commands: Commands,
 ) {
     for fold in folds.read() {
-        if fold
-            .origin
-            .is_some_and(|origin| !view_params.p0().origin_current(&origin))
-        {
-            continue;
-        }
-        let mut views = view_params.p1();
         let Ok((mut edit, file)) = views.get_mut(fold.entity) else {
             continue;
         };
+        if fold.origin.is_some_and(|origin| {
+            origin.owner != fold.entity
+                || !crate::lsp::manager::OriginCurrent::from((
+                    &origin,
+                    file.path.as_path(),
+                    edit.core.revision.content,
+                    &lookup,
+                ))
+                .0
+        }) {
+            continue;
+        }
         if PathIdentity::resolve(&file.path) != PathIdentity::resolve(&fold.path) {
             continue;
         }
