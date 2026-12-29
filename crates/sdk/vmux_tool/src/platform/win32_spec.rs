@@ -64,8 +64,8 @@ pub(crate) struct Win32PathExtList {
     extensions: Vec<String>,
 }
 
-impl Win32PathExtList {
-    pub(crate) fn from_env_value(raw: Option<&str>) -> Self {
+impl From<Option<&str>> for Win32PathExtList {
+    fn from(raw: Option<&str>) -> Self {
         let mut extensions = Vec::new();
         if let Some(raw) = raw {
             for item in raw.split(';') {
@@ -91,8 +91,49 @@ impl Win32PathExtList {
         }
         Self { extensions }
     }
+}
 
-    #[cfg(test)]
+pub(crate) struct Win32PathCandidates(pub(crate) Vec<PathBuf>);
+
+impl From<(&Win32PathExtList, &Path, &str)> for Win32PathCandidates {
+    fn from((list, directory, command): (&Win32PathExtList, &Path, &str)) -> Self {
+        let base = command.rsplit(['/', '\\']).next().unwrap_or(command);
+        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
+            let dotted = format!(".{}", ext.to_ascii_uppercase());
+            list.extensions.iter().any(|known| known == &dotted)
+        });
+        if has_known {
+            return Self(vec![directory.join(command)]);
+        }
+        Self(
+            list.extensions
+                .iter()
+                .map(|ext| directory.join(format!("{command}{ext}")))
+                .collect(),
+        )
+    }
+}
+
+impl From<(&Win32PathExtList, &str)> for Win32PathCandidates {
+    fn from((list, program): (&Win32PathExtList, &str)) -> Self {
+        let base = program.rsplit(['/', '\\']).next().unwrap_or(program);
+        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
+            let dotted = format!(".{}", ext.to_ascii_uppercase());
+            list.extensions.iter().any(|known| known == &dotted)
+        });
+        if has_known {
+            return Self(vec![PathBuf::from(program)]);
+        }
+        let mut results = vec![PathBuf::from(program)];
+        for ext in &list.extensions {
+            results.push(PathBuf::from(format!("{program}{ext}")));
+        }
+        Self(results)
+    }
+}
+
+#[cfg(test)]
+impl Win32PathExtList {
     pub(crate) fn has_known_extension(&self, program: &str) -> bool {
         let base = program.rsplit(['/', '\\']).next().unwrap_or(program);
         let Some((_, ext)) = base.rsplit_once('.') else {
@@ -102,38 +143,6 @@ impl Win32PathExtList {
         self.extensions.iter().any(|known| known == &dotted)
     }
 
-    pub(crate) fn candidates(&self, directory: &Path, command: &str) -> Vec<PathBuf> {
-        let base = command.rsplit(['/', '\\']).next().unwrap_or(command);
-        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
-            let dotted = format!(".{}", ext.to_ascii_uppercase());
-            self.extensions.iter().any(|known| known == &dotted)
-        });
-        if has_known {
-            return vec![directory.join(command)];
-        }
-        self.extensions
-            .iter()
-            .map(|ext| directory.join(format!("{command}{ext}")))
-            .collect()
-    }
-
-    pub(crate) fn explicit_candidates(&self, program: &str) -> Vec<PathBuf> {
-        let base = program.rsplit(['/', '\\']).next().unwrap_or(program);
-        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
-            let dotted = format!(".{}", ext.to_ascii_uppercase());
-            self.extensions.iter().any(|known| known == &dotted)
-        });
-        if has_known {
-            return vec![PathBuf::from(program)];
-        }
-        let mut results = vec![PathBuf::from(program)];
-        for ext in &self.extensions {
-            results.push(PathBuf::from(format!("{program}{ext}")));
-        }
-        results
-    }
-
-    #[cfg(test)]
     pub(crate) fn extensions(&self) -> &[String] {
         &self.extensions
     }
@@ -147,8 +156,8 @@ pub(crate) struct Win32ToolInvocation {
     pub(crate) creation_flags: u32,
 }
 
-impl Win32ToolInvocation {
-    pub(crate) fn plan(program: &Path, arguments: &[String]) -> Self {
+impl From<(&Path, &[String])> for Win32ToolInvocation {
+    fn from((program, arguments): (&Path, &[String])) -> Self {
         let is_batch = program
             .extension()
             .and_then(OsStr::to_str)
@@ -209,45 +218,51 @@ pub(crate) struct Win32DirectoryFlags {
     pub(crate) scoped: bool,
 }
 
-impl Win32DirectoryFlags {
-    pub(crate) const fn open_flags(&self) -> u32 {
-        if self.scoped {
+impl From<Win32DirectoryFlags> for u32 {
+    fn from(flags: Win32DirectoryFlags) -> Self {
+        if flags.scoped {
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
         } else {
             FILE_FLAG_BACKUP_SEMANTICS
         }
     }
+}
 
-    pub(crate) const fn accepts_attributes(&self, attributes: u32) -> bool {
+impl TryFrom<(Self, u32)> for Win32DirectoryFlags {
+    type Error = ();
+
+    fn try_from((flags, attributes): (Self, u32)) -> Result<Self, Self::Error> {
         if attributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
-            return false;
+            return Err(());
         }
-        if self.scoped && (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0) {
-            return false;
+        if flags.scoped && (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0) {
+            return Err(());
         }
-        true
+        Ok(flags)
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Win32PathHelper<'a>(&'a str);
+pub(crate) struct Win32PathHelper<'a>(pub(crate) &'a OsStr);
 
-impl<'a> Win32PathHelper<'a> {
-    pub(crate) const fn new(raw: &'a str) -> Self {
-        Self(raw)
-    }
-
-    pub(crate) fn strip_extended_prefix(self) -> PathBuf {
-        if let Some(rest) = self.0.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{rest}"));
+impl From<Win32PathHelper<'_>> for PathBuf {
+    fn from(helper: Win32PathHelper<'_>) -> Self {
+        let text = helper.0.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return Self::from(format!(r"\\{rest}"));
         }
-        if let Some(rest) = self.0.strip_prefix(r"\\?\") {
-            return PathBuf::from(rest);
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return Self::from(rest);
         }
-        PathBuf::from(self.0)
+        Self::from(helper.0)
     }
+}
 
-    pub(crate) fn validate_entry_name(name: &OsStr) -> io::Result<()> {
+impl TryFrom<Win32PathHelper<'_>> for () {
+    type Error = io::Error;
+
+    fn try_from(helper: Win32PathHelper<'_>) -> io::Result<Self> {
+        let name = helper.0;
         if name.is_empty() {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
@@ -281,10 +296,10 @@ mod tests {
 
     #[test]
     fn pathext_list_normalizes_and_generates_candidates() {
-        let defaults = Win32PathExtList::from_env_value(None);
+        let defaults = Win32PathExtList::from(None);
         assert_eq!(defaults.extensions(), &[".EXE", ".CMD", ".BAT", ".COM"]);
 
-        let custom = Win32PathExtList::from_env_value(Some(" .exe ; cmd; .EXE ; .ps1 ; "));
+        let custom = Win32PathExtList::from(Some(" .exe ; cmd; .EXE ; .ps1 ; "));
         assert_eq!(custom.extensions(), &[".EXE", ".CMD", ".PS1"]);
 
         assert!(custom.has_known_extension("npm.cmd"));
@@ -292,7 +307,7 @@ mod tests {
         assert!(!custom.has_known_extension("npm"));
 
         let dir = Path::new(r"C:\Program Files\nodejs");
-        let candidates = custom.candidates(dir, "npm");
+        let candidates = Win32PathCandidates::from((&custom, dir, "npm")).0;
         assert_eq!(
             candidates,
             vec![
@@ -301,9 +316,12 @@ mod tests {
                 dir.join("npm.PS1"),
             ]
         );
-        assert_eq!(custom.candidates(dir, "npm.cmd"), vec![dir.join("npm.cmd")]);
+        assert_eq!(
+            Win32PathCandidates::from((&custom, dir, "npm.cmd")).0,
+            vec![dir.join("npm.cmd")]
+        );
 
-        let explicit = defaults.explicit_candidates(r"C:\tools\vibe");
+        let explicit = Win32PathCandidates::from((&defaults, r"C:\tools\vibe")).0;
         assert_eq!(explicit.len(), 5);
         assert_eq!(explicit[0], PathBuf::from(r"C:\tools\vibe"));
         assert_eq!(explicit[1], PathBuf::from(r"C:\tools\vibe.EXE"));
@@ -311,26 +329,27 @@ mod tests {
 
     #[test]
     fn tool_invocation_wraps_batch_scripts_and_sets_create_no_window() {
-        let exe_plan = Win32ToolInvocation::plan(
+        let exe_plan = Win32ToolInvocation::from((
             Path::new(r"C:\tools\rg.exe"),
-            &["--files".into(), "src".into()],
-        );
+            ["--files".into(), "src".into()].as_slice(),
+        ));
         assert_eq!(exe_plan.program, PathBuf::from(r"C:\tools\rg.exe"));
         assert_eq!(exe_plan.args, vec!["--files", "src"]);
         assert!(exe_plan.raw_cmd_line.is_none());
         assert_eq!(exe_plan.creation_flags, CREATE_NO_WINDOW);
         assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
 
-        let batch_plan = Win32ToolInvocation::plan(
+        let batch_plan = Win32ToolInvocation::from((
             Path::new(r"C:\Program Files\nodejs\npm.cmd"),
-            &[
+            [
                 "install".into(),
                 "".into(),
                 "a&b".into(),
                 "%TEMP%".into(),
                 "plain".into(),
-            ],
-        );
+            ]
+            .as_slice(),
+        ));
         assert_eq!(batch_plan.program, PathBuf::from("cmd.exe"));
         assert_eq!(batch_plan.args, vec!["/d", "/s", "/c"]);
         assert_eq!(batch_plan.creation_flags, CREATE_NO_WINDOW);
@@ -350,34 +369,42 @@ mod tests {
 
         let scoped = Win32DirectoryFlags { scoped: true };
         assert_eq!(
-            scoped.open_flags(),
+            u32::from(scoped),
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
         );
-        assert!(scoped.accepts_attributes(FILE_ATTRIBUTE_DIRECTORY));
+        assert!(Win32DirectoryFlags::try_from((scoped, FILE_ATTRIBUTE_DIRECTORY)).is_ok());
         assert!(
-            !scoped.accepts_attributes(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+            Win32DirectoryFlags::try_from((
+                scoped,
+                FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT
+            ))
+            .is_err()
         );
-        assert!(!scoped.accepts_attributes(0x0000_0080));
+        assert!(Win32DirectoryFlags::try_from((scoped, 0x0000_0080)).is_err());
 
         let unscoped = Win32DirectoryFlags { scoped: false };
-        assert_eq!(unscoped.open_flags(), FILE_FLAG_BACKUP_SEMANTICS);
+        assert_eq!(u32::from(unscoped), FILE_FLAG_BACKUP_SEMANTICS);
         assert!(
-            unscoped.accepts_attributes(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+            Win32DirectoryFlags::try_from((
+                unscoped,
+                FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT
+            ))
+            .is_ok()
         );
 
         assert_eq!(
-            Win32PathHelper::new(r"\\?\C:\Users\dev\tool").strip_extended_prefix(),
+            PathBuf::from(Win32PathHelper(OsStr::new(r"\\?\C:\Users\dev\tool"))),
             PathBuf::from(r"C:\Users\dev\tool")
         );
         assert_eq!(
-            Win32PathHelper::new(r"\\?\UNC\server\share\dir").strip_extended_prefix(),
+            PathBuf::from(Win32PathHelper(OsStr::new(r"\\?\UNC\server\share\dir"))),
             PathBuf::from(r"\\server\share\dir")
         );
 
-        assert!(Win32PathHelper::validate_entry_name(OsStr::new("valid-dir")).is_ok());
+        assert!(<()>::try_from(Win32PathHelper(OsStr::new("valid-dir"))).is_ok());
         for bad in ["", ".", "..", "a/b", r"a\b", "C:foo", "a\0b"] {
             assert!(
-                Win32PathHelper::validate_entry_name(OsStr::new(bad)).is_err(),
+                <()>::try_from(Win32PathHelper(OsStr::new(bad))).is_err(),
                 "expected rejection for {bad:?}"
             );
         }

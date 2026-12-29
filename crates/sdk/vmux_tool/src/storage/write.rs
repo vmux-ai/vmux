@@ -6,7 +6,7 @@ use std::sync::{
 };
 use vmux_ecs::{IoTask, TaskError};
 
-use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths, StorageIo};
+use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths};
 use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
     AcquiredLease, Failure, Idle, RetainedHere, Store, StoreLease, ToolsManifest, Writing,
@@ -56,17 +56,13 @@ pub struct WriteSpec {
 pub struct ManifestOnly;
 
 #[derive(Component, Clone, Default)]
-pub struct ManifestReceipt(Arc<AtomicBool>);
+pub struct ManifestReceipt(pub(super) Arc<AtomicBool>);
 
 pub struct ManifestReceiptOps<'a>(pub &'a ManifestReceipt);
 
 impl ManifestReceiptOps<'_> {
     pub fn published(&self) -> bool {
         self.0.0.load(Ordering::Acquire)
-    }
-
-    pub fn record(&self) {
-        self.0.0.store(true, Ordering::Release);
     }
 }
 
@@ -138,7 +134,7 @@ fn begin(
                 Active,
                 Writing,
                 Acquire,
-                Paths::from_store(store),
+                Paths::from(store),
                 ManifestReceipt::default(),
             ));
     }
@@ -252,7 +248,7 @@ fn manifest(
             let paths = paths.clone();
             let receipt = receipt.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                StorageIo::from(&paths).write_manifest(source, receipt)
+                ManifestWritten::try_from((&paths, source, receipt))
             }));
         }
     }
@@ -264,9 +260,9 @@ fn brewfile(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            StorageIo::from(&paths).read_brewfile()
-        }));
+        commands
+            .entity(entity)
+            .insert(IoTask::spawn(async move { Brewfile::try_from(&paths) }));
     }
 }
 
@@ -344,7 +340,7 @@ fn write(
             let paths = paths.clone();
             commands.entity(entity).insert((
                 WriteBrewfile,
-                IoTask::spawn(async move { StorageIo::from(&paths).write_brewfile(source) }),
+                IoTask::spawn(async move { BrewfileWritten::try_from((&paths, source)) }),
             ));
         }
     }

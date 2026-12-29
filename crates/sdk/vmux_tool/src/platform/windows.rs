@@ -6,7 +6,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir, symlink_file};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use vmux_path::EnvText;
@@ -19,7 +19,8 @@ use super::{
 use crate::platform::win32_spec::{
     ByHandleFileInformation, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FILE_SHARE_ALL, Win32DirectoryFlags,
-    Win32HandleIdentity, Win32PathExtList, Win32PathHelper, Win32ToolInvocation,
+    Win32HandleIdentity, Win32PathCandidates, Win32PathExtList, Win32PathHelper,
+    Win32ToolInvocation,
 };
 
 #[link(name = "kernel32")]
@@ -142,16 +143,16 @@ impl TryFrom<(&File, &OsStr, bool)> for OpenedChildDirectory {
     type Error = io::Error;
 
     fn try_from((dir, name, scoped): (&File, &OsStr, bool)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let flags = Win32DirectoryFlags { scoped };
         let child_path = DirectoryLocation::try_from(dir)?.0.join(name);
         let file = OpenOptions::new()
             .read(true)
-            .custom_flags(flags.open_flags())
+            .custom_flags(u32::from(flags))
             .share_mode(FILE_SHARE_ALL)
             .open(&child_path)?;
         let metadata = file.metadata()?;
-        if !flags.accepts_attributes(metadata.file_attributes()) {
+        if Win32DirectoryFlags::try_from((flags, metadata.file_attributes())).is_err() {
             return Err(io::Error::new(
                 ErrorKind::NotADirectory,
                 "child entry is not an accepted directory",
@@ -165,7 +166,7 @@ impl TryFrom<(&File, &OsStr)> for OpenedEntry {
     type Error = io::Error;
 
     fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let entry_path = DirectoryLocation::try_from(dir)?.0.join(name);
         OpenOptions::new()
             .read(true)
@@ -180,7 +181,7 @@ impl TryFrom<(&File, &OsStr)> for PrivateSubdirCreated {
     type Error = io::Error;
 
     fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let path = DirectoryLocation::try_from(dir)?.0.join(name);
         fs::create_dir(path)?;
         Ok(Self(()))
@@ -193,8 +194,8 @@ impl TryFrom<(&File, &OsStr, &File, &OsStr)> for ExclusiveRenameAt {
     fn try_from(
         (dir, name, target, destination): (&File, &OsStr, &File, &OsStr),
     ) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
-        Win32PathHelper::validate_entry_name(destination)?;
+        <()>::try_from(Win32PathHelper(name))?;
+        <()>::try_from(Win32PathHelper(destination))?;
         let source_path = DirectoryLocation::try_from(dir)?.0.join(name);
         let target_path = DirectoryLocation::try_from(target)?.0.join(destination);
         let source = WideNullString::try_from(source_path.as_os_str())?;
@@ -211,7 +212,7 @@ impl TryFrom<(&File, &OsStr, bool)> for UnlinkedAt {
     type Error = io::Error;
 
     fn try_from((dir, name, directory): (&File, &OsStr, bool)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let path = DirectoryLocation::try_from(dir)?.0.join(name);
         if directory {
             fs::remove_dir(path)?;
@@ -231,7 +232,7 @@ impl TryFrom<(&File, &OsStr)> for LinkTargetAt {
     type Error = io::Error;
 
     fn try_from((dir, name): (&File, &OsStr)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let path = DirectoryLocation::try_from(dir)?.0.join(name);
         let metadata = fs::symlink_metadata(&path)?;
         if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 {
@@ -264,8 +265,8 @@ impl TryFrom<&File> for DirectoryLocation {
             let needed = written as usize;
             if needed < buffer.len() {
                 buffer.truncate(needed);
-                let text = OsString::from_wide(&buffer).to_string_lossy().into_owned();
-                return Ok(Self(Win32PathHelper::new(&text).strip_extended_prefix()));
+                let text = OsString::from_wide(&buffer);
+                return Ok(Self(PathBuf::from(Win32PathHelper(text.as_os_str()))));
             }
             if needed > 32_768 {
                 return Err(io::Error::other("native directory path exceeds limit"));
@@ -289,7 +290,7 @@ impl TryFrom<(&File, &Path, &OsStr)> for SymlinkedAt {
     type Error = io::Error;
 
     fn try_from((dir, source, name): (&File, &Path, &OsStr)) -> io::Result<Self> {
-        Win32PathHelper::validate_entry_name(name)?;
+        <()>::try_from(Win32PathHelper(name))?;
         let parent = DirectoryLocation::try_from(dir)?.0;
         let link_path = parent.join(name);
         let resolved = if source.is_absolute() {
@@ -308,17 +309,17 @@ impl TryFrom<(&File, &Path, &OsStr)> for SymlinkedAt {
 
 impl From<&str> for ResolvedExecutable {
     fn from(program: &str) -> Self {
-        let pathext = Win32PathExtList::from_env_value(EnvText::from("PATHEXT").0.as_deref());
+        let pathext = Win32PathExtList::from(EnvText::from("PATHEXT").0.as_deref());
         if program.contains(['/', '\\']) {
             return Self(
-                pathext
-                    .explicit_candidates(program)
+                Win32PathCandidates::from((&pathext, program))
+                    .0
                     .into_iter()
                     .find(|candidate| candidate.is_file()),
             );
         }
         for directory in vmux_path::Executable::search_paths() {
-            for candidate in pathext.candidates(&directory, program) {
+            for candidate in Win32PathCandidates::from((&pathext, directory.as_path(), program)).0 {
                 if candidate.is_file() {
                     return Self(Some(candidate));
                 }
@@ -330,7 +331,7 @@ impl From<&str> for ResolvedExecutable {
 
 impl From<(&Path, &[String])> for PreparedCommand {
     fn from((program, arguments): (&Path, &[String])) -> Self {
-        let plan = Win32ToolInvocation::plan(program, arguments);
+        let plan = Win32ToolInvocation::from((program, arguments));
         let mut command = Command::new(&plan.program);
         command.args(&plan.args);
         if let Some(raw_cmd_line) = &plan.raw_cmd_line {

@@ -13,7 +13,7 @@ impl WorkspaceEditPlan {
         match &edit.document_changes {
             Some(lsp_types::DocumentChanges::Edits(edits)) => {
                 for doc in edits {
-                    documents.push(PlannedDocument::within(root, doc)?);
+                    documents.push(PlannedDocument::try_from((root, doc))?);
                 }
             }
             Some(lsp_types::DocumentChanges::Operations(ops)) => {
@@ -21,7 +21,7 @@ impl WorkspaceEditPlan {
                     let lsp_types::DocumentChangeOperation::Edit(doc) = op else {
                         return Err(PlanRefusal::ResourceOperation);
                     };
-                    documents.push(PlannedDocument::within(root, doc)?);
+                    documents.push(PlannedDocument::try_from((root, doc))?);
                 }
             }
             None => {
@@ -53,8 +53,10 @@ pub struct PlannedDocument {
     pub version: Option<i32>,
 }
 
-impl PlannedDocument {
-    fn within(root: &Path, doc: &lsp_types::TextDocumentEdit) -> Result<Self, PlanRefusal> {
+impl TryFrom<(&Path, &lsp_types::TextDocumentEdit)> for PlannedDocument {
+    type Error = PlanRefusal;
+
+    fn try_from((root, doc): (&Path, &lsp_types::TextDocumentEdit)) -> Result<Self, Self::Error> {
         let Some(path) = FilePath::try_from(doc.text_document.uri.as_str())
             .ok()
             .map(|path| path.0)

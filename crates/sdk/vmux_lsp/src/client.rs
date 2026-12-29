@@ -1,5 +1,5 @@
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -10,7 +10,7 @@ use vmux_profile::Paths;
 
 use crate::framing::Frame;
 use crate::platform::{EnvConfig, LspServerCommand, LspServerCommandSpec};
-use crate::reader::Reader;
+use crate::reader::{Reader, ServerResponder};
 use crate::registry::ServerSpec;
 use crate::semantic::SemanticLegend;
 use crate::server_request::ServerInputSender;
@@ -18,12 +18,15 @@ use crate::store::{PackageStore, ServerPathEnv};
 use crate::uri::{FilePath, FileUri};
 use crate::{DiagnosticsSender, PendingReplies};
 
-struct StderrDrain(std::process::ChildStderr);
+struct StderrDrain {
+    stderr: std::process::ChildStderr,
+    server: String,
+}
 
-impl StderrDrain {
-    fn run(self, server: String) {
+impl From<StderrDrain> for () {
+    fn from(drain: StderrDrain) -> Self {
         const MAX_LINE_BYTES: u64 = 64 * 1024;
-        let mut reader = BufReader::new(self.0);
+        let mut reader = BufReader::new(drain.stderr);
         let mut raw = Vec::new();
         loop {
             raw.clear();
@@ -38,7 +41,7 @@ impl StderrDrain {
                         raw.pop();
                     }
                     let line = String::from_utf8_lossy(&raw);
-                    tracing::debug!(server = %server, "lsp stderr: {line}");
+                    tracing::debug!(server = %drain.server, "lsp stderr: {line}");
                 }
                 Err(_) => break,
             }
@@ -100,13 +103,9 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
     }
 }
 
-enum MonitorCommand {
-    KillAndWait(crossbeam_channel::Sender<()>),
-}
-
 struct ServerProcessGuard {
     pending: PendingReplies,
-    monitor_cmd: crossbeam_channel::Sender<MonitorCommand>,
+    _monitor_cmd: crossbeam_channel::Sender<()>,
 }
 
 impl Drop for ServerProcessGuard {
@@ -120,7 +119,7 @@ impl Drop for ServerProcessGuard {
 
 pub struct ServerClient {
     identity: uuid::Uuid,
-    process: ServerProcessGuard,
+    _process: ServerProcessGuard,
     outgoing: crossbeam_channel::Sender<serde_json::Value>,
     pending: PendingReplies,
     next_id: Arc<AtomicI64>,
@@ -132,16 +131,9 @@ pub struct ServerClient {
     _monitor: JoinHandle<()>,
 }
 
-impl ServerClient {
-    pub fn path_from_uri(uri: &str) -> Option<PathBuf> {
-        FilePath::try_from(uri).ok().map(|path| path.0)
-    }
-}
-
 #[derive(Default)]
 pub struct Capabilities {
     server: lsp_types::ServerCapabilities,
-    semantic: Option<SemanticLegend>,
 }
 
 impl From<&serde_json::Value> for Capabilities {
@@ -152,36 +144,141 @@ impl From<&serde_json::Value> for Capabilities {
             .cloned()
             .and_then(|caps| serde_json::from_value(caps).ok())
             .unwrap_or_default();
-        let semantic = SemanticLegend::from_capabilities(&server);
-        Self { server, semantic }
+        Self { server }
     }
 }
 
-impl Capabilities {
-    pub fn semantic_legend(&self) -> Option<&SemanticLegend> {
-        self.semantic.as_ref()
-    }
+impl TryFrom<(&ServerClient, &Path)> for Capabilities {
+    type Error = std::io::Error;
 
-    pub fn allows(&self, method: &str) -> bool {
-        crate::Capabilities::new(&self.server).provides(method)
+    fn try_from((client, root): (&ServerClient, &Path)) -> std::io::Result<Self> {
+        let root_uri = FileUri::try_from(root).map(|uri| uri.0).unwrap_or_default();
+        let params = serde_json::json!({
+            "processId": std::process::id(),
+            "rootUri": root_uri,
+            "capabilities": lsp_types::ClientCapabilities::from(ClientCapabilitiesSpec),
+            "clientInfo": { "name": "vmux" }
+        });
+        let id = client.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = crossbeam_channel::unbounded();
+        client
+            .pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(id, tx);
+        if client
+            .outgoing
+            .send(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "initialize",
+                "params": params,
+            }))
+            .is_err()
+        {
+            client
+                .pending
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .remove(&id);
+        }
+        let reply = rx.recv_timeout(Duration::from_secs(10)).map_err(|_| {
+            client
+                .pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(&id);
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "lsp request timed out")
+        })?;
+        if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
+            return Err(std::io::Error::other(format!(
+                "lsp initialize failed: {error}"
+            )));
+        }
+        let _ = client.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "initialized",
+            "params": {},
+        }));
+        Ok(Self::from(&reply))
     }
 }
 
-struct ServerCommand<'a>(&'a ServerSpec);
+struct ProcessMonitor {
+    child: std::process::Child,
+    cmd_rx: crossbeam_channel::Receiver<()>,
+    exited: Arc<AtomicBool>,
+    pending: PendingReplies,
+    wake: Option<std::task::Waker>,
+}
 
-impl ServerCommand<'_> {
-    fn launch(
-        &self,
-        root: &std::path::Path,
-        diagnostics: DiagnosticsSender,
-        inputs: ServerInputSender,
-        wake: Option<std::task::Waker>,
-        env: &EnvConfig,
-    ) -> std::io::Result<ServerClient> {
+impl From<ProcessMonitor> for JoinHandle<()> {
+    fn from(mut monitor: ProcessMonitor) -> Self {
+        std::thread::spawn(move || {
+            loop {
+                match monitor.cmd_rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                        let _ = monitor.child.kill();
+                        let _ = monitor.child.wait();
+                        monitor.exited.store(true, Ordering::Release);
+                        monitor
+                            .pending
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .clear();
+                        break;
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                        if monitor.exited.load(Ordering::Acquire) {
+                            let _ = monitor.child.kill();
+                            let _ = monitor.child.wait();
+                            break;
+                        }
+                        if monitor.child.try_wait().ok().flatten().is_some() {
+                            monitor.exited.store(true, Ordering::Release);
+                            monitor
+                                .pending
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .clear();
+                            if let Some(wake) = &monitor.wake {
+                                wake.wake_by_ref();
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        })
+    }
+}
+
+impl
+    TryFrom<(
+        &ServerSpec,
+        &Path,
+        DiagnosticsSender,
+        ServerInputSender,
+        Option<std::task::Waker>,
+        &EnvConfig,
+    )> for ServerClient
+{
+    type Error = std::io::Error;
+
+    fn try_from(
+        (spec, root, diagnostics, inputs, wake, env): (
+            &ServerSpec,
+            &Path,
+            DiagnosticsSender,
+            ServerInputSender,
+            Option<std::task::Waker>,
+            &EnvConfig,
+        ),
+    ) -> std::io::Result<Self> {
         let path = ServerPathEnv::from(&PackageStore::from(Paths::current().lsp())).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
-            program: &self.0.command,
-            args: &self.0.args,
+            program: &spec.command,
+            args: &spec.args,
             path_env: &path,
             env,
         })
@@ -217,32 +314,51 @@ impl ServerCommand<'_> {
                 }
             }
         });
-        let dispatcher = Reader::new(pending.clone(), diagnostics, outgoing.clone(), inputs, root)
-            .with_wake(wake.clone());
+        let dispatcher = Reader::from((
+            pending.clone(),
+            diagnostics,
+            outgoing.clone(),
+            inputs,
+            root,
+            wake.clone(),
+        ));
         let (reader_exited, reader_wake) = (exited.clone(), wake.clone());
         let reader = std::thread::spawn(move || {
-            dispatcher.run(stdout);
+            let mut r = BufReader::new(stdout);
+            while let Ok(Some(frame)) = Frame::read(&mut r) {
+                let () = ServerResponder {
+                    reader: &dispatcher,
+                    message: serde_json::Value::from(frame),
+                }
+                .into();
+            }
+            dispatcher
+                .pending
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clear();
             reader_exited.store(true, Ordering::Release);
             if let Some(wake) = reader_wake {
                 wake.wake();
             }
         });
-        let cmd_name = self.0.command.clone();
-        let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
-        let (monitor_cmd, cmd_rx) = crossbeam_channel::bounded::<MonitorCommand>(1);
-        let monitor = ProcessMonitor {
+        let server = spec.command.clone();
+        let stderr_thread = std::thread::spawn(move || {
+            let () = StderrDrain { stderr, server }.into();
+        });
+        let (monitor_cmd, cmd_rx) = crossbeam_channel::bounded::<()>(1);
+        let monitor = JoinHandle::from(ProcessMonitor {
             child,
             cmd_rx,
             exited: exited.clone(),
             pending: pending.clone(),
             wake,
-        }
-        .spawn();
-        let mut client = ServerClient {
+        });
+        let mut client = Self {
             identity,
-            process: ServerProcessGuard {
+            _process: ServerProcessGuard {
                 pending: pending.clone(),
-                monitor_cmd,
+                _monitor_cmd: monitor_cmd,
             },
             outgoing,
             pending,
@@ -254,248 +370,49 @@ impl ServerCommand<'_> {
             _stderr: stderr_thread,
             _monitor: monitor,
         };
-        client.capabilities = RpcChannel(&client).initialize(root)?;
+        client.capabilities = Capabilities::try_from((&client, root))?;
         Ok(client)
     }
 }
 
-struct ProcessMonitor {
-    child: std::process::Child,
-    cmd_rx: crossbeam_channel::Receiver<MonitorCommand>,
-    exited: Arc<AtomicBool>,
-    pending: PendingReplies,
-    wake: Option<std::task::Waker>,
-}
-
-impl ProcessMonitor {
-    fn spawn(mut self) -> JoinHandle<()> {
-        std::thread::spawn(move || {
-            loop {
-                match self.cmd_rx.recv_timeout(Duration::from_millis(250)) {
-                    Ok(MonitorCommand::KillAndWait(ack)) => {
-                        let _ = self.child.kill();
-                        let _ = self.child.wait();
-                        self.exited.store(true, Ordering::Release);
-                        self.pending
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .clear();
-                        let _ = ack.send(());
-                        break;
-                    }
-                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
-                        let _ = self.child.kill();
-                        let _ = self.child.wait();
-                        self.exited.store(true, Ordering::Release);
-                        self.pending
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .clear();
-                        break;
-                    }
-                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                        if self.exited.load(Ordering::Acquire) {
-                            let _ = self.child.kill();
-                            let _ = self.child.wait();
-                            break;
-                        }
-                        if self.child.try_wait().ok().flatten().is_some() {
-                            self.exited.store(true, Ordering::Release);
-                            self.pending
-                                .lock()
-                                .unwrap_or_else(|error| error.into_inner())
-                                .clear();
-                            if let Some(wake) = &self.wake {
-                                wake.wake_by_ref();
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        })
-    }
-}
-
-struct RpcChannel<'a>(&'a ServerClient);
-
-impl RpcChannel<'_> {
-    fn notify(&self, method: &str, params: serde_json::Value) {
-        let _ = self.0.outgoing.send(serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }));
-    }
-
-    fn send_request(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-    ) -> (i64, crossbeam_channel::Receiver<serde_json::Value>) {
-        let id = self.0.next_id.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = crossbeam_channel::unbounded();
-        self.0
-            .pending
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(id, tx);
-        if self
-            .0
-            .outgoing
-            .send(serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "method": method,
-                "params": params,
-            }))
-            .is_err()
-        {
-            self.0
-                .pending
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(&id);
-        }
-        (id, rx)
-    }
-
-    fn cancel_request(&self, id: i64) {
-        let removed = self
-            .0
-            .pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .remove(&id)
-            .is_some();
-        if removed {
-            self.notify("$/cancelRequest", serde_json::json!({ "id": id }));
-        }
-    }
-
-    fn request(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-        timeout: Duration,
-    ) -> std::io::Result<serde_json::Value> {
-        let (id, rx) = self.send_request(method, params);
-        rx.recv_timeout(timeout).map_err(|_| {
-            self.0
-                .pending
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .remove(&id);
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "lsp request timed out")
-        })
-    }
-
-    fn initialize(&self, root: &std::path::Path) -> std::io::Result<Capabilities> {
-        let root_uri = FileUri::try_from(root).map(|uri| uri.0).unwrap_or_default();
-        let params = serde_json::json!({
-            "processId": std::process::id(),
-            "rootUri": root_uri,
-            "capabilities": lsp_types::ClientCapabilities::from(ClientCapabilitiesSpec),
-            "clientInfo": { "name": "vmux" }
-        });
-        let reply = self.request("initialize", params, Duration::from_secs(10))?;
-        if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
-            return Err(std::io::Error::other(format!(
-                "lsp initialize failed: {error}"
-            )));
-        }
-        self.notify("initialized", serde_json::json!({}));
-        Ok(Capabilities::from(&reply))
-    }
-}
-
 impl ServerClient {
+    pub fn path_from_uri(uri: &str) -> Option<PathBuf> {
+        FilePath::try_from(uri).ok().map(|path| path.0)
+    }
+
     pub fn spawn(
         spec: &ServerSpec,
-        root: &std::path::Path,
+        root: &Path,
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
     ) -> std::io::Result<Self> {
-        let env = EnvConfig::default();
-        ServerCommand(spec).launch(root, diagnostics, inputs, None, &env)
+        Self::try_from((spec, root, diagnostics, inputs, None, &EnvConfig::default()))
     }
 
     pub fn spawn_with_wake(
         spec: &ServerSpec,
-        root: &std::path::Path,
+        root: &Path,
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
         env: &EnvConfig,
     ) -> std::io::Result<Self> {
-        ServerCommand(spec).launch(root, diagnostics, inputs, wake, env)
-    }
-
-    pub fn provides(&self, method: &str) -> bool {
-        self.capabilities.allows(method)
-    }
-
-    pub fn semantic_legend(&self) -> Option<&SemanticLegend> {
-        self.capabilities.semantic_legend()
-    }
-
-    pub fn send_request(
-        &self,
-        method: &str,
-        params: serde_json::Value,
-    ) -> (i64, crossbeam_channel::Receiver<serde_json::Value>) {
-        RpcChannel(self).send_request(method, params)
-    }
-
-    pub fn cancel_request(&self, id: i64) {
-        RpcChannel(self).cancel_request(id);
+        Self::try_from((spec, root, diagnostics, inputs, wake, env))
     }
 
     pub fn did_open(&self, uri: &str, language_id: &str, version: i32, text: &str) {
-        RpcChannel(self).notify(
-            "textDocument/didOpen",
-            serde_json::json!({
+        let _ = self.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
                 "textDocument": {
                     "uri": uri,
                     "languageId": language_id,
                     "version": version,
                     "text": text,
                 }
-            }),
-        );
-    }
-
-    pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        RpcChannel(self).notify(
-            "textDocument/didChange",
-            serde_json::json!({
-                "textDocument": { "uri": uri, "version": version },
-                "contentChanges": [{ "text": text }]
-            }),
-        );
-    }
-
-    pub fn did_close(&self, uri: &str) {
-        RpcChannel(self).notify(
-            "textDocument/didClose",
-            serde_json::json!({ "textDocument": { "uri": uri } }),
-        );
-    }
-
-    pub fn shutdown(&mut self) {
-        let rpc = RpcChannel(self);
-        let _ = rpc.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
-        rpc.notify("exit", serde_json::json!({}));
-        let (ack_tx, ack_rx) = crossbeam_channel::bounded(1);
-        if self
-            .process
-            .monitor_cmd
-            .send(MonitorCommand::KillAndWait(ack_tx))
-            .is_ok()
-        {
-            let _ = ack_rx.recv_timeout(Duration::from_secs(2));
-        }
-        self.exited.store(true, Ordering::Release);
+            },
+        }));
     }
 }
 
@@ -527,6 +444,10 @@ mod tests {
     impl Capabilities {
         fn advertising(capabilities: serde_json::Value) -> Self {
             Self::from(&json!({ "id": 1, "result": { "capabilities": capabilities } }))
+        }
+
+        fn allows(&self, method: &str) -> bool {
+            crate::Capabilities::new(&self.server).provides(method)
         }
     }
 

@@ -152,16 +152,6 @@ impl From<ShellcheckOutput<'_>> for Vec<FileDiagnostic> {
     }
 }
 
-impl LintFormat {
-    fn diagnostics(self, stdout: &str) -> Vec<FileDiagnostic> {
-        match self {
-            Self::Ruff => Vec::from(RuffOutput(stdout)),
-            Self::Eslint => Vec::from(EslintOutput(stdout)),
-            Self::Shellcheck => Vec::from(ShellcheckOutput(stdout)),
-        }
-    }
-}
-
 impl LinterSpec {
     const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
     const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
@@ -189,7 +179,12 @@ impl LinterSpec {
             return Vec::new();
         };
         let (status, stdout, stderr) = (output.status, output.stdout, output.stderr);
-        let diagnostics = self.format.diagnostics(&String::from_utf8_lossy(&stdout));
+        let text = String::from_utf8_lossy(&stdout);
+        let diagnostics = match self.format {
+            LintFormat::Ruff => Vec::from(RuffOutput(&text)),
+            LintFormat::Eslint => Vec::from(EslintOutput(&text)),
+            LintFormat::Shellcheck => Vec::from(ShellcheckOutput(&text)),
+        };
         if diagnostics.is_empty() && !status.success() {
             let stderr = String::from_utf8_lossy(&stderr);
             if !stderr.trim().is_empty() {

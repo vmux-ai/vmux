@@ -225,7 +225,7 @@ fn commit(
                 continue;
             }
         };
-        let document = BrewfileImport::parse(source);
+        let document = BrewfileImport::from(source.as_str());
         if document.formulae.is_empty() && document.casks.is_empty() {
             commands.entity(entity).insert((
                 OperationFinished,
@@ -338,8 +338,8 @@ pub struct BrewfileImport {
     pub casks: Vec<String>,
 }
 
-impl BrewfileImport {
-    pub fn parse(source: &str) -> Self {
+impl From<&str> for BrewfileImport {
+    fn from(source: &str) -> Self {
         let mut import = Self::default();
         for line in source.lines() {
             let trimmed = line.trim_start();

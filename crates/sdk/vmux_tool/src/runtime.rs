@@ -233,7 +233,7 @@ fn accept<R: Clone + Send + Sync + 'static>(
     }
     let operation = state::OperationKey::from(request.0.clone());
     let mut entity = commands.entity(entity);
-    entity.insert(OperationBundle::named(operation.kind.operation_kind()));
+    entity.insert(OperationBundle::named(<&'static str>::from(operation.kind)));
     if let Some(target) = target {
         entity.insert(OperationTarget::new(
             vmux_ecs::EntityTargetOps(*target).entity(),

@@ -14,31 +14,22 @@ pub struct DotfilesManifest {
     pub packages: Vec<String>,
 }
 
-impl DotfilesManifest {
-    pub fn is_empty(&self) -> bool {
+impl std::ops::Not for &DotfilesManifest {
+    type Output = bool;
+
+    fn not(self) -> Self::Output {
         self.packages.is_empty()
     }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ToolsManifest {
-    #[serde(default = "ToolsManifestVersion::current")]
     pub version: u32,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, Vec<String>>,
-    #[serde(default, skip_serializing_if = "DotfilesManifest::is_empty")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dotfiles: DotfilesManifest,
-}
-
-#[derive(Clone, Copy)]
-struct ToolsManifestVersion(u32);
-
-impl ToolsManifestVersion {
-    const CURRENT: Self = Self(ToolsManifest::VERSION);
-
-    fn current() -> u32 {
-        Self::CURRENT.0
-    }
 }
 
 impl Default for ToolsManifest {
@@ -89,17 +80,37 @@ impl From<crate::storage::LegacyMigrationError> for ToolsManifestError {
     }
 }
 
-impl ToolsManifest {
-    const VERSION: u32 = 1;
+impl From<&mut ToolsManifest> for () {
+    fn from(manifest: &mut ToolsManifest) -> Self {
+        manifest.packages.retain(|_, packages| {
+            packages.sort_by_key(|package| package.to_ascii_lowercase());
+            packages.dedup();
+            !packages.is_empty()
+        });
+        manifest
+            .dotfiles
+            .packages
+            .sort_by_key(|package| package.to_ascii_lowercase());
+        manifest.dotfiles.packages.dedup();
+    }
+}
 
-    pub fn parse(source: &str) -> Result<Self, ToolsManifestError> {
-        let manifest: Self =
+impl TryFrom<&str> for ToolsManifest {
+    type Error = ToolsManifestError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
+        let mut manifest: Self =
             ron::from_str(source).map_err(|error| ToolsManifestError::Parse(error.to_string()))?;
         if manifest.version != Self::VERSION {
             return Err(ToolsManifestError::UnsupportedVersion(manifest.version));
         }
-        Ok(manifest.normalized())
+        let () = (&mut manifest).into();
+        Ok(manifest)
     }
+}
+
+impl ToolsManifest {
+    const VERSION: u32 = 1;
 
     pub fn read(path: &Path) -> Result<Self, ToolsManifestError> {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
@@ -113,7 +124,7 @@ impl ToolsManifest {
         let source = crate::storage::LocalFs(path)
             .read_to_string()
             .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
-        Self::parse(&source)
+        Self::try_from(source.as_str())
     }
 
     pub fn with_package(mut self, provider: &str, name: &str, enabled: bool) -> Self {
@@ -128,7 +139,8 @@ impl ToolsManifest {
                 self.packages.remove(provider);
             }
         }
-        self.normalized()
+        let () = (&mut self).into();
+        self
     }
 
     pub fn with_dotfile_package(mut self, name: &str, enabled: bool) -> Self {
@@ -139,19 +151,7 @@ impl ToolsManifest {
         } else {
             self.dotfiles.packages.retain(|package| package != name);
         }
-        self.normalized()
-    }
-
-    pub(crate) fn normalized(mut self) -> Self {
-        self.packages.retain(|_, packages| {
-            packages.sort_by_key(|package| package.to_ascii_lowercase());
-            packages.dedup();
-            !packages.is_empty()
-        });
-        self.dotfiles
-            .packages
-            .sort_by_key(|package| package.to_ascii_lowercase());
-        self.dotfiles.packages.dedup();
+        let () = (&mut self).into();
         self
     }
 }
@@ -160,7 +160,8 @@ impl TryFrom<&ToolsManifest> for String {
     type Error = String;
 
     fn try_from(manifest: &ToolsManifest) -> Result<Self, Self::Error> {
-        let mut manifest = manifest.clone().normalized();
+        let mut manifest = manifest.clone();
+        let () = (&mut manifest).into();
         manifest.version = ToolsManifest::VERSION;
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)

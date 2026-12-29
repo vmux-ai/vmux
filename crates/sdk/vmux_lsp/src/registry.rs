@@ -77,7 +77,12 @@ impl
             registry
                 .servers
                 .iter()
-                .find(|server| server.supports(extension))
+                .find(|server| {
+                    server
+                        .extensions
+                        .iter()
+                        .any(|candidate| candidate == extension)
+                })
                 .cloned()
         }))
     }
@@ -91,7 +96,12 @@ impl<'a> From<(&'a Registry, &str)> for ResolvedPackage<'a> {
             registry
                 .servers
                 .iter()
-                .find(|server| server.supports(extension))
+                .find(|server| {
+                    server
+                        .extensions
+                        .iter()
+                        .any(|candidate| candidate == extension)
+                })
                 .and_then(|server| server.package.as_deref()),
         )
     }
@@ -145,12 +155,6 @@ impl ServerSpec {
             root_markers,
             package: None,
         }
-    }
-
-    fn supports(&self, extension: &str) -> bool {
-        self.extensions
-            .iter()
-            .any(|candidate| candidate == extension)
     }
 
     pub fn workspace_root(&self, start: &Path) -> PathBuf {

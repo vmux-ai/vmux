@@ -8,8 +8,8 @@ pub struct ProviderId(pub Provider);
 
 #[derive(Component, Clone, Copy)]
 pub struct ProviderBinding {
-    pub(crate) feature: FeatureId,
-    pub(crate) index: usize,
+    pub feature: FeatureId,
+    pub index: usize,
 }
 
 impl ProviderBinding {

@@ -405,7 +405,7 @@ fn corrupt_legacy_tools_toml_falls_back_to_defaults_without_deleting_legacy_file
 
 #[test]
 fn brewfile_import_separates_formulae_and_casks() {
-    let imported = BrewfileImport::parse(
+    let imported = BrewfileImport::from(
         r#"
 tap "homebrew/cask-fonts"
 brew "ripgrep"

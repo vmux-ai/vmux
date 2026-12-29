@@ -74,8 +74,8 @@ pub(super) struct Catalog {
     refresh: bool,
 }
 
-impl Catalog {
-    pub(super) fn new() -> Self {
+impl Default for Catalog {
+    fn default() -> Self {
         Self {
             revision: 0,
             loading: false,
@@ -90,21 +90,7 @@ impl Catalog {
 pub(super) struct Source {
     pub(super) cache: PathBuf,
     pub(super) profile: Option<Entity>,
-    authorization: Option<Authorization>,
-}
-
-impl Source {
-    pub(super) fn new(
-        cache: PathBuf,
-        profile: Option<Entity>,
-        authorization: Option<Authorization>,
-    ) -> Self {
-        Self {
-            cache,
-            profile,
-            authorization,
-        }
-    }
+    pub(super) authorization: Option<Authorization>,
 }
 
 #[derive(Component)]
@@ -130,7 +116,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     }
     commands.spawn((
         Name::new("LSP catalog"),
-        Catalog::new(),
+        Catalog::default(),
         OperationBundle::named("lsp.catalog"),
         OperationRetained,
     ));
@@ -243,11 +229,11 @@ fn start(
         .expect("GitHub API origin is valid");
         commands.entity(entity).insert((
             OperationState::Running,
-            Source::new(
-                cache.clone(),
-                profile.map(|(entity, _)| entity),
-                authorization.clone(),
-            ),
+            Source {
+                cache: cache.clone(),
+                profile: profile.map(|(entity, _)| entity),
+                authorization: authorization.clone(),
+            },
         ));
         if catalog.refresh {
             commands.entity(entity).insert((

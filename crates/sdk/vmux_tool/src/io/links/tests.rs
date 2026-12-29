@@ -252,7 +252,9 @@ fn private_directory_drop_defers_native_removal_until_cleanup_acknowledges_it() 
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
     let slot = PathReceiptOps(&receipt).private(parent).unwrap();
-    let path = slot.directory.location().unwrap();
+    let path = DirectoryLocation::try_from(&*slot.directory.file)
+        .unwrap()
+        .0;
     drop(slot);
     assert!(path.is_dir());
     assert!(PathReceiptOps(&receipt).pending());
@@ -270,7 +272,9 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
     let slot = PathReceiptOps(&receipt).private(parent).unwrap();
-    let path = slot.directory.location().unwrap();
+    let path = DirectoryLocation::try_from(&*slot.directory.file)
+        .unwrap()
+        .0;
     fs::write(path.join("sentinel"), b"foreign content").unwrap();
     drop(slot);
     assert!(
@@ -460,28 +464,29 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     run_link_path(link, &CancelToken::none()).unwrap();
     PathReceiptOps(&receipt).commit();
     let unlink = fixture.unlink();
-    let pair = LinkPaths::new(
+    let pair = LinkPaths::try_from((
         unlink.source.clone(),
         unlink.target.clone(),
         unlink.boundary.clone(),
-    )
+    ))
     .unwrap();
-    let parent = pair
-        .parent(false, &unlink.receipt, &CancelToken::none())
-        .unwrap();
-    let name = pair.name().unwrap();
-    let original = parent.entry(&name).unwrap();
+    let parent =
+        NativeDirectory::try_from((&pair, false, &unlink.receipt, &CancelToken::none())).unwrap();
+    let name = OsString::try_from(&pair).unwrap();
+    let original = OpenedEntry::try_from((&*parent.file, name.as_os_str()))
+        .unwrap()
+        .0;
     fs::remove_file(&fixture.target).unwrap();
     fs::write(&fixture.target, b"foreign replacement").unwrap();
     assert!(
-        !DisplacedEntry::remove_verified(
+        !PathChanged::try_from((
             &unlink.receipt,
             &pair,
             parent,
             name,
             original,
-            &CancelToken::none()
-        )
+            &CancelToken::none(),
+        ))
         .unwrap()
         .0
     );
@@ -493,13 +498,14 @@ fn interrupted_parent_creation_cleans_owned_empty_directories_and_keeps_foreign_
     for populated in [false, true] {
         let fixture = Fixture::new();
         let receipt = PathReceipt::default();
-        let pair = LinkPaths::new(
+        let pair = LinkPaths::try_from((
             fixture.source.clone(),
             fixture.target.clone(),
             Some(fixture.directory.path().to_path_buf()),
-        )
+        ))
         .unwrap();
-        let parent = pair.parent(true, &receipt, &CancelToken::none()).unwrap();
+        let parent =
+            NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::none())).unwrap();
         if populated {
             fs::write(
                 fixture.target.parent().unwrap().join("foreign"),
@@ -524,28 +530,44 @@ fn interrupted_parent_creation_cleans_owned_empty_directories_and_keeps_foreign_
 fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstruction_is_removed() {
     let fixture = Fixture::new();
     let receipt = PathReceipt::default();
-    let pair = LinkPaths::new(
+    let pair = LinkPaths::try_from((
         fixture.source.clone(),
         fixture.target.clone(),
         Some(fixture.directory.path().to_path_buf()),
-    )
+    ))
     .unwrap();
-    let parent = pair.parent(true, &receipt, &CancelToken::none()).unwrap();
+    let parent = NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::none())).unwrap();
     fs::write(&fixture.target, b"first foreign").unwrap();
     let slot = PathReceiptOps(&receipt).private(parent.clone()).unwrap();
     let holder = OsString::from("entry");
-    parent
-        .move_exclusive(&pair.name().unwrap(), &slot.directory, &holder)
-        .unwrap();
+    let target_name = OsString::try_from(&pair).unwrap();
+    ExclusiveRenameAt::try_from((
+        &*parent.file,
+        target_name.as_os_str(),
+        &*slot.directory.file,
+        holder.as_os_str(),
+    ))
+    .unwrap();
     fs::write(&fixture.target, b"second foreign").unwrap();
     let entry = DisplacedEntry {
         parent,
-        name: pair.name().unwrap(),
+        name: target_name,
         slot,
         holder,
     };
-    let retained = entry.slot.directory.location().unwrap().join("entry");
-    assert!(entry.restore().is_err());
+    let retained = DirectoryLocation::try_from(&*entry.slot.directory.file)
+        .unwrap()
+        .0
+        .join("entry");
+    assert!(
+        ExclusiveRenameAt::try_from((
+            &*entry.slot.directory.file,
+            entry.holder.as_os_str(),
+            &*entry.parent.file,
+            entry.name.as_os_str(),
+        ))
+        .is_err()
+    );
     PathReceiptOps(&receipt).displaced(entry);
     assert!(
         run_cleanup_path(CleanupPath {

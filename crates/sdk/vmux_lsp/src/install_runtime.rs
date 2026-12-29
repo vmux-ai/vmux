@@ -86,13 +86,8 @@ pub struct Retry {
 #[derive(Component)]
 pub struct Progress(pub LspInstallProgress);
 
-impl Progress {
-    fn for_source(
-        source: &Source,
-        phase: InstallPhase,
-        pct: Option<u8>,
-        message: impl Into<String>,
-    ) -> Self {
+impl From<(&Source, InstallPhase, Option<u8>, &str)> for Progress {
+    fn from((source, phase, pct, message): (&Source, InstallPhase, Option<u8>, &str)) -> Self {
         Self(LspInstallProgress {
             name: source.name.as_ref().into(),
             phase,
@@ -145,21 +140,23 @@ struct ReleaseAsset {
     browser_download_url: Option<String>,
 }
 
-impl ReleaseAsset {
-    fn artifact(&self) -> Result<RemoteArtifact, String> {
-        let size = self.size.ok_or("GitHub release asset size missing")?;
+impl TryFrom<&ReleaseAsset> for RemoteArtifact {
+    type Error = String;
+
+    fn try_from(asset: &ReleaseAsset) -> Result<Self, Self::Error> {
+        let size = asset.size.ok_or("GitHub release asset size missing")?;
         if size > PACKAGE_MAX_BYTES {
             return Err("GitHub release asset exceeds size limit".into());
         }
-        let digest = self
+        let digest = asset
             .digest
             .as_deref()
             .ok_or("GitHub release asset digest missing")?;
-        let url = self
+        let url = asset
             .browser_download_url
             .as_deref()
             .ok_or("GitHub release asset URL missing")?;
-        Ok(RemoteArtifact {
+        Ok(Self {
             url: url.into(),
             sha256: Sha256Digest::try_from(digest).map_err(|error| error.to_string())?,
         })
