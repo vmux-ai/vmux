@@ -70,7 +70,25 @@ impl StepExpect {
         let mut stacks = 0usize;
         let mut urls = Vec::new();
         if let Some(root) = active_root {
-            Self::collect_nodes(root, &mut panes, &mut stacks, &mut urls);
+            let mut stack = vec![root];
+            while let Some(node) = stack.pop() {
+                if node.get("kind").and_then(Value::as_str) == Some("pane") {
+                    panes += 1;
+                    if let Some(list) = node.get("stacks").and_then(Value::as_array) {
+                        stacks += list.len();
+                        for item in list {
+                            if let Some(url) = item.get("url").and_then(Value::as_str) {
+                                urls.push(url.to_string());
+                            }
+                        }
+                    }
+                }
+                if let Some(children) = node.get("children").and_then(Value::as_array) {
+                    for child in children.iter().rev() {
+                        stack.push(child);
+                    }
+                }
+            }
         }
         if let Some(min_panes) = self.min_panes
             && panes < min_panes
@@ -97,25 +115,6 @@ impl StepExpect {
             }
         }
         Ok(())
-    }
-
-    fn collect_nodes(node: &Value, panes: &mut usize, stacks: &mut usize, urls: &mut Vec<String>) {
-        if node.get("kind").and_then(Value::as_str) == Some("pane") {
-            *panes += 1;
-            if let Some(list) = node.get("stacks").and_then(Value::as_array) {
-                *stacks += list.len();
-                for stack in list {
-                    if let Some(url) = stack.get("url").and_then(Value::as_str) {
-                        urls.push(url.to_string());
-                    }
-                }
-            }
-        }
-        if let Some(children) = node.get("children").and_then(Value::as_array) {
-            for child in children {
-                Self::collect_nodes(child, panes, stacks, urls);
-            }
-        }
     }
 }
 
@@ -211,20 +210,6 @@ impl PacingPlan {
         }
         Self { segments: initial }
     }
-
-    pub(crate) fn map_timestamp(&self, raw_sec: f64) -> f64 {
-        let mut out_cursor = 0.0;
-        for seg in &self.segments {
-            if raw_sec <= seg.start_sec {
-                return out_cursor;
-            }
-            if raw_sec < seg.end_sec {
-                return out_cursor + (raw_sec - seg.start_sec) / seg.speed;
-            }
-            out_cursor += seg.out_duration_sec;
-        }
-        out_cursor
-    }
 }
 
 pub(crate) struct ChapterMarkScaler<'a>(pub(crate) &'a PacingPlan);
@@ -242,7 +227,20 @@ impl ChapterMarkScaler<'_> {
             let prev = *scaled.last().unwrap_or(&0.0);
             let min_step = ((max_last - prev) / (remaining + 1.0)).clamp(0.1, 1.0);
             let max_allowed = (max_last - remaining * 0.5).max(prev + 0.1);
-            let mapped = self.0.map_timestamp(mark);
+            let mut out_cursor = 0.0;
+            let mut mapped = None;
+            for seg in &self.0.segments {
+                if mark <= seg.start_sec {
+                    mapped = Some(out_cursor);
+                    break;
+                }
+                if mark < seg.end_sec {
+                    mapped = Some(out_cursor + (mark - seg.start_sec) / seg.speed);
+                    break;
+                }
+                out_cursor += seg.out_duration_sec;
+            }
+            let mapped = mapped.unwrap_or(out_cursor);
             let clamped = mapped.max(prev + min_step).min(max_allowed);
             let rounded =
                 ((clamped * 10.0).round() / 10.0).max(((prev + 0.1) * 10.0).round() / 10.0);
@@ -271,11 +269,71 @@ impl PacingPlan {
     }
 }
 
-pub(crate) struct PngDecoder<'a>(pub &'a [u8]);
+struct PngUnfilter(Vec<u8>);
 
-impl PngDecoder<'_> {
-    pub(crate) fn parse_chunks(&self) -> Result<PngSurface> {
-        let bytes = self.0;
+impl TryFrom<(&[u8], usize, usize, usize, usize)> for PngUnfilter {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (raw, height, stride, channels, expected_pixels): (&[u8], usize, usize, usize, usize),
+    ) -> Result<Self> {
+        let mut pixels = vec![0u8; expected_pixels];
+        for y in 0..height {
+            let filter = raw[y * (stride + 1)];
+            let src = &raw[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
+            for x in 0..stride {
+                let a = if x >= channels {
+                    pixels[y * stride + x - channels]
+                } else {
+                    0
+                };
+                let b = if y > 0 {
+                    pixels[(y - 1) * stride + x]
+                } else {
+                    0
+                };
+                let c = if y > 0 && x >= channels {
+                    pixels[(y - 1) * stride + x - channels]
+                } else {
+                    0
+                };
+                let pred = match filter {
+                    0 => 0,
+                    1 => a,
+                    2 => b,
+                    3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
+                    4 => {
+                        let (ia, ib, ic) = (i32::from(a), i32::from(b), i32::from(c));
+                        let p = ia + ib - ic;
+                        let (pa, pb, pc) = ((p - ia).abs(), (p - ib).abs(), (p - ic).abs());
+                        if pa <= pb && pa <= pc {
+                            a
+                        } else if pb <= pc {
+                            b
+                        } else {
+                            c
+                        }
+                    }
+                    other => return Err(format!("unsupported PNG filter {other}").into()),
+                };
+                pixels[y * stride + x] = src[x].wrapping_add(pred);
+            }
+        }
+        Ok(Self(pixels))
+    }
+}
+
+pub(crate) struct PngSurface {
+    pub width: usize,
+    pub height: usize,
+    pub channels: usize,
+    pub pixels: Vec<u8>,
+}
+
+impl TryFrom<&[u8]> for PngSurface {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(bytes: &[u8]) -> Result<Self> {
         if bytes.len() < 33 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
             return Err("invalid PNG header".into());
         }
@@ -341,86 +399,14 @@ impl PngDecoder<'_> {
         if raw.len() > expected_raw {
             return Err("oversized PNG IDAT payload".into());
         }
-        let pixels = PngUnfilter(&raw).reconstruct(height, stride, channels, expected_pixels)?;
-        Ok(PngSurface {
+        let pixels =
+            PngUnfilter::try_from((raw.as_slice(), height, stride, channels, expected_pixels))?.0;
+        Ok(Self {
             width,
             height,
             channels,
             pixels,
         })
-    }
-}
-
-struct PngUnfilter<'a>(&'a [u8]);
-
-impl PngUnfilter<'_> {
-    fn reconstruct(
-        &self,
-        height: usize,
-        stride: usize,
-        channels: usize,
-        expected_pixels: usize,
-    ) -> Result<Vec<u8>> {
-        let mut pixels = vec![0u8; expected_pixels];
-        for y in 0..height {
-            let filter = self.0[y * (stride + 1)];
-            let src = &self.0[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
-            for x in 0..stride {
-                let a = if x >= channels {
-                    pixels[y * stride + x - channels]
-                } else {
-                    0
-                };
-                let b = if y > 0 {
-                    pixels[(y - 1) * stride + x]
-                } else {
-                    0
-                };
-                let c = if y > 0 && x >= channels {
-                    pixels[(y - 1) * stride + x - channels]
-                } else {
-                    0
-                };
-                let pred = match filter {
-                    0 => 0,
-                    1 => a,
-                    2 => b,
-                    3 => ((u16::from(a) + u16::from(b)) / 2) as u8,
-                    4 => Self::paeth(a, b, c),
-                    other => return Err(format!("unsupported PNG filter {other}").into()),
-                };
-                pixels[y * stride + x] = src[x].wrapping_add(pred);
-            }
-        }
-        Ok(pixels)
-    }
-
-    fn paeth(a: u8, b: u8, c: u8) -> u8 {
-        let (ia, ib, ic) = (i32::from(a), i32::from(b), i32::from(c));
-        let p = ia + ib - ic;
-        let (pa, pb, pc) = ((p - ia).abs(), (p - ib).abs(), (p - ic).abs());
-        if pa <= pb && pa <= pc {
-            a
-        } else if pb <= pc {
-            b
-        } else {
-            c
-        }
-    }
-}
-
-pub(crate) struct PngSurface {
-    pub width: usize,
-    pub height: usize,
-    pub channels: usize,
-    pub pixels: Vec<u8>,
-}
-
-impl TryFrom<&[u8]> for PngSurface {
-    type Error = Box<dyn Error + Send + Sync>;
-
-    fn try_from(bytes: &[u8]) -> Result<Self> {
-        PngDecoder(bytes).parse_chunks()
     }
 }
 
@@ -613,7 +599,8 @@ mod tests {
         let plan = PacingPlan::build(&segments, 28.0, 22.0);
         assert!(plan.segments[0].out_duration_sec <= 3.6);
         assert!((plan.segments[1].out_duration_sec - 4.0).abs() < 0.05);
-        assert!(plan.map_timestamp(20.0) < plan.map_timestamp(24.0));
+        let scaled = ChapterMarkScaler(&plan).scale(&[0.0, 20.0, 24.0], 22.0);
+        assert!(scaled[1] < scaled[2]);
         let filter = plan.ffmpeg_filter_complex(1440);
         assert!(filter.contains("concat=n=3:v=1:a=0"));
     }

@@ -42,27 +42,23 @@ impl DemoSession {
         mem::take(&mut self.settle_ms)
     }
 
-    pub(crate) fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<(bool, String)> {
         let wire = self.wire.0.as_mut().ok_or("demo mcp session closed")?;
         let id = wire.3;
         wire.3 += 1;
-        let line = serde_json::to_string(
-            &json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }),
-        )?;
+        let line = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": name, "arguments": arguments },
+        }))?;
         writeln!(wire.1, "{line}")?;
         wire.1.flush()?;
         let mut response = String::new();
         if wire.2.read_line(&mut response)? == 0 {
             return Err("vmux mcp closed stdout".into());
         }
-        Ok(serde_json::from_str(&response)?)
-    }
-
-    pub(crate) fn call(&mut self, name: &str, arguments: Value) -> Result<(bool, String)> {
-        let resp = self.rpc(
-            "tools/call",
-            json!({ "name": name, "arguments": arguments }),
-        )?;
+        let resp: Value = serde_json::from_str(&response)?;
         let result = resp.get("result").cloned().unwrap_or(Value::Null);
         let is_err = result
             .get("isError")
@@ -132,33 +128,6 @@ pub(crate) struct DemoPageActions<'a> {
 }
 
 impl DemoPageActions<'_> {
-    pub(crate) fn screenshot_bytes(&mut self) -> Result<Vec<u8>> {
-        let resp = self.session.rpc(
-            "tools/call",
-            json!({ "name": "screenshot", "arguments": {} }),
-        )?;
-        let result = resp.get("result").ok_or("missing screenshot result")?;
-        if result
-            .get("isError")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
-            return Err(format!("screenshot failed: {result}").into());
-        }
-        let items = result
-            .get("content")
-            .and_then(Value::as_array)
-            .ok_or("screenshot missing content array")?;
-        for item in items {
-            if item.get("type").and_then(Value::as_str) == Some("image")
-                && let Some(data) = item.get("data").and_then(Value::as_str)
-            {
-                return Ok(STANDARD.decode(data)?);
-            }
-        }
-        Err("screenshot returned no image content".into())
-    }
-
     pub(crate) fn seed_bookmarks(&mut self, bookmarks: &[BookmarkSeed]) {
         for bm in bookmarks {
             let tool = if bm.pinned {
@@ -182,7 +151,43 @@ impl DemoPageActions<'_> {
         let deadline = SystemTime::now().checked_add(timeout);
         let mut last_ratio = 1.0f32;
         while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            if let Ok(bytes) = self.screenshot_bytes()
+            let bytes: Result<Vec<u8>> = (|| {
+                let wire = self
+                    .session
+                    .wire
+                    .0
+                    .as_mut()
+                    .ok_or("demo mcp session closed")?;
+                let id = wire.3;
+                wire.3 += 1;
+                let line = serde_json::to_string(&json!({
+                    "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                    "params": { "name": "screenshot", "arguments": {} },
+                }))?;
+                writeln!(wire.1, "{line}")?;
+                wire.1.flush()?;
+                let mut response = String::new();
+                if wire.2.read_line(&mut response)? == 0 {
+                    return Err("vmux mcp closed stdout".into());
+                }
+                let resp: Value = serde_json::from_str(&response)?;
+                let result = resp.get("result").ok_or("missing screenshot result")?;
+                if result["isError"].as_bool().unwrap_or(false) {
+                    return Err(format!("screenshot failed: {result}").into());
+                }
+                let items = result["content"]
+                    .as_array()
+                    .ok_or("screenshot missing content array")?;
+                for item in items {
+                    if item["type"].as_str() == Some("image")
+                        && let Some(data) = item["data"].as_str()
+                    {
+                        return Ok(STANDARD.decode(data)?);
+                    }
+                }
+                Err("screenshot returned no image content".into())
+            })();
+            if let Ok(bytes) = bytes
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
                 last_ratio = surface.blank_ratio(region);

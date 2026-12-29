@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -6,10 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::Result;
-use crate::demo::run::telemetry::{ProcessSample, SamplePhase};
-use crate::platform::demo::{
-    AppCommandConfigured, AppStopped, DisplayUnlocked, MatchingPids, SampledProcesses,
-};
+use crate::platform::demo::{AppCommandConfigured, AppStopped, DisplayUnlocked};
 
 pub(crate) struct ProcessControl {
     demo_app: PathBuf,
@@ -45,44 +43,34 @@ impl ProcessControl {
         Ok(cmd.spawn()?)
     }
 
-    pub(crate) fn sample_processes(
-        &self,
-        root_pid: u32,
-        desktop_binary: &str,
-        phase: SamplePhase,
-    ) -> Option<ProcessSample> {
-        SampledProcesses::from((
-            root_pid,
-            self.demo_app.as_path(),
-            self.data_dir.as_path(),
-            desktop_binary,
-            phase,
-        ))
-        .0
-    }
-
-    pub(crate) fn matching_pids(&self) -> Vec<u32> {
-        MatchingPids::from((self.demo_app.as_path(), self.data_dir.as_path())).0
-    }
-
     pub(crate) fn stop_app(&self, app: Child) {
         let _ = AppStopped::from((app, self.demo_app.as_path(), self.data_dir.as_path()));
     }
 }
 
-pub(crate) struct IsolatedVmBoot {
-    pub(crate) cli_bin: PathBuf,
-    pub(crate) data_dir: PathBuf,
-    pub(crate) repo_root: PathBuf,
-}
+pub(crate) struct IsolatedVmBoot(pub(crate) PathBuf);
 
-impl IsolatedVmBoot {
-    pub(crate) fn boot(
-        &self,
-        env_map: &BTreeMap<String, String>,
-        home_dir: Option<&Path>,
-    ) -> Result<PathBuf> {
-        let cdir = self.data_dir.join("test").join("containers");
+impl
+    TryFrom<(
+        &Path,
+        &Path,
+        &Path,
+        &BTreeMap<String, String>,
+        Option<&Path>,
+    )> for IsolatedVmBoot
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (cli_bin, data_dir, repo_root, env_map, home_dir): (
+            &Path,
+            &Path,
+            &Path,
+            &BTreeMap<String, String>,
+            Option<&Path>,
+        ),
+    ) -> Result<Self> {
+        let cdir = data_dir.join("test").join("containers");
         fs::create_dir_all(&cdir)?;
         if let Some(home) = home_dir {
             let src = home
@@ -121,7 +109,7 @@ impl IsolatedVmBoot {
             )?;
         }
 
-        let start_status = Command::new(&self.cli_bin)
+        let start_status = Command::new(cli_bin)
             .args(["container", "start"])
             .envs(env_map)
             .status()?;
@@ -129,8 +117,7 @@ impl IsolatedVmBoot {
             return Err("vmux container start failed".into());
         }
         let sock = cdir.join("docker.sock");
-        let compose_file = self
-            .repo_root
+        let compose_file = repo_root
             .join("examples")
             .join("containers")
             .join("compose.yaml");
@@ -153,7 +140,7 @@ impl IsolatedVmBoot {
                 .is_ok_and(|status| status.success());
             if ready {
                 println!("  [vm] Linux VM + vmux-demo-web-1 live on http://127.0.0.1:8080/");
-                return Ok(sock);
+                return Ok(Self(sock));
             }
             thread::sleep(Duration::from_millis(500));
         }

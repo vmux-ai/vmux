@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::error::Error;
 use std::thread;
 use std::time::Duration;
 
@@ -17,18 +18,20 @@ pub(crate) enum ProcessGroup {
     Other,
 }
 
-impl ProcessGroup {
-    pub(crate) fn as_key(self) -> &'static str {
-        match self {
-            Self::Desktop => "desktop",
-            Self::Helper => "helpers",
-            Self::Service => "service",
-            Self::Vm => "vm",
-            Self::Other => "other",
+impl From<ProcessGroup> for &'static str {
+    fn from(group: ProcessGroup) -> Self {
+        match group {
+            ProcessGroup::Desktop => "desktop",
+            ProcessGroup::Helper => "helpers",
+            ProcessGroup::Service => "service",
+            ProcessGroup::Vm => "vm",
+            ProcessGroup::Other => "other",
         }
     }
+}
 
-    pub(crate) fn classify(args: &str, desktop_binary: &str) -> Self {
+impl From<(&str, &str)> for ProcessGroup {
+    fn from((args, desktop_binary): (&str, &str)) -> Self {
         if args.contains("Helper") {
             return Self::Helper;
         }
@@ -93,20 +96,6 @@ pub(crate) struct ProcessSample {
 }
 
 impl ProcessSample {
-    fn split_ps_row(line: &str) -> Option<(u32, u32, f64, u64, &str)> {
-        let (pid_s, after) = line.trim_start().split_once(char::is_whitespace)?;
-        let (ppid_s, after) = after.trim_start().split_once(char::is_whitespace)?;
-        let (cpu_s, after) = after.trim_start().split_once(char::is_whitespace)?;
-        let (rss_s, after) = after.trim_start().split_once(char::is_whitespace)?;
-        Some((
-            pid_s.parse().ok()?,
-            ppid_s.parse().ok()?,
-            cpu_s.parse().ok()?,
-            rss_s.parse().ok()?,
-            after.trim_start(),
-        ))
-    }
-
     pub(crate) fn parse_ps(
         stdout: &str,
         root_pid: u32,
@@ -119,9 +108,27 @@ impl ProcessSample {
         let mut rows: Vec<(u32, u32, f64, u64, &str)> = Vec::new();
         let mut children: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for line in stdout.lines() {
-            let Some((pid, ppid, cpu, rss, rest)) = Self::split_ps_row(line) else {
+            let Some((pid_s, after)) = line.trim_start().split_once(char::is_whitespace) else {
                 continue;
             };
+            let Some((ppid_s, after)) = after.trim_start().split_once(char::is_whitespace) else {
+                continue;
+            };
+            let Some((cpu_s, after)) = after.trim_start().split_once(char::is_whitespace) else {
+                continue;
+            };
+            let Some((rss_s, after)) = after.trim_start().split_once(char::is_whitespace) else {
+                continue;
+            };
+            let (Ok(pid), Ok(ppid), Ok(cpu), Ok(rss)) = (
+                pid_s.parse::<u32>(),
+                ppid_s.parse::<u32>(),
+                cpu_s.parse::<f64>(),
+                rss_s.parse::<u64>(),
+            ) else {
+                continue;
+            };
+            let rest = after.trim_start();
             if pid <= 1 || pid == self_pid || rest.contains("dx demo") {
                 continue;
             }
@@ -168,9 +175,7 @@ impl ProcessSample {
             sample.process_count += 1;
             sample.total_rss_kib = sample.total_rss_kib.saturating_add(rss);
             sample.total_cpu_pct += cpu;
-            let key = ProcessGroup::classify(args, desktop_binary)
-                .as_key()
-                .to_owned();
+            let key = <&str>::from(ProcessGroup::from((args, desktop_binary))).to_owned();
             *sample.by_group_rss_kib.entry(key.clone()).or_insert(0) += rss;
             *sample.by_group_cpu_pct.entry(key).or_insert(0.0) += cpu;
         }
@@ -182,31 +187,37 @@ impl ProcessSample {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub(crate) struct ResourceBudget {
-    #[serde(default)]
     pub max_peak_rss_mib: Option<f64>,
-    #[serde(default)]
     pub max_desktop_idle_cpu_pct: Option<f64>,
-    #[serde(default)]
     pub max_total_idle_cpu_pct: Option<f64>,
-    #[serde(default)]
     pub max_process_count: Option<usize>,
-    #[serde(default = "ResourceBudget::default_forbid_leaked_pids")]
     pub forbid_leaked_pids: bool,
 }
 
-impl ResourceBudget {
-    fn default_forbid_leaked_pids() -> bool {
-        true
+impl Default for ResourceBudget {
+    fn default() -> Self {
+        Self {
+            max_peak_rss_mib: None,
+            max_desktop_idle_cpu_pct: None,
+            max_total_idle_cpu_pct: None,
+            max_process_count: None,
+            forbid_leaked_pids: true,
+        }
     }
+}
 
-    pub(crate) fn effective(defaults: Option<&Self>, scenario: Option<&Self>) -> Option<Self> {
-        match (defaults, scenario) {
+struct EffectiveBudget(Option<ResourceBudget>);
+
+impl From<(Option<&ResourceBudget>, Option<&ResourceBudget>)> for EffectiveBudget {
+    fn from((defaults, scenario): (Option<&ResourceBudget>, Option<&ResourceBudget>)) -> Self {
+        Self(match (defaults, scenario) {
             (None, None) => None,
             (Some(base), None) => Some(base.clone()),
             (None, Some(over)) => Some(over.clone()),
-            (Some(base), Some(over)) => Some(Self {
+            (Some(base), Some(over)) => Some(ResourceBudget {
                 max_peak_rss_mib: over.max_peak_rss_mib.or(base.max_peak_rss_mib),
                 max_desktop_idle_cpu_pct: over
                     .max_desktop_idle_cpu_pct
@@ -215,12 +226,16 @@ impl ResourceBudget {
                 max_process_count: over.max_process_count.or(base.max_process_count),
                 forbid_leaked_pids: over.forbid_leaked_pids,
             }),
-        }
+        })
     }
+}
 
-    pub(crate) fn evaluate(&self, telemetry: &DemoTelemetry) -> Vec<String> {
+struct BudgetViolations(Vec<String>);
+
+impl From<(&ResourceBudget, &DemoTelemetry)> for BudgetViolations {
+    fn from((budget, telemetry): (&ResourceBudget, &DemoTelemetry)) -> Self {
         let mut violations = Vec::new();
-        if let Some(limit) = self.max_peak_rss_mib
+        if let Some(limit) = budget.max_peak_rss_mib
             && telemetry.peak_rss_mib > limit
         {
             violations.push(format!(
@@ -228,7 +243,7 @@ impl ResourceBudget {
                 telemetry.peak_rss_mib, limit
             ));
         }
-        if let Some(limit) = self.max_desktop_idle_cpu_pct
+        if let Some(limit) = budget.max_desktop_idle_cpu_pct
             && telemetry.desktop_idle_cpu_p95_pct > limit
         {
             violations.push(format!(
@@ -236,7 +251,7 @@ impl ResourceBudget {
                 telemetry.desktop_idle_cpu_p95_pct, limit
             ));
         }
-        if let Some(limit) = self.max_total_idle_cpu_pct
+        if let Some(limit) = budget.max_total_idle_cpu_pct
             && telemetry.idle_cpu_p95_pct > limit
         {
             violations.push(format!(
@@ -244,7 +259,7 @@ impl ResourceBudget {
                 telemetry.idle_cpu_p95_pct, limit
             ));
         }
-        if let Some(limit) = self.max_process_count
+        if let Some(limit) = budget.max_process_count
             && telemetry.max_process_count > limit
         {
             violations.push(format!(
@@ -252,36 +267,14 @@ impl ResourceBudget {
                 telemetry.max_process_count, limit
             ));
         }
-        if self.forbid_leaked_pids && !telemetry.leaked_pids_after_stop.is_empty() {
+        if budget.forbid_leaked_pids && !telemetry.leaked_pids_after_stop.is_empty() {
             violations.push(format!(
                 "leaked {} process(es) after stop: {:?}",
                 telemetry.leaked_pids_after_stop.len(),
                 telemetry.leaked_pids_after_stop
             ));
         }
-        violations
-    }
-
-    pub(crate) fn finalize_demo(
-        samples: &[ProcessSample],
-        steps: Vec<StepLatency>,
-        leaked_pids_after_stop: Vec<u32>,
-        defaults: Option<&Self>,
-        scenario: Option<&Self>,
-        slug: &str,
-    ) -> crate::Result<DemoTelemetry> {
-        let budget = Self::effective(defaults, scenario);
-        let summary =
-            DemoTelemetry::summarize(samples, steps, leaked_pids_after_stop, budget.as_ref());
-        println!("{}", summary.summary_line(slug));
-        if !summary.budget_violations.is_empty() {
-            return Err(format!(
-                "[{slug}] resource budget violated: {}",
-                summary.budget_violations.join("; ")
-            )
-            .into());
-        }
-        Ok(summary)
+        Self(violations)
     }
 }
 
@@ -315,12 +308,21 @@ pub(crate) struct DemoTelemetry {
     pub budget_violations: Vec<String>,
 }
 
-impl DemoTelemetry {
-    pub(crate) fn summarize(
-        samples: &[ProcessSample],
-        steps: Vec<StepLatency>,
-        leaked_pids_after_stop: Vec<u32>,
-        budget: Option<&ResourceBudget>,
+impl
+    From<(
+        &[ProcessSample],
+        Vec<StepLatency>,
+        Vec<u32>,
+        Option<&ResourceBudget>,
+    )> for DemoTelemetry
+{
+    fn from(
+        (samples, steps, leaked_pids_after_stop, budget): (
+            &[ProcessSample],
+            Vec<StepLatency>,
+            Vec<u32>,
+            Option<&ResourceBudget>,
+        ),
     ) -> Self {
         let mut peak_rss_kib = 0u64;
         let mut peak_by_group: BTreeMap<String, u64> = BTreeMap::new();
@@ -344,7 +346,7 @@ impl DemoTelemetry {
                 idle_desktop_cpus.push(
                     sample
                         .by_group_cpu_pct
-                        .get(ProcessGroup::Desktop.as_key())
+                        .get(<&str>::from(ProcessGroup::Desktop))
                         .copied()
                         .unwrap_or(0.0),
                 );
@@ -367,6 +369,16 @@ impl DemoTelemetry {
             .flat_map(|s| s.settle_ms.iter().copied())
             .max()
             .unwrap_or(0);
+        let percentile_95 = |mut values: Vec<f64>| -> f64 {
+            if values.is_empty() {
+                return 0.0;
+            }
+            values.sort_by(|a, b| a.total_cmp(b));
+            let idx = ((values.len() as f64 * 0.95).ceil() as usize)
+                .saturating_sub(1)
+                .min(values.len() - 1);
+            (values[idx] * 10.0).round() / 10.0
+        };
 
         let mut summary = Self {
             sample_count: samples.len(),
@@ -375,8 +387,8 @@ impl DemoTelemetry {
             peak_rss_by_group_mib,
             avg_cpu_pct,
             peak_cpu_pct: (peak_cpu_pct * 10.0).round() / 10.0,
-            idle_cpu_p95_pct: Self::percentile_95(idle_total_cpus),
-            desktop_idle_cpu_p95_pct: Self::percentile_95(idle_desktop_cpus),
+            idle_cpu_p95_pct: percentile_95(idle_total_cpus),
+            desktop_idle_cpu_p95_pct: percentile_95(idle_desktop_cpus),
             max_process_count,
             leaked_pids_after_stop,
             total_settle_ms,
@@ -385,11 +397,49 @@ impl DemoTelemetry {
             budget_violations: Vec::new(),
         };
         if let Some(budget) = budget {
-            summary.budget_violations = budget.evaluate(&summary);
+            summary.budget_violations = BudgetViolations::from((budget, &summary)).0;
         }
         summary
     }
+}
 
+impl
+    TryFrom<(
+        &[ProcessSample],
+        Vec<StepLatency>,
+        Vec<u32>,
+        Option<&ResourceBudget>,
+        Option<&ResourceBudget>,
+        &str,
+    )> for DemoTelemetry
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (samples, steps, leaked_pids_after_stop, defaults, scenario, slug): (
+            &[ProcessSample],
+            Vec<StepLatency>,
+            Vec<u32>,
+            Option<&ResourceBudget>,
+            Option<&ResourceBudget>,
+            &str,
+        ),
+    ) -> crate::Result<Self> {
+        let budget = EffectiveBudget::from((defaults, scenario)).0;
+        let summary = Self::from((samples, steps, leaked_pids_after_stop, budget.as_ref()));
+        println!("{}", summary.summary_line(slug));
+        if !summary.budget_violations.is_empty() {
+            return Err(format!(
+                "[{slug}] resource budget violated: {}",
+                summary.budget_violations.join("; ")
+            )
+            .into());
+        }
+        Ok(summary)
+    }
+}
+
+impl DemoTelemetry {
     pub(crate) fn summary_line(&self, slug: &str) -> String {
         format!(
             "  [telemetry] {slug}: peak_rss={:.1}MiB end_rss={:.1}MiB cpu_avg={:.1}% cpu_peak={:.1}% idle_p95={:.1}% (desktop={:.1}%) procs={} settle_max={}ms leaked={}",
@@ -403,17 +453,6 @@ impl DemoTelemetry {
             self.max_settle_ms,
             self.leaked_pids_after_stop.len()
         )
-    }
-
-    fn percentile_95(mut values: Vec<f64>) -> f64 {
-        if values.is_empty() {
-            return 0.0;
-        }
-        values.sort_by(|a, b| a.total_cmp(b));
-        let idx = ((values.len() as f64 * 0.95).ceil() as usize)
-            .saturating_sub(1)
-            .min(values.len() - 1);
-        (values[idx] * 10.0).round() / 10.0
     }
 }
 
@@ -494,7 +533,7 @@ mod tests {
             max_process_count: Some(5),
             forbid_leaked_pids: true,
         };
-        let summary = DemoTelemetry::summarize(&samples, steps, vec![4242], Some(&budget));
+        let summary = DemoTelemetry::from((samples.as_slice(), steps, vec![4242], Some(&budget)));
         assert_eq!(summary.sample_count, 2);
         assert_eq!(summary.peak_rss_mib, 600.0);
         assert_eq!(summary.end_rss_mib, 210.0);
@@ -523,7 +562,7 @@ mod tests {
             max_process_count: None,
             forbid_leaked_pids: false,
         };
-        let merged = ResourceBudget::effective(Some(&base), Some(&over)).unwrap();
+        let merged = EffectiveBudget::from((Some(&base), Some(&over))).0.unwrap();
         assert_eq!(merged.max_peak_rss_mib, Some(4096.0));
         assert_eq!(merged.max_desktop_idle_cpu_pct, Some(20.0));
         assert_eq!(merged.max_total_idle_cpu_pct, Some(50.0));

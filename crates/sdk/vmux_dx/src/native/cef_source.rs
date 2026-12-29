@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -22,17 +23,24 @@ pub(crate) struct CefSourceBuilder(pub(crate) Native);
 
 impl CefSourceBuilder {
     pub(crate) fn build(&self) -> Result<()> {
-        let (build, dist, cef_commit, chromium_version, depot_commit, expected) =
-            CefSourcePreflight(self.0.clone()).prepare()?;
+        let CefSourcePreflight {
+            build,
+            dist,
+            cef_commit,
+            chromium_version,
+            depot_commit,
+            expected,
+        } = CefSourcePreflight::try_from(&self.0)?;
         let (automate, depot, old_path) =
             DepotTools(self.0.clone()).bootstrap(&build, &cef_commit, &depot_commit)?;
-        let (cef, mut common) = CefSourceSync(self.0.clone()).sync(
-            &build,
-            &automate,
-            &depot,
-            &cef_commit,
-            &chromium_version,
-        )?;
+        let CefSourceSync { cef, mut common } = CefSourceSync::try_from((
+            &self.0,
+            build.as_path(),
+            automate.as_path(),
+            depot.as_path(),
+            cef_commit.as_str(),
+            chromium_version.as_str(),
+        ))?;
         self.0.env_set("GN_DEFINES", "is_official_build=true");
         self.0.env_set("CEF_ARCHIVE_FORMAT", "tar.bz2");
         common.extend(
@@ -65,24 +73,30 @@ impl CefSourceBuilder {
     }
 }
 
-struct CefSourcePreflight(Native);
+struct CefSourcePreflight {
+    build: PathBuf,
+    dist: PathBuf,
+    cef_commit: String,
+    chromium_version: String,
+    depot_commit: String,
+    expected: String,
+}
 
-impl CefSourcePreflight {
-    fn prepare(&self) -> Result<(PathBuf, PathBuf, String, String, String, String)> {
+impl TryFrom<&Native> for CefSourcePreflight {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
         if !Host::IS_MACOS_ARM64 {
             return Err("CEF sources require macOS ARM64".into());
         }
-        let command = NativeCommand(self.0.clone());
+        let command = NativeCommand(native.clone());
         command.text("git-lfs", &[OsStr::new("--version")])?;
-        let build = PathBuf::from(self.0.get(
+        let build = PathBuf::from(native.get(
             "CEF_BUILD_DIR",
-            PathBuf::from(self.0.get("RUNNER_TEMP", env::temp_dir())).join("vmux-cef-build"),
+            PathBuf::from(native.get("RUNNER_TEMP", env::temp_dir())).join("vmux-cef-build"),
         ));
-        let dist = PathBuf::from(
-            self.0
-                .get("CEF_DIST_DIR", self.0.checkout.root.join("cef/dist")),
-        );
-        if build == self.0.checkout.root || self.0.checkout.root.starts_with(&build) {
+        let dist = PathBuf::from(native.get("CEF_DIST_DIR", native.checkout.root.join("cef/dist")));
+        if build == native.checkout.root || native.checkout.root.starts_with(&build) {
             return Err("CEF build directory overlaps repository sources".into());
         }
         CreateDirAll::try_from(build.clone())?;
@@ -106,12 +120,12 @@ impl CefSourcePreflight {
                     .into(),
             );
         }
-        let manifest = CefManifest(self.0.clone());
+        let manifest = CefManifest(native.clone());
         let cef_commit = manifest.value("cef_commit")?;
         let chromium_version = manifest.value("chromium_version")?;
         let depot_commit = manifest.value("depot_tools_commit")?;
         let expected = manifest.value("artifact_sha256")?;
-        if expected.is_empty() && !self.0.env_eq("CEF_ALLOW_UNPINNED", "1") {
+        if expected.is_empty() && !native.env_eq("CEF_ALLOW_UNPINNED", "1") {
             return Err("CEF sources require a published archive checksum".into());
         }
         if !expected.is_empty()
@@ -119,28 +133,35 @@ impl CefSourcePreflight {
         {
             return Err("Invalid CEF archive checksum".into());
         }
-        Ok((
+        Ok(Self {
             build,
             dist,
             cef_commit,
             chromium_version,
             depot_commit,
             expected,
-        ))
+        })
     }
 }
 
-struct CefSourceSync(Native);
+struct CefSourceSync {
+    cef: PathBuf,
+    common: Vec<OsString>,
+}
 
-impl CefSourceSync {
-    fn sync(
-        &self,
-        build: &Path,
-        automate: &Path,
-        depot: &Path,
-        cef_commit: &str,
-        chromium_version: &str,
-    ) -> Result<(PathBuf, Vec<OsString>)> {
+impl TryFrom<(&Native, &Path, &Path, &Path, &str, &str)> for CefSourceSync {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, build, automate, depot, cef_commit, chromium_version): (
+            &Native,
+            &Path,
+            &Path,
+            &Path,
+            &str,
+            &str,
+        ),
+    ) -> Result<Self> {
         let source = build.join("chromium/src");
         let cef = source.join("cef");
         let common = vec![
@@ -154,7 +175,7 @@ impl CefSourceSync {
             "--no-chromium-history".into(),
             "--with-pgo-profiles".into(),
         ];
-        if self.0.env_eq("CEF_RESUME", "1") {
+        if native.env_eq("CEF_RESUME", "1") {
             if !source.join(".git").is_dir() || !cef.is_dir() {
                 return Err("CEF_RESUME requires initialized Chromium and CEF sources".into());
             }
@@ -169,20 +190,18 @@ impl CefSourceSync {
                 ]
                 .map(Into::into),
             );
-            NativeCargo(self.0.clone()).tool(OsStr::new("python3"), &args)?;
+            NativeCargo(native.clone()).tool(OsStr::new("python3"), &args)?;
         }
         let sync_marker = build.join(format!(".gclient-{chromium_version}"));
-        let cef_patch = self
-            .0
+        let cef_patch = native
             .checkout
             .root
             .join("cef/patches/cef-safe-storage.patch");
-        let chromium_patch = self
-            .0
+        let chromium_patch = native
             .checkout
             .root
             .join("cef/patches/chromium-safe-storage.patch");
-        let depot_git = DepotGit(self.0.clone());
+        let depot_git = DepotGit(native.clone());
         if !sync_marker.is_file() {
             depot_git.patch(&cef, &cef_patch, true)?;
             depot_git.patch(&source, &chromium_patch, true)?;
@@ -195,7 +214,7 @@ impl CefSourceSync {
                     &format!("+refs/tags/{chromium_version}:refs/tags/{chromium_version}"),
                 ],
             )?;
-            let mut command = self.0.env_command("gclient", &build.join("chromium"));
+            let mut command = native.env_command("gclient", &build.join("chromium"));
             command
                 .args([
                     "sync",
@@ -210,36 +229,41 @@ impl CefSourceSync {
         }
         let hooks_marker = build.join(format!(".gclient-hooks-{chromium_version}"));
         if !hooks_marker.is_file() {
-            let mut command = self.0.env_command("gclient", &build.join("chromium"));
+            let mut command = native.env_command("gclient", &build.join("chromium"));
             command.arg("runhooks");
             Execution::new(command).run()?;
             AtomicFile::write(hooks_marker, b"")?;
         }
-        CefPatches(self.0.clone()).apply(
-            &source,
-            &cef,
+        CefPatches::try_from((
+            native,
+            source.as_path(),
+            cef.as_path(),
             depot,
             chromium_version,
-            &cef_patch,
-            &chromium_patch,
-        )?;
-        Ok((cef, common))
+            cef_patch.as_path(),
+            chromium_patch.as_path(),
+        ))?;
+        Ok(Self { cef, common })
     }
 }
 
-struct CefPatches(Native);
+struct CefPatches(());
 
-impl CefPatches {
-    fn apply(
-        &self,
-        source: &Path,
-        cef: &Path,
-        depot: &Path,
-        chromium_version: &str,
-        cef_patch: &Path,
-        chromium_patch: &Path,
-    ) -> Result<()> {
-        let cargo = NativeCargo(self.0.clone());
+impl TryFrom<(&Native, &Path, &Path, &Path, &str, &Path, &Path)> for CefPatches {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, source, cef, depot, chromium_version, cef_patch, chromium_patch): (
+            &Native,
+            &Path,
+            &Path,
+            &Path,
+            &str,
+            &Path,
+            &Path,
+        ),
+    ) -> Result<Self> {
+        let cargo = NativeCargo(native.clone());
         cargo.tool(
             OsStr::new("python3"),
             &[
@@ -280,7 +304,7 @@ impl CefPatches {
         }) {
             return Err("CEF and Chromium source revisions disagree".into());
         }
-        let depot_git = DepotGit(self.0.clone());
+        let depot_git = DepotGit(native.clone());
         depot_git.patch(cef, cef_patch, false)?;
         depot_git.patch(source, chromium_patch, false)?;
         depot_git.git_at(
@@ -303,6 +327,7 @@ impl CefPatches {
                 "components/os_crypt/async/browser/keychain_key_provider.h",
                 "components/os_crypt/async/browser/keychain_key_provider.mm",
             ],
-        )
+        )?;
+        Ok(Self(()))
     }
 }

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 #[cfg(test)]
 use std::fs;
@@ -7,7 +8,7 @@ use std::result;
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::cache::SeedCache;
+use super::cache::DirectoryFiles;
 use super::dependencies::{CargoEnvironment, ToolProbe};
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
@@ -100,31 +101,34 @@ impl CefInstaller {
     pub(crate) fn install(&self) -> Result<()> {
         let destination = CefManifest(self.0.clone()).framework()?;
         if Host::IS_MACOS {
-            MacosCefInstaller(self.0.clone()).install(&destination)
+            MacosCefInstaller::try_from((&self.0, destination.as_path()))?;
         } else {
-            ExportCefInstaller(self.0.clone()).install(&destination)
+            ExportCefInstaller::try_from((&self.0, destination.as_path()))?;
         }
+        Ok(())
     }
 }
 
-struct MacosCefInstaller(Native);
+struct MacosCefInstaller(());
 
-impl MacosCefInstaller {
-    fn install(&self, destination: &Path) -> Result<()> {
+impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, destination): (&Native, &Path)) -> Result<Self> {
         if !Host::IS_MACOS_ARM64 {
             return Err("Custom CEF is published only for macOS ARM64".into());
         }
-        let manifest = CefManifest(self.0.clone());
+        let manifest = CefManifest(native.clone());
         if manifest.validate(destination).is_ok() {
-            return Ok(());
+            return Ok(Self(()));
         }
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
         CreateDirAll::try_from(parent.to_path_buf())?;
-        let _lock = TargetLock::acquire(&self.0.checkout.root, parent)?;
+        let _lock = TargetLock::acquire(&native.checkout.root, parent)?;
         if manifest.validate(destination).is_ok() {
-            return Ok(());
+            return Ok(Self(()));
         }
         let expected = manifest.value("artifact_sha256")?;
         if expected.len() != 64 || !expected.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -133,8 +137,8 @@ impl MacosCefInstaller {
         let temporary = Temporary::create(parent, ".vmux-cef")?;
         let name = manifest.value("artifact_name")?;
         let archive = temporary.path().join(&name);
-        let command = NativeCommand(self.0.clone());
-        if let Some(source) = self.0.env_get("VMUX_CEF_ARCHIVE") {
+        let command = NativeCommand(native.clone());
+        if let Some(source) = native.env_get("VMUX_CEF_ARCHIVE") {
             command.copy(Path::new(&source), &archive)?;
         } else {
             let default = format!(
@@ -143,8 +147,8 @@ impl MacosCefInstaller {
                 manifest.value("artifact_tag")?,
                 name
             );
-            ToolProbe(self.0.clone()).download(
-                self.0
+            ToolProbe(native.clone()).download(
+                native
                     .get("VMUX_CEF_URL", default)
                     .to_str()
                     .ok_or("Invalid CEF URL")?,
@@ -167,20 +171,19 @@ impl MacosCefInstaller {
         )?;
         let framework = extracted.join("Chromium Embedded Framework.framework");
         manifest.validate(&framework)?;
-        FrameworkSwap {
-            staged: &framework,
-            destination,
-        }
-        .commit()
+        FrameworkSwap::try_from((framework.as_path(), destination))?;
+        Ok(Self(()))
     }
 }
 
-struct ExportCefInstaller(Native);
+struct ExportCefInstaller(());
 
-impl ExportCefInstaller {
-    fn install(&self, destination: &Path) -> Result<()> {
+impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, destination): (&Native, &Path)) -> Result<Self> {
         let lock: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            self.0.checkout.root.join("Cargo.lock"),
+            native.checkout.root.join("Cargo.lock"),
             MAX_MANIFEST_BYTES,
         )?
         .parse()?;
@@ -196,9 +199,9 @@ impl ExportCefInstaller {
             }
         }
         let version = version.ok_or("Missing CEF version in lockfile")?;
-        let command = NativeCommand(self.0.clone());
+        let command = NativeCommand(native.clone());
         command.run(
-            self.0.get("CARGO_BIN", "cargo"),
+            native.get("CARGO_BIN", "cargo"),
             &[
                 OsStr::new("install"),
                 OsStr::new(&format!("export-cef-dir@{version}")),
@@ -209,9 +212,10 @@ impl ExportCefInstaller {
             .parent()
             .ok_or("Missing CEF destination parent")?;
         command.run(
-            self.0.get("EXPORT_CEF_BIN", "export-cef-dir"),
+            native.get("EXPORT_CEF_BIN", "export-cef-dir"),
             &[OsStr::new("--force"), parent.as_os_str()],
-        )
+        )?;
+        Ok(Self(()))
     }
 }
 
@@ -236,7 +240,8 @@ impl CefHelper {
         ));
         CreateDirAll::try_from(cache.clone())?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, &cache)?;
-        let fingerprint = self.fingerprint(&cef.fingerprint_patches)?;
+        let fingerprint =
+            HelperFingerprint::try_from((&self.0, cef.fingerprint_patches.as_slice()))?.0;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
         if installed.is_file()
             && BoundedFile::read_following_symlinks_to_string(&stamp, 4096)
@@ -277,27 +282,33 @@ impl CefHelper {
         AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
         Ok(())
     }
+}
 
-    fn fingerprint(&self, patches: &[String]) -> Result<String> {
+struct HelperFingerprint(String);
+
+impl TryFrom<(&Native, &[String])> for HelperFingerprint {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, patches): (&Native, &[String])) -> Result<Self> {
         let mut paths = vec![
-            self.0.checkout.root.join("Cargo.toml"),
-            self.0.checkout.root.join("Cargo.lock"),
+            native.checkout.root.join("Cargo.toml"),
+            native.checkout.root.join("Cargo.lock"),
         ];
         for name in patches {
-            let direct = self.0.checkout.root.join(name);
+            let direct = native.checkout.root.join(name);
             let path = if direct.exists() {
                 direct
             } else {
-                self.0.checkout.root.join("patches").join(name)
+                native.checkout.root.join("patches").join(name)
             };
-            SeedCache::files(&path, &mut paths)?;
+            paths.extend(DirectoryFiles::try_from(path.as_path())?.0);
         }
         paths.sort();
-        let command = NativeCommand(self.0.clone());
+        let command = NativeCommand(native.clone());
         let mut bytes = Vec::new();
         bytes.extend(
             command
-                .text(self.0.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?
+                .text(native.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?
                 .bytes(),
         );
         for path in paths {
@@ -311,37 +322,33 @@ impl CefHelper {
             "VMUX_CEF_SDK_CACHE",
             "RUSTC_WRAPPER",
         ] {
-            bytes.extend(self.0.get(key, "").as_encoded_bytes());
+            bytes.extend(native.get(key, "").as_encoded_bytes());
         }
-        Ok(format!("{:x}", Sha256::digest(bytes)))
+        Ok(Self(format!("{:x}", Sha256::digest(bytes))))
     }
 }
 
-struct FrameworkSwap<'a> {
-    staged: &'a Path,
-    destination: &'a Path,
-}
+struct FrameworkSwap(());
 
-impl FrameworkSwap<'_> {
-    fn commit(&self) -> Result<()> {
-        let parent = self
-            .destination
+impl TryFrom<(&Path, &Path)> for FrameworkSwap {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((staged, destination): (&Path, &Path)) -> Result<Self> {
+        let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        if ReadSymlinkMetadata::try_from(self.destination.to_path_buf()).is_err() {
-            Rename::try_from((self.staged.to_path_buf(), self.destination.to_path_buf()))?;
-            return Ok(());
+        if ReadSymlinkMetadata::try_from(destination.to_path_buf()).is_err() {
+            Rename::try_from((staged.to_path_buf(), destination.to_path_buf()))?;
+            return Ok(Self(()));
         }
         let backup_root = Temporary::create(parent, ".vmux-cef-backup")?;
         let backup = backup_root.path().join("previous");
-        Rename::try_from((self.destination.to_path_buf(), backup.clone()))?;
-        if let Err(error) =
-            Rename::try_from((self.staged.to_path_buf(), self.destination.to_path_buf()))
-        {
-            let _ = Rename::try_from((backup, self.destination.to_path_buf()));
+        Rename::try_from((destination.to_path_buf(), backup.clone()))?;
+        if let Err(error) = Rename::try_from((staged.to_path_buf(), destination.to_path_buf())) {
+            let _ = Rename::try_from((backup, destination.to_path_buf()));
             return Err(error.into());
         }
-        Ok(())
+        Ok(Self(()))
     }
 }
 
@@ -363,12 +370,7 @@ mod tests {
         fs::create_dir_all(&staged).unwrap();
         fs::write(staged.join("marker"), b"new").unwrap();
 
-        FrameworkSwap {
-            staged: &staged,
-            destination: &destination,
-        }
-        .commit()
-        .unwrap();
+        FrameworkSwap::try_from((staged.as_path(), destination.as_path())).unwrap();
 
         assert_eq!(fs::read(destination.join("marker")).unwrap(), b"new");
         let backups = fs::read_dir(directory.path())
@@ -394,11 +396,7 @@ mod tests {
         fs::write(destination.join("marker"), b"working").unwrap();
 
         let missing = directory.path().join("missing-staged-framework");
-        let result = FrameworkSwap {
-            staged: &missing,
-            destination: &destination,
-        }
-        .commit();
+        let result = FrameworkSwap::try_from((missing.as_path(), destination.as_path()));
 
         assert!(result.is_err());
         assert_eq!(fs::read(destination.join("marker")).unwrap(), b"working");
