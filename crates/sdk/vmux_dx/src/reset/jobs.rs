@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
@@ -20,7 +21,7 @@ impl TryFrom<(Rename, CancelToken)> for Payload<()> {
         if cancel.is_canceled() {
             return Err(Failure::message("Layout reset canceled"));
         }
-        std::fs::rename(job.source, job.destination)
+        fs::rename(job.source, job.destination)
             .map(Self)
             .map_err(|error| Failure::message(error.to_string()))
     }

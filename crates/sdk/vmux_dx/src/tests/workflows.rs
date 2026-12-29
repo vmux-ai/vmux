@@ -1,8 +1,11 @@
+use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationBundle;
 
 use super::Fixture;
+use crate::debug::jobs::AcquiredLock;
 use crate::steps::*;
 use crate::*;
 
@@ -124,7 +127,7 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
         fixture.step("printf recovered > recovered");
         assert_eq!(fixture.result(), 0);
         assert_eq!(
-            std::fs::read_to_string(fixture.directory.path().join("recovered")).unwrap(),
+            fs::read_to_string(fixture.directory.path().join("recovered")).unwrap(),
             "recovered"
         );
     }
@@ -191,7 +194,7 @@ fn discarded_acquired_lease_releases_exclusion_after_the_request_drains() {
         while fixture.app.world().get::<Lease>(step).is_none() {
             fixture.app.update();
             assert!(Instant::now() < deadline, "lease candidate did not arrive");
-            std::thread::park_timeout(Duration::from_millis(5));
+            thread::park_timeout(Duration::from_millis(5));
         }
         if disposition == OperationState::Running {
             let other = fixture.app.world_mut().spawn_empty().id();
@@ -215,7 +218,7 @@ fn discarded_acquired_lease_releases_exclusion_after_the_request_drains() {
                 break;
             }
             assert!(Instant::now() < deadline, "discarded lease did not drain");
-            std::thread::park_timeout(Duration::from_millis(5));
+            thread::park_timeout(Duration::from_millis(5));
         }
         assert!(
             fixture
@@ -237,7 +240,7 @@ fn discarded_unconsumed_lock_receipts_release_exclusion_after_completion() {
     for disposition in [OperationState::Canceled, OperationState::Failed] {
         let mut fixture = Fixture::new();
         fixture.app.add_observer(
-            move |receipt: On<Add<crate::debug::jobs::AcquiredLock>>,
+            move |receipt: On<Add<AcquiredLock>>,
                   parents: Query<&ChildOf>,
                   mut roots: Query<&mut OperationState, With<Accepted>>| {
                 let request = parents.get(receipt.entity).unwrap().parent();
@@ -271,7 +274,7 @@ fn discarded_unconsumed_lock_receipts_release_exclusion_after_completion() {
                 Instant::now() < deadline,
                 "unconsumed lock did not complete"
             );
-            std::thread::park_timeout(Duration::from_millis(5));
+            thread::park_timeout(Duration::from_millis(5));
         }
         assert!(
             fixture

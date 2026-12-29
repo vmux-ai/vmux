@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::Path;
@@ -153,7 +154,7 @@ impl From<&mut Command> for ExecReplaced {
 }
 
 impl TryFrom<()> for SignalHandlersInstalled {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((): ()) -> Result<Self> {
         INTERRUPTED.store(0, Ordering::Release);

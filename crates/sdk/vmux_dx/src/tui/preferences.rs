@@ -1,6 +1,7 @@
 use std::io;
 use std::path::PathBuf;
 
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -52,10 +53,10 @@ impl<'a> DxThemePrefs<'a> {
             .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
             .unwrap_or_default();
         prefs.theme = preset.id().to_owned();
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        let mut text = ron::ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
+        let mut text = ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
         text.push('\n');
         AtomicFile::write(path, text.as_bytes())
     }

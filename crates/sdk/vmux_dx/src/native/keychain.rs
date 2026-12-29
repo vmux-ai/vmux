@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::{env, fs};
 
 use vmux_path::AtomicFile;
 
@@ -58,7 +59,7 @@ impl KeychainSetup {
             .environment
             .required("APPLE_SIGNING_IDENTITY")?
             .to_os_string();
-        keychain.temporary = Some(Temporary::create(&std::env::temp_dir(), "vmux-build")?);
+        keychain.temporary = Some(Temporary::create(&env::temp_dir(), "vmux-build")?);
         let directory = keychain
             .temporary
             .as_ref()
@@ -142,7 +143,7 @@ struct TempCertificate(PathBuf);
 
 impl Drop for TempCertificate {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = fs::remove_file(&self.0);
     }
 }
 

@@ -1,4 +1,5 @@
 use syn::meta::ParseNestedMeta;
+use syn::token::Paren;
 use syn::{Attribute, Expr, Lit, Token};
 
 use crate::typegen::case::CaseConvention;
@@ -23,7 +24,7 @@ impl TryFrom<&ParseNestedMeta<'_>> for SerdeMetaValue {
             };
             return Ok(Self { text });
         }
-        if meta.input.peek(syn::token::Paren) {
+        if meta.input.peek(Paren) {
             let mut text = None;
             meta.parse_nested_meta(|nested| {
                 if nested.path.is_ident("serialize")
@@ -114,7 +115,7 @@ impl SerdeMetaScanner {
                 .value()
                 .and_then(|stream| stream.parse::<Expr>())
                 .map_err(|error| TypegenError::new(format!("invalid serde value: {error}")))?;
-        } else if meta.input.peek(syn::token::Paren) {
+        } else if meta.input.peek(Paren) {
             meta.parse_nested_meta(|nested| {
                 if nested.input.peek(Token![=]) {
                     let _ = nested.value()?.parse::<Expr>();

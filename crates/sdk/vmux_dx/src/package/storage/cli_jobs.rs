@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
+use flate2::write::GzEncoder;
 use vmux_job::CancelToken;
 
 use crate::execution::Failure;
@@ -69,7 +70,7 @@ impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
         }
         let output =
             File::create(job.destination).map_err(|error| Failure::message(error.to_string()))?;
-        let encoder = flate2::write::GzEncoder::new(output, flate2::Compression::default());
+        let encoder = GzEncoder::new(output, flate2::Compression::default());
         let mut archive = tar::Builder::new(encoder);
         let mut header = tar::Header::new_gnu();
         header.set_size(metadata.len());
@@ -136,6 +137,12 @@ impl From<Vec<u8>> for Bytes {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::path::Path;
+
+    use flate2::read::GzDecoder;
+
     use super::*;
 
     #[test]
@@ -144,7 +151,7 @@ mod tests {
         let binary = directory.path().join("binary");
         let archive = directory.path().join("cli.tar.gz");
         let payload = b"#!/bin/sh\nprintf 'vmux 9.0.0\\n'\n";
-        std::fs::write(&binary, payload).unwrap();
+        fs::write(&binary, payload).unwrap();
         Payload::<()>::try_from((
             WriteArchive {
                 binary,
@@ -153,11 +160,11 @@ mod tests {
             CancelToken::none(),
         ))
         .unwrap();
-        let decoder = flate2::read::GzDecoder::new(File::open(archive).unwrap());
+        let decoder = GzDecoder::new(File::open(archive).unwrap());
         let mut archive = tar::Archive::new(decoder);
         let mut entries = archive.entries().unwrap();
         let mut entry = entries.next().unwrap().unwrap();
-        assert_eq!(entry.path().unwrap().as_ref(), std::path::Path::new("vmux"));
+        assert_eq!(entry.path().unwrap().as_ref(), Path::new("vmux"));
         assert_eq!(entry.header().mode().unwrap(), 0o755);
         let mut actual = Vec::new();
         entry.read_to_end(&mut actual).unwrap();
@@ -170,7 +177,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let binary = directory.path().join("binary");
         let archive = directory.path().join("cli.tar.gz");
-        let path = std::ffi::CString::new(binary.as_os_str().as_encoded_bytes()).unwrap();
+        let path = CString::new(binary.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         assert!(
             Payload::<()>::try_from((

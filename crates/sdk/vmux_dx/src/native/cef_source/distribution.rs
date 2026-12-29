@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -59,7 +60,7 @@ impl CefDistribution {
         let archive = archives
             .last()
             .ok_or("CEF produced no minimal distribution")?;
-        let extracted = Temporary::create(&std::env::temp_dir(), "vmux-cef-distribution")?;
+        let extracted = Temporary::create(&env::temp_dir(), "vmux-cef-distribution")?;
         let command_runner = NativeCommand(self.0.clone());
         command_runner.run(
             "tar",

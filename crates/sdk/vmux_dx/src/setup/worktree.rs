@@ -1,6 +1,9 @@
+use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::result;
+use std::str;
 
 use vmux_path::GitCheckoutRoot;
 
@@ -85,7 +88,7 @@ impl From<(&Path, &Environment)> for ListedWorktrees {
         if !output.status.success() {
             return Self(Vec::new());
         }
-        let Ok(text) = std::str::from_utf8(&output.stdout) else {
+        let Ok(text) = str::from_utf8(&output.stdout) else {
             return Self(Vec::new());
         };
         let mut items = Vec::new();
@@ -109,7 +112,7 @@ impl From<(&Path, &Environment)> for ListedWorktrees {
 struct CreatedWorktree(PathBuf);
 
 impl TryFrom<(&Path, &Environment, &Path, &str)> for CreatedWorktree {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (root, env, destination, branch): (&Path, &Environment, &Path, &str),
@@ -160,7 +163,7 @@ pub(crate) struct RemoteSlug {
 impl TryFrom<&str> for RemoteSlug {
     type Error = ();
 
-    fn try_from(url: &str) -> std::result::Result<Self, ()> {
+    fn try_from(url: &str) -> result::Result<Self, ()> {
         let trimmed = url.trim().trim_end_matches('/');
         let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
         let path = if let Some((_, rest)) = trimmed.split_once("://") {
@@ -198,7 +201,7 @@ struct SafeSegment;
 impl TryFrom<&str> for SafeSegment {
     type Error = ();
 
-    fn try_from(value: &str) -> std::result::Result<Self, ()> {
+    fn try_from(value: &str) -> result::Result<Self, ()> {
         if !value.is_empty()
             && value != "."
             && value != ".."
@@ -218,7 +221,7 @@ pub(crate) struct BranchName(pub(crate) String);
 impl TryFrom<&str> for BranchName {
     type Error = String;
 
-    fn try_from(input: &str) -> std::result::Result<Self, String> {
+    fn try_from(input: &str) -> result::Result<Self, String> {
         let trimmed = input.trim();
         if trimmed.is_empty() {
             return Err("Branch name cannot be empty.".into());

@@ -1,6 +1,6 @@
 use std::process::Output;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::CleanupPhase;
 use super::DecideStep;
@@ -291,10 +291,7 @@ fn retire_guards(
             if let Some(failure) = failure {
                 let path = directory
                     .map(|directory| {
-                        directory
-                            .0
-                            .retention()
-                            .store(true, std::sync::atomic::Ordering::Release);
+                        directory.0.retention().store(true, Ordering::Release);
                         directory.0.path().display().to_string()
                     })
                     .unwrap_or_default();

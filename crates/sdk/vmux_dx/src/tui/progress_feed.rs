@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::mem;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -79,7 +80,7 @@ impl ProgressFeed {
     pub(crate) fn take_failure_tail(&self) -> Vec<String> {
         self.failure_tail
             .lock()
-            .map(|mut tail| std::mem::take(&mut *tail))
+            .map(|mut tail| mem::take(&mut *tail))
             .unwrap_or_default()
     }
 

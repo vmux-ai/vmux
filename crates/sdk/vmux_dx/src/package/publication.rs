@@ -384,14 +384,18 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::PathBuf;
     use std::sync::atomic::Ordering;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use vmux_ecs::cli::CliOutcome;
     use vmux_ecs::time::TimePlugin;
 
     use super::*;
+    use crate::package::testing::Permit;
     use crate::temporary::Temporary;
-    use std::fs;
-    use std::path::PathBuf;
-    use std::time::{Duration, Instant};
 
     struct Fixture {
         _directory: tempfile::TempDir,
@@ -400,12 +404,12 @@ mod tests {
         request: Entity,
         staging: Arc<Temporary>,
         destination: PathBuf,
-        _permit: crate::package::testing::Permit,
+        _permit: Permit,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let permit = crate::package::testing::Permit::acquire();
+            let permit = Permit::acquire();
             let directory = tempfile::tempdir().unwrap();
             let destination = directory.path().canonicalize().unwrap().join("release");
             fs::create_dir(&destination).unwrap();
@@ -474,7 +478,7 @@ mod tests {
             while self.app.world().get::<Drained>(self.request).is_none() {
                 self.app.update();
                 assert!(Instant::now() < deadline, "publication did not drain");
-                std::thread::park_timeout(Duration::from_millis(1));
+                thread::park_timeout(Duration::from_millis(1));
             }
         }
 
@@ -490,7 +494,7 @@ mod tests {
                     Instant::now() < deadline,
                     "publication never reached mutation boundary"
                 );
-                std::thread::park_timeout(Duration::from_millis(1));
+                thread::park_timeout(Duration::from_millis(1));
             }
         }
     }
@@ -565,7 +569,7 @@ mod tests {
             if fixture
                 .app
                 .world()
-                .get::<vmux_ecs::cli::CliOutcome>(fixture.context)
+                .get::<CliOutcome>(fixture.context)
                 .is_some()
             {
                 break;
@@ -574,7 +578,7 @@ mod tests {
                 Instant::now() < deadline,
                 "Publication did not roll back after owner removal"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
             fs::read_to_string(fixture.destination.join("app")).unwrap(),

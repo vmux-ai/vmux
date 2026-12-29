@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
 use std::time::{Duration, Instant};
 use vmux_ecs::time::TimePlugin;
 
@@ -33,7 +35,7 @@ fn test_mode() -> TerminalMode {
 
 fn init_repo(dir: &Path, remote_url: Option<&str>) -> PathBuf {
     let repo = dir.join("vmux");
-    std::fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&repo).unwrap();
     for args in [
         &["init", "-b", "main"][..],
         &["config", "user.name", "Test User"][..],
@@ -47,7 +49,7 @@ fn init_repo(dir: &Path, remote_url: Option<&str>) -> PathBuf {
             .unwrap();
         assert!(output.status.success(), "{:?}", output);
     }
-    std::fs::write(repo.join("README.md"), "fixture\n").unwrap();
+    fs::write(repo.join("README.md"), "fixture\n").unwrap();
     for args in [&["add", "README.md"][..], &["commit", "-m", "init"][..]] {
         let output = Command::new("git")
             .arg("-C")
@@ -136,7 +138,7 @@ fn computes_managed_worktree_path_and_validates_branch_names() {
 fn interactive_setup_creates_default_worktree_under_managed_home_root() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&home).unwrap();
     let repo = init_repo(dir.path(), Some("https://github.com/vmux-ai/vmux.git"));
     let env = test_env(&home);
     let mut input = Cursor::new(b"\n\n".as_slice());
@@ -165,7 +167,7 @@ fn interactive_setup_creates_default_worktree_under_managed_home_root() {
 fn interactive_setup_allows_skipping_worktree_creation_and_reprompts_invalid_names() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&home).unwrap();
     let repo = init_repo(dir.path(), Some("git@github.com:alice/vmux.git"));
     let env = test_env(&home);
 
@@ -211,7 +213,7 @@ fn interactive_setup_allows_skipping_worktree_creation_and_reprompts_invalid_nam
 fn interactive_setup_reuses_existing_worktree_and_continues_inside_linked_worktree() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&home).unwrap();
     let repo = init_repo(dir.path(), Some("https://github.com/vmux-ai/vmux.git"));
     let env = test_env(&home);
 
@@ -442,10 +444,10 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
             break;
         }
         assert!(Instant::now() < deadline, "setup hooks step did not finish");
-        std::thread::park_timeout(Duration::from_millis(10));
+        thread::park_timeout(Duration::from_millis(10));
     }
     let hook = root.join(".git/hooks/pre-push");
     assert!(hook.is_file());
-    let contents = std::fs::read_to_string(&hook).unwrap();
+    let contents = fs::read_to_string(&hook).unwrap();
     assert!(contents.contains("scripts/hooks/pre-push"));
 }

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 
 use crate::typegen::emit::TypeScriptModule;
@@ -36,7 +37,7 @@ impl fmt::Display for TypegenError {
     }
 }
 
-impl std::error::Error for TypegenError {}
+impl Error for TypegenError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SourceUnit {

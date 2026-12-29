@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -13,7 +14,7 @@ pub struct NativeTailwind(pub Native);
 impl NativeTailwind {
     pub(crate) fn find_in_path(&self, program: &str) -> Option<PathBuf> {
         let path_env = self.0.env_get("PATH")?;
-        for directory in std::env::split_paths(&path_env) {
+        for directory in env::split_paths(&path_env) {
             let candidate = directory.join(program);
             if ReadMetadata::try_from(candidate.clone()).is_ok_and(|metadata| {
                 metadata.0.is_file() && crate::platform::ExecutableFile::from(&metadata.0).0

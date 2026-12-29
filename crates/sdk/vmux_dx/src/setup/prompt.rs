@@ -1,5 +1,6 @@
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::result;
 
 use super::SetupOnboarding;
 use super::worktree::{BranchName, ManagedWorktree, WorktreeInspector};
@@ -262,7 +263,7 @@ impl HealthSummary<'_> {
 
     pub(crate) fn verify_environment(
         &self,
-        checks: &[(String, std::result::Result<String, String>)],
+        checks: &[(String, result::Result<String, String>)],
         hook_installed: bool,
     ) -> Result<()> {
         let mut stdout = io::stdout().lock();
@@ -271,7 +272,7 @@ impl HealthSummary<'_> {
 
     pub(crate) fn render_health_summary<W: Write>(
         &self,
-        checks: &[(String, std::result::Result<String, String>)],
+        checks: &[(String, result::Result<String, String>)],
         hook_installed: bool,
         output: &mut W,
     ) -> Result<()> {

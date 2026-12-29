@@ -1,5 +1,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::str;
 
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -85,7 +86,7 @@ impl SeedCache {
         if !paths.is_empty() {
             let mut command = self.0.command("git");
             command.arg("hash-object").args(paths);
-            input.push_str(std::str::from_utf8(
+            input.push_str(str::from_utf8(
                 &Execution::new(command).output(None)?.stdout,
             )?);
         }

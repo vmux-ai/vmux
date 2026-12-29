@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Output;
+use std::str;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -227,7 +228,7 @@ fn collect(
                 .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
             continue;
         }
-        let text = match std::str::from_utf8(&output.stdout) {
+        let text = match str::from_utf8(&output.stdout) {
             Ok(text) => text,
             Err(error) => {
                 commands

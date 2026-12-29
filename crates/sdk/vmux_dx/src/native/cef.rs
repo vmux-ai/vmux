@@ -1,7 +1,8 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 #[cfg(test)]
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
@@ -64,7 +65,7 @@ impl CefManifest {
         let numbers = version
             .split('.')
             .map(str::parse::<u64>)
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<result::Result<Vec<_>, _>>()?;
         if numbers.len() != 3 {
             return Err("Invalid CEF version".into());
         }
@@ -247,7 +248,7 @@ impl CefHelper {
         let cached = cache.join(&fingerprint).join(&cef.helper_bin);
         if !cached.is_file() {
             let mut args = vec![
-                std::ffi::OsString::from("build"),
+                OsString::from("build"),
                 "-p".into(),
                 cef.helper_package.clone().into(),
                 "--bin".into(),

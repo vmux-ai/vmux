@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -153,7 +154,7 @@ impl ReleaseMetadataUpdater {
         if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("Invalid DMG checksum".into());
         }
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-release-metadata")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-release-metadata")?;
         let signature = assets.download_signature(
             tag,
             &values["VMUX_APP_SIGNATURE_NAME"],

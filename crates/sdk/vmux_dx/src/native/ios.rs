@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -73,7 +74,7 @@ impl IosRelease {
         let (mobile_pkg, _, _) = target.mobile_target();
         let signing = IosSigning(self.0.clone());
         let (team, provisioning, _keychain) = signing.prepare()?;
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-ios-release")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-ios-release")?;
         let profile = signing.extract_profile(
             temporary.path(),
             &provisioning,

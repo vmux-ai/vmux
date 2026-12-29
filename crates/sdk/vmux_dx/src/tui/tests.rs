@@ -1,5 +1,10 @@
 use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
+#[cfg(not(feature = "runtime-cli"))]
+use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::cli::CliWake;
 use vmux_job::JobWake;
 
 use super::inspect::WorktreeMatcher;
@@ -7,6 +12,7 @@ use super::progress_feed::{AnsiText, ProgressFeed};
 use super::terminal::KeyReader;
 use super::*;
 use crate::policy::GIB;
+use crate::tooling::jobs::Acquire;
 use crate::tui_render::CockpitInput;
 
 #[test]
@@ -21,10 +27,8 @@ fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
             theme: ThemePreset::CatppuccinMocha,
         },
     ));
-    app.insert_resource(JobWake(
-        std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
-    ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
+    app.insert_resource(JobWake(Arc::new(CliWake::current()).into()))
+        .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let root = app
         .world_mut()
         .spawn((
@@ -84,10 +88,8 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
             theme: ThemePreset::CatppuccinMocha,
         },
     ));
-    app.insert_resource(JobWake(
-        std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
-    ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
+    app.insert_resource(JobWake(Arc::new(CliWake::current()).into()))
+        .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let root = app
         .world_mut()
         .spawn(CliInvocation {
@@ -96,7 +98,7 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
         })
         .id();
     app.update();
-    let result = app.world().get::<vmux_ecs::cli::CliOutcome>(root).unwrap();
+    let result = app.world().get::<CliOutcome>(root).unwrap();
     assert!(
         result
             .0
@@ -118,14 +120,12 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
             theme: ThemePreset::CatppuccinMocha,
         },
     ));
-    app.insert_resource(JobWake(
-        std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
-    ))
-    .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
+    app.insert_resource(JobWake(Arc::new(CliWake::current()).into()))
+        .add_plugins((vmux_job::JobsPlugin, TuiPlugin));
     let target = PathBuf::from("/tmp/vmux-test-cargo");
     let job = app
         .world_mut()
-        .spawn(crate::tooling::jobs::Acquire {
+        .spawn(Acquire {
             root: PathBuf::from("/tmp/vmux-root"),
             target: target.clone(),
         })
@@ -142,7 +142,7 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     app.world_mut()
         .get_mut::<LockWaitTiming>(job)
         .unwrap()
-        .started = Instant::now() - std::time::Duration::from_secs(1);
+        .started = Instant::now() - Duration::from_secs(1);
     app.update();
     assert_eq!(
         app.world()

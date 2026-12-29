@@ -19,9 +19,11 @@ use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::env;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process;
 
 pub(super) struct BuildBinariesPlugin;
 
@@ -60,7 +62,7 @@ fn prepare_cargo(
                 .set("VMUX_TARGET_LOCK_TARGET", checkout.target.as_os_str());
             settings
                 .0
-                .set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
+                .set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
             settings
                 .0
                 .set("VMUX_BUILD_STORAGE_TARGET", checkout.target.as_os_str());
@@ -69,7 +71,7 @@ fn prepare_cargo(
                 .set("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str());
             settings
                 .0
-                .set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
+                .set("VMUX_DX_BIN", env::current_exe()?.as_os_str());
             if let Some(binary) = settings
                 .0
                 .get("TAILWINDCSS_BIN")

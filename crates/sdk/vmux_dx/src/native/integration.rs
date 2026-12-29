@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -91,7 +92,7 @@ impl GitHooks {
                 .0
                 .join(".vmux/bin/vmux");
         let command = NativeCommand(self.0.clone());
-        command.copy(&std::env::current_exe()?, &binary)?;
+        command.copy(&env::current_exe()?, &binary)?;
         let path = command.text(
             "git",
             &[

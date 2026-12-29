@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::process::Output;
 use std::sync::{Arc, Mutex};
@@ -34,7 +34,7 @@ impl TryFrom<(Inspect, CancelToken)> for Payload<Option<Metadata>> {
         }
         match fs::symlink_metadata(job.0) {
             Ok(metadata) => Ok(Self(Some(metadata))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(Failure::message(error.to_string())),
         }
     }
@@ -386,6 +386,8 @@ impl From<()> for Done {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
@@ -396,7 +398,7 @@ mod tests {
         }
         let mut cursor = None;
         let mut batches = 0usize;
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         loop {
             let batch = Payload::<DirectoryBatchValue>::try_from((
                 ReadDirectoryBatch {
