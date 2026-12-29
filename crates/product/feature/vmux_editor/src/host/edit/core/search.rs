@@ -1,9 +1,8 @@
 use super::*;
+use crate::edit::search::Search;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub fn word_occurrences(
-        &self,
-    ) -> Option<(std::ops::Range<usize>, Vec<std::ops::Range<usize>>)> {
+    pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
         let text = self.buffer.rope.to_string();
         let chars: Vec<char> = text.chars().collect();
         let caret = self.primary().head.min(chars.len());
@@ -41,7 +40,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         Some((start..end, found))
     }
 
-    pub fn search_matches(&self) -> Vec<std::ops::Range<usize>> {
+    pub fn search_matches(&self) -> Vec<Range<usize>> {
         let Some(search) = self.search.query.as_ref() else {
             return Vec::new();
         };
@@ -58,7 +57,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         out
     }
 
-    pub fn cached_search_matches(&self) -> &'w [std::ops::Range<usize>] {
+    pub fn cached_search_matches(&self) -> &'w [Range<usize>] {
         match self.search.cache.as_ref() {
             Some((_, _, matches)) => matches,
             None => &[],
@@ -72,10 +71,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             && *rev == self.revision.current
             && *pattern == search.pattern
         {
-            return crate::edit::search::Search::step(cached, from, forward);
+            return Search::step(cached, from, forward);
         }
         let matches = self.search_matches();
-        crate::edit::search::Search::step(&matches, from, forward)
+        Search::step(&matches, from, forward)
     }
 
     pub(super) fn word_under_cursor(&self) -> Option<String> {
@@ -115,7 +114,7 @@ impl EditCoreItem<'_, '_> {
         pattern: String,
         forward: bool,
     ) -> (bool, Option<RegisterValue>) {
-        if let Some(search) = crate::edit::search::Search::new(&pattern, forward) {
+        if let Some(search) = Search::new(&pattern, forward) {
             self.search.query = Some(search);
             self.search.highlight = true;
             self.push_jump();
@@ -129,7 +128,7 @@ impl EditCoreItem<'_, '_> {
     pub(crate) fn search_word(&mut self, forward: bool) -> (bool, Option<RegisterValue>) {
         if let Some(word) = self.word_under_cursor() {
             let pattern = format!("\\<{}\\>", regex::escape(&word));
-            if let Some(search) = crate::edit::search::Search::new(&pattern, forward) {
+            if let Some(search) = Search::new(&pattern, forward) {
                 self.search.query = Some(search);
                 self.search.highlight = true;
                 self.push_jump();
@@ -183,7 +182,7 @@ impl EditCoreItem<'_, '_> {
         if span.start >= span.end {
             return false;
         }
-        let Ok(re) = regex::Regex::new(&crate::edit::search::Search::translate(pattern)) else {
+        let Ok(re) = regex::Regex::new(&Search::translate(pattern)) else {
             return false;
         };
         let source = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();

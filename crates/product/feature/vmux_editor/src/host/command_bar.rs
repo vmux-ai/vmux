@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::command_bar::OpenRequest;
+use vmux_api::command_bar::{CommandBarResultItem, OpenRequest};
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 
 use super::editing::ExLineSubmitted;
@@ -37,7 +38,7 @@ fn contribute(
     commands.spawn((
         Name::new("Editor command-bar row"),
         CommandBarContribution {
-            row: vmux_api::command_bar::CommandBarResultItem {
+            row: CommandBarResultItem {
                 key: "editor".to_string(),
                 leading: "\u{2261}".to_string(),
                 title: vmux_i18n::translate("command-open-editor"),
@@ -74,7 +75,7 @@ fn open_path(
 fn run_ex(
     trigger: On<ContributionActivated>,
     contributions: Query<&CommandBarContribution>,
-    focus: vmux_contract::layout::stack::FocusedStack,
+    focus: FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
 ) {
     let Ok(contribution) = contributions.get(trigger.event().target) else {

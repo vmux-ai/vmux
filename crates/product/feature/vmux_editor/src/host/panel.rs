@@ -1,12 +1,12 @@
-use crate::host::editor::EditReadOnlyItem;
-use vmux_ecs::UiIpcEventPlugin;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::{
     CompletionItem, FilePanelContent, FilePanelPick, FilePanelState, RefItem,
 };
+use vmux_ecs::UiIpcEventPlugin;
 
+use crate::host::edit::buffer::BufferCoords;
+use crate::host::editor::EditReadOnlyItem;
 use crate::lsp::manager::LspOrigin;
 use crate::rope::LineSlice;
 
@@ -36,8 +36,7 @@ impl CompletionSource {
     fn content(&self, edit: &EditReadOnlyItem<'_, '_>) -> Option<FilePanelContent> {
         let head = edit.core.primary().head;
         let (line, caret) = {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((edit.core.buffer, head));
+            let BufferCoords(line, col) = BufferCoords::from((edit.core.buffer, head));
             (line, col)
         };
         if line as u32 != self.line {
@@ -189,41 +188,41 @@ impl ReferencesResult {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::edit::EditMode;
-    use crate::host::edit::highlight_cache::HighlightCache;
     use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::edit::{Document, EditMode};
+    use crate::fold::FoldState;
+    use crate::host::edit::document::Carets;
+    use crate::host::edit::highlight_cache::HighlightCache;
+    use crate::host::editing::document::CompletionInsertRequest;
+    use crate::host::editor::{Edit, EditorBundle};
+    use crate::lsp::manager::LspGoto;
 
     struct CompletionFixture {
         app: App,
         entity: Entity,
-        inserted: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        inserted: Arc<Mutex<Vec<String>>>,
     }
 
     impl CompletionFixture {
         fn new(text: &str, caret: usize) -> Self {
             let path = PathBuf::from("completion.rs");
-            let mut core =
-                crate::edit::Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
-            core.carets = crate::host::edit::document::Carets::at(caret);
-            let inserted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let mut core = Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
+            core.carets = Carets::at(caret);
+            let inserted = Arc::new(Mutex::new(Vec::new()));
             let capture = inserted.clone();
             let mut app = App::new();
             app.add_plugins((updates::UpdatesPlugin, interaction::InteractionPlugin))
-                .add_message::<crate::lsp::manager::LspGoto>()
-                .add_observer(
-                    move |trigger: On<crate::host::editing::document::CompletionInsertRequest>| {
-                        capture.lock().unwrap().push(trigger.text.clone());
-                    },
-                );
+                .add_message::<LspGoto>()
+                .add_observer(move |trigger: On<CompletionInsertRequest>| {
+                    capture.lock().unwrap().push(trigger.text.clone());
+                });
             let entity = app
                 .world_mut()
                 .spawn((
-                    crate::host::editor::EditorBundle::new(
-                        core,
-                        HighlightCache::new(&path),
-                        crate::fold::FoldState::default(),
-                    ),
+                    EditorBundle::new(core, HighlightCache::new(&path), FoldState::default()),
                     FilePanel::default(),
                 ))
                 .id();
@@ -284,7 +283,7 @@ mod tests {
             ["print", "println"]
         );
 
-        crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.entity)
+        Edit::get_mut(fixture.app.world_mut(), fixture.entity)
             .unwrap()
             .core
             .set_caret(1);

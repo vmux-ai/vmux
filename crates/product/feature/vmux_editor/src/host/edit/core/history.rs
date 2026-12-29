@@ -1,6 +1,6 @@
 use super::super::document::RevisionChanged;
 use super::*;
-use crate::edit::undo::{HistoryPush, HistoryRedo, HistoryTimeStep, HistoryUndo};
+use crate::edit::undo::{HistoryPush, HistoryRedo, HistoryTimeStep, HistoryUndo, Restored};
 
 impl EditCoreItem<'_, '_> {
     pub(crate) fn undo(&mut self) -> (bool, Option<RegisterValue>) {
@@ -60,7 +60,7 @@ impl EditCoreItem<'_, '_> {
         ));
     }
 
-    pub(super) fn restore(&mut self, state: crate::edit::undo::Restored) {
+    pub(super) fn restore(&mut self, state: Restored) {
         self.revision.content = uuid::Uuid::new_v4();
         self.buffer.rope = state.rope;
         self.carets.selections = state.selections;

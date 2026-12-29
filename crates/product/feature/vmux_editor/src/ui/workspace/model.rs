@@ -2,11 +2,13 @@ use std::collections::HashMap;
 
 use crate::EXPLORER_DEFAULT_WIDTH;
 use dioxus::prelude::*;
+use vmux_api::knowledge::{KnowledgeKanbanState, MarkdownRevisionDiffState};
 use vmux_contract::event::*;
 use vmux_ui::ime::{ImeGuard, use_ime_guard};
 
 use super::Mode;
 use super::signals::{CursorNoteSignals, LanguageGitSignals};
+use super::theme::ThemeStyle;
 use crate::ui::dom::EditorDom;
 use crate::ui::explorer::SidebarView;
 use crate::ui::key::{FileKeys, use_file_keys};
@@ -43,8 +45,8 @@ pub(super) struct DocumentSignals {
     pub(super) config: Memo<Option<FileConfigEvent>>,
     pub(super) reading_note: Memo<bool>,
     pub(super) edit_notice: Memo<Option<FileEditNotice>>,
-    pub(super) kanban: Memo<Option<vmux_api::knowledge::KnowledgeKanbanState>>,
-    pub(super) markdown_diff: Memo<Option<vmux_api::knowledge::MarkdownRevisionDiffState>>,
+    pub(super) kanban: Memo<Option<KnowledgeKanbanState>>,
+    pub(super) markdown_diff: Memo<Option<MarkdownRevisionDiffState>>,
 }
 
 impl DocumentSignals {
@@ -291,7 +293,7 @@ fn use_document_presentation(
         };
         let mut style = String::new();
         if !theme.font_family.is_empty() {
-            let escaped = super::theme::ThemeStyle(&theme.font_family).escape_css_string();
+            let escaped = ThemeStyle(&theme.font_family).escape_css_string();
             if !escaped.is_empty() {
                 style.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
             }

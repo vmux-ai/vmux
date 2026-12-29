@@ -1,13 +1,19 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::address::PageAddressUiState;
+use vmux_api::input::KeyClaimsUiState;
 use vmux_api::media::MediaKind;
+use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::*;
 use vmux_git::ui::DiffView;
 use vmux_ui::directory::DirectoryKeys;
+use vmux_ui::file_icon::FilePath;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;
+
+use crate::event::ExplorerSearchPaginationUiState;
 
 use super::explorer::SidebarView;
 use super::input::{EditorFocus, EditorInput};
@@ -38,10 +44,10 @@ mod theme;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    use_ui_state::<vmux_api::address::PageAddressUiState>();
-    use_ui_state::<vmux_api::page_location::PageLocationUiState>();
-    use_ui_state::<vmux_api::input::KeyClaimsUiState>();
-    use_ui_state::<crate::event::ExplorerSearchPaginationUiState>();
+    use_ui_state::<PageAddressUiState>();
+    use_ui_state::<PageLocationUiState>();
+    use_ui_state::<KeyClaimsUiState>();
+    use_ui_state::<ExplorerSearchPaginationUiState>();
     FileUi::use_root();
     rsx! { EditorWorkspace {} }
 }
@@ -109,7 +115,7 @@ fn EditorWorkspace() -> Element {
             document::Title { "{ws.doc.doc_title}" }
         }
         if !(ws.doc.git_path)().is_empty() {
-            document::Link { rel: "icon", href: vmux_ui::file_icon::FilePath(&(ws.doc.git_path)()).icon((ws.doc.mode)() == Mode::Dir).favicon() }
+            document::Link { rel: "icon", href: FilePath(&(ws.doc.git_path)()).icon((ws.doc.mode)() == Mode::Dir).favicon() }
         }
         div {
             id: PAGE_ID,
@@ -420,11 +426,16 @@ impl NoteCursorActivation {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use dioxus::core::{Mutation, VirtualDom};
-    use dioxus::html::{EventData, Location, Modifiers, SerializedKeyboardData};
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    use dioxus::core::{Mutation, VirtualDom};
+    use dioxus::html::{
+        EventData, Location, Modifiers, SerializedHtmlEventConverter, SerializedKeyboardData,
+        set_event_converter,
+    };
+
+    use super::*;
 
     #[component]
     fn DirectoryKeyContainer(requests: Rc<RefCell<Vec<&'static str>>>) -> Element {
@@ -445,7 +456,7 @@ mod tests {
 
     #[test]
     fn directory_keys_work_on_the_outer_container_and_preserve_command_shortcuts() {
-        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let requests = Rc::new(RefCell::new(Vec::new()));
         let mut dom = VirtualDom::new_with_props(
             DirectoryKeyContainer,

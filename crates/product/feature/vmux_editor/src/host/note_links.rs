@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::slice::Iter;
 
 use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
 
@@ -87,7 +88,7 @@ impl NoteBlockLinkApplier<'_> {
 
     fn apply_block<'a>(
         block: &mut NoteBlockKind,
-        iter: &mut std::slice::Iter<'a, (PathBuf, String, Option<u32>, bool)>,
+        iter: &mut Iter<'a, (PathBuf, String, Option<u32>, bool)>,
     ) {
         match block {
             NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
@@ -123,7 +124,7 @@ impl NoteBlockLinkApplier<'_> {
 
     fn apply_inlines<'a>(
         inlines: &mut [NoteInline],
-        iter: &mut std::slice::Iter<'a, (PathBuf, String, Option<u32>, bool)>,
+        iter: &mut Iter<'a, (PathBuf, String, Option<u32>, bool)>,
     ) {
         for inline in inlines {
             match inline {

@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use vmux_contract::knowledge::KNOWLEDGE_PAGE_URL;
+
 use super::{CodeDirectory, CodeLanding};
 
 struct PdfPageTarget<'a>(&'a str);
@@ -85,9 +87,7 @@ impl FilePageTarget {
         knowledge_landing: Option<&Path>,
         file_landing: Option<&Path>,
     ) -> Option<Self> {
-        if url.trim_end_matches('/')
-            == vmux_contract::knowledge::KNOWLEDGE_PAGE_URL.trim_end_matches('/')
-        {
+        if url.trim_end_matches('/') == KNOWLEDGE_PAGE_URL.trim_end_matches('/') {
             return Some(Self {
                 path: Some(knowledge_landing.unwrap_or(knowledge_root).to_path_buf()),
                 error: String::new(),

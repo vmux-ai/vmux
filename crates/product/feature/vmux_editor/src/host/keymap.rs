@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::Component;
 
 use crate::edit::command::{EditCommand, EditMode};
+use vmux_api::editor::KeyMapping;
 pub use vmux_api::editor::KeymapKind;
 
 pub mod mapping;
@@ -49,7 +50,7 @@ pub struct EditorKeymap(pub KeymapKind);
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct KeymapConfig {
     kind: KeymapKind,
-    maps: Vec<vmux_api::editor::KeyMapping>,
+    maps: Vec<KeyMapping>,
     leader: String,
 }
 
@@ -79,7 +80,7 @@ impl KeymapConfig {
         parser
     }
 
-    pub(super) fn initial_mode(&self) -> vmux_api::editor::EditMode {
+    pub(super) fn initial_mode(&self) -> EditMode {
         match self.kind {
             KeymapKind::Vscode => EditMode::Insert,
             KeymapKind::Vim => EditMode::Normal,

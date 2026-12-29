@@ -66,7 +66,7 @@ impl VimInput<'_> {
                 let count = self.take_count();
                 let mut cmds =
                     vec![self.op(Operator::ToggleCase, Target::Motion(Motion::Right, count))];
-                cmds.extend(std::iter::repeat_n(Move(Motion::RightBounded), count));
+                cmds.extend(repeat_n(Move(Motion::RightBounded), count));
                 cmds
             }),
             "p" | "P" => Some({

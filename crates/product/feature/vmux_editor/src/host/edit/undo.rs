@@ -171,11 +171,16 @@ impl From<(&mut History, &Rope, &[Selection], u64, bool, usize)> for HistoryTime
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
 
-    use crate::edit::{Document, EditCommand, EditMode};
-    use crate::host::editing::EditRequest;
     use bevy_app::prelude::*;
     use bevy_ecs::prelude::*;
+
+    use crate::edit::buffer::TextBuffer;
+    use crate::edit::{Document, EditCommand, EditMode};
+    use crate::host::editing::EditRequest;
+    use crate::host::editing::document::DocumentPlugin;
+    use crate::host::editing::input::InputPlugin;
 
     struct Doc {
         app: App,
@@ -185,14 +190,11 @@ mod tests {
     impl Doc {
         fn new(text: &str) -> Self {
             let mut app = App::new();
-            app.add_plugins((
-                crate::host::editing::document::DocumentPlugin,
-                crate::host::editing::input::InputPlugin,
-            ));
+            app.add_plugins((DocumentPlugin, InputPlugin));
             let entity = app
                 .world_mut()
                 .spawn(Document::new(
-                    std::path::PathBuf::from("history.txt"),
+                    PathBuf::from("history.txt"),
                     "Plain Text".into(),
                     text,
                     EditMode::Insert,
@@ -202,13 +204,9 @@ mod tests {
         }
 
         fn text(&self) -> String {
-            (self
-                .app
-                .world()
-                .get::<crate::edit::buffer::TextBuffer>(self.entity)
-                .unwrap())
-            .rope
-            .to_string()
+            (self.app.world().get::<TextBuffer>(self.entity).unwrap())
+                .rope
+                .to_string()
         }
 
         fn edit(&mut self, next: &str) {

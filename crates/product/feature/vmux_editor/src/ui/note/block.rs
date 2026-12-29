@@ -1,19 +1,18 @@
-use super::NoteSourceChunk;
-use super::inline::NoteCaret;
-use crate::ui::markdown::NoteLineChunk;
-use crate::ui::note_text::NoteText;
-use dioxus::html::geometry::ClientPoint;
 use std::collections::HashMap;
-use vmux_ui::dom::DomSelection;
 
+use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
+use vmux_api::editor::{CursorPos, KeymapKind, SelSpan};
 use vmux_contract::event::{CompletionItem, FilePanelPick, NoteBlock, NoteBlockKind};
 use vmux_git::event::GitLineStatus;
+use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::send;
 
-use super::NoteCursor;
-use super::inline::{NoteInlineNodes, RenderedNoteBlock};
-use crate::ui::markdown::{CaretStyle, ListEditLine, ListLineHit};
+use super::inline::{NoteCaret, NoteInlineNodes, RenderedNoteBlock};
+use super::{NoteCursor, NoteSourceChunk};
+use crate::text::DisplayCells;
+use crate::ui::markdown::{CaretStyle, ListEditLine, ListLineHit, NoteLineChunk};
+use crate::ui::note_text::NoteText;
 use crate::ui::text_style::GitLineTone;
 
 #[component]
@@ -22,10 +21,10 @@ pub(in crate::ui) fn NoteBlockView(
     diff_markers: ReadSignal<HashMap<u32, GitLineStatus>>,
     index: usize,
     editing: bool,
-    source_cursor: ReadSignal<vmux_api::editor::CursorPos>,
-    source_selections: ReadSignal<Vec<vmux_api::editor::SelSpan>>,
+    source_cursor: ReadSignal<CursorPos>,
+    source_selections: ReadSignal<Vec<SelSpan>>,
     note_diff_marker: Option<GitLineStatus>,
-    keymap: vmux_api::editor::KeymapKind,
+    keymap: KeymapKind,
     note_cursor: NoteCursor,
     mut note_dragging: Signal<bool>,
     comp_open: bool,
@@ -39,7 +38,7 @@ pub(in crate::ui) fn NoteBlockView(
     let current = if editing {
         *source_cursor.read()
     } else {
-        vmux_api::editor::CursorPos::default()
+        CursorPos::default()
     };
     let selections = if editing {
         source_selections.read().clone()
@@ -113,11 +112,11 @@ pub(in crate::ui) fn NoteBlockView(
             .lines()
             .nth(line.saturating_sub(start) as usize)
             .unwrap_or(raw);
-        let cells = crate::text::DisplayCells::from(full_line);
+        let cells = DisplayCells::from(full_line);
         let selection = selections
             .iter()
             .find(|selection| selection.line == line)
-            .map(|selection| vmux_api::editor::SelSpan {
+            .map(|selection| SelSpan {
                 line: selection.line,
                 row: selection.row,
                 start: (cells.char_at(selection.start) as u32).saturating_sub(prefix),

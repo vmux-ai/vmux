@@ -1,24 +1,26 @@
-use crate::host::editor::EditReadOnly;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use vmux_cef::prelude::Browsers;
-use vmux_ecs::{Dirty, UiPageReady};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{Changed, Commands};
 use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::media::MediaKind;
+use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
 use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled, WatchSuppressions};
+use vmux_ecs::{Dirty, UiPageReady};
 
-use super::editor::FileView;
+use super::directory::DirectoryPath;
+use super::editor::{EditReadOnly, EditorBundle, FileView, FileViewPath};
 use super::explorer::{ExplorerState, OutlineRows};
 pub(super) use super::file_loading::FileLoadTask;
+use super::file_loading::FileLoadingPlugin;
 use super::file_watch::{EditorFileWatchPlugin, Watch as EditorWatch};
 use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
+use crate::lsp::manager::{DiagSent, LintRan, LspStatusSent};
 
 pub(super) struct FileLifecyclePlugin;
 
@@ -40,36 +42,33 @@ pub(super) struct FileWriteSet;
 
 impl Plugin for FileLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            EditorFileWatchPlugin,
-            super::file_loading::FileLoadingPlugin,
-        ))
-        .configure_sets(Update, FileWriteSet.before(FileChangesSet))
-        .init_resource::<GitDocumentSequence>()
-        .add_message::<ExplorerDirsChanged>()
-        .configure_sets(
-            Update,
-            (
-                FileChangesPhase::SyncGit,
-                FileChangesPhase::ApplyGit,
-                FileChangesPhase::Reload,
+        app.add_plugins((EditorFileWatchPlugin, FileLoadingPlugin))
+            .configure_sets(Update, FileWriteSet.before(FileChangesSet))
+            .init_resource::<GitDocumentSequence>()
+            .add_message::<ExplorerDirsChanged>()
+            .configure_sets(
+                Update,
+                (
+                    FileChangesPhase::SyncGit,
+                    FileChangesPhase::ApplyGit,
+                    FileChangesPhase::Reload,
+                )
+                    .chain()
+                    .in_set(FileChangesSet),
             )
-                .chain()
-                .in_set(FileChangesSet),
-        )
-        .add_systems(Update, sync_file_git.in_set(FileChangesPhase::SyncGit))
-        .add_systems(Update, ApplyDeferred.in_set(FileChangesPhase::ApplyGit))
-        .add_systems(
-            Update,
-            (
-                publish_file_git_state,
-                drain_file_changes,
-                reload_changed_files,
+            .add_systems(Update, sync_file_git.in_set(FileChangesPhase::SyncGit))
+            .add_systems(Update, ApplyDeferred.in_set(FileChangesPhase::ApplyGit))
+            .add_systems(
+                Update,
+                (
+                    publish_file_git_state,
+                    drain_file_changes,
+                    reload_changed_files,
+                )
+                    .chain()
+                    .in_set(FileChangesPhase::Reload),
             )
-                .chain()
-                .in_set(FileChangesPhase::Reload),
-        )
-        .add_observer(reset_sent);
+            .add_observer(reset_sent);
     }
 }
 
@@ -176,8 +175,8 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<FileViewModeSent>()
         .remove::<FileKeymapSent>()
         .remove::<NoteSent>()
-        .remove::<crate::lsp::manager::LspStatusSent>()
-        .remove::<crate::lsp::manager::DiagSent>()
+        .remove::<LspStatusSent>()
+        .remove::<DiagSent>()
         .insert(Dirty::<ExplorerState>::new());
     if ParsedNote::supports(&file.path) {
         commands.entity(entity).insert(Dirty::<OutlineRows>::new());
@@ -245,7 +244,7 @@ fn reload_changed_files(
             .is_some_and(|browsers| browsers.can_emit_to(&entity));
 
         if file.path.is_dir() {
-            let entries = crate::host::directory::DirectoryPath(&file.path).read();
+            let entries = DirectoryPath(&file.path).read();
             commands
                 .entity(entity)
                 .insert(FileDir { entries })
@@ -253,19 +252,16 @@ fn reload_changed_files(
             continue;
         }
 
-        if let Some(kind) = vmux_api::media::MediaKind::from_path(&file.path.to_string_lossy()) {
+        if let Some(kind) = MediaKind::from_path(&file.path.to_string_lossy()) {
             if ready {
-                let mime = vmux_api::media::MediaKind::mime(&file.path.to_string_lossy())
+                let mime = MediaKind::mime(&file.path.to_string_lossy())
                     .unwrap_or("application/octet-stream")
                     .to_string();
-                let nonce = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                let nonce = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
                     .map(|duration| duration.as_millis())
                     .unwrap_or(0);
-                let url = format!(
-                    "{}&v={nonce}",
-                    crate::host::editor::FileViewPath(&file.path).raw_media_url()
-                );
+                let url = format!("{}&v={nonce}", FileViewPath(&file.path).raw_media_url());
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileMediaEvent {
@@ -286,12 +282,12 @@ fn reload_changed_files(
         }
         commands
             .entity(entity)
-            .remove::<crate::host::editor::EditorBundle>()
+            .remove::<EditorBundle>()
             .remove::<vmux_git::DiffSource>()
             .remove::<FileBuffer>()
             .remove::<FileLoadTask>()
             .remove::<FileInitialMetaSent>()
-            .remove::<crate::lsp::manager::LintRan>();
+            .remove::<LintRan>();
         if let Some(lsp_changes) = lsp_changes.as_mut() {
             lsp_changes.write(vmux_lsp::CloseDocument {
                 owner: entity,

@@ -1,3 +1,6 @@
+use vmux_api::input::KeyStroke;
+use vmux_contract::event::{FileConfigEdit, FilePropertyEdit};
+
 #[vmux_api::ui_event_variants(
     Copy,
     Eq,
@@ -47,19 +50,19 @@ pub(crate) struct DocumentFindInput {
 #[vmux_api::ui_event(Eq)]
 pub(crate) struct DocumentKeyInput {
     pub revision: u64,
-    pub stroke: vmux_api::input::KeyStroke,
+    pub stroke: KeyStroke,
 }
 
 #[vmux_api::ui_event(Eq)]
 pub(crate) struct DocumentPropertyInput {
     pub revision: u64,
-    pub edit: vmux_contract::event::FilePropertyEdit,
+    pub edit: FilePropertyEdit,
 }
 
 #[vmux_api::ui_event(Eq)]
 pub(crate) struct DocumentConfigInput {
     pub revision: u64,
-    pub edit: vmux_contract::event::FileConfigEdit,
+    pub edit: FileConfigEdit,
 }
 
 #[vmux_api::ui_event(Copy, Eq)]

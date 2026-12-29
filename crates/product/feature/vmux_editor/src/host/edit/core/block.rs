@@ -1,7 +1,9 @@
+use std::ops::Range;
+
 use super::*;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub(super) fn number_at_caret(&self) -> Option<(std::ops::Range<usize>, i64)> {
+    pub(super) fn number_at_caret(&self) -> Option<(Range<usize>, i64)> {
         let BufferCoords(line, col) = (self.buffer, self.primary().head).into();
         let base = LineStart::from((self.buffer, line)).0;
         let len = LineLength::from((self.buffer, line)).0;

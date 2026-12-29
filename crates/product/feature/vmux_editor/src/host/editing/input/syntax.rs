@@ -1,8 +1,10 @@
-use crate::host::markdown::ParsedNote;
+use std::iter::repeat_n;
+
 use bevy_ecs::prelude::*;
 use vmux_contract::event::NoteBlock;
 
 use crate::edit::{EditCommand, Motion};
+use crate::host::markdown::ParsedNote;
 use crate::keymap::KeyInput;
 
 #[derive(EntityEvent)]
@@ -110,7 +112,7 @@ impl From<(&mut Vec<EditCommand>, &[NoteBlock], u32)> for CommandBatch {
             } else {
                 EditCommand::Move(motion)
             };
-            commands.extend(std::iter::repeat_n(command, steps));
+            commands.extend(repeat_n(command, steps));
         }
         *batch = commands;
         Self

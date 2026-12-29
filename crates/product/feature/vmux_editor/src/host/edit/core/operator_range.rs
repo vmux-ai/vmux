@@ -5,7 +5,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn operator_span(
         &self,
         target: Target,
-    ) -> Option<(Vec<std::ops::Range<usize>>, RegisterKind)> {
+    ) -> Option<(Vec<Range<usize>>, RegisterKind)> {
         if target == Target::Selection && self.mode.value == EditMode::VisualBlock {
             let rows = self.block_rows();
             if rows.iter().all(|r| r.is_empty()) {
@@ -17,10 +17,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         Some((vec![range], kind))
     }
 
-    pub(super) fn operator_range(
-        &self,
-        target: Target,
-    ) -> Option<(std::ops::Range<usize>, RegisterKind)> {
+    pub(super) fn operator_range(&self, target: Target) -> Option<(Range<usize>, RegisterKind)> {
         match target {
             Target::Line(count) => Some((
                 self.line_span(self.primary().head, count),

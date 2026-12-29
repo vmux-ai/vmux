@@ -144,10 +144,9 @@ fn putting_in_normal_mode_lands_on_the_last_pasted_character() {
     let mut c_fixture = Fixture::new("ab\n");
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
-    c.registers.slots.insert(
-        crate::edit::register::Registers::UNNAMED,
-        RegisterValue::charwise("XY"),
-    );
+    c.registers
+        .slots
+        .insert(Registers::UNNAMED, RegisterValue::charwise("XY"));
     c.set_caret(0);
     c.apply(Fixture::put(false));
 
@@ -200,8 +199,7 @@ fn each_caret_keeps_its_own_column_through_a_short_line() {
         .iter()
         .map(|s| {
             {
-                let crate::host::edit::buffer::BufferCoords(line, col) =
-                    crate::host::edit::buffer::BufferCoords::from((&c.buffer, s.head));
+                let BufferCoords(line, col) = BufferCoords::from((&c.buffer, s.head));
                 (line, col)
             }
             .1
@@ -251,8 +249,7 @@ fn a_sweep_leaves_the_active_caret_where_it_was() {
     c.apply(EditCommand::InsertText(">".into()));
     c.apply(EditCommand::CollapseCarets);
     let (line, _) = {
-        let crate::host::edit::buffer::BufferCoords(line, col) =
-            crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+        let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
         (line, col)
     };
     assert_eq!(line, 2, "the caret the gesture ended on");
@@ -262,13 +259,7 @@ fn a_sweep_leaves_the_active_caret_where_it_was() {
 fn adding_a_caret_past_the_last_row_adds_nothing() {
     let mut c_fixture = Fixture::new("ab\ncd\n");
     let mut c = c_fixture.core();
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(2, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(2, 0))).0);
     c.apply(EditCommand::AddCaretVertically(VerticalDirection::Down));
     assert_eq!(c.caret_count(), 1);
 }
@@ -411,35 +402,21 @@ fn word_next_motion() {
 fn bounded_horizontal_motion_stays_on_the_current_line() {
     let mut c_fixture = Fixture::new("ab\ncd");
     let mut c = c_fixture.core();
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 0))).0);
     c.apply(EditCommand::Move(Motion::LeftBounded));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 0)
     );
 
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(0, 1),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(0, 1))).0);
     c.apply(EditCommand::Move(Motion::RightBounded));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 1)
@@ -452,18 +429,11 @@ fn normal_mode_clamps_every_cursor_target_to_a_line_cell() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
 
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(0, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(0, 0))).0);
     c.apply(EditCommand::Move(Motion::LineEnd));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 1)
@@ -472,8 +442,7 @@ fn normal_mode_clamps_every_cursor_target_to_a_line_cell() {
     c.apply(EditCommand::Move(Motion::DocEnd));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 1)
@@ -482,26 +451,18 @@ fn normal_mode_clamps_every_cursor_target_to_a_line_cell() {
     c.apply(EditCommand::Move(Motion::WordNext));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (1, 1)
     );
 
     c.mode.value = EditMode::Insert;
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(0, 2),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(0, 2))).0);
     c.apply(EditCommand::SetMode(EditMode::Normal));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 1)
@@ -512,18 +473,11 @@ fn normal_mode_clamps_every_cursor_target_to_a_line_cell() {
 fn paragraph_motion_moves_between_visible_paragraph_starts() {
     let mut c_fixture = Fixture::new("one\ntwo\n\nthree\nfour\n\nfive\n");
     let mut c = c_fixture.core();
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(1, 2),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(1, 2))).0);
     c.apply(EditCommand::Move(Motion::ParagraphNext));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (3, 0)
@@ -531,8 +485,7 @@ fn paragraph_motion_moves_between_visible_paragraph_starts() {
     c.apply(EditCommand::Move(Motion::ParagraphPrev));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 0)
@@ -541,25 +494,17 @@ fn paragraph_motion_moves_between_visible_paragraph_starts() {
     c.apply(EditCommand::Move(Motion::ParagraphPrev));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (0, 0)
     );
 
-    c.set_caret(
-        crate::host::edit::buffer::BufferOffset::from((
-            &c.buffer,
-            crate::host::edit::buffer::BufferCoords(6, 0),
-        ))
-        .0,
-    );
+    c.set_caret(BufferOffset::from((&c.buffer, BufferCoords(6, 0))).0);
     c.apply(EditCommand::Move(Motion::ParagraphNext));
     assert_eq!(
         {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((&c.buffer, c.primary().head));
+            let BufferCoords(line, col) = BufferCoords::from((&c.buffer, c.primary().head));
             (line, col)
         },
         (6, 0)

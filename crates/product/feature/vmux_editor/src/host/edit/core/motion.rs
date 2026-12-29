@@ -1,4 +1,5 @@
 use super::*;
+use crate::fold::{FoldState, FoldView};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn resolve_motion(&self, from: usize, motion: Motion) -> usize {
@@ -79,18 +80,13 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         }
     }
 
-    pub fn autoscroll_rows(
-        &self,
-        top: u32,
-        rows: u16,
-        folds: &crate::fold::FoldState,
-    ) -> Option<u32> {
+    pub fn autoscroll_rows(&self, top: u32, rows: u16, folds: &FoldState) -> Option<u32> {
         if rows == 0 {
             return None;
         }
         let total = LineCount::from(&self.buffer.rope).0 as u32;
         let BufferCoords(line, _) = (self.buffer, self.primary().head).into();
-        let row = crate::host::fold::FoldView::from((folds, total)).buffer_to_row(line as u32);
+        let row = FoldView::from((folds, total)).buffer_to_row(line as u32);
         if row < top {
             Some(row)
         } else if row >= top + rows as u32 {

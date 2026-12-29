@@ -1,11 +1,14 @@
-use crate::host::editor::Edit;
-use crate::rope::{LineCount, LineSlice, Rope};
+use std::iter::repeat_n;
+
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{FileIndent, FileLineEnding, FileShapeEvent, FileShapeSet};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+
+use crate::host::editing::document::ReshapeRequest;
+use crate::host::editor::{Edit, FileView};
+use crate::rope::{LineCount, LineSlice, Rope};
 
 pub(super) struct ShapePlugin;
 
@@ -96,10 +99,10 @@ impl BufferShape {
             let levels = columns / stop;
             let remainder = columns % stop;
             if self.indent.spaces {
-                out.extend(std::iter::repeat_n(' ', levels * step + remainder));
+                out.extend(repeat_n(' ', levels * step + remainder));
             } else {
-                out.extend(std::iter::repeat_n('\t', levels));
-                out.extend(std::iter::repeat_n(' ', remainder));
+                out.extend(repeat_n('\t', levels));
+                out.extend(repeat_n(' ', remainder));
             }
             out.push_str(body.get(lead..).unwrap_or_default());
             if terminated {
@@ -130,7 +133,7 @@ impl BufferShape {
 
 fn file_set(
     trigger: On<UiEvent<FileShapeSet>>,
-    mut views: Query<(Edit, Has<crate::host::editor::FileView>)>,
+    mut views: Query<(Edit, Has<FileView>)>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -144,7 +147,7 @@ fn file_set(
         line_ending: wanted.line_ending,
     };
     edit.set_shape(shape);
-    commands.trigger(crate::host::editing::document::ReshapeRequest {
+    commands.trigger(ReshapeRequest {
         entity,
         document: Some(edit.core.revision.identity),
         shape,

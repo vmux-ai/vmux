@@ -1,10 +1,12 @@
 use std::collections::HashMap;
+use std::mem;
 use std::sync::OnceLock;
 
 use syntect::highlighting::Highlighter;
 use syntect::parsing::ScopeStack;
 use vmux_contract::event::StyledSpan;
 
+use crate::host::highlight::Highlighter as EditorHighlighter;
 pub use vmux_lsp::semantic::{DeltaTokens, SemanticKind, SemanticLegend, SemanticToken};
 
 #[derive(Default)]
@@ -59,7 +61,7 @@ impl SemanticHighlight {
                 let colour = overrides[at.min(overrides.len() - 1)];
                 if started && colour != run_colour {
                     out.push(StyledSpan {
-                        text: std::mem::take(&mut run),
+                        text: mem::take(&mut run),
                         fg: run_colour.unwrap_or(span.fg),
                         bold: span.bold,
                         italic: span.italic,
@@ -95,7 +97,7 @@ impl SemanticHighlight {
         static LIGHT: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
         let cell = if dark { &DARK } else { &LIGHT };
         *cell.get_or_init(|| {
-            let theme = crate::host::highlight::Highlighter::theme(dark);
+            let theme = EditorHighlighter::theme(dark);
             let highlighter = Highlighter::new(theme);
             let mut out = [[0u8; 3]; 7];
             for (slot, kind) in SemanticKind::ALL.iter().enumerate() {

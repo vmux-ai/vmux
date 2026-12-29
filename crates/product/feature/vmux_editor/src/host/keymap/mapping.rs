@@ -1,3 +1,5 @@
+use vmux_api::editor::KeyMapping;
+
 use crate::edit::command::EditMode;
 use crate::keymap::{KeyInput, Mods};
 
@@ -132,7 +134,7 @@ pub(crate) struct Mappings {
 }
 
 impl Mappings {
-    pub(crate) fn new(specs: &[vmux_api::editor::KeyMapping], leader: &str) -> Self {
+    pub(crate) fn new(specs: &[KeyMapping], leader: &str) -> Self {
         let entries = specs
             .iter()
             .filter_map(|spec| {
@@ -187,8 +189,8 @@ mod tests {
     use super::*;
 
     impl Mappings {
-        fn spec(mode: &str, lhs: &str, rhs: &str) -> vmux_api::editor::KeyMapping {
-            vmux_api::editor::KeyMapping {
+        fn spec(mode: &str, lhs: &str, rhs: &str) -> KeyMapping {
+            KeyMapping {
                 mode: mode.into(),
                 lhs: lhs.into(),
                 rhs: rhs.into(),

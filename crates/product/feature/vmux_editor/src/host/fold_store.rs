@@ -16,8 +16,9 @@ use vmux_profile::{ActiveProfile, ProfileDirectories};
 
 use super::editor::FileView;
 use super::file_lifecycle::EditorFileLoadedSet;
-use super::fold::FoldState;
+use super::fold::{FoldReconciled, FoldState};
 use super::viewport::{CursorRenderRequest, ViewportRenderRequest};
+use crate::edit::buffer::TextBuffer;
 
 pub(super) struct FoldStorePlugin;
 
@@ -66,12 +67,7 @@ fn bind(
 
 fn attach(
     If(root): If<Single<(&Root, &Scope), With<ActiveProfile>>>,
-    views: Populated<(
-        Entity,
-        &FileView,
-        Ref<crate::edit::buffer::TextBuffer>,
-        Option<&Binding>,
-    )>,
+    views: Populated<(Entity, &FileView, Ref<TextBuffer>, Option<&Binding>)>,
     mut commands: Commands,
 ) {
     let (path, scope) = root.into_inner();
@@ -196,7 +192,7 @@ fn project(
             continue;
         }
         editor.folds.collapsed = projected.iter().copied().collect();
-        let _ = crate::host::fold::FoldReconciled::from(&mut *editor.folds);
+        let _ = FoldReconciled::from(&mut *editor.folds);
         editor.sync_fold_view();
         binding.projected = projected;
         binding.revision = revision;

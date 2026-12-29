@@ -7,6 +7,7 @@ use vmux_ui::components::page::PageSidebarToggle;
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::motion::Motion;
 
 use super::explorer::{ExplorerPanel, SidebarView};
 use super::key::FileKeys;
@@ -95,7 +96,7 @@ pub(super) fn ExplorerSidebar(
     let keys = use_context::<FileKeys>();
     let open = (pane.visible)();
     let panel_width = pane.rendered_width();
-    let duration = vmux_ui::motion::Motion::LAYOUT_MS;
+    let duration = Motion::LAYOUT_MS;
     let wrapper_width = if open { panel_width } else { 0 };
     let wrapper_style = format!(
         "--vmux-sidebar-motion-ms:{duration}ms;width:min({wrapper_width}px,32vw);min-width:0px;"

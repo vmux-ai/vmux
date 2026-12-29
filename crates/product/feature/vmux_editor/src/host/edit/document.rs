@@ -10,6 +10,8 @@ use super::core::{CaretMemory, Group};
 use super::register::Registers;
 use super::search::Search;
 use super::undo::History;
+use crate::fold::{FoldState, FoldView};
+use crate::keymap::vim::VimKeymap;
 use crate::rope::LineCount;
 
 #[derive(Bundle)]
@@ -24,14 +26,14 @@ pub struct Document {
     pub search: SearchState,
     pub navigation: Navigation,
     pub registers: Registers,
-    pub input: crate::keymap::vim::VimKeymap,
+    pub input: VimKeymap,
 }
 
 impl Document {
     pub fn new(path: PathBuf, language: String, text: &str, mode: EditMode) -> Self {
         let buffer = TextBuffer::from_text(path, language, text);
-        let fold_view = crate::fold::FoldView::from((
-            &crate::fold::FoldState::default(),
+        let fold_view = FoldView::from((
+            &FoldState::default(),
             LineCount::from(&buffer.rope).0 as u32,
         ));
         let tree = History::new(buffer.rope.clone(), vec![Selection::caret(0)], 0);
@@ -61,7 +63,7 @@ impl Document {
             search: SearchState::default(),
             navigation: Navigation::default(),
             registers: Registers::default(),
-            input: crate::keymap::vim::VimKeymap::default(),
+            input: VimKeymap::default(),
         }
     }
 }
@@ -105,7 +107,7 @@ pub struct Mode {
 pub struct Viewport {
     pub rows: u16,
     pub top_row: u32,
-    pub fold_view: crate::fold::FoldView,
+    pub fold_view: FoldView,
 }
 
 #[derive(Component)]

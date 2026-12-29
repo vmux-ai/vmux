@@ -1,31 +1,34 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 #[cfg(feature = "host")]
-use vmux_feature::settings::SettingsSection;
+use ron::ser;
+use serde::{Deserialize, Serialize};
+use vmux_api::editor::{KeyMapping, KeymapKind, TreeWidth, WordWrap};
+#[cfg(feature = "host")]
+use vmux_feature::settings::{SettingsError, SettingsSection};
 
-pub const EXPLORER_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
-pub const EXPLORER_MIN_WIDTH: u32 = vmux_api::editor::TreeWidth::MIN;
-pub const EXPLORER_MAX_WIDTH: u32 = vmux_api::editor::TreeWidth::MAX;
+pub const EXPLORER_DEFAULT_WIDTH: u32 = TreeWidth::DEFAULT;
+pub const EXPLORER_MIN_WIDTH: u32 = TreeWidth::MIN;
+pub const EXPLORER_MAX_WIDTH: u32 = TreeWidth::MAX;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "host", derive(bevy_ecs::prelude::Component))]
 #[serde(default)]
 pub struct EditorSettings {
-    pub keymap: vmux_api::editor::KeymapKind,
-    pub word_wrap: vmux_api::editor::WordWrap,
+    pub keymap: KeymapKind,
+    pub word_wrap: WordWrap,
     pub word_wrap_column: u16,
     pub lsp: LspSettings,
     pub explorer: ExplorerSettings,
     pub leader: String,
-    pub mappings: Vec<vmux_api::editor::KeyMapping>,
+    pub mappings: Vec<KeyMapping>,
 }
 
 impl Default for EditorSettings {
     fn default() -> Self {
         Self {
-            keymap: vmux_api::editor::KeymapKind::default(),
-            word_wrap: vmux_api::editor::WordWrap::default(),
+            keymap: KeymapKind::default(),
+            word_wrap: WordWrap::default(),
             word_wrap_column: 80,
             lsp: LspSettings::default(),
             explorer: ExplorerSettings::default(),
@@ -39,37 +42,28 @@ impl Default for EditorSettings {
 impl SettingsSection for EditorSettings {
     const KEY: Option<&'static str> = Some("editor");
 
-    fn sparse_ron_entries(
-        &self,
-        default: &Self,
-    ) -> Result<Vec<(String, String)>, vmux_feature::settings::SettingsError> {
-        let cur_json = serde_json::to_value(self).map_err(|error| {
-            vmux_feature::settings::SettingsError::JsonCodecFailed(error.to_string())
-        })?;
-        let def_json = serde_json::to_value(default).map_err(|error| {
-            vmux_feature::settings::SettingsError::JsonCodecFailed(error.to_string())
-        })?;
+    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, SettingsError> {
+        let cur_json = serde_json::to_value(self)
+            .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
+        let def_json = serde_json::to_value(default)
+            .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
         if cur_json == def_json {
             return Ok(Vec::new());
         }
         let mut fields = Vec::new();
         let pairs: [(&str, Result<String, ron::Error>); 7] = [
-            ("keymap", ron::ser::to_string(&self.keymap)),
-            ("word_wrap", ron::ser::to_string(&self.word_wrap)),
-            (
-                "word_wrap_column",
-                ron::ser::to_string(&self.word_wrap_column),
-            ),
-            ("lsp", ron::ser::to_string(&self.lsp)),
-            ("explorer", ron::ser::to_string(&self.explorer)),
-            ("leader", ron::ser::to_string(&self.leader)),
-            ("mappings", ron::ser::to_string(&self.mappings)),
+            ("keymap", ser::to_string(&self.keymap)),
+            ("word_wrap", ser::to_string(&self.word_wrap)),
+            ("word_wrap_column", ser::to_string(&self.word_wrap_column)),
+            ("lsp", ser::to_string(&self.lsp)),
+            ("explorer", ser::to_string(&self.explorer)),
+            ("leader", ser::to_string(&self.leader)),
+            ("mappings", ser::to_string(&self.mappings)),
         ];
         for (key, encoded) in pairs {
             if cur_json.get(key) != def_json.get(key) {
-                let encoded = encoded.map_err(|error| {
-                    vmux_feature::settings::SettingsError::RonSerializeFailed(error.to_string())
-                })?;
+                let encoded = encoded
+                    .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
                 fields.push(format!("{key}: {encoded}"));
             }
         }
@@ -127,7 +121,6 @@ pub struct LspServerOverride {
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
-    use vmux_api::editor::{KeymapKind, WordWrap};
     use vmux_feature::settings::RawRonFields;
 
     #[test]

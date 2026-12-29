@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
 
@@ -5,7 +7,7 @@ impl EditCoreItem<'_, '_> {
     pub(super) fn apply_block_operator(
         &mut self,
         operator: Operator,
-        rows: &[std::ops::Range<usize>],
+        rows: &[Range<usize>],
         register: Option<char>,
     ) -> (bool, Option<RegisterValue>) {
         let text = rows

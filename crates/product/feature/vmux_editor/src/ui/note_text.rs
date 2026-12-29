@@ -1,7 +1,10 @@
+use vmux_api::editor::SelSpan;
 use vmux_markdown::InlineSource;
 pub(super) use vmux_markdown::{
     InlineSpanKind as NoteInlineKind, InlineSpanNode as NoteInlineNode,
 };
+
+use crate::text::DisplayCells;
 
 #[derive(Clone, Copy)]
 pub(super) struct NoteText<'a> {
@@ -27,7 +30,7 @@ impl<'a> NoteText<'a> {
             .unwrap_or_default();
         let mut cells = 0;
         for character in text.chars().take(column as usize) {
-            cells += crate::text::DisplayCells::width_of(character);
+            cells += DisplayCells::width_of(character);
         }
         (line, cells)
     }
@@ -57,7 +60,7 @@ impl<'a> NoteText<'a> {
     pub(super) fn selection_ranges(
         self,
         start_line: u32,
-        selections: &[vmux_api::editor::SelSpan],
+        selections: &[SelSpan],
     ) -> Vec<(u32, u32)> {
         let lines = self.source.split('\n').collect::<Vec<_>>();
         let mut ranges = Vec::new();
@@ -67,7 +70,7 @@ impl<'a> NoteText<'a> {
                 continue;
             }
             let line_text = lines[(selection.line - start_line) as usize];
-            let cells = crate::text::DisplayCells::from(line_text);
+            let cells = DisplayCells::from(line_text);
             let start_col = cells.char_at(selection.start) as u32;
             let start = self.offset(start_line, selection.line, start_col);
             let end_col = if selection.end == u32::MAX {

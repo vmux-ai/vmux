@@ -1,3 +1,4 @@
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use vmux_cef::prelude::Browsers;
@@ -96,7 +97,7 @@ fn publish_diff(
             continue;
         }
         let current = edit.core.buffer.rope.to_string();
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut hasher = DefaultHasher::new();
         baseline.content.hash(&mut hasher);
         current.hash(&mut hasher);
         let hash = hasher.finish();

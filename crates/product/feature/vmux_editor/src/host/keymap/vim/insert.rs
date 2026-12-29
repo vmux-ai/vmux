@@ -62,7 +62,7 @@ impl VimInput<'_> {
         let mut cmds = Vec::new();
         if self.parser.block_insert.take().is_some() {
             cmds.push(FinishBlockInsert {
-                text: std::mem::take(&mut self.parser.block_text),
+                text: mem::take(&mut self.parser.block_text),
             });
         }
         cmds.push(Move(Motion::LeftBounded));
@@ -100,7 +100,7 @@ impl VimInput<'_> {
         }
         if self.parser.in_change {
             if self.mode == EditMode::Normal {
-                self.parser.last_change = std::mem::take(&mut self.parser.pending_change);
+                self.parser.last_change = mem::take(&mut self.parser.pending_change);
                 self.parser.in_change = false;
             }
         } else if self.mode == EditMode::Normal && self.is_idle() {

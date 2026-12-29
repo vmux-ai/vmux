@@ -1,15 +1,19 @@
-use crate::host::editor::EditReadOnly;
+use std::fmt;
+use std::path::Path;
+use std::str;
+
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::Encoding;
 use vmux_contract::event::{FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use crate::host::editor::FileView;
+use crate::host::editing::effects::SaveRequest;
+use crate::host::editor::{EditReadOnly, EditorBundle, FileView};
 use crate::host::file_lifecycle::{FileBuffer, FileLoadTask, ForcedEncoding};
 use crate::host::status::FileInitialMetaSent;
+use crate::lsp::manager::LintRan;
 use crate::platform::BoundedRegularFile;
 
 pub(super) struct EncodingPlugin;
@@ -42,12 +46,12 @@ fn reopen_with(
             path: view.path.clone(),
             encoding,
         })
-        .remove::<crate::host::editor::EditorBundle>()
+        .remove::<EditorBundle>()
         .remove::<vmux_git::DiffSource>()
         .remove::<FileBuffer>()
         .remove::<FileLoadTask>()
         .remove::<FileInitialMetaSent>()
-        .remove::<crate::lsp::manager::LintRan>();
+        .remove::<LintRan>();
     if let Some(lsp_changes) = lsp_changes.as_mut() {
         lsp_changes.write(vmux_lsp::CloseDocument {
             owner: entity,
@@ -65,7 +69,7 @@ fn save_with(
     let Ok(edit) = editors.get(entity) else {
         return;
     };
-    commands.trigger(crate::host::editing::effects::SaveRequest {
+    commands.trigger(SaveRequest {
         entity,
         document: Some(edit.core.revision.identity),
         encoding: Some(trigger.event().payload.encoding),
@@ -86,7 +90,7 @@ impl DecodedText {
     const BOM_UTF16LE: [u8; 2] = [0xFF, 0xFE];
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
 
-    pub fn read(path: &std::path::Path) -> Option<Self> {
+    pub fn read(path: &Path) -> Option<Self> {
         let file = BoundedRegularFile::try_from((path, 10 * 1024 * 1024)).ok()?;
         Self::try_from(file.0?.as_slice()).ok()
     }
@@ -203,16 +207,12 @@ impl DecodedText {
             return false;
         }
         let point = u32::from(ch);
-        if point < 0x20 || (0x7F..=0x9F).contains(&point) {
-            return true;
-        }
-        if (0xE000..=0xF8FF).contains(&point) || (0xF0000..=0x10FFFF).contains(&point) {
-            return true;
-        }
-        if (0xFDD0..=0xFDEF).contains(&point) {
-            return true;
-        }
-        point & 0xFFFE == 0xFFFE
+        point < 0x20
+            || (0x7F..=0x9F).contains(&point)
+            || (0xE000..=0xF8FF).contains(&point)
+            || (0xF0000..=0x10FFFF).contains(&point)
+            || (0xFDD0..=0xFDEF).contains(&point)
+            || point & 0xFFFE == 0xFFFE
     }
 
     fn charset(encoding: FileEncoding) -> &'static Encoding {
@@ -243,7 +243,7 @@ impl TryFrom<&[u8]> for DecodedText {
             let encoding = Self::sniff_utf16(bytes).ok_or(())?;
             return Ok(Self::forced(bytes, encoding));
         }
-        if let Ok(text) = std::str::from_utf8(bytes) {
+        if let Ok(text) = str::from_utf8(bytes) {
             return Ok(Self {
                 text: text.to_string(),
                 encoding: FileEncoding::Utf8,
@@ -259,8 +259,8 @@ pub struct Unmappable {
     pub encoding: FileEncoding,
 }
 
-impl std::fmt::Display for Unmappable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Unmappable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
             "{:?} (U+{:04X}) cannot be written as {}",
