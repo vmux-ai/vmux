@@ -1,5 +1,4 @@
 use core::ffi::c_void;
-use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind};
@@ -9,6 +8,8 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+
+use vmux_path::EnvText;
 
 use super::{
     DeviceInode, DirectoryLocation, ExclusiveMove, ExclusiveRenameAt, LinkTargetAt,
@@ -307,7 +308,7 @@ impl TryFrom<(&File, &Path, &OsStr)> for SymlinkedAt {
 
 impl From<&str> for ResolvedExecutable {
     fn from(program: &str) -> Self {
-        let pathext = Win32PathExtList::from_env_value(env::var("PATHEXT").ok().as_deref());
+        let pathext = Win32PathExtList::from_env_value(EnvText::from("PATHEXT").0.as_deref());
         if program.contains(['/', '\\']) {
             return Self(
                 pathext

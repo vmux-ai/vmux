@@ -20,19 +20,30 @@ pub(super) struct AcpInventoryPlugin;
 
 impl Plugin for AcpInventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(observe).add_systems(
-            Update,
-            (
-                directories,
-                receipts,
-                publish_receipts,
-                ApplyDeferred,
-                publish,
+        app.add_observer(observe)
+            .configure_sets(
+                Update,
+                (Phase::Read, Phase::Publish)
+                    .chain()
+                    .in_set(vmux_ecs::ToolOperationSet::Observe),
             )
-                .chain()
-                .in_set(vmux_ecs::ToolOperationSet::Observe),
-        );
+            .add_systems(
+                Update,
+                (directories, receipts, publish_receipts)
+                    .chain()
+                    .in_set(Phase::Read),
+            )
+            .add_systems(
+                Update,
+                (ApplyDeferred, publish).chain().in_set(Phase::Publish),
+            );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Read,
+    Publish,
 }
 
 #[derive(Component)]
@@ -160,7 +171,7 @@ fn directories(
                 ChildOf(entity),
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
-                OperationBundle::try_new("acp.receipt").unwrap().running(),
+                OperationBundle::named("acp.receipt").running(),
                 ReadFile {
                     path: entry.path.join("vmux-receipt.json"),
                     limit: 1024 * 1024,

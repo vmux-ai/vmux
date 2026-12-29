@@ -19,21 +19,31 @@ pub(super) struct CollectPlugin;
 
 impl Plugin for CollectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                store_lease,
-                resolve,
-                manifest,
-                lease,
-                poll_lease,
-                schedule,
-                poll_credentials,
-            )
+            (Phase::Manifest, Phase::Credentials)
                 .chain()
                 .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (store_lease, resolve, manifest)
+                .chain()
+                .in_set(Phase::Manifest),
+        )
+        .add_systems(
+            Update,
+            (lease, poll_lease, schedule, poll_credentials)
+                .chain()
+                .in_set(Phase::Credentials),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Manifest,
+    Credentials,
 }
 
 fn store_lease(

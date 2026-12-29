@@ -1,10 +1,9 @@
-use std::env;
-
 use serde::{Deserialize, Serialize};
 use vmux_api::avatar::IdenticonVariant;
 pub use vmux_contract::ColorScheme;
 use vmux_feature::settings::SettingsSection;
 pub use vmux_feature::settings::{DefaultShell, MonospaceFont};
+use vmux_path::EnvText;
 use vmux_ui::theme::ThemePreset;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -72,6 +71,10 @@ pub(super) struct ProcessDefaultShell;
 
 impl From<ProcessDefaultShell> for DefaultShell {
     fn from(_: ProcessDefaultShell) -> Self {
-        Self(env::var("SHELL").unwrap_or_else(|_| Self::default().0))
+        Self(
+            EnvText::from("SHELL")
+                .0
+                .unwrap_or_else(|| Self::default().0),
+        )
     }
 }

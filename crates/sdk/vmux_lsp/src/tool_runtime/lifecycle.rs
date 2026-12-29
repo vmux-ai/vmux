@@ -20,25 +20,40 @@ pub(super) struct LifecyclePlugin;
 
 impl Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (Phase::Cancel, Phase::Advance)
+                .chain()
+                .before(package::InstallSet)
+                .before(vmux_job::JobSet::Submit),
+        )
+        .add_systems(
             Update,
             (
                 (
                     cancel::<InstallRequest>,
                     cancel::<UpdateRequest>,
                     cancel::<UninstallRequest>,
-                )
-                    .in_set(vmux_ecs::ToolOperationSet::Cancel),
-                cancel_configuration.in_set(vmux_ecs::ToolOperationSet::Cancel),
-                prepared,
-                removed,
-                configured,
+                ),
+                cancel_configuration,
             )
                 .chain()
-                .before(package::InstallSet)
-                .before(vmux_job::JobSet::Submit),
+                .in_set(vmux_ecs::ToolOperationSet::Cancel)
+                .in_set(Phase::Cancel),
+        )
+        .add_systems(
+            Update,
+            (prepared, removed, configured)
+                .chain()
+                .in_set(Phase::Advance),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Cancel,
+    Advance,
 }
 
 fn cancel<R: Clone + Send + Sync + 'static>(

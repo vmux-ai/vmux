@@ -1,8 +1,7 @@
-use std::env;
-
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Component, Entity, MessageReader, Name, Resource, Single, With};
 use vmux_ecs::notify::OsNotify;
+use vmux_path::EnvText;
 
 use crate::platform::{
     NotificationAuthRequested, NotificationBatch, PlatformQuery, PostedNotifications,
@@ -17,16 +16,17 @@ struct ProcessNotificationEnv;
 
 impl From<ProcessNotificationEnv> for NotificationEnvConfig {
     fn from(_: ProcessNotificationEnv) -> Self {
-        let mut disabled = false;
-        for (key, value) in env::vars() {
-            if matches!(
-                key.as_str(),
-                "VMUX_DISABLE_NOTIFICATIONS" | "VMUX_TEST" | "VMUX_DEMO_ISOLATED"
-            ) && (value == "1" || value.eq_ignore_ascii_case("true"))
-            {
-                disabled = true;
-            }
-        }
+        let disabled = [
+            "VMUX_DISABLE_NOTIFICATIONS",
+            "VMUX_TEST",
+            "VMUX_DEMO_ISOLATED",
+        ]
+        .into_iter()
+        .any(|key| {
+            EnvText::from(key)
+                .0
+                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        });
         Self { disabled }
     }
 }
