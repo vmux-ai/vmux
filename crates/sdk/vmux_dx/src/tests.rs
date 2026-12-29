@@ -1,9 +1,13 @@
-use super::*;
-use crate::steps::ResolvedIdentity;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
+use std::process::{self, Command};
 use std::time::{Duration, Instant};
+
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Cwd, OperationBundle};
+
+use super::*;
+use crate::steps::ResolvedIdentity;
 
 mod cargo_steps;
 mod workflows;
@@ -77,16 +81,16 @@ impl Fixture {
                 return *code;
             }
             assert!(Instant::now() < deadline, "operation did not finish");
-            std::thread::park_timeout(Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
 
-    pub(super) fn program(&self, name: &str, script: &str) -> std::path::PathBuf {
+    pub(super) fn program(&self, name: &str, script: &str) -> PathBuf {
         let directory = self.directory.path().join("tools");
-        std::fs::create_dir_all(&directory).unwrap();
+        fs::create_dir_all(&directory).unwrap();
         let path = directory.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
         path
     }
 
@@ -150,9 +154,9 @@ exit "${VMUX_CARGO_FIXTURE_EXIT:-0}"
 #[test]
 fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_overrides() {
     let mut fixture = Fixture::new();
-    if std::env::var_os("VMUX_LOCK_BORROWER_TEST").is_some() {
-        let root = std::path::PathBuf::from(std::env::var_os("VMUX_BUILD_STORAGE_ROOT").unwrap());
-        let target = std::path::PathBuf::from(std::env::var_os("VMUX_TARGET_LOCK_TARGET").unwrap());
+    if env::var_os("VMUX_LOCK_BORROWER_TEST").is_some() {
+        let root = PathBuf::from(env::var_os("VMUX_BUILD_STORAGE_ROOT").unwrap());
+        let target = PathBuf::from(env::var_os("VMUX_TARGET_LOCK_TARGET").unwrap());
         let storage = Storage::new(policy::Policy::environment().unwrap());
         fixture
             .app
@@ -189,14 +193,14 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
         .unwrap()
         .clone();
     let held = TargetLock::acquire(&checkout.root, &checkout.target).unwrap();
-    let child = std::process::Command::new(std::env::current_exe().unwrap())
+    let child = Command::new(env::current_exe().unwrap())
         .args([
             "--exact",
             "tests::lock_inheritance_uses_the_process_contract_and_rejects_configuration_overrides",
             "--nocapture",
         ])
         .env("VMUX_LOCK_BORROWER_TEST", "1")
-        .env("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string())
+        .env("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string())
         .env("VMUX_BUILD_STORAGE_ROOT", &checkout.root)
         .env("VMUX_TARGET_LOCK_TARGET", &checkout.target)
         .output()
@@ -250,7 +254,7 @@ fn lock_inheritance_uses_the_process_contract_and_rejects_configuration_override
 fn typed_tool_uses_the_selected_program_and_website_working_directory() {
     let mut fixture = Fixture::new();
     let root = fixture.directory.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join("website")).unwrap();
+    fs::create_dir_all(root.join("website")).unwrap();
     let mut settings = fixture
         .app
         .world_mut()
@@ -274,7 +278,7 @@ fn typed_tool_uses_the_selected_program_and_website_working_directory() {
     ));
     assert_eq!(fixture.result(), 0);
     assert_eq!(
-        std::fs::read_to_string(root.join("selected-cwd"))
+        fs::read_to_string(root.join("selected-cwd"))
             .unwrap()
             .trim(),
         root.join("website").display().to_string()

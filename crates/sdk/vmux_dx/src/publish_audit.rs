@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+#[cfg(feature = "development")]
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "development")]
 use std::process::Command;
@@ -311,7 +313,7 @@ impl<'a> PublishRunner<'a> {
         let mut command = self.environment.command(
             self.environment
                 .get("CARGO_BIN")
-                .unwrap_or(std::ffi::OsStr::new("cargo")),
+                .unwrap_or(OsStr::new("cargo")),
             self.root,
         );
         command.current_dir(self.root).args(args);

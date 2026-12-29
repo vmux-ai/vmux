@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use quote::ToTokens;
@@ -117,7 +118,7 @@ fn vmux_cli_agent_directory_has_no_manual_feature_routes_or_tool_literals() {
         agent_dir.join("route.rs"),
         agent_dir.join("format.rs"),
     ] {
-        let Ok(source) = std::fs::read_to_string(&candidate) else {
+        let Ok(source) = fs::read_to_string(&candidate) else {
             continue;
         };
         let Ok(file) = syn::parse_file(&source) else {
@@ -496,7 +497,7 @@ fn is_cfg_test_item(item: &Item) -> bool {
 }
 
 fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
@@ -522,7 +523,7 @@ fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
         };
-        if let Ok(source) = std::fs::read_to_string(&path) {
+        if let Ok(source) = fs::read_to_string(&path) {
             visit_file(rel, &source);
         }
     }

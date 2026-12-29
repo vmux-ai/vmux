@@ -1,5 +1,7 @@
 use std::ffi::{OsStr, OsString};
+use std::mem;
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -204,7 +206,7 @@ impl BridgeTokenSeed<'_> {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
         let mut hasher = Sha256::new();
-        hasher.update(std::process::id().to_le_bytes());
+        hasher.update(process::id().to_le_bytes());
         hasher.update(nanos.to_le_bytes());
         hasher.update(seq.to_le_bytes());
         hasher.update(self.0.to_string_lossy().as_bytes());
@@ -241,7 +243,7 @@ impl CommandSplitter<'_> {
                 }
                 None if ch.is_whitespace() => {
                     if !current.is_empty() {
-                        args.push(OsString::from(std::mem::take(&mut current)));
+                        args.push(OsString::from(mem::take(&mut current)));
                     }
                 }
                 None => current.push(ch),

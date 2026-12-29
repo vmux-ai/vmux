@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,7 +34,7 @@ impl From<ProcessDemoEnv> for DemoEnvConfig {
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
             ..Self::default()
         };
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "GEMINI_MODEL" => config.gemini_model = Some(value),
                 "RUSTUP_HOME" => config.rustup_home = Some(value),

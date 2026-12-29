@@ -4,6 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use bevy_app::App;
+use bevy_ecs::hierarchy::ChildOf;
+use bevy_ecs::query::With;
 use syn::visit::{self, Visit};
 use syn::{ExprMethodCall, Item, Type};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
@@ -48,12 +50,12 @@ fn run_scaffold(command: &str, arguments: BTreeMap<String, Vec<OsString>>) -> Sc
         .get::<ScaffoldReportOutput>(entity)
         .map(|item| item.0.clone());
     let mut target_query = app.world_mut().query_filtered::<(
-        &bevy_ecs::hierarchy::ChildOf,
+        &ChildOf,
         &TargetKind,
         &TargetName,
         &TargetDir,
         &GeneratedFiles,
-    ), bevy_ecs::query::With<ScaffoldTarget>>();
+    ), With<ScaffoldTarget>>();
     let target = target_query
         .iter(app.world())
         .find(|(parent, _, _, _, _)| parent.parent() == entity)

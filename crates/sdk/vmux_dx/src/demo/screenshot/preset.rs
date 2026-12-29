@@ -1,6 +1,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use ron::extensions::Extensions;
 use serde::Deserialize;
 
 use crate::Result;
@@ -252,7 +253,7 @@ impl ScreenshotCatalog {
 
     pub fn parse(source: &str) -> Result<Self> {
         let catalog: Self = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| format!("Invalid screenshot preset catalog: {error}"))?;
         if catalog.presets.is_empty() {

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use syn::parse::Parser;
+use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{Attribute, ExprMethodCall, ImplItem, Item, Type, Visibility};
 
@@ -146,7 +147,7 @@ impl RegisteredSystems {
         let syn::Meta::List(list) = metadata else {
             return;
         };
-        let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+        let parser = Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
         let Ok(items) = parser.parse2(list.tokens.clone()) else {
             return;
         };
@@ -192,7 +193,7 @@ impl RegisteredSystems {
         let syn::Meta::List(list) = metadata else {
             return None;
         };
-        let parser = syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
+        let parser = Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated;
         let Ok(arguments) = parser.parse2(list.tokens.clone()) else {
             return None;
         };

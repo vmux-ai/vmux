@@ -1,8 +1,9 @@
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
 use crate::Result;
 use crate::platform::demo::{CapturedScreenshot, StudioScreenshotSupported};
@@ -110,11 +111,11 @@ impl Default for ScreenshotOptions {
 }
 
 impl TryFrom<&CliInvocation> for ScreenshotOptions {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self> {
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         let non_empty = |key: &str, label: &str| -> Result<Option<String>> {
             match value(key) {
                 Some(value) if !value.trim().is_empty() => Ok(Some(value.trim().to_owned())),
@@ -280,11 +281,11 @@ pub struct StudioScreenshotPlan {
 }
 
 impl TryFrom<&CliInvocation> for StudioScreenshotPlan {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self> {
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         let list_presets = flag("list-presets");
         let all = flag("all");
         if all && value("out").is_some() {

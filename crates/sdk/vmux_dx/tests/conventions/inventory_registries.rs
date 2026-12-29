@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::parse::Parser;
@@ -45,7 +46,7 @@ fn workspace_manifests_do_not_add_inventory_dependencies() {
     let root = workspace_index().root();
     let mut current = BTreeSet::new();
     let root_manifest = root.join("Cargo.toml");
-    if let Ok(source) = std::fs::read_to_string(&root_manifest)
+    if let Ok(source) = fs::read_to_string(&root_manifest)
         && manifest_declares_inventory(&source)
     {
         current.insert("Cargo.toml".to_string());

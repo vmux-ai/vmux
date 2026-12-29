@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 use vmux_flag::flag::Declaration;
@@ -11,7 +12,7 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
     let mut manifests = Vec::new();
     let mut violations = Vec::new();
     for group in ["product/feature", "product", "product/app", "sdk"] {
-        let Ok(entries) = std::fs::read_dir(crates_root.join(group)) else {
+        let Ok(entries) = fs::read_dir(crates_root.join(group)) else {
             continue;
         };
         for entry in entries.flatten() {
@@ -27,7 +28,7 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
                     continue;
                 }
             };
-            let source = match std::fs::read_to_string(&manifest_path) {
+            let source = match fs::read_to_string(&manifest_path) {
                 Ok(source) => source,
                 Err(error) => {
                     violations.push(format!("cannot read {}: {error}", manifest_path.display()));

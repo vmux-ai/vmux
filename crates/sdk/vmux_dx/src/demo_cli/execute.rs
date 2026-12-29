@@ -1,8 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliOutcome;
@@ -106,8 +110,7 @@ struct LoadedCheckRon {
 impl From<(&Path, &Path)> for LoadedCheckRon {
     fn from((spec_path, demos_path): (&Path, &Path)) -> Self {
         let mut details = Vec::new();
-        let ron_opts = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let ron_opts = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
         let scenarios =
             match BoundedFile::read_following_symlinks_to_string(spec_path, MAX_RON_BYTES) {
                 Ok(src) => ron_opts.from_str(&src).map_or_else(
@@ -144,7 +147,7 @@ impl From<(&Path, &Path)> for LoadedCheckRon {
     }
 }
 
-struct DemoCheckOutcome(std::result::Result<DemoCliOutput, String>);
+struct DemoCheckOutcome(Result<DemoCliOutput, String>);
 
 impl From<&DemoCliCheck> for DemoCheckOutcome {
     fn from(req: &DemoCliCheck) -> Self {
@@ -254,7 +257,7 @@ impl From<(&Path, &[String])> for WatchDigest {
             if target.is_file() {
                 files.push(target);
             } else if target.is_dir()
-                && let Ok(rd) = std::fs::read_dir(&target)
+                && let Ok(rd) = fs::read_dir(&target)
             {
                 stack.extend(rd.flatten().map(|e| e.path()));
             }
@@ -308,7 +311,7 @@ impl From<&DemoCheckJsonReport> for RenderedCheck {
     }
 }
 
-struct FallbackDelegateResult(std::result::Result<u8, String>);
+struct FallbackDelegateResult(Result<u8, String>);
 
 impl From<&Path> for FallbackDelegateResult {
     fn from(root: &Path) -> Self {
@@ -318,7 +321,7 @@ impl From<&Path> for FallbackDelegateResult {
             target: root.join("target"),
             build_target: None,
         };
-        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        let args: Vec<OsString> = env::args_os().skip(1).collect();
         let outcome = crate::native::NativeWeb(crate::native::Native::new(&checkout, env))
             .run_demo_delegate(&args)
             .map(|()| 0u8)

@@ -1,7 +1,8 @@
+use std::error::Error;
 use std::fs::{File, TryLockError};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{self, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -138,7 +139,7 @@ struct WrittenLockHolder(());
 impl From<&File> for WrittenLockHolder {
     fn from(mut file: &File) -> Self {
         if file.set_len(0).is_ok() && file.seek(SeekFrom::Start(0)).is_ok() {
-            let _ = writeln!(file, "{}", std::process::id());
+            let _ = writeln!(file, "{}", process::id());
         }
         Self(())
     }
@@ -147,7 +148,7 @@ impl From<&File> for WrittenLockHolder {
 struct TargetHash(String);
 
 impl TryFrom<(&Path, &Path)> for TargetHash {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, target): (&Path, &Path)) -> Result<Self> {
         let mut git = Command::new("git")
@@ -173,7 +174,7 @@ impl TryFrom<(&Path, &Path)> for TargetHash {
 struct CurrentUid(String);
 
 impl TryFrom<()> for CurrentUid {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((): ()) -> Result<Self> {
         let uid = Command::new("id").arg("-u").output()?;
@@ -297,7 +298,7 @@ mod tests {
             &vmux_job::CancelToken::none(),
         )
         .unwrap();
-        assert_eq!(LockHolderProbe(&path).pid(), Some(std::process::id()));
+        assert_eq!(LockHolderProbe(&path).pid(), Some(process::id()));
         assert!(TargetLock::try_acquire_at(&path).unwrap().is_none());
         drop(held);
         assert_eq!(fs::metadata(&path).unwrap().len(), 0);

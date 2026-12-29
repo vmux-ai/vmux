@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 
 use syn::parse::Parser;
@@ -226,7 +227,7 @@ fn desktop_app_plugins_registers_at_most_one_entry_plugin_per_product_feature_cr
         "expected product feature crates under crates/product/feature"
     );
     let plugin_path = root.join("crates/product/vmux_app/src/plugin.rs");
-    let source = std::fs::read_to_string(&plugin_path).expect("read vmux_app/src/plugin.rs");
+    let source = fs::read_to_string(&plugin_path).expect("read vmux_app/src/plugin.rs");
     let file = syn::parse_file(&source).expect("parse vmux_app/src/plugin.rs");
     let mut violations =
         audit_plugin_group_feature_entries(&file, "DesktopAppPlugins", &feature_crates, true);
@@ -248,7 +249,7 @@ fn desktop_app_plugins_registers_at_most_one_entry_plugin_per_product_feature_cr
         "crates/product/app/vmux_cli/src/main.rs",
         "crates/product/app/vmux_cli/src/plugin.rs",
     ] {
-        let app_source = std::fs::read_to_string(root.join(rel))
+        let app_source = fs::read_to_string(root.join(rel))
             .unwrap_or_else(|error| panic!("read {rel}: {error}"));
         let app_file =
             syn::parse_file(&app_source).unwrap_or_else(|error| panic!("parse {rel}: {error}"));
@@ -562,7 +563,7 @@ fn collect_named_type_items(items: &[Item], target: &str, found: &mut Vec<String
 
 fn discover_product_feature_crates(root: &Path) -> BTreeSet<String> {
     let mut crates = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(root.join("crates/product/feature")) else {
+    let Ok(entries) = fs::read_dir(root.join("crates/product/feature")) else {
         return crates;
     };
     for entry in entries.flatten() {

@@ -1,4 +1,6 @@
 use super::*;
+use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -8,9 +10,9 @@ impl CompilerInputFixture {
     pub(super) fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("crates/sdk/vmux_dx/lints");
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::create_dir_all(root.join("ui")).unwrap();
-        std::fs::write(root.join("Cargo.toml"), "[package]\nname=\"compiler-fixture\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n").unwrap();
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("ui")).unwrap();
+        fs::write(root.join("Cargo.toml"), "[package]\nname=\"compiler-fixture\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n").unwrap();
         let mut source = String::from(
             r#"use std::process::Command;
 use std::path::PathBuf;
@@ -65,13 +67,13 @@ fn compiled_inputs() {
             "uninitialized",
             "unrelated",
         ] {
-            std::fs::write(root.join("ui").join(format!("{name}.rs")), "fn main() {}\n").unwrap();
+            fs::write(root.join("ui").join(format!("{name}.rs")), "fn main() {}\n").unwrap();
             source.push_str(&format!(
                 "(\"{name}\", include_str!(\"../ui/{name}.rs\"), &[][..]),\n"
             ));
         }
         source.push_str("] { fixture.check(name, source, expected); }\n}\n");
-        std::fs::write(root.join("src/registrations.rs"), source).unwrap();
+        fs::write(root.join("src/registrations.rs"), source).unwrap();
         Self(directory)
     }
 
@@ -90,8 +92,8 @@ impl Repository {
 
     pub(super) fn write(&self, path: &str, source: &str) {
         let path = self.0.path().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, source).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
     }
 }
 
@@ -99,7 +101,7 @@ impl Workspace {
     pub(super) fn root() -> &'static Path {
         WORKSPACE_ROOT
             .get_or_init(|| {
-                let current = std::env::current_dir().expect("current directory");
+                let current = env::current_dir().expect("current directory");
                 for root in current.ancestors() {
                     if root.join("crates").is_dir() && root.join("Cargo.toml").is_file() {
                         return root.to_path_buf();

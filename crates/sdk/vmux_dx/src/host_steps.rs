@@ -1,5 +1,6 @@
 use std::env;
 use std::ffi::OsString;
+use std::panic::{self, AssertUnwindSafe};
 use std::result;
 use std::sync::mpsc;
 use std::thread;
@@ -148,7 +149,7 @@ impl NativeRunner<'_, '_> {
         self.commands.entity(entity).insert(NativeSubmitted);
         thread::spawn(move || {
             let _lease = lease;
-            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let result = match panic::catch_unwind(AssertUnwindSafe(|| {
                 SignalChecked::try_from(()).map(|value| value.0)?;
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {

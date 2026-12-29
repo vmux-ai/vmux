@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use syn::visit::{self, Visit};
 use syn::{ExprCall, ExprMethodCall, ExprPath, ImplItemFn, ItemFn, ItemMod, TraitItemFn};
+use toml::map::Map;
 
 use super::support::workspace_index;
 use super::{cfg_test, test_source};
@@ -226,7 +227,7 @@ fn manifest_dependencies(content: &str) -> BTreeSet<String> {
     deps
 }
 
-fn collect_dep_names(table: &toml::map::Map<String, toml::Value>, deps: &mut BTreeSet<String>) {
+fn collect_dep_names(table: &Map<String, toml::Value>, deps: &mut BTreeSet<String>) {
     for (key, spec) in table {
         let package = spec
             .get("package")

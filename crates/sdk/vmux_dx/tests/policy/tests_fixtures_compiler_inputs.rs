@@ -2,8 +2,10 @@ use super::compiler_inputs::CompilerInputs;
 use super::*;
 use quote::ToTokens;
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 use syn::Item;
+use toml::map::Map;
 
 #[test]
 fn cached_namespaces_preserve_cyclic_glob_ambiguity_in_both_query_orders() {
@@ -137,9 +139,9 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         match change {
-            "unused" => std::fs::write(
+            "unused" => fs::write(
                 &source,
                 original.replace(
                     "fixture.check(name, source, expected);",
@@ -147,7 +149,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                 ),
             )
             .unwrap(),
-            "shadowed" => std::fs::write(
+            "shadowed" => fs::write(
                 &source,
                 original.replace(
                     "fixture.check(name, source, expected);",
@@ -156,7 +158,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
             )
             .unwrap(),
             "cargo" => {
-                std::fs::write(
+                fs::write(
                     &source,
                     original.replace("Command::new(\"cargo\")", "Command::new(\"echo\")"),
                 )
@@ -169,18 +171,18 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                     .replace("fixture.check(", "fixture.compile(")
                     .replace("fn new(", "fn start(")
                     .replace("Fixture::new()", "Fixture::start()");
-                std::fs::write(&source, source_text).unwrap();
+                fs::write(&source, source_text).unwrap();
             }
             "owner_renamed" => {
-                std::fs::write(&source, original.replace("Fixture", "Harness")).unwrap();
+                fs::write(&source, original.replace("Fixture", "Harness")).unwrap();
             }
             "import_shadow" => {
-                std::fs::write(&source, format!("struct Command;\n{original}")).unwrap();
+                fs::write(&source, format!("struct Command;\n{original}")).unwrap();
             }
             "duplicate_import" => {
-                std::fs::write(&source, format!("use fake::Command;\n{original}")).unwrap();
+                fs::write(&source, format!("use fake::Command;\n{original}")).unwrap();
             }
-            "assigned" => std::fs::write(
+            "assigned" => fs::write(
                 &source,
                 original
                     .replace(
@@ -193,7 +195,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                     ),
             )
             .unwrap(),
-            "receiver" => std::fs::write(
+            "receiver" => fs::write(
                 &source,
                 original.replace(
                     "for (name, source, expected)",
@@ -201,7 +203,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                 ),
             )
             .unwrap(),
-            "disabled" => std::fs::write(
+            "disabled" => fs::write(
                 &source,
                 original.replace("#[test]", "#[test] #[cfg(any())]"),
             )
@@ -211,17 +213,17 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                     "let output = Command::new(\"cargo\")",
                     "let _unused = Command::new(\"cargo\"); let output = Other",
                 );
-                std::fs::write(&source, source_text).unwrap();
+                fs::write(&source, source_text).unwrap();
             }
-            "macro" => std::fs::write(
+            "macro" => fs::write(
                 &source,
                 format!("macro_rules! include_str {{ ($path:literal) => {{ \"\" }} }}\n{original}"),
             )
             .unwrap(),
-            "content" => std::fs::write(fixture.input("private"), "fn main() {}\n").unwrap(),
+            "content" => fs::write(fixture.input("private"), "fn main() {}\n").unwrap(),
             "unrecorded" => {
-                std::fs::write(fixture.input("added"), "fn main() {}\n").unwrap();
-                std::fs::write(
+                fs::write(fixture.input("added"), "fn main() {}\n").unwrap();
+                fs::write(
                     &source,
                     original.replace(
                         "(\"private\", include_str!(\"../ui/private.rs\"), &[][..]),",
@@ -231,28 +233,28 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                 .unwrap();
             }
             "unconsumed" => {
-                std::fs::write(fixture.input("added"), "fn main() {}\n").unwrap();
+                fs::write(fixture.input("added"), "fn main() {}\n").unwrap();
             }
-            "module" => std::fs::write(
+            "module" => fs::write(
                 source.parent().unwrap().join("lib.rs"),
                 "#[path=\"../ui/private.rs\"] mod input;",
             )
             .unwrap(),
             "plain_module" => {
                 let input = source.parent().unwrap().join("domain.rs");
-                std::fs::rename(fixture.input("private"), &input).unwrap();
-                std::fs::write(&source, original.replace("../ui/private.rs", "domain.rs")).unwrap();
-                std::fs::write(source.parent().unwrap().join("lib.rs"), "mod domain;").unwrap();
+                fs::rename(fixture.input("private"), &input).unwrap();
+                fs::write(&source, original.replace("../ui/private.rs", "domain.rs")).unwrap();
+                fs::write(source.parent().unwrap().join("lib.rs"), "mod domain;").unwrap();
             }
             "inline_module" => {
-                std::fs::create_dir(source.parent().unwrap().join("nested")).unwrap();
-                std::fs::write(
+                fs::create_dir(source.parent().unwrap().join("nested")).unwrap();
+                fs::write(
                     source.parent().unwrap().join("lib.rs"),
                     "mod nested { #[path=\"../../ui/private.rs\"] mod input; }",
                 )
                 .unwrap();
             }
-            "target" => std::fs::write(
+            "target" => fs::write(
                 source
                     .parent()
                     .unwrap()
@@ -270,7 +272,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
             "valid" | "content" | "unconsumed" | "module" | "inline_module" | "target"
         ) {
             assert_ne!(
-                std::fs::read_to_string(&source).unwrap(),
+                fs::read_to_string(&source).unwrap(),
                 original,
                 "compiler fixture mutation must change its input: {change}"
             );
@@ -360,7 +362,7 @@ fn compiler_inputs_require_the_last_written_selected_target_before_execution() {
         let fixture = CompilerInputFixture::new();
         let root = fixture.0.path().join("crates/sdk/vmux_dx/lints");
         let source = root.join("src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         let mut file = syn::parse_file(&original).unwrap();
         let implementation = file
             .items
@@ -406,16 +408,17 @@ fn compiler_inputs_require_the_last_written_selected_target_before_execution() {
             }
             "autoexamples_disabled" | "explicit_other_target" => {
                 let manifest = root.join("Cargo.toml");
-                let mut metadata: toml::Value = toml::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+                let mut metadata: toml::Value =
+                    toml::from_str(&fs::read_to_string(&manifest).unwrap()).unwrap();
                 if change == "autoexamples_disabled" {
                     metadata.get_mut("package").unwrap().as_table_mut().unwrap().insert("autoexamples".into(), toml::Value::Boolean(false));
                 } else {
-                    metadata.as_table_mut().unwrap().insert("example".into(), toml::Value::Array(vec![toml::Value::Table(toml::map::Map::from_iter([
+                    metadata.as_table_mut().unwrap().insert("example".into(), toml::Value::Array(vec![toml::Value::Table(Map::from_iter([
                         ("name".into(), toml::Value::String("private".into())),
                         ("path".into(), toml::Value::String("unrelated.rs".into())),
                     ]))]));
                 }
-                std::fs::write(manifest, toml::to_string(&metadata).unwrap()).unwrap();
+                fs::write(manifest, toml::to_string(&metadata).unwrap()).unwrap();
             }
             "unhandled_write_failure" => check.block.stmts[0] = syn::parse_quote!(let _failed = std::fs::write(self.directory.path().join("examples").join(format!("{name}.rs")), source);),
             "absolute_target" => check.block.stmts[0] = syn::parse_quote!(std::fs::write(self.directory.path().join("/examples").join(format!("{name}.rs")), source).unwrap();),
@@ -425,7 +428,7 @@ fn compiler_inputs_require_the_last_written_selected_target_before_execution() {
         }
         if change == "generated_manifest" {
             let manifest = syn::LitStr::new(
-                &std::fs::read_to_string(root.join("Cargo.toml")).unwrap(),
+                &fs::read_to_string(root.join("Cargo.toml")).unwrap(),
                 proc_macro2::Span::call_site(),
             );
             let constructor = implementation
@@ -526,7 +529,7 @@ fn compiler_inputs_require_the_last_written_selected_target_before_execution() {
         if change == "renamed_directory" {
             text = text.replace("directory", "sandbox");
         }
-        std::fs::write(&source, text).unwrap();
+        fs::write(&source, text).unwrap();
         let result = CompilerInputs::read(fixture.0.path());
         if matches!(
             change,

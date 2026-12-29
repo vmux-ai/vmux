@@ -234,6 +234,7 @@ fn report(requests: Query<(Entity, &DemoCliOutput), Without<CliOutcome>>, mut co
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::fs;
 
     use super::*;
 
@@ -241,13 +242,13 @@ mod tests {
     fn demo_cli_check_and_review_emit_json_reports() {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path();
-        std::fs::create_dir_all(root.join("website/public/demos")).expect("demos dir");
-        std::fs::write(
+        fs::create_dir_all(root.join("website/public/demos")).expect("demos dir");
+        fs::write(
             root.join("website/public/demos/sample.jpg"),
             b"poster-bytes",
         )
         .expect("poster");
-        std::fs::write(
+        fs::write(
             root.join("website/demos.ron"),
             r#"(
                 media_base_url: "https://cdn.example.com",
@@ -266,7 +267,7 @@ mod tests {
             )"#,
         )
         .expect("demos.ron");
-        std::fs::write(
+        fs::write(
             root.join("website/demo-scenarios.ron"),
             r#"(
                 defaults: (

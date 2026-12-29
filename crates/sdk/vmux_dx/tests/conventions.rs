@@ -3,6 +3,8 @@
 use compiler_inputs::CompilerInputs;
 use module_layout::audit_module_layout;
 use std::collections::BTreeSet;
+use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use syn::{Attribute, Expr};
@@ -146,7 +148,7 @@ struct Workspace(PathBuf);
 
 impl Workspace {
     fn current() -> Self {
-        let directory = std::env::current_dir().expect("current test directory");
+        let directory = env::current_dir().expect("current test directory");
         for path in directory.ancestors() {
             if path.join("Cargo.toml").is_file() && path.join("crates").is_dir() {
                 return Self(path.to_path_buf());
@@ -193,7 +195,7 @@ fn collect_paths(expression: &Expr, names: &mut BTreeSet<String>) {
 }
 
 fn walk(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -205,7 +207,7 @@ fn walk(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
             walk(&path, visit);
         } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs")
             && CompilerInputs::current().owner(&path).is_none()
-            && let Ok(source) = std::fs::read_to_string(&path)
+            && let Ok(source) = fs::read_to_string(&path)
         {
             visit(&path, &source);
         }

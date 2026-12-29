@@ -1,6 +1,7 @@
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 use syn::{Item, ItemImpl};
 
@@ -140,13 +141,13 @@ fn module_layout_allows_sibling_tests_file_and_rejects_single_production_child()
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
 
-    std::fs::write(root.join("alpha.rs"), "mod tests;\n").unwrap();
-    std::fs::create_dir(root.join("alpha")).unwrap();
-    std::fs::write(root.join("alpha/tests.rs"), "").unwrap();
+    fs::write(root.join("alpha.rs"), "mod tests;\n").unwrap();
+    fs::create_dir(root.join("alpha")).unwrap();
+    fs::write(root.join("alpha/tests.rs"), "").unwrap();
 
-    std::fs::write(root.join("beta.rs"), "mod only;\n").unwrap();
-    std::fs::create_dir(root.join("beta")).unwrap();
-    std::fs::write(root.join("beta/only.rs"), "").unwrap();
+    fs::write(root.join("beta.rs"), "mod only;\n").unwrap();
+    fs::create_dir(root.join("beta")).unwrap();
+    fs::write(root.join("beta/only.rs"), "").unwrap();
 
     let mut violations = Vec::new();
     audit_module_layout(root, &mut violations);

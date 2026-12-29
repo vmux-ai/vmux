@@ -1,5 +1,5 @@
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::io::{self, Read};
+use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
@@ -12,29 +12,27 @@ impl Source {
         BootstrapDirs(root).read()
     }
 
-    pub fn paths(root: &Path, canceled: &impl Fn() -> bool) -> std::io::Result<Vec<PathBuf>> {
+    pub fn paths(root: &Path, canceled: &impl Fn() -> bool) -> io::Result<Vec<PathBuf>> {
         BootstrapDirs(root).paths(canceled)
     }
 
-    pub fn key(root: &Path, canceled: impl Fn() -> bool) -> std::io::Result<String> {
+    pub fn key(root: &Path, canceled: impl Fn() -> bool) -> io::Result<String> {
         Self(root.to_path_buf()).digest(&canceled)
     }
 
-    fn digest(&self, canceled: &impl Fn() -> bool) -> std::io::Result<String> {
+    fn digest(&self, canceled: &impl Fn() -> bool) -> io::Result<String> {
         let mut hash = Sha256::new();
         let mut total = 0usize;
         for path in Self::paths(&self.0, canceled)? {
             if canceled() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
                     "CLI bootstrap canceled",
                 ));
             }
             hash.update(
                 path.strip_prefix(&self.0)
-                    .map_err(|_| {
-                        std::io::Error::other("CLI bootstrap path escaped workspace root")
-                    })?
+                    .map_err(|_| io::Error::other("CLI bootstrap path escaped workspace root"))?
                     .as_os_str()
                     .as_encoded_bytes(),
             );
@@ -43,7 +41,7 @@ impl Source {
                 crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path.as_ref())
                     .map(|value| value.0)?;
             if !metadata.is_file() {
-                return Err(std::io::Error::other(
+                return Err(io::Error::other(
                     "CLI compiler input must be a regular file",
                 ));
             }
@@ -52,8 +50,8 @@ impl Source {
             let mut bytes = [0u8; 65536];
             loop {
                 if canceled() {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::Interrupted,
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
                         "CLI bootstrap canceled",
                     ));
                 }
@@ -64,7 +62,7 @@ impl Source {
                 size += count;
                 total += count;
                 if size > 16 * 1024 * 1024 || total > 64 * 1024 * 1024 {
-                    return Err(std::io::Error::other(
+                    return Err(io::Error::other(
                         "CLI compiler input exceeds its byte bound",
                     ));
                 }
@@ -122,10 +120,10 @@ impl BootstrapDirs<'_> {
         dirs
     }
 
-    fn paths(&self, canceled: &impl Fn() -> bool) -> std::io::Result<Vec<PathBuf>> {
+    fn paths(&self, canceled: &impl Fn() -> bool) -> io::Result<Vec<PathBuf>> {
         if canceled() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
                 "CLI bootstrap canceled",
             ));
         }
@@ -138,7 +136,7 @@ impl BootstrapDirs<'_> {
         for relative in Source::bootstrap_dirs(self.0) {
             let mut components = Path::new(&relative).components();
             let valid = components.clone().next().is_some()
-                && components.all(|component| matches!(component, std::path::Component::Normal(_)));
+                && components.all(|component| matches!(component, Component::Normal(_)));
             if !valid {
                 continue;
             }
@@ -176,28 +174,23 @@ struct SourceTreeWalk<'a> {
 }
 
 impl SourceTreeWalk<'_> {
-    fn walk(
-        &mut self,
-        path: &Path,
-        depth: usize,
-        canceled: &impl Fn() -> bool,
-    ) -> std::io::Result<()> {
+    fn walk(&mut self, path: &Path, depth: usize, canceled: &impl Fn() -> bool) -> io::Result<()> {
         if canceled() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::Interrupted,
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
                 "CLI bootstrap canceled",
             ));
         }
         *self.directories += 1;
         if depth >= 32 || *self.directories > 8192 || self.paths.len() > 8192 {
-            return Err(std::io::Error::other(
+            return Err(io::Error::other(
                 "CLI source tree exceeds its traversal bound",
             ));
         }
         for entry in ReadDir::try_from(path.to_path_buf())?.0 {
             if canceled() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::Interrupted,
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
                     "CLI bootstrap canceled",
                 ));
             }
@@ -213,9 +206,7 @@ impl SourceTreeWalk<'_> {
             {
                 self.paths.push(entry.path());
                 if self.paths.len() > 8192 {
-                    return Err(std::io::Error::other(
-                        "CLI source tree exceeds its entry bound",
-                    ));
+                    return Err(io::Error::other("CLI source tree exceeds its entry bound"));
                 }
             }
         }
@@ -225,6 +216,10 @@ impl SourceTreeWalk<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -232,13 +227,13 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let workspace = temp.path().join("workspace");
         let outside = temp.path().join("outside");
-        std::fs::create_dir_all(outside.join("src")).unwrap();
-        std::fs::write(outside.join("Cargo.toml"), "[package]\nname = \"evil\"\n").unwrap();
-        std::fs::write(outside.join("src/lib.rs"), "pub fn evil() {}\n").unwrap();
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::write(workspace.join("Cargo.toml"), "[workspace]\n").unwrap();
-        std::fs::write(workspace.join("Cargo.lock"), "").unwrap();
-        std::fs::write(
+        fs::create_dir_all(outside.join("src")).unwrap();
+        fs::write(outside.join("Cargo.toml"), "[package]\nname = \"evil\"\n").unwrap();
+        fs::write(outside.join("src/lib.rs"), "pub fn evil() {}\n").unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(workspace.join("Cargo.toml"), "[workspace]\n").unwrap();
+        fs::write(workspace.join("Cargo.lock"), "").unwrap();
+        fs::write(
             workspace.join("vmux.toml"),
             format!(
                 "bootstrap_crates = [\"{}\", \"../outside\"]\n",
@@ -257,7 +252,7 @@ mod tests {
     fn bootstrap_dirs_does_not_block_on_fifo_manifest() {
         let temp = tempfile::tempdir().unwrap();
         let fifo = temp.path().join("vmux.toml");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(Source::bootstrap_dirs(temp.path()).is_empty());
     }

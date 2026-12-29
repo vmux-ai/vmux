@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliInvocation};
 
 use crate::Result;
 use crate::demo::screenshot::preset::{StageArrangement, StagePage};
@@ -14,7 +14,7 @@ pub struct StagedLayout {
 
 impl StagedLayout {
     pub fn parse_explicit_pages(invocation: &CliInvocation) -> Result<Option<Vec<StagePage>>> {
-        let Some(raw) = vmux_ecs::cli::CliArgValue::from((invocation, "page")).0 else {
+        let Some(raw) = CliArgValue::from((invocation, "page")).0 else {
             return Ok(None);
         };
         let mut pages = Vec::new();

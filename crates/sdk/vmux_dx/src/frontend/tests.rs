@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
+use std::path::Path;
 
 use crate::frontend_init::FrontendInitPlan;
 use crate::project_config::DxProjectConfig;
@@ -168,7 +169,7 @@ fn init_js_detects_bun_nextjs_at_root() {
 fn rejects_empty_frontend_dir_in_vmux_toml() {
     let err = DxProjectConfig::from_toml(
         "[project]\nname = \"demo\"\n\n[targets.frontend]\ndir = \"  \"\n",
-        std::path::Path::new("vmux.toml"),
+        Path::new("vmux.toml"),
     )
     .unwrap_err();
     assert!(err.to_string().contains("targets.frontend.dir"), "{err}");

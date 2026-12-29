@@ -1,10 +1,38 @@
 use std::collections::BTreeMap;
+#[cfg(test)]
+use std::env;
+use std::ffi::OsStr;
 use std::fs::Metadata;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::Result;
 
 pub const GIB: u64 = 1024 * 1024 * 1024;
+
+const ENV_SPECS: [(&str, &str, &str); 6] = [
+    (
+        "VMUX_BUILD_STORAGE_MIN_GIB",
+        "20",
+        "Invalid storage minimum",
+    ),
+    (
+        "VMUX_BUILD_STORAGE_WARN_GIB",
+        "50",
+        "Invalid storage warning",
+    ),
+    ("VMUX_BUILD_STORAGE_CACHE_GIB", "50", "Invalid cache budget"),
+    (
+        "VMUX_BUILD_STORAGE_LOCAL_KEEP",
+        "3",
+        "Invalid artifact retention",
+    ),
+    (
+        "VMUX_BUILD_STORAGE_INCREMENTAL_GIB",
+        "8",
+        "Invalid incremental budget",
+    ),
+    ("VMUX_BUILD_STORAGE_DEPS_GIB", "16", "Invalid deps budget"),
+];
 
 #[derive(Clone)]
 pub struct Policy {
@@ -18,31 +46,16 @@ pub struct Policy {
 
 impl Policy {
     pub fn configured(environment: &crate::environment::Environment) -> Result<Self> {
-        let minimum = environment
-            .get("VMUX_BUILD_STORAGE_MIN_GIB")
-            .unwrap_or(std::ffi::OsStr::new("20"));
-        let warning = environment
-            .get("VMUX_BUILD_STORAGE_WARN_GIB")
-            .unwrap_or(std::ffi::OsStr::new("50"));
-        let cache = environment
-            .get("VMUX_BUILD_STORAGE_CACHE_GIB")
-            .unwrap_or(std::ffi::OsStr::new("50"));
-        let keep = environment
-            .get("VMUX_BUILD_STORAGE_LOCAL_KEEP")
-            .unwrap_or(std::ffi::OsStr::new("3"));
-        let incremental = environment
-            .get("VMUX_BUILD_STORAGE_INCREMENTAL_GIB")
-            .unwrap_or(std::ffi::OsStr::new("8"));
-        let deps = environment
-            .get("VMUX_BUILD_STORAGE_DEPS_GIB")
-            .unwrap_or(std::ffi::OsStr::new("16"));
+        let mut values = [""; 6];
+        for (slot, (key, default, label)) in values.iter_mut().zip(ENV_SPECS) {
+            *slot = environment
+                .get(key)
+                .unwrap_or(OsStr::new(default))
+                .to_str()
+                .ok_or(label)?;
+        }
         Self::parse(
-            minimum.to_str().ok_or("Invalid storage minimum")?,
-            warning.to_str().ok_or("Invalid storage warning")?,
-            cache.to_str().ok_or("Invalid cache budget")?,
-            keep.to_str().ok_or("Invalid artifact retention")?,
-            incremental.to_str().ok_or("Invalid incremental budget")?,
-            deps.to_str().ok_or("Invalid deps budget")?,
+            values[0], values[1], values[2], values[3], values[4], values[5],
         )
     }
 
@@ -135,12 +148,12 @@ impl Policy {
         (selected, remaining)
     }
 
-    fn is_runtime_library(path: &std::path::Path) -> bool {
+    fn is_runtime_library(path: &Path) -> bool {
         path.extension()
             .is_some_and(|extension| extension == "dylib" || extension == "so")
     }
 
-    pub(crate) fn is_hashed_artifact(path: &std::path::Path) -> bool {
+    pub(crate) fn is_hashed_artifact(path: &Path) -> bool {
         path.file_name()
             .and_then(|name| name.to_str())
             .and_then(Self::hashed_artifact)
@@ -163,13 +176,13 @@ impl Policy {
 
     #[cfg(test)]
     pub fn environment() -> Result<Self> {
-        let minimum = std::env::var("VMUX_BUILD_STORAGE_MIN_GIB").unwrap_or_else(|_| "20".into());
-        let warning = std::env::var("VMUX_BUILD_STORAGE_WARN_GIB").unwrap_or_else(|_| "50".into());
-        let cache = std::env::var("VMUX_BUILD_STORAGE_CACHE_GIB").unwrap_or_else(|_| "50".into());
-        let keep = std::env::var("VMUX_BUILD_STORAGE_LOCAL_KEEP").unwrap_or_else(|_| "3".into());
+        let minimum = env::var("VMUX_BUILD_STORAGE_MIN_GIB").unwrap_or_else(|_| "20".into());
+        let warning = env::var("VMUX_BUILD_STORAGE_WARN_GIB").unwrap_or_else(|_| "50".into());
+        let cache = env::var("VMUX_BUILD_STORAGE_CACHE_GIB").unwrap_or_else(|_| "50".into());
+        let keep = env::var("VMUX_BUILD_STORAGE_LOCAL_KEEP").unwrap_or_else(|_| "3".into());
         let incremental =
-            std::env::var("VMUX_BUILD_STORAGE_INCREMENTAL_GIB").unwrap_or_else(|_| "8".into());
-        let deps = std::env::var("VMUX_BUILD_STORAGE_DEPS_GIB").unwrap_or_else(|_| "16".into());
+            env::var("VMUX_BUILD_STORAGE_INCREMENTAL_GIB").unwrap_or_else(|_| "8".into());
+        let deps = env::var("VMUX_BUILD_STORAGE_DEPS_GIB").unwrap_or_else(|_| "16".into());
         Self::parse(&minimum, &warning, &cache, &keep, &incremental, &deps)
     }
 
