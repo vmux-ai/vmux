@@ -193,7 +193,12 @@ fn tool(
                     &mut *sequence,
                     entity,
                     None,
-                    RunProcess::new(&settings.0, &cwd, program, request.arguments.clone()),
+                    RunProcess::from((
+                        &settings.0,
+                        cwd.as_path(),
+                        program,
+                        request.arguments.clone(),
+                    )),
                     (),
                 )));
                 *phase = ToolPhase::Done;

@@ -84,8 +84,10 @@ pub(super) struct Configuration {
     pub(super) version: String,
 }
 
-impl Configuration {
-    pub(super) fn parse(toolchain: &[u8], versions: &[u8]) -> Result<Self, Failure> {
+impl TryFrom<(&[u8], &[u8])> for Configuration {
+    type Error = Failure;
+
+    fn try_from((toolchain, versions): (&[u8], &[u8])) -> Result<Self, Failure> {
         if toolchain.len() > 4096 || versions.len() > 4096 {
             return Err(Failure::message("Compiler lint metadata exceeds 4 KiB"));
         }
@@ -159,16 +161,16 @@ fn toolchain(
             &mut *sequence,
             entity,
             None,
-            RunProcess::new(
+            RunProcess::from((
                 &settings.0,
-                &checkout.root,
+                checkout.root.as_path(),
                 settings
                     .0
                     .get("RUSTUP_BIN")
                     .unwrap_or(OsStr::new("rustup"))
                     .to_owned(),
                 args,
-            ),
+            )),
             (),
         )));
         *phase = Phase::Install;
@@ -208,16 +210,16 @@ fn install(
             &mut *sequence,
             entity,
             None,
-            RunProcess::new(
+            RunProcess::from((
                 &settings.0,
-                &checkout.root,
+                checkout.root.as_path(),
                 settings
                     .0
                     .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned(),
                 args,
-            ),
+            )),
             (),
         )));
         *phase = Phase::Fixtures;
@@ -258,16 +260,16 @@ fn fixtures(
                 &mut *sequence,
                 entity,
                 None,
-                RunProcess::new(
+                RunProcess::from((
                     &settings.0,
-                    &checkout.root.join(&relative),
+                    checkout.root.join(&relative).as_path(),
                     settings
                         .0
                         .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
                         .to_owned(),
                     args,
-                ),
+                )),
                 (),
             )));
         }
@@ -315,16 +317,16 @@ fn check(
                 &mut *sequence,
                 entity,
                 None,
-                RunProcess::new(
+                RunProcess::from((
                     &settings.0,
-                    &checkout.root,
+                    checkout.root.as_path(),
                     settings
                         .0
                         .get("CARGO_BIN")
                         .unwrap_or(OsStr::new("cargo"))
                         .to_owned(),
                     args,
-                ),
+                )),
                 (),
             )));
         }

@@ -269,13 +269,17 @@ fn run_execute(
                     .insert(Failed(Failure::message(msg)));
                 continue;
             }
-            LaunchCommand(&target.0).build(&mut environment)
+            <(OsString, Vec<OsString>)>::from(LaunchCommand {
+                target: &target.0,
+                is_macos: Host::IS_MACOS,
+                environment: &mut environment,
+            })
         };
         commands.spawn(IoRequest::from((
             &mut *sequence,
             entity,
             None,
-            RunProcess::new(&environment, &checkout.root, program, arguments),
+            RunProcess::from((&environment, checkout.root.as_path(), program, arguments)),
             (),
         )));
         *phase = RunPhase::Done;
@@ -395,24 +399,17 @@ fn resolve_missing(
     }
 }
 
-struct LaunchCommand<'a>(&'a Path);
+struct LaunchCommand<'a> {
+    target: &'a Path,
+    is_macos: bool,
+    environment: &'a mut crate::environment::Environment,
+}
 
-impl LaunchCommand<'_> {
-    fn build(
-        &self,
-        environment: &mut crate::environment::Environment,
-    ) -> (OsString, Vec<OsString>) {
-        self.build_for_os(Host::IS_MACOS, environment)
-    }
-
-    fn build_for_os(
-        &self,
-        is_macos: bool,
-        environment: &mut crate::environment::Environment,
-    ) -> (OsString, Vec<OsString>) {
-        if !is_macos {
-            environment.remove("CEF_PATH");
-            return (self.0.as_os_str().to_owned(), Vec::new());
+impl From<LaunchCommand<'_>> for (OsString, Vec<OsString>) {
+    fn from(command: LaunchCommand<'_>) -> Self {
+        if !command.is_macos {
+            command.environment.remove("CEF_PATH");
+            return (command.target.as_os_str().to_owned(), Vec::new());
         }
         let mut arguments = Vec::new();
         for key in [
@@ -429,14 +426,14 @@ impl LaunchCommand<'_> {
             "VMUX_FEATURE_ADMIN_ENVIRONMENT",
             "VMUX_FEATURE_ADMIN_TOKEN",
         ] {
-            if let Some(value) = environment.get(key) {
+            if let Some(value) = command.environment.get(key) {
                 let mut argument = OsString::from(key);
                 argument.push("=");
                 argument.push(value);
                 arguments.extend(["--env".into(), argument]);
             }
         }
-        arguments.push(self.0.as_os_str().into());
+        arguments.push(command.target.as_os_str().into());
         (OsString::from("open"), arguments)
     }
 }
@@ -452,7 +449,11 @@ mod tests {
         for _profile in ["dev", "local", "release"] {
             let mut environment = Environment::current();
             environment.set("CEF_PATH", "/tmp/cef");
-            let (program, arguments) = LaunchCommand(target).build_for_os(false, &mut environment);
+            let (program, arguments) = <(OsString, Vec<OsString>)>::from(LaunchCommand {
+                target,
+                is_macos: false,
+                environment: &mut environment,
+            });
             assert_eq!(program, target.as_os_str());
             assert!(arguments.is_empty());
             assert!(environment.get("CEF_PATH").is_none());
@@ -464,7 +465,11 @@ mod tests {
         let target = Path::new("/tmp/target/release/Vmux.app");
         let mut environment = Environment::current();
         environment.set("VMUX_PROFILE", "demo");
-        let (program, arguments) = LaunchCommand(target).build_for_os(true, &mut environment);
+        let (program, arguments) = <(OsString, Vec<OsString>)>::from(LaunchCommand {
+            target,
+            is_macos: true,
+            environment: &mut environment,
+        });
         assert_eq!(program, OsString::from("open"));
         assert!(
             arguments

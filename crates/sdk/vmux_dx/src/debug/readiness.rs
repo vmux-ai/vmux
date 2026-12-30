@@ -39,10 +39,11 @@ pub(super) struct ReadinessTarget {
     macos_bundle: bool,
 }
 
-impl ReadinessTarget {
-    pub(super) fn load_for(
-        checkout: &Checkout,
-        environment: &crate::environment::Environment,
+impl TryFrom<(&Checkout, &crate::environment::Environment)> for ReadinessTarget {
+    type Error = Failure;
+
+    fn try_from(
+        (checkout, environment): (&Checkout, &crate::environment::Environment),
     ) -> Result<Self, Failure> {
         let config = DxProjectConfig::load(&checkout.root)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -55,13 +56,15 @@ impl ReadinessTarget {
         } else {
             None
         };
-        Self::for_checkout(checkout, &config, product.as_ref())
+        Self::try_from((checkout, &config, product.as_ref()))
     }
+}
 
-    pub(super) fn for_checkout(
-        checkout: &Checkout,
-        config: &DxProjectConfig,
-        product: Option<&ProductMetadata>,
+impl TryFrom<(&Checkout, &DxProjectConfig, Option<&ProductMetadata>)> for ReadinessTarget {
+    type Error = Failure;
+
+    fn try_from(
+        (checkout, config, product): (&Checkout, &DxProjectConfig, Option<&ProductMetadata>),
     ) -> Result<Self, Failure> {
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let desktop_bin = config.targets.desktop_bin(&config.project.name);
@@ -283,7 +286,7 @@ fn read(
         let Some(stamp) = facts.text::<StampSlot>(entity) else {
             continue;
         };
-        let target = match ReadinessTarget::load_for(checkout, &settings.0) {
+        let target = match ReadinessTarget::try_from((checkout, &settings.0)) {
             Ok(target) => target,
             Err(error) => {
                 commands.entity(entity).insert(Failed(error));

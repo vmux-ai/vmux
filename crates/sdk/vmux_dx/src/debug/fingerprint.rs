@@ -28,6 +28,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use sha2::Digest;
 use sha2::Sha256;
+use std::path::PathBuf;
 use vmux_ecs::JobWake;
 use vmux_ecs::Order;
 
@@ -363,7 +364,7 @@ fn write_stamp(
         let Some(checksum) = facts.text::<BinarySlot>(entity) else {
             continue;
         };
-        let temporary = StagingPath(stamp).unique();
+        let temporary = PathBuf::from(StagingPath(stamp));
         let previous = Some(
             commands
                 .spawn(IoRequest::from((

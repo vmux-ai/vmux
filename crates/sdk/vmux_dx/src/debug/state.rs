@@ -4,19 +4,21 @@ use std::path::{Path, PathBuf};
 
 pub(super) struct StagingPath<'a>(pub(super) &'a Path);
 
-impl StagingPath<'_> {
-    pub(super) fn unique(&self) -> PathBuf {
+impl From<StagingPath<'_>> for PathBuf {
+    fn from(path: StagingPath<'_>) -> Self {
         let sequence = vmux_path::AtomicFile::next_temp_sequence();
         let pid = std::process::id();
-        let name = self
+        let name = path
             .0
             .file_name()
             .and_then(|value| value.to_str())
             .unwrap_or("stamp");
-        self.0
+        path.0
             .with_file_name(format!("{name}.{pid}.{sequence}.tmp"))
     }
+}
 
+impl StagingPath<'_> {
     pub(super) fn is_stale_tmp(&self) -> bool {
         let Some(name) = self.0.file_name().and_then(|value| value.to_str()) else {
             return false;

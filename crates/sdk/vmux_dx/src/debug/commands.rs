@@ -100,12 +100,12 @@ fn stop(
                     &mut *sequence,
                     entity,
                     None,
-                    RunProcess::new(
+                    RunProcess::from((
                         &environment,
-                        &checkout.root,
+                        checkout.root.as_path(),
                         debug.join("vmux").into_os_string(),
                         ["service", "stop"].map(OsString::from).into(),
-                    ),
+                    )),
                     (),
                 )));
                 *phase = StopPhase::Done;
@@ -162,7 +162,12 @@ fn compile(
                 &mut *sequence,
                 entity,
                 None,
-                RunProcess::new(&environment, &checkout.root, "cargo".into(), arguments),
+                RunProcess::from((
+                    &environment,
+                    checkout.root.as_path(),
+                    "cargo".into(),
+                    arguments,
+                )),
                 (),
             )));
             *phase = CompilePhase::Done;
@@ -299,12 +304,12 @@ fn invoke(
                 &mut *sequence,
                 entity,
                 None,
-                RunProcess::new(
+                RunProcess::from((
                     &environment,
-                    &checkout.root,
+                    checkout.root.as_path(),
                     program.to_owned(),
                     arguments.clone(),
-                ),
+                )),
                 (),
             )));
             *phase = InvokePhase::Done;

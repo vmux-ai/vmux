@@ -106,7 +106,7 @@ fn start(
         } else {
             None
         };
-        let target = match ReadinessTarget::for_checkout(checkout, &config, product.as_ref()) {
+        let target = match ReadinessTarget::try_from((checkout, &config, product.as_ref())) {
             Ok(target) => target,
             Err(error) => {
                 commands.entity(entity).insert(Failed(error));
@@ -362,7 +362,7 @@ fn write(
             );
         }
         let ready = debug.join(".vmux-dev-ready");
-        let temporary = StagingPath(&ready).unique();
+        let temporary = PathBuf::from(StagingPath(&ready));
         previous = Some(
             commands
                 .spawn(IoRequest::from((
@@ -452,8 +452,8 @@ mod tests {
         let legacy_tmp = directory.path().join(".vmux-dev-ready.tmp");
         fs::write(&legacy_tmp, b"leftover").unwrap();
 
-        let first = StagingPath(&ready).unique();
-        let second = StagingPath(&ready).unique();
+        let first = PathBuf::from(StagingPath(&ready));
+        let second = PathBuf::from(StagingPath(&ready));
         assert_ne!(first, second);
         assert_ne!(first, legacy_tmp);
         assert_eq!(first.parent(), ready.parent());

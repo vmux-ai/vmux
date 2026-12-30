@@ -205,14 +205,15 @@ fn identity(
         let Some(toolchain) = LatestRead::from((&toolchain_slot_bytes, entity)).0 else {
             continue;
         };
-        let identity =
-            match tree.and_then(|tree| Identity::from_inputs(settings, tree, &toolchain.0)) {
-                Ok(value) => value,
-                Err(error) => {
-                    commands.entity(entity).insert(Completed::from(error));
-                    continue;
-                }
-            };
+        let identity = match tree
+            .and_then(|tree| Identity::try_from((settings, tree, toolchain.0.as_slice())))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                commands.entity(entity).insert(Completed::from(error));
+                continue;
+            }
+        };
         commands.entity(entity).insert(Current(identity));
     }
 }
@@ -240,7 +241,7 @@ fn publish(
         let Some(binary) = LatestRead::from((&binary_slot_bytes, entity)).0 else {
             continue;
         };
-        let checksum = match Identity::checksum(&binary.0) {
+        let manifest = match Manifest::try_from((current.0.clone(), binary.0.as_slice())) {
             Ok(value) => value,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
@@ -248,10 +249,6 @@ fn publish(
             }
         };
         let bytes = binary.0.clone();
-        let manifest = Manifest {
-            identity: current.0.clone(),
-            sha256: checksum,
-        };
         let encoded = match serde_json::to_vec(&manifest) {
             Ok(value) => value,
             Err(error) => {
@@ -326,14 +323,14 @@ fn install(
             ));
             continue;
         }
-        let checksum = match Identity::checksum(&binary.0) {
+        let verified = match Manifest::try_from((current.0.clone(), binary.0.as_slice())) {
             Ok(value) => value,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
-        if checksum != manifest.sha256 {
+        if verified.sha256 != manifest.sha256 {
             commands
                 .entity(entity)
                 .insert(Completed::from("CLI artifact checksum mismatch"));

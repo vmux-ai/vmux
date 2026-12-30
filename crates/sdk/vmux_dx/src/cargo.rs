@@ -369,7 +369,7 @@ fn execute(
             &mut *sequence,
             entity,
             None,
-            RunProcess::new(&settings.0, &checkout.root, program, arguments),
+            RunProcess::from((&settings.0, checkout.root.as_path(), program, arguments)),
             (),
         )));
         if matches!(

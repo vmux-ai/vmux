@@ -7,8 +7,8 @@ use super::super::{
     Completed, Context, ForwardArgs, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
 };
 use super::{
-    ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
-    ManifestSlot, ManifestWriteSlot,
+    ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, ManifestSlot,
+    ManifestWriteSlot,
 };
 use crate::ci::runtime::io::fs::{
     Bytes, Print, ProbeRead, ProbedBytes, Publish, ReadFile, RemoveLink, Written,
@@ -158,8 +158,9 @@ fn reuse_validate(
                 match serde_json::from_slice::<CachedManifest>(manifest) {
                     Ok(manifest)
                         if manifest.identity == expected
-                            && Identity::checksum(binary).ok().as_deref()
-                                == Some(manifest.sha256.as_str()) =>
+                            && CachedManifest::try_from((expected.clone(), binary.as_slice()))
+                                .ok()
+                                .is_some_and(|computed| computed.sha256 == manifest.sha256) =>
                     {
                         Some(binary.clone())
                     }
@@ -398,14 +399,13 @@ fn cache_publish_write(
                 continue;
             }
         };
-        let sha256 = match Identity::checksum(&binary.0) {
+        let manifest = match CachedManifest::try_from((identity, binary.0.as_slice())) {
             Ok(value) => value,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         };
-        let manifest = CachedManifest { identity, sha256 };
         let manifest_bytes = match serde_json::to_vec(&manifest) {
             Ok(bytes) => bytes,
             Err(error) => {

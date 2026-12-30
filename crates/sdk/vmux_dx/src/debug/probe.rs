@@ -133,16 +133,16 @@ fn serve(
             &mut *sequence,
             entity,
             None,
-            RunProcess::new(
+            RunProcess::from((
                 &settings.0,
-                &cwd,
+                cwd.as_path(),
                 settings
                     .0
                     .get("DX_BIN")
                     .unwrap_or(OsStr::new("dx"))
                     .to_owned(),
                 arguments,
-            ),
+            )),
             (),
         )));
         *phase = RunPhase::Done;
