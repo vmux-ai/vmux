@@ -2,6 +2,7 @@ use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::platform::Platform;
+use crate::transport::HostEffect;
 use dioxus::core::Task;
 use dioxus::prelude::*;
 
@@ -90,7 +91,11 @@ pub fn HoverCard(
                     id: content_id,
                     "data-slot": "hover-card-content",
                     "data-state": presence.state,
-                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
+                    onmounted: move |_| {
+                        let _ = bool::from(HostEffect::from(FloatingCollision::from(
+                            mount_id.clone(),
+                        )));
+                    },
                     class: cn([
                         "absolute z-[90] w-64 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-xs text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                         match placement {

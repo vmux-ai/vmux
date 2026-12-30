@@ -2,6 +2,7 @@ use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{DismissWatch, HostEffect};
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
@@ -200,7 +201,11 @@ pub fn MenuSubmenu(
                         role: "menu",
                         "data-slot": "menu-submenu",
                         "data-state": presence.state,
-                        onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
+                        onmounted: move |_| {
+                            let _ = bool::from(HostEffect::from(FloatingCollision::from(
+                                mount_id.clone(),
+                            )));
+                        },
                         class: "min-w-40 rounded-xl border border-border bg-popover p-1 shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_140ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_120ms_ease-in_forwards] motion-reduce:animate-none",
                         {children}
                     }
@@ -215,7 +220,12 @@ fn MenuSubmenuOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> El
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: None,
+            })
+            .await
+            {
                 ondismiss.call(());
             }
         }

@@ -180,7 +180,7 @@ fn AppBody() -> Element {
     let session = use_ui_state::<MobileSessionUiState>();
     let page_back_runtime = runtime.clone();
     use_context_provider(|| {
-        PageBack::new(EventHandler::new(move |()| {
+        PageBack(EventHandler::new(move |()| {
             page_back_runtime.send(LeaveScreen);
         }))
     });
@@ -252,7 +252,7 @@ fn AppBody() -> Element {
 
 #[component]
 fn TeamScreen(on_back: EventHandler<()>) -> Element {
-    use_context_provider(move || PageBack::new(on_back));
+    use_context_provider(move || PageBack(on_back));
     rsx! {
         div { class: "flex h-dvh flex-col bg-background text-foreground",
             div { class: "flex items-center gap-1 border-b border-border px-2 py-1 pt-[env(safe-area-inset-top)]",

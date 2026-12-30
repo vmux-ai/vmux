@@ -10,7 +10,7 @@ pub(crate) struct FileUi {
 impl FileUi {
     pub(crate) fn current() -> Self {
         Self {
-            binding: UiStateBinding::use_context(),
+            binding: use_context(),
         }
     }
 

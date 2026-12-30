@@ -14,6 +14,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::platform::Platform;
 use vmux_ui::script::PageScript;
+use vmux_ui::transport::HostEffect;
 
 #[component]
 pub(super) fn Mirror(
@@ -72,7 +73,7 @@ pub(super) fn Mirror(
         progress.set(0.0);
     };
     use_drop(move || {
-        PageScript::run(format!(
+        let _ = bool::from(HostEffect::from(PageScript(format!(
             r#"
 const streams = globalThis.__vmuxSimulatorStreams;
 const controller = streams?.get("{}");
@@ -80,7 +81,7 @@ controller?.abort();
 streams?.delete("{}");
 "#,
             stream_stop.canvas_id, stream_stop.canvas_id,
-        ));
+        ))));
     });
     rsx! {
         div {
@@ -215,7 +216,9 @@ streams?.delete("{}");
                         class: "block h-auto w-full cursor-grab touch-none select-none opacity-0 transition-opacity active:cursor-grabbing",
                         style: image_style,
                         onmounted: move |event: Event<MountedData>| {
-                            PageScript::run(String::from(&stream_start));
+                            let _ = bool::from(HostEffect::from(PageScript(String::from(
+                                &stream_start,
+                            ))));
                             let target = event.data();
                             spawn(async move {
                                 let Ok(rect) = target.get_client_rect().await else {

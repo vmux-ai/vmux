@@ -3,6 +3,7 @@ use vmux_ui::components::message::WelcomeLayout;
 use vmux_ui::components::motion::Disclosure;
 use vmux_ui::motion::Motion;
 use vmux_ui::script::PageScript;
+use vmux_ui::transport::HostEffect;
 
 #[component]
 pub(super) fn Page(
@@ -12,11 +13,14 @@ pub(super) fn Page(
     #[props(default)] on_keydown: Option<EventHandler<KeyboardEvent>>,
     children: Element,
 ) -> Element {
-    use_hook(Disclosure::install);
     use_hook(|| {
-        PageScript::run(
-            "if(!window.__vmuxCodeCopyInstalled){window.__vmuxCodeCopyInstalled=true;document.addEventListener('click',function(e){var btn=e.target&&e.target.closest&&e.target.closest('[data-vmux-copy-code]');if(!btn)return;var wrap=btn.closest('.chat-code-block');var code=wrap&&wrap.querySelector('pre code,pre');if(!code||!navigator.clipboard)return;var orig=btn.textContent;navigator.clipboard.writeText(code.textContent||'').then(function(){btn.textContent='\\u2713';setTimeout(function(){btn.textContent=orig;},1200);}).catch(function(){});});}",
-        );
+        let _ = bool::from(HostEffect::from(Disclosure::default()));
+    });
+    use_hook(|| {
+        let _ = bool::from(HostEffect::from(PageScript(
+            "if(!window.__vmuxCodeCopyInstalled){window.__vmuxCodeCopyInstalled=true;document.addEventListener('click',function(e){var btn=e.target&&e.target.closest&&e.target.closest('[data-vmux-copy-code]');if(!btn)return;var wrap=btn.closest('.chat-code-block');var code=wrap&&wrap.querySelector('pre code,pre');if(!code||!navigator.clipboard)return;var orig=btn.textContent;navigator.clipboard.writeText(code.textContent||'').then(function(){btn.textContent='\\u2713';setTimeout(function(){btn.textContent=orig;},1200);}).catch(function(){});});}"
+                .into(),
+        )));
     });
     let mut file_placement = super::FilePlacement::default();
     rsx! {

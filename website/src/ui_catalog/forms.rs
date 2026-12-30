@@ -101,12 +101,16 @@ fn DensityPicker() -> Element {
             on_change: move |next| density.set(next),
             options: vec![
                 RadioOption {
+                    value: "compact".into(),
+                    label: "Compact".into(),
                     description: Some("Higher information density".into()),
-                    ..RadioOption::new("compact", "Compact")
+                    ..RadioOption::default()
                 },
                 RadioOption {
+                    value: "comfortable".into(),
+                    label: "Comfortable".into(),
                     description: Some("Balanced breathing room".into()),
-                    ..RadioOption::new("comfortable", "Comfortable")
+                    ..RadioOption::default()
                 },
             ],
         }
@@ -143,9 +147,21 @@ fn TargetSwitcher() -> Element {
         SegmentedControl {
             active: target(),
             items: vec![
-                SegmentedControlItem::new("desktop", "Desktop"),
-                SegmentedControlItem::new("tui", "TUI"),
-                SegmentedControlItem::new("web", "Web"),
+                SegmentedControlItem {
+                    id: "desktop".into(),
+                    label: "Desktop".into(),
+                    icon: None,
+                },
+                SegmentedControlItem {
+                    id: "tui".into(),
+                    label: "TUI".into(),
+                    icon: None,
+                },
+                SegmentedControlItem {
+                    id: "web".into(),
+                    label: "Web".into(),
+                    icon: None,
+                },
             ],
             onselect: move |id| target.set(id),
         }
@@ -367,17 +383,22 @@ pub(super) fn FormsSections() -> Element {
                             on_change: move |next| density.set(next),
                             options: vec![
                                 RadioOption {
+                                    value: "compact".into(),
+                                    label: "Compact".into(),
                                     description: Some("Tighter spacing for dense dashboards".into()),
-                                    ..RadioOption::new("compact", "Compact")
+                                    ..RadioOption::default()
                                 },
                                 RadioOption {
+                                    value: "comfortable".into(),
+                                    label: "Comfortable".into(),
                                     description: Some("Default macOS desktop rhythm".into()),
-                                    ..RadioOption::new("comfortable", "Comfortable")
+                                    ..RadioOption::default()
                                 },
                                 RadioOption {
+                                    value: "spacious".into(),
+                                    label: "Spacious".into(),
                                     description: Some("Touch-friendly spacing".into()),
                                     disabled: true,
-                                    ..RadioOption::new("spacious", "Spacious")
                                 },
                             ],
                         }

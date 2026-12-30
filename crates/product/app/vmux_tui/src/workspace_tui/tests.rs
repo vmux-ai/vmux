@@ -5,8 +5,7 @@ use bevy_ecs::prelude::With;
 use vmux_ecs::UiReceiveRaw;
 use vmux_ecs::time::TimePlugin;
 use vmux_ui::tui::{
-    CellGrid, GridLayout, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
-    TuiTerminalInput,
+    CellGrid, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession, TuiTerminalInput,
 };
 
 use crate::page_host::PageLaunch;
@@ -22,18 +21,18 @@ fn rendered_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 fn send_key(app: &mut App, code: TuiKeyCode, ctrl: bool) {
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from((
             code,
             TuiKeyModifiers {
                 ctrl,
                 ..TuiKeyModifiers::default()
             },
-        )));
+        ))));
     for _ in 0..4 {
         app.update();
     }

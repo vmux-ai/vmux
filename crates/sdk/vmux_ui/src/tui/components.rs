@@ -305,7 +305,7 @@ pub fn Modal(
         height,
         border,
         border_color,
-        padding: EdgeInsets::xy(1, 0),
+        padding: EdgeInsets::from((1, 0)),
         cell: CellStyle {
             fg,
             bg,

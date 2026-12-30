@@ -206,7 +206,7 @@ pub fn ManagerRow(
                     return;
                 }
                 if let Some(handler) = &onselect {
-                    handler.call(NavigationGesture::from_mouse(&event));
+                    handler.call(NavigationGesture::from(&event));
                 }
             },
             onkeydown: move |event| {
@@ -304,7 +304,7 @@ pub fn ManagerCard(
             aria_label,
             onclick: move |event| {
                 if !disabled && let Some(handler) = onselect {
-                    handler.call(NavigationGesture::from_mouse(&event));
+                    handler.call(NavigationGesture::from(&event));
                 }
             },
             onkeydown: move |event| {

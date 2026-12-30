@@ -31,28 +31,6 @@ impl<'a> Url<'a> {
         }
         Some(trimmed)
     }
-
-    pub fn sanitize_image(self) -> Option<&'a str> {
-        let trimmed = self.0.trim();
-        if trimmed.is_empty()
-            || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-            || matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
-        {
-            return None;
-        }
-        if trimmed.starts_with('/') || trimmed.starts_with("./") || trimmed.starts_with("../") {
-            return Some(trimmed);
-        }
-        if let Some((scheme, _)) = trimmed.split_once(':')
-            && scheme
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-        {
-            let lower = scheme.to_ascii_lowercase();
-            return matches!(lower.as_str(), "https" | "http").then_some(trimmed);
-        }
-        Some(trimmed)
-    }
 }
 
 #[cfg(feature = "html")]
@@ -87,7 +65,13 @@ impl<'e> From<FilteredEvent<'e>> for Option<Event<'e>> {
                 title,
                 id,
             }) => {
-                let dest_url = match Url(&dest_url).sanitize_image() {
+                let sanitized_image = Url(&dest_url).sanitize_link().filter(|safe| {
+                    !safe.is_empty()
+                        && !safe
+                            .split_once(':')
+                            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("mailto"))
+                });
+                let dest_url = match sanitized_image {
                     Some(sanitized) if sanitized.len() == dest_url.len() => dest_url,
                     Some(sanitized) => CowStr::Boxed(sanitized.to_string().into_boxed_str()),
                     None => CowStr::Borrowed(""),
@@ -125,13 +109,17 @@ impl<'a> TryFrom<AppSchemeRest<'a>> for &'a str {
     }
 }
 
-pub struct RichLinkLabel<'a>(pub &'a str);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RichLinkLabel<'a> {
+    pub url: &'a str,
+    pub app_scheme: &'a str,
+}
 
 impl<'a> TryFrom<RichLinkLabel<'a>> for &'a str {
     type Error = ();
 
     fn try_from(label: RichLinkLabel<'a>) -> Result<Self, Self::Error> {
-        let trimmed = label.0.trim();
+        let trimmed = label.url.trim();
         let rest = trimmed
             .split_at_checked(8)
             .filter(|(p, _)| p.eq_ignore_ascii_case("https://"))
@@ -157,23 +145,25 @@ impl<'a> TryFrom<RichLinkLabel<'a>> for &'a str {
     }
 }
 
-impl RichLinkLabel<'_> {
-    pub fn compact_title(self, app_scheme: &str) -> Option<String> {
-        let trimmed = self.0.trim();
+impl TryFrom<RichLinkLabel<'_>> for String {
+    type Error = ();
+
+    fn try_from(label: RichLinkLabel<'_>) -> Result<Self, Self::Error> {
+        let trimmed = label.url.trim();
         if let Ok(rest) = <&str>::try_from(AppSchemeRest {
             url: trimmed,
-            scheme: app_scheme,
+            scheme: label.app_scheme,
         }) {
             let clean = rest
                 .split(['?', '#'])
                 .next()
                 .unwrap_or(rest)
                 .trim_end_matches('/');
-            return (!clean.is_empty()).then(|| clean.to_string());
+            return (!clean.is_empty()).then(|| clean.to_string()).ok_or(());
         }
-        let host = <&str>::try_from(self).ok()?;
+        let host = <&str>::try_from(label)?;
         let short_host = host.strip_prefix("www.").unwrap_or(host);
-        let after_scheme = trimmed.split_once("://")?.1;
+        let after_scheme = trimmed.split_once("://").ok_or(())?.1;
         let path = after_scheme
             .split_once('/')
             .map(|(_, p)| p)
@@ -188,26 +178,26 @@ impl RichLinkLabel<'_> {
                 && matches!(*kind, "pull" | "issues")
                 && number.bytes().all(|b| b.is_ascii_digit())
             {
-                return Some(format!("{repo}#{number}"));
+                return Ok(format!("{repo}#{number}"));
             }
             if let [owner, repo, ..] = segments.as_slice() {
-                return Some(format!("{owner}/{repo}"));
+                return Ok(format!("{owner}/{repo}"));
             }
         }
         if short_host.eq_ignore_ascii_case("linear.app")
             && let [_, "issue", id, ..] = segments.as_slice()
         {
-            return Some((*id).to_string());
+            return Ok((*id).to_string());
         }
         if path.is_empty() {
-            return Some(short_host.to_string());
+            return Ok(short_host.to_string());
         }
         let combined = format!("{short_host}/{path}");
         if combined.chars().count() <= 36 {
-            Some(combined)
+            Ok(combined)
         } else {
-            let truncated: String = combined.chars().take(35).collect();
-            Some(format!("{truncated}\u{2026}"))
+            let truncated: Self = combined.chars().take(35).collect();
+            Ok(format!("{truncated}\u{2026}"))
         }
     }
 }
@@ -239,7 +229,10 @@ impl TryFrom<ExternalHost<'_>> for String {
             let lower = host.to_ascii_lowercase();
             return Ok(format!("{scheme}://{lower}/assets/favicons/{lower}.svg"));
         }
-        let host = <&str>::try_from(RichLinkLabel(trimmed))?;
+        let host = <&str>::try_from(RichLinkLabel {
+            url: trimmed,
+            app_scheme: target.app_scheme,
+        })?;
         let valid = !scheme.is_empty()
             && host.contains('.')
             && host
@@ -251,13 +244,18 @@ impl TryFrom<ExternalHost<'_>> for String {
     }
 }
 
-pub struct TextUrlParts<'a>(pub &'a str);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextUrlParts<'a> {
+    pub text: &'a str,
+    pub app_scheme: &'a str,
+}
 
-impl<'a> TextUrlParts<'a> {
-    pub fn split(self, app_scheme: &str) -> Vec<(bool, &'a str)> {
-        let mut out = Vec::new();
+impl<'a> From<TextUrlParts<'a>> for Vec<(bool, &'a str)> {
+    fn from(input: TextUrlParts<'a>) -> Self {
+        let mut out = Self::new();
         let mut cursor = 0;
-        let bytes = self.0;
+        let bytes = input.text;
+        let app_scheme = input.app_scheme;
         let custom_prefix = (!app_scheme.trim().is_empty())
             .then(|| format!("{}://", app_scheme.trim().to_ascii_lowercase()));
         while let Some(rest) = bytes.get(cursor..) {
@@ -290,7 +288,12 @@ impl<'a> TextUrlParts<'a> {
                     break;
                 }
             }
-            if RichLinkLabel(url_slice).compact_title(app_scheme).is_some() {
+            if String::try_from(RichLinkLabel {
+                url: url_slice,
+                app_scheme,
+            })
+            .is_ok()
+            {
                 out.push((true, url_slice));
                 cursor = start + url_slice.len();
             } else {
@@ -319,7 +322,6 @@ mod tests {
             "  /\\evil.com/a  ",
         ] {
             assert_eq!(Url(raw).sanitize_link(), None, "{raw}");
-            assert_eq!(Url(raw).sanitize_image(), None, "{raw}");
         }
         assert_eq!(Url("/docs/guide").sanitize_link(), Some("/docs/guide"));
         assert_eq!(
@@ -331,9 +333,12 @@ mod tests {
     #[test]
     fn rich_link_and_text_parts_use_configured_app_scheme() {
         assert_eq!(
-            RichLinkLabel("app://settings/profile")
-                .compact_title("app")
-                .as_deref(),
+            String::try_from(RichLinkLabel {
+                url: "app://settings/profile",
+                app_scheme: "app",
+            })
+            .ok()
+            .as_deref(),
             Some("settings/profile")
         );
         assert_eq!(
@@ -363,7 +368,10 @@ mod tests {
             None
         );
         assert_eq!(
-            TextUrlParts("open app://tools/lsp and https://example.com.").split("app"),
+            Vec::from(TextUrlParts {
+                text: "open app://tools/lsp and https://example.com.",
+                app_scheme: "app",
+            }),
             vec![
                 (false, "open "),
                 (true, "app://tools/lsp"),

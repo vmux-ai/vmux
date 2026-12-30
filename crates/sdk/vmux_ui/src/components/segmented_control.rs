@@ -4,21 +4,11 @@ use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SegmentedControlItem {
     pub id: String,
     pub label: String,
     pub icon: Option<LineIcon>,
-}
-
-impl SegmentedControlItem {
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            label: label.into(),
-            icon: None,
-        }
-    }
 }
 
 #[component]

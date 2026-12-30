@@ -28,7 +28,7 @@ pub(super) fn SearchView(view: ReadSignal<SidebarView>, search: SearchState) -> 
     let hit_focus = TreeFocus {
         key: use_signal(String::new),
     };
-    let pagination = UiStateBinding::<ExplorerSearchPaginationUiState>::use_context().state;
+    let pagination = use_context::<UiStateBinding<ExplorerSearchPaginationUiState>>().state;
     let active = view() == SidebarView::Search;
     let current = search.results.read().as_ref().cloned().unwrap_or_default();
     let page_state = pagination.read().clone();

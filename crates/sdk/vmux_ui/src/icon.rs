@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use serde::de::value;
 
 pub use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
@@ -122,14 +124,19 @@ pub enum LineIcon {
     Columns3,
 }
 
-impl LineIcon {
-    pub fn parse(name: &str) -> Option<Self> {
-        serde::Deserialize::deserialize(value::StrDeserializer::<value::Error>::new(name)).ok()
-    }
+impl FromStr for LineIcon {
+    type Err = ();
 
-    pub fn paths(self) -> &'static [&'static str] {
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        serde::Deserialize::deserialize(value::StrDeserializer::<value::Error>::new(name))
+            .map_err(|_| ())
+    }
+}
+
+impl AsRef<[&'static str]> for LineIcon {
+    fn as_ref(&self) -> &[&'static str] {
         for (icon, paths) in paths::TABLE {
-            if *icon == self {
+            if icon == self {
                 return paths;
             }
         }
@@ -144,8 +151,8 @@ mod tests {
     #[test]
     fn every_line_icon_variant_has_paths() {
         for name in LineIcon::VARIANT_NAMES {
-            let icon = LineIcon::parse(name).expect("registered variant");
-            assert!(!icon.paths().is_empty(), "empty paths for {name}");
+            let icon: LineIcon = name.parse().expect("registered variant");
+            assert!(!icon.as_ref().is_empty(), "empty paths for {name}");
         }
     }
 }

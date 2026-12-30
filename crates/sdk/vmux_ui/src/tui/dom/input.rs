@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::collections::HashSet;
+use std::iter;
 use std::rc::Rc;
 
 use crate::surface::{SURFACE_KEY_EVENT, SURFACE_PRESS_EVENT, SurfaceKeyEvent};
@@ -98,7 +99,7 @@ fn on_key(trigger: On<DomKeyInput>, store: NonSend<TuiDomStore>, mut commands: C
     let mut best: Option<(i32, ElementId)> = None;
     let mut stack = vec![(ElementId(0), 0i32)];
     while let Some((id, base_z)) = stack.pop() {
-        let Some(node) = dom.tree.node(id) else {
+        let Some(node) = dom.tree.nodes.get(&id) else {
             continue;
         };
         if node.placeholder || node.spec.style.display == Display::None {
@@ -113,7 +114,9 @@ fn on_key(trigger: On<DomKeyInput>, store: NonSend<TuiDomStore>, mut commands: C
         let mut ordered: Vec<(i32, ElementId)> = node
             .children
             .iter()
-            .filter_map(|&child_id| Some((dom.tree.node(child_id)?.spec.style.z_index, child_id)))
+            .filter_map(|&child_id| {
+                Some((dom.tree.nodes.get(&child_id)?.spec.style.z_index, child_id))
+            })
             .collect();
         ordered.sort_by_key(|&(child_z, _)| child_z);
         for (_, child_id) in ordered.into_iter().rev() {
@@ -121,7 +124,46 @@ fn on_key(trigger: On<DomKeyInput>, store: NonSend<TuiDomStore>, mut commands: C
         }
     }
     let modal = best.map(|(_, id)| id);
-    if let Some(input_id) = dom.active_text_input(modal) {
+    let in_scope = |id: ElementId| {
+        modal.is_none_or(|m| {
+            let mut cursor = Some(id);
+            while let Some(current) = cursor {
+                if current == m {
+                    return true;
+                }
+                cursor = dom.tree.nodes.get(&current).and_then(|n| n.parent);
+            }
+            false
+        })
+    };
+    let mut active_input = None;
+    let mut focus_blocks = false;
+    if let Some(id) = dom.focused
+        && in_scope(id)
+        && let Some(node) = dom.tree.nodes.get(&id)
+    {
+        if matches!(node.spec.kind, NodeKind::TextInput { .. }) {
+            active_input = Some(id);
+        } else if node.spec.focusable && !matches!(node.spec.kind, NodeKind::Modal { .. }) {
+            focus_blocks = true;
+        }
+    }
+    if active_input.is_none() && !focus_blocks {
+        let mut scan = vec![ElementId(0)];
+        while let Some(id) = scan.pop() {
+            let Some(node) = dom.tree.nodes.get(&id) else {
+                continue;
+            };
+            if matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }) && in_scope(id) {
+                active_input = Some(id);
+                break;
+            }
+            for &child in node.children.iter().rev() {
+                scan.push(child);
+            }
+        }
+    }
+    if let Some(input_id) = active_input {
         commands.trigger(DomTextKeyInput {
             page: trigger.page,
             input_id,
@@ -145,99 +187,93 @@ fn on_fallback_key(
     let Some(dom) = store.pages.get_mut(&trigger.page) else {
         return;
     };
-    let key = trigger.key;
-    let modal = trigger.modal;
-    let modal_open = modal.is_some();
-    let find_target = |mut cursor: Option<ElementId>,
+    let (key, modal) = (trigger.key, trigger.modal);
+    let nodes = &dom.tree.nodes;
+    let is_descendant = |id: ElementId, ancestor: ElementId| {
+        iter::successors(Some(id), |c| nodes.get(c).and_then(|n| n.parent)).any(|c| c == ancestor)
+    };
+    let find_target = |mut cur: Option<ElementId>,
                        boundary: Option<ElementId>,
-                       matches_node: fn(&HashSet<&'static str>) -> bool| {
-        while let Some(current) = cursor {
-            let node = dom.tree.node(current)?;
-            if matches_node(&node.listeners) {
-                return Some(current);
+                       pred: fn(&HashSet<&'static str>) -> bool| {
+        while let Some(id) = cur {
+            let node = nodes.get(&id)?;
+            if pred(&node.listeners) {
+                return Some(id);
             }
-            if boundary == Some(current) {
-                return None;
-            }
-            cursor = node.parent;
+            cur = (boundary != Some(id)).then_some(node.parent).flatten();
         }
         None
     };
     let no_mod = !key.modifiers.ctrl && !key.modifiers.alt && !key.modifiers.super_key;
     if no_mod
         && matches!(key.code, TuiKeyCode::Enter | TuiKeyCode::Char(' '))
-        && let Some(focused) = dom.focused
-        && modal.is_none_or(|m| dom.tree.is_descendant(focused, m))
-        && let Some(press_target) = find_target(Some(focused), modal, |listeners| {
-            listeners.contains(SURFACE_PRESS_EVENT)
-        })
+        && let Some(focused) = dom
+            .focused
+            .filter(|&f| modal.is_none_or(|m| is_descendant(f, m)))
+        && let Some(target) = find_target(Some(focused), modal, |l| l.contains(SURFACE_PRESS_EVENT))
     {
-        let event = Event::new(Rc::new(()) as Rc<dyn Any>, false);
+        let ev = Event::new(Rc::new(()) as Rc<dyn Any>, false);
         dom.dom
             .runtime()
-            .handle_event(SURFACE_PRESS_EVENT, event, press_target);
+            .handle_event(SURFACE_PRESS_EVENT, ev, target);
         return;
     }
-    let has_key = |listeners: &HashSet<&'static str>| {
-        listeners.contains(KEY_EVENT) || listeners.contains(SURFACE_KEY_EVENT)
-    };
-    let target = if let Some(modal) = modal {
-        dom.focused
-            .filter(|&id| dom.tree.is_descendant(id, modal))
-            .and_then(|id| find_target(Some(id), Some(modal), has_key))
-            .or_else(|| find_target(Some(modal), Some(modal), has_key))
+    let has_key =
+        |l: &HashSet<&'static str>| l.contains(KEY_EVENT) || l.contains(SURFACE_KEY_EVENT);
+    let target = match modal {
+        Some(m) => dom
+            .focused
+            .filter(|&id| is_descendant(id, m))
+            .and_then(|id| find_target(Some(id), Some(m), has_key))
+            .or_else(|| find_target(Some(m), Some(m), has_key))
             .or_else(|| {
-                let mut stack = vec![modal];
+                let mut stack = vec![m];
                 while let Some(id) = stack.pop() {
-                    let Some(node) = dom.tree.node(id) else {
+                    let Some(node) = nodes
+                        .get(&id)
+                        .filter(|n| !n.placeholder && n.spec.style.display != Display::None)
+                    else {
                         continue;
                     };
-                    if node.placeholder || node.spec.style.display == Display::None {
-                        continue;
-                    }
                     if has_key(&node.listeners) {
                         return Some(id);
                     }
-                    for &child in node.children.iter().rev() {
-                        stack.push(child);
-                    }
+                    stack.extend(node.children.iter().rev().copied());
                 }
                 None
-            })
-    } else {
-        dom.focused
+            }),
+        None => dom
+            .focused
             .and_then(|id| find_target(Some(id), None, has_key))
             .or_else(|| {
-                dom.tree
-                    .all_nodes()
+                nodes
                     .values()
                     .filter(|n| has_key(&n.listeners))
                     .max_by_key(|n| n.spec.style.z_index)
                     .map(|n| n.id)
-            })
+            }),
     };
     let Some(target) = target else {
-        if !modal_open && key.is_ctrl_c() {
+        if modal.is_none() && key.modifiers.ctrl && matches!(key.code, TuiKeyCode::Char('c' | 'C'))
+        {
             exits.write(AppExit::Success);
         }
         return;
     };
-    let Some(node) = dom.tree.node(target) else {
+    let Some(node) = nodes.get(&target) else {
         return;
     };
-    let has_legacy = node.listeners.contains(KEY_EVENT);
-    let has_surface = node.listeners.contains(SURFACE_KEY_EVENT);
-    if has_legacy {
-        let event = Event::new(Rc::new(key) as Rc<dyn Any>, !modal_open);
-        dom.dom.runtime().handle_event(KEY_EVENT, event, target);
+    let (legacy, surface) = (
+        node.listeners.contains(KEY_EVENT),
+        node.listeners.contains(SURFACE_KEY_EVENT),
+    );
+    let (bubbles, rt) = (modal.is_none(), dom.dom.runtime());
+    if legacy {
+        let ev = Event::new(Rc::new(key) as Rc<dyn Any>, bubbles);
+        rt.handle_event(KEY_EVENT, ev, target);
     }
-    if has_surface {
-        let event = Event::new(
-            Rc::new(SurfaceKeyEvent::from(key)) as Rc<dyn Any>,
-            !modal_open,
-        );
-        dom.dom
-            .runtime()
-            .handle_event(SURFACE_KEY_EVENT, event, target);
+    if surface {
+        let ev = Event::new(Rc::new(SurfaceKeyEvent::from(key)) as Rc<dyn Any>, bubbles);
+        rt.handle_event(SURFACE_KEY_EVENT, ev, target);
     }
 }

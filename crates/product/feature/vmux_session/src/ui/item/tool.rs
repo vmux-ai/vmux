@@ -18,6 +18,7 @@ use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::navigation::NavigationGesture;
+use vmux_ui::transport::HostEffect;
 
 use super::super::FilePlacement;
 use super::super::activity::ToolActivityIcon;
@@ -243,7 +244,7 @@ pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Elemen
                         event.prevent_default();
                         event.stop_propagation();
                         let width = placement.map(|placement| *placement.0.peek()).unwrap_or(0.0);
-                        let target = NavigationGesture::from_mouse(&event).open_target();
+                        let target = OpenTarget::from(NavigationGesture::from(&event));
                         let open = (target != OpenTarget::InPlace).then_some(target);
                         let _ = send(&crate::event::ChatToolFileOpen { url: clicked_url.clone(), width, open });
                     },
@@ -281,7 +282,7 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
                     index: 3usize,
                     value: "copy-url".to_string(),
                     on_select: move |_: String| {
-                        Clipboard::write(&url);
+                        let _ = bool::from(HostEffect::from(Clipboard(&url)));
                     },
                     {translate("common-copy-url")}
                 }

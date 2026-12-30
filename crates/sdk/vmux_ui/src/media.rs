@@ -1,18 +1,13 @@
 use crate::transport::HostEffect;
+
 pub struct MediaElement {
-    element_id: String,
+    pub element_id: String,
 }
 
-impl MediaElement {
-    pub fn with_id(element_id: impl Into<String>) -> Self {
-        Self {
-            element_id: element_id.into(),
+impl From<MediaElement> for HostEffect {
+    fn from(media: MediaElement) -> Self {
+        Self::ToggleMedia {
+            element: media.element_id,
         }
-    }
-
-    pub fn toggle_playback(&self) {
-        let _ = bool::from(HostEffect::ToggleMedia {
-            element: self.element_id.clone(),
-        });
     }
 }

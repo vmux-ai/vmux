@@ -47,41 +47,39 @@ impl From<SurfaceRuntime> for String {
 
 pub enum Dismissal {}
 
-impl Dismissal {
-    pub fn use_listener(open: bool, on_dismiss: EventHandler<()>) {
-        let mut task = use_signal(|| None::<Task>);
-        let dismiss = use_callback(move |()| on_dismiss.call(()));
-        use_effect(use_reactive!(|open| {
-            if let Some(task) = task.write().take() {
-                task.cancel();
-            }
-            if !open {
-                return;
-            }
-            task.set(Some(spawn(async move {
-                loop {
-                    let answer = HostBinding::current()
-                        .and_then(|binding| {
-                            binding
-                                .0
-                                .watch_dismiss
-                                .as_ref()
-                                .map(|handler| handler(DismissWatch::Window))
-                        })
-                        .unwrap_or_else(|| Box::pin(ready(false)));
-                    if !answer.await {
-                        break;
-                    }
-                    dismiss.call(());
+pub fn use_dismissal(open: bool, on_dismiss: EventHandler<()>) {
+    let mut task = use_signal(|| None::<Task>);
+    let dismiss = use_callback(move |()| on_dismiss.call(()));
+    use_effect(use_reactive!(|open| {
+        if let Some(task) = task.write().take() {
+            task.cancel();
+        }
+        if !open {
+            return;
+        }
+        task.set(Some(spawn(async move {
+            loop {
+                let answer = HostBinding::current()
+                    .and_then(|binding| {
+                        binding
+                            .0
+                            .watch_dismiss
+                            .as_ref()
+                            .map(|handler| handler(DismissWatch::Window))
+                    })
+                    .unwrap_or_else(|| Box::pin(ready(false)));
+                if !answer.await {
+                    break;
                 }
-            })));
-        }));
-        use_drop(move || {
-            if let Some(task) = task.write().take() {
-                task.cancel();
+                dismiss.call(());
             }
-        });
-    }
+        })));
+    }));
+    use_drop(move || {
+        if let Some(task) = task.write().take() {
+            task.cancel();
+        }
+    });
 }
 
 #[cfg(test)]

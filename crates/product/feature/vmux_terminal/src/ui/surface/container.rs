@@ -443,7 +443,7 @@ fn TerminalLoadingOverlay(
     draft_text: String,
     draft_skipped: bool,
 ) -> Element {
-    let accent = AgentAccent::for_agent(&segment);
+    let accent = AgentAccent::from(segment.as_str());
     let display_label = if segment == "terminal" {
         translate("command-terminal")
     } else {

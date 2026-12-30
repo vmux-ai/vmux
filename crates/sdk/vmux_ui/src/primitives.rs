@@ -1,3 +1,5 @@
+use std::ops::Add;
+
 use dioxus::core::AttributeValue;
 use dioxus::prelude::*;
 
@@ -11,25 +13,38 @@ mod layout;
 mod overlay;
 
 #[derive(Default)]
-pub struct Attributes(Vec<Attribute>);
+pub struct Attributes(pub Vec<Attribute>);
 
-impl Attributes {
-    pub fn new() -> Self {
-        Self(Vec::new())
+impl<const N: usize, V: Into<String>> From<[(&'static str, V); N]> for Attributes {
+    fn from(entries: [(&'static str, V); N]) -> Self {
+        Self(
+            entries
+                .into_iter()
+                .map(|(name, value)| Attribute::new(name, value.into(), None, false))
+                .collect(),
+        )
     }
+}
 
-    pub fn class(mut self, value: impl Into<String>) -> Self {
-        self.0
-            .push(Attribute::new("class", value.into(), None, false));
-        self
+impl<V: Into<String>> From<(&'static str, V)> for Attributes {
+    fn from((name, value): (&'static str, V)) -> Self {
+        Self(vec![Attribute::new(name, value.into(), None, false)])
     }
+}
 
-    pub fn attr(mut self, name: &'static str, value: impl Into<String>) -> Self {
-        self.0.push(Attribute::new(name, value.into(), None, false));
-        self
+impl<V: Into<String>> Extend<(&'static str, V)> for Attributes {
+    fn extend<T: IntoIterator<Item = (&'static str, V)>>(&mut self, iter: T) {
+        self.0.extend(
+            iter.into_iter()
+                .map(|(name, value)| Attribute::new(name, value.into(), None, false)),
+        );
     }
+}
 
-    pub fn merge(self, extra: Vec<Attribute>) -> Vec<Attribute> {
+impl Add<Vec<Attribute>> for Attributes {
+    type Output = Vec<Attribute>;
+
+    fn add(self, extra: Vec<Attribute>) -> Self::Output {
         let mut merged: Vec<Attribute> = Vec::new();
         for list in [self.0, extra] {
             for attr in list {
@@ -98,18 +113,18 @@ mod tests {
 
     #[test]
     fn attributes_merge_combines_classes_styles_and_overrides_scalars() {
-        let base = Attributes::new()
-            .class("base")
-            .attr("style", "color:red")
-            .attr("data-slot", "card")
-            .attr("id", "first");
-        let extra = Vec::from(
-            Attributes::new()
-                .class("override")
-                .attr("style", "margin:0")
-                .attr("id", "second"),
-        );
-        let merged = base.merge(extra);
+        let base = Attributes::from([
+            ("class", "base"),
+            ("style", "color:red"),
+            ("data-slot", "card"),
+            ("id", "first"),
+        ]);
+        let extra = Vec::from(Attributes::from([
+            ("class", "override"),
+            ("style", "margin:0"),
+            ("id", "second"),
+        ]));
+        let merged = base + extra;
         let value = |name: &str| {
             merged
                 .iter()

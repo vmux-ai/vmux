@@ -44,8 +44,13 @@ impl Plugin for ContainersTuiPlugin {
             (apply_docker_list, apply_docker_logs).in_set(JobSet::Apply),
         )
         .add_systems(Update, project_state.after(JobSet::Apply));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(CONTAINERS_PAGE_URL, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: CONTAINERS_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }
 

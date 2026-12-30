@@ -350,17 +350,29 @@ pub(super) fn StreamingMarkdown(text: String, streaming: bool) -> Element {
     let copy_label = translate("agent-copy");
     let map_title = translate("knowledge-map-title");
     let map_open = translate("knowledge-map-open");
-    let rich = RichHtml::new(&text, &copy_label, "vmux").with_map_labels(&map_title, &map_open);
-    let html = if streaming {
-        let previous_text = previous.borrow().clone();
-        if HtmlRenderer::plain_text(&text).len() <= HtmlRenderer::plain_text(&previous_text).len() {
-            rich.render()
-        } else {
-            rich.render_streaming(&previous_text)
-        }
-    } else {
-        rich.render()
-    };
+    let previous_text = streaming.then(|| previous.borrow().clone());
+    let streaming_previous = previous_text.as_deref().filter(|prev| {
+        String::from(HtmlRenderer {
+            source: &text,
+            previous: None,
+            plain_text: true,
+        })
+        .len()
+            > String::from(HtmlRenderer {
+                source: prev,
+                previous: None,
+                plain_text: true,
+            })
+            .len()
+    });
+    let html = String::from(RichHtml {
+        source: &text,
+        previous: streaming_previous,
+        copy_label: &copy_label,
+        app_scheme: "vmux",
+        map_title: &map_title,
+        map_open_label: &map_open,
+    });
     previous.replace(text);
     rsx! {
         div {

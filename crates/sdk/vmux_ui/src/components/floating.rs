@@ -4,22 +4,30 @@ use crate::transport::HostEffect;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloatingCollision {
-    element_id: String,
-    margin_px: i32,
+    pub element_id: String,
+    pub margin_px: i32,
 }
 
-impl FloatingCollision {
-    pub fn new(element_id: impl Into<String>) -> Self {
+impl From<String> for FloatingCollision {
+    fn from(element_id: String) -> Self {
         Self {
-            element_id: element_id.into(),
+            element_id,
             margin_px: 8,
         }
     }
+}
 
-    pub fn adjust(&self) {
-        let _ = bool::from(HostEffect::RunScript {
-            script: self.to_string(),
-        });
+impl From<&str> for FloatingCollision {
+    fn from(element_id: &str) -> Self {
+        Self::from(element_id.to_string())
+    }
+}
+
+impl From<FloatingCollision> for HostEffect {
+    fn from(collision: FloatingCollision) -> Self {
+        Self::RunScript {
+            script: collision.to_string(),
+        }
     }
 }
 
@@ -42,7 +50,7 @@ mod tests {
 
     #[test]
     fn floating_collision_flips_vertically_and_shifts_horizontally_within_viewport() {
-        let script = FloatingCollision::new("float-probe").to_string();
+        let script = FloatingCollision::from("float-probe").to_string();
         let mut child = Command::new("node")
             .args(["-e", include_str!("floating_collision_test.js")])
             .stdin(Stdio::piped())

@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use crate::cn::cn;
-use crate::components::popup::{Dismissal, Surface, SurfaceRuntime, SurfaceStyle};
+use crate::components::popup::{Surface, SurfaceRuntime, SurfaceStyle, use_dismissal};
 use crate::navigation::ListNavIntent;
-use crate::transport::HostEffect;
+use crate::transport::{DismissWatch, HostEffect};
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
@@ -171,7 +171,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
     let animation = Surface::ENTER;
     let motion_style = String::from(SurfaceStyle);
     let open = (state.open)();
-    Dismissal::use_listener(
+    use_dismissal(
         open,
         EventHandler::new(move |()| state.set_open.call(false)),
     );
@@ -186,7 +186,12 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
         }
         let id = watch_id.clone();
         outside_watch.set(Some(spawn(async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(&id, None).await {
+            if (DismissWatch::Outside {
+                element: id,
+                open_attribute: None,
+            })
+            .await
+            {
                 state.set_open.call(false);
             }
         })));
@@ -348,7 +353,7 @@ pub fn FloatingContextMenu(
     on_dismiss: EventHandler<()>,
     children: Element,
 ) -> Element {
-    Dismissal::use_listener(open, on_dismiss);
+    use_dismissal(open, on_dismiss);
     if !open {
         return rsx! {};
     }

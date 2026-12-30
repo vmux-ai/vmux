@@ -13,8 +13,6 @@ use crate::tui::elements::{MOUSE_EVENT, NodeKind, WHEEL_EVENT};
 use crate::tui::input::{TuiMouseButton, TuiMouseKind};
 use crate::tui::surface::TuiDomStore;
 
-use super::super::TuiDomMut;
-use super::super::tree::TuiDomTreeMut;
 use super::{DomMouseInput, DomWheelInput};
 
 pub(super) struct DomPointerInputPlugin;
@@ -30,14 +28,25 @@ fn on_mouse(trigger: On<DomMouseInput>, mut store: NonSendMut<TuiDomStore>) {
         return;
     };
     let modal = trigger.modal;
-    if modal.is_some_and(|m| !dom.tree.is_descendant(trigger.target, m)) {
-        return;
+    if let Some(m) = modal {
+        let mut cur = Some(trigger.target);
+        let mut inside = false;
+        while let Some(c) = cur {
+            if c == m {
+                inside = true;
+                break;
+            }
+            cur = dom.tree.nodes.get(&c).and_then(|n| n.parent);
+        }
+        if !inside {
+            return;
+        }
     }
     if matches!(trigger.mouse.kind, TuiMouseKind::Down(_)) {
         let mut cursor = Some(trigger.target);
         let mut focusable = None;
         while let Some(id) = cursor {
-            let Some(node) = dom.tree.node(id) else {
+            let Some(node) = dom.tree.nodes.get(&id) else {
                 break;
             };
             if node.spec.focusable {
@@ -49,13 +58,16 @@ fn on_mouse(trigger: On<DomMouseInput>, mut store: NonSendMut<TuiDomStore>) {
             }
             cursor = node.parent;
         }
-        if let Some(focusable) = focusable {
-            TuiDomMut(dom).set_focused(Some(focusable));
+        if let Some(focusable) = focusable
+            && dom.focused != Some(focusable)
+        {
+            dom.focused = Some(focusable);
+            dom.tree.dirty = true;
         }
     }
     let find_listener = |mut cursor: Option<ElementId>, event_name: &'static str| {
         while let Some(current) = cursor {
-            let node = dom.tree.node(current)?;
+            let node = dom.tree.nodes.get(&current)?;
             if node.listeners.contains(event_name) {
                 return Some(current);
             }
@@ -93,8 +105,19 @@ fn on_wheel(trigger: On<DomWheelInput>, mut store: NonSendMut<TuiDomStore>) {
         return;
     };
     let modal = trigger.modal;
-    if modal.is_some_and(|m| !dom.tree.is_descendant(trigger.target, m)) {
-        return;
+    if let Some(m) = modal {
+        let mut cur = Some(trigger.target);
+        let mut inside = false;
+        while let Some(c) = cur {
+            if c == m {
+                inside = true;
+                break;
+            }
+            cur = dom.tree.nodes.get(&c).and_then(|n| n.parent);
+        }
+        if !inside {
+            return;
+        }
     }
     if let Some(node) = dom.tree.nodes.get_mut(&trigger.target)
         && let NodeKind::ScrollView {
@@ -108,11 +131,11 @@ fn on_wheel(trigger: On<DomWheelInput>, mut store: NonSendMut<TuiDomStore>) {
             cur_y.saturating_add(trigger.wheel.delta_y as u16)
         };
         node.scroll_override = Some((cur_x, next_y));
-        TuiDomTreeMut(&mut dom.tree).mark_dirty();
+        dom.tree.dirty = true;
     }
     let find_listener = |mut cursor: Option<ElementId>, event_name: &'static str| {
         while let Some(current) = cursor {
-            let node = dom.tree.node(current)?;
+            let node = dom.tree.nodes.get(&current)?;
             if node.listeners.contains(event_name) {
                 return Some(current);
             }

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use builder::DocumentBuilder;
 use pulldown_cmark::{Alignment, Options};
 
@@ -57,13 +59,12 @@ pub enum Inline {
     HardBreak,
 }
 
-impl Inline {
-    pub fn plain_text(inlines: &[Self]) -> String {
-        let mut output = String::new();
-        let mut stack: Vec<&Self> = inlines.iter().rev().collect();
+impl fmt::Display for Inline {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut stack: Vec<&Self> = vec![self];
         while let Some(inline) = stack.pop() {
             match inline {
-                Self::Text(text) | Self::Code(text) => output.push_str(text),
+                Self::Text(text) | Self::Code(text) => f.write_str(text)?,
                 Self::Strong(children)
                 | Self::Emphasis(children)
                 | Self::Strikethrough(children)
@@ -73,11 +74,11 @@ impl Inline {
                 | Self::WikiLink {
                     inlines: children, ..
                 } => stack.extend(children.iter().rev()),
-                Self::Image { alt, .. } => output.push_str(alt),
-                Self::SoftBreak | Self::HardBreak => output.push(' '),
+                Self::Image { alt, .. } => f.write_str(alt)?,
+                Self::SoftBreak | Self::HardBreak => f.write_str(" ")?,
             }
         }
-        output
+        Ok(())
     }
 }
 

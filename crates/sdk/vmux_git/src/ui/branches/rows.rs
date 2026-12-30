@@ -21,9 +21,21 @@ pub(super) fn BranchCollectionTabs(
         BranchCollection::Tags => "tags",
     };
     let items = vec![
-        SegmentedControlItem::new("local", translate("git-local")),
-        SegmentedControlItem::new("remote", translate("git-remote")),
-        SegmentedControlItem::new("tags", translate("git-tags")),
+        SegmentedControlItem {
+            id: "local".into(),
+            label: translate("git-local"),
+            icon: None,
+        },
+        SegmentedControlItem {
+            id: "remote".into(),
+            label: translate("git-remote"),
+            icon: None,
+        },
+        SegmentedControlItem {
+            id: "tags".into(),
+            label: translate("git-tags"),
+            icon: None,
+        },
     ];
     rsx! {
         SegmentedControl {

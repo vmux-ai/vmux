@@ -610,7 +610,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     let terminal = <TerminalSettings as SettingsSection>::get_in(app.world_mut()).unwrap();
     let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
     assert_eq!(
-        ThemePreset::parse(&resolved.color_scheme),
+        resolved.color_scheme.parse::<ThemePreset>().ok(),
         Some(ThemePreset::TokyoNight)
     );
 }

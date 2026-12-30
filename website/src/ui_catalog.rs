@@ -94,8 +94,16 @@ pub(super) fn ShowcaseSection(
                 SegmentedControl {
                     active: tab().to_string(),
                     items: vec![
-                        SegmentedControlItem::new("preview", "Preview"),
-                        SegmentedControlItem::new("code", "Code"),
+                        SegmentedControlItem {
+                            id: "preview".into(),
+                            label: "Preview".into(),
+                            icon: None,
+                        },
+                        SegmentedControlItem {
+                            id: "code".into(),
+                            label: "Code".into(),
+                            icon: None,
+                        },
                     ],
                     onselect: move |next: String| {
                         tab.set(if next == "code" { "code" } else { "preview" });

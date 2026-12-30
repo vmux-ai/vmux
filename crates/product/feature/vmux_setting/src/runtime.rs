@@ -285,7 +285,7 @@ fn sync_appearance_state(
     };
     let next = vmux_contract::AppearanceState {
         mode: appearance.mode,
-        preset: appearance.preset.as_str().to_string(),
+        preset: appearance.preset.as_ref().to_string(),
         project_icon: appearance.project_icon,
         locale: appearance.locale.clone(),
     };

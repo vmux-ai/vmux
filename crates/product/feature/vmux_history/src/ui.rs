@@ -51,7 +51,7 @@ pub fn Page() -> Element {
             PageContent {
                 HistoryVirtualList {
                     snapshot,
-                    now_ms: Platform::now(),
+                    now_ms: i64::from(Platform::Now),
                     viewport_height: 640.0,
                 }
             }

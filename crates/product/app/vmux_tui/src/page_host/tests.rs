@@ -66,13 +66,13 @@ fn sessions_route_registers_permissions_under_sessions_url() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from((
             TuiKeyCode::Char('c'),
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        )));
+        ))));
     let mut exited = None;
     for _ in 0..4 {
         app.update();

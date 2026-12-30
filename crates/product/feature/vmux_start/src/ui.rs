@@ -141,8 +141,8 @@ mod tests {
             .next()
             .unwrap();
         assert!(input.contains(" disabled"));
-        for prompt in StarterPrompt::all() {
-            assert!(!html.contains(&prompt.text()));
+        for prompt in StarterPrompt::ALL {
+            assert!(!html.contains(&String::from(prompt)));
         }
         let label = translate("common-continue");
         let start = initial

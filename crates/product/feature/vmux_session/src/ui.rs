@@ -54,7 +54,7 @@ pub fn Page() -> Element {
     vmux_ui::hooks::use_ui_state::<crate::onboarding::KeyEntryUiState>();
     let details_open = use_signal(|| false);
     let onboarding =
-        vmux_ui::hooks::UiStateBinding::<crate::onboarding::OnboardingUiState>::use_context();
+        use_context::<vmux_ui::hooks::UiStateBinding<crate::onboarding::OnboardingUiState>>();
     let route = try_consume_context::<vmux_ecs::PageMetadata>()
         .and_then(|metadata| vmux_session::Route::parse(&metadata.url));
     match route {
@@ -79,7 +79,7 @@ pub fn Page() -> Element {
 #[component]
 fn PendingSession(kind: String, sid: String) -> Element {
     let detail =
-        vmux_ui::hooks::UiStateBinding::<crate::state::SessionDetailUiState>::use_context();
+        use_context::<vmux_ui::hooks::UiStateBinding<crate::state::SessionDetailUiState>>();
     let failed = detail
         .state
         .read()
@@ -108,7 +108,7 @@ fn PendingSession(kind: String, sid: String) -> Element {
 fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element {
     let chat = use_chat(session_id.clone());
     let detail =
-        vmux_ui::hooks::UiStateBinding::<crate::state::SessionDetailUiState>::use_context();
+        use_context::<vmux_ui::hooks::UiStateBinding<crate::state::SessionDetailUiState>>();
     let keys = use_chat_keys(chat);
     use_context_provider(|| keys);
     let accent_color = chat.snapshot.value.read().accent_color.clone();
@@ -137,7 +137,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
             accent: accent_color,
             setup: (chat.setup_pending)(),
             on_keydown: move |event: KeyboardEvent| {
-                if keys.claim.resolves() {
+                if keys.claim.resolves {
                     keys.claim.on_keydown(&event, |stroke| {
                         let copies = stroke.mods.ctrl
                             && !stroke.mods.alt
@@ -156,15 +156,15 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                             return false;
                         }
                         let draft = chat.root.read().composer_draft.clone();
-                        let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
-                        PromptHistoryDirection::from_key(
-                            &stroke.key,
+                        let DomSelection { start, end } = DomSelection::from(PROMPT_INPUT_ID);
+                        PromptHistoryDirection::try_from((
+                            stroke.key.as_str(),
                             stroke.mods.ctrl,
-                            &draft,
+                            draft.as_str(),
                             start,
                             end,
-                        )
-                        .is_none()
+                        ))
+                        .is_err()
                     });
                 }
                 if event.default_action_enabled() && !(chat.in_use)() && !(chat.setup_pending)() {

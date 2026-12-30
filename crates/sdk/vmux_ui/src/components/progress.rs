@@ -127,12 +127,14 @@ pub fn Progress(props: ProgressProps) -> Element {
         Some(pct) => format!("--progress-value:{pct}%;"),
         None => String::new(),
     };
-    let mut base = Attributes::new()
-        .class("group relative h-1.5 w-full overflow-hidden rounded-full bg-surface-active");
+    let mut base = Attributes::from((
+        "class",
+        "group relative h-1.5 w-full overflow-hidden rounded-full bg-surface-active".to_string(),
+    ));
     if !style.is_empty() {
-        base = base.attr("style", style);
+        base.extend([("style", style)]);
     }
-    let merged = base.merge(props.attributes);
+    let merged = base + props.attributes;
     rsx! {
         div {
             role: "progressbar",
@@ -148,9 +150,10 @@ pub fn Progress(props: ProgressProps) -> Element {
 
 #[component]
 pub fn ProgressIndicator(props: ProgressIndicatorProps) -> Element {
-    let merged = Attributes::new()
-        .class("h-full w-[var(--progress-value,0%)] rounded-full vmux-primary-fill transition-[width] duration-200 group-data-[state=indeterminate]:w-1/3 group-data-[state=indeterminate]:animate-[update-indeterminate_1.2s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:transition-none")
-        .merge(props.attributes);
+    let merged = Attributes::from((
+        "class",
+        "h-full w-[var(--progress-value,0%)] rounded-full vmux-primary-fill transition-[width] duration-200 group-data-[state=indeterminate]:w-1/3 group-data-[state=indeterminate]:animate-[update-indeterminate_1.2s_ease-in-out_infinite] motion-reduce:animate-none motion-reduce:transition-none",
+    )) + props.attributes;
     rsx! {
         div { ..merged, {props.children} }
     }

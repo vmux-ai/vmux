@@ -179,7 +179,7 @@ impl From<(Pen, &str, Palette)> for Pen {
                 23 => pen.italic = false,
                 24 => pen.underline = false,
                 27 => pen.reverse = false,
-                30..=37 => pen.fg = palette.ansi((nums[idx] - 30) as u8),
+                30..=37 => pen.fg = Rgb::from((palette, (nums[idx] - 30) as u8)),
                 38 | 48 => {
                     let is_fg = nums[idx] == 38;
                     let rest = &nums[idx + 1..];
@@ -187,7 +187,9 @@ impl From<(Pen, &str, Palette)> for Pen {
                         Some(2) if rest.len() >= 4 => {
                             Some((Rgb(rest[1] as u8, rest[2] as u8, rest[3] as u8), 4))
                         }
-                        Some(5) if rest.len() >= 2 => Some((palette.ansi(rest[1] as u8), 2)),
+                        Some(5) if rest.len() >= 2 => {
+                            Some((Rgb::from((palette, rest[1] as u8)), 2))
+                        }
                         _ => None,
                     };
                     if let Some((color, step)) = parsed {
@@ -200,10 +202,10 @@ impl From<(Pen, &str, Palette)> for Pen {
                     }
                 }
                 39 => pen.fg = palette.fg,
-                40..=47 => pen.bg = palette.ansi((nums[idx] - 40) as u8),
+                40..=47 => pen.bg = Rgb::from((palette, (nums[idx] - 40) as u8)),
                 49 => pen.bg = palette.bg,
-                90..=97 => pen.fg = palette.ansi((nums[idx] - 90 + 8) as u8),
-                100..=107 => pen.bg = palette.ansi((nums[idx] - 100 + 8) as u8),
+                90..=97 => pen.fg = Rgb::from((palette, (nums[idx] - 90 + 8) as u8)),
+                100..=107 => pen.bg = Rgb::from((palette, (nums[idx] - 100 + 8) as u8)),
                 _ => {}
             }
             idx += 1;

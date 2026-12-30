@@ -183,7 +183,7 @@ impl From<GridRasterInput<'_>> for RasterizedGrid {
                     continue;
                 }
                 let fg = if cell.dim {
-                    cell.bg.lift(cell.fg, 60)
+                    Rgb::from((cell.bg, cell.fg, 60, 100))
                 } else {
                     cell.fg
                 };

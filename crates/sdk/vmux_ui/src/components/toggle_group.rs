@@ -4,23 +4,12 @@ use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ToggleOption {
     pub value: String,
     pub label: String,
     pub icon: Option<LineIcon>,
     pub disabled: bool,
-}
-
-impl ToggleOption {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            value: value.into(),
-            label: label.into(),
-            icon: None,
-            disabled: false,
-        }
-    }
 }
 
 #[component]
@@ -191,8 +180,16 @@ mod tests {
                 pressed_values: vec!["bold".into()],
                 on_change: move |_| {},
                 items: vec![
-                    ToggleOption::new("bold", "Bold"),
-                    ToggleOption::new("italic", "Italic"),
+                    ToggleOption {
+                        value: "bold".into(),
+                        label: "Bold".into(),
+                        ..ToggleOption::default()
+                    },
+                    ToggleOption {
+                        value: "italic".into(),
+                        label: "Italic".into(),
+                        ..ToggleOption::default()
+                    },
                 ],
             }
         }

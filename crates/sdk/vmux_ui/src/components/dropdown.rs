@@ -12,7 +12,7 @@ pub use selector::{DropdownOption, DropdownSelector};
 pub use trigger::{DropdownToggleIndicator, DropdownTrigger};
 
 use crate::cn::cn;
-use crate::components::popup::{Dismissal, Surface, SurfaceRuntime};
+use crate::components::popup::{Surface, SurfaceRuntime, use_dismissal};
 
 mod menu;
 mod selector;
@@ -107,7 +107,7 @@ pub fn Dropdown(
         }
         on_dismiss.call(());
     });
-    Dismissal::use_listener(open, dismiss);
+    use_dismissal(open, dismiss);
     let hover_enter = use_callback(move |()| {
         if !dismiss_on_mouseleave {
             return;
@@ -236,12 +236,15 @@ pub fn DropdownPopup(
     });
     let duration = crate::motion::Motion::CONTENT_MS;
     let animation = Surface::ENTER;
-    let merged = Attributes::new()
-        .class(format!(
-            "invisible fixed left-0 top-0 z-[1000] isolate m-0 origin-top rounded-lg bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.28)] [backdrop-filter:none] [-webkit-backdrop-filter:none] {animation} will-change-opacity"
-        ))
-        .attr("style", format!("--vmux-motion-ms:{duration}ms;"))
-        .merge(attributes);
+    let merged = Attributes::from([
+        (
+            "class",
+            format!(
+                "invisible fixed left-0 top-0 z-[1000] isolate m-0 origin-top rounded-lg bg-popover shadow-[0_12px_32px_rgba(0,0,0,0.28)] [backdrop-filter:none] [-webkit-backdrop-filter:none] {animation} will-change-opacity"
+            ),
+        ),
+        ("style", format!("--vmux-motion-ms:{duration}ms;")),
+    ]) + attributes;
     let align_str = match align {
         DropdownAlign::Start => "start",
         DropdownAlign::End => "end",

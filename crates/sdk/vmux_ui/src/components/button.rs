@@ -145,7 +145,7 @@ pub fn Button(
         busy_class,
     ]);
     let has_type = attributes.iter().any(|attr| attr.name == "type");
-    let merged = Attributes::new().class(class).merge(attributes);
+    let merged = Attributes::from(("class", class)) + attributes;
 
     rsx! {
         button {
@@ -216,9 +216,7 @@ pub fn IconButton(
         IconButtonSize::Sm => ("size-7", "size-3.5"),
         IconButtonSize::Md => ("size-8", "size-4"),
     };
-    let merged = Attributes::new()
-        .class(cn([box_class, tone, visibility]))
-        .merge(attributes);
+    let merged = Attributes::from(("class", cn([box_class, tone, visibility]))) + attributes;
     let button = rsx! {
         Button {
             variant,

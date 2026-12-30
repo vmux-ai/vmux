@@ -8,7 +8,7 @@ pub struct Accent {
 
 impl From<(&str, &str)> for Accent {
     fn from((profile_color, agent): (&str, &str)) -> Self {
-        let fallback_rgb = AgentAccent::for_agent(agent).rain_rgb;
+        let fallback_rgb = AgentAccent::from(agent).rain_rgb;
         let channels = profile_color.strip_prefix('#').and_then(|hex| {
             if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return None;

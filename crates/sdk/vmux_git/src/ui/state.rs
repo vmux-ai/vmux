@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 #[cfg(feature = "ui")]
 use vmux_api::page_location::PageLocationUiState;
 use vmux_ui::hooks::{UiStateBinding, send, use_versioned_effect};
-use vmux_ui::scroll::{ScrollIntoView, ScrollRetention};
+use vmux_ui::transport::HostEffect;
 
 use crate::event::{GitDiffRow, GitDiffViewport, RepositoryRequest};
 use crate::state::{DiffAppend, PageControllerState, PageSnapshot, Projects, RepositoryUiState};
@@ -25,7 +25,7 @@ pub struct PageState {
 
 impl PageState {
     pub fn use_state() -> Self {
-        let binding = UiStateBinding::<RepositoryUiState>::use_context();
+        let binding = use_context::<UiStateBinding<RepositoryUiState>>();
         let mut root = binding.state;
         let diff = DiffState {
             viewport: use_signal(move || root.peek().snapshot.diff_viewport.clone()),
@@ -41,7 +41,7 @@ impl PageState {
             projects: binding.use_selector(|state| state.projects.clone()),
             diff,
             #[cfg(feature = "ui")]
-            location: UiStateBinding::<PageLocationUiState>::use_context().state,
+            location: use_context::<UiStateBinding<PageLocationUiState>>().state,
             #[cfg(feature = "ui")]
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),
@@ -67,7 +67,7 @@ impl PageState {
             };
             if replaces {
                 if preserve {
-                    ScrollRetention::preserve_next_render();
+                    let _ = bool::from(HostEffect::PreserveScroll);
                 }
                 diff.viewport.set(snapshot.diff_viewport.clone());
                 diff.rows.set(snapshot.diff_rows.clone());
@@ -89,7 +89,7 @@ impl PageState {
             diff.update_cursor.set(next);
             if let Some(rows_from) = next.rows_from {
                 diff.rows_from.set(Some(rows_from));
-                ScrollRetention::preserve_next_render();
+                let _ = bool::from(HostEffect::PreserveScroll);
                 diff.loading.set(false);
             }
         });
@@ -100,7 +100,7 @@ impl PageState {
                 Some((request.revision, request.id.clone()))
             },
             move |id| {
-                ScrollIntoView::nearest(&id);
+                let _ = bool::from(HostEffect::ScrollIntoView { element: id });
             },
         );
         state

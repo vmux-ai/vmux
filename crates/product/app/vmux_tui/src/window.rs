@@ -87,7 +87,7 @@ fn open_from_agent(
             .payload
             .theme
             .as_deref()
-            .and_then(ThemePreset::parse);
+            .and_then(|name| name.parse::<ThemePreset>().ok());
         open.write(OpenTuiWindowRequest { cwd, theme });
         responses.write(request.reply.response(AgentCommandResult::Ok));
     }

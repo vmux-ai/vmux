@@ -33,8 +33,13 @@ impl Plugin for WorkflowsTuiPlugin {
             .add_observer(on_init)
             .add_observer(on_key)
             .add_systems(Update, project_state);
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(WORKFLOWS_PAGE_URL, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: WORKFLOWS_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }
 

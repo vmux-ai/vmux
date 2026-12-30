@@ -1,8 +1,11 @@
+use std::fmt::Write;
 use std::mem;
 
-use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, LinkType, Tag};
+use pulldown_cmark::{CodeBlockKind, HeadingLevel, LinkType, Tag, TagEnd};
 
-use super::{Block, Inline, LinkSyntax, ListItem, TableAlign};
+use super::lines::{AnchorCandidate, SourceLines};
+use super::links::LinkSpan;
+use super::{Block, BlockAnchor, Inline, LinkSyntax, ListItem, TableAlign};
 
 pub(super) enum Frame {
     Doc(Vec<Block>),
@@ -29,24 +32,17 @@ pub(super) enum Frame {
     Strikethrough(Vec<Inline>),
     Link {
         syntax: LinkSyntax,
-        link_type: LinkType,
         href: String,
         ref_id: String,
-        embed: bool,
         has_pothole: bool,
-        start: usize,
-        end: usize,
-        last_child_end: usize,
+        span: LinkSpan,
         inlines: Vec<Inline>,
     },
     Image {
         src: String,
         ref_id: String,
         alt: String,
-        start: usize,
-        end: usize,
-        last_child_end: usize,
-        link_type: LinkType,
+        span: LinkSpan,
     },
     Code {
         lang: String,
@@ -64,8 +60,8 @@ pub(super) enum Frame {
     Sink(Vec<Block>),
 }
 
-impl Frame {
-    pub(super) fn open_tag(tag: Tag<'_>, line: u32, start: usize, end: usize) -> Self {
+impl From<(Tag<'_>, u32, usize, usize)> for Frame {
+    fn from((tag, line, start, end): (Tag<'_>, u32, usize, usize)) -> Self {
         match tag {
             Tag::Paragraph => Self::Para(Vec::new()),
             Tag::Heading { level, .. } => Self::Heading {
@@ -156,15 +152,19 @@ struct LinkFrame {
 
 impl From<LinkFrame> for Frame {
     fn from(frame: LinkFrame) -> Self {
+        let span = LinkSpan {
+            link_type: frame.link_type,
+            start: frame.start,
+            end: frame.end,
+            last_child_end: frame.start,
+            embed: frame.embed,
+        };
         if frame.embed && !matches!(frame.link_type, LinkType::WikiLink { .. }) {
             return Self::Image {
                 src: frame.dest_url,
                 ref_id: frame.ref_id,
                 alt: String::new(),
-                start: frame.start,
-                end: frame.end,
-                last_child_end: frame.start,
-                link_type: frame.link_type,
+                span,
             };
         }
         let (syntax, has_pothole) = match frame.link_type {
@@ -173,14 +173,10 @@ impl From<LinkFrame> for Frame {
         };
         Self::Link {
             syntax,
-            link_type: frame.link_type,
             href: frame.dest_url,
             ref_id: frame.ref_id,
-            embed: frame.embed,
             has_pothole,
-            start: frame.start,
-            end: frame.end,
-            last_child_end: frame.start,
+            span,
             inlines: Vec::new(),
         }
     }
@@ -190,78 +186,157 @@ pub(super) struct FrameStack {
     pub(super) frames: Vec<Frame>,
 }
 
-impl FrameStack {
-    pub(super) fn new() -> Self {
+impl Default for FrameStack {
+    fn default() -> Self {
         Self {
             frames: vec![Frame::Doc(Vec::new())],
         }
     }
+}
 
-    pub(super) fn inside_link_or_code(&self) -> bool {
-        self.frames.iter().any(|frame| {
-            matches!(
-                frame,
-                Frame::Link { .. } | Frame::Image { .. } | Frame::Code { .. } | Frame::Sink(_)
-            )
-        })
-    }
-
-    pub(super) fn track_link_child_end(&mut self, end: usize, event: &Event<'_>) {
-        if matches!(event, Event::Start(_) | Event::End(_)) {
-            return;
-        }
-        self.advance_parent_link_end(end);
-    }
-
-    pub(super) fn advance_parent_link_end(&mut self, child_end: usize) {
-        for frame in self.frames.iter_mut().rev() {
-            match frame {
-                Frame::Link { last_child_end, .. } | Frame::Image { last_child_end, .. } => {
-                    *last_child_end = (*last_child_end).max(child_end);
-                    break;
+impl Extend<Inline> for FrameStack {
+    fn extend<T: IntoIterator<Item = Inline>>(&mut self, iter: T) {
+        for inline in iter {
+            match self.frames.last_mut() {
+                Some(
+                    Frame::Para(inlines)
+                    | Frame::Heading { inlines, .. }
+                    | Frame::Strong(inlines)
+                    | Frame::Emphasis(inlines)
+                    | Frame::Strikethrough(inlines)
+                    | Frame::Link { inlines, .. }
+                    | Frame::Cell(inlines)
+                    | Frame::Item {
+                        pending: inlines, ..
+                    },
+                ) => inlines.push(inline),
+                Some(Frame::Image { alt, .. }) => {
+                    let _ = write!(alt, "{inline}");
                 }
                 _ => {}
             }
         }
     }
+}
 
-    pub(super) fn push_inline(&mut self, inline: Inline) {
-        match self.frames.last_mut() {
-            Some(
-                Frame::Para(inlines)
-                | Frame::Heading { inlines, .. }
-                | Frame::Strong(inlines)
-                | Frame::Emphasis(inlines)
-                | Frame::Strikethrough(inlines)
-                | Frame::Link { inlines, .. }
-                | Frame::Cell(inlines)
-                | Frame::Item {
-                    pending: inlines, ..
-                },
-            ) => inlines.push(inline),
-            Some(Frame::Image { alt, .. }) => {
-                alt.push_str(&Inline::plain_text(&[inline]));
+impl Extend<Block> for FrameStack {
+    fn extend<T: IntoIterator<Item = Block>>(&mut self, iter: T) {
+        for block in iter {
+            match self.frames.last_mut() {
+                Some(Frame::Doc(blocks) | Frame::Quote(blocks) | Frame::Sink(blocks)) => {
+                    blocks.push(block);
+                }
+                Some(Frame::Item {
+                    pending, blocks, ..
+                }) => {
+                    if !pending.is_empty() {
+                        blocks.push(Block::Paragraph {
+                            inlines: mem::take(pending),
+                        });
+                    }
+                    blocks.push(block);
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
+}
 
-    pub(super) fn push_block(&mut self, block: Block) {
-        match self.frames.last_mut() {
-            Some(Frame::Doc(blocks) | Frame::Quote(blocks) | Frame::Sink(blocks)) => {
-                blocks.push(block);
+pub(super) struct TextEvent;
+
+impl
+    From<(
+        &str,
+        &mut FrameStack,
+        &SourceLines<'_>,
+        &mut Vec<BlockAnchor>,
+        usize,
+        usize,
+    )> for TextEvent
+{
+    fn from(
+        (text, frames, lines, block_anchors, start, end): (
+            &str,
+            &mut FrameStack,
+            &SourceLines<'_>,
+            &mut Vec<BlockAnchor>,
+            usize,
+            usize,
+        ),
+    ) -> Self {
+        match frames.frames.last_mut() {
+            Some(Frame::Code { code, .. }) => {
+                code.push_str(text);
+                return Self;
             }
-            Some(Frame::Item {
-                pending, blocks, ..
-            }) => {
-                if !pending.is_empty() {
-                    blocks.push(Block::Paragraph {
-                        inlines: mem::take(pending),
-                    });
+            Some(Frame::Image { alt, .. }) => {
+                alt.push_str(text);
+                return Self;
+            }
+            Some(Frame::Sink(_)) => return Self,
+            _ => {}
+        }
+        let inside_link_or_code = frames.frames.iter().any(|frame| {
+            matches!(
+                frame,
+                Frame::Link { .. } | Frame::Image { .. } | Frame::Code { .. } | Frame::Sink(_)
+            )
+        });
+        if !inside_link_or_code
+            && let Ok(anchor) = BlockAnchor::try_from((AnchorCandidate { start, end }, lines))
+            && !block_anchors.iter().any(|existing| {
+                existing.line == anchor.line && existing.id.eq_ignore_ascii_case(&anchor.id)
+            })
+        {
+            block_anchors.push(anchor);
+        }
+        frames.extend([Inline::Text(text.to_string())]);
+        Self
+    }
+}
+
+pub(super) struct ClosedTableTag;
+
+impl From<(TagEnd, &mut FrameStack)> for ClosedTableTag {
+    fn from((tag, frames): (TagEnd, &mut FrameStack)) -> Self {
+        match tag {
+            TagEnd::Table => {
+                if let Some(Frame::Table {
+                    aligns,
+                    header,
+                    rows,
+                }) = frames.frames.pop()
+                {
+                    frames.extend([Block::Table {
+                        aligns,
+                        header,
+                        rows,
+                    }]);
                 }
-                blocks.push(block);
+            }
+            TagEnd::TableHead => {
+                if let Some(Frame::Head(cells)) = frames.frames.pop()
+                    && let Some(Frame::Table { header, .. }) = frames.frames.last_mut()
+                {
+                    *header = cells;
+                }
+            }
+            TagEnd::TableRow => {
+                if let Some(Frame::Row(cells)) = frames.frames.pop()
+                    && let Some(Frame::Table { rows, .. }) = frames.frames.last_mut()
+                {
+                    rows.push(cells);
+                }
+            }
+            TagEnd::TableCell => {
+                if let Some(Frame::Cell(inlines)) = frames.frames.pop()
+                    && let Some(Frame::Head(cells) | Frame::Row(cells)) = frames.frames.last_mut()
+                {
+                    cells.push(inlines);
+                }
             }
             _ => {}
         }
+        Self
     }
 }

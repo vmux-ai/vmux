@@ -49,7 +49,7 @@ pub fn Input(
         "relative box-border flex w-full cursor-text items-center rounded-lg border border-control-border bg-control-bg text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45",
         size_class,
     ]);
-    let merged = Attributes::new().class(base).merge(attributes);
+    let merged = Attributes::from(("class", base)) + attributes;
     rsx! {
         input {
             autofocus: autofocus.then_some("true"),

@@ -6,7 +6,7 @@ use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::ime::use_ime_guard;
-use vmux_ui::scroll::ScrollIntoView;
+use vmux_ui::transport::HostEffect;
 
 use super::EditorFocus;
 use super::state::{FileUi, FileUiRevision};
@@ -194,7 +194,7 @@ pub(super) fn EditorTabStrip(tabs: Vec<OpenEditorItem>) -> Element {
         if active_id.is_empty() {
             return;
         }
-        ScrollIntoView::nearest(&active_id);
+        let _ = bool::from(HostEffect::ScrollIntoView { element: active_id });
     }));
 
     rsx! {

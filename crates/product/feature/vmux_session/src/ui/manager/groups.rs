@@ -209,13 +209,12 @@ fn SessionGroupHeader(header: SessionGroupHeaderRow, on_toggle: EventHandler<()>
     let total = header.total;
     rsx! {
         ContextMenu {
-            attributes: Vec::from(Attributes::new().class("contents")),
+            attributes: Vec::from(Attributes::from(("class", "contents"))),
             ContextMenuTrigger {
-                attributes: Vec::from(
-                    Attributes::new()
-                        .class("contents")
-                        .attr("aria-label", translate_humanized(&stage.name)),
-                ),
+                attributes: Vec::from(Attributes::from([
+                    ("class", "contents".into()),
+                    ("aria-label", translate_humanized(&stage.name)),
+                ])),
                 header { class: "group/session-section sticky top-0 z-10 flex h-8 w-full items-center gap-2 bg-background px-1 text-left",
                     div { class: "flex h-7 w-fit max-w-full min-w-0 items-center gap-1 px-1",
                         SheetHeaderChevron {

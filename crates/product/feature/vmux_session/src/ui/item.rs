@@ -16,6 +16,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::media::MediaElement;
 use vmux_ui::navigation::NavigationGesture;
+use vmux_ui::transport::HostEffect;
 
 pub(super) use tool::ToolFileMenu;
 use tool::{FileMenu, ToolFileLink};
@@ -288,7 +289,11 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
                             class: "absolute inset-0 flex cursor-pointer items-center justify-center bg-black/10",
                             aria_label: translate("agent-video-play"),
                             disabled: attachment.media_url.is_empty(),
-                            onclick: move |_| MediaElement::with_id(&play_id).toggle_playback(),
+                            onclick: move |_| {
+                                let _ = bool::from(HostEffect::from(MediaElement {
+                                    element_id: play_id.clone(),
+                                }));
+                            },
                             span { class: "flex size-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-105 motion-reduce:transition-none",
                                 svg { class: "size-6", view_box: "0 0 24 24", fill: "currentColor", "aria-hidden": "true",
                                     path { d: "M8 5v14l11-7z" }
@@ -331,11 +336,13 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
 
 #[component]
 fn UserMessageText(text: String) -> Element {
-    let segments: Vec<(bool, String)> = TextUrlParts(&text)
-        .split("vmux")
-        .into_iter()
-        .map(|(is_url, part)| (is_url, part.to_string()))
-        .collect();
+    let segments: Vec<(bool, String)> = Vec::from(TextUrlParts {
+        text: &text,
+        app_scheme: "vmux",
+    })
+    .into_iter()
+    .map(|(is_url, part)| (is_url, part.to_string()))
+    .collect();
     rsx! {
         div { class: "whitespace-pre-wrap break-words",
             for (index, (is_url, part)) in segments.into_iter().enumerate() {
@@ -352,9 +359,11 @@ fn UserMessageText(text: String) -> Element {
 #[component]
 fn RichUrlChip(url: String) -> Element {
     let menu = try_consume_context::<FileMenu>();
-    let label = RichLinkLabel(&url)
-        .compact_title("vmux")
-        .unwrap_or_else(|| url.clone());
+    let label = String::try_from(RichLinkLabel {
+        url: &url,
+        app_scheme: "vmux",
+    })
+    .unwrap_or_else(|()| url.clone());
     let clicked_url = url.clone();
     let context_url = url.clone();
     let chip = rsx! {
@@ -365,7 +374,7 @@ fn RichUrlChip(url: String) -> Element {
             onclick: move |event: MouseEvent| {
                 event.prevent_default();
                 event.stop_propagation();
-                let gesture = NavigationGesture::from_mouse(&event).open_target();
+                let gesture = OpenTarget::from(NavigationGesture::from(&event));
                 let target = if gesture == OpenTarget::InPlace {
                     OpenTarget::InPane {
                         direction: PaneDirection::Right,

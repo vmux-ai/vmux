@@ -50,16 +50,16 @@ pub enum TuiEffect {
 }
 
 #[derive(Default)]
-pub(super) struct PageHostState {
-    pub(super) outbound: Vec<(String, Vec<u8>)>,
-    pub(super) listeners: HashMap<String, Vec<BytesListener>>,
-    pub(super) effects: Vec<TuiEffect>,
-    pub(super) navigation_revision: u64,
+pub(crate) struct PageHostState {
+    pub(crate) outbound: Vec<(String, Vec<u8>)>,
+    pub(crate) listeners: HashMap<String, Vec<BytesListener>>,
+    pub(crate) effects: Vec<TuiEffect>,
+    pub(crate) navigation_revision: u64,
 }
 
 #[derive(Default)]
 pub struct TuiPageHost {
-    pub(super) state: RefCell<PageHostState>,
+    pub(crate) state: RefCell<PageHostState>,
 }
 
 impl From<u64> for TuiPageHost {
@@ -76,12 +76,6 @@ impl From<u64> for TuiPageHost {
 impl From<&TuiPageHost> for bool {
     fn from(host: &TuiPageHost) -> Self {
         !host.state.borrow().outbound.is_empty()
-    }
-}
-
-impl TuiPageHost {
-    pub fn set_navigation_revision(&self, revision: u64) {
-        self.state.borrow_mut().navigation_revision = revision;
     }
 }
 

@@ -317,7 +317,11 @@ impl Excerpt {
             if line.trim().is_empty() {
                 continue;
             }
-            let label = HtmlRenderer::plain_text(line.trim());
+            let label = String::from(HtmlRenderer {
+                source: line.trim(),
+                previous: None,
+                plain_text: true,
+            });
             if !label.is_empty() {
                 return label;
             }

@@ -5,7 +5,7 @@ use vmux_ui::directory::DirectoryKeys;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
-use vmux_ui::scroll::ScrollIntoView;
+use vmux_ui::transport::HostEffect;
 
 use super::model::WorkspaceState;
 use super::{Mode, NoteCursorActivation};
@@ -96,7 +96,10 @@ fn use_cursor_effects(ws: WorkspaceState) {
             if !reset_view {
                 return;
             }
-            ScrollIntoView::element_to(SCROLL_ID, 0.0);
+            let _ = bool::from(HostEffect::ScrollTo {
+                element: SCROLL_ID.into(),
+                top: 0.0,
+            });
             last_scroll_req.set(0);
             let _ = send(&FileScrollEvent {
                 top_row: 0,
@@ -150,7 +153,9 @@ fn use_cursor_effects(ws: WorkspaceState) {
                 }
             }
             if moved && !note_mode {
-                ScrollIntoView::nearest(EditorFocus::FILE_INPUT_ID);
+                let _ = bool::from(HostEffect::ScrollIntoView {
+                    element: EditorFocus::FILE_INPUT_ID.into(),
+                });
             }
         }
     });
@@ -176,7 +181,10 @@ fn use_view_mode_effects(ws: WorkspaceState) {
             };
             scroll_effect_revision.set(event.revision);
             let from = ws.vp.dom.offset.peek().1;
-            ScrollIntoView::element_to(SCROLL_ID, from + event.lines as f64 * line_height);
+            let _ = bool::from(HostEffect::ScrollTo {
+                element: SCROLL_ID.into(),
+                top: (from + event.lines as f64 * line_height).max(0.0),
+            });
         }
     });
 
@@ -335,10 +343,12 @@ fn use_surface_effects(ws: WorkspaceState) {
         if let Some(d) = directory_event.next() {
             hover_diag.set(None);
             if (ws.sidebar_view)() != SidebarView::Search {
-                DirectoryKeys::focus();
+                FocusClaim::new(DirectoryKeys::ELEMENT_ID).request();
             }
             let index = usize::try_from(d.selected).unwrap_or_default();
-            ScrollIntoView::nearest(&format!("dir-row-{index}"));
+            let _ = bool::from(HostEffect::ScrollIntoView {
+                element: format!("dir-row-{index}"),
+            });
         }
     });
 

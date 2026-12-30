@@ -8,7 +8,7 @@ use crate::cn::cn;
 use crate::file_icon::TypeIcon;
 use crate::focus::FocusClaim;
 use crate::platform::Platform;
-use crate::scroll::ScrollIntoView;
+use crate::transport::HostEffect;
 
 #[component]
 pub fn DirectoryNavigator(
@@ -42,7 +42,8 @@ pub fn DirectoryNavigator(
         let Some(current) = current else {
             return false;
         };
-        let claimed = (0..DOUBLE_CLICK_MS).contains(&Platform::now().saturating_sub(current.at))
+        let claimed = (0..DOUBLE_CLICK_MS)
+            .contains(&i64::from(Platform::Now).saturating_sub(current.at))
             && (at.x - current.origin.0).abs() <= DOUBLE_CLICK_SLOP_PX
             && (at.y - current.origin.1).abs() <= DOUBLE_CLICK_SLOP_PX;
         if !claimed {
@@ -76,7 +77,9 @@ pub fn DirectoryNavigator(
         |index| format!("dir-row-{index}"),
     );
     use_effect(move || {
-        ScrollIntoView::nearest(&format!("dir-row-{selected}"));
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: format!("dir-row-{selected}"),
+        });
     });
 
     rsx! {
@@ -85,12 +88,26 @@ pub fn DirectoryNavigator(
             tabindex: "-1",
             autofocus: true,
             class: "grid min-h-0 flex-1 grid-cols-1 gap-3 px-2.5 py-2.5 font-sans outline-none sm:grid-cols-[minmax(10rem,16rem)_minmax(0,1fr)] sm:gap-4 sm:px-3 sm:py-3 md:grid-cols-[minmax(8rem,13rem)_minmax(10rem,16rem)_minmax(0,1fr)] lg:grid-cols-[minmax(8rem,14rem)_minmax(10rem,18rem)_minmax(12rem,1fr)]",
-            onmousedown: move |_| DirectoryKeys::focus(),
+            onmousedown: move |_| FocusClaim::new(DirectoryKeys::ELEMENT_ID).request(),
             onclick: move |event: Event<MouseData>| {
                 take_open(event.client_coordinates());
             },
             onkeydown: move |event: KeyboardEvent| {
-                keys.offer(&event);
+                let modifiers = event.modifiers();
+                if modifiers.ctrl() || modifiers.meta() || modifiers.alt() {
+                    return;
+                }
+                let handler = match event.key().to_string().as_str() {
+                    "j" | "ArrowDown" => keys.on_next,
+                    "k" | "ArrowUp" => keys.on_previous,
+                    "l" | "ArrowRight" | "Enter" => keys.on_activate,
+                    "h" | "ArrowLeft" => keys.on_parent,
+                    "." => keys.on_toggle_hidden,
+                    _ => return,
+                };
+                event.prevent_default();
+                event.stop_propagation();
+                handler.call(());
             },
 
             DirectoryColumn { identity: parent_identity, visibility: "hidden md:block".to_string(),
@@ -113,7 +130,7 @@ pub fn DirectoryNavigator(
                                         on_ascend.call(target.clone());
                                         pending.set(Some(PendingOpen {
                                             entry: row.clone(),
-                                            at: Platform::now(),
+                                            at: i64::from(Platform::Now),
                                             origin: (at.x, at.y),
                                         }));
                                     }
@@ -176,7 +193,7 @@ pub fn DirectoryNavigator(
                                             on_descend.call(target.clone());
                                             pending.set(Some(PendingOpen {
                                                 entry: row.clone(),
-                                                at: Platform::now(),
+                                                at: i64::from(Platform::Now),
                                                 origin: (at.x, at.y),
                                             }));
                                         }
@@ -231,30 +248,7 @@ pub struct DirectoryKeys {
 }
 
 impl DirectoryKeys {
-    const ELEMENT_ID: &'static str = "directory-navigator";
-
-    pub fn focus() {
-        FocusClaim::new(Self::ELEMENT_ID).request();
-    }
-
-    pub fn offer(self, event: &Event<KeyboardData>) -> bool {
-        let modifiers = event.modifiers();
-        if modifiers.ctrl() || modifiers.meta() || modifiers.alt() {
-            return false;
-        }
-        let handler = match event.key().to_string().as_str() {
-            "j" | "ArrowDown" => self.on_next,
-            "k" | "ArrowUp" => self.on_previous,
-            "l" | "ArrowRight" | "Enter" => self.on_activate,
-            "h" | "ArrowLeft" => self.on_parent,
-            "." => self.on_toggle_hidden,
-            _ => return false,
-        };
-        event.prevent_default();
-        event.stop_propagation();
-        handler.call(());
-        true
-    }
+    pub const ELEMENT_ID: &'static str = "directory-navigator";
 }
 
 const DIRECTORY_ROW_CLASS: &str = "relative flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none transition-colors duration-150";

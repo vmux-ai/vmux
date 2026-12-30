@@ -34,8 +34,13 @@ impl Plugin for KnowledgeTuiPlugin {
             .add_observer(on_init)
             .add_observer(on_key)
             .add_systems(Update, project_state);
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(KNOWLEDGE_PAGE_URL, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: KNOWLEDGE_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }
 

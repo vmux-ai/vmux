@@ -13,7 +13,7 @@ use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::{
     ComposerButton, ComposerFrame, ComposerNotice, PromptComposer, PromptComposerMode, ShortcutHint,
 };
-use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip};
+use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip, ComposerChipVisual};
 use vmux_ui::components::message::MessageFrame;
 use vmux_ui::components::progress::{Progress, ProgressIndicator, TaskSteps};
 use vmux_ui::components::prompt::{
@@ -66,11 +66,11 @@ pub(super) fn ConnectedWelcome(chat: Chat) -> Element {
 #[component]
 pub(super) fn Controls(chat: Chat) -> Element {
     use_ui_state::<OnboardingUiState>();
-    let onboarding = UiStateBinding::<OnboardingUiState>::use_context()
+    let onboarding = use_context::<UiStateBinding<OnboardingUiState>>()
         .state
         .read()
         .clone();
-    let keys = UiStateBinding::<KeyEntryUiState>::use_context()
+    let keys = use_context::<UiStateBinding<KeyEntryUiState>>()
         .state
         .read()
         .clone();
@@ -171,7 +171,7 @@ pub(super) fn DisabledComposer(
     let agent_id = chat
         .map(|chat| chat.snapshot.value.read().agent_id.clone())
         .unwrap_or(agent_id);
-    let accent = AgentAccent::for_agent(&agent_id);
+    let accent = AgentAccent::from(agent_id.as_str());
     let accent_color = chat
         .map(|chat| chat.snapshot.value.read().accent_color.clone())
         .unwrap_or_else(|| Identity::COLOR.to_string());
@@ -198,17 +198,22 @@ fn DisabledComposerBar(
         .or_else(|| {
             chat.map(|chat| {
                 let snapshot = chat.snapshot.value.read();
-                ComposerChip::ready(snapshot.header_name.clone(), snapshot.header_name.clone())
-                    .with_agent(
-                        snapshot.agent_icon.clone().into(),
-                        snapshot.agent_id.clone(),
-                    )
+                ComposerChip {
+                    label: snapshot.header_name.clone(),
+                    title: snapshot.header_name.clone(),
+                    visual: ComposerChipVisual::Agent {
+                        icon: snapshot.agent_icon.clone().into(),
+                        seed: snapshot.agent_id.clone(),
+                    },
+                    ..ComposerChip::default()
+                }
             })
         })
         .map(|mut chip| {
             if let Some(on_choose) = on_choose {
                 chip.title = translate("composer-choose-agent");
-                chip = chip.opens(on_choose);
+                chip.disabled = false;
+                chip.on_open = Some(on_choose);
             }
             chip
         });

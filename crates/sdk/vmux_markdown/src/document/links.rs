@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::ops::Range;
 
 use pulldown_cmark::{LinkType, OffsetIter};
@@ -6,24 +7,22 @@ use pulldown_cmark::{LinkType, OffsetIter};
 use super::lines::SourceLines;
 use super::{DocumentLink, Inline, LinkSyntax};
 
-#[derive(Clone, Copy)]
-pub(super) struct ReferenceDestination<'a>(pub(super) &'a str);
+pub(super) struct LinkRecorder {
+    ref_defs: HashMap<String, Range<usize>>,
+    pub(super) links: Vec<DocumentLink>,
+}
 
-impl ReferenceDestination<'_> {
-    pub(super) fn collect_defs(
-        self,
-        body_offset: usize,
-        parser: &OffsetIter<'_>,
-    ) -> HashMap<String, Range<usize>> {
-        let mut defs = HashMap::new();
-        let bytes = self.0.as_bytes();
+impl From<(&str, usize, &OffsetIter<'_>)> for LinkRecorder {
+    fn from((source, body_offset, parser): (&str, usize, &OffsetIter<'_>)) -> Self {
+        let mut ref_defs = HashMap::new();
+        let bytes = source.as_bytes();
         for (label, def) in parser.reference_definitions().iter() {
             let start = body_offset + def.span.start;
             let end = body_offset + def.span.end;
-            if start >= end || end > self.0.len() {
+            if start >= end || end > source.len() {
                 continue;
             }
-            let Some(slice) = self.0.get(start..end) else {
+            let Some(slice) = source.get(start..end) else {
                 continue;
             };
             let Some(colon_rel) = slice.find("]:") else {
@@ -61,10 +60,13 @@ impl ReferenceDestination<'_> {
                 (pos > dest_start).then_some((dest_start, pos))
             };
             if let Some((dest_start, dest_end)) = dest {
-                defs.insert(label.to_ascii_lowercase(), dest_start..dest_end);
+                ref_defs.insert(label.to_ascii_lowercase(), dest_start..dest_end);
             }
         }
-        defs
+        Self {
+            ref_defs,
+            links: Vec::new(),
+        }
     }
 }
 
@@ -140,39 +142,34 @@ pub(super) struct LinkSpan {
     pub(super) embed: bool,
 }
 
-pub(super) struct LinkRecorder {
-    ref_defs: HashMap<String, Range<usize>>,
-    pub(super) links: Vec<DocumentLink>,
-}
-
-impl LinkRecorder {
-    pub(super) fn new(ref_defs: HashMap<String, Range<usize>>) -> Self {
-        Self {
-            ref_defs,
-            links: Vec::new(),
-        }
-    }
-
-    pub(super) fn finish_wiki(
-        &mut self,
-        lines: &SourceLines<'_>,
-        href: &str,
-        has_pothole: bool,
-        span: LinkSpan,
-        inlines: Vec<Inline>,
-    ) -> Inline {
+impl From<(&SourceLines<'_>, &str, bool, LinkSpan, &[Inline])> for DocumentLink {
+    fn from(
+        (lines, href, has_pothole, span, inlines): (
+            &SourceLines<'_>,
+            &str,
+            bool,
+            LinkSpan,
+            &[Inline],
+        ),
+    ) -> Self {
         let target = href.trim().to_string();
-        let (note, anchor) = DocumentLink::split_target(&target);
+        let (note, anchor) = Self::split_target(&target);
         let label = if has_pothole {
-            let text = Inline::plain_text(&inlines);
+            let mut text = String::new();
+            for inline in inlines {
+                let _ = write!(text, "{inline}");
+            }
             let trimmed = text.trim();
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         } else {
             None
         };
-        let line = lines.offset_to_line(span.start);
+        let line = match lines.starts.binary_search(&span.start) {
+            Ok(index) => index as u32,
+            Err(index) => index.saturating_sub(1) as u32,
+        };
         let preview = lines[line].trim().chars().take(240).collect();
-        self.links.push(DocumentLink {
+        Self {
             syntax: LinkSyntax::Wiki,
             start: span.start,
             end: span.end,
@@ -180,46 +177,58 @@ impl LinkRecorder {
             destination_end: span.end,
             line,
             preview,
-            raw_target: target.clone(),
+            raw_target: target,
             note,
             anchor,
             label,
             embed: span.embed,
-        });
-        Inline::WikiLink {
-            target,
-            inlines,
-            embed: span.embed,
         }
     }
+}
 
-    pub(super) fn record_markdown(
-        &mut self,
-        lines: &SourceLines<'_>,
-        href: &str,
-        ref_id: &str,
-        label: Option<String>,
-        span: LinkSpan,
-    ) {
+impl
+    From<(
+        &LinkRecorder,
+        &SourceLines<'_>,
+        &str,
+        &str,
+        Option<String>,
+        LinkSpan,
+    )> for DocumentLink
+{
+    fn from(
+        (recorder, lines, href, ref_id, label, span): (
+            &LinkRecorder,
+            &SourceLines<'_>,
+            &str,
+            &str,
+            Option<String>,
+            LinkSpan,
+        ),
+    ) -> Self {
         let (destination_start, destination_end) = match span.link_type {
             LinkType::Inline => {
-                InlineDestination::from((lines.source(), span.start, span.end, span.last_child_end))
+                InlineDestination::from((lines.source, span.start, span.end, span.last_child_end))
                     .0
                     .unwrap_or((0, 0))
             }
             LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
                 let key = ref_id.trim().to_ascii_lowercase();
-                self.ref_defs
+                recorder
+                    .ref_defs
                     .get(&key)
                     .map(|range| (range.start, range.end))
                     .unwrap_or((0, 0))
             }
             _ => (0, 0),
         };
-        let (note, anchor) = DocumentLink::split_target(href);
-        let line = lines.offset_to_line(span.start);
+        let (note, anchor) = Self::split_target(href);
+        let line = match lines.starts.binary_search(&span.start) {
+            Ok(index) => index as u32,
+            Err(index) => index.saturating_sub(1) as u32,
+        };
         let preview = lines[line].trim().chars().take(240).collect();
-        self.links.push(DocumentLink {
+        Self {
             syntax: LinkSyntax::Markdown,
             start: span.start,
             end: span.end,
@@ -232,6 +241,6 @@ impl LinkRecorder {
             anchor,
             label,
             embed: span.embed,
-        });
+        }
     }
 }

@@ -6,7 +6,7 @@ use vmux_ui::platform::Platform;
 
 use dioxus::prelude::*;
 use vmux_contract::event::{OutlineRow, TreeRow};
-use vmux_ui::scroll::ScrollIntoView;
+use vmux_ui::transport::HostEffect;
 
 use super::MotionRow;
 use crate::ui::note::NoteBlockIndex;
@@ -225,7 +225,9 @@ impl TreeFocus {
         let key = keys[next].clone();
         let id = Self::row_id(&key);
         self.at(key);
-        ScrollIntoView::nearest(&id);
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: id.clone(),
+        });
         FocusClaim::new(id).request();
     }
 }
@@ -249,7 +251,9 @@ impl From<TreeFocusSchedule> for () {
                 return;
             }
             let row = TreeFocus::row_id(&path);
-            ScrollIntoView::nearest(&row);
+            let _ = bool::from(HostEffect::ScrollIntoView {
+                element: row.clone(),
+            });
             if reveal == ExplorerReveal::Requested {
                 FocusClaim::new(row).request();
             }

@@ -104,8 +104,16 @@ pub(super) fn TimelineView(state: InspectorUiState) -> Element {
         SegmentedControl {
             active: active_mode,
             items: vec![
-                SegmentedControlItem::new("entries", translate("inspector-tab-timeline")),
-                SegmentedControlItem::new("stream", translate("common-output")),
+                SegmentedControlItem {
+                    id: "entries".into(),
+                    label: translate("inspector-tab-timeline"),
+                    icon: None,
+                },
+                SegmentedControlItem {
+                    id: "stream".into(),
+                    label: translate("common-output"),
+                    icon: None,
+                },
             ],
             onselect: move |next: String| {
                 let _ = send(&InspectorTraceStreamModeRequest {

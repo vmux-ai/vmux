@@ -10,6 +10,7 @@ use crate::components::tooltip::Tooltip;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::platform::Platform;
+use crate::transport::DismissWatch;
 
 #[component]
 pub fn ManagerSearchRow(#[props(default)] compact: bool, children: Element) -> Element {
@@ -248,10 +249,10 @@ fn ManagerSearchDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(
-                &root_id,
-                Some("data-vmux-search-open"),
-            )
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: Some("data-vmux-search-open".to_string()),
+            })
             .await
             {
                 ondismiss.call(());

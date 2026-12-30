@@ -51,7 +51,7 @@ impl ChatKeys {
             self.chat.submit.call(());
             return;
         }
-        if self.claim.resolves() {
+        if self.claim.resolves {
             let chat = self.chat;
             self.claim.on_keydown(&event, |stroke| {
                 let copies = stroke.mods.ctrl
@@ -71,9 +71,16 @@ impl ChatKeys {
                     return false;
                 }
                 let draft = chat.root.read().composer_draft.clone();
-                let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
-                PromptHistoryDirection::from_key(&stroke.key, stroke.mods.ctrl, &draft, start, end)
-                    .is_none()
+                let DomSelection { start, end } = DomSelection::from(PROMPT_INPUT_ID);
+                PromptHistoryDirection::try_from((
+                    stroke.key.as_str(),
+                    stroke.mods.ctrl,
+                    draft.as_str(),
+                    start,
+                    end,
+                ))
+                .ok()
+                .is_none()
             });
         }
     }

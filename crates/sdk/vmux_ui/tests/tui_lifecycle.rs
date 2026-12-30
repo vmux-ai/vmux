@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_ecs::UiSurface;
 use vmux_ui::tui::prelude::*;
-use vmux_ui::tui::{CellGrid, GridLayout, TuiDomStore, TuiSession};
+use vmux_ui::tui::{CellGrid, TuiDomStore, TuiSession};
 
 #[component]
 fn FirstPage() -> Element {
@@ -35,7 +35,7 @@ fn render_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn replacing_tui_page_discards_previous_dom_and_mounts_replacement() {
         .world_mut()
         .spawn((
             UiSurface::new("vmux://swap/", "Swap", &[]),
-            TuiPage::new(FirstPage),
+            (TuiPage::default(), TuiPageMount(FirstPage as fn() -> _)),
         ))
         .id();
     app.update();
@@ -56,7 +56,7 @@ fn replacing_tui_page_discards_previous_dom_and_mounts_replacement() {
 
     app.world_mut()
         .entity_mut(entity)
-        .insert(TuiPage::new(SecondPage));
+        .insert((TuiPage::default(), TuiPageMount(SecondPage as fn() -> _)));
     app.update();
     app.update();
     let replaced = render_text(&mut app);
@@ -70,13 +70,21 @@ fn replacing_tui_page_registration_discards_stale_entry_and_registers_new_compon
     app.add_plugins(TuiPlugin::headless(30, 6));
     let entity = app
         .world_mut()
-        .spawn(TuiPageRegistration::page("vmux://first/", FirstPage))
+        .spawn((
+            TuiPageRegistration {
+                url: "vmux://first/",
+                owns_subtree: false,
+            },
+            TuiPageRegistrationMount(FirstPage as fn() -> _),
+        ))
         .id();
     app.world_mut().flush();
     assert!(
         app.world()
             .non_send::<TuiDomStore>()
-            .registration(entity)
+            .registrations
+            .get(&entity)
+            .copied()
             .is_some()
     );
 
@@ -89,18 +97,26 @@ fn replacing_tui_page_registration_discards_stale_entry_and_registers_new_compon
     assert!(
         app.world()
             .non_send::<TuiDomStore>()
-            .registration(entity)
+            .registrations
+            .get(&entity)
+            .copied()
             .is_none()
     );
 
-    app.world_mut()
-        .entity_mut(entity)
-        .insert(TuiPageRegistration::page("vmux://second/", SecondPage));
+    app.world_mut().entity_mut(entity).insert((
+        TuiPageRegistration {
+            url: "vmux://second/",
+            owns_subtree: false,
+        },
+        TuiPageRegistrationMount(SecondPage as fn() -> _),
+    ));
     app.world_mut().flush();
     assert!(
         app.world()
             .non_send::<TuiDomStore>()
-            .registration(entity)
+            .registrations
+            .get(&entity)
+            .copied()
             .is_some()
     );
 
@@ -108,7 +124,9 @@ fn replacing_tui_page_registration_discards_stale_entry_and_registers_new_compon
     assert!(
         app.world()
             .non_send::<TuiDomStore>()
-            .registration(entity)
+            .registrations
+            .get(&entity)
+            .copied()
             .is_none()
     );
 }

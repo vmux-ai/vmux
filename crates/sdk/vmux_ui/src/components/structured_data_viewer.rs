@@ -2,6 +2,7 @@ use crate::clipboard::Clipboard;
 use crate::cn::cn;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use std::fmt;
 
@@ -369,7 +370,9 @@ pub fn StructuredDataViewer(
                                         class: "cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                                         onclick: move |event: MouseEvent| {
                                             event.stop_propagation();
-                                            Clipboard::write(&copy_path_val);
+                                            let _ = bool::from(HostEffect::from(Clipboard(
+                                                &copy_path_val,
+                                            )));
                                             if let Some(handler) = on_copy_path {
                                                 handler.call(copy_path_val.clone());
                                             }
@@ -384,7 +387,9 @@ pub fn StructuredDataViewer(
                                         class: "flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-surface-hover hover:text-foreground",
                                         onclick: move |event: MouseEvent| {
                                             event.stop_propagation();
-                                            Clipboard::write(&copy_val_text);
+                                            let _ = bool::from(HostEffect::from(Clipboard(
+                                                &copy_val_text,
+                                            )));
                                             if let Some(handler) = on_copy_value {
                                                 handler.call(copy_val_text.clone());
                                             }

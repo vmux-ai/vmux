@@ -368,8 +368,8 @@ impl From<u16> for EdgeInsets {
     }
 }
 
-impl EdgeInsets {
-    pub const fn xy(x: u16, y: u16) -> Self {
+impl From<(u16, u16)> for EdgeInsets {
+    fn from((x, y): (u16, u16)) -> Self {
         Self {
             left: x,
             right: x,

@@ -157,7 +157,7 @@ pub fn Badge(
     } else {
         "inline-flex shrink-0 items-center justify-center".to_string()
     };
-    let merged = Attributes::new().class(base).merge(attributes);
+    let merged = Attributes::from(("class", base)) + attributes;
     let dot_tone = <&str>::from(tone.unwrap_or_default());
     rsx! {
         span { ..merged,

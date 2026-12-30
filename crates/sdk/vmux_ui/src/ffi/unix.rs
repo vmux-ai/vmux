@@ -237,14 +237,16 @@ impl From<StdinReader> for () {
                 .flatten();
             match StdinPollOutcome::from((ready, pfd.revents, errno)) {
                 StdinPollOutcome::Timeout => {
-                    for event in parser.flush_pending() {
+                    let _ = parser.flush();
+                    for event in &mut parser {
                         let _ = reader.tx.send(event);
                     }
                     continue;
                 }
                 StdinPollOutcome::Interrupted => continue,
                 StdinPollOutcome::Eof | StdinPollOutcome::Error => {
-                    for event in parser.flush_pending() {
+                    let _ = parser.flush();
+                    for event in &mut parser {
                         let _ = reader.tx.send(event);
                     }
                     let _ = reader.tx.send(TuiTerminalInput::Interrupt);
@@ -254,14 +256,16 @@ impl From<StdinReader> for () {
             }
             match stdin.read(&mut buffer) {
                 Ok(0) => {
-                    for event in parser.flush_pending() {
+                    let _ = parser.flush();
+                    for event in &mut parser {
                         let _ = reader.tx.send(event);
                     }
                     let _ = reader.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
                 Ok(read) => {
-                    for event in parser.feed(&buffer[..read]) {
+                    let _ = parser.write_all(&buffer[..read]);
+                    for event in &mut parser {
                         let _ = reader.tx.send(event);
                     }
                 }

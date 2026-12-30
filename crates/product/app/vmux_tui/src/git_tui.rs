@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use vmux_contract::git_url::{GIT_PAGE_URL, GitFeature, LEGACY_GIT_PAGE_URL, PROJECTS_PAGE_URL};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::{GitReviewPlugin, RouteCodec};
-use vmux_ui::tui::TuiPageRegistration;
+use vmux_ui::tui::{TuiPageRegistration, TuiPageRegistrationMount};
 
 pub use root::Page;
 
@@ -26,9 +26,19 @@ impl Plugin for GitTuiPlugin {
                 },
             },
         ));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(GIT_PAGE_URL, Page),));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(LEGACY_GIT_PAGE_URL, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: GIT_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: LEGACY_GIT_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }

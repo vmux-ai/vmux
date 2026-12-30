@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
-use std::future::ready;
+use std::future::{Future, IntoFuture, ready};
+use std::pin::Pin;
 
 use crate::transport::{HostBinding, HostEffect, HostMeasurement};
 use dioxus::html::ScrollBehavior;
@@ -40,11 +41,11 @@ impl From<Signal<String>> for SectionNavigation {
     }
 }
 
-impl SectionNavigation {
-    pub fn use_state() -> Self {
-        Self::from(use_signal(String::new))
-    }
+pub fn use_section_navigation() -> SectionNavigation {
+    SectionNavigation::from(use_signal(String::new))
+}
 
+impl SectionNavigation {
     pub fn select(mut self, target: String, fragment: String) {
         self.active.set(target.clone());
         {
@@ -245,91 +246,34 @@ impl ScrollPreload {
         viewports: 3,
         minimum: 1200,
     };
-
-    pub fn reached_start(self, event: &ScrollData) -> bool {
-        let distance = event
-            .client_height()
-            .saturating_mul(self.viewports)
-            .max(self.minimum);
-        event.scroll_top() <= f64::from(distance)
-    }
 }
 
-pub struct ScrollIntoView<'a>(&'a str);
+pub struct ScrollIntoView<'a>(pub &'a str);
 
-impl<'a> ScrollIntoView<'a> {
-    pub async fn section_at_top(container: &'a str) -> Option<u32> {
-        let target = Self(container);
-        let answer = HostBinding::current()
+impl IntoFuture for ScrollIntoView<'_> {
+    type Output = Option<u32>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Option<u32>>>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        HostBinding::current()
             .and_then(|binding| {
                 binding.0.measure.as_ref().map(|handler| {
                     handler(HostMeasurement::SectionAtTop {
-                        container: target.0.to_string(),
+                        container: self.0.to_string(),
                     })
                 })
             })
-            .unwrap_or_else(|| Box::pin(ready(None)));
-        answer.await
+            .unwrap_or_else(|| Box::pin(ready(None)))
     }
+}
 
-    pub fn section(container: &'a str, element: &str, behavior: ScrollBehavior) {
-        let target = Self(container);
-        let _ = bool::from(HostEffect::ScrollSection {
-            container: target.0.to_string(),
-            element: element.to_string(),
-            behavior,
-        });
-    }
-
-    pub fn nearest(element_id: &'a str) -> bool {
-        let target = Self(element_id);
-        let _ = bool::from(HostEffect::ScrollIntoView {
-            element: target.0.to_string(),
-        });
-        true
-    }
-
-    pub fn element_to(element_id: &'a str, top: f64) {
-        let target = Self(element_id);
-        let _ = bool::from(HostEffect::ScrollTo {
-            element: target.0.to_string(),
-            top: top.max(0.0),
-        });
-    }
-
+impl<'a> ScrollIntoView<'a> {
     pub fn element_to_smooth(element_id: &'a str, top: f64) {
         let target = Self(element_id);
         let _ = bool::from(HostEffect::ScrollToSmooth {
             element: target.0.to_string(),
             top: top.max(0.0),
         });
-    }
-
-    pub fn first_rendered(element_ids: &[&str]) {
-        let _ = bool::from(HostEffect::RevealFirstRendered {
-            elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
-            centered: false,
-        });
-    }
-
-    pub fn first_rendered_centered(element_ids: &[&str]) {
-        let _ = bool::from(HostEffect::RevealFirstRendered {
-            elements: element_ids.iter().map(|id| (*id).to_string()).collect(),
-            centered: true,
-        });
-    }
-}
-
-pub struct ScrollRetention(HostBinding);
-
-impl ScrollRetention {
-    pub fn preserve_next_render() {
-        if let Some(host) = HostBinding::current() {
-            let retention = Self(host);
-            if let Some(handler) = &retention.0.0.effect {
-                handler(HostEffect::PreserveScroll);
-            }
-        }
     }
 }
 

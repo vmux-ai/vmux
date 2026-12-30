@@ -1,7 +1,8 @@
 use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
+use crate::transport::{DismissWatch, HostEffect};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,10 +33,10 @@ pub fn Popover(
     use_effect(use_reactive!(|(open, placement)| {
         let _ = placement;
         if open {
-            FloatingCollision::new(effect_id.clone()).adjust();
+            let _ = bool::from(HostEffect::from(FloatingCollision::from(effect_id.clone())));
         }
     }));
-    Dismissal::use_listener(
+    use_dismissal(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
     );
@@ -81,7 +82,11 @@ pub fn Popover(
                     aria_label: (!aria_label.is_empty()).then_some(aria_label),
                     "data-slot": "popover-content",
                     "data-state": presence.state,
-                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
+                    onmounted: move |_| {
+                        let _ = bool::from(HostEffect::from(FloatingCollision::from(
+                            mount_id.clone(),
+                        )));
+                    },
                     onclick: move |event: MouseEvent| event.stop_propagation(),
                     class: cn([
                         "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-sm text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
@@ -100,7 +105,12 @@ fn PopoverOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Elemen
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: None,
+            })
+            .await
+            {
                 ondismiss.call(());
             }
         }

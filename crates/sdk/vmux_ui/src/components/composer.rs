@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 pub use vmux_api::media::PromptComposerAttachment;
 
 use crate::cn::cn;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::components::prompt_box::{PromptBox, PromptMenuRow, PromptPopup, PromptPopupPlacement};
 use crate::focus::{Caret, FocusClaim};
 use crate::i18n::translate;
@@ -55,7 +55,7 @@ pub fn PromptComposer(
 ) -> Element {
     let field_disabled = disabled || input_disabled;
     let mut add_menu_open = use_signal(|| false);
-    Dismissal::use_listener(
+    use_dismissal(
         add_menu_open(),
         EventHandler::new(move |()| add_menu_open.set(false)),
     );
@@ -493,10 +493,29 @@ mod tests {
                 footer: Some(rsx! {
                     ComposerBar {
                         opened: opened(),
-                        agent: Some(ComposerChip::ready("Codex", "Codex")),
-                        model: Some(ComposerChip::ready("GPT-5", "GPT-5")),
-                        project: Some(ComposerChip::ready("vmux-cloud", "vmux-cloud").opens(EventHandler::new(move |_| opened.set(Some(ComposerMenuKind::Project))))),
-                        branch: Some(ComposerChip::ready("main", "main")),
+                        agent: Some(ComposerChip {
+                            label: "Codex".into(),
+                            title: "Codex".into(),
+                            ..ComposerChip::default()
+                        }),
+                        model: Some(ComposerChip {
+                            label: "GPT-5".into(),
+                            title: "GPT-5".into(),
+                            ..ComposerChip::default()
+                        }),
+                        project: Some(ComposerChip {
+                            label: "vmux-cloud".into(),
+                            title: "vmux-cloud".into(),
+                            on_open: Some(EventHandler::new(move |_| {
+                                opened.set(Some(ComposerMenuKind::Project))
+                            })),
+                            ..ComposerChip::default()
+                        }),
+                        branch: Some(ComposerChip {
+                            label: "main".into(),
+                            title: "main".into(),
+                            ..ComposerChip::default()
+                        }),
                     }
                 }),
                 on_input: move |_| {},

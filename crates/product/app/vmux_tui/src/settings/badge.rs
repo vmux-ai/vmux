@@ -1,4 +1,4 @@
-use crate::theme::{Rgb, Theme, ThemePreset};
+use crate::theme::{Palette, Rgb, Theme, ThemePreset};
 
 use super::{SettingsModal, SettingsRow};
 
@@ -25,6 +25,13 @@ impl From<SettingsBadgeCanvas<'_>> for String {
             false => text.to_owned(),
         };
         let pill = |text: &str| theme.fg_bg_bold(p.bg, p.gold, &format!(" ◂ {text} ▸ "));
+        let badge = |color: Rgb, text: &str| {
+            if adjusting {
+                pill(text)
+            } else {
+                fg_bold(color, text)
+            }
+        };
         match row {
             SettingsRow::Heading { .. } => String::new(),
             SettingsRow::Toggle { value, .. } if *value => fg_bold(p.green, "[● On]"),
@@ -34,48 +41,42 @@ impl From<SettingsBadgeCanvas<'_>> for String {
                     .iter()
                     .find(|opt| opt.value == *value)
                     .map_or(value.as_str(), |opt| opt.label.as_str());
-                let fitted = Theme::truncate_ellipsis(display, budget.saturating_sub(6));
-                if adjusting {
-                    pill(&fitted)
-                } else {
-                    fg_bold(p.cyan, &fitted)
-                }
+                badge(
+                    p.cyan,
+                    &Theme::truncate_ellipsis(display, budget.saturating_sub(6)),
+                )
             }
             SettingsRow::ColorScheme { value, .. } => {
-                let swatch = ThemePreset::parse(value).map_or_else(String::new, |preset| {
-                    let sp = preset.palette();
-                    let mut dots = String::new();
-                    for rgb in [sp.primary, sp.accent, sp.green] {
-                        if theme.color {
-                            dots.push_str(&format!(
-                                "\x1b[38;2;{};{};{}m●\x1b[0m",
-                                rgb.0, rgb.1, rgb.2
-                            ));
-                        } else {
-                            dots.push('●');
+                let swatch = value
+                    .parse::<ThemePreset>()
+                    .ok()
+                    .map_or_else(String::new, |preset| {
+                        let sp = Palette::from(preset);
+                        let mut dots = String::new();
+                        for rgb in [sp.primary, sp.accent, sp.green] {
+                            if theme.color {
+                                dots.push_str(&format!(
+                                    "\x1b[38;2;{};{};{}m●\x1b[0m",
+                                    rgb.0, rgb.1, rgb.2
+                                ));
+                            } else {
+                                dots.push('●');
+                            }
                         }
-                    }
-                    format!("{dots} ")
-                });
+                        format!("{dots} ")
+                    });
                 let fitted = Theme::truncate_ellipsis(value, budget.saturating_sub(12));
-                let tail = if adjusting {
-                    pill(&fitted)
-                } else {
-                    fg_bold(p.accent, &fitted)
-                };
-                format!("{swatch}{tail}")
+                format!("{swatch}{}", badge(p.accent, &fitted))
             }
             SettingsRow::Number { path, .. } => {
                 let text = match &modal.editing {
                     Some((edit_path, draft)) if edit_path == path => format!("{draft}▎"),
                     _ => String::from(row),
                 };
-                let fitted = Theme::truncate_ellipsis(&text, budget.saturating_sub(6));
-                if adjusting {
-                    pill(&fitted)
-                } else {
-                    fg_bold(p.gold, &fitted)
-                }
+                badge(
+                    p.gold,
+                    &Theme::truncate_ellipsis(&text, budget.saturating_sub(6)),
+                )
             }
             SettingsRow::Text {
                 path,

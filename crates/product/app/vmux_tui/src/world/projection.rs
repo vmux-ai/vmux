@@ -135,16 +135,10 @@ impl LayoutProjection<'_, '_> {
         let (terminal, _) = self.focused_terminal()?;
         let (_, ui, _, _, _, _) = self.terminals.get(terminal).ok()?;
         let theme = ui?.retained.as_ref()?.theme.as_ref()?;
-        let [bg, fg] = [theme.background, theme.foreground].map(|c| {
-            let [r, g, b] = c.components();
-            Rgb(r, g, b)
-        });
-        let mut ansi = [Rgb(0, 0, 0); 16];
-        for (slot, color) in ansi.iter_mut().zip(theme.ansi.iter()) {
-            let [r, g, b] = color.components();
-            *slot = Rgb(r, g, b);
-        }
-        Some(Palette::from_ansi(bg, fg, ansi))
+        let to_rgb = |c: [u8; 3]| Rgb(c[0], c[1], c[2]);
+        let [bg, fg] = [theme.background, theme.foreground].map(|c| to_rgb(c.components()));
+        let ansi = theme.ansi.map(|c| to_rgb(c.components()));
+        Some(Palette::from((bg, fg, ansi)))
     }
 
     pub(crate) fn active_stack_of(&self, pane: Entity) -> Option<Entity> {

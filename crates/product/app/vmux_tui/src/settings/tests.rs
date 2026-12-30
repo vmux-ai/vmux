@@ -102,7 +102,7 @@ fn settings_modal_toggles_fields_cycles_color_scheme_and_lists_tui_shortcuts() {
         scheme,
         Some(SettingsMutation::Update {
             path: "terminal.themes[0].color_scheme".into(),
-            value: json!(ThemePreset::CatppuccinMocha.next().id()),
+            value: json!((ThemePreset::CatppuccinMocha + 1).as_ref()),
         })
     );
     let (_, close_esc, _) = press(b"\x1b", &mut modal, &state);

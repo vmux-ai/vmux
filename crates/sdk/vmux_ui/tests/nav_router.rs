@@ -625,7 +625,7 @@ mod tui_nav {
     use dioxus::prelude::*;
     use vmux_ecs::UiSurface;
     use vmux_ui::primitives::{Column, Text};
-    use vmux_ui::tui::{CellGrid, GridLayout, Palette, TuiPage, TuiPlugin, TuiSession};
+    use vmux_ui::tui::{CellGrid, Palette, TuiPage, TuiPageMount, TuiPlugin, TuiSession};
     use vmux_ui::{NavLink, Outlet, RouteOutletStatus};
 
     #[component]
@@ -659,7 +659,7 @@ mod tui_nav {
         app.add_plugins(TuiPlugin::headless(80, 24).with_palette(Palette::default()));
         app.world_mut().spawn((
             UiSurface::new("vmux://nav-tui/", "Nav", &[]),
-            TuiPage::new(TuiNavPage),
+            (TuiPage::default(), TuiPageMount(TuiNavPage as fn() -> _)),
         ));
         app.update();
         app.update();
@@ -669,7 +669,7 @@ mod tui_nav {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(world)
             .expect("tui session grid");
-        let rendered = GridLayout::for_grid(grid).plain_text(grid);
+        let rendered = String::from(grid);
         assert!(rendered.contains("Workspace"), "tui:\n{rendered}");
         assert!(rendered.contains("TUI Ready Body"), "tui:\n{rendered}");
         assert!(rendered.contains("TUI Route Failure"), "tui:\n{rendered}");

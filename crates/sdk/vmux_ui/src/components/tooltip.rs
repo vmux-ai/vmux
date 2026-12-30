@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub fn Tooltip(
 ) -> Element {
     let mut dismissed = use_signal(|| false);
     let mut active = use_signal(|| false);
-    Dismissal::use_listener(
+    use_dismissal(
         active(),
         EventHandler::new(move |()| {
             dismissed.set(true);

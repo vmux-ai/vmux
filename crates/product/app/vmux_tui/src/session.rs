@@ -172,8 +172,11 @@ fn init_display(
         }
         if !display.explicit_theme {
             let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
-            let base = ThemePreset::parse(&resolved.color_scheme).unwrap_or(display.theme);
-            display.theme = base.for_scheme(is_light);
+            let base = resolved
+                .color_scheme
+                .parse::<ThemePreset>()
+                .unwrap_or(display.theme);
+            display.theme = ThemePreset::from((base, is_light));
         }
     }
 }

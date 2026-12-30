@@ -5,8 +5,8 @@ use std::path::Path;
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::tui::Palette;
 use vmux_ui::tui::prelude::*;
+use vmux_ui::tui::{Palette, Rgb};
 
 use super::contract::{
     RunStatusKind, StartPhase, StartResumeSessionRequest, StartSelectAgentRequest, StartTuiUiState,
@@ -34,14 +34,14 @@ impl From<Palette> for StartColors {
             bg_surface: Color::from(p.header),
             bg_panel: Color::from(p.bg),
             bg_pill: Color::from(p.surface),
-            border_muted: Color::from(p.bg.lift(p.fg, 25)),
+            border_muted: Color::from(Rgb::from((p.bg, p.fg, 25, 100))),
             fg_primary: Color::from(p.fg),
             fg_muted: Color::from(p.muted),
             fg_accent: Color::from(p.primary),
             fg_green: Color::from(p.green),
             fg_yellow: Color::from(p.gold),
             fg_red: Color::from(p.red),
-            badge_fg: if p.is_light() {
+            badge_fg: if bool::from(p) {
                 Color::Rgb(255, 255, 255)
             } else {
                 Color::from(p.bg)
@@ -163,14 +163,14 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
             View {
                 direction: Direction::Column,
                 width: Val::Percent(100.0),
-                padding: EdgeInsets::xy(1, 1),
+                padding: EdgeInsets::from((1, 1)),
                 row_gap: 1,
                 View {
                     direction: Direction::Column,
                     width: Val::Percent(100.0),
                     border: BorderStyle::Rounded,
                     border_color: c.fg_accent,
-                    padding: EdgeInsets::xy(1, 0),
+                    padding: EdgeInsets::from((1, 0)),
                     bg: c.bg_surface,
                     Text { text: "VMUX START · ACP", fg: c.fg_accent, bold: true }
                     Text { text: tagline, fg: c.fg_primary, wrap: TextWrap::Wrap }
@@ -181,7 +181,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
                         width: Val::Percent(100.0),
                         border: BorderStyle::Single,
                         border_color: c.fg_red,
-                        padding: EdgeInsets::xy(1, 0),
+                        padding: EdgeInsets::from((1, 0)),
                         Text { text: error, fg: c.fg_red, wrap: TextWrap::Wrap }
                     }
                 }
@@ -299,7 +299,7 @@ pub fn TranscriptView(
             View {
                 direction: Direction::Column,
                 width: Val::Percent(100.0),
-                padding: EdgeInsets::xy(1, 1),
+                padding: EdgeInsets::from((1, 1)),
                 row_gap: 1,
                 for entry in state.messages.iter() {
                     TranscriptRow { entry: entry.clone(), expand_tools }
@@ -322,7 +322,7 @@ pub fn TranscriptView(
                     View {
                         border: BorderStyle::Single,
                         border_color: c.fg_red,
-                        padding: EdgeInsets::xy(1, 0),
+                        padding: EdgeInsets::from((1, 0)),
                         Text { text: error, fg: c.fg_red, wrap: TextWrap::Wrap }
                     }
                 }
@@ -340,7 +340,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                 direction: Direction::Row,
                 column_gap: 1,
                 bg: c.bg_surface,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 Text { text: "❯".to_string(), fg: c.fg_accent, bold: true }
                 Text { text: entry.body, fg: c.fg_primary, bold: true, wrap: TextWrap::Wrap, flex_grow: 1.0 }
             }
@@ -354,7 +354,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
         TranscriptKind::Thinking => rsx! {
             View {
                 direction: Direction::Column,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 Text {
                     text: if expand_tools {
                         format!("⋯ {}", entry.body)
@@ -373,7 +373,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                 direction: Direction::Column,
                 border: BorderStyle::Rounded,
                 border_color: c.border_muted,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 bg: c.bg_surface,
                 Text { text: format!("⚙ {}", entry.title), fg: c.fg_yellow, bold: true }
                 if expand_tools && !entry.body.is_empty() {
@@ -391,7 +391,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
             rsx! {
                 View {
                     direction: Direction::Column,
-                    padding: EdgeInsets::xy(1, 0),
+                    padding: EdgeInsets::from((1, 0)),
                     Text {
                         text: line,
                         fg: if entry.is_error { c.fg_red } else { c.fg_green },
@@ -406,7 +406,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                 direction: Direction::Column,
                 border: BorderStyle::Single,
                 border_color: c.fg_accent,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 bg: c.bg_surface,
                 Text { text: format!("± {}", entry.title), fg: c.fg_accent, bold: true }
                 Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
@@ -417,7 +417,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
                 direction: Direction::Column,
                 border: BorderStyle::Rounded,
                 border_color: c.fg_green,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 Text { text: entry.title, fg: c.fg_green, bold: true }
                 Text { text: entry.body, fg: c.fg_primary, wrap: TextWrap::Wrap }
             }
@@ -426,7 +426,7 @@ fn TranscriptRow(entry: TranscriptEntry, expand_tools: bool) -> Element {
             View {
                 border: BorderStyle::Single,
                 border_color: c.fg_red,
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 Text { text: entry.body, fg: c.fg_red, wrap: TextWrap::Wrap }
             }
         },

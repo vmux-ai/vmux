@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::ComposerButton;
-use vmux_ui::components::composer_bar::ComposerChip;
+use vmux_ui::components::composer_bar::{ComposerChip, ComposerChipVisual};
 use vmux_ui::components::manager::{ManagerSearch, ManagerSearchRow};
 use vmux_ui::components::prompt::{
     ConversationPrompt, PromptOption, PromptSelection, PromptSelectionChange,
@@ -18,7 +18,7 @@ use vmux_ui::components::choice::ChoiceKey;
 #[component]
 pub(super) fn Onboarding() -> Element {
     use_theme();
-    let state = UiStateBinding::<OnboardingUiState>::use_context()
+    let state = use_context::<UiStateBinding<OnboardingUiState>>()
         .state
         .read()
         .clone();
@@ -110,11 +110,14 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
         translate("common-continue")
     };
     let enabled = agent.is_some();
-    let chip = agent.map(|agent| {
-        ComposerChip::ready(agent.name.clone(), agent.name.clone()).with_agent(
-            vmux_api::PageIcon::from(agent.icon.clone()),
-            agent.id.clone(),
-        )
+    let chip = agent.map(|agent| ComposerChip {
+        label: agent.name.clone(),
+        title: agent.name.clone(),
+        visual: ComposerChipVisual::Agent {
+            icon: vmux_api::PageIcon::from(agent.icon.clone()),
+            seed: agent.id.clone(),
+        },
+        ..ComposerChip::default()
     });
     let agent_id = chosen.clone();
     let notice = rsx! {
@@ -131,7 +134,7 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
                         if pending {
                             return;
                         }
-                        let Some(key) = ChoiceKey::of(&event, false) else {
+                        let Ok(key) = ChoiceKey::try_from((&event, false)) else {
                             return;
                         };
                         if searched.0.is_empty() {
@@ -438,8 +441,8 @@ mod tests {
             .unwrap();
         assert!(input.contains(" disabled"));
         assert!(html.contains("role=\"radiogroup\""));
-        for prompt in StarterPrompt::all() {
-            assert!(!html.contains(&prompt.text()));
+        for prompt in StarterPrompt::ALL {
+            assert!(!html.contains(&String::from(prompt)));
         }
         assert!(!html.contains(&translate("onboarding-workspace-question")));
         assert!(!html.contains(&translate("tools-view-list")));

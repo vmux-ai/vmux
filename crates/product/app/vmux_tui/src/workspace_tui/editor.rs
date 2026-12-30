@@ -33,10 +33,20 @@ impl Plugin for EditorTuiPlugin {
             .add_observer(on_open_file)
             .add_observer(on_key)
             .add_systems(Update, project_state);
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(EDITOR_PAGE_URL, Page),));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(FILE_PAGE_PREFIX, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: EDITOR_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: FILE_PAGE_PREFIX,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }
 
@@ -333,7 +343,7 @@ pub fn Page() -> Element {
     let fg_accent = Color::from(palette.primary);
     let fg_green = Color::from(palette.green);
     let fg_yellow = Color::from(palette.gold);
-    let badge_fg = if palette.is_light() {
+    let badge_fg = if bool::from(palette) {
         Color::Rgb(255, 255, 255)
     } else {
         Color::from(palette.bg)

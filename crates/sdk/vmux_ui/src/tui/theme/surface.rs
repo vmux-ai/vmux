@@ -1,4 +1,4 @@
-use super::{Theme, ThemePreset};
+use super::{Palette, Theme, ThemePreset};
 
 impl Theme {
     pub fn surface_row(self, text: &str, width: usize) -> String {
@@ -44,7 +44,7 @@ impl Theme {
             } else {
                 " ".into()
             };
-            let p = preset.palette();
+            let p = Palette::from(preset);
             let swatches = [p.primary, p.accent, p.green]
                 .into_iter()
                 .map(|rgb| {
@@ -57,9 +57,9 @@ impl Theme {
                 .collect::<Vec<_>>()
                 .join("");
             let name = if preset == active {
-                self.bold(preset.id())
+                self.bold(preset.as_ref())
             } else {
-                preset.id().to_owned()
+                preset.as_ref().to_owned()
             };
             out.push_str(&format!("  {marker} {swatches}  {name}\n"));
         }

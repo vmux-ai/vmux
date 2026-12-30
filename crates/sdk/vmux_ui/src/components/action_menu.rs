@@ -262,7 +262,7 @@ fn ActionMenuRow(
 
 #[component]
 fn ActionMenuIcon(name: String) -> Element {
-    if let Some(icon) = LineIcon::parse(&name) {
+    if let Ok(icon) = name.parse::<LineIcon>() {
         return rsx! {
             LineIconView {
                 icon,

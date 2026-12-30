@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+use std::io;
 use std::mem;
 use std::str;
 
@@ -14,26 +16,42 @@ pub struct InputParser {
     in_paste: bool,
     paste_buffer: String,
     pending: PendingBuffer,
+    events: VecDeque<TuiTerminalInput>,
 }
 
 impl InputParser {
     const MAX_PASTE_BYTES: usize = 1024 * 1024;
+}
 
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<TuiTerminalInput> {
-        if self.pending.0.is_empty() {
-            return ParsedInput::from((self, bytes, false)).0;
-        }
-        let mut combined = mem::take(&mut self.pending.0);
-        combined.extend_from_slice(bytes);
-        ParsedInput::from((self, combined.as_slice(), false)).0
+impl io::Write for InputParser {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let parsed = if self.pending.0.is_empty() {
+            ParsedInput::from((&mut *self, bytes, false)).0
+        } else {
+            let mut combined = mem::take(&mut self.pending.0);
+            combined.extend_from_slice(bytes);
+            ParsedInput::from((&mut *self, combined.as_slice(), false)).0
+        };
+        self.events.extend(parsed);
+        Ok(bytes.len())
     }
 
-    pub fn flush_pending(&mut self) -> Vec<TuiTerminalInput> {
+    fn flush(&mut self) -> io::Result<()> {
         if self.pending.0.is_empty() || self.in_paste {
-            return Vec::new();
+            return Ok(());
         }
         let buffered = mem::take(&mut self.pending.0);
-        ParsedInput::from((self, buffered.as_slice(), true)).0
+        let parsed = ParsedInput::from((&mut *self, buffered.as_slice(), true)).0;
+        self.events.extend(parsed);
+        Ok(())
+    }
+}
+
+impl Iterator for InputParser {
+    type Item = TuiTerminalInput;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.events.pop_front()
     }
 }
 
@@ -134,13 +152,13 @@ impl TryFrom<(ByteDecoder<'_>, bool)> for EscapeInput {
                 return Err(());
             }
             return Ok(Self(
-                Some(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc))),
+                Some(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc))),
                 1,
             ));
         }
         if rest[1] == 0x1b {
             return Ok(Self(
-                Some(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc))),
+                Some(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc))),
                 1,
             ));
         }
@@ -165,7 +183,7 @@ impl TryFrom<(ByteDecoder<'_>, bool)> for EscapeInput {
             if rest.len() >= 3 {
                 let event = TuiKeyCode::try_from(ByteDecoder(&rest[2..]))
                     .ok()
-                    .map(|code| TuiTerminalInput::Key(TuiKeyEvent::new(code)));
+                    .map(|code| TuiTerminalInput::Key(TuiKeyEvent::from(code)));
                 return Ok(Self(event, 3));
             }
         }
@@ -174,13 +192,13 @@ impl TryFrom<(ByteDecoder<'_>, bool)> for EscapeInput {
         }
         let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(ByteDecoder(&rest[1..]));
         Ok(Self(
-            Some(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+            Some(TuiTerminalInput::Key(TuiKeyEvent::from((
                 TuiKeyCode::Char(ch),
                 TuiKeyModifiers {
                     alt: true,
                     ..TuiKeyModifiers::default()
                 },
-            ))),
+            )))),
             1 + len,
         ))
     }
@@ -191,24 +209,24 @@ impl From<ByteDecoder<'_>> for (TuiTerminalInput, usize) {
         let slice = input.0;
         match slice[0] {
             b'\r' | b'\n' => (
-                TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Enter)),
+                TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Enter)),
                 1,
             ),
-            b'\t' => (TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Tab)), 1),
+            b'\t' => (TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Tab)), 1),
             0x7f | 0x08 => (
-                TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Backspace)),
+                TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Backspace)),
                 1,
             ),
             1..=26 => {
                 let ch = (b'a' + (slice[0] - 1)) as char;
                 (
-                    TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+                    TuiTerminalInput::Key(TuiKeyEvent::from((
                         TuiKeyCode::Char(ch),
                         TuiKeyModifiers {
                             ctrl: true,
                             ..TuiKeyModifiers::default()
                         },
-                    )),
+                    ))),
                     1,
                 )
             }
@@ -216,13 +234,13 @@ impl From<ByteDecoder<'_>> for (TuiTerminalInput, usize) {
                 let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(input);
                 let shift = ch.is_ascii_uppercase();
                 (
-                    TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+                    TuiTerminalInput::Key(TuiKeyEvent::from((
                         TuiKeyCode::Char(ch),
                         TuiKeyModifiers {
                             shift,
                             ..TuiKeyModifiers::default()
                         },
-                    )),
+                    ))),
                     len,
                 )
             }
@@ -414,7 +432,7 @@ impl TryFrom<CsiKeyParams<'_>> for TuiKeyEvent {
             127 => TuiKeyCode::Backspace,
             value => TuiKeyCode::Char(char::from_u32(value).ok_or(())?),
         };
-        let mut event = Self::with_modifiers(code, modifiers);
+        let mut event = Self::from((code, modifiers));
         event.repeat = event_type == 2;
         Ok(event)
     }
@@ -467,7 +485,7 @@ impl TryFrom<(CsiKeyParams<'_>, u8)> for TuiKeyEvent {
             },
             _ => return Err(()),
         };
-        let mut event = Self::with_modifiers(code, modifiers);
+        let mut event = Self::from((code, modifiers));
         event.repeat = event_type == 2;
         Ok(event)
     }
@@ -509,7 +527,19 @@ impl From<CsiModifierParam> for TuiKeyModifiers {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
+
+    fn feed(parser: &mut InputParser, bytes: &[u8]) -> Vec<TuiTerminalInput> {
+        parser.write_all(bytes).unwrap();
+        parser.collect()
+    }
+
+    fn flush(parser: &mut InputParser) -> Vec<TuiTerminalInput> {
+        parser.flush().unwrap();
+        parser.collect()
+    }
 
     #[test]
     fn unterminated_paste_caps_memory_and_recovers_key_parsing() {
@@ -518,7 +548,7 @@ mod tests {
         payload.extend_from_slice(b"\x1b[200~");
         payload.resize(6 + InputParser::MAX_PASTE_BYTES, b'a');
         payload.extend_from_slice(b"bc");
-        let events = parser.feed(&payload);
+        let events = feed(&mut parser, &payload);
         assert_eq!(events.len(), 3);
         match &events[0] {
             TuiTerminalInput::Paste(text) => assert_eq!(text.len(), InputParser::MAX_PASTE_BYTES),
@@ -526,44 +556,44 @@ mod tests {
         }
         assert_eq!(
             events[1],
-            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('b')))
+            TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char('b')))
         );
         assert_eq!(
             events[2],
-            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('c')))
+            TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char('c')))
         );
     }
 
     #[test]
     fn unknown_ss3_sequences_are_consumed_without_leaking_trailing_byte() {
         let mut parser = InputParser::default();
-        assert!(parser.feed(b"\x1bOZ").is_empty());
+        assert!(feed(&mut parser, b"\x1bOZ").is_empty());
         assert_eq!(
-            parser.feed(b"\x1bOMx"),
-            vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            feed(&mut parser, b"\x1bOMx"),
+            vec![TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
                 'x'
             )))]
         );
-        assert!(parser.feed(b"\x1bO").is_empty());
+        assert!(feed(&mut parser, b"\x1bO").is_empty());
         assert_eq!(
-            parser.flush_pending(),
-            vec![TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+            flush(&mut parser),
+            vec![TuiTerminalInput::Key(TuiKeyEvent::from((
                 TuiKeyCode::Char('O'),
                 TuiKeyModifiers {
                     alt: true,
                     ..TuiKeyModifiers::default()
                 }
-            ))]
+            )))]
         );
     }
 
     #[test]
     fn kitty_key_release_events_are_ignored_and_repeats_marked() {
         let mut parser = InputParser::default();
-        assert!(parser.feed(b"\x1b[97;1:3u").is_empty());
-        assert!(parser.feed(b"\x1b[1;1:3A").is_empty());
+        assert!(feed(&mut parser, b"\x1b[97;1:3u").is_empty());
+        assert!(feed(&mut parser, b"\x1b[1;1:3A").is_empty());
 
-        let repeated = parser.feed(b"\x1b[97;1:2u\x1b[1;1:2B");
+        let repeated = feed(&mut parser, b"\x1b[97;1:2u\x1b[1;1:2B");
         assert_eq!(repeated.len(), 2);
         assert_eq!(
             repeated[0],

@@ -72,7 +72,7 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
             }
         },
         ControlKind::Button => {
-            let icon = crate::icon::LineIcon::parse(&description.icon);
+            let icon = description.icon.parse::<crate::icon::LineIcon>().ok();
             rsx! {
                 crate::components::button::Button {
                     variant: if control.danger { crate::components::button::ButtonVariant::Destructive } else if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },

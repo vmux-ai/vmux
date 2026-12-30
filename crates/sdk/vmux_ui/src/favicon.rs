@@ -274,10 +274,6 @@ impl FaviconSource {
             .or_else(|| Logo::of(agent_id).map(Logo::source))
     }
 
-    pub fn vmux(url: &str) -> Option<String> {
-        String::try_from(FaviconUrl(url)).ok()
-    }
-
     pub fn resolve(favicon_url: &str, url: &str, app_scheme: &str) -> Option<String> {
         ResolvedFavicon::try_from((FaviconUrl(url), favicon_url, app_scheme))
             .ok()

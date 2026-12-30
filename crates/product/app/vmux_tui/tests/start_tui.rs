@@ -18,7 +18,7 @@ use vmux_tui::start_tui::{
     Page, START_PAGE_URL, START_PERMISSIONS, StartInitRequest, StartTuiPlugin,
 };
 use vmux_ui::tui::{
-    CellGrid, GridLayout, TuiAnimationActive, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPage,
+    CellGrid, TuiAnimationActive, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPage, TuiPageMount,
     TuiPlugin, TuiSession, TuiTerminalInput,
 };
 
@@ -44,7 +44,11 @@ fn spawn_start_app(workspace: &Path) -> (App, Entity) {
     surface.metadata.url = START_PAGE_URL.to_string();
     let page = app
         .world_mut()
-        .spawn((surface, PagePresented, TuiPage::new(Page)))
+        .spawn((
+            surface,
+            PagePresented,
+            (TuiPage::default(), TuiPageMount(Page as fn() -> _)),
+        ))
         .id();
     let init = StartInitRequest {
         workspace: workspace.to_string_lossy().into_owned(),
@@ -67,13 +71,13 @@ fn frame_text(app: &mut App) -> String {
     let world = app.world_mut();
     let mut query = world.query_filtered::<&CellGrid, With<TuiSession>>();
     let grid = query.iter(world).next().expect("CellGrid missing");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 fn type_text(app: &mut App, text: &str) {
     for ch in text.chars() {
         app.world_mut()
-            .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
                 ch,
             ))));
     }
@@ -161,9 +165,9 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
         "expected @ file completion popover:\n{with_files}"
     );
 
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Esc));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Esc));
     type_text(&mut app, "fix the failing test");
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Enter));
 
     let after_submit = drain_requests(&mut app);
     let sid = after_submit
@@ -285,7 +289,7 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
         "expected approval modal showing tool name:\n{approval_frame}"
     );
 
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Char('y')));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Char('y')));
     let approval_requests = drain_requests(&mut app);
     assert!(
         approval_requests.iter().any(|msg| matches!(
@@ -301,13 +305,13 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
 
     press_key(
         &mut app,
-        TuiKeyEvent::with_modifiers(
+        TuiKeyEvent::from((
             TuiKeyCode::Char('c'),
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        ),
+        )),
     );
     let cancel_requests = drain_requests(&mut app);
     assert!(
@@ -359,7 +363,7 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
         "expected final assistant message:\n{settled_frame}"
     );
 
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::BackTab));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::BackTab));
     let mode_requests = drain_requests(&mut app);
     assert!(
         mode_requests.iter().any(|msg| matches!(
@@ -372,13 +376,13 @@ fn start_tui_welcome_prompt_stream_approval_cancel_and_exit_lifecycle() {
 
     let exit = press_key(
         &mut app,
-        TuiKeyEvent::with_modifiers(
+        TuiKeyEvent::from((
             TuiKeyCode::Char('c'),
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        ),
+        )),
     );
     assert_eq!(exit, Some(AppExit::Success));
     let exit_requests = drain_requests(&mut app);
@@ -403,10 +407,10 @@ fn start_tui_slash_commands_resume_and_approval_deny() {
         slash_frame.contains("/resume"),
         "expected slash popover with /resume:\n{slash_frame}"
     );
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Esc));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Esc));
 
     type_text(&mut app, "/resume acp-old-99");
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Enter));
     let resume_requests = drain_requests(&mut app);
     let sid = resume_requests
         .iter()
@@ -432,7 +436,7 @@ fn start_tui_slash_commands_resume_and_approval_deny() {
     for _ in 0..3 {
         app.update();
     }
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Char('n')));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Char('n')));
     let deny_requests = drain_requests(&mut app);
     assert!(
         deny_requests.iter().any(|msg| matches!(
@@ -447,7 +451,7 @@ fn start_tui_slash_commands_resume_and_approval_deny() {
     );
 
     type_text(&mut app, "/exit");
-    let exit = press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    let exit = press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Enter));
     assert_eq!(exit, Some(AppExit::Success));
 }
 
@@ -458,7 +462,7 @@ fn start_tui_respawns_fresh_agent_session_after_spawn_error() {
     let _ = drain_requests(&mut app);
 
     type_text(&mut app, "first attempt");
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Enter));
     let first_requests = drain_requests(&mut app);
     let first_sid = first_requests
         .iter()
@@ -477,7 +481,7 @@ fn start_tui_respawns_fresh_agent_session_after_spawn_error() {
     }
 
     type_text(&mut app, "second attempt");
-    press_key(&mut app, TuiKeyEvent::new(TuiKeyCode::Enter));
+    press_key(&mut app, TuiKeyEvent::from(TuiKeyCode::Enter));
     let retry_requests = drain_requests(&mut app);
     let second_sid = retry_requests
         .iter()

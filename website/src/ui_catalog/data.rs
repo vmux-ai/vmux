@@ -492,7 +492,7 @@ pub(super) fn DataViewersSections() -> Element {
             }
             div { class: "mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6",
                 for name in matching_icons {
-                    if let Some(icon) = LineIcon::parse(name) {
+                    if let Ok(icon) = name.parse::<LineIcon>() {
                         button {
                             key: "{name}",
                             r#type: "button",

@@ -26,11 +26,8 @@ pub(super) fn PaletteStartBox(
     on_send: EventHandler<()>,
 ) -> Element {
     let composer = projection.composer.clone();
-    let accent = projection
-        .accent_agent
-        .as_deref()
-        .map(AgentAccent::for_agent);
-    let start_accent = accent.unwrap_or_else(|| AgentAccent::for_agent(""));
+    let accent = projection.accent_agent.as_deref().map(AgentAccent::from);
+    let start_accent = accent.unwrap_or_else(|| AgentAccent::from(""));
     let start_prompt_attachments = palette_data.composer_attachments.clone();
     let attachments = palette_data.attachments.clone();
     let start_submission_enabled = (!q.trim().is_empty() || !attachments.is_empty())

@@ -28,7 +28,10 @@ pub use style::{
     Overflow, TerminalEnv, TextWrap, TuiStyle, TuiStyleLayout,
 };
 #[cfg(feature = "tui")]
-pub use surface::{TuiDomStore, TuiPage, TuiPageRegistration, TuiSurfacePlugin};
+pub use surface::{
+    TuiDomStore, TuiPage, TuiPageMount, TuiPageRegistration, TuiPageRegistrationMount,
+    TuiSurfacePlugin,
+};
 #[cfg(feature = "tui")]
 pub use svg::CellGridSvg;
 #[cfg(feature = "tui")]
@@ -107,7 +110,9 @@ pub mod prelude {
         BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
         TuiStyle,
     };
-    pub use super::surface::{TuiPage, TuiPageRegistration};
+    pub use super::surface::{
+        TuiPage, TuiPageMount, TuiPageRegistration, TuiPageRegistrationMount,
+    };
     pub use super::theme::{TuiPalette, TuiThemeRef, use_tui_palette};
     pub use vmux_flex::{AlignItems, Direction, Display, JustifyContent, PositionType, Val};
 }

@@ -1,5 +1,7 @@
 use std::any::Any;
+use std::collections::HashMap;
 use std::future::Future;
+use std::mem;
 use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Once;
@@ -64,7 +66,14 @@ impl PageDom {
 
     pub fn rebuild(&mut self) -> Vec<u8> {
         if self.rebuilt {
-            self.snapshots.capture();
+            let readers = mem::take(&mut self.snapshots.0.borrow_mut().readers);
+            let mut values = HashMap::new();
+            for (id, read) in readers {
+                if let Some(value) = read() {
+                    values.insert(id, value);
+                }
+            }
+            self.snapshots.0.borrow_mut().values = values;
             let (c, s, h) = (self.component, self.snapshots.clone(), self.host.clone());
             self.dom = VirtualDom::from(PageMountConfig::from((c, Renderer::Html, s, h)));
             for provide in self.contexts.0.borrow().iter() {
@@ -74,7 +83,7 @@ impl PageDom {
         self.rebuilt = true;
         self.mutations = MutationState::default();
         self.dom.rebuild(&mut self.mutations);
-        self.snapshots.finish_restore();
+        self.snapshots.0.borrow_mut().values.clear();
         self.unflushed = true;
         let mutations = self.mutations.export_memory();
         let mut ctx = Context::from_waker(&self.waker);

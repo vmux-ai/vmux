@@ -6,6 +6,7 @@ use crate::cn::cn;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::platform::Platform;
+use crate::transport::HostEffect;
 
 #[component]
 pub fn CopyButton(
@@ -55,7 +56,7 @@ pub fn CopyButton(
                 if stop_propagation {
                     event.stop_propagation();
                 }
-                Clipboard::write(&text);
+                let _ = bool::from(HostEffect::from(Clipboard(&text)));
                 if let Some(handler) = on_copied {
                     handler.call(());
                 }

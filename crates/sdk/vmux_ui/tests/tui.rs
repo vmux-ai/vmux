@@ -1,6 +1,8 @@
 #![cfg(feature = "tui")]
 #![allow(non_snake_case)]
 
+use std::io::Write;
+
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
@@ -10,7 +12,7 @@ use vmux_ui::hooks::{send, use_ui_state};
 use vmux_ui::theme::{ThemePreset as UiThemePreset, ThemeScheme, ThemeUiState};
 use vmux_ui::tui::prelude::*;
 use vmux_ui::tui::{
-    Cell, CellGrid, EncodedAnsiFrame, FrameDiffEncoder, GridLayout, HitTest, InputParser, Palette,
+    Cell, CellGrid, EncodedAnsiFrame, FrameDiffEncoder, HitRegion, HitTest, InputParser, Palette,
     TuiAnimationActive, TuiHitMap, TuiSession, TuiTerminalInput,
 };
 
@@ -131,7 +133,7 @@ fn render_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 #[test]
@@ -143,7 +145,10 @@ fn page_host_round_trips_ui_state_and_ui_events_with_permissions_and_mouse() {
         "Counter",
         &[CounterUiState::PERMISSION, BumpRequest::PERMISSION],
     );
-    app.world_mut().spawn((surface, TuiPage::new(CounterPage)));
+    app.world_mut().spawn((
+        surface,
+        (TuiPage::default(), TuiPageMount(CounterPage as fn() -> _)),
+    ));
 
     app.update();
     app.update();
@@ -152,7 +157,7 @@ fn page_host_round_trips_ui_state_and_ui_events_with_permissions_and_mouse() {
     assert!(initial.contains("value=0 status=ready"), "grid:\n{initial}");
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '+',
         ))));
     app.update();
@@ -164,7 +169,7 @@ fn page_host_round_trips_ui_state_and_ui_events_with_permissions_and_mouse() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '!',
         ))));
     app.update();
@@ -277,7 +282,10 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
     app.add_plugins(TuiPlugin::headless(36, 12));
     app.world_mut().spawn((
         UiSurface::new("vmux://widgets/", "Widgets", &[]),
-        TuiPage::new(InteractiveWidgetsPage),
+        (
+            TuiPage::default(),
+            TuiPageMount(InteractiveWidgetsPage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
@@ -302,7 +310,7 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
         .write_message(TuiTerminalInput::Paste(" there".into()));
     app.update();
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Enter)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Enter)));
     app.update();
     app.update();
     let after_submit = render_text(&mut app);
@@ -312,13 +320,13 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     assert!(render_text(&mut app).contains("CONFIRM MODAL"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             'x',
         ))));
     app.update();
@@ -326,7 +334,7 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
     assert!(render_text(&mut app).contains("CONFIRM MODAL"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     let after_close = render_text(&mut app);
@@ -340,26 +348,30 @@ fn text_input_paste_virtual_list_cjk_truncation_modal_trap_and_matrix_rain() {
 #[test]
 fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_incremental_frames() {
     let mut parser = InputParser::default();
-    let parsed = parser
-        .feed(b"\x1b[13;5u\x1b[Z\x1b[A\x1b[<0;5;3M\x1b[<64;5;3M\x1b[200~hello\nworld\x1b[201~\x03");
+    parser
+        .write_all(
+            b"\x1b[13;5u\x1b[Z\x1b[A\x1b[<0;5;3M\x1b[<64;5;3M\x1b[200~hello\nworld\x1b[201~\x03",
+        )
+        .unwrap();
+    let parsed: Vec<_> = (&mut parser).collect();
     assert_eq!(parsed.len(), 7);
     assert_eq!(
         parsed[0],
-        TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        TuiTerminalInput::Key(TuiKeyEvent::from((
             TuiKeyCode::Enter,
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        ))
+        )))
     );
     assert_eq!(
         parsed[1],
-        TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::BackTab))
+        TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::BackTab))
     );
     assert_eq!(
         parsed[2],
-        TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Up))
+        TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Up))
     );
     assert_eq!(
         parsed[3],
@@ -382,13 +394,13 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
     assert_eq!(parsed[5], TuiTerminalInput::Paste("hello\nworld".into()));
     assert_eq!(
         parsed[6],
-        TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        TuiTerminalInput::Key(TuiKeyEvent::from((
             TuiKeyCode::Char('c'),
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        ))
+        )))
     );
 
     let mut grid = CellGrid::from((10, 2));
@@ -399,7 +411,8 @@ fn terminal_parser_and_ansi_diff_encoder_handle_kitty_csi_mouse_paste_and_increm
         ..CellStyle::default()
     };
     for (col, ch) in "hello".chars().enumerate() {
-        GridLayout::for_grid(&grid).write_cell(&mut grid, col as u16, 0, &ch.to_string(), 1, style);
+        let sym = ch.to_string();
+        grid.extend([(col as u16, 0, sym.as_str(), 1, style)]);
     }
     let first = Vec::<u8>::from(FrameDiffEncoder {
         profile: ColorProfile::TrueColor,
@@ -476,22 +489,25 @@ fn text_input_clears_stale_caret_override_and_snaps_utf8_boundaries() {
     app.add_plugins(TuiPlugin::headless(40, 8));
     app.world_mut().spawn((
         UiSurface::new("vmux://caret/", "Caret", &[]),
-        TuiPage::new(CaretAndScrollOverridePage),
+        (
+            TuiPage::default(),
+            TuiPageMount(CaretAndScrollOverridePage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
 
     for _ in 0..2 {
         app.world_mut()
-            .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Left)));
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Left)));
         app.update();
     }
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Up)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Up)));
     app.update();
     app.update();
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '!',
         ))));
     app.update();
@@ -503,7 +519,7 @@ fn text_input_clears_stale_caret_override_and_snaps_utf8_boundaries() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Down)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Down)));
     app.update();
     app.update();
     app.world_mut()
@@ -525,7 +541,7 @@ fn text_input_clears_stale_caret_override_and_snaps_utf8_boundaries() {
         }));
     app.update();
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(
             TuiKeyCode::PageDown,
         )));
     app.update();
@@ -560,7 +576,7 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
     app.add_plugins(TuiPlugin::headless(30, 10));
     app.world_mut().spawn((
         UiSurface::new("vmux://cjk-modal/", "CjkModal", &[]),
-        TuiPage::new(CjkModalPage),
+        (TuiPage::default(), TuiPageMount(CjkModalPage as fn() -> _)),
     ));
     app.update();
     app.update();
@@ -570,14 +586,13 @@ fn dim_backdrop_preserves_wide_cjk_cells_and_ansi_cursor_tracking() {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .unwrap();
-    let layout = GridLayout::for_grid(grid);
-    let text = layout.plain_text(grid);
+    let text = String::from(grid);
     assert!(
         text.contains("日本語テスト"),
         "wide CJK text must survive dim_backdrop:\n{text}"
     );
-    let lead = layout.cell(grid, 0, 0).unwrap();
-    let cont = layout.cell(grid, 1, 0).unwrap();
+    let lead = grid.back.first().unwrap();
+    let cont = grid.back.get(1).unwrap();
     assert_eq!(lead.symbol, "日");
     assert_eq!(lead.width, 2);
     assert!(lead.style.modifiers.dim);
@@ -640,7 +655,10 @@ fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
     app.add_plugins(TuiPlugin::headless(24, 6));
     app.world_mut().spawn((
         UiSurface::new("vmux://scroll-clip/", "ScrollClip", &[]),
-        TuiPage::new(ScrolledClipPage),
+        (
+            TuiPage::default(),
+            TuiPageMount(ScrolledClipPage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
@@ -682,13 +700,15 @@ fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
         .single(world)
         .unwrap();
     assert!(
-        (HitTest {
-            col: 2,
-            row: 0,
-            scrollable_only: false,
-        })
-        .find(&hits.regions)
-        .is_some()
+        HitRegion::try_from((
+            HitTest {
+                col: 2,
+                row: 0,
+                scrollable_only: false,
+            },
+            hits.regions.as_slice(),
+        ))
+        .is_ok()
     );
 
     app.world_mut()
@@ -710,65 +730,74 @@ fn scroll_view_clips_scrolled_off_children_and_offsets_partial_content() {
 #[test]
 fn input_parser_reassembles_split_sequences_and_modal_blocks_background_paste() {
     let mut parser = InputParser::default();
-    assert!(parser.feed(b"\x1b[20").is_empty());
-    assert!(parser.feed(b"0~").is_empty());
-    assert!(parser.feed(&[0xe6, 0x97]).is_empty());
-    assert!(parser.feed(&[0xa5, 0x1b, b'[', b'2', b'0']).is_empty());
+    let mut feed = |bytes: &[u8]| -> Vec<TuiTerminalInput> {
+        parser.write_all(bytes).unwrap();
+        (&mut parser).collect()
+    };
+    assert!(feed(b"\x1b[20").is_empty());
+    assert!(feed(b"0~").is_empty());
+    assert!(feed(&[0xe6, 0x97]).is_empty());
+    assert!(feed(&[0xa5, 0x1b, b'[', b'2', b'0']).is_empty());
     assert_eq!(
-        parser.feed(b"1~a"),
+        feed(b"1~a"),
         vec![
             TuiTerminalInput::Paste("日".into()),
-            TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char('a'))),
+            TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char('a'))),
         ]
     );
 
-    assert!(parser.feed(b"\x1b").is_empty());
-    assert!(parser.feed(b"[").is_empty());
-    assert!(parser.feed(b"1;5").is_empty());
+    assert!(feed(b"\x1b").is_empty());
+    assert!(feed(b"[").is_empty());
+    assert!(feed(b"1;5").is_empty());
     assert_eq!(
-        parser.feed(b"A"),
-        vec![TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        feed(b"A"),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::from((
             TuiKeyCode::Up,
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        ))]
+        )))]
     );
 
-    assert!(parser.feed(b"\x1bO").is_empty());
+    assert!(feed(b"\x1bO").is_empty());
     assert_eq!(
-        parser.feed(b"P"),
-        vec![TuiTerminalInput::Key(TuiKeyEvent::new(
+        feed(b"P"),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::from(
             TuiKeyCode::Function(1)
         ))]
     );
 
-    assert!(parser.feed(&[0xe6]).is_empty());
+    assert!(feed(&[0xe6]).is_empty());
     assert_eq!(
-        parser.feed(&[0x97, 0xa5]),
-        vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        feed(&[0x97, 0xa5]),
+        vec![TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '日'
         )))]
     );
 
-    assert!(parser.feed(b"\x1b").is_empty());
+    assert!(feed(b"\x1b").is_empty());
+    parser.flush().unwrap();
+    let flushed: Vec<_> = (&mut parser).collect();
     assert_eq!(
-        parser.flush_pending(),
-        vec![TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc))]
+        flushed,
+        vec![TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc))]
     );
 
     let mut app = App::new();
     app.add_plugins(TuiPlugin::headless(36, 12));
     app.world_mut().spawn((
         UiSurface::new("vmux://modal-paste/", "ModalPaste", &[]),
-        TuiPage::new(InteractiveWidgetsPage),
+        (
+            TuiPage::default(),
+            TuiPageMount(InteractiveWidgetsPage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     assert!(render_text(&mut app).contains("CONFIRM MODAL"));
@@ -779,7 +808,7 @@ fn input_parser_reassembles_split_sequences_and_modal_blocks_background_paste() 
     app.update();
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     let after_close = render_text(&mut app);
@@ -824,14 +853,17 @@ fn replacing_nested_subtree_with_flat_subtree_preserves_recycled_entities() {
     app.add_plugins(TuiPlugin::headless(32, 8));
     app.world_mut().spawn((
         UiSurface::new("vmux://swap/", "Swap", &[]),
-        TuiPage::new(SubtreeSwapPage),
+        (
+            TuiPage::default(),
+            TuiPageMount(SubtreeSwapPage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
     assert!(render_text(&mut app).contains("nested-child"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             't',
         ))));
     app.update();
@@ -840,7 +872,7 @@ fn replacing_nested_subtree_with_flat_subtree_preserves_recycled_entities() {
     assert!(flat.contains("reused-flat"), "grid:\n{flat}");
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             't',
         ))));
     app.update();
@@ -884,7 +916,10 @@ fn tui_dom_renders_without_app_theme_storage() {
     app.add_plugins(TuiDomPlugin::headless(24, 4).with_palette(palette));
     app.world_mut().spawn((
         UiSurface::new("vmux://themed/", "Themed", &[]),
-        TuiPage::new(ThemedBannerPage),
+        (
+            TuiPage::default(),
+            TuiPageMount(ThemedBannerPage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
@@ -898,7 +933,7 @@ fn tui_dom_renders_without_app_theme_storage() {
         .single(world)
         .expect("tui session with palette");
     assert_eq!(session_palette.0, palette);
-    let cell = GridLayout::for_grid(grid).cell(grid, 0, 0).expect("cell");
+    let cell = grid.back.first().expect("cell");
     assert_eq!(cell.symbol, "T");
     assert_eq!(cell.style.fg, Color::from(palette.primary));
     assert_eq!(cell.style.bg, Color::from(palette.surface));

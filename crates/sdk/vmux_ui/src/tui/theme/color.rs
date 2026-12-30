@@ -73,12 +73,6 @@ impl From<(Self, Self, Self, f64)> for Rgb {
     }
 }
 
-impl Rgb {
-    pub fn lift(self, fg: Self, amount: usize) -> Self {
-        Self::from((self, fg, amount, 100))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub bg: Rgb,
@@ -102,9 +96,9 @@ impl From<[[u8; 3]; 8]> for Palette {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 66),
-            header: bg.lift(fg, 7),
-            surface: bg.lift(fg, 18),
+            muted: Rgb::from((bg, fg, 66, 100)),
+            header: Rgb::from((bg, fg, 7, 100)),
+            surface: Rgb::from((bg, fg, 18, 100)),
             primary: Rgb::from(colors[2]),
             accent: Rgb::from(colors[3]),
             gold: Rgb::from(colors[4]),
@@ -116,14 +110,14 @@ impl From<[[u8; 3]; 8]> for Palette {
     }
 }
 
-impl Palette {
-    pub fn from_ansi(bg: Rgb, fg: Rgb, ansi: [Rgb; 16]) -> Self {
+impl From<(Rgb, Rgb, [Rgb; 16])> for Palette {
+    fn from((bg, fg, ansi): (Rgb, Rgb, [Rgb; 16])) -> Self {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 66),
-            header: bg.lift(fg, 7),
-            surface: bg.lift(fg, 18),
+            muted: Rgb::from((bg, fg, 66, 100)),
+            header: Rgb::from((bg, fg, 7, 100)),
+            surface: Rgb::from((bg, fg, 18, 100)),
             primary: ansi[4],
             accent: ansi[5],
             gold: ansi[3],
@@ -133,8 +127,10 @@ impl Palette {
             ansi16: Some(ansi),
         }
     }
+}
 
-    pub fn is_light(self) -> bool {
+impl From<Palette> for bool {
+    fn from(palette: Palette) -> Self {
         let linear = |channel: u8| {
             let s = f64::from(channel) / 255.0;
             if s <= 0.03928 {
@@ -143,43 +139,48 @@ impl Palette {
                 ((s + 0.055) / 1.055).powf(2.4)
             }
         };
-        0.2126 * linear(self.bg.0) + 0.7152 * linear(self.bg.1) + 0.0722 * linear(self.bg.2) >= 0.5
+        0.2126 * linear(palette.bg.0)
+            + 0.7152 * linear(palette.bg.1)
+            + 0.0722 * linear(palette.bg.2)
+            >= 0.5
     }
+}
 
-    pub fn ansi(self, index: u8) -> Rgb {
-        if let Some(table) = self.ansi16
+impl From<(Palette, u8)> for Rgb {
+    fn from((palette, index): (Palette, u8)) -> Self {
+        if let Some(table) = palette.ansi16
             && usize::from(index) < table.len()
         {
             return table[usize::from(index)];
         }
         match index {
-            0 => self.bg,
-            1 => self.red,
-            2 => self.green,
-            3 => self.gold,
-            4 => self.primary,
-            5 => self.accent,
-            6 => self.cyan,
-            7 => self.fg,
-            8 => self.muted,
-            9 => self.red.lift(self.fg, 20),
-            10 => self.green.lift(self.fg, 20),
-            11 => self.gold.lift(self.fg, 20),
-            12 => self.primary.lift(self.fg, 20),
-            13 => self.accent.lift(self.fg, 20),
-            14 => self.cyan.lift(self.fg, 20),
-            15 => self.fg,
+            0 => palette.bg,
+            1 => palette.red,
+            2 => palette.green,
+            3 => palette.gold,
+            4 => palette.primary,
+            5 => palette.accent,
+            6 => palette.cyan,
+            7 => palette.fg,
+            8 => palette.muted,
+            9 => Self::from((palette.red, palette.fg, 20, 100)),
+            10 => Self::from((palette.green, palette.fg, 20, 100)),
+            11 => Self::from((palette.gold, palette.fg, 20, 100)),
+            12 => Self::from((palette.primary, palette.fg, 20, 100)),
+            13 => Self::from((palette.accent, palette.fg, 20, 100)),
+            14 => Self::from((palette.cyan, palette.fg, 20, 100)),
+            15 => palette.fg,
             16..=231 => {
                 let n = index - 16;
                 let r = n / 36;
                 let g = (n % 36) / 6;
                 let b = n % 6;
                 let map = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
-                Rgb(map(r), map(g), map(b))
+                Self(map(r), map(g), map(b))
             }
             232..=255 => {
                 let gray = 8 + (index - 232) * 10;
-                Rgb(gray, gray, gray)
+                Self(gray, gray, gray)
             }
         }
     }
@@ -187,13 +188,7 @@ impl Palette {
 
 impl Default for Palette {
     fn default() -> Self {
-        super::ThemePreset::default().palette()
-    }
-}
-
-impl From<super::ThemePreset> for Palette {
-    fn from(preset: super::ThemePreset) -> Self {
-        preset.palette()
+        Self::from(super::ThemePreset::default())
     }
 }
 
@@ -205,8 +200,8 @@ impl From<crate::theme::UiThemeTokens> for Palette {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 66),
-            header: bg.lift(fg, 7),
+            muted: Rgb::from((bg, fg, 66, 100)),
+            header: Rgb::from((bg, fg, 7, 100)),
             surface: Rgb::from(tokens.surface),
             primary: Rgb::from(tokens.primary),
             accent: Rgb::from(tokens.accent),
@@ -258,7 +253,7 @@ impl From<Palette> for TuiPalette {
 #[cfg(feature = "tui")]
 impl From<super::ThemePreset> for TuiPalette {
     fn from(preset: super::ThemePreset) -> Self {
-        Self(preset.palette())
+        Self(Palette::from(preset))
     }
 }
 
@@ -292,7 +287,9 @@ pub fn use_tui_palette() -> Palette {
 mod tests {
     use super::*;
     #[cfg(feature = "tui")]
-    use crate::theme::{ThemePreset as UiPreset, ThemeScheme, ThemeUiState, UiThemeTokens};
+    use crate::theme::{
+        ThemePreset as UiPreset, ThemeScheme, ThemeSwatch, ThemeUiState, UiThemeTokens,
+    };
 
     fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
         let luminance = |rgb: Rgb| {
@@ -330,7 +327,7 @@ mod tests {
     #[test]
     fn tui_palette_maps_from_shared_ui_theme() {
         for preset in UiPreset::ALL {
-            let swatch = preset.swatch();
+            let swatch = ThemeSwatch::from(preset);
             let light_state = ThemeUiState {
                 preset,
                 scheme: ThemeScheme::Light,
@@ -358,8 +355,8 @@ mod tests {
             assert_eq!(dark.fg, Rgb::from(swatch.dark_fg));
             assert_eq!(dark.accent, Rgb::from(swatch.accent));
             assert_eq!(dark.green, Rgb::from(dark_tokens.success));
-            assert!(light.is_light());
-            assert!(!dark.is_light());
+            assert!(bool::from(light));
+            assert!(!bool::from(dark));
             assert!(contrast_ratio(light.fg, light.bg) >= 4.5);
             assert!(contrast_ratio(dark.fg, dark.bg) >= 4.5);
         }

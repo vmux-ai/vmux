@@ -33,11 +33,6 @@ impl From<&str> for DomSelection {
 }
 
 impl DomSelection {
-    pub fn in_field(element_id: &str) -> (usize, usize) {
-        let selection = Self::from(element_id);
-        (selection.start, selection.end)
-    }
-
     pub fn in_document() -> bool {
         HostBinding::current().is_some_and(|binding| {
             binding

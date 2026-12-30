@@ -32,32 +32,34 @@ pub enum InlineSpanNode {
     },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InlineSource<'a> {
-    source: &'a str,
+    pub source: &'a str,
+    pub heading_level: Option<u8>,
+    pub target: u32,
 }
 
-impl<'a> InlineSource<'a> {
-    pub fn new(source: &'a str) -> Self {
-        Self { source }
-    }
-
-    pub fn parse_nodes(self, heading_level: Option<u8>) -> Vec<InlineSpanNode> {
-        Vec::from(SyntaxParser {
-            source: self.source,
-            heading_level,
+impl From<InlineSource<'_>> for Vec<InlineSpanNode> {
+    fn from(input: InlineSource<'_>) -> Self {
+        Self::from(SyntaxParser {
+            source: input.source,
+            heading_level: input.heading_level,
         })
     }
+}
 
-    pub fn rendered_char_offset(self, target: u32) -> u32 {
-        u32::from(RenderedOffset {
-            source: self.source,
-            target,
+impl From<InlineSource<'_>> for u32 {
+    fn from(input: InlineSource<'_>) -> Self {
+        Self::from(RenderedOffset {
+            source: input.source,
+            target: input.target,
         })
     }
+}
 
-    pub fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
-        Option::from(ListMarkerPrefix(line))
+impl From<InlineSource<'_>> for Option<(usize, usize)> {
+    fn from(input: InlineSource<'_>) -> Self {
+        Self::from(ListMarkerPrefix(input.source))
     }
 }
 
@@ -67,7 +69,11 @@ mod tests {
 
     fn live_preview(source: &str, heading_level: Option<u8>, caret: u32) -> String {
         let chars: Vec<char> = source.chars().collect();
-        let nodes = InlineSource::new(source).parse_nodes(heading_level);
+        let nodes = Vec::<InlineSpanNode>::from(InlineSource {
+            source,
+            heading_level,
+            target: 0,
+        });
         let mut output = String::new();
         append_live(&chars, &nodes, caret, &mut output);
         output
@@ -151,29 +157,44 @@ mod tests {
     fn rendered_char_offset_stays_on_utf8_boundaries_for_multiline_code_spans_with_emoji() {
         let source = "`a\né 😀`";
         for target in 0..8 {
-            let mapped = InlineSource::new(source).rendered_char_offset(target);
+            let mapped = u32::from(InlineSource {
+                source,
+                heading_level: None,
+                target,
+            });
             assert!(mapped as usize <= source.chars().count());
         }
-        assert_eq!(InlineSource::new(source).rendered_char_offset(2), 3);
-        assert_eq!(InlineSource::new(source).rendered_char_offset(4), 5);
+        assert_eq!(
+            u32::from(InlineSource {
+                source,
+                heading_level: None,
+                target: 2,
+            }),
+            3
+        );
+        assert_eq!(
+            u32::from(InlineSource {
+                source,
+                heading_level: None,
+                target: 4,
+            }),
+            5
+        );
     }
 
     #[test]
     fn list_prefix_uses_markdown_parser() {
-        assert_eq!(InlineSource::list_marker_prefix_len("- item"), Some((0, 2)));
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("  12. item"),
-            Some((2, 6))
-        );
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("- [ ] task"),
-            Some((0, 6))
-        );
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("  * [x] done"),
-            Some((2, 8))
-        );
-        assert_eq!(InlineSource::list_marker_prefix_len("paragraph"), None);
+        let list_prefix = |source| {
+            Option::<(usize, usize)>::from(InlineSource {
+                source,
+                ..Default::default()
+            })
+        };
+        assert_eq!(list_prefix("- item"), Some((0, 2)));
+        assert_eq!(list_prefix("  12. item"), Some((2, 6)));
+        assert_eq!(list_prefix("- [ ] task"), Some((0, 6)));
+        assert_eq!(list_prefix("  * [x] done"), Some((2, 8)));
+        assert_eq!(list_prefix("paragraph"), None);
     }
 
     #[test]

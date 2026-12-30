@@ -4,33 +4,33 @@ pub enum PromptHistoryDirection {
     Newer,
 }
 
-impl PromptHistoryDirection {
-    pub fn from_key(
-        key: &str,
-        ctrl: bool,
-        value: &str,
-        selection_start: usize,
-        selection_end: usize,
-    ) -> Option<Self> {
+impl TryFrom<(&str, bool, &str, usize, usize)> for PromptHistoryDirection {
+    type Error = ();
+
+    fn try_from(
+        (key, ctrl, value, selection_start, selection_end): (&str, bool, &str, usize, usize),
+    ) -> Result<Self, Self::Error> {
         if selection_start != selection_end {
-            return None;
+            return Err(());
         }
         if ctrl {
             return match key {
-                "n" | "N" => Some(Self::Newer),
-                "p" | "P" => Some(Self::Older),
-                _ => None,
+                "n" | "N" => Ok(Self::Newer),
+                "p" | "P" => Ok(Self::Older),
+                _ => Err(()),
             };
         }
         let caret = value.floor_char_boundary(selection_start.min(value.len()));
-        let (before, after) = value.split_at_checked(caret)?;
+        let (before, after) = value.split_at_checked(caret).ok_or(())?;
         match key {
-            "ArrowUp" if !before.contains('\n') => Some(Self::Older),
-            "ArrowDown" if !after.contains('\n') => Some(Self::Newer),
-            _ => None,
+            "ArrowUp" if !before.contains('\n') => Ok(Self::Older),
+            "ArrowDown" if !after.contains('\n') => Ok(Self::Newer),
+            _ => Err(()),
         }
     }
+}
 
+impl PromptHistoryDirection {
     pub fn move_in(
         self,
         history: &[String],
@@ -68,31 +68,31 @@ mod tests {
     #[test]
     fn prompt_history_uses_arrows_at_text_boundaries_and_ctrl_np_anywhere() {
         assert_eq!(
-            PromptHistoryDirection::from_key("ArrowUp", false, "first\nsecond", 2, 2),
+            PromptHistoryDirection::try_from(("ArrowUp", false, "first\nsecond", 2, 2)).ok(),
             Some(PromptHistoryDirection::Older)
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("ArrowUp", false, "first\nsecond", 8, 8),
+            PromptHistoryDirection::try_from(("ArrowUp", false, "first\nsecond", 8, 8)).ok(),
             None
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("ArrowDown", false, "first\nsecond", 8, 8),
+            PromptHistoryDirection::try_from(("ArrowDown", false, "first\nsecond", 8, 8)).ok(),
             Some(PromptHistoryDirection::Newer)
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("p", true, "first\nsecond", 8, 8),
+            PromptHistoryDirection::try_from(("p", true, "first\nsecond", 8, 8)).ok(),
             Some(PromptHistoryDirection::Older)
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("n", true, "first\nsecond", 2, 4),
+            PromptHistoryDirection::try_from(("n", true, "first\nsecond", 2, 4)).ok(),
             None
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("ArrowUp", false, "日本語", 1, 1),
+            PromptHistoryDirection::try_from(("ArrowUp", false, "日本語", 1, 1)).ok(),
             Some(PromptHistoryDirection::Older)
         );
         assert_eq!(
-            PromptHistoryDirection::from_key("ArrowDown", false, "日本語", 1, 1),
+            PromptHistoryDirection::try_from(("ArrowDown", false, "日本語", 1, 1)).ok(),
             Some(PromptHistoryDirection::Newer)
         );
     }

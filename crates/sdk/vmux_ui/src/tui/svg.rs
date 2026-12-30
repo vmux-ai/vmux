@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::tui::grid::{CellGrid, GridLayout};
+use crate::tui::grid::CellGrid;
 use crate::tui::style::Color;
 
 const CELL_W: u32 = 9;
@@ -76,11 +76,12 @@ impl From<CellGridSvg<'_>> for String {
         );
         write_escaped(&mut out, svg.title);
         out.push_str("</text>\n<g font-family=\"ui-monospace,SFMono-Regular,Menlo,monospace\" font-size=\"13\">\n");
-        let layout = GridLayout::for_grid(svg.grid);
+        let cols = usize::from(svg.grid.cols);
         for y in 0..svg.grid.rows {
             let py = TITLEBAR_H + PAD_Y + u32::from(y) * CELL_H;
             for x in 0..svg.grid.cols {
-                let Some(cell) = layout.cell(svg.grid, x, y).filter(|c| !c.continuation) else {
+                let idx = usize::from(y) * cols + usize::from(x);
+                let Some(cell) = svg.grid.back.get(idx).filter(|c| !c.continuation) else {
                     continue;
                 };
                 let (px, w) = (
@@ -116,7 +117,6 @@ impl From<CellGridSvg<'_>> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::grid::GridLayout;
     use crate::tui::style::{CellModifiers, CellStyle};
 
     #[test]
@@ -131,14 +131,8 @@ mod tests {
             },
         };
         for (i, ch) in "<vmux & tui>".chars().enumerate() {
-            GridLayout::for_grid(&grid).write_cell(
-                &mut grid,
-                1 + i as u16,
-                1,
-                &ch.to_string(),
-                1,
-                style,
-            );
+            let sym = ch.to_string();
+            grid.extend([(1 + i as u16, 1, sym.as_str(), 1, style)]);
         }
         let svg = String::from(CellGridSvg {
             grid: &grid,

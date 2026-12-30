@@ -14,7 +14,7 @@ use vmux_git::event::RepositoryRequest;
 use vmux_git::state::Panel;
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
-    TuiPageRegistration, TuiRunOutcome, TuiRunner,
+    TuiPageMount, TuiPageRegistration, TuiRunOutcome, TuiRunner,
 };
 
 use crate::git_tui::GitTuiPlugin;
@@ -22,7 +22,7 @@ use crate::git_tui::GitTuiPlugin;
 use crate::platform::{ProcessTuiEnv, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
 use crate::start_tui::{SESSIONS_PAGE_URL, START_PAGE_URL, StartInitRequest, StartTuiPlugin};
-use crate::theme::{ThemePreset, ThemeStore};
+use crate::theme::{Palette, ThemePreset, ThemeStore};
 use crate::workspace_tui::containers::ContainersTuiPlugin;
 use crate::workspace_tui::editor::EditorTuiPlugin;
 use crate::workspace_tui::knowledge::KnowledgeTuiPlugin;
@@ -137,7 +137,7 @@ impl From<PageLaunch> for CliOutcome {
             color_profile: ColorProfile::from((env.colorterm.as_deref(), env.term.as_deref())),
             ..TerminalOptions::default()
         };
-        let palette = ThemePreset::from(ThemeStore::default()).palette();
+        let palette = Palette::from(ThemePreset::from(ThemeStore::default()));
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
@@ -241,7 +241,11 @@ impl TryFrom<(PageLaunch, &mut App)> for PageLaunch {
         surface.metadata.url = launch.url.clone();
         let page = app
             .world_mut()
-            .spawn((surface, PagePresented, TuiPage::new(resolved.component)))
+            .spawn((
+                surface,
+                PagePresented,
+                (TuiPage::default(), TuiPageMount(resolved.component)),
+            ))
             .id();
         for permissions in derived_permissions {
             app.world_mut().spawn((
@@ -373,7 +377,8 @@ impl From<&mut App> for PageCatalog {
                 items
                     .into_iter()
                     .filter_map(|(entity, registration)| {
-                        let component = store.and_then(|store| store.registration(entity))?;
+                        let component =
+                            store.and_then(|store| store.registrations.get(&entity).copied())?;
                         Some((registration, component))
                     })
                     .collect()

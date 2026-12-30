@@ -24,10 +24,8 @@ pub fn Card(
             "flex min-h-0 flex-col overflow-hidden rounded-lg bg-surface-subtle text-foreground transition-colors duration-150 hover:bg-surface-subtle"
         }
     };
-    let merged = Attributes::new()
-        .class(cn([variant_class]))
-        .attr("data-slot", "card")
-        .merge(attributes);
+    let merged = Attributes::from([("class", cn([variant_class])), ("data-slot", "card".into())])
+        + attributes;
     rsx! {
         div {
             onclick: move |event| _ = onclick.map(|callback| callback(event)),
@@ -75,10 +73,13 @@ pub fn CardHeader(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let merged = Attributes::new()
-        .class("grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 [:has([data-slot=card-action])]:grid-cols-[1fr_auto]")
-        .attr("data-slot", "card-header")
-        .merge(attributes);
+    let merged = Attributes::from([
+        (
+            "class",
+            "grid auto-rows-min grid-rows-[auto_auto] items-start gap-2 px-6 [:has([data-slot=card-action])]:grid-cols-[1fr_auto]",
+        ),
+        ("data-slot", "card-header"),
+    ]) + attributes;
     rsx! {
         div { ..merged, {children} }
     }
@@ -89,10 +90,10 @@ pub fn CardTitle(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let merged = Attributes::new()
-        .class("text-base font-semibold leading-none")
-        .attr("data-slot", "card-title")
-        .merge(attributes);
+    let merged = Attributes::from([
+        ("class", "text-base font-semibold leading-none"),
+        ("data-slot", "card-title"),
+    ]) + attributes;
     rsx! {
         div { ..merged, {children} }
     }
@@ -103,10 +104,10 @@ pub fn CardDescription(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let merged = Attributes::new()
-        .class("text-sm leading-5 text-muted-foreground")
-        .attr("data-slot", "card-description")
-        .merge(attributes);
+    let merged = Attributes::from([
+        ("class", "text-sm leading-5 text-muted-foreground"),
+        ("data-slot", "card-description"),
+    ]) + attributes;
     rsx! {
         div { ..merged, {children} }
     }
@@ -117,10 +118,7 @@ pub fn CardContent(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
-    let merged = Attributes::new()
-        .class("px-6")
-        .attr("data-slot", "card-content")
-        .merge(attributes);
+    let merged = Attributes::from([("class", "px-6"), ("data-slot", "card-content")]) + attributes;
     rsx! {
         div { ..merged, {children} }
     }
