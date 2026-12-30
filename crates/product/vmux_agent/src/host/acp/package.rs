@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::{OperationState, OperationTarget, WakeOnAddPlugin};
 use vmux_os::installer::activation;
 use vmux_os::installer::archive::ArchiveKind;
@@ -247,7 +248,7 @@ struct Publishing;
 struct AgentWriting;
 
 #[derive(Component)]
-struct Transfer(crossbeam_channel::Receiver<Transferred>);
+struct Transfer(AsyncChannel<Transferred>);
 
 fn retire(
     trigger: On<Remove<OperationTarget>>,

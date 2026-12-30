@@ -8749,7 +8749,6 @@ dependencies = [
  "bevy_tasks",
  "bevy_time",
  "bevy_window",
- "crossbeam-channel",
  "image",
  "libc",
  "rkyv",
@@ -9886,8 +9885,6 @@ dependencies = [
 name = "vmux_mcp"
 version = "0.0.35"
 dependencies = [
- "async-io",
- "async-lock",
  "base64",
  "bevy_app",
  "bevy_ecs",
@@ -9895,7 +9892,6 @@ dependencies = [
  "bevy_state",
  "bevy_tasks",
  "bevy_winit",
- "crossbeam-channel",
  "dioxus",
  "ring",
  "rkyv",
@@ -9957,7 +9953,6 @@ dependencies = [
  "base64",
  "bevy_app",
  "bevy_ecs",
- "crossbeam-channel",
  "flate2",
  "libc",
  "objc2-foundation 0.3.2",
@@ -9992,7 +9987,6 @@ dependencies = [
  "bevy_math",
  "bevy_window",
  "bevy_winit",
- "crossbeam-channel",
  "dioxus",
  "dioxus-core",
  "dioxus-html",

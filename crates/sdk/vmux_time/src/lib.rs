@@ -21,14 +21,14 @@ pub use rate_limit::{
     RateLimitPlugin, RateLimitPolicy, RateLimitPolicyApplied, RateLimiter,
 };
 use scheduler::DeadlineSchedulerIndex;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub use std::time::Instant;
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use std::time::{SystemTime, UNIX_EPOCH};
 pub use throttle::{Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle};
-#[cfg(target_family = "wasm")]
+#[cfg(target_arch = "wasm32")]
 pub use web_time::Instant;
-#[cfg(target_family = "wasm")]
+#[cfg(target_arch = "wasm32")]
 pub(crate) use web_time::{SystemTime, UNIX_EPOCH};
 
 pub mod calendar;

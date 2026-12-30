@@ -342,7 +342,9 @@ fn clear<K: Clone + Eq + Send + Sync + 'static, T: Clone + Send + Sync + 'static
 #[cfg(test)]
 mod tests {
     use super::*;
-    use web_time::{Duration, Instant};
+    use std::time::Duration;
+
+    use vmux_time::Instant;
 
     fn recents_app(clock: Clock, max_entries: usize) -> App {
         let mut app = App::new();

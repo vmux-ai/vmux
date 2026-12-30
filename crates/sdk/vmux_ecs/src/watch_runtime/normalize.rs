@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use bevy_ecs::prelude::*;
-use web_time::{Duration, Instant};
+use vmux_time::Instant;
 
 use crate::watch::FileWatchEventKind;
 

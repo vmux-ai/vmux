@@ -57,7 +57,6 @@ installer = [
 ]
 installer-jobs = [
     "installer",
-    "dep:crossbeam-channel",
     "dep:vmux_ecs",
     "dep:vmux_job",
 ]
@@ -67,7 +66,6 @@ test-loopback = []
 base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
-crossbeam-channel = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 ring = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }

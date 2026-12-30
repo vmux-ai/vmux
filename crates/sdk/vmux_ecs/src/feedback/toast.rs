@@ -259,7 +259,9 @@ fn expire(clock: Option<Res<Clock>>, mut queues: Query<&mut ToastQueue>) {
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use web_time::{Duration, Instant};
+    use std::time::Duration;
+
+    use vmux_time::Instant;
 
     #[test]
     fn enforces_capacity_auto_dismiss_and_action_trigger() {

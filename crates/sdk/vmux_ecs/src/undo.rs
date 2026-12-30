@@ -3,11 +3,12 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::marker::PhantomData;
 
+use std::time::Duration;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_time::Clock;
-use web_time::Duration;
 
 use crate::UnixMillis;
 
@@ -408,7 +409,7 @@ fn expire_toast<T: Clone + Send + Sync + 'static>(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use web_time::Instant;
+    use vmux_time::Instant;
 
     #[derive(Clone, Debug, PartialEq, Eq)]
     struct TestOp(String);

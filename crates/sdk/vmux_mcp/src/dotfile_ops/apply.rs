@@ -4,8 +4,10 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::IoTaskPool;
-use vmux_ecs::{OperationState, OperationTarget};
+use tokio::time::sleep;
+use vmux_ecs::{
+    AsyncRuntime, AsyncTaskHandle, AsyncTaskOutcome, JobWake, OperationState, OperationTarget,
+};
 use vmux_job::WorkerTaskFailed;
 
 use super::{
@@ -66,12 +68,15 @@ fn retry_cleanup(
         ),
     >,
     mut alarms: Query<(Entity, &mut RetryAlarm, Option<&RetryDelay>)>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    runtime: Res<AsyncRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let poll = vmux_ecs::TaskPoll(wake.as_deref());
+    let poll_waker = wake
+        .as_deref()
+        .map_or_else(|| Waker::noop().clone(), |wake: &JobWake| wake.0.clone());
     for (entity, mut alarm, delay) in &mut alarms {
-        if poll.poll(&mut alarm.0).is_none() {
+        if AsyncTaskOutcome::try_from((&mut alarm.0, &poll_waker)).is_err() {
             continue;
         }
         let next = delay
@@ -87,16 +92,15 @@ fn retry_cleanup(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = (wake.as_deref()).map_or_else(
-            || Waker::noop().clone(),
-            |wake: &vmux_ecs::JobWake| wake.0.clone(),
-        );
+        let waker = poll_waker.clone();
         commands
             .entity(entity)
-            .insert(RetryAlarm(IoTaskPool::get().spawn(async move {
-                async_io::Timer::after(delay).await;
-                waker.wake();
-            })));
+            .insert(RetryAlarm(AsyncTaskHandle::from(runtime.spawn(
+                async move {
+                    sleep(delay).await;
+                    waker.wake();
+                },
+            ))));
     }
 }
 

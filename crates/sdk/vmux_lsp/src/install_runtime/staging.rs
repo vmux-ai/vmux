@@ -6,6 +6,7 @@ use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
 use vmux_api::lsp::InstallPhase;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
@@ -254,7 +255,7 @@ fn created(
             CreateTemporaryOutcome,
             WorkerTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Ok(staging) = transfer.receiver.try_recv() {
+        if let Some(staging) = transfer.receiver.try_recv() {
             if *state == OperationState::Running {
                 commands.entity(entity).insert((
                     Preparing,
@@ -469,7 +470,7 @@ fn release(
             ));
             continue;
         }
-        let (progress, updates) = crossbeam_channel::bounded(16);
+        let (progress, updates) = ChannelSender::bounded(16);
         commands.entity(entity).insert((
             Progress::from((
                 source,

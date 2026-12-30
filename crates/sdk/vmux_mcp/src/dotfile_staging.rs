@@ -3,7 +3,10 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{
+    AsyncRuntimePlugin, AsyncTaskHandle, OperationBundle, OperationRetained, OperationState,
+    OperationTarget,
+};
 
 use crate::dotfiles::ImportDotfiles;
 use vmux_os::installer::temporary::{TemporaryDirectory, TemporaryIoPlugin};
@@ -25,6 +28,7 @@ pub(crate) struct DotfileImportPlugin;
 impl Plugin for DotfileImportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            AsyncRuntimePlugin::default(),
             TemporaryIoPlugin,
             inspect::InspectPlugin,
             transfer::TransferPlugin,
@@ -171,7 +175,7 @@ struct CleanupFailed(String);
 #[derive(Component)]
 struct RetryDelay(Duration);
 #[derive(Component)]
-struct RetryAlarm(bevy_tasks::Task<()>);
+struct RetryAlarm(AsyncTaskHandle);
 
 fn accept(
     requests: Query<

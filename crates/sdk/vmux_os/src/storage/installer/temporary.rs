@@ -7,8 +7,8 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use crossbeam_channel::{Receiver, Sender, bounded};
 use tempfile::{Builder, TempDir};
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{
     CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
@@ -117,7 +117,7 @@ fn submit_create(
                         .prefix("vmux-staging")
                         .tempdir_in(root)
                         .map_err(|error| error.to_string())?;
-                    let _ = sender.try_send(TemporaryDirectory::from(directory));
+                    let _ = sender.send(TemporaryDirectory::from(directory));
                     Ok(())
                 })();
                 CreateTemporaryOutcome(result)
@@ -133,15 +133,15 @@ fn submit_create(
     }
 }
 
-#[derive(Component, Clone)]
+#[derive(Component)]
 pub struct TemporaryTransfer {
-    pub sender: Sender<TemporaryDirectory>,
-    pub receiver: Receiver<TemporaryDirectory>,
+    pub sender: ChannelSender<TemporaryDirectory>,
+    pub receiver: AsyncChannel<TemporaryDirectory>,
 }
 
 impl Default for TemporaryTransfer {
     fn default() -> Self {
-        let (sender, receiver) = bounded(1);
+        let (sender, receiver) = ChannelSender::bounded(1);
         Self { sender, receiver }
     }
 }

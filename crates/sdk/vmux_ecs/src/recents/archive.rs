@@ -254,7 +254,7 @@ fn clear<T: Clone + Send + Sync + 'static>(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use web_time::Instant;
+    use vmux_time::Instant;
 
     #[test]
     fn lifo_restore_and_entry_plus_byte_budget_eviction() {

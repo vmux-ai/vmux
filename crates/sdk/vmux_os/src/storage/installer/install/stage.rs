@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use crossbeam_channel::Sender;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::ScopedPath;
@@ -129,7 +129,7 @@ pub struct Download {
     pub artifact: RemoteArtifact,
     pub staging: TemporaryDirectory,
     pub relative: PathBuf,
-    pub progress: Sender<Transferred>,
+    pub progress: ChannelSender<Transferred>,
     pub wake: Option<Waker>,
 }
 
@@ -176,7 +176,7 @@ fn submit_download(
                         if updated.is_none_or(|at| at.elapsed() >= Duration::from_millis(150))
                             || total == Some(bytes)
                         {
-                            let _ = job.progress.try_send(Transferred { bytes, total });
+                            let _ = job.progress.send(Transferred { bytes, total });
                             if let Some(wake) = &job.wake {
                                 wake.wake_by_ref();
                             }

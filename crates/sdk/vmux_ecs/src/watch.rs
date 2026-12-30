@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[cfg(test)]
 use crate::watch_runtime::WatchedPaths;
@@ -11,8 +12,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use notify::event::{ModifyKind, RenameMode};
 use vmux_path::PathIdentity;
-use vmux_time::{Clock, Deadline};
-use web_time::{Duration, Instant};
+use vmux_time::{Clock, Deadline, Instant};
 
 #[vmux_macro::plugin(requires(vmux_time::TimePlugin, WatchRuntimePlugin), non_unique)]
 pub struct FileWatchPlugin;

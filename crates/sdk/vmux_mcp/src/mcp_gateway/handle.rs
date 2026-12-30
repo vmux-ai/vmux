@@ -1,5 +1,7 @@
-use crossbeam_channel::{Sender, bounded, unbounded};
+use std::sync::mpsc::{SyncSender, sync_channel};
+
 use serde_json::Value;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_ecs::AsyncRuntime;
 
 use super::{ExternalListOutcome, Gateway, McpGatewayError};
@@ -7,22 +9,22 @@ use super::{ExternalListOutcome, Gateway, McpGatewayError};
 enum GatewayCommand {
     List {
         server_filter: Option<String>,
-        reply: Sender<ExternalListOutcome>,
+        reply: SyncSender<ExternalListOutcome>,
     },
     Describe {
         servers: Vec<String>,
-        reply: Sender<ExternalListOutcome>,
+        reply: SyncSender<ExternalListOutcome>,
     },
     Call {
         qualified_name: String,
         arguments: Value,
-        reply: Sender<Result<Value, McpGatewayError>>,
+        reply: SyncSender<Result<Value, McpGatewayError>>,
     },
 }
 
 #[derive(Clone)]
 pub struct GatewayHandle {
-    sender: Sender<GatewayCommand>,
+    sender: UnboundedSender<GatewayCommand>,
     _runtime: AsyncRuntime,
 }
 
@@ -35,11 +37,11 @@ impl From<Gateway> for GatewayHandle {
 
 impl From<(Gateway, AsyncRuntime)> for GatewayHandle {
     fn from((mut gateway, runtime): (Gateway, AsyncRuntime)) -> Self {
-        let (sender, receiver) = unbounded::<GatewayCommand>();
+        let (sender, mut receiver) = unbounded_channel::<GatewayCommand>();
         let handle = runtime.handle.clone();
         gateway.attach_runtime(AsyncRuntime::from_handle(handle.clone()));
         handle.spawn_blocking(move || {
-            while let Ok(command) = receiver.recv() {
+            while let Some(command) = receiver.blocking_recv() {
                 match command {
                     GatewayCommand::List {
                         server_filter,
@@ -69,7 +71,7 @@ impl From<(Gateway, AsyncRuntime)> for GatewayHandle {
 
 impl From<(&GatewayHandle, Option<String>)> for ExternalListOutcome {
     fn from((handle, server_filter): (&GatewayHandle, Option<String>)) -> Self {
-        let (reply, rx) = bounded(1);
+        let (reply, rx) = sync_channel(1);
         if handle
             .sender
             .send(GatewayCommand::List {
@@ -86,7 +88,7 @@ impl From<(&GatewayHandle, Option<String>)> for ExternalListOutcome {
 
 impl From<(&GatewayHandle, Vec<String>)> for ExternalListOutcome {
     fn from((handle, servers): (&GatewayHandle, Vec<String>)) -> Self {
-        let (reply, rx) = bounded(1);
+        let (reply, rx) = sync_channel(1);
         if handle
             .sender
             .send(GatewayCommand::Describe { servers, reply })
@@ -106,7 +108,7 @@ impl TryFrom<(&GatewayHandle, String, Value)> for ExternalToolOutput {
     fn try_from(
         (handle, qualified_name, arguments): (&GatewayHandle, String, Value),
     ) -> Result<Self, Self::Error> {
-        let (reply, rx) = bounded(1);
+        let (reply, rx) = sync_channel(1);
         handle
             .sender
             .send(GatewayCommand::Call {

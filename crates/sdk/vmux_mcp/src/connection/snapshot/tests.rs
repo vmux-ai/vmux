@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use tokio::sync::Semaphore;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{EntityTarget, OperationBundle};
 use vmux_profile::mcp_credentials::McpCredentialAccess;
@@ -117,7 +118,7 @@ impl Fixture {
             .id()
     }
 
-    fn blocked_read(&mut self, resource: &str) -> (Entity, Entity, Arc<async_lock::Semaphore>) {
+    fn blocked_read(&mut self, resource: &str) -> (Entity, Entity, Arc<Semaphore>) {
         let operation = self.snapshot();
         let server = self
             .app
@@ -152,7 +153,7 @@ impl Fixture {
                 _lease: store_lease,
             },
         ));
-        let gate = Arc::new(async_lock::Semaphore::new(0));
+        let gate = Arc::new(Semaphore::new(0));
         let held = Arc::clone(&gate);
         let resource = resource.to_owned();
         let request = self.read_request();
@@ -168,7 +169,7 @@ impl Fixture {
                 EntityTarget::<McpCatalogServer>::new(self.server),
                 request,
                 CredentialReadTask(IoTaskPool::get().spawn(async move {
-                    let _guard = held.acquire_arc().await;
+                    let _guard = held.acquire_owned().await.unwrap();
                     Ok(Some(SecretHandle(McpOauthCredentials {
                         resource,
                         client_secret: Some("test-client-secret".into()),

@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::activation::Activation;
@@ -117,7 +118,7 @@ fn staging(
             ));
             continue;
         };
-        let (sender, receiver) = crossbeam_channel::bounded(64);
+        let (sender, receiver) = ChannelSender::bounded(64);
         commands.entity(entity).insert((
             staging.clone(),
             Transfer(receiver),

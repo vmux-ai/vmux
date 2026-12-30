@@ -4167,7 +4167,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_window",
- "crossbeam-channel",
  "dioxus-core",
  "dioxus-html",
  "dioxus-interpreter-js",

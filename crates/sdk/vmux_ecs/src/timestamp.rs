@@ -1,3 +1,7 @@
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_app::{App, First, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
@@ -5,7 +9,8 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::world::DeferredWorld;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use vmux_time::{Clock, Deadline, DeadlineReached, DeadlineSet, TimePlugin};
-use web_time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(target_arch = "wasm32")]
+use web_time::{SystemTime, UNIX_EPOCH};
 
 use crate::time::DeadlinePlugin;
 

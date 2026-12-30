@@ -7,6 +7,7 @@ use vmux_api::lsp::{InstallPhase, LspInstallProgress};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::AsyncChannel;
 use vmux_os::installer::install_io::InstallIoPlugin;
 use vmux_os::installer::temporary::TemporaryIoPlugin;
 
@@ -164,7 +165,7 @@ impl TryFrom<&ReleaseAsset> for RemoteArtifact {
 }
 
 #[derive(Component)]
-struct Downloading(crossbeam_channel::Receiver<Transferred>);
+struct Downloading(AsyncChannel<Transferred>);
 
 #[derive(Component)]
 struct Extracting;

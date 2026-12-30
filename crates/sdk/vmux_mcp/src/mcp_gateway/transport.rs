@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{BufReader, Write};
 use std::path::PathBuf;
 use std::process::{ChildStdin, Stdio};
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::time::Duration;
 
-use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use url::Url;
@@ -115,7 +115,7 @@ impl
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;
-        let (sender, receiver) = bounded::<Value>(CHANNEL_BOUND);
+        let (sender, receiver) = sync_channel::<Value>(CHANNEL_BOUND);
         runtime.spawn_blocking(move || {
             let io = JsonRpcIo {
                 max_bytes: MAX_EVENT_BYTES,
@@ -344,7 +344,7 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
-        let (sender, receiver) = bounded(CHANNEL_BOUND);
+        let (sender, receiver) = sync_channel(CHANNEL_BOUND);
         let pump = SseFramePump {
             max_bytes: MAX_EVENT_BYTES,
         };

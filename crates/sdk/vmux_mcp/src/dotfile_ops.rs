@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::Task;
+use vmux_ecs::{AsyncRuntimePlugin, AsyncTaskHandle};
 
 use crate::dotfiles::DotfileLinkState;
 use vmux_tool::io::PathReceipt;
@@ -25,6 +25,7 @@ pub(crate) struct DotfileOperationsPlugin;
 impl Plugin for DotfileOperationsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            AsyncRuntimePlugin::default(),
             admit::AdmitPlugin,
             adopt::AdoptPlugin,
             plan::PlanPlugin,
@@ -138,7 +139,7 @@ struct ConfigFailure(String);
 #[derive(Component)]
 struct RetryDelay(Duration);
 #[derive(Component)]
-struct RetryAlarm(Task<()>);
+struct RetryAlarm(AsyncTaskHandle);
 
 #[derive(Component)]
 struct NativePaths {

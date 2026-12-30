@@ -321,7 +321,7 @@ fn progress(
         } else if downloading {
             let mut latest = None;
             if let Some(transfer) = transfer {
-                for progress in transfer.0.try_iter() {
+                for progress in transfer.0.drain() {
                     latest = Some(progress);
                 }
             }
