@@ -7,7 +7,7 @@ use vmux_ecs::{UiEvent, UiPlugin};
 use crate::event::{DiffNextRequest, DiffRetryRequest, DiffRevealRequest, DiffSeekRequest};
 use crate::state::{PageControllerState, Panel};
 
-use super::super::job::{DiffJob, DiffScope, GitForegroundRead};
+use super::super::job::{DiffJob, DiffScope, DiffScopeKind, GitForegroundRead};
 use super::super::job_runner::GitJob;
 use super::super::repository::{DiffSource as CachedDiffSource, Repository};
 use super::super::state::{GitDiffRevealRanges, GitState};
@@ -62,13 +62,19 @@ impl GitDiffTarget {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
-                scope: DiffScope::commit(controller.selected_commit.clone()),
+                scope: DiffScope {
+                    kind: DiffScopeKind::Commit,
+                    reference: controller.selected_commit.clone(),
+                },
             }),
             Panel::Stash if !controller.selected_stash.is_empty() => Some(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
-                scope: DiffScope::stash(controller.selected_stash.clone()),
+                scope: DiffScope {
+                    kind: DiffScopeKind::Stash,
+                    reference: controller.selected_stash.clone(),
+                },
             }),
             Panel::Files if !controller.selected_abs_path.is_empty() => Some(Self {
                 repo_root,
@@ -78,17 +84,6 @@ impl GitDiffTarget {
             }),
             _ => None,
         }
-    }
-
-    pub(super) fn for_file(file: &FileGit) -> Option<Self> {
-        let repo_root =
-            (!file.state.repo_root.is_empty()).then(|| PathBuf::from(&file.state.repo_root))?;
-        Some(Self {
-            repo_root,
-            path: PathBuf::from(&file.state.path),
-            path_bytes: Vec::new(),
-            scope: DiffScope::file(),
-        })
     }
 }
 
@@ -373,8 +368,14 @@ fn file_refresh(trigger: On<FileDiffRefresh>, files: Query<&FileGit>, mut comman
     let Ok(file) = files.get(trigger.entity) else {
         return;
     };
-    let Some(target) = GitDiffTarget::for_file(file) else {
+    if file.state.repo_root.is_empty() {
         return;
+    }
+    let target = GitDiffTarget {
+        repo_root: PathBuf::from(&file.state.repo_root),
+        path: PathBuf::from(&file.state.path),
+        path_bytes: Vec::new(),
+        scope: DiffScope::file(),
     };
     commands.entity(trigger.entity).insert(PendingGitDiff {
         target,

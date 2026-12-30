@@ -64,20 +64,6 @@ impl DiffScope {
         }
     }
 
-    pub(super) fn commit(reference: String) -> Self {
-        Self {
-            kind: DiffScopeKind::Commit,
-            reference,
-        }
-    }
-
-    pub(super) fn stash(reference: String) -> Self {
-        Self {
-            kind: DiffScopeKind::Stash,
-            reference,
-        }
-    }
-
     pub(super) fn is_file(&self) -> bool {
         self.kind == DiffScopeKind::File
     }

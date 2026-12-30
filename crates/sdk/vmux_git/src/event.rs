@@ -20,55 +20,6 @@ pub struct KeyRequest {
     pub repeat: bool,
 }
 
-impl KeyRequest {
-    pub fn captures_browser_default(&self, repository_loaded: bool) -> bool {
-        if self.navigation_key() {
-            return repository_loaded;
-        }
-        if self.repeat || self.modifiers.ctrl || self.modifiers.alt || self.modifiers.super_key {
-            return false;
-        }
-        if self.key == "?" || self.key == "Tab" || Panel::from_key(&self.key).is_some() {
-            return true;
-        }
-        if !repository_loaded {
-            return false;
-        }
-        matches!(
-            self.key.as_str(),
-            "e" | "u"
-                | "Enter"
-                | "a"
-                | "s"
-                | "A"
-                | " "
-                | "Space"
-                | "x"
-                | "c"
-                | "r"
-                | "M"
-                | "f"
-                | "n"
-                | "d"
-                | "C"
-                | "V"
-                | "t"
-                | "g"
-        )
-    }
-
-    fn navigation_key(&self) -> bool {
-        if self.modifiers.alt || self.modifiers.super_key || self.modifiers.shift {
-            return false;
-        }
-        if self.modifiers.ctrl {
-            return matches!(self.code.as_str(), "KeyN" | "KeyJ" | "KeyP" | "KeyK");
-        }
-        matches!(self.code.as_str(), "ArrowDown" | "ArrowUp")
-            || matches!(self.key.as_str(), "j" | "k")
-    }
-}
-
 #[vmux_api::ui_event(Eq)]
 pub struct PanelSelectRequest {
     pub panel: Panel,

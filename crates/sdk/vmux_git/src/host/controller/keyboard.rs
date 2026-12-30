@@ -42,24 +42,6 @@ pub(super) enum SelectionDirection {
 }
 
 impl SelectionDirection {
-    fn from_key(request: &KeyRequest) -> Option<Self> {
-        if request.modifiers.alt || request.modifiers.super_key || request.modifiers.shift {
-            return None;
-        }
-        if request.modifiers.ctrl {
-            return match request.code.as_str() {
-                "KeyN" | "KeyJ" => Some(Self::Next),
-                "KeyP" | "KeyK" => Some(Self::Previous),
-                _ => None,
-            };
-        }
-        match (request.code.as_str(), request.key.as_str()) {
-            ("ArrowDown", _) | (_, "j") => Some(Self::Next),
-            ("ArrowUp", _) | (_, "k") => Some(Self::Previous),
-            _ => None,
-        }
-    }
-
     pub(super) fn fallback(self, len: usize) -> usize {
         match self {
             Self::Next => len - 1,
@@ -71,6 +53,28 @@ impl SelectionDirection {
         match self {
             Self::Next => (current + 1) % len,
             Self::Previous => (current + len - 1) % len,
+        }
+    }
+}
+
+impl TryFrom<&KeyRequest> for SelectionDirection {
+    type Error = ();
+
+    fn try_from(request: &KeyRequest) -> Result<Self, Self::Error> {
+        if request.modifiers.alt || request.modifiers.super_key || request.modifiers.shift {
+            return Err(());
+        }
+        if request.modifiers.ctrl {
+            return match request.code.as_str() {
+                "KeyN" | "KeyJ" => Ok(Self::Next),
+                "KeyP" | "KeyK" => Ok(Self::Previous),
+                _ => Err(()),
+            };
+        }
+        match (request.code.as_str(), request.key.as_str()) {
+            ("ArrowDown", _) | (_, "j") => Ok(Self::Next),
+            ("ArrowUp", _) | (_, "k") => Ok(Self::Previous),
+            _ => Err(()),
         }
     }
 }
@@ -420,7 +424,7 @@ fn key_request(
     };
     let previous = controller.clone();
     let current = controller.bypass_change_detection();
-    if let Some(direction) = SelectionDirection::from_key(request) {
+    if let Ok(direction) = SelectionDirection::try_from(request) {
         if let Ok(effect) = SelectionReveal::try_from((current, direction, state, &mut *revision)) {
             commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
                 webview, &effect,
