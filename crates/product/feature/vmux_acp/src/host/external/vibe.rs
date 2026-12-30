@@ -21,7 +21,7 @@ impl Reader {
         readers: &super::NativeReaders,
         spawn: impl FnOnce(&Path, &[&str]) -> std::io::Result<std::process::Child>,
     ) -> Result<super::conversation::ReadResult, String> {
-        if !super::conversation::SessionFileId(sid).is_valid() {
+        if !bool::from(super::conversation::SessionFileId(sid)) {
             return Err("invalid session history identifier".into());
         }
         let home = vmux_path::UserHome::current().ok_or("local history reader is unavailable")?;
@@ -32,7 +32,7 @@ impl Reader {
         if process.is_none() {
             let child =
                 spawn(&python, &["-B", "-u", "-c", READER]).map_err(|error| error.to_string())?;
-            *process = Some(super::conversation::ProcessReader::new(child)?);
+            *process = Some(super::conversation::ProcessReader::try_from(child)?);
         }
         let reader = process.as_mut().unwrap();
         let request = serde_json::json!({"root": root, "id": sid});
@@ -150,7 +150,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             let Ok(ReadOnlyFile(file)) = ReadOnlyFile::try_from(path.as_path()) else {
                 continue;
             };
-            let Some(meta) = VibeMeta::read_file(file, &path) else {
+            let Ok(meta) = VibeMeta::try_from((file, path.as_path())) else {
                 continue;
             };
             let title = PromptText(&meta.title).compact();
@@ -181,62 +181,63 @@ struct VibeMeta {
     updated_at: i64,
 }
 
-impl VibeMeta {
-    fn read_file(file: File, path: &Path) -> Option<Self> {
+impl TryFrom<(File, &Path)> for VibeMeta {
+    type Error = ();
+
+    fn try_from((file, path): (File, &Path)) -> Result<Self, Self::Error> {
         let mut meta = Self::default();
         for line in BoundedLines::new(BufReader::new(file)).take(160) {
             let line = line.trim();
             if line.starts_with("\"tools_available\"") {
                 break;
             }
-            meta.read(line);
+            let Some((key, raw)) = line.split_once(':') else {
+                continue;
+            };
+            let raw = raw.trim().trim_end_matches(',');
+            match key {
+                "\"session_id\"" => {
+                    if let Ok(value) = serde_json::from_str::<String>(raw) {
+                        meta.session_id = value;
+                    }
+                }
+                "\"title\"" => {
+                    if let Ok(value) = serde_json::from_str::<String>(raw) {
+                        meta.title = value;
+                    }
+                }
+                "\"working_directory\"" => {
+                    if let Ok(value) = serde_json::from_str::<String>(raw) {
+                        meta.cwd = value;
+                    }
+                }
+                "\"start_time\"" => {
+                    if let Ok(value) = serde_json::from_str::<String>(raw) {
+                        meta.created_at = Timestamp(&value).parse();
+                    }
+                }
+                "\"end_time\"" => {
+                    if let Ok(value) = serde_json::from_str::<String>(raw) {
+                        meta.updated_at = Timestamp(&value).parse();
+                    }
+                }
+                _ => {}
+            }
         }
         if meta.session_id.is_empty() || meta.cwd.is_empty() {
-            return None;
+            return Err(());
         }
         if meta.updated_at == 0 {
-            meta.updated_at = FileTime(path).modified();
+            meta.updated_at = path
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |duration| {
+                    duration.as_millis().min(i64::MAX as u128) as i64
+                });
         }
-        Some(meta)
-    }
-
-    fn read(&mut self, line: &str) {
-        let line = JsonLine(line);
-        if let Some(value) = line.string("session_id") {
-            self.session_id = value;
-        } else if let Some(value) = line.string("title") {
-            self.title = value;
-        } else if let Some(value) = line.string("working_directory") {
-            self.cwd = value;
-        } else if let Some(value) = line.string("start_time") {
-            self.created_at = Timestamp(&value).parse();
-        } else if let Some(value) = line.string("end_time") {
-            self.updated_at = Timestamp(&value).parse();
-        }
-    }
-}
-
-struct JsonLine<'a>(&'a str);
-
-impl JsonLine<'_> {
-    fn string(&self, name: &str) -> Option<String> {
-        let prefix = format!("\"{name}\":");
-        let value = self.0.strip_prefix(&prefix)?.trim().trim_end_matches(',');
-        serde_json::from_str(value).ok()
-    }
-}
-
-struct FileTime<'a>(&'a Path);
-
-impl FileTime<'_> {
-    fn modified(&self) -> i64 {
-        let Ok(modified) = self.0.metadata().and_then(|metadata| metadata.modified()) else {
-            return 0;
-        };
-        let Ok(duration) = modified.duration_since(UNIX_EPOCH) else {
-            return 0;
-        };
-        duration.as_millis().min(i64::MAX as u128) as i64
+        Ok(meta)
     }
 }
 

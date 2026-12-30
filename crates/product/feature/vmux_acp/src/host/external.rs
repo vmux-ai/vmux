@@ -153,7 +153,7 @@ impl ConversationSource {
         let agent = kind.0.strip_prefix("acp:")?;
         let family = AgentFamily::of(agent);
         let source = SourceKind::try_from(&family).ok()?;
-        if !conversation::SessionFileId(&sid.0).is_valid() {
+        if !bool::from(conversation::SessionFileId(&sid.0)) {
             return None;
         }
         Some(Self {

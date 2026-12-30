@@ -34,7 +34,7 @@ pub(crate) struct SessionFiles<'a>(pub(crate) &'a Path);
 
 impl SessionFiles<'_> {
     pub(crate) fn locate(&self, sid: &str, metadata: bool) -> Result<Option<PathBuf>, String> {
-        if !SessionFileId(sid).is_valid() {
+        if !bool::from(SessionFileId(sid)) {
             return Err("invalid session history identifier".into());
         }
         let directories = match self.0.read_dir() {
@@ -88,9 +88,9 @@ impl SessionFiles<'_> {
 
 pub(crate) struct SessionFileId<'a>(pub(crate) &'a str);
 
-impl SessionFileId<'_> {
-    pub(crate) fn is_valid(&self) -> bool {
-        let sid = self.0;
+impl From<SessionFileId<'_>> for bool {
+    fn from(id: SessionFileId<'_>) -> Self {
+        let sid = id.0;
         !sid.is_empty()
             && sid.len() <= 256
             && !sid.contains(['/', '\\'])
@@ -105,8 +105,10 @@ pub(crate) struct ProcessReader {
     pub(crate) output: Receiver<Result<serde_json::Value, String>>,
 }
 
-impl ProcessReader {
-    pub(crate) fn new(mut child: Child) -> Result<Self, String> {
+impl TryFrom<Child> for ProcessReader {
+    type Error = String;
+
+    fn try_from(mut child: Child) -> Result<Self, Self::Error> {
         let input = child.stdin.take().ok_or("history reader has no input")?;
         let stdout = child.stdout.take().ok_or("history reader has no output")?;
         let (sender, output) = unbounded();
@@ -172,7 +174,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let eof_proc = ProcessReader::new(eof_child).unwrap();
+        let eof_proc = ProcessReader::try_from(eof_child).unwrap();
         let val = eof_proc
             .output
             .recv_timeout(Duration::from_secs(5))
@@ -189,7 +191,7 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let big_proc = ProcessReader::new(big_child).unwrap();
+        let big_proc = ProcessReader::try_from(big_child).unwrap();
         let err = big_proc
             .output
             .recv_timeout(Duration::from_secs(5))
