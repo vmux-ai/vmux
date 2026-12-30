@@ -15,7 +15,9 @@ use vmux_contract::page::{AddressContribution, AddressIntentRequest};
 use vmux_contract::team::TeamProjection;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWrite};
-use vmux_feature::manifest::{AddressOptions, FeatureManifest, WorkflowExecution};
+use vmux_feature::manifest::{
+    AddressOptions, FeatureManifest, PaneContextMatch, WorkflowExecution, WorkflowSurface,
+};
 use vmux_ui::i18n;
 
 use crate::cef::LayoutCef;
@@ -284,7 +286,9 @@ fn project_base(
         let mut workflows = Vec::new();
         for manifest in &manifests {
             for workflow in &manifest.workflows {
-                if !workflow.exposed_in_pane_menu() || !workflow.matches_url(active_url) {
+                let exposed = workflow.surfaces.contains(&WorkflowSurface::PaneAgentMenu)
+                    || workflow.surfaces.contains(&WorkflowSurface::BrowserToolbar);
+                if !exposed || !PaneContextMatch::from((workflow, active_url)).0 {
                     continue;
                 }
                 workflows.push(WorkflowRow {
@@ -302,7 +306,7 @@ fn project_base(
                 let Some(action) = tool
                     .pane_action
                     .as_ref()
-                    .filter(|a| a.matches_url(active_url))
+                    .filter(|a| PaneContextMatch::from((*a, active_url)).0)
                 else {
                     continue;
                 };

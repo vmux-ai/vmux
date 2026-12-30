@@ -258,9 +258,9 @@ fn on_command_dispatch(
     mut state: ResMut<CommandDemoState>,
 ) {
     state.sequence += 1;
-    let id = trigger.event().invocation().id.clone();
+    let id = trigger.event().invocation.id.clone();
     let label = definitions
-        .get(trigger.event().command())
+        .get(trigger.event().command)
         .map(|definition| definition.label.as_str())
         .unwrap_or(id.as_str());
     let entry = format!("#{} {} ({id})", state.sequence, label);
@@ -287,7 +287,13 @@ fn publish_commands(
             id: definition.id.clone(),
             label: definition.label.clone(),
             group: definition.group.clone(),
-            shortcut: Binding::shortcut_label(definition),
+            shortcut: definition.shortcut_label.clone().unwrap_or_else(|| {
+                Vec::<Binding>::from(definition)
+                    .into_iter()
+                    .next()
+                    .map(|binding| binding.shortcut.to_string())
+                    .unwrap_or_default()
+            }),
         })
         .collect();
     commands.sort_by(|a, b| a.id.cmp(&b.id));

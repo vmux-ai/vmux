@@ -186,7 +186,10 @@ mod tests {
 
     #[test]
     fn cached_metadata_preserves_logical_aliases_permissions_and_placement_behavior() {
-        let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("main"));
+        let binding = FeaturePageBinding {
+            declaration: Feature::MANIFEST,
+            selector: Some("main"),
+        };
         let manifest = <&'static PageManifest>::try_from(&binding).unwrap();
         assert!(ptr::eq(
             manifest,

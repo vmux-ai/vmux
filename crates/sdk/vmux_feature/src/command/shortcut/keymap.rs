@@ -48,24 +48,11 @@ pub struct Binding {
 impl serde::Serialize for Binding {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut state = serializer.serialize_struct("Binding", 4)?;
-        state.serialize_field("shortcut", &self.shortcut.display())?;
+        state.serialize_field("shortcut", &self.shortcut.to_string())?;
         state.serialize_field("command", &self.command)?;
         state.serialize_field("when", &self.when)?;
         state.serialize_field("repeatable", &self.repeatable)?;
         state.end()
-    }
-}
-
-impl Binding {
-    pub fn shortcut_label(definition: &CommandDefinition) -> String {
-        if let Some(label) = &definition.shortcut_label {
-            return label.clone();
-        }
-        Vec::<Self>::from(definition)
-            .into_iter()
-            .next()
-            .map(|binding| binding.shortcut.display())
-            .unwrap_or_default()
     }
 }
 
@@ -251,13 +238,13 @@ impl KeymapTable {
                 found.insert(KeymapConflict {
                     command_id: left.command.clone(),
                     conflicting_command_id: right.command.clone(),
-                    chord: left.shortcut.display(),
+                    chord: left.shortcut.to_string(),
                     scope: left_scope.clone(),
                 });
                 found.insert(KeymapConflict {
                     command_id: right.command.clone(),
                     conflicting_command_id: left.command.clone(),
-                    chord: right.shortcut.display(),
+                    chord: right.shortcut.to_string(),
                     scope: right_scope,
                 });
             }
@@ -334,11 +321,13 @@ impl<'a> KeymapView<'a> {
             })
             .unwrap_or(false)
     }
+}
 
-    pub fn claims(&self) -> KeyClaimsUiState {
+impl From<&KeymapView<'_>> for KeyClaimsUiState {
+    fn from(view: &KeymapView<'_>) -> Self {
         let mut keys: Vec<ClaimedKey> = Vec::new();
-        for binding in self {
-            if !self.keymap.registered.contains(&binding.command) {
+        for binding in view {
+            if !view.keymap.registered.contains(&binding.command) {
                 continue;
             }
             let combo = match &binding.shortcut {
@@ -358,6 +347,6 @@ impl<'a> KeymapView<'a> {
             }
             keys.push(claimed);
         }
-        KeyClaimsUiState { keys }
+        Self { keys }
     }
 }

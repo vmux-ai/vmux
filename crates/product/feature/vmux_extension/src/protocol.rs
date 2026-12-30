@@ -59,14 +59,6 @@ impl ExtensionCallerContext {
         }
     }
 
-    pub fn context_id(&self) -> &str {
-        match self {
-            Self::ServiceWorker { context_id, .. }
-            | Self::ExtensionPage { context_id, .. }
-            | Self::ContentScript { context_id, .. } => context_id,
-        }
-    }
-
     pub fn url(&self) -> Option<&str> {
         match self {
             Self::ServiceWorker { url, .. } => url.as_deref(),

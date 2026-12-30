@@ -101,7 +101,7 @@ impl<'a> WorkflowPrompt<'a> {
             .filter(|value| !value.is_empty());
         for manifest in manifests {
             for workflow in &manifest.workflows {
-                if workflow.has_surface(WorkflowSurface::SlashCommand)
+                if workflow.surfaces.contains(&WorkflowSurface::SlashCommand)
                     && workflow.slash.eq_ignore_ascii_case(slash)
                 {
                     let this = Self(workflow);
@@ -260,7 +260,7 @@ fn sync_command_bar_entries(
     let mut desired = Vec::new();
     for manifest in &manifests {
         for workflow in &manifest.workflows {
-            if workflow.has_surface(WorkflowSurface::CommandBar) {
+            if workflow.surfaces.contains(&WorkflowSurface::CommandBar) {
                 desired.push((
                     format!("workflow:{}", workflow.id),
                     if workflow.title_message_id.is_empty() {

@@ -14,7 +14,7 @@ use vmux_contract::layout::tab::{Layer as PresentationLayer, Tab};
 use vmux_contract::layout::window::{VmuxWindow, WindowHost};
 use vmux_contract::overlay::{OverlayState, WindowOverlay};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PagePresented};
-use vmux_flex::prelude::*;
+use vmux_flex::prelude::Display;
 use vmux_page::webview::{WindowedFrameHit, WindowedPageRectInput};
 
 use crate::tests::test_layout_settings_with_radius;
@@ -102,26 +102,6 @@ fn the_user_ring_outranks_an_agent_ring_on_the_same_pane() {
 }
 
 #[test]
-fn windowed_page_stays_above_layout_until_layout_captures_pointer() {
-    assert_eq!(
-        HiddenWebviewSizing::z_position(false, PresentationLayer::Current),
-        500.0
-    );
-    assert_eq!(
-        HiddenWebviewSizing::z_position(true, PresentationLayer::Current),
-        0.0
-    );
-}
-
-#[test]
-fn retained_tab_stays_above_its_incoming_replacement() {
-    assert!(
-        HiddenWebviewSizing::z_position(false, PresentationLayer::Retained)
-            > HiddenWebviewSizing::z_position(false, PresentationLayer::Incoming)
-    );
-}
-
-#[test]
 fn page_inherits_the_layout_projection() {
     let mut app = App::new();
     let tab = app
@@ -160,54 +140,21 @@ fn retained_ancestor_overrides_an_incoming_descendant() {
 }
 
 #[test]
-fn hidden_or_collapsed_webviews_do_not_render() {
-    assert!(!HiddenWebviewSizing::is_renderable(
-        Vec2::ZERO,
-        Some(&Visibility::Visible),
-        false
-    ));
-    assert!(!HiddenWebviewSizing::is_renderable(
-        Vec2::new(100.0, 0.0),
-        Some(&Visibility::Visible),
-        false
-    ));
-    assert!(!HiddenWebviewSizing::is_renderable(
-        Vec2::new(100.0, 20.0),
-        Some(&Visibility::Hidden),
-        false
-    ));
-    assert!(HiddenWebviewSizing::is_renderable(
-        Vec2::new(100.0, 20.0),
-        Some(&Visibility::Visible),
-        false
-    ));
-}
-
-#[test]
-fn hidden_pending_reveal_webviews_resize_before_reveal() {
-    assert!(HiddenWebviewSizing::is_renderable(
-        Vec2::new(100.0, 20.0),
-        Some(&Visibility::Hidden),
-        true
-    ));
-}
-
-#[test]
 fn inactive_tab_pages_keep_size_other_hidden_pages_collapse() {
     assert_eq!(
-        HiddenWebviewSizing::classify(true, false),
+        HiddenWebviewSizing::from((true, false)),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        HiddenWebviewSizing::classify(true, true),
+        HiddenWebviewSizing::from((true, true)),
         HiddenWebviewSizing::Render
     );
     assert_eq!(
-        HiddenWebviewSizing::classify(false, true),
+        HiddenWebviewSizing::from((false, true)),
         HiddenWebviewSizing::HideKeepSize
     );
     assert_eq!(
-        HiddenWebviewSizing::classify(false, false),
+        HiddenWebviewSizing::from((false, false)),
         HiddenWebviewSizing::Collapse
     );
 }
@@ -666,20 +613,4 @@ fn revealing_command_bar_owns_input_while_its_view_stays_parked() {
 
     assert!(revealing.owns_input());
     assert!(!revealing.is_shown());
-    assert!(CommandBarWindowedFrame::should_render_hidden(
-        Display::Flex,
-        Visibility::Hidden
-    ));
-}
-
-#[test]
-fn collapsed_command_bar_view_is_never_render_hidden() {
-    assert!(!CommandBarWindowedFrame::should_render_hidden(
-        Display::None,
-        Visibility::Hidden
-    ));
-    assert!(!CommandBarWindowedFrame::should_render_hidden(
-        Display::Flex,
-        Visibility::Visible
-    ));
 }

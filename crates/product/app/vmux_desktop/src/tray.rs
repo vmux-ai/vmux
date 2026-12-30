@@ -5,7 +5,10 @@ use bevy_window::prelude::*;
 use crate::runtime::{HideAllWindowsRequest, QuitRequest, ShowAllWindowsRequest};
 #[cfg(test)]
 use vmux_command::CommandRuntimePlugin;
-use vmux_command::{CommandDefinition, CommandInvocation, ReadCommandRequests, ResolvedLocale};
+use vmux_command::{
+    CommandDefinition, CommandInvocation, CommandMessageBinding, ReadCommandRequests,
+    ResolvedLocale,
+};
 use vmux_contract::team::User;
 use vmux_i18n::Locale;
 use vmux_window::menu::MenuSet;
@@ -116,10 +119,8 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     commands.spawn((
         Name::new("Tray item toggle"),
         toggle,
-        CommandDefinition::new(ITEM_TOGGLE, "Toggle Window", "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<ToggleWindowsRequest>(),
+        CommandDefinition::new(ITEM_TOGGLE, "Toggle Window", "Tray").hidden(),
+        CommandMessageBinding::<ToggleWindowsRequest>::default(),
     ));
     commands.spawn((
         Name::new("Tray item quit"),
@@ -131,10 +132,8 @@ fn configure(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 5,
         },
         LocalizedTrayItem("tray-quit"),
-        CommandDefinition::new(ITEM_QUIT, "Quit", "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<QuitRequest>(),
+        CommandDefinition::new(ITEM_QUIT, "Quit", "Tray").hidden(),
+        CommandMessageBinding::<QuitRequest>::default(),
     ));
     commands.spawn((
         Name::new("Desktop tray state"),

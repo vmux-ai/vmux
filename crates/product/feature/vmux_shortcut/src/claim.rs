@@ -65,7 +65,7 @@ fn publish(
         if !keymap.is_changed() && !context.is_changed() {
             continue;
         }
-        let claims: KeyClaimsUiState = keymap.in_context(&context).claims();
+        let claims = KeyClaimsUiState::from(&keymap.in_context(&context));
         commands.trigger(UiStateWrite::<KeyClaimsUiState>::from_event(
             entity, &claims,
         ));

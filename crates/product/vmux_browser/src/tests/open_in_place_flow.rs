@@ -199,7 +199,7 @@ fn in_place_with_explicit_url_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("https://example.com".into())));
+        .write(OpenRequest::from(Some("https://example.com".into())));
 
     app.update();
 
@@ -218,7 +218,7 @@ fn in_place_with_vmux_url_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("vmux://sessions/vibe".into())));
+        .write(OpenRequest::from(Some("vmux://sessions/vibe".into())));
 
     app.update();
 
@@ -237,7 +237,7 @@ fn in_place_from_plain_vmux_to_web_uses_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("https://mistral.ai".into())));
+        .write(OpenRequest::from(Some("https://mistral.ai".into())));
 
     app.update();
 
@@ -255,7 +255,7 @@ fn in_place_from_web_to_plain_vmux_uses_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("vmux://history/".into())));
+        .write(OpenRequest::from(Some("vmux://history/".into())));
 
     app.update();
 
@@ -273,7 +273,7 @@ fn in_place_to_settings_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("vmux://settings/".into())));
+        .write(OpenRequest::from(Some("vmux://settings/".into())));
 
     app.update();
 
@@ -292,7 +292,7 @@ fn in_place_to_terminal_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("vmux://terminal/".into())));
+        .write(OpenRequest::from(Some("vmux://terminal/".into())));
 
     app.update();
 
@@ -311,7 +311,7 @@ fn in_place_to_file_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("file:///tmp/x".into())));
+        .write(OpenRequest::from(Some("file:///tmp/x".into())));
 
     app.update();
 
@@ -330,7 +330,7 @@ fn in_place_from_terminal_to_web_routes_through_page_open() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(Some("https://google.com".into())));
+        .write(OpenRequest::from(Some("https://google.com".into())));
 
     app.update();
 
@@ -415,7 +415,7 @@ fn in_place_with_none_url_uses_startup_setting() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(None));
+        .write(OpenRequest::from(None));
 
     app.update();
 
@@ -433,7 +433,7 @@ fn in_place_with_none_url_and_no_startup_does_not_navigate() {
 
     app.world_mut()
         .resource_mut::<Messages<OpenRequest>>()
-        .write(OpenRequest::focused(None));
+        .write(OpenRequest::from(None));
 
     app.update();
 

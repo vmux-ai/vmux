@@ -216,8 +216,13 @@ fn subscribe(
             });
             continue;
         }
+        let context_id = match caller {
+            ExtensionCallerContext::ServiceWorker { context_id, .. }
+            | ExtensionCallerContext::ExtensionPage { context_id, .. }
+            | ExtensionCallerContext::ContentScript { context_id, .. } => context_id,
+        };
         let stored = BridgeSubscription {
-            context_id: caller.context_id().to_string(),
+            context_id: context_id.clone(),
             subscription_id: subscription.subscription_id.clone(),
             namespace: subscription.namespace.clone(),
             event: subscription.event.clone(),
@@ -278,11 +283,15 @@ fn unsubscribe(
         else {
             continue;
         };
-        let caller = caller.0;
+        let caller_context_id = match caller.0 {
+            ExtensionCallerContext::ServiceWorker { context_id, .. }
+            | ExtensionCallerContext::ExtensionPage { context_id, .. }
+            | ExtensionCallerContext::ContentScript { context_id, .. } => context_id.as_str(),
+        };
         for (sub_entity, id, subscription) in &subscriptions {
             if id.0 == item.extension_id
                 && subscription.subscription_id == item.subscription_id
-                && subscription.context_id == caller.context_id()
+                && subscription.context_id == caller_context_id
             {
                 commands.entity(sub_entity).despawn();
             }

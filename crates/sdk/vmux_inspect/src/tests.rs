@@ -70,7 +70,11 @@ fn build_app() -> App {
     app.add_plugins((
         InspectProbePlugin,
         vmux_feature::RegistryPlugin,
-        CompositionPlugin(Profile::new("desktop").permission("inspect.read")),
+        CompositionPlugin(Profile {
+            target: "desktop".into(),
+            permissions: vec!["inspect.read".into()],
+            ..Default::default()
+        }),
         FeaturePlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
     ));
     app.init_resource::<AppTypeRegistry>();
@@ -533,12 +537,11 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
     let mut app = App::new();
     app.add_plugins((
         InspectProbePlugin,
-        CompositionPlugin(
-            Profile::new("desktop")
-                .permission("inspect.read")
-                .permission(INSPECT_MUTATE_PERMISSION)
-                .capability(INSPECT_MUTATE_PERMISSION),
-        ),
+        CompositionPlugin(Profile {
+            target: "desktop".into(),
+            capabilities: vec![INSPECT_MUTATE_PERMISSION.into()],
+            permissions: vec!["inspect.read".into(), INSPECT_MUTATE_PERMISSION.into()],
+        }),
     ));
     app.init_resource::<AppTypeRegistry>();
     app.world()

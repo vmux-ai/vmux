@@ -11,12 +11,19 @@ use crate::mcp_oauth::{OauthFlow, OauthStatus};
 use crate::{ConfigDocument, ServerManifest};
 
 pub struct Doctor {
-    home: PathBuf,
+    pub lines: Vec<String>,
 }
 
-impl From<&Doctor> for BTreeMap<String, Vec<String>> {
-    fn from(doctor: &Doctor) -> Self {
-        let mut found = BTreeMap::<String, Vec<String>>::new();
+impl From<(&Path, &[ResolvedServer], &[String], Option<&OauthFlow>)> for Doctor {
+    fn from(
+        (home, servers, diagnostics, oauth): (
+            &Path,
+            &[ResolvedServer],
+            &[String],
+            Option<&OauthFlow>,
+        ),
+    ) -> Self {
+        let mut external = BTreeMap::<String, Vec<String>>::new();
         for relative in [
             ".claude.json",
             ".codex/config.toml",
@@ -24,7 +31,7 @@ impl From<&Doctor> for BTreeMap<String, Vec<String>> {
             ".gemini/settings.json",
             ".mcp.json",
         ] {
-            let path = doctor.home.join(relative);
+            let path = home.join(relative);
             let Ok(source) = LocalFs(&path).read_to_string() else {
                 continue;
             };
@@ -38,32 +45,16 @@ impl From<&Doctor> for BTreeMap<String, Vec<String>> {
                 if name == "vmux" || ServerManifest::try_from(&value).is_err() {
                     continue;
                 }
-                found
+                external
                     .entry(name)
                     .or_default()
                     .push(path.to_string_lossy().into_owned());
             }
         }
-        found
-    }
-}
-
-impl Doctor {
-    pub fn new(home: impl Into<PathBuf>) -> Self {
-        Self { home: home.into() }
-    }
-
-    pub fn report(
-        &self,
-        servers: &[ResolvedServer],
-        diagnostics: &[String],
-        oauth: Option<&OauthFlow>,
-    ) -> Vec<String> {
         let mut lines = Vec::new();
         for warning in diagnostics {
             lines.push(format!("error: {warning}"));
         }
-        let external = BTreeMap::<String, Vec<String>>::from(self);
         if servers.is_empty() {
             lines.push("no Vmux-managed MCP servers configured".to_string());
         }
@@ -104,7 +95,7 @@ impl Doctor {
                 ));
             }
         }
-        lines
+        Self { lines }
     }
 }
 
@@ -169,23 +160,12 @@ impl From<SyncAgent> for &'static str {
     }
 }
 
-impl SyncAgent {
-    pub fn config_path(self, home: &Path) -> PathBuf {
-        match self {
-            Self::Claude => home.join(".claude.json"),
-            Self::Codex => home.join(".codex").join("config.toml"),
-            Self::Gemini => home.join(".gemini").join("settings.json"),
-            Self::Vibe => home.join(".vibe").join("config.toml"),
-        }
-    }
-}
-
 #[derive(Clone)]
 pub struct Sync {
-    agent: SyncAgent,
-    proxy_binary: String,
-    profile_name: String,
-    cwd: Option<PathBuf>,
+    pub agent: SyncAgent,
+    pub proxy_binary: String,
+    pub profile_name: String,
+    pub cwd: Option<PathBuf>,
 }
 
 struct SyncProxyArgs(Vec<String>);
@@ -240,55 +220,36 @@ impl From<(&Sync, &ServerSpec)> for SyncNeedsProxy {
     }
 }
 
-impl Sync {
-    pub fn new(
-        agent: SyncAgent,
-        proxy_binary: impl Into<String>,
-        profile_name: impl Into<String>,
-        cwd: Option<PathBuf>,
-    ) -> Self {
-        Self {
-            agent,
-            proxy_binary: proxy_binary.into(),
-            profile_name: profile_name.into(),
-            cwd,
-        }
-    }
+pub struct SyncRenderOutput(pub String);
 
-    pub fn render(
-        &self,
-        existing: Option<&str>,
-        servers: &[ResolvedServer],
-    ) -> Result<String, McpSyncError> {
-        let agent_id = <&str>::from(self.agent);
+impl TryFrom<(&Sync, Option<&str>, &[ResolvedServer])> for SyncRenderOutput {
+    type Error = McpSyncError;
+
+    fn try_from(
+        (sync, existing, servers): (&Sync, Option<&str>, &[ResolvedServer]),
+    ) -> Result<Self, Self::Error> {
+        let agent_id = <&str>::from(sync.agent);
         let active: Vec<&ResolvedServer> = servers
             .iter()
             .filter(|server| {
                 server.enabled && server.trusted && server.spec.matches_agent(agent_id)
             })
             .collect();
-        let render = |output: Result<SyncRenderOutput, McpSyncError>| output.map(|out| out.0);
-        match self.agent {
-            SyncAgent::Claude | SyncAgent::Gemini => render(SyncRenderOutput::try_from((
-                &JsonSyncRenderer(self.clone()),
+        match sync.agent {
+            SyncAgent::Claude | SyncAgent::Gemini => {
+                Self::try_from((&JsonSyncRenderer(sync.clone()), existing, active.as_slice()))
+            }
+            SyncAgent::Codex => Self::try_from((
+                &CodexSyncRenderer(sync.clone()),
                 existing,
                 active.as_slice(),
-            ))),
-            SyncAgent::Codex => render(SyncRenderOutput::try_from((
-                &CodexSyncRenderer(self.clone()),
-                existing,
-                active.as_slice(),
-            ))),
-            SyncAgent::Vibe => render(SyncRenderOutput::try_from((
-                &VibeSyncRenderer(self.clone()),
-                existing,
-                active.as_slice(),
-            ))),
+            )),
+            SyncAgent::Vibe => {
+                Self::try_from((&VibeSyncRenderer(sync.clone()), existing, active.as_slice()))
+            }
         }
     }
 }
-
-struct SyncRenderOutput(String);
 
 struct JsonSyncRenderer(Sync);
 
@@ -558,12 +519,18 @@ mod tests {
             },
         ];
 
-        let claude = Sync::new(SyncAgent::Claude, "/usr/local/bin/vmux", "default", None)
-            .render(
-                Some(r#"{"theme":"dark","mcpServers":{"keep":{"command":"echo"}}}"#),
-                &servers,
-            )
-            .unwrap();
+        let claude = SyncRenderOutput::try_from((
+            &Sync {
+                agent: SyncAgent::Claude,
+                proxy_binary: "/usr/local/bin/vmux".into(),
+                profile_name: "default".into(),
+                cwd: None,
+            },
+            Some(r#"{"theme":"dark","mcpServers":{"keep":{"command":"echo"}}}"#),
+            servers.as_slice(),
+        ))
+        .unwrap()
+        .0;
         let parsed: Value = serde_json::from_str(&claude).unwrap();
         assert_eq!(parsed["theme"], "dark");
         assert_eq!(parsed["mcpServers"]["keep"]["command"], "echo");
@@ -583,9 +550,18 @@ mod tests {
         );
         assert!(parsed["mcpServers"].get("untrusted").is_none());
 
-        let codex = Sync::new(SyncAgent::Codex, "/usr/local/bin/vmux", "default", None)
-            .render(Some("model = 'o3'\n"), &servers)
-            .unwrap();
+        let codex = SyncRenderOutput::try_from((
+            &Sync {
+                agent: SyncAgent::Codex,
+                proxy_binary: "/usr/local/bin/vmux".into(),
+                profile_name: "default".into(),
+                cwd: None,
+            },
+            Some("model = 'o3'\n"),
+            servers.as_slice(),
+        ))
+        .unwrap()
+        .0;
         let parsed_toml: toml::Table = toml::from_str(&codex).unwrap();
         assert_eq!(parsed_toml["model"].as_str(), Some("o3"));
         assert_eq!(
@@ -625,7 +601,7 @@ mod tests {
         let profile = vmux_profile::Profile::named("test");
         let paths = vmux_profile::Paths::at(profile.clone(), dir.path().to_path_buf());
         let oauth = OauthFlow::for_profile(profile, paths).unwrap();
-        let report = Doctor::new(dir.path()).report(&servers, &[], Some(&oauth));
+        let report = Doctor::from((dir.path(), servers.as_slice(), &[][..], Some(&oauth))).lines;
         assert_eq!(report.len(), 1);
         assert!(report[0].contains("untrusted"));
         assert!(report[0].contains("oauth: not authenticated"));

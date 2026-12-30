@@ -69,21 +69,25 @@ impl fmt::Display for BindingError {
 impl Error for BindingError {}
 
 pub struct FeaturePageBinding<M> {
-    declaration: FeatureDeclaration<M>,
-    selector: Option<&'static str>,
+    pub declaration: FeatureDeclaration<M>,
+    pub selector: Option<&'static str>,
 }
 
-impl<M: 'static> FeaturePageBinding<M> {
-    pub const fn new(declaration: FeatureDeclaration<M>, selector: Option<&'static str>) -> Self {
+impl<M> From<(FeatureDeclaration<M>, Option<&'static str>)> for FeaturePageBinding<M> {
+    fn from((declaration, selector): (FeatureDeclaration<M>, Option<&'static str>)) -> Self {
         Self {
             declaration,
             selector,
         }
     }
+}
 
-    pub fn declaration(&self) -> Result<&'static Page, BindingError> {
-        let manifest = self.declaration.manifest();
-        let Some(selector) = self.selector else {
+impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static Page {
+    type Error = BindingError;
+
+    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
+        let manifest = binding.declaration.manifest();
+        let Some(selector) = binding.selector else {
             return manifest.pages.first().ok_or(BindingError::NoPages {
                 feature: type_name::<M>(),
             });
@@ -114,7 +118,7 @@ impl<M: 'static> TryFrom<(&FeaturePageBinding<M>, &[&str])> for ValidPageBinding
     type Error = BindingError;
 
     fn try_from((binding, states): (&FeaturePageBinding<M>, &[&str])) -> Result<Self, Self::Error> {
-        let page = binding.declaration()?;
+        let page = <&'static Page>::try_from(binding)?;
         for state in states {
             if !page
                 .permissions
@@ -136,7 +140,7 @@ impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static [&'static str] {
 
     fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
         Ok(
-            ResolvedPageRef::from((TypeId::of::<M>(), binding.declaration()?))
+            ResolvedPageRef::from((TypeId::of::<M>(), <&'static Page>::try_from(binding)?))
                 .0
                 .permissions,
         )
@@ -148,7 +152,8 @@ impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static PageManifest {
     type Error = BindingError;
 
     fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
-        let resolved = ResolvedPageRef::from((TypeId::of::<M>(), binding.declaration()?)).0;
+        let resolved =
+            ResolvedPageRef::from((TypeId::of::<M>(), <&'static Page>::try_from(binding)?)).0;
         match resolved
             .host
             .get_or_init(|| PageManifest::try_from(resolved))
@@ -338,22 +343,29 @@ mod tests {
 
     #[test]
     fn selectors_share_cached_declarations_and_refuse_missing_ambiguous_or_unpermitted_bindings() {
-        let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("detail"));
+        let binding = FeaturePageBinding {
+            declaration: Feature::MANIFEST,
+            selector: Some("detail"),
+        };
         ValidPageBinding::try_from((&binding, &["Detail"][..])).unwrap();
         assert!(ptr::eq(
-            binding.declaration().unwrap(),
+            <&'static Page>::try_from(&binding).unwrap(),
             &Feature::MANIFEST.manifest().pages[1]
         ));
         assert!(ValidPageBinding::try_from((&binding, &["Allowed"][..])).is_err());
         assert!(
-            FeaturePageBinding::new(Feature::MANIFEST, Some("missing"))
-                .declaration()
-                .is_err()
+            <&'static Page>::try_from(&FeaturePageBinding {
+                declaration: Feature::MANIFEST,
+                selector: Some("missing"),
+            })
+            .is_err()
         );
         assert!(
-            FeaturePageBinding::new(Ambiguous::MANIFEST, Some("main"))
-                .declaration()
-                .is_err()
+            <&'static Page>::try_from(&FeaturePageBinding {
+                declaration: Ambiguous::MANIFEST,
+                selector: Some("main"),
+            })
+            .is_err()
         );
     }
 }

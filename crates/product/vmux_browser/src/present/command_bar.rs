@@ -6,7 +6,6 @@ use bevy_math::prelude::*;
 use bevy_window::prelude::*;
 use vmux_cef::prelude::{Browsers, set_windowed_corner_radius, set_windowed_frame};
 use vmux_contract::command_bar::CommandBarNativeSize;
-use vmux_flex::prelude::{Display, Visibility};
 use vmux_page::webview::WindowedPageFrames;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,10 +23,6 @@ impl CommandBarWindowedFrame {
     const MIN_W: f32 = 240.0;
     const MIN_H: f32 = 56.0;
     const FALLBACK_H: f32 = 360.0;
-
-    pub(super) fn should_render_hidden(display: Display, visibility: Visibility) -> bool {
-        display != Display::None && visibility == Visibility::Hidden
-    }
 
     #[cfg(test)]
     pub(super) fn publish_route(

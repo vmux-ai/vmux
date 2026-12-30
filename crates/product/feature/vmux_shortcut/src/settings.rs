@@ -88,8 +88,8 @@ impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
     type Error = String;
 
     fn try_from(def: &KeyComboDef) -> Result<Self, Self::Error> {
-        let resolved = ResolvedKey::parse(&def.key)
-            .ok_or_else(|| format!("unsupported shortcut key '{}'", def.key))?;
+        let resolved = ResolvedKey::try_from(def.key.as_str())
+            .map_err(|()| format!("unsupported shortcut key '{}'", def.key))?;
         Ok(Self(KeyCombo {
             key: resolved.key,
             modifiers: Modifiers {

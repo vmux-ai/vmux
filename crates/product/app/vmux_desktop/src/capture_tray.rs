@@ -5,7 +5,7 @@ use bevy_state::prelude::*;
 use vmux_capture::recording::{
     RecordingFinishRequest, RecordingPauseRequest, RecordingResumeRequest, RecordingStatus,
 };
-use vmux_command::{CommandDefinition, ReadCommandRequests, ResolvedLocale};
+use vmux_command::{CommandDefinition, CommandMessageBinding, ReadCommandRequests, ResolvedLocale};
 use vmux_i18n::Locale;
 use vmux_window::tray::{TrayIconData, TrayIconUpdate, TrayItem, TrayItemUpdate, WindowTraySet};
 
@@ -121,10 +121,8 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 2,
         },
         LocalizedTrayItem("tray-pause-recording"),
-        CommandDefinition::new(ITEM_PAUSE, "Pause Recording", "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<PauseRecordingRequest>(),
+        CommandDefinition::new(ITEM_PAUSE, "Pause Recording", "Tray").hidden(),
+        CommandMessageBinding::<PauseRecordingRequest>::default(),
     ));
     commands.spawn((
         Name::new("Tray item resume"),
@@ -136,10 +134,8 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 3,
         },
         LocalizedTrayItem("tray-resume-recording"),
-        CommandDefinition::new(ITEM_RESUME, "Resume Recording", "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<ResumeRecordingRequest>(),
+        CommandDefinition::new(ITEM_RESUME, "Resume Recording", "Tray").hidden(),
+        CommandMessageBinding::<ResumeRecordingRequest>::default(),
     ));
     commands.spawn((
         Name::new("Tray item finish"),
@@ -151,10 +147,8 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
             order: 4,
         },
         LocalizedTrayItem("tray-finish-recording"),
-        CommandDefinition::new(ITEM_FINISH, "Finish Recording", "Tray")
-            .hidden()
-            .native_menu(false)
-            .message::<FinishRecordingRequest>(),
+        CommandDefinition::new(ITEM_FINISH, "Finish Recording", "Tray").hidden(),
+        CommandMessageBinding::<FinishRecordingRequest>::default(),
     ));
 }
 

@@ -314,8 +314,9 @@ fn registered_command_contributes_metadata_and_shortcuts() {
         .unwrap();
 
     assert_eq!(String::from(definition), "Test > Toggle");
-    assert_eq!(Binding::shortcut_label(definition), "⌘T");
-    assert_eq!(Vec::<Binding>::from(definition)[0].command, "test_toggle");
+    let bindings = Vec::<Binding>::from(definition);
+    assert_eq!(bindings[0].shortcut.to_string(), "⌘T");
+    assert_eq!(bindings[0].command, "test_toggle");
 }
 
 #[test]

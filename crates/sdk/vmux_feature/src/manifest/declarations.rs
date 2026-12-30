@@ -378,16 +378,16 @@ pub struct PaneToolAction {
     pub prompt: String,
 }
 
-impl PaneToolAction {
-    pub fn matches_url(&self, url: &str) -> bool {
-        if self
+impl From<(&PaneToolAction, &str)> for PaneContextMatch {
+    fn from((action, url): (&PaneToolAction, &str)) -> Self {
+        if action
             .contexts
             .iter()
-            .any(|context| PaneContextMatch::from((*context, url)).0)
+            .any(|context| Self::from((*context, url)).0)
         {
-            return true;
+            return Self(true);
         }
-        self.url_patterns.iter().any(|pattern| {
+        Self(action.url_patterns.iter().any(|pattern| {
             let pattern = pattern.trim();
             if pattern.is_empty() {
                 return false;
@@ -397,7 +397,7 @@ impl PaneToolAction {
             } else {
                 url == pattern || url.starts_with(pattern)
             }
-        })
+        }))
     }
 }
 
@@ -491,28 +491,19 @@ impl TryFrom<&AgentWorkflow> for ValidAgentWorkflow {
     }
 }
 
-impl AgentWorkflow {
-    pub fn has_surface(&self, surface: WorkflowSurface) -> bool {
-        self.surfaces.contains(&surface)
-    }
-
-    pub fn exposed_in_pane_menu(&self) -> bool {
-        self.has_surface(WorkflowSurface::PaneAgentMenu)
-            || self.has_surface(WorkflowSurface::BrowserToolbar)
-    }
-
-    pub fn matches_url(&self, url: &str) -> bool {
-        if self.contexts.is_empty() && self.url_patterns.is_empty() {
-            return PaneContextMatch::from((PaneContext::Web, url)).0;
+impl From<(&AgentWorkflow, &str)> for PaneContextMatch {
+    fn from((workflow, url): (&AgentWorkflow, &str)) -> Self {
+        if workflow.contexts.is_empty() && workflow.url_patterns.is_empty() {
+            return Self::from((PaneContext::Web, url));
         }
-        if self
+        if workflow
             .contexts
             .iter()
-            .any(|context| PaneContextMatch::from((*context, url)).0)
+            .any(|context| Self::from((*context, url)).0)
         {
-            return true;
+            return Self(true);
         }
-        self.url_patterns.iter().any(|pattern| {
+        Self(workflow.url_patterns.iter().any(|pattern| {
             let pattern = pattern.trim();
             if pattern.is_empty() {
                 return false;
@@ -522,6 +513,6 @@ impl AgentWorkflow {
             } else {
                 url == pattern || url.starts_with(pattern)
             }
-        })
+        }))
     }
 }

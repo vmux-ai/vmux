@@ -309,7 +309,7 @@ fn on_deep_link(trigger: On<DeepLinkReceived>, mut open_requests: MessageWriter<
         DeepLinkIntent::RunPrompt { url: Some(url), .. }
         | DeepLinkIntent::OpenUrl { url }
         | DeepLinkIntent::OpenPage { url } => {
-            open_requests.write(OpenRequest::focused(Some(url.clone())));
+            open_requests.write(OpenRequest::from(Some(url.clone())));
         }
         DeepLinkIntent::RunPrompt { url: None, .. } => {}
     }

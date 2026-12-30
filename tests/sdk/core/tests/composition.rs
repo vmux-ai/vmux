@@ -89,7 +89,10 @@ impl Consumer {
 #[test]
 fn public_feature_contributions_compose_without_product_adapters_and_preserve_typed_mutation() {
     let mut consumer = Consumer::new(
-        Profile::new("headless").permission("data.write"),
+        Profile {
+            permissions: vec!["data.write".into()],
+            ..Default::default()
+        },
         Notes::SOURCE,
         Some(Storage::SOURCE),
     );
@@ -187,43 +190,62 @@ fn composition_refuses_missing_dependencies_versions_capabilities_permissions_an
     for (storage, profile, source, expected) in [
         (
             false,
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.to_string(),
             "missing feature storage",
         ),
         (
             true,
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.replace("^1.0", "^2.0"),
             "requires storage ^2.0",
         ),
         (
             true,
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.replace("storage.files", "network.http"),
             "requires capability network.http",
         ),
         (
             true,
-            Profile::new("headless"),
+            Profile::default(),
             Notes::SOURCE.to_string(),
             "host policy permission data.write",
         ),
         (
             true,
-            Profile::new("web").permission("data.write"),
+            Profile {
+                target: "web".into(),
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.to_string(),
             "does not support target web",
         ),
         (
             true,
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.replace(">=0.0.0, <1.0.0", "^99.0"),
             "requires SDK ^99.0",
         ),
         (
             true,
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE.replace("0.20", "0.21"),
             "requires Bevy 0.21",
         ),
@@ -241,9 +263,11 @@ fn composition_refuses_missing_dependencies_versions_capabilities_permissions_an
 #[test]
 fn host_capabilities_satisfy_explicit_requirements_without_an_extra_feature_registry() {
     let mut consumer = Consumer::new(
-        Profile::new("daemon")
-            .capability("network.http")
-            .permission("data.write"),
+        Profile {
+            target: "daemon".into(),
+            capabilities: vec!["network.http".into()],
+            permissions: vec!["data.write".into()],
+        },
         &Notes::SOURCE.replace("storage.files", "network.http"),
         Some(Storage::SOURCE),
     );
@@ -266,7 +290,10 @@ fn duplicate_feature_identity_and_dependency_cycles_are_refused_before_startup()
         ),
     ] {
         let mut consumer = Consumer::new(
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE,
             Some(source),
         );
@@ -342,12 +369,18 @@ fn external_manifest_registration_cannot_replace_an_existing_feature() {
 fn composition_refuses_missing_or_ambiguous_owner_contexts_before_startup() {
     for duplicate in [false, true] {
         let mut consumer = Consumer::new(
-            Profile::new("headless").permission("data.write"),
+            Profile {
+                permissions: vec!["data.write".into()],
+                ..Default::default()
+            },
             Notes::SOURCE,
             Some(Storage::SOURCE),
         );
         if duplicate {
-            consumer.app.world_mut().spawn(Profile::new("web"));
+            consumer.app.world_mut().spawn(Profile {
+                target: "web".into(),
+                ..Default::default()
+            });
         } else {
             let world = consumer.app.world_mut();
             let entity = world

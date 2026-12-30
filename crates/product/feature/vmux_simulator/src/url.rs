@@ -4,6 +4,8 @@ use std::fmt;
 
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use vmux_api::VmuxRoute;
+use vmux_feature::FeaturePageBinding;
+use vmux_feature::manifest::Page;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IosVersion(String);
@@ -67,8 +69,11 @@ impl SimulatorRoute {
     pub const PLATFORM: &'static str = "ios";
 
     pub fn url(version: &IosVersion, device_name: Option<&str>) -> String {
-        let root = vmux_feature::FeaturePageBinding::new(crate::Feature::MANIFEST, None)
-            .declaration()
+        let binding = FeaturePageBinding {
+            declaration: crate::Feature::MANIFEST,
+            selector: None,
+        };
+        let root = <&'static Page>::try_from(&binding)
             .ok()
             .map(|page| page.url.as_str())
             .unwrap_or("vmux://simulator");
@@ -100,8 +105,11 @@ impl TryFrom<&str> for SimulatorRoute {
     type Error = InvalidSimulatorRoute;
 
     fn try_from(url: &str) -> Result<Self, Self::Error> {
-        let root_url = vmux_feature::FeaturePageBinding::new(crate::Feature::MANIFEST, None)
-            .declaration()
+        let binding = FeaturePageBinding {
+            declaration: crate::Feature::MANIFEST,
+            selector: None,
+        };
+        let root_url = <&'static Page>::try_from(&binding)
             .ok()
             .map(|page| page.url.as_str())
             .ok_or(InvalidSimulatorRoute)?;

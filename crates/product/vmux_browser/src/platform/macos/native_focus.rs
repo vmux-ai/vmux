@@ -302,6 +302,20 @@ mod tests {
             self.app.world_mut().entity_mut(self.intent).insert(intent);
         }
 
+        fn focus_hosted(&mut self, surface: Entity) {
+            self.intent(HostFocusIntent {
+                kind: HostFocusTarget::HostedPane,
+                entity: Some(surface),
+            });
+        }
+
+        fn focus_layout(&mut self) {
+            self.intent(HostFocusIntent {
+                kind: HostFocusTarget::LayoutView,
+                entity: None,
+            });
+        }
+
         fn accept(&mut self) {
             self.app
                 .world_mut()
@@ -339,7 +353,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.app.update();
         fixture.accept();
         fixture.app.update();
@@ -354,7 +368,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
         fixture
@@ -374,7 +388,7 @@ mod tests {
         let second = fixture.window();
         let first_surface = fixture.surface(first, PagePlacement::Layout);
         let second_surface = fixture.surface(second, PagePlacement::Layout);
-        fixture.intent(HostFocusIntent::layout_view());
+        fixture.focus_layout();
         fixture.accept();
         fixture.app.world_mut().entity_mut(first).insert(Active);
         fixture.app.update();
@@ -403,7 +417,7 @@ mod tests {
         let first = fixture.window();
         let second = fixture.window();
         let surface = fixture.surface(first, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
         fixture
@@ -422,12 +436,12 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
-        fixture.intent(HostFocusIntent::winit_host());
+        fixture.intent(HostFocusIntent::default());
         fixture.app.update();
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.app.update();
         assert_eq!(fixture.calls(), [surface, surface]);
     }
@@ -437,7 +451,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
         fixture
@@ -460,7 +474,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.accept();
         fixture.app.update();
         let generation = fixture
@@ -484,7 +498,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.hold();
         fixture.app.update();
         let attempt = fixture.attempt();
@@ -512,7 +526,7 @@ mod tests {
         let mut fixture = FocusFixture::new();
         let window = fixture.window();
         let surface = fixture.surface(window, PagePlacement::Pane);
-        fixture.intent(HostFocusIntent::hosted_pane(surface));
+        fixture.focus_hosted(surface);
         fixture.hold();
         fixture.app.update();
         let attempt = fixture.attempt();

@@ -308,10 +308,10 @@ impl
                     continue;
                 }
                 if first_shortcut.is_none() {
-                    first_shortcut = Some(binding.shortcut.display());
+                    first_shortcut = Some(binding.shortcut.to_string());
                 }
                 if *source == Source::Settings && settings_shortcut.is_none() {
-                    settings_shortcut = Some(binding.shortcut.display());
+                    settings_shortcut = Some(binding.shortcut.to_string());
                 }
                 if let Shortcut::Direct(combo) = binding.shortcut {
                     if first_direct.is_none() {
@@ -327,7 +327,15 @@ impl
         let shortcut_label = settings_shortcut
             .or_else(|| definition.and_then(|def| def.shortcut_label.clone()))
             .or(first_shortcut)
-            .or_else(|| definition.map(Binding::shortcut_label))
+            .or_else(|| {
+                definition.map(|def| {
+                    Vec::<Binding>::from(def)
+                        .into_iter()
+                        .next()
+                        .map(|binding| binding.shortcut.to_string())
+                        .unwrap_or_default()
+                })
+            })
             .unwrap_or_default();
         let definition_accelerator = definition.and_then(|def| {
             def.accelerator.clone().or_else(|| {

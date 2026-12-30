@@ -36,7 +36,7 @@ pub use mcp_registry::{
     ApproveTrust, DeleteEntry, McpRegistryPlugin, MutationOutcome, ResolvedServers, SaveEntry,
 };
 #[cfg(feature = "host")]
-pub use mcp_sync::{Doctor, McpSyncError, Sync, SyncAgent};
+pub use mcp_sync::{Doctor, McpSyncError, Sync, SyncAgent, SyncRenderOutput};
 use vmux_feature::manifest::FeaturePlugin;
 pub use vmux_tool::{
     CONNECTORS_ROUTE, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted,

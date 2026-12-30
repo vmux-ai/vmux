@@ -96,8 +96,8 @@ pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-impl OpenRequest {
-    pub fn focused(url: Option<String>) -> Self {
+impl From<Option<String>> for OpenRequest {
+    fn from(url: Option<String>) -> Self {
         Self {
             origin: Entity::PLACEHOLDER,
             url,

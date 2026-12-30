@@ -199,7 +199,7 @@ impl<'a> FromIterator<&'a FeatureManifest> for AddressOptions {
     }
 }
 
-struct ValidFeatureManifest;
+pub(crate) struct ValidFeatureManifest;
 
 impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
     type Error = ManifestError;
@@ -207,7 +207,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
     fn try_from(manifest: &FeatureManifest) -> Result<Self, Self::Error> {
         let fail = ManifestError::ValidationFailed;
         if let Some(metadata) = &manifest.metadata {
-            metadata.validate().map_err(fail)?;
+            Self::try_from(metadata).map_err(fail)?;
         }
         if let Some(flag) = &manifest.flag
             && !Declaration::is_valid_key(flag)

@@ -5,8 +5,6 @@ use bevy_ecs::prelude::*;
 use vmux_api::JsonSchema;
 use vmux_ecs::JsonArguments;
 
-use super::runtime::CommandMessageBinding;
-
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CommandShortcut {
     pub chord: bool,
@@ -57,20 +55,8 @@ impl CommandDefinition {
         }
     }
 
-    pub fn message<T>(self) -> (Self, CommandMessageBinding<T>)
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        (self, CommandMessageBinding::default())
-    }
-
     pub fn hidden(mut self) -> Self {
         self.hidden = true;
-        self
-    }
-
-    pub fn native_menu(mut self, native_menu: bool) -> Self {
-        self.native_menu = native_menu;
         self
     }
 
@@ -83,17 +69,6 @@ impl CommandDefinition {
             chord: false,
             key: key.into(),
             when: when.map(Into::into),
-            repeatable: false,
-        };
-        self.shortcuts.push(shortcut);
-        self
-    }
-
-    pub fn chord(mut self, shortcut: impl Into<String>) -> Self {
-        let shortcut = CommandShortcut {
-            chord: true,
-            key: shortcut.into(),
-            when: None,
             repeatable: false,
         };
         self.shortcuts.push(shortcut);

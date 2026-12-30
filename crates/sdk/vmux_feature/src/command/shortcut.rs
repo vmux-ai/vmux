@@ -68,14 +68,6 @@ impl KeyCombo {
         value.parse().ok()
     }
 
-    pub fn code(&self) -> String {
-        format!("{:?}", self.key)
-    }
-
-    pub fn key_label(&self) -> String {
-        KeyLabel(self.key).to_string()
-    }
-
     pub fn from_stroke(stroke: &KeyStroke) -> Option<Self> {
         Self::try_from(stroke).ok()
     }
@@ -106,7 +98,7 @@ impl FromStr for KeyCombo {
                     if key.is_some() {
                         return Err(());
                     }
-                    let resolved = ResolvedKey::parse(part).ok_or(())?;
+                    let resolved = ResolvedKey::try_from(part)?;
                     key = Some(resolved.key);
                     modifiers.shift |= resolved.implicit_shift;
                 }
@@ -180,7 +172,7 @@ impl TryFrom<(KeyCombo, &str)> for ClaimedCombo {
             return Err(());
         }
         Ok(Self(ClaimedKey {
-            code: combo.code(),
+            code: format!("{:?}", combo.key),
             mods: KeyModifiers::from(combo.modifiers),
             command: command.to_string(),
         }))
@@ -207,7 +199,7 @@ impl TryFrom<&KeyStroke> for KeyCombo {
     }
 }
 
-struct KeyLabel(KeyCode);
+pub struct KeyLabel(pub KeyCode);
 
 impl fmt::Display for KeyLabel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -251,11 +243,11 @@ pub enum Shortcut {
     Chord(KeyCombo, KeyCombo),
 }
 
-impl Shortcut {
-    pub fn display(&self) -> String {
+impl fmt::Display for Shortcut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Direct(combo) => combo.to_string(),
-            Self::Chord(prefix, second) => format!("{prefix}, {second}"),
+            Self::Direct(combo) => combo.fmt(f),
+            Self::Chord(prefix, second) => write!(f, "{prefix}, {second}"),
         }
     }
 }
@@ -263,12 +255,6 @@ impl Shortcut {
 pub struct ResolvedKey {
     pub key: KeyCode,
     pub implicit_shift: bool,
-}
-
-impl ResolvedKey {
-    pub fn parse(value: &str) -> Option<Self> {
-        Self::try_from(value).ok()
-    }
 }
 
 impl TryFrom<&str> for ResolvedKey {

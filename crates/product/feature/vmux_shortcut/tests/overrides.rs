@@ -16,7 +16,8 @@ use vmux_ecs::page::{HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, UiEvent};
 use vmux_feature::command::{
-    CommandDefinition, CommandInvocation, KeyCombo, Keymap, Modifiers, ResolvedLocale,
+    CommandDefinition, CommandInvocation, CommandShortcut, KeyCombo, Keymap, Modifiers,
+    ResolvedLocale,
 };
 use vmux_i18n::Locale;
 use vmux_shortcut::{
@@ -81,8 +82,15 @@ struct OverridesFixture;
 
 impl OverridesFixture {
     fn definitions() -> Vec<CommandDefinition> {
+        let mut close_pane = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
+        close_pane.shortcuts.push(CommandShortcut {
+            chord: true,
+            key: "Ctrl+b, x".into(),
+            when: None,
+            repeatable: false,
+        });
         vec![
-            CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane").chord("Ctrl+b, x"),
+            close_pane,
             CommandDefinition::new("open_in_new_tab", "Open in New Tab", "Layout > Tab")
                 .direct("Super+t"),
             CommandDefinition::new("editor_action", "Editor Action", "Editor")

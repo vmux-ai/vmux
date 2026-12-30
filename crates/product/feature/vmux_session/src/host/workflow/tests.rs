@@ -32,18 +32,18 @@ fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {
         )"#,
     );
     assert!(
-        manifest.tools[0]
-            .pane_action
-            .as_ref()
-            .unwrap()
-            .matches_url("vmux://terminal/1")
+        PaneContextMatch::from((
+            manifest.tools[0].pane_action.as_ref().unwrap(),
+            "vmux://terminal/1",
+        ))
+        .0
     );
     assert!(
-        !manifest.tools[0]
-            .pane_action
-            .as_ref()
-            .unwrap()
-            .matches_url("https://example.com")
+        !PaneContextMatch::from((
+            manifest.tools[0].pane_action.as_ref().unwrap(),
+            "https://example.com",
+        ))
+        .0
     );
     app.world_mut().spawn(manifest);
     app.update();

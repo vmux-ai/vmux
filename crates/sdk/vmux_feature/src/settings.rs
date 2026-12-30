@@ -429,15 +429,6 @@ impl<T: SettingsSection> From<PhantomData<T>> for SettingsSectionDescriptor {
     }
 }
 
-impl SettingsSectionDescriptor {
-    pub fn owns_key(&self, key: &str) -> bool {
-        match self.key {
-            Some(owned) => owned == key,
-            None => self.root_keys.contains(&key),
-        }
-    }
-}
-
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SettingsLoadSet;
 
@@ -620,17 +611,20 @@ mod tests {
 
     #[test]
     fn settings_path_handles_nested_fields_and_arrays() {
-        let mut root = serde_json::json!({
-            "matrix": [[1, 2], [3, 4]],
-            "nested": {"leaf": "a"}
-        });
-        SettingsPath::try_from("matrix[0][1]")
-            .unwrap()
-            .set(&mut root, serde_json::json!(99))
-            .unwrap();
-        assert_eq!(root["matrix"][0][1], serde_json::json!(99));
+        let mut document = SettingsDocument {
+            values: serde_json::json!({
+                "matrix": [[1, 2], [3, 4]],
+                "nested": {"leaf": "a"}
+            })
+            .as_object()
+            .cloned()
+            .unwrap(),
+            ..Default::default()
+        };
+        let path = SettingsPath::try_from("matrix[0][1]").unwrap();
+        document = SettingsDocument::try_from((&path, &document, serde_json::json!(99))).unwrap();
+        assert_eq!(document.values["matrix"][0][1], serde_json::json!(99));
         let nested = SettingsPath::try_from("nested.leaf").unwrap();
-        assert_eq!(nested.top_key(), Some("nested"));
         assert_eq!(
             nested.0,
             vec![
