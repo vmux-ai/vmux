@@ -424,7 +424,7 @@ fn failed_diff_job_clears_loading_with_visible_error() {
             Repository::at(repo.path()),
             DiffJob {
                 path: PathBuf::new(),
-                scope: DiffScope::file(),
+                scope: DiffScope::FILE,
                 branch_paths: Vec::new(),
                 cached_source: None,
                 branch_source: PathBuf::new(),
@@ -613,7 +613,7 @@ fn running_diff_job_keeps_its_cancel_marker() {
             Repository::at(repo.path()),
             DiffJob {
                 path: file,
-                scope: DiffScope::file(),
+                scope: DiffScope::FILE,
                 branch_paths: Vec::new(),
                 cached_source: None,
                 branch_source: PathBuf::new(),
@@ -644,7 +644,7 @@ fn diff_job_emits_projected_viewport() {
         Repository::at(repo.path()),
         DiffJob {
             path: file,
-            scope: DiffScope::file(),
+            scope: DiffScope::FILE,
             branch_paths: Vec::new(),
             cached_source: None,
             branch_source: PathBuf::new(),
@@ -697,7 +697,7 @@ fn diff_on_non_repo_emits_empty_viewport() {
         Repository::at(dir.path()),
         DiffJob {
             path: file,
-            scope: DiffScope::file(),
+            scope: DiffScope::FILE,
             branch_paths: Vec::new(),
             cached_source: None,
             branch_source: PathBuf::new(),
@@ -765,7 +765,7 @@ fn markers_classify_modified_added_and_deleted_lines() {
         context(12),
     ];
 
-    let markers = DiffLineMarkers(&lines).collect();
+    let markers = Vec::<GitLineMarker>::from(DiffLineMarkers(&lines));
 
     assert!(markers.contains(&GitLineMarker {
         line: 2,

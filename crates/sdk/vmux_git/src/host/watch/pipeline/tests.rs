@@ -136,10 +136,10 @@ fn page_cleanup_preserves_editor_file_subscriptions() {
         .subscribe_file_now(editor, &file)
         .unwrap();
 
+    let mut watch = app.world_mut().non_send_mut::<GitWatch>();
     assert!(
-        app.world_mut()
-            .non_send_mut::<GitWatch>()
-            .take_page_subscription(editor)
+        super::super::TakenPageSubscription::from((&mut *watch, editor))
+            .0
             .is_none()
     );
 

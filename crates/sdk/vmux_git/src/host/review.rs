@@ -6,6 +6,7 @@ use vmux_ecs::{JobWake, UiEvent, UiPlugin, UiState, UiStatePlugin, UiStateWrite}
 
 use crate::host::runtime::{GitTask, Runtime};
 use crate::host::state::GitState;
+use crate::platform::{ConfiguredCommand, GhExecutable, PlatformQuery};
 use crate::review::{
     ReviewDraftAddRequest, ReviewDraftClearRequest, ReviewDraftComment, ReviewDraftRemoveRequest,
     ReviewRemoteComment, ReviewSubmitRequest, ReviewSyncRequest, ReviewToggleRequest,
@@ -13,7 +14,7 @@ use crate::review::{
 };
 
 use cli::GitHubCli;
-use parse::{GitHubPrSync, SyncedGitHubPr};
+use parse::SyncedGitHubPr;
 use payload::GitHubReviewPayload;
 
 mod cli;
@@ -161,7 +162,7 @@ fn on_toggle(
         && let Some(task) = runtime
             .interactive
             .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
-                GitHubPrSync(&repo_root).run(pr_override, cancel)
+                SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel))
             })
             .ok()
     {
@@ -213,7 +214,7 @@ fn on_sync(
     let Some(task) = runtime
         .interactive
         .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
-            GitHubPrSync(&repo_root).run(pr_override, cancel)
+            SyncedGitHubPr::try_from((repo_root.as_path(), pr_override, cancel))
         })
         .ok()
     else {
@@ -328,13 +329,12 @@ fn on_submit(
             merged.push(extra.clone());
         }
     }
-    let built = GitHubReviewPayload {
+    let built = <(u64, String)>::try_from(GitHubReviewPayload {
         pr_number: &payload.pr_number,
         event: &payload.event,
         summary: &payload.summary,
         comments: &merged,
-    }
-    .build();
+    });
     let (pr_number, json_body) = match built {
         Ok(value) => value,
         Err(error) => {
@@ -351,7 +351,22 @@ fn on_submit(
     let Ok(task) = runtime
         .interactive
         .try_spawn_with_cancel(wake, move |cancel| {
-            GitHubCli(submit_root, cancel).submit_review(pr_number, &json_body)
+            let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews");
+            let mut command =
+                crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
+            let _ = ConfiguredCommand::from(&mut command);
+            command
+                .current_dir(&submit_root)
+                .env("GH_PROMPT_DISABLED", "1")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .args(["api", &endpoint, "--method", "POST", "--input", "-"]);
+            GitHubCli::try_from((
+                command,
+                Some(json_body.as_str()),
+                GitHubCli::TIMEOUT,
+                &cancel,
+            ))
+            .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
         })
     else {
         state.error = "Git runtime worker pool is unavailable".to_string();
@@ -392,7 +407,13 @@ fn poll_submit_tasks(
                     if !state.syncing
                         && let Ok(sync_task) = runtime.interactive.try_spawn_with_cancel(
                             wake.as_deref().map(|w| w.0.clone()),
-                            move |cancel| GitHubPrSync(&repo_root).run(Some(pr_number), cancel),
+                            move |cancel| {
+                                SyncedGitHubPr::try_from((
+                                    repo_root.as_path(),
+                                    Some(pr_number),
+                                    cancel,
+                                ))
+                            },
                         )
                     {
                         state.syncing = true;
@@ -491,13 +512,12 @@ mod tests {
             side: "RIGHT".to_string(),
             body: "Check error handling here.".to_string(),
         }];
-        let (pr, body) = GitHubReviewPayload {
+        let (pr, body) = <(u64, String)>::try_from(GitHubReviewPayload {
             pr_number: "#123",
             event: "REQUEST_CHANGES",
             summary: "Please address inline notes.",
             comments: &comments,
-        }
-        .build()
+        })
         .unwrap();
         assert_eq!(pr, 123);
         assert!(body.contains("\"event\":\"REQUEST_CHANGES\""));
@@ -508,23 +528,21 @@ mod tests {
         assert!(body.contains("\"body\":\"Check error handling here.\""));
 
         assert!(
-            GitHubReviewPayload {
+            <(u64, String)>::try_from(GitHubReviewPayload {
                 pr_number: "abc",
                 event: "COMMENT",
                 summary: "hi",
                 comments: &[],
-            }
-            .build()
+            })
             .is_err()
         );
         assert!(
-            GitHubReviewPayload {
+            <(u64, String)>::try_from(GitHubReviewPayload {
                 pr_number: "10",
                 event: "COMMENT",
                 summary: "",
                 comments: &[],
-            }
-            .build()
+            })
             .is_err()
         );
     }

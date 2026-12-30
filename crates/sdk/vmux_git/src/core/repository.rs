@@ -13,11 +13,9 @@ use crate::platform::IndexPathSpec;
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) use branch_files::BranchFiles;
+pub(crate) use catalog::CatalogPage;
 #[cfg(feature = "ui")]
-pub(crate) use branch_paths::BranchPaths;
-pub(crate) use catalog::GitCatalogPage;
-#[cfg(feature = "ui")]
-pub(crate) use catalog::{BranchFilesCatalog, RepositorySummary};
+pub(crate) use catalog::{BranchFilesCatalog, GitCatalogPage, RepositorySummary};
 pub use operations::WorkingTreeOperations;
 #[cfg(feature = "ui")]
 pub(crate) use review_diff::DiffSource;
@@ -102,15 +100,26 @@ impl RepositoryQuery<'_> {
         Ok((Repository(repo_root), git_dir != common_dir))
     }
 
-    pub fn has_repository(self) -> bool {
-        PathBuf::from(StartDir(self.0))
+    pub fn status(self, file: &Path) -> Result<GitFileStatus, GitError> {
+        CatalogPage::<GitFileStatus>::try_from((self.0, [file.to_path_buf()].as_slice()))?
+            .entries
+            .pop()
+            .ok_or_else(|| GitError("missing git status result".into()))
+    }
+}
+
+impl From<RepositoryQuery<'_>> for bool {
+    fn from(query: RepositoryQuery<'_>) -> Self {
+        PathBuf::from(StartDir(query.0))
             .ancestors()
             .any(|directory| directory.join(".git").exists())
     }
+}
 
-    pub fn non_repository_status(self) -> GitFileStatus {
-        GitFileStatus {
-            path: self.0.to_string_lossy().into_owned(),
+impl From<RepositoryQuery<'_>> for GitFileStatus {
+    fn from(query: RepositoryQuery<'_>) -> Self {
+        Self {
+            path: query.0.to_string_lossy().into_owned(),
             branch: String::new(),
             ahead: 0,
             behind: 0,
@@ -120,15 +129,13 @@ impl RepositoryQuery<'_> {
             repo_root: String::new(),
         }
     }
+}
 
-    pub fn status(self, file: &Path) -> Result<GitFileStatus, GitError> {
-        GitCatalogPage::statuses(self.0, &[file.to_path_buf()])?
-            .pop()
-            .ok_or_else(|| GitError("missing git status result".into()))
-    }
+impl TryFrom<RepositoryQuery<'_>> for Vec<FileGitBranch> {
+    type Error = GitError;
 
-    pub fn file_branches(self) -> Result<Vec<FileGitBranch>, GitError> {
-        Ok(CheckoutInfo::try_from(self.0)?
+    fn try_from(query: RepositoryQuery<'_>) -> Result<Self, Self::Error> {
+        Ok(CheckoutInfo::try_from(query.0)?
             .branch_holders()?
             .into_iter()
             .map(|branch| {
@@ -140,10 +147,14 @@ impl RepositoryQuery<'_> {
             })
             .collect())
     }
+}
 
-    pub fn dirty_paths(self) -> Result<HashSet<String>, GitError> {
+impl TryFrom<RepositoryQuery<'_>> for HashSet<String> {
+    type Error = GitError;
+
+    fn try_from(query: RepositoryQuery<'_>) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) = GitCommand::read_bytes(
-            self.0,
+            query.0,
             &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
         )?;
         if !ok {
@@ -262,11 +273,11 @@ impl From<(&Path, &str)> for BranchIsCurrent {
 }
 
 #[cfg(any(feature = "ui", test))]
-struct GitBranchFileEntries<'a>(&'a Path);
+pub(super) struct GitBranchFileEntries(pub(super) Vec<BranchFileEntry>);
 
 #[cfg(any(feature = "ui", test))]
-impl GitBranchFileEntries<'_> {
-    fn parse(&self, output: &[u8]) -> Vec<BranchFileEntry> {
+impl From<(&Path, &[u8])> for GitBranchFileEntries {
+    fn from((prefix, output): (&Path, &[u8])) -> Self {
         let fields = output
             .split(|byte| *byte == 0)
             .filter(|field| !field.is_empty())
@@ -295,10 +306,10 @@ impl GitBranchFileEntries<'_> {
             }
             let previous = moved.then_some(fields[index + 1]);
             let path = fields[index + needed - 1];
-            entries.push(BranchFileEntry::from((self.0, path, previous, change)));
+            entries.push(BranchFileEntry::from((prefix, path, previous, change)));
             index += needed;
         }
-        entries
+        Self(entries)
     }
 }
 

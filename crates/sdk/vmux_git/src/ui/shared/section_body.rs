@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationItem, AnnotationStatus, AnnotationUiState,
 };
+use vmux_ui::animation::Height;
 use vmux_ui::hooks::use_ui_state;
 
 use crate::event::{DiffLine, GitDiffRow, GitDiffViewport};
@@ -62,18 +63,47 @@ pub(super) fn DiffVirtualItemView(
                     placeholder,
                     collapsed,
                     viewed,
-                    on_viewed_change: move |checked| viewed_state.toggle_viewed(
-                        viewed_key.clone(),
-                        fingerprint,
-                        checked,
-                        &viewed_height,
-                        &viewed_identity,
-                        onviewedchange,
-                    ),
-                    on_toggle_collapse: move |_| collapse_state.toggle_collapsed(
-                        &collapse_key,
-                        &height_element,
-                    ),
+                    on_viewed_change: move |checked| {
+                        Height::transition(&viewed_height);
+                        let mut viewed_files = viewed_state.viewed_files;
+                        let mut collapsed_files = viewed_state.collapsed_files;
+                        let mut viewed = viewed_files.write();
+                        let mut collapsed = collapsed_files.write();
+                        if checked {
+                            if let Some(fp) = fingerprint {
+                                viewed.0.insert(viewed_key.clone(), fp);
+                            }
+                            collapsed.insert(viewed_key.clone());
+                        } else {
+                            viewed.0.remove(&viewed_key);
+                            collapsed.remove(&viewed_key);
+                        }
+                        if let Some(handler) = onviewedchange {
+                            let count = viewed_state
+                                .layout_cache
+                                .borrow()
+                                .layout
+                                .sections
+                                .iter()
+                                .filter(|section| !section.placeholder)
+                                .filter_map(|section| section.file_path.as_deref())
+                                .filter(|path| {
+                                    viewed
+                                        .0
+                                        .contains_key(&format!("{viewed_identity}\0{path}"))
+                                })
+                                .count();
+                            handler.call(count);
+                        }
+                    },
+                    on_toggle_collapse: move |_| {
+                        Height::transition(&height_element);
+                        let mut collapsed_files = collapse_state.collapsed_files;
+                        let mut files = collapsed_files.write();
+                        if !files.remove(&collapse_key) {
+                            files.insert(collapse_key.clone());
+                        }
+                    },
                 }
             }
         }
@@ -221,7 +251,7 @@ fn DiffAnnotatedLine(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DiffNextRequestKey {
     pub(super) generation: u64,
     pub(super) revision: u64,
@@ -240,16 +270,6 @@ impl From<&GitDiffViewport> for DiffNextRequestKey {
 pub(super) struct DiffNextRequest {
     pub(super) next: Cell<Option<DiffNextRequestKey>>,
     pub(super) seek: RefCell<Option<(DiffNextRequestKey, String)>>,
-}
-
-impl DiffNextRequest {
-    pub(super) fn claim(&self, key: DiffNextRequestKey) -> bool {
-        if self.next.get() == Some(key) {
-            return false;
-        }
-        self.next.set(Some(key));
-        true
-    }
 }
 
 pub(super) struct DiffRowHeight(pub(super) GitDiffRow, pub(super) bool);

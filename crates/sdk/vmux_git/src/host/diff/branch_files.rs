@@ -156,17 +156,12 @@ fn load_next(
         return;
     }
     let offset = state.snapshot.branch_files.len();
-    let page = query.catalog.page(offset, GitBranchFilesQuery::PAGE_SIZE);
+    let page = BranchFilesPagePatch::from((&query.catalog, offset, GitBranchFilesQuery::PAGE_SIZE));
     let patch = BranchFilesPatch {
         reference: query.reference.clone(),
         base_ref: None,
         diff_paths: None,
-        page: Some(BranchFilesPagePatch {
-            offset: u32::try_from(offset).unwrap_or(u32::MAX),
-            files: page.files,
-            total: page.total,
-            has_more: page.has_more,
-        }),
+        page: Some(page),
         diff_loading: None,
         loading: false,
         error: String::new(),

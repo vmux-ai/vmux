@@ -97,7 +97,7 @@ mod tests {
             Repository::at(repo_root.clone()),
             DiffJob {
                 path: repo_root.join("file.rs"),
-                scope: DiffScope::file(),
+                scope: DiffScope::FILE,
                 branch_paths: Vec::new(),
                 cached_source: None,
                 branch_source: PathBuf::new(),
@@ -151,7 +151,7 @@ mod tests {
                         repo_root: "/repo".into(),
                         path: "/repo/a.rs".into(),
                         path_bytes: Vec::new(),
-                        scope: DiffScope::file(),
+                        scope: DiffScope::FILE,
                     },
                     generation: 3,
                     revision: 0,

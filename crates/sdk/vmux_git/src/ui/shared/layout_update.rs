@@ -100,15 +100,6 @@ impl
     }
 }
 
-impl DiffLayout {
-    pub(super) fn file_paths(&self) -> impl Iterator<Item = &str> {
-        self.sections
-            .iter()
-            .filter(|section| !section.placeholder)
-            .filter_map(|section| section.file_path.as_deref())
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DiffFingerprint(u64);
 
@@ -236,52 +227,15 @@ impl DiffDerivedCache {
 #[derive(Clone, Default)]
 pub(super) struct ViewedFiles(pub(super) HashMap<String, DiffFingerprint>);
 
-impl ViewedFiles {
-    pub(super) fn count<'a>(&self, identity: &str, paths: impl Iterator<Item = &'a str>) -> usize {
-        paths
-            .filter(|path| {
-                let key = format!("{identity}\0{path}");
-                self.0.contains_key(&key)
-            })
-            .count()
-    }
-
-    #[cfg(test)]
-    pub(super) fn contains(&self, key: &str, fingerprint: Option<DiffFingerprint>) -> bool {
-        fingerprint.is_some_and(|fingerprint| self.0.get(key) == Some(&fingerprint))
-    }
-
-    #[cfg(test)]
-    pub(super) fn insert(&mut self, key: String, fingerprint: Option<DiffFingerprint>) {
-        if let Some(fingerprint) = fingerprint {
-            self.0.insert(key, fingerprint);
-        }
-    }
-
-    pub(super) fn toggle(
-        &mut self,
-        key: String,
-        fingerprint: Option<DiffFingerprint>,
-        checked: bool,
-        collapsed: &mut HashSet<String>,
-    ) {
-        if checked {
-            if let Some(fingerprint) = fingerprint {
-                self.0.insert(key.clone(), fingerprint);
-            }
-            collapsed.insert(key);
-        } else {
-            self.0.remove(&key);
-            collapsed.remove(&key);
-        }
-    }
-
-    pub(super) fn reconcile(
-        &mut self,
-        identity: &str,
-        layout: &DiffLayout,
-        collapsed: &mut HashSet<String>,
-    ) {
+impl From<(ViewedFiles, &str, &DiffLayout, &mut HashSet<String>)> for ViewedFiles {
+    fn from(
+        (mut viewed, identity, layout, collapsed): (
+            ViewedFiles,
+            &str,
+            &DiffLayout,
+            &mut HashSet<String>,
+        ),
+    ) -> Self {
         for section in &layout.sections {
             let Some(path) = section.file_path.as_ref() else {
                 continue;
@@ -290,14 +244,15 @@ impl ViewedFiles {
                 continue;
             };
             let key = format!("{identity}\0{path}");
-            let changed = self
+            let changed = viewed
                 .0
                 .get(&key)
-                .is_some_and(|viewed| *viewed != fingerprint);
+                .is_some_and(|current| *current != fingerprint);
             if changed {
-                self.0.remove(&key);
+                viewed.0.remove(&key);
                 collapsed.remove(&key);
             }
         }
+        viewed
     }
 }

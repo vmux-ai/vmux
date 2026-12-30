@@ -15,17 +15,12 @@ use crate::event::{BranchEntry, GitFileStatus, RepositorySnapshot};
 use crate::event::{CommitEntry, GitCatalog, StashEntry, TagEntry};
 #[cfg(feature = "ui")]
 use crate::host::watch::GitWatchSubscription;
+#[cfg(any(feature = "ui", test))]
+use crate::state::BranchFilesPagePatch;
 
 #[cfg(feature = "ui")]
 use super::snapshot::{RemoteBranches, RepositoryStashes, RepositoryTags};
 use super::{GitError, ResolvedRepoPath};
-
-#[cfg(any(feature = "ui", test))]
-pub(crate) struct BranchFilesPage {
-    pub(crate) files: Vec<BranchFileEntry>,
-    pub(crate) total: u32,
-    pub(crate) has_more: bool,
-}
 
 #[derive(Clone)]
 pub(crate) struct RepositorySummary {
@@ -34,6 +29,7 @@ pub(crate) struct RepositorySummary {
     pub(crate) watch: GitWatchSubscription,
 }
 
+#[cfg(feature = "ui")]
 pub(crate) enum GitCatalogPage {
     #[cfg(feature = "ui")]
     LocalBranches(Vec<BranchEntry>, bool),
@@ -47,19 +43,18 @@ pub(crate) enum GitCatalogPage {
     Stashes(Vec<StashEntry>, bool),
 }
 
-impl GitCatalogPage {
-    #[cfg(feature = "ui")]
-    pub(crate) fn load(
-        path: &Path,
-        catalog: GitCatalog,
-        current_branch: &str,
-        offset: usize,
-        limit: usize,
-    ) -> Result<Self, GitError> {
+#[cfg(feature = "ui")]
+impl TryFrom<(&Path, GitCatalog, &str, usize, usize)> for GitCatalogPage {
+    type Error = GitError;
+
+    fn try_from(
+        (path, catalog, current_branch, offset, limit): (&Path, GitCatalog, &str, usize, usize),
+    ) -> Result<Self, Self::Error> {
         match catalog {
             GitCatalog::LocalBranches => {
-                let page =
-                    CatalogPage::from((BranchEntry::local(path, current_branch)?, offset, limit));
+                let branches =
+                    CatalogPage::<BranchEntry>::try_from((path, current_branch))?.entries;
+                let page = CatalogPage::from((branches, offset, limit));
                 Ok(Self::LocalBranches(page.entries, page.has_more))
             }
             GitCatalog::RemoteBranches => {
@@ -80,8 +75,18 @@ impl GitCatalogPage {
             }
         }
     }
+}
 
-    pub(crate) fn statuses(path: &Path, files: &[PathBuf]) -> Result<Vec<GitFileStatus>, GitError> {
+pub(crate) struct CatalogPage<T> {
+    pub(crate) entries: Vec<T>,
+    #[cfg(feature = "ui")]
+    pub(crate) has_more: bool,
+}
+
+impl TryFrom<(&Path, &[PathBuf])> for CatalogPage<GitFileStatus> {
+    type Error = GitError;
+
+    fn try_from((path, files): (&Path, &[PathBuf])) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) = GitCommand::read_bytes(
             path,
             &[
@@ -97,7 +102,7 @@ impl GitCatalogPage {
         }
         let repo_root = path.to_string_lossy().into_owned();
         let parsed = parse::ParsedStatuses::parse(&stdout);
-        Ok(files
+        let entries = files
             .iter()
             .map(|file| {
                 let target = ResolvedRepoPath::from((path, file.as_path())).0;
@@ -112,14 +117,13 @@ impl GitCatalogPage {
                     repo_root: repo_root.clone(),
                 }
             })
-            .collect())
+            .collect();
+        Ok(Self {
+            entries,
+            #[cfg(feature = "ui")]
+            has_more: false,
+        })
     }
-}
-
-pub(super) struct CatalogPage<T> {
-    pub(super) entries: Vec<T>,
-    #[cfg(feature = "ui")]
-    pub(super) has_more: bool,
 }
 
 #[cfg(feature = "ui")]
@@ -133,84 +137,40 @@ impl<T> From<(Vec<T>, usize, usize)> for CatalogPage<T> {
 
 #[cfg(any(feature = "ui", test))]
 #[derive(Clone, Default)]
-pub(crate) struct BranchFilesCatalog(pub(super) Arc<BranchFilesCatalogData>);
+pub(crate) struct BranchFilesCatalog(pub(crate) Arc<BranchFilesCatalogData>);
 
 #[cfg(any(feature = "ui", test))]
 #[derive(Default)]
-pub(super) struct BranchFilesCatalogData {
-    pub(super) files: Vec<BranchFileEntry>,
+pub(crate) struct BranchFilesCatalogData {
+    pub(crate) files: Vec<BranchFileEntry>,
     #[cfg(feature = "ui")]
-    pub(super) source: PathBuf,
+    pub(crate) source: PathBuf,
     #[cfg(feature = "ui")]
-    pub(super) base_ref: String,
+    pub(crate) base_ref: String,
     #[cfg(feature = "ui")]
-    pub(super) merge_base: String,
+    pub(crate) merge_base: String,
 }
 
 #[cfg(any(feature = "ui", test))]
+impl From<(&BranchFilesCatalog, usize, usize)> for BranchFilesPagePatch {
+    fn from((catalog, offset, limit): (&BranchFilesCatalog, usize, usize)) -> Self {
+        let end = offset.saturating_add(limit).min(catalog.0.files.len());
+        Self {
+            offset: u32::try_from(offset).unwrap_or(u32::MAX),
+            files: catalog
+                .0
+                .files
+                .get(offset..end)
+                .unwrap_or_default()
+                .to_vec(),
+            total: u32::try_from(catalog.0.files.len()).unwrap_or(u32::MAX),
+            has_more: end < catalog.0.files.len(),
+        }
+    }
+}
+
+#[cfg(all(feature = "ui", test))]
 impl BranchFilesCatalog {
-    pub(crate) fn page(&self, offset: usize, limit: usize) -> BranchFilesPage {
-        let end = offset.saturating_add(limit).min(self.0.files.len());
-        BranchFilesPage {
-            files: self.0.files.get(offset..end).unwrap_or_default().to_vec(),
-            total: u32::try_from(self.0.files.len()).unwrap_or(u32::MAX),
-            has_more: end < self.0.files.len(),
-        }
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn len(&self) -> usize {
-        self.0.files.len()
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn path(&self, index: usize) -> Option<&[u8]> {
-        self.0
-            .files
-            .get(index)
-            .map(|entry| entry.path_bytes.as_slice())
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn contains(&self, path: &[u8]) -> bool {
-        self.position(path).is_some()
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn position(&self, path: &[u8]) -> Option<usize> {
-        for (index, entry) in self.0.files.iter().enumerate() {
-            if entry.path_bytes == path {
-                return Some(index);
-            }
-        }
-        None
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn path_labels(&self) -> Vec<String> {
-        self.0
-            .files
-            .iter()
-            .map(|entry| entry.path.clone())
-            .collect()
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn source(&self) -> &Path {
-        &self.0.source
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn merge_base(&self) -> &str {
-        &self.0.merge_base
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn base_ref(&self) -> &str {
-        &self.0.base_ref
-    }
-
-    #[cfg(all(feature = "ui", test))]
     pub(crate) fn for_paths(paths: Vec<Vec<u8>>) -> Self {
         Self(Arc::new(BranchFilesCatalogData {
             files: paths
@@ -228,8 +188,10 @@ impl BranchFilesCatalog {
     }
 }
 
-impl BranchEntry {
-    pub(super) fn local(root: &Path, current: &str) -> Result<Vec<Self>, GitError> {
+impl TryFrom<(&Path, &str)> for CatalogPage<BranchEntry> {
+    type Error = GitError;
+
+    fn try_from((root, current): (&Path, &str)) -> Result<Self, Self::Error> {
         let checkout = CheckoutInfo::try_from(root)?;
         let mut holders = checkout.branch_holders()?;
         if let Some(holder) = holders.iter_mut().find(|holder| holder.branch == current)
@@ -268,7 +230,7 @@ impl BranchEntry {
             let BranchRelation(ahead, behind) = BranchRelation::from(fields[4]);
             let holder = holders.get(fields[0]);
             let change = holder.map(|holder| holder.change).unwrap_or_default();
-            branches.push(Self {
+            branches.push(BranchEntry {
                 name: fields[0].to_string(),
                 current: fields[1] == "*",
                 upstream: fields[2].to_string(),
@@ -285,7 +247,7 @@ impl BranchEntry {
             });
         }
         if branches.is_empty() && !current.is_empty() && current != "(detached)" {
-            branches.push(Self {
+            branches.push(BranchEntry {
                 name: current.to_string(),
                 current: true,
                 upstream: String::new(),
@@ -299,7 +261,11 @@ impl BranchEntry {
             });
         }
         branches.sort_by_key(|branch| (!branch.current, branch.checkout.is_empty()));
-        Ok(branches)
+        Ok(Self {
+            entries: branches,
+            #[cfg(feature = "ui")]
+            has_more: false,
+        })
     }
 }
 

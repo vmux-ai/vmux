@@ -79,7 +79,7 @@ impl TryFrom<(&Path, &str, &Path, &str)> for BranchFileEntries {
                 &String::from_utf8_lossy(&output.stderr),
             ));
         }
-        let mut files = GitBranchFileEntries(prefix).parse(&output.stdout);
+        let mut files = GitBranchFileEntries::from((prefix, output.stdout.as_slice())).0;
         if current {
             let (untracked, stderr, ok) = GitCommand::read_bytes(
                 root,

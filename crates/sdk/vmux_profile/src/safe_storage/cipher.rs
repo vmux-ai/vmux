@@ -15,7 +15,7 @@ const MCP_CONTEXT: &[u8] = b"vmux-safe-storage-mcp-v1";
 const ACCOUNT_CONTEXT: &[u8] = b"vmux-safe-storage-account-v1";
 const VAULT_CONTEXT: &[u8] = b"vmux-safe-storage-vault-wrap-v1";
 
-pub(super) struct SafeStorageCipher {
+pub(crate) struct SafeStorageCipher {
     root: RootKey,
 }
 
@@ -40,7 +40,7 @@ impl<const N: usize> TryFrom<(&RootKey, &[u8], &[u8])> for DerivedBytes<N> {
 
     fn try_from((root, label, context): (&RootKey, &[u8], &[u8])) -> Result<Self, Self::Error> {
         let mut output = [0_u8; N];
-        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT).extract(root.as_bytes());
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT).extract(&*root.0);
         let info = [label, context];
         let output_key = prk
             .expand(&info, DerivedKeyLength(output.len()))
@@ -126,7 +126,7 @@ impl TryFrom<&SafeStorageCipher> for BrowserKey {
     fn try_from(cipher: &SafeStorageCipher) -> Result<Self, Self::Error> {
         let derived =
             DerivedBytes::<BROWSER_KEY_LENGTH>::try_from((&cipher.root, BROWSER_CONTEXT, &[][..]))?;
-        Ok(Self::new(derived.0))
+        Ok(Self(Zeroizing::new(derived.0)))
     }
 }
 
@@ -137,7 +137,7 @@ impl TryFrom<(&SafeStorageCipher, &[u8], &[u8])> for DataKey {
         (cipher, label, context): (&SafeStorageCipher, &[u8], &[u8]),
     ) -> Result<Self, Self::Error> {
         let derived = DerivedBytes::<DATA_KEY_LENGTH>::try_from((&cipher.root, label, context))?;
-        Ok(Self::new(derived.0))
+        Ok(Self(Zeroizing::new(derived.0)))
     }
 }
 
@@ -150,7 +150,7 @@ impl TryFrom<(&SafeStorageCipher, &str)> for VaultWrappingKey {
             VAULT_CONTEXT,
             vault_id.as_bytes(),
         ))?;
-        Ok(Self::new(derived.0))
+        Ok(Self(Zeroizing::new(derived.0)))
     }
 }
 
@@ -163,8 +163,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedMcp {
         (cipher, account, plaintext): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = DataKey::try_from((cipher, MCP_CONTEXT, &[][..]))?;
-        SealedBytes::try_from((key.as_bytes(), account.as_bytes(), plaintext))
-            .map(|sealed| Self(sealed.0))
+        SealedBytes::try_from((&*key.0, account.as_bytes(), plaintext)).map(|sealed| Self(sealed.0))
     }
 }
 
@@ -177,12 +176,11 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedMcp {
         (cipher, account, envelope): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = DataKey::try_from((cipher, MCP_CONTEXT, &[][..]))?;
-        OpenedBytes::try_from((key.as_bytes(), account.as_bytes(), envelope))
-            .map(|opened| Self(opened.0))
+        OpenedBytes::try_from((&*key.0, account.as_bytes(), envelope)).map(|opened| Self(opened.0))
     }
 }
 
-pub(super) struct SealedAccount(pub(super) Vec<u8>);
+pub(crate) struct SealedAccount(pub(crate) Vec<u8>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedAccount {
     type Error = SafeStorageError;
@@ -191,12 +189,11 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedAccount {
         (cipher, scope, plaintext): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = DataKey::try_from((cipher, ACCOUNT_CONTEXT, &[][..]))?;
-        SealedBytes::try_from((key.as_bytes(), scope.as_bytes(), plaintext))
-            .map(|sealed| Self(sealed.0))
+        SealedBytes::try_from((&*key.0, scope.as_bytes(), plaintext)).map(|sealed| Self(sealed.0))
     }
 }
 
-pub(super) struct OpenedAccount(pub(super) Zeroizing<Vec<u8>>);
+pub(crate) struct OpenedAccount(pub(crate) Zeroizing<Vec<u8>>);
 
 impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedAccount {
     type Error = SafeStorageError;
@@ -205,8 +202,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedAccount {
         (cipher, scope, envelope): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = DataKey::try_from((cipher, ACCOUNT_CONTEXT, &[][..]))?;
-        OpenedBytes::try_from((key.as_bytes(), scope.as_bytes(), envelope))
-            .map(|opened| Self(opened.0))
+        OpenedBytes::try_from((&*key.0, scope.as_bytes(), envelope)).map(|opened| Self(opened.0))
     }
 }
 
@@ -219,7 +215,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for WrappedVaultKey {
         (cipher, vault_id, plaintext): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = VaultWrappingKey::try_from((cipher, vault_id))?;
-        SealedBytes::try_from((key.as_bytes(), vault_id.as_bytes(), plaintext))
+        SealedBytes::try_from((&*key.0, vault_id.as_bytes(), plaintext))
             .map(|sealed| Self(sealed.0))
     }
 }
@@ -233,8 +229,7 @@ impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for UnwrappedVaultKey {
         (cipher, vault_id, envelope): (&SafeStorageCipher, &str, &[u8]),
     ) -> Result<Self, Self::Error> {
         let key = VaultWrappingKey::try_from((cipher, vault_id))?;
-        OpenedBytes::try_from((key.as_bytes(), vault_id.as_bytes(), envelope))
-            .map(|opened| Self(opened.0))
+        OpenedBytes::try_from((&*key.0, vault_id.as_bytes(), envelope)).map(|opened| Self(opened.0))
     }
 }
 
@@ -249,7 +244,7 @@ mod tests {
             for (index, byte) in root.iter_mut().enumerate() {
                 *byte = index as u8;
             }
-            Self::from(RootKey::new(root))
+            Self::from(RootKey(Zeroizing::new(root)))
         }
     }
 
@@ -261,9 +256,9 @@ mod tests {
         let first_vault = VaultWrappingKey::try_from((&cipher, "first")).unwrap();
         let second_vault = VaultWrappingKey::try_from((&cipher, "second")).unwrap();
 
-        assert_ne!(browser.as_bytes().as_slice(), mcp.as_bytes().as_slice());
-        assert_ne!(mcp.as_bytes(), first_vault.as_bytes());
-        assert_ne!(first_vault.as_bytes(), second_vault.as_bytes());
+        assert_ne!(browser.as_bytes().as_slice(), mcp.0.as_slice());
+        assert_ne!(&*mcp.0, &*first_vault.0);
+        assert_ne!(&*first_vault.0, &*second_vault.0);
     }
 
     #[test]

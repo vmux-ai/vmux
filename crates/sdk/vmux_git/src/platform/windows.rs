@@ -32,9 +32,11 @@ impl From<&mut Command> for ConfiguredCommand {
 
 impl From<PlatformQuery> for GitExecutable {
     fn from(_: PlatformQuery) -> Self {
+        let lookup = WindowsGitToolLookup::from("git");
         Self(
-            WindowsGitToolLookup::from_env("git")
-                .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
+            Vec::<PathBuf>::from(&lookup)
+                .into_iter()
+                .find(|candidate| candidate.is_file())
                 .map(PathBuf::into_os_string)
                 .unwrap_or_else(|| OsString::from("git.exe")),
         )
@@ -44,9 +46,11 @@ impl From<PlatformQuery> for GitExecutable {
 #[cfg(feature = "ui")]
 impl From<PlatformQuery> for GhExecutable {
     fn from(_: PlatformQuery) -> Self {
+        let lookup = WindowsGitToolLookup::from("gh");
         Self(
-            WindowsGitToolLookup::from_env("gh")
-                .resolve_with(|candidate| candidate.is_file().then(|| candidate.to_path_buf()))
+            Vec::<PathBuf>::from(&lookup)
+                .into_iter()
+                .find(|candidate| candidate.is_file())
                 .map(PathBuf::into_os_string)
                 .unwrap_or_else(|| OsString::from("gh.exe")),
         )
@@ -159,7 +163,7 @@ impl From<&[u8]> for PlatformPath {
 
 impl From<&Path> for IndexPathSpec {
     fn from(target: &Path) -> Self {
-        Self(WindowsGitPath::from(target).index_path_spec())
+        Self(OsString::from(&WindowsGitPath::from(target)))
     }
 }
 

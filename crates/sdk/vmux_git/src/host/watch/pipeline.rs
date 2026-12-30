@@ -29,7 +29,7 @@ use super::GitSubscriptionKind;
 use super::deadline::{SubscriptionDeadline, SubscriptionRetryDeadline};
 use super::info::RepoInfoCache;
 use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
-use super::{GitWatch, GitWatchOwners, WatchPhaseSet};
+use super::{GitWatch, GitWatchOwners, WatchDirty, WatchPhaseSet};
 
 pub(super) struct WatchPipelinePlugin;
 
@@ -117,7 +117,7 @@ impl Command for RequestWatchRefresh {
             let revision = revision.0;
             world.spawn((
                 GitJob::new(self.entity),
-                RepositoryRequestIdentity::capture(Path::new(&path)),
+                RepositoryRequestIdentity::from(Path::new(&path)),
                 RepositoryJob {
                     path: path.into(),
                     refresh_catalogs: self.refresh_catalogs,
@@ -200,7 +200,9 @@ fn sync_page_subscriptions(
             continue;
         }
         let path = PathBuf::from(&state.snapshot.workspace);
-        if path.as_os_str().is_empty() || watch_handle.has_page_subscription(entity, &path) {
+        if path.as_os_str().is_empty()
+            || WatchDirty::from((&*watch_handle, entity, path.as_path())).0
+        {
             continue;
         }
         if repository_jobs.iter().any(|job| job.webview == entity) {
@@ -211,7 +213,7 @@ fn sync_page_subscriptions(
         revision.0 = revision.0.wrapping_add(1).max(1);
         commands.spawn((
             GitJob::new(entity),
-            RepositoryRequestIdentity::capture(&path),
+            RepositoryRequestIdentity::from(path.as_path()),
             RepositoryJob {
                 path,
                 refresh_catalogs: true,
@@ -271,13 +273,11 @@ fn sync_retry_deadline(
     let Ok(deadline_entity) = deadlines.single() else {
         return;
     };
-    match watch.next_retry_at() {
-        Some(next_retry) => {
-            commands
-                .entity(deadline_entity)
-                .try_insert(Deadline::<SubscriptionRetryDeadline>::at(next_retry));
+    match Deadline::<SubscriptionRetryDeadline>::try_from(&*watch) {
+        Ok(deadline) => {
+            commands.entity(deadline_entity).try_insert(deadline);
         }
-        None => {
+        Err(()) => {
             commands
                 .entity(deadline_entity)
                 .try_remove::<Deadline<SubscriptionRetryDeadline>>();
@@ -366,7 +366,7 @@ fn drain(
             continue;
         }
         for (path, _) in &batch.changes {
-            if watch.matches_watched_path(path) {
+            if WatchDirty::from((&*watch, path.as_path())).0 {
                 changed.insert(repo_info.store.index.canonical_path(path));
             }
         }

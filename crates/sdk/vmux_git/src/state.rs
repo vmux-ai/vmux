@@ -1,3 +1,5 @@
+use std::ops::{Index, IndexMut};
+
 use crate::event::{
     BranchFileEntry, GitCatalog, GitDiffRow, GitDiffViewport, GitOperationResult,
     RepositorySnapshot,
@@ -159,10 +161,36 @@ impl Default for PageSnapshot {
     }
 }
 
+impl Index<GitCatalog> for PageSnapshot {
+    type Output = CatalogProgress;
+
+    fn index(&self, catalog: GitCatalog) -> &Self::Output {
+        match catalog {
+            GitCatalog::LocalBranches => &self.local_branches,
+            GitCatalog::RemoteBranches => &self.remote_branches,
+            GitCatalog::Tags => &self.tags,
+            GitCatalog::Commits => &self.commits,
+            GitCatalog::Stashes => &self.stashes,
+        }
+    }
+}
+
+impl IndexMut<GitCatalog> for PageSnapshot {
+    fn index_mut(&mut self, catalog: GitCatalog) -> &mut Self::Output {
+        match catalog {
+            GitCatalog::LocalBranches => &mut self.local_branches,
+            GitCatalog::RemoteBranches => &mut self.remote_branches,
+            GitCatalog::Tags => &mut self.tags,
+            GitCatalog::Commits => &mut self.commits,
+            GitCatalog::Stashes => &mut self.stashes,
+        }
+    }
+}
+
 impl<'a> Extend<&'a CatalogPatch> for PageSnapshot {
     fn extend<T: IntoIterator<Item = &'a CatalogPatch>>(&mut self, iter: T) {
         for patch in iter {
-            *self.catalog_mut(patch.catalog) = patch.progress;
+            self[patch.catalog] = patch.progress;
             if let Some(message) = patch.message.as_ref() {
                 self.message.clone_from(message);
             }
@@ -272,23 +300,7 @@ impl PageSnapshot {
 
     #[cfg(feature = "ui")]
     pub(crate) fn catalog(&self, catalog: GitCatalog) -> CatalogProgress {
-        match catalog {
-            GitCatalog::LocalBranches => self.local_branches,
-            GitCatalog::RemoteBranches => self.remote_branches,
-            GitCatalog::Tags => self.tags,
-            GitCatalog::Commits => self.commits,
-            GitCatalog::Stashes => self.stashes,
-        }
-    }
-
-    pub(crate) fn catalog_mut(&mut self, catalog: GitCatalog) -> &mut CatalogProgress {
-        match catalog {
-            GitCatalog::LocalBranches => &mut self.local_branches,
-            GitCatalog::RemoteBranches => &mut self.remote_branches,
-            GitCatalog::Tags => &mut self.tags,
-            GitCatalog::Commits => &mut self.commits,
-            GitCatalog::Stashes => &mut self.stashes,
-        }
+        self[catalog]
     }
 
     pub(crate) fn apply_catalog_patch(&mut self, patch: &CatalogPatch) {
@@ -343,86 +355,60 @@ impl PageSnapshot {
             };
         }
     }
+}
 
-    #[cfg(feature = "ui")]
-    pub(crate) fn has_failed_catalog(&self) -> bool {
-        self.local_branches.failed
-            || self.remote_branches.failed
-            || self.tags.failed
-            || self.commits.failed
-            || self.stashes.failed
-    }
+#[cfg(any(feature = "ui", test))]
+impl TryFrom<(&mut PageSnapshot, GitDiffViewport, &[(usize, usize)])> for DiffAppend {
+    type Error = ();
 
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn append_diff(&mut self, next: &GitDiffViewport) -> bool {
-        self.diff_viewport
-            .as_mut()
-            .is_some_and(|current| current.append(next))
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn can_append_diff(&self, next: &GitDiffViewport) -> bool {
-        self.diff_viewport
-            .as_ref()
-            .is_some_and(|current| current.can_append(next))
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn append_diff_patch(
-        &mut self,
-        next: GitDiffViewport,
-        revealed: &[(usize, usize)],
-    ) -> Option<DiffAppend> {
-        let previous_lines = self
+    fn try_from(
+        (snapshot, next, revealed): (&mut PageSnapshot, GitDiffViewport, &[(usize, usize)]),
+    ) -> Result<Self, Self::Error> {
+        let previous_lines = snapshot
             .diff_viewport
             .as_ref()
             .map(|viewport| u32::try_from(viewport.lines.len()).unwrap_or(u32::MAX))
             .unwrap_or_default();
-        let requested_from = previous_lines
-            .saturating_sub(u32::try_from(Self::DIFF_CONTEXT_LINES + 1).unwrap_or(u32::MAX));
-        let first = self
+        let requested_from = previous_lines.saturating_sub(
+            u32::try_from(PageSnapshot::DIFF_CONTEXT_LINES + 1).unwrap_or(u32::MAX),
+        );
+        let first = snapshot
             .diff_rows
             .partition_point(|row| row.end() <= requested_from);
-        let rows_from = self
+        let rows_from = snapshot
             .diff_rows
             .get(first)
             .copied()
             .map(GitDiffRow::start)
             .unwrap_or(requested_from);
-        if !self.append_diff(&next) {
-            return None;
+        if !snapshot
+            .diff_viewport
+            .as_mut()
+            .is_some_and(|current| current.append(&next))
+        {
+            return Err(());
         }
-        self.diff_loading = false;
-        let rows = self
+        snapshot.diff_loading = false;
+        let rows = snapshot
             .diff_viewport
             .as_ref()
             .map(|viewport| {
                 DiffRowsPatch::from((
                     viewport.lines.as_slice(),
                     revealed,
-                    Self::DIFF_CONTEXT_LINES,
+                    PageSnapshot::DIFF_CONTEXT_LINES,
                     rows_from as usize,
                 ))
                 .rows
             })
             .unwrap_or_default();
-        self.diff_rows.retain(|row| row.end() <= rows_from);
-        self.diff_rows.extend(rows.iter().copied());
-        Some(DiffAppend {
+        snapshot.diff_rows.retain(|row| row.end() <= rows_from);
+        snapshot.diff_rows.extend(rows.iter().copied());
+        Ok(Self {
             viewport: next,
             rows_from,
             rows,
         })
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn project_diff_rows(&mut self, revealed: &[(usize, usize)], context_lines: usize) {
-        let Some(viewport) = self.diff_viewport.as_ref() else {
-            self.diff_rows.clear();
-            return;
-        };
-        self.diff_rows =
-            DiffRowsPatch::from((viewport.lines.as_slice(), revealed, context_lines, 0)).rows;
     }
 }
 

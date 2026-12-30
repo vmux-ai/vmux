@@ -50,31 +50,10 @@ pub(super) struct DiffScope {
 }
 
 impl DiffScope {
-    pub(super) fn file() -> Self {
-        Self {
-            kind: DiffScopeKind::File,
-            reference: String::new(),
-        }
-    }
-
-    pub(super) fn branch(reference: String) -> Self {
-        Self {
-            kind: DiffScopeKind::Branch,
-            reference,
-        }
-    }
-
-    pub(super) fn is_file(&self) -> bool {
-        self.kind == DiffScopeKind::File
-    }
-
-    pub(super) fn is_branch(&self) -> bool {
-        self.kind == DiffScopeKind::Branch
-    }
-
-    pub(super) fn branch_reference(&self) -> Option<&str> {
-        self.is_branch().then_some(self.reference.as_str())
-    }
+    pub(super) const FILE: Self = Self {
+        kind: DiffScopeKind::File,
+        reference: String::new(),
+    };
 }
 
 #[derive(Clone, Component)]

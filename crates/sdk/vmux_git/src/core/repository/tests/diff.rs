@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
 use crate::event::{DiffKind, DiffLine, FileStatus, PathChange};
+use crate::state::BranchFilesPagePatch;
 
 use super::super::branch_diff::BranchDiff;
 use super::super::{
@@ -80,10 +81,12 @@ fn detects_repository_marker_in_ancestor() {
     let nested = repo.path().join("notes/projects");
     fs::create_dir_all(&nested).unwrap();
     let file = test_repo::write(&nested, "plan.md", "# Plan");
-    assert!(RepositoryQuery(&file).has_repository());
+    assert!(bool::from(RepositoryQuery(&file)));
 
     let outside = tempfile::tempdir().unwrap();
-    assert!(!RepositoryQuery(&outside.path().join("note.md")).has_repository());
+    assert!(!bool::from(RepositoryQuery(
+        &outside.path().join("note.md")
+    )));
 }
 
 #[test]
@@ -97,7 +100,7 @@ fn dirty_set_lists_modified_and_untracked_not_clean() {
     test_repo::write(repo.path(), "new.txt", "n\n");
 
     let repository = Repository::discover(&modified).unwrap();
-    let set = RepositoryQuery(&repository.0).dirty_paths().unwrap();
+    let set = HashSet::<String>::try_from(RepositoryQuery(&repository.0)).unwrap();
     assert_eq!(
         repository.0.canonicalize().unwrap(),
         repo.path().canonicalize().unwrap()
@@ -370,8 +373,8 @@ fn branch_file_pages_report_total_and_only_return_the_requested_page() {
     test_repo::run(repo.path(), &["commit", "-qm", "files"]);
 
     let catalog = BranchFiles(repo.path()).catalog("feature").unwrap();
-    let first = catalog.page(0, 2);
-    let second = catalog.page(2, 2);
+    let first = BranchFilesPagePatch::from((&catalog, 0, 2));
+    let second = BranchFilesPagePatch::from((&catalog, 2, 2));
 
     assert_eq!(first.total, 3);
     assert_eq!(first.files.len(), 2);
@@ -491,8 +494,11 @@ fn current_branch_diff_describes_oversized_untracked_file_without_reading_it() {
 
 #[test]
 fn branch_file_entries_preserve_rename_paths() {
-    let entries =
-        GitBranchFileEntries(Path::new("client")).parse(b"R100\0src/old.rs\0src/new.rs\0");
+    let entries = GitBranchFileEntries::from((
+        Path::new("client"),
+        b"R100\0src/old.rs\0src/new.rs\0".as_slice(),
+    ))
+    .0;
 
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].change, PathChange::Renamed);
@@ -555,7 +561,7 @@ fn uninitialized_submodules_do_not_recurse_into_the_parent_branch() {
     assert!(SubmoduleCheckout::list(&checkout).is_empty());
     test_repo::write(&checkout, "root.txt", "working change\n");
     let catalog = BranchFiles(&checkout).catalog("feature").unwrap();
-    let files = catalog.page(0, 80).files;
+    let files = BranchFilesPagePatch::from((&catalog, 0, 80)).files;
     assert!(files.iter().any(|file| file.path == "root.txt"));
     assert!(files.iter().all(|file| !file.path.starts_with("client/")));
 }
@@ -597,10 +603,8 @@ fn current_branch_diff_expands_submodule_branch_changes() {
     let branch_lines = RepositoryDiff(parent.path())
         .branch_lines("feature")
         .unwrap();
-    let branch_files = BranchFiles(parent.path())
-        .catalog("feature")
-        .unwrap()
-        .page(0, 80);
+    let catalog = BranchFiles(parent.path()).catalog("feature").unwrap();
+    let branch_files = BranchFilesPagePatch::from((&catalog, 0, 80));
     let file_source = ReviewWindow(parent.path()).file_source(&checkout).unwrap();
     assert_eq!(file_source.take_highlighted_lines(), 0);
     let (_, initial) = file_source.window(&repository, 0, 3).unwrap();
@@ -700,10 +704,8 @@ fn selected_worktree_branch_expands_its_submodule_changes() {
     test_repo::run(&checkout, &["add", "."]);
     test_repo::run(&checkout, &["commit", "-qm", "feature"]);
 
-    let branch_files = BranchFiles(parent.path())
-        .catalog("feature")
-        .unwrap()
-        .page(0, 80);
+    let catalog = BranchFiles(parent.path()).catalog("feature").unwrap();
+    let branch_files = BranchFilesPagePatch::from((&catalog, 0, 80));
     let lines = BranchDiff(parent.path())
         .lines_for_paths("feature", &[b"client/inside.rs".to_vec()])
         .unwrap();

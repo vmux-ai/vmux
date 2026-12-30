@@ -150,16 +150,20 @@ fn start_loads(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                let listing = DirectoryListing::read(&request.path);
-                let entries = listing.visible_entries(request.show_hidden);
+                let listing = DirectoryListing::from(request.path.as_path());
+                let entries: Vec<_> = listing
+                    .entries
+                    .iter()
+                    .filter(|entry| request.show_hidden || !entry.name.starts_with('.'))
+                    .collect();
                 let selected = entries
                     .iter()
                     .position(|entry| entry.path == request.came_from)
                     .unwrap_or(0);
-                let preview = listing
-                    .visible_entry(request.show_hidden, selected)
+                let preview = entries
+                    .get(selected)
                     .filter(|entry| entry.is_dir)
-                    .map(|entry| DirectoryListing::read(Path::new(&entry.path)));
+                    .map(|entry| DirectoryListing::from(Path::new(&entry.path)));
                 DirectoryLoadOutput {
                     listing,
                     selected,
@@ -252,7 +256,7 @@ fn start_previews(
         let revision = pending.revision;
         let Some(task) = runtime
             .interactive
-            .try_spawn(wake.clone(), move || DirectoryListing::read(&path))
+            .try_spawn(wake.clone(), move || DirectoryListing::from(path.as_path()))
             .ok()
         else {
             continue;

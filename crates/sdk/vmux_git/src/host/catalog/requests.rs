@@ -48,10 +48,7 @@ fn load_next(
         failed: false,
         ..progress
     };
-    *state
-        .bypass_change_detection()
-        .snapshot
-        .catalog_mut(catalog) = next_progress;
+    state.bypass_change_detection().snapshot[catalog] = next_progress;
     sync_state.loading[slot] = true;
     sync_state.failed[slot] = false;
     let offset = state
@@ -107,11 +104,16 @@ fn retry(
         failed: false,
         ..progress
     };
-    *state
-        .bypass_change_detection()
-        .snapshot
-        .catalog_mut(catalog) = next_progress;
-    let clear_message = !state.snapshot.has_failed_catalog();
+    state.bypass_change_detection().snapshot[catalog] = next_progress;
+    let clear_message = ![
+        state.snapshot.local_branches,
+        state.snapshot.remote_branches,
+        state.snapshot.tags,
+        state.snapshot.commits,
+        state.snapshot.stashes,
+    ]
+    .iter()
+    .any(|progress| progress.failed);
     if clear_message {
         state.bypass_change_detection().snapshot.message.clear();
     }

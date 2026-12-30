@@ -1,42 +1,22 @@
-use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
 use vmux_job::blocking::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessError};
 
-use crate::platform::{ConfiguredCommand, GhExecutable, PlatformQuery};
-
-pub(super) struct GitHubCli(pub(super) PathBuf, pub(super) CancelToken);
+pub(super) struct GitHubCli(pub(super) Vec<u8>);
 
 impl GitHubCli {
     pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
     const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+}
 
-    pub(super) fn submit_review(
-        &self,
-        pr_number: u64,
-        payload_json: &str,
-    ) -> Result<String, String> {
-        let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews");
-        let mut command =
-            crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
-        let _ = ConfiguredCommand::from(&mut command);
-        command
-            .current_dir(&self.0)
-            .env("GH_PROMPT_DISABLED", "1")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .args(["api", &endpoint, "--method", "POST", "--input", "-"]);
-        Self::run_with_stdin(command, Some(payload_json), Self::TIMEOUT, &self.1)
-            .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
-    }
+impl TryFrom<(Command, Option<&str>, Duration, &CancelToken)> for GitHubCli {
+    type Error = String;
 
-    pub(super) fn run_with_stdin(
-        command: Command,
-        payload: Option<&str>,
-        timeout: Duration,
-        cancel: &CancelToken,
-    ) -> Result<Vec<u8>, String> {
+    fn try_from(
+        (command, payload, timeout, cancel): (Command, Option<&str>, Duration, &CancelToken),
+    ) -> Result<Self, Self::Error> {
         let mut options = BoundedProcessOptions::new(timeout, Self::MAX_OUTPUT_BYTES)
             .with_grace(Duration::from_millis(200));
         if let Some(body) = payload {
@@ -70,7 +50,7 @@ impl GitHubCli {
                 err_text
             });
         }
-        Ok(output.stdout)
+        Ok(Self(output.stdout))
     }
 }
 
@@ -86,13 +66,14 @@ mod tests {
         command.args(["-c", "sleep 30"]);
         let large_payload = "x".repeat(512 * 1024);
         let started = Instant::now();
-        let error = GitHubCli::run_with_stdin(
+        let error = GitHubCli::try_from((
             command,
-            Some(&large_payload),
+            Some(large_payload.as_str()),
             Duration::from_millis(200),
             &CancelToken::none(),
-        )
-        .unwrap_err();
+        ))
+        .err()
+        .unwrap();
         assert!(error.contains("timed out"), "unexpected error: {error}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }

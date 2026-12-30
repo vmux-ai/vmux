@@ -210,8 +210,8 @@ impl From<&WindowsGitToolLookup> for Vec<PathBuf> {
     }
 }
 
-impl WindowsGitToolLookup {
-    pub fn from_env(tool: &str) -> Self {
+impl From<&str> for WindowsGitToolLookup {
+    fn from(tool: &str) -> Self {
         let env = WindowsGitProcessEnv::from(ProcessWindowsGitEnv);
         Self {
             tool: tool.to_string(),
@@ -219,15 +219,6 @@ impl WindowsGitToolLookup {
             pathext: WindowsGitPathExt::from(env.pathext.as_deref()),
             roots: env.roots,
         }
-    }
-
-    pub fn resolve_with(&self, mut probe: impl FnMut(&Path) -> Option<PathBuf>) -> Option<PathBuf> {
-        for candidate in Vec::<PathBuf>::from(self) {
-            if let Some(found) = probe(&candidate) {
-                return Some(found);
-            }
-        }
-        None
     }
 }
 
@@ -297,9 +288,9 @@ impl AsRef<str> for WindowsGitPath {
     }
 }
 
-impl WindowsGitPath {
-    pub fn index_path_spec(&self) -> OsString {
-        OsString::from(format!(":{}", self.0))
+impl From<&WindowsGitPath> for OsString {
+    fn from(path: &WindowsGitPath) -> Self {
+        Self::from(format!(":{}", path.0))
     }
 }
 
@@ -445,15 +436,30 @@ mod tests {
                 ..WindowsGitInstallRoots::default()
             },
         };
-        assert_eq!(fallback_lookup.resolve_with(probe), Some(fallback_git));
+        assert_eq!(
+            Vec::<PathBuf>::from(&fallback_lookup)
+                .into_iter()
+                .find_map(|candidate| probe(&candidate)),
+            Some(fallback_git)
+        );
 
         let cmd_git = bin_dir.join("git.cmd");
         let exe_git = bin_dir.join("git.exe");
         fs::write(&cmd_git, b"cmd").unwrap();
-        assert_eq!(fallback_lookup.resolve_with(probe), Some(cmd_git));
+        assert_eq!(
+            Vec::<PathBuf>::from(&fallback_lookup)
+                .into_iter()
+                .find_map(|candidate| probe(&candidate)),
+            Some(cmd_git)
+        );
 
         fs::write(&exe_git, b"exe").unwrap();
-        assert_eq!(fallback_lookup.resolve_with(probe), Some(exe_git));
+        assert_eq!(
+            Vec::<PathBuf>::from(&fallback_lookup)
+                .into_iter()
+                .find_map(|candidate| probe(&candidate)),
+            Some(exe_git)
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -463,10 +469,7 @@ mod tests {
         let rel = WindowsGitPath::from(r"src\core\command.rs");
         assert_eq!(rel.as_ref(), "src/core/command.rs");
         assert_eq!(Vec::<u8>::from(rel.clone()), b"src/core/command.rs");
-        assert_eq!(
-            rel.index_path_spec(),
-            OsString::from(":src/core/command.rs")
-        );
+        assert_eq!(OsString::from(&rel), OsString::from(":src/core/command.rs"));
 
         let extended = WindowsGitPath::from(r"\\?\C:\Users\alice\repo\\src\lib.rs");
         assert_eq!(extended.as_ref(), "C:/Users/alice/repo/src/lib.rs");

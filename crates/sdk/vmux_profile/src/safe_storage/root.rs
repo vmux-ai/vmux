@@ -72,7 +72,7 @@ impl TryFrom<()> for RandomRootKey {
         SystemRandom::new()
             .fill(bytes.as_mut())
             .map_err(|_| SafeStorageError::Crypto("failed to generate Vmux Safe Storage key"))?;
-        Ok(Self(RootKey::new(*bytes)))
+        Ok(Self(RootKey(Zeroizing::new(*bytes))))
     }
 }
 
@@ -111,7 +111,7 @@ impl TryFrom<&SafeStorageContext> for SafeStorageStateRecorded {
     }
 }
 
-pub(super) struct ResolvedRootKey(pub(super) RootKey);
+pub(crate) struct ResolvedRootKey(pub(crate) RootKey);
 
 impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
     type Error = SafeStorageError;
@@ -120,7 +120,7 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
         context.require_desktop_process()?;
         #[cfg(any(test, debug_assertions))]
         if context.access.test_session {
-            return Ok(Self(RootKey::new([0x56; ROOT_KEY_LENGTH])));
+            return Ok(Self(RootKey(Zeroizing::new([0x56; ROOT_KEY_LENGTH]))));
         }
 
         let mut cached = context
@@ -129,13 +129,13 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
             .lock()
             .map_err(|_| SafeStorageError::LockPoisoned)?;
         if let Some(key) = cached.as_ref() {
-            return Ok(Self(key.duplicate()));
+            return Ok(Self(key.clone()));
         }
         let _io = RootLock::try_from(context.directory())?.0;
         if let Some(payload) = ReadRootPayload::try_from((context, false))?.0 {
             let key = RootKey::try_from(payload.as_slice())?;
             let _ = SafeStorageStateRecorded::try_from(context)?;
-            *cached = Some(key.duplicate());
+            *cached = Some(key.clone());
             return Ok(Self(key));
         }
         if !create || SafeStorageInitialized::from(context).0 {
@@ -144,12 +144,12 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
         let key = RandomRootKey::try_from(())?.0;
         let _ = RootPayloadWritten::try_from((context, RootKeyPayload::from(&key).0.as_slice()))?;
         let _ = SafeStorageStateRecorded::try_from(context)?;
-        *cached = Some(key.duplicate());
+        *cached = Some(key.clone());
         Ok(Self(key))
     }
 }
 
-pub(super) struct SilentRootKey(pub(super) Option<RootKey>);
+pub(crate) struct SilentRootKey(pub(crate) Option<RootKey>);
 
 impl TryFrom<&SafeStorageContext> for SilentRootKey {
     type Error = SafeStorageError;
@@ -158,7 +158,7 @@ impl TryFrom<&SafeStorageContext> for SilentRootKey {
         context.require_desktop_process()?;
         #[cfg(any(test, debug_assertions))]
         if context.access.test_session {
-            return Ok(Self(Some(RootKey::new([0x56; ROOT_KEY_LENGTH]))));
+            return Ok(Self(Some(RootKey(Zeroizing::new([0x56; ROOT_KEY_LENGTH])))));
         }
 
         let mut cached = context
@@ -167,7 +167,7 @@ impl TryFrom<&SafeStorageContext> for SilentRootKey {
             .lock()
             .map_err(|_| SafeStorageError::LockPoisoned)?;
         if let Some(key) = cached.as_ref() {
-            return Ok(Self(Some(key.duplicate())));
+            return Ok(Self(Some(key.clone())));
         }
         let _io = RootLock::try_from(context.directory())?.0;
         let Some(payload) = ReadRootPayload::try_from((context, true))?.0 else {
@@ -180,7 +180,7 @@ impl TryFrom<&SafeStorageContext> for SilentRootKey {
             return Ok(Self(None));
         };
         let key = RootKey::try_from(payload.as_slice())?;
-        *cached = Some(key.duplicate());
+        *cached = Some(key.clone());
         Ok(Self(Some(key)))
     }
 }
@@ -191,7 +191,7 @@ impl From<&RootKey> for RootKeyPayload {
     fn from(key: &RootKey) -> Self {
         let mut payload = Zeroizing::new(Vec::with_capacity(ROOT_HEADER.len() + ROOT_KEY_LENGTH));
         payload.extend_from_slice(ROOT_HEADER);
-        payload.extend_from_slice(key.as_bytes());
+        payload.extend_from_slice(&*key.0);
         Self(payload)
     }
 }
@@ -205,7 +205,7 @@ impl TryFrom<&[u8]> for RootKey {
         };
         let key: [u8; ROOT_KEY_LENGTH] =
             key.try_into().map_err(|_| SafeStorageError::CorruptRoot)?;
-        Ok(Self::new(key))
+        Ok(Self(Zeroizing::new(key)))
     }
 }
 

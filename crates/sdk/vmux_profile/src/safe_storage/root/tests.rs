@@ -116,12 +116,12 @@ fn native_root_payload_preserves_the_existing_versioned_format() {
     let fixture = Fixture::new(Some(payload.clone()));
     let key = fixture.root_key(false).unwrap();
     assert_eq!(RootKeyPayload::from(&key).0.as_slice(), payload);
-    assert_eq!(key.as_bytes(), &[7; 32]);
+    assert_eq!(&*key.0, &[7; 32]);
     assert_eq!(
         fs::read(fixture.context.directory().join("version")).unwrap(),
         b"1\n"
     );
-    assert!(RootKey::try_from(key.as_bytes().as_slice()).is_err());
+    assert!(RootKey::try_from(key.0.as_slice()).is_err());
     assert!(RootKey::try_from(b"vmux-safe-storage-root-v1\0".as_slice()).is_err());
 }
 
@@ -208,7 +208,7 @@ fn silent_missing_root_never_creates_or_caches_authority() {
     assert_eq!(fixture.source.authorizations.load(Ordering::SeqCst), 0);
     *fixture.source.payload.lock().unwrap() = Some(Zeroizing::new(NativeRoot::payload(31)));
     let key = fixture.root_key_silent().unwrap().unwrap();
-    assert_eq!(key.as_bytes(), &[31; 32]);
+    assert_eq!(&*key.0, &[31; 32]);
     assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
 }
 
@@ -255,7 +255,7 @@ fn denied_or_corrupt_root_reads_do_not_poison_the_context_cache() {
         fixture.source.denied.store(denied, Ordering::SeqCst);
         assert!(fixture.root_key(false).is_err());
         *fixture.source.payload.lock().unwrap() = Some(Zeroizing::new(NativeRoot::payload(41)));
-        assert_eq!(fixture.root_key(false).unwrap().as_bytes(), &[41; 32]);
+        assert_eq!(&*fixture.root_key(false).unwrap().0, &[41; 32]);
         assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
     }
 }
@@ -267,7 +267,7 @@ fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
     fs::create_dir_all(&marker).unwrap();
     assert!(fixture.root_key(false).is_err());
     fs::remove_dir(marker).unwrap();
-    assert_eq!(fixture.root_key(false).unwrap().as_bytes(), &[43; 32]);
+    assert_eq!(&*fixture.root_key(false).unwrap().0, &[43; 32]);
     assert_eq!(fixture.source.reads.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.source.writes.load(Ordering::SeqCst), 0);
 }
@@ -299,7 +299,7 @@ fn native_io_retains_the_context_until_drain_then_releases_its_root() {
     drop(fixture.context);
     assert!(lifetime.upgrade().is_some());
     release.send(()).unwrap();
-    assert_eq!(task.join().unwrap().as_bytes(), &[53; 32]);
+    assert_eq!(&*task.join().unwrap().0, &[53; 32]);
     assert!(lifetime.upgrade().is_none());
 }
 

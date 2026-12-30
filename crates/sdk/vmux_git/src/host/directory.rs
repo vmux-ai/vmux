@@ -61,14 +61,25 @@ impl From<&GitDirectoryNavigation> for DirectoryState {
                 .cloned()
                 .collect()
         };
+        let entries = current
+            .entries
+            .iter()
+            .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+            .cloned()
+            .collect();
+        let children = navigation.preview.as_ref().map(|preview| {
+            preview
+                .entries
+                .iter()
+                .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+                .cloned()
+                .collect()
+        });
         Self {
             path: current.path.to_string_lossy().into_owned(),
             parent_entries,
-            entries: current.visible_entries(navigation.show_hidden),
-            children: navigation
-                .preview
-                .as_ref()
-                .map(|preview| preview.visible_entries(navigation.show_hidden)),
+            entries,
+            children,
             selected: u32::try_from(navigation.selected).unwrap_or(u32::MAX),
             show_hidden: navigation.show_hidden,
         }
@@ -84,8 +95,8 @@ struct DirectoryListing {
     repo_root: Option<PathBuf>,
 }
 
-impl DirectoryListing {
-    fn read(path: &Path) -> Self {
+impl From<&Path> for DirectoryListing {
+    fn from(path: &Path) -> Self {
         let mut current = path.to_path_buf();
         while !current.is_dir() && current.pop() {}
         let path = if current.is_dir() && !current.as_os_str().is_empty() {
@@ -112,29 +123,10 @@ impl DirectoryListing {
             repo_root,
         }
     }
+}
 
-    fn visible_entries(&self, show_hidden: bool) -> Vec<FileDirEntry> {
-        if show_hidden {
-            return self.entries.clone();
-        }
-        self.entries
-            .iter()
-            .filter(|entry| !entry.name.starts_with('.'))
-            .cloned()
-            .collect()
-    }
-
-    fn visible_entry(&self, show_hidden: bool, index: usize) -> Option<&FileDirEntry> {
-        if show_hidden {
-            return self.entries.get(index);
-        }
-        self.entries
-            .iter()
-            .filter(|entry| !entry.name.starts_with('.'))
-            .nth(index)
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl DirectoryListing {
     fn test_entry(name: &str, is_dir: bool) -> FileDirEntry {
         FileDirEntry {
             name: name.to_string(),
@@ -203,9 +195,13 @@ mod tests {
             Some(vec![DirectoryListing::test_entry("file", false)])
         );
         assert_eq!(
-            navigation.current.as_ref().and_then(
-                |current| current.visible_entry(navigation.show_hidden, navigation.selected)
-            ),
+            navigation.current.as_ref().and_then(|current| {
+                current
+                    .entries
+                    .iter()
+                    .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+                    .nth(navigation.selected)
+            }),
             Some(&DirectoryListing::test_entry("visible", true))
         );
     }

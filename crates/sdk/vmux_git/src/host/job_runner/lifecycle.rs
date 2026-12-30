@@ -42,7 +42,7 @@ fn accept(
         if !identified && let Some(repository) = repository {
             commands
                 .entity(entity)
-                .insert(RepositoryRequestIdentity::capture(&repository.path));
+                .insert(RepositoryRequestIdentity::from(repository.path.as_path()));
         }
         return;
     }

@@ -85,10 +85,7 @@ fn retry_focused(
                 has_more: current.has_more,
                 failed: false,
             };
-            *state
-                .bypass_change_detection()
-                .snapshot
-                .catalog_mut(catalog) = progress;
+            state.bypass_change_detection().snapshot[catalog] = progress;
             if active {
                 sync_state.loading[slot] = true;
                 sync_state.failed[slot] = false;
@@ -115,7 +112,11 @@ fn retry_focused(
             });
             retried = true;
         }
-        if retried && !state.snapshot.has_failed_catalog() {
+        if retried
+            && !ALL_CATALOGS
+                .iter()
+                .any(|&catalog| state.snapshot[catalog].failed)
+        {
             state.bypass_change_detection().snapshot.message.clear();
             if let Some(patch) = patches.last_mut() {
                 patch.message = Some(String::new());
@@ -250,10 +251,7 @@ fn enqueue_missing(
                     loading: true,
                     ..progress
                 };
-                *state
-                    .bypass_change_detection()
-                    .snapshot
-                    .catalog_mut(catalog) = next_progress;
+                state.bypass_change_detection().snapshot[catalog] = next_progress;
                 sync_state.initialized[slot] = true;
                 sync_state.loading[slot] = true;
                 let patch = CatalogPatch {

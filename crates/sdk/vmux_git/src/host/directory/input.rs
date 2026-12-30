@@ -55,7 +55,14 @@ impl Command for SelectDirectoryIndex {
         let entries = navigation
             .current
             .as_ref()
-            .map(|current| current.visible_entries(navigation.show_hidden))
+            .map(|current| {
+                current
+                    .entries
+                    .iter()
+                    .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
         navigation.selected = self.index.min(entries.len().saturating_sub(1));
         navigation.preview = None;
@@ -159,7 +166,13 @@ fn descend_request(
     let Some(path) = navigation
         .current
         .as_ref()
-        .and_then(|current| current.visible_entry(navigation.show_hidden, navigation.selected))
+        .and_then(|current| {
+            current
+                .entries
+                .iter()
+                .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+                .nth(navigation.selected)
+        })
         .filter(|entry| entry.is_dir)
         .map(|entry| entry.path.clone())
     else {
@@ -184,7 +197,13 @@ fn activate_request(
     let Some(path) = navigation
         .current
         .as_ref()
-        .and_then(|current| current.visible_entry(navigation.show_hidden, navigation.selected))
+        .and_then(|current| {
+            current
+                .entries
+                .iter()
+                .filter(|entry| navigation.show_hidden || !entry.name.starts_with('.'))
+                .nth(navigation.selected)
+        })
         .filter(|entry| entry.is_dir)
         .map(|entry| entry.path.clone())
     else {

@@ -20,7 +20,7 @@ use super::super::super::state::{
     RepositoryMatched, RepositoryRequestedAt, WorkspaceErrorApplied,
 };
 use super::super::super::status::{
-    FileGit, FileGitDiffFailed, FileGitResultApplied, FileGitStatusApplied,
+    FileGit, FileGitDiffFailed, FileGitStatusApplied, GitStatusRefresh,
 };
 use super::super::{FailureOutput, GitJob, GitMutation, OperationOutput};
 use super::{ClearFetching, DeliverPhase};
@@ -101,7 +101,7 @@ fn apply_results(
             if !workspace.is_empty() {
                 commands.spawn((
                     GitJob::new(webview),
-                    RepositoryRequestIdentity::capture(Path::new(&workspace)),
+                    RepositoryRequestIdentity::from(Path::new(&workspace)),
                     RepositoryJob {
                         path: workspace.into(),
                         refresh_catalogs: true,
@@ -115,7 +115,7 @@ fn apply_results(
                     == PathIdentity::lexical(&output.repository);
             if matches_repo {
                 let refresh =
-                    FileGitResultApplied::from((&mut *file, output.result.clone(), wake.clone())).0;
+                    GitStatusRefresh::from((&mut *file, output.result.clone(), wake.clone()));
                 match &output.status {
                     Some(Ok(status)) => {
                         drop(FileGitStatusApplied::from((&mut *file, status.clone())))

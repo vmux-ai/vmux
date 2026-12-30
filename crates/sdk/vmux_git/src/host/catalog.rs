@@ -143,8 +143,14 @@ impl Command for SpawnCatalogFetch {
                 if let Some(loader) = loader {
                     return loader(&repo_root, catalog, &branch, offset, CATALOG_PAGE_SIZE);
                 }
-                GitCatalogPage::load(&repo_root, catalog, &branch, offset, CATALOG_PAGE_SIZE)
-                    .map_err(|error| error.0)
+                GitCatalogPage::try_from((
+                    repo_root.as_path(),
+                    catalog,
+                    branch.as_str(),
+                    offset,
+                    CATALOG_PAGE_SIZE,
+                ))
+                .map_err(|error| error.0)
             })
         else {
             return;
@@ -220,7 +226,10 @@ fn poll_pages(
                     has_more,
                     failed: false,
                 };
-                let clear_msg = current.failed && !state.snapshot.has_failed_catalog();
+                let has_failed = ALL_CATALOGS
+                    .iter()
+                    .any(|&catalog| state.snapshot[catalog].failed);
+                let clear_msg = current.failed && !has_failed;
                 (Some(entries), progress, clear_msg.then(String::new))
             }
             Ok(Err(error)) => {
@@ -259,7 +268,10 @@ fn poll_pages(
             .bypass_change_detection()
             .snapshot
             .apply_catalog_patch(&patch);
-        if !progress.failed && !state.snapshot.has_failed_catalog() && current.failed {
+        let has_failed = ALL_CATALOGS
+            .iter()
+            .any(|&catalog| state.snapshot[catalog].failed);
+        if !progress.failed && !has_failed && current.failed {
             state.bypass_change_detection().snapshot.message.clear();
         }
         revision.sequence = revision.sequence.wrapping_add(1).max(1);

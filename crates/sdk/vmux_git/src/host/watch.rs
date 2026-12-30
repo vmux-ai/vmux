@@ -2,11 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::task::Waker;
+#[cfg(any(feature = "ui", test))]
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::DeadlinePlugin;
+use vmux_ecs::time::{Deadline, DeadlinePlugin};
 use vmux_ecs::watch::{FileWatchPlugin, FileWatchSet};
 use vmux_path::PathIdentity;
 
@@ -103,7 +104,7 @@ fn sync_wake(
     }
 }
 
-struct WatchDirty(bool);
+pub(super) struct WatchDirty(pub(super) bool);
 
 impl From<(&mut bool, &Option<Waker>)> for WatchDirty {
     fn from((dirty, wake): (&mut bool, &Option<Waker>)) -> Self {
@@ -115,9 +116,58 @@ impl From<(&mut bool, &Option<Waker>)> for WatchDirty {
     }
 }
 
+#[cfg(feature = "ui")]
+impl From<(&GitWatch, Entity, &Path)> for WatchDirty {
+    fn from((watch, entity, path): (&GitWatch, Entity, &Path)) -> Self {
+        let lexical = PathIdentity::lexical(path);
+        Self(watch.subscriptions.get(&entity).is_some_and(|sub| {
+            sub.kind == GitSubscriptionKind::Page
+                && sub.complete
+                && PathIdentity::lexical(&sub.path) == lexical
+        }))
+    }
+}
+
+impl From<(&GitWatch, &Path)> for WatchDirty {
+    fn from((watch, path): (&GitWatch, &Path)) -> Self {
+        Self(
+            !path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().ends_with(".lock"))
+                && watch
+                    .watch_references
+                    .keys()
+                    .any(|target| target.matches(path)),
+        )
+    }
+}
+
+impl TryFrom<&GitWatch> for Deadline<SubscriptionRetryDeadline> {
+    type Error = ();
+
+    fn try_from(watch: &GitWatch) -> Result<Self, Self::Error> {
+        #[cfg(any(feature = "ui", test))]
+        {
+            watch
+                .subscriptions
+                .values()
+                .filter(|sub| !sub.complete)
+                .map(|sub| sub.retry_at)
+                .min()
+                .map(Self::at)
+                .ok_or(())
+        }
+        #[cfg(not(any(feature = "ui", test)))]
+        {
+            let _ = watch;
+            Err(())
+        }
+    }
+}
+
 #[cfg(any(feature = "ui", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GitSubscriptionKind {
+pub(in crate::host) enum GitSubscriptionKind {
     Page,
     File,
 }
@@ -153,7 +203,7 @@ struct GitWatchOwners {
 }
 
 #[cfg(feature = "ui")]
-struct TakenPageSubscription(Option<GitWatchSubscription>);
+pub(in crate::host) struct TakenPageSubscription(pub(in crate::host) Option<GitWatchSubscription>);
 
 #[cfg(feature = "ui")]
 impl From<(&mut GitWatch, Entity)> for TakenPageSubscription {
@@ -220,7 +270,7 @@ impl
 }
 
 #[cfg(any(feature = "ui", test))]
-struct SubscribedRepoRoot(PathBuf);
+pub(in crate::host) struct SubscribedRepoRoot(pub(in crate::host) PathBuf);
 
 #[cfg(any(feature = "ui", test))]
 impl
@@ -289,36 +339,6 @@ impl
 }
 
 impl GitWatch {
-    #[cfg(feature = "ui")]
-    fn has_page_subscription(&self, entity: Entity, path: &Path) -> bool {
-        let path = PathIdentity::lexical(path);
-        self.subscriptions.get(&entity).is_some_and(|subscription| {
-            subscription.kind == GitSubscriptionKind::Page
-                && subscription.complete
-                && PathIdentity::lexical(&subscription.path) == path
-        })
-    }
-
-    fn matches_watched_path(&self, path: &Path) -> bool {
-        !path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().ends_with(".lock"))
-            && self
-                .watch_references
-                .keys()
-                .any(|target| target.matches(path))
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(super) fn subscribe_file(
-        &mut self,
-        entity: Entity,
-        path: &Path,
-        prepared: GitWatchSubscription,
-    ) -> Result<PathBuf, super::repository::GitError> {
-        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::File, prepared)).0)
-    }
-
     #[cfg(any(feature = "ui", test))]
     pub(super) fn subscribe_page(
         &mut self,
@@ -329,14 +349,6 @@ impl GitWatch {
         Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::Page, prepared)).0)
     }
 
-    #[cfg(feature = "ui")]
-    pub(super) fn take_page_subscription(
-        &mut self,
-        entity: Entity,
-    ) -> Option<GitWatchSubscription> {
-        TakenPageSubscription::from((self, entity)).0
-    }
-
     #[cfg(test)]
     fn subscribe_file_now(
         &mut self,
@@ -345,7 +357,7 @@ impl GitWatch {
     ) -> Result<PathBuf, super::repository::GitError> {
         let repository = super::repository::Repository::discover(path)?;
         let prepared = GitWatchSubscription::read(&repository.0)?;
-        self.subscribe_file(entity, path, prepared)
+        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::File, prepared)).0)
     }
 
     #[cfg(any(feature = "ui", test))]
@@ -363,21 +375,6 @@ impl GitWatch {
             self.release_targets(&subscription.targets);
         } else {
             self.dirty_retry_deadline = true;
-        }
-    }
-
-    fn next_retry_at(&self) -> Option<Instant> {
-        #[cfg(any(feature = "ui", test))]
-        {
-            self.subscriptions
-                .values()
-                .filter(|subscription| !subscription.complete)
-                .map(|subscription| subscription.retry_at)
-                .min()
-        }
-        #[cfg(not(any(feature = "ui", test)))]
-        {
-            None
         }
     }
 

@@ -82,7 +82,7 @@ fn observe_identity(
             (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_dir() => {
                 commands
                     .entity(checkout.0)
-                    .insert((lease::Identity::from_metadata(metadata),));
+                    .insert((lease::Identity::from(metadata),));
                 commands.queue(FinishStep(operation, job.0, Phase::Evidence));
             }
             (Some(InspectOutcome(Ok(_))), _) => commands.queue(FailStep(
@@ -429,7 +429,7 @@ fn created(
         match &created.directory {
             Ok((guard, metadata)) if metadata.is_dir() => {
                 commands.entity(checkout.0).insert((
-                    lease::Identity::from_metadata(metadata),
+                    lease::Identity::from(metadata),
                     lease::DirectoryGuard {
                         _directory: Arc::clone(guard),
                     },

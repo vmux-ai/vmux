@@ -69,8 +69,10 @@ pub(super) struct BranchDiffContinuation {
 
 impl BranchDiffCursor {
     const PATH_BATCH_SIZE: usize = 4;
+}
 
-    fn new(catalog: BranchFilesCatalog) -> Self {
+impl From<BranchFilesCatalog> for BranchDiffCursor {
+    fn from(catalog: BranchFilesCatalog) -> Self {
         Self {
             catalog,
             loaded: HashSet::new(),
@@ -86,10 +88,16 @@ struct BranchCursorHasUnloaded(bool);
 
 impl From<&BranchDiffCursor> for BranchCursorHasUnloaded {
     fn from(cursor: &BranchDiffCursor) -> Self {
-        for index in cursor.next..cursor.catalog.len() {
-            if cursor.catalog.path(index).is_some_and(|path| {
-                !cursor.loaded.contains(path) && !cursor.in_flight.contains(path)
-            }) {
+        for entry in cursor
+            .catalog
+            .0
+            .files
+            .get(cursor.next..)
+            .unwrap_or_default()
+        {
+            if !cursor.loaded.contains(&entry.path_bytes)
+                && !cursor.in_flight.contains(&entry.path_bytes)
+            {
                 return Self(true);
             }
         }
@@ -102,11 +110,15 @@ struct CursorAdvanced;
 
 impl From<&mut BranchDiffCursor> for CursorAdvanced {
     fn from(cursor: &mut BranchDiffCursor) -> Self {
-        while cursor.next < cursor.catalog.len()
-            && cursor
-                .catalog
-                .path(cursor.next)
-                .is_some_and(|path| cursor.loaded.contains(path) || cursor.in_flight.contains(path))
+        while cursor
+            .catalog
+            .0
+            .files
+            .get(cursor.next)
+            .is_some_and(|entry| {
+                cursor.loaded.contains(&entry.path_bytes)
+                    || cursor.in_flight.contains(&entry.path_bytes)
+            })
         {
             cursor.next += 1;
         }
@@ -121,7 +133,13 @@ impl From<(&mut BranchDiffCursor, &mut Vec<Vec<u8>>)> for CursorBatchReady {
     fn from((cursor, paths): (&mut BranchDiffCursor, &mut Vec<Vec<u8>>)) -> Self {
         while paths.len() < BranchDiffCursor::PATH_BATCH_SIZE {
             let _ = CursorAdvanced::from(&mut *cursor);
-            let Some(path) = cursor.catalog.path(cursor.next).map(<[u8]>::to_vec) else {
+            let Some(path) = cursor
+                .catalog
+                .0
+                .files
+                .get(cursor.next)
+                .map(|entry| entry.path_bytes.clone())
+            else {
                 break;
             };
             cursor.next += 1;
@@ -139,7 +157,12 @@ impl From<(&mut BranchDiffCursor, &mut BranchDiffPriority, &mut DiffJob)> for Cu
         (cursor, priority, job): (&mut BranchDiffCursor, &mut BranchDiffPriority, &mut DiffJob),
     ) -> Self {
         if let Some(path) = priority.path.clone()
-            && let Some(index) = cursor.catalog.position(&path)
+            && let Some(index) = cursor
+                .catalog
+                .0
+                .files
+                .iter()
+                .position(|entry| entry.path_bytes == path)
             && !cursor.loaded.contains(&path)
             && cursor.in_flight.insert(path.clone())
         {
@@ -153,8 +176,8 @@ impl From<(&mut BranchDiffCursor, &mut BranchDiffPriority, &mut DiffJob)> for Cu
             job.branch_has_more = !paths.is_empty() && BranchCursorHasUnloaded::from(&*cursor).0;
             job.branch_paths = paths;
         }
-        job.branch_source = cursor.catalog.source().to_path_buf();
-        job.branch_merge_base = cursor.catalog.merge_base().to_string();
+        job.branch_source = cursor.catalog.0.source.clone();
+        job.branch_merge_base = cursor.catalog.0.merge_base.clone();
         Self
     }
 }
@@ -197,8 +220,8 @@ impl
             scope: query.target.scope.clone(),
             branch_paths,
             cached_source: document.or_else(|| query.cached_source.clone()),
-            branch_source: cursor.catalog.source().to_path_buf(),
-            branch_merge_base: cursor.catalog.merge_base().to_string(),
+            branch_source: cursor.catalog.0.source.clone(),
+            branch_merge_base: cursor.catalog.0.merge_base.clone(),
             branch_top_line,
             branch_has_more,
             generation: query.generation,
@@ -243,7 +266,13 @@ impl
             .min_by_key(|(_, _, continuation)| continuation.order)
             .map(|(entity, _, continuation)| (entity, continuation.clone()));
         let has_continuations = continuations.iter().any(|(_, parent, _)| parent.0 == owner);
-        let index = cursor.catalog.position(path).ok_or(())?;
+        let index = cursor
+            .catalog
+            .0
+            .files
+            .iter()
+            .position(|entry| entry.path_bytes == path)
+            .ok_or(())?;
         if cursor.loaded.contains(path) || !cursor.in_flight.insert(path.to_vec()) {
             return Err(());
         }
@@ -318,7 +347,13 @@ impl
             }
             if let Some(mut index) = priority.nearby {
                 loop {
-                    let Some(path) = cursor.catalog.path(index).map(<[u8]>::to_vec) else {
+                    let Some(path) = cursor
+                        .catalog
+                        .0
+                        .files
+                        .get(index)
+                        .map(|entry| entry.path_bytes.clone())
+                    else {
                         priority.nearby = None;
                         break;
                     };

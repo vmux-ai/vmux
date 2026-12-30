@@ -153,16 +153,6 @@ pub struct PageControllerState {
     pub operations: OperationEligibility,
 }
 
-impl PageControllerState {
-    pub fn for_repository(branch: String) -> Self {
-        Self {
-            selected_branch: branch,
-            selected_branch_collection: BranchCollection::Local,
-            ..Default::default()
-        }
-    }
-}
-
 #[vmux_api::contract(Eq)]
 pub struct SelectionReveal {
     pub id: String,

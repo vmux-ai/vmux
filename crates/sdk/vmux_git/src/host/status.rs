@@ -105,9 +105,7 @@ impl From<(&mut FileGit, GitFileStatus)> for FileGitStatusApplied {
     }
 }
 
-pub(super) struct FileGitResultApplied(pub(super) GitStatusRefresh);
-
-impl From<(&mut FileGit, GitOperationResult, Option<Waker>)> for FileGitResultApplied {
+impl From<(&mut FileGit, GitOperationResult, Option<Waker>)> for GitStatusRefresh {
     fn from((file, event, wake): (&mut FileGit, GitOperationResult, Option<Waker>)) -> Self {
         if event.operation == "commit" {
             if event.ok && file.state.commit_message.trim() == file.state.commit_pending {
@@ -122,7 +120,7 @@ impl From<(&mut FileGit, GitOperationResult, Option<Waker>)> for FileGitResultAp
         };
         file.state.result = Some(event);
         file.state.result_sequence = file.state.result_sequence.wrapping_add(1).max(1);
-        Self(GitStatusRefresh::from((file, Duration::ZERO, wake, true)))
+        Self::from((file, Duration::ZERO, wake, true))
     }
 }
 

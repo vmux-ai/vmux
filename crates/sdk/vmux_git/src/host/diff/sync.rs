@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 
 use crate::state::PageControllerState;
 
-use super::super::job::{DiffJob, GitForegroundRead};
+use super::super::job::{DiffJob, DiffScopeKind, GitForegroundRead};
 use super::super::job_runner::{CancelQueuedGitJobs, GitJob};
 use super::super::repository::Repository;
 use super::super::state::{GitDiffRevealRanges, GitRepositoryRevision, GitState};
@@ -74,7 +74,7 @@ fn page_targets(
         {
             continue;
         }
-        let Some(target) = GitDiffTarget::for_page(&state, &controller) else {
+        let Ok(target) = GitDiffTarget::try_from((&*state, &*controller)) else {
             commands.queue(CancelQueuedGitJobs::<DiffJob>::from(entity));
             if current.is_some() || pending.is_some() || state.snapshot.diff_viewport.is_some() {
                 state.snapshot.diff_loading = false;
@@ -96,11 +96,11 @@ fn page_targets(
             revealed.0.clear();
             commands.entity(entity).remove::<PageDiffState>();
         }
-        if let Some(reference) = target.scope.branch_reference()
+        if target.scope.kind == DiffScopeKind::Branch
             && branch_files.as_ref().is_none_or(|query| {
                 !query.ready
                     || query.repository != target.repo_root
-                    || query.reference != reference
+                    || query.reference != target.scope.reference
                     || query.page_revision != page_revision
             })
         {
@@ -197,16 +197,19 @@ fn start_requests(
         let mut owner = commands.entity(entity);
         owner
             .remove::<(PendingGitDiff, PendingGitDiffSeek)>()
-            .insert((query, sequence, PrefetchBudget::fresh()));
-        if target.scope.is_branch()
+            .insert((query, sequence, PrefetchBudget::FRESH));
+        if target.scope.kind == DiffScopeKind::Branch
             && let Some(branch_files) = branch_files
         {
-            let mut cursor = BranchDiffCursor::new(branch_files.catalog.clone());
+            let mut cursor = BranchDiffCursor::from(branch_files.catalog.clone());
             let mut priority = BranchDiffPriority::default();
             if let Ok(controller) = controllers.get(entity)
                 && cursor
                     .catalog
-                    .contains(&controller.selected_branch_path_bytes)
+                    .0
+                    .files
+                    .iter()
+                    .any(|entry| entry.path_bytes == controller.selected_branch_path_bytes)
             {
                 priority.path = Some(controller.selected_branch_path_bytes.clone());
             }
@@ -247,7 +250,9 @@ fn start_pending_seek(
     mut commands: Commands,
 ) {
     for (entity, state, mut query, budget, pending, cursor, priority) in &mut pages {
-        if pending.generation != query.generation || !query.target.scope.is_branch() {
+        if pending.generation != query.generation
+            || query.target.scope.kind != DiffScopeKind::Branch
+        {
             commands.entity(entity).remove::<PendingGitDiffSeek>();
             continue;
         }
@@ -283,9 +288,9 @@ fn start_pending_seek(
             continue;
         };
         match budget {
-            Some(mut budget) => *budget = PrefetchBudget::fresh(),
+            Some(mut budget) => *budget = PrefetchBudget::FRESH,
             None => {
-                commands.entity(entity).insert(PrefetchBudget::fresh());
+                commands.entity(entity).insert(PrefetchBudget::FRESH);
             }
         }
         query.loading = true;

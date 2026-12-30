@@ -7,13 +7,15 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
-use crate::core::repository::GitCatalogPage;
+use crate::core::repository::CatalogPage;
 use crate::event::{FileStatus, GitFileStatus};
 
 use super::super::diff::FileDiffRefresh;
 use super::super::repository::{Repository, RepositoryQuery};
 use super::super::runtime::{GitTask, Runtime};
-use super::super::watch::{GitWatch, GitWatchSubscription};
+use super::super::watch::{
+    GitSubscriptionKind, GitWatch, GitWatchSubscription, SubscribedRepoRoot,
+};
 use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
 use super::{FileGit, FileGitStatusApplied, STATUS_DEBOUNCE, StatusSet};
 use crate::DiffSource;
@@ -149,7 +151,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
                         .1
                         .push(request);
                 }
-                Err(error) if RepositoryQuery(&request.path).has_repository() => {
+                Err(error) if bool::from(RepositoryQuery(&request.path)) => {
                     values.push(GitStatusResult {
                         identity: GitStatusRequestIdentity::from(&request),
                         status: Err(error.0),
@@ -157,7 +159,7 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
                     });
                 }
                 Err(_) => {
-                    let status = RepositoryQuery(&request.path).non_repository_status();
+                    let status = GitFileStatus::from(RepositoryQuery(&request.path));
                     values.push(GitStatusResult {
                         identity: GitStatusRequestIdentity::from(&request),
                         status: Ok(status),
@@ -179,7 +181,9 @@ impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
                 .iter()
                 .map(|request| request.path.clone())
                 .collect::<Vec<_>>();
-            match GitCatalogPage::statuses(&repository.0, &paths) {
+            match CatalogPage::<GitFileStatus>::try_from((repository.0.as_path(), paths.as_slice()))
+                .map(|page| page.entries)
+            {
                 Ok(events) => {
                     for (request, mut status) in requests.into_iter().zip(events) {
                         if request.dirty {
@@ -345,16 +349,18 @@ fn poll_tasks(
                     let path = status.path.clone();
                     let _ = FileGitStatusApplied::from((&mut *file, status));
                     let watch_error = match result.watch {
-                        Ok(Some(subscription)) => watch.as_deref_mut().and_then(|watch| {
-                            watch
-                                .subscribe_file(
+                        Ok(Some(subscription)) => {
+                            if let Some(watch) = watch.as_deref_mut() {
+                                let _ = SubscribedRepoRoot::from((
+                                    watch,
                                     result.identity.webview,
                                     Path::new(&path),
+                                    GitSubscriptionKind::File,
                                     subscription,
-                                )
-                                .err()
-                                .map(|error| error.0)
-                        }),
+                                ));
+                            }
+                            None
+                        }
                         Ok(None) => None,
                         Err(message) => Some(message),
                     };

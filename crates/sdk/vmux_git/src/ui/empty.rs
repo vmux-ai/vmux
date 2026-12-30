@@ -23,15 +23,19 @@ pub(super) enum RepositoryEmpty {
     Stashes,
 }
 
-impl RepositoryEmpty {
-    pub(super) fn of(snapshot: &PageSnapshot, controller: &PageControllerState) -> Option<Self> {
-        let repository = snapshot.repository.as_ref()?;
+impl TryFrom<(&PageSnapshot, &PageControllerState)> for RepositoryEmpty {
+    type Error = ();
+
+    fn try_from(
+        (snapshot, controller): (&PageSnapshot, &PageControllerState),
+    ) -> Result<Self, Self::Error> {
+        let repository = snapshot.repository.as_ref().ok_or(())?;
         if snapshot.loading || !snapshot.message.is_empty() || !controller.commit_pending.is_empty()
         {
-            return None;
+            return Err(());
         }
         match controller.focused_panel {
-            Panel::Files if repository.files.is_empty() => Some(Self::WorkingTree),
+            Panel::Files if repository.files.is_empty() => Ok(Self::WorkingTree),
             Panel::Branches
                 if !snapshot.branch_files_loading
                     && snapshot.branch_files_error.is_empty()
@@ -50,7 +54,7 @@ impl RepositoryEmpty {
                         snapshot.branch_files_base_ref, controller.selected_branch
                     )
                 };
-                Some(Self::Branch { comparison })
+                Ok(Self::Branch { comparison })
             }
             Panel::Commits
                 if repository.commits.is_empty()
@@ -58,7 +62,7 @@ impl RepositoryEmpty {
                     && !snapshot.commits.loading
                     && !snapshot.commits.failed =>
             {
-                Some(Self::Commits)
+                Ok(Self::Commits)
             }
             Panel::Stash
                 if repository.stashes.is_empty()
@@ -66,9 +70,9 @@ impl RepositoryEmpty {
                     && !snapshot.stashes.loading
                     && !snapshot.stashes.failed =>
             {
-                Some(Self::Stashes)
+                Ok(Self::Stashes)
             }
-            _ => None,
+            _ => Err(()),
         }
     }
 }
@@ -118,18 +122,18 @@ mod repository_empty_tests {
             selected_branch: "topic".into(),
             ..Default::default()
         };
-        assert!(RepositoryEmpty::of(&snapshot, &controller).is_none());
+        assert!(RepositoryEmpty::try_from((&snapshot, &controller)).is_err());
         snapshot.branch_files_reference = "topic".into();
         snapshot.branch_files_loading = true;
-        assert!(RepositoryEmpty::of(&snapshot, &controller).is_none());
+        assert!(RepositoryEmpty::try_from((&snapshot, &controller)).is_err());
         snapshot.branch_files_loading = false;
         snapshot.loading = false;
         assert!(matches!(
-            RepositoryEmpty::of(&snapshot, &controller),
-            Some(RepositoryEmpty::Branch { .. })
+            RepositoryEmpty::try_from((&snapshot, &controller)),
+            Ok(RepositoryEmpty::Branch { .. })
         ));
         snapshot.branch_files_has_more = true;
-        assert!(RepositoryEmpty::of(&snapshot, &controller).is_none());
+        assert!(RepositoryEmpty::try_from((&snapshot, &controller)).is_err());
     }
 }
 
