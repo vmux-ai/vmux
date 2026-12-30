@@ -205,7 +205,23 @@ fn accept(
             continue;
         };
         let request = &pending.0;
-        let Some(anchor) = WorkspaceChoice::request_anchor(request) else {
+        let Some(anchor) = (if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentCreateWorktree>>::try_from(&request.request)
+        {
+            Some(command.anchor)
+        } else if let Ok(command) = WorkspaceChoice::try_from(request) {
+            Some(command.anchor)
+        } else if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentPrepareWorktree>>::try_from(&request.request)
+        {
+            Some(command.anchor)
+        } else if let Ok(AgentPayload(Some(command))) =
+            AgentPayload::<Option<AgentCreateWorktreeOnBranch>>::try_from(&request.request)
+        {
+            Some(command.anchor)
+        } else {
+            None
+        }) else {
             continue;
         };
         let sid = match &request.origin {
@@ -278,28 +294,6 @@ fn cancel_queued(
 struct WorkspaceChoice {
     anchor: ProcessId,
     path: Option<String>,
-}
-
-impl WorkspaceChoice {
-    fn request_anchor(request: &AgentRequestInput) -> Option<ProcessId> {
-        if let Ok(AgentPayload(Some(command))) =
-            AgentPayload::<Option<AgentCreateWorktree>>::try_from(&request.request)
-        {
-            Some(command.anchor)
-        } else if let Ok(command) = Self::try_from(request) {
-            Some(command.anchor)
-        } else if let Ok(AgentPayload(Some(command))) =
-            AgentPayload::<Option<AgentPrepareWorktree>>::try_from(&request.request)
-        {
-            Some(command.anchor)
-        } else if let Ok(AgentPayload(Some(command))) =
-            AgentPayload::<Option<AgentCreateWorktreeOnBranch>>::try_from(&request.request)
-        {
-            Some(command.anchor)
-        } else {
-            None
-        }
-    }
 }
 
 impl TryFrom<&AgentRequestInput> for WorkspaceChoice {

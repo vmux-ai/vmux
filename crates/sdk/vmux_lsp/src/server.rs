@@ -81,8 +81,8 @@ pub struct ServerCompleted {
     result: Option<Result<Transport, String>>,
 }
 
-impl ServerCompleted {
-    pub fn new(launch: LaunchServer, result: Result<Transport, String>) -> Self {
+impl From<(LaunchServer, Result<Transport, String>)> for ServerCompleted {
+    fn from((launch, result): (LaunchServer, Result<Transport, String>)) -> Self {
         Self {
             operation: launch.operation,
             server: launch.server,

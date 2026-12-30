@@ -495,9 +495,10 @@ fn store_with_unregistered_component_type_is_incompatible() {
     let app = registry_app();
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let body = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
-    assert!(WorkspaceStoreSource::has_unregistered_types(
-        &body, &registry
-    ));
+    assert!(bool::from(WorkspaceStoreSource(
+        body.as_str(),
+        Some(&*registry)
+    )));
 }
 
 #[test]
@@ -506,9 +507,10 @@ fn store_with_registered_component_types_is_compatible() {
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let key = <PageMetadata as TypePath>::type_path();
     let body = store_body_with_key(key);
-    assert!(!WorkspaceStoreSource::has_unregistered_types(
-        &body, &registry
-    ));
+    assert!(!bool::from(WorkspaceStoreSource(
+        body.as_str(),
+        Some(&*registry)
+    )));
 }
 
 #[test]
@@ -529,9 +531,8 @@ fn legacy_workspace_resources_are_removed_without_touching_entities() {
 )
 "#;
 
-    let normalized = WorkspaceStoreSource(body)
-        .without_resources()
-        .expect("legacy resources");
+    let normalized =
+        Option::<String>::from(WorkspaceStoreSource(body, None)).expect("legacy resources");
 
     assert!(normalized.contains("resources: {}"));
     assert!(normalized.contains("PageMetadata"));
@@ -541,8 +542,7 @@ fn legacy_workspace_resources_are_removed_without_touching_entities() {
 #[test]
 fn empty_workspace_resources_need_no_migration() {
     assert!(
-        WorkspaceStoreSource("(resources: {}, entities: {})")
-            .without_resources()
+        Option::<String>::from(WorkspaceStoreSource("(resources: {}, entities: {})", None))
             .is_none()
     );
 }

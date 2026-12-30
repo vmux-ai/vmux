@@ -15,7 +15,7 @@ use vmux_project::contract::{
     ProjectCatalogView, ProjectCollectionViewRequest, ProjectDetailView, ProjectUiState,
     ProjectView,
 };
-use vmux_project::{ProjectId, RegistrationData, RegistrationFilter};
+use vmux_project::{ProjectId, RecordLookup, RegistrationData, RegistrationFilter, UrlLookup};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog};
 use crate::host::project_store::ProjectRegistrations;
@@ -62,8 +62,12 @@ fn open(
             .map_err(ProjectsRootError::from)
             .and_then(|item| item.path()),
         selected.as_deref(),
-    ) && let Some(current) =
-        ProjectRegistrations(&registrations).url_for_directory(root, directory)
+    ) && let Some(current) = UrlLookup::from((
+        &registrations,
+        vmux_path::PathIdentity::resolve(root).as_path(),
+        vmux_path::PathIdentity::resolve(directory).as_path(),
+    ))
+    .0
     {
         url = current;
     }
@@ -122,7 +126,13 @@ fn collection_view(
                 .ok()
                 .and_then(|item| item.path().ok())
                 .and_then(|root| {
-                    let registered = registrations.get(root, &id.0);
+                    let resolved_root = vmux_path::PathIdentity::resolve(root);
+                    let registered = RecordLookup::from((
+                        registrations.0,
+                        resolved_root.as_path(),
+                        id.0.as_str(),
+                    ))
+                    .0;
                     let path = match &registered {
                         Some(record) => record.directory.clone(),
                         None => registrations.resolve(&id.0, root)?.ok()?,

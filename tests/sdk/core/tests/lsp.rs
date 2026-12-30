@@ -71,7 +71,7 @@ impl LanguageWorkspace {
         assert_eq!(launch.server, server);
         app.world_mut()
             .entity_mut(launch.operation)
-            .insert(ServerCompleted::new(launch, Ok(Transport::new(handle))));
+            .insert(ServerCompleted::from((launch, Ok(Transport::from(handle)))));
         app.update();
         let (diagnostics, inbox) = DiagnosticsSender::channel();
         app.world_mut()
@@ -235,10 +235,10 @@ fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
     let operation = launch.operation;
     app.world_mut()
         .entity_mut(operation)
-        .insert(ServerCompleted::new(
+        .insert(ServerCompleted::from((
             launch,
             Err("transport refused".into()),
-        ));
+        )));
     second.complete(serde_json::json!({ "result": "other workspace" }));
     app.update();
     second.drain_outgoing();

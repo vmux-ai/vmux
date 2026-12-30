@@ -76,32 +76,6 @@ pub struct ProjectUiState {
     pub collection_view: vmux_ecs::CollectionView,
 }
 
-#[cfg(not(target_os = "ios"))]
-impl ProjectUiState {
-    pub fn identified(mut self) -> Self {
-        let entries = match &mut self.view {
-            ProjectView::Catalog(catalog) => &mut catalog.entries,
-            ProjectView::Detail(detail) => {
-                detail.identity = detail.id.0.clone();
-                &mut detail.choices
-            }
-            ProjectView::Loading | ProjectView::Error(_) => return self,
-        };
-        for entry in entries {
-            entry.identity = entry.id.0.clone();
-        }
-        self
-    }
-
-    pub fn choices(&self) -> Vec<ProjectEntry> {
-        match &self.view {
-            ProjectView::Catalog(catalog) => catalog.entries.clone(),
-            ProjectView::Detail(detail) => detail.choices.clone(),
-            ProjectView::Loading | ProjectView::Error(_) => Vec::new(),
-        }
-    }
-}
-
 #[vmux_api::contract(Eq)]
 #[derive(Message)]
 pub struct ProjectCreateRequest {

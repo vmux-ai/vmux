@@ -537,9 +537,11 @@ fn deleting_imported_project_removes_only_the_managed_link() {
     let link = imports.join("external");
     unix_fs::symlink(external.path(), &link).unwrap();
 
-    ProjectDeletion::resolve(root.path(), "vmux://projects/imported/external")
-        .unwrap()
-        .remove()
+    let deletion =
+        ProjectDeletion::try_from((root.path(), "vmux://projects/imported/external")).unwrap();
+    assert!(deletion.imported);
+    crate::storage::ExplorerStorage(&deletion.path)
+        .remove_file()
         .unwrap();
 
     assert!(fs::symlink_metadata(link).is_err());
@@ -552,9 +554,12 @@ fn deleting_managed_project_removes_its_directory() {
     let project = root.path().join("github.com/vmux-ai/vmux");
     fs::create_dir_all(project.join(".git")).unwrap();
 
-    ProjectDeletion::resolve(root.path(), "vmux://projects/github.com/vmux-ai/vmux")
-        .unwrap()
-        .remove()
+    let deletion =
+        ProjectDeletion::try_from((root.path(), "vmux://projects/github.com/vmux-ai/vmux"))
+            .unwrap();
+    assert!(!deletion.imported);
+    crate::storage::ExplorerStorage(&deletion.path)
+        .remove_dir_all()
         .unwrap();
 
     assert!(!project.exists());
@@ -562,7 +567,7 @@ fn deleting_managed_project_removes_its_directory() {
 
 #[test]
 fn github_repository_accepts_shorthand_and_builds_the_managed_path() {
-    let repository = GitHubRepository::parse("vmux-ai/vmux").unwrap();
+    let repository = GitHubRepository::try_from("vmux-ai/vmux").unwrap();
     let root = Path::new("/projects");
 
     assert_eq!(repository.owner, "vmux-ai");
@@ -582,12 +587,12 @@ fn github_repository_normalizes_supported_urls_to_https() {
         "https://github.com/vmux-ai/vmux.git",
         "git@github.com:vmux-ai/vmux.git",
     ] {
-        let repository = GitHubRepository::parse(input).unwrap();
+        let repository = GitHubRepository::try_from(input).unwrap();
         assert_eq!(repository.remote, "https://github.com/vmux-ai/vmux.git");
     }
 }
 
 #[test]
 fn github_repository_rejects_insecure_http() {
-    assert!(GitHubRepository::parse("http://github.com/vmux-ai/vmux.git").is_err());
+    assert!(GitHubRepository::try_from("http://github.com/vmux-ai/vmux.git").is_err());
 }

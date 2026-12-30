@@ -133,7 +133,7 @@ fn forward_emit(
     commands.queue(move |world: &mut World| {
         let bin_receipt = bin_event.receipt();
         world.trigger(bin_event);
-        if bin_receipt.delivered() {
+        if bool::from(&bin_receipt) {
             receipt.mark_delivered();
         }
     });

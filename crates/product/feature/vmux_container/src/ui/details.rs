@@ -144,14 +144,13 @@ struct ContainerLogStream<'a> {
 
 impl From<ContainerLogStream<'_>> for Vec<StreamLogLine> {
     fn from(input: ContainerLogStream<'_>) -> Self {
-        let matcher = LogHighlightPattern(input.pattern);
+        let compiled = LogHighlightPattern::try_from(input.pattern).ok();
+        let regex = compiled.as_ref().and_then(|matcher| matcher.0.as_ref());
         let mut lines = Vec::new();
         for (idx, raw) in input.logs.lines().enumerate() {
             if input.use_regex
-                && !input.pattern.trim().is_empty()
-                && matcher
-                    .matching_lines(raw)
-                    .is_ok_and(|hits| hits.is_empty())
+                && let Some(regex) = regex
+                && !regex.is_match(raw)
             {
                 continue;
             }
@@ -193,7 +192,12 @@ fn ContainerLogsPanel(
 ) -> Element {
     let log_filter = use_ui_state::<ContainerLogFilterUiState>().state;
     let pattern_text = log_filter.read().pattern.clone();
-    let matched_lines = LogHighlightPattern(&pattern_text).matching_lines(&logs);
+    let matched_lines: Result<Vec<&str>, String> =
+        LogHighlightPattern::try_from(pattern_text.as_str()).map(|matcher| {
+            logs.lines()
+                .filter(|line| matcher.0.as_ref().is_none_or(|regex| regex.is_match(line)))
+                .collect()
+        });
     let regex_invalid = matched_lines.is_err();
     let match_count = matched_lines.as_ref().map_or(0, Vec::len);
     let total_lines = logs.lines().count();

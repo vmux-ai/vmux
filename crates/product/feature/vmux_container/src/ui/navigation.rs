@@ -1,17 +1,14 @@
 use std::collections::BTreeMap;
+use std::fmt;
+use std::str::FromStr;
 
 use percent_encoding::percent_decode_str;
 use url::Url;
 use vmux_api::address::PageAddress;
-use vmux_api::command_bar::OpenRequest;
-use vmux_api::open_target::OpenTarget;
 use vmux_api::{BuiltinIcon, VmuxRoute};
-use vmux_ui::hooks::{EventListenerError, send};
 use vmux_ui::i18n::translate;
 
 use crate::event::ContainerEntry;
-
-use super::VmPage;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Group {
@@ -43,25 +40,6 @@ impl Catalog<'_> {
         }
         groups
     }
-
-    pub(super) fn selection(&self, selected: &str) -> String {
-        if let Some(project) = selected.strip_prefix("project:") {
-            if self.0.iter().any(|entry| entry.project == project) {
-                return selected.to_string();
-            }
-        } else if self.0.iter().any(|entry| entry.id == selected) {
-            return selected.to_string();
-        }
-        String::new()
-    }
-
-    pub(super) fn active_default(&self) -> String {
-        self.0
-            .iter()
-            .find(|entry| entry.state == "running")
-            .map(|entry| entry.id.clone())
-            .unwrap_or_default()
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -87,20 +65,10 @@ impl Level {
             Self::Containers => "container-title",
         })
     }
+}
 
-    pub(super) fn open(self) -> Result<(), EventListenerError> {
-        let url = match self {
-            Self::Vm => VmPage::url(),
-            Self::Docker => VmPage::url_for("docker"),
-            Self::Containers => VmPage::url_for("containers"),
-        };
-        send(&OpenRequest {
-            value: url.into(),
-            open: Some(OpenTarget::InPlace),
-        })
-    }
-
-    pub(super) fn of(address: Option<&PageAddress>) -> Self {
+impl From<Option<&PageAddress>> for Level {
+    fn from(address: Option<&PageAddress>) -> Self {
         let Some(address) = address else {
             return Self::Containers;
         };
@@ -120,58 +88,93 @@ impl Level {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Location {
     pub(super) selection: String,
+    pub(super) project: String,
     pub(super) panel: String,
 }
 
-impl Location {
-    pub(super) fn parse(value: &str) -> Option<Self> {
-        let route = VmuxRoute::parse(value)?.canonicalized();
+impl From<(String, String, &[ContainerEntry])> for Location {
+    fn from((selection, panel, entries): (String, String, &[ContainerEntry])) -> Self {
+        let project = if selection.starts_with("project:") || selection.is_empty() {
+            String::new()
+        } else {
+            entries
+                .iter()
+                .find(|entry| entry.id == selection)
+                .map(|entry| entry.project.clone())
+                .unwrap_or_default()
+        };
+        Self {
+            selection,
+            project,
+            panel,
+        }
+    }
+}
+
+impl FromStr for Location {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let route = VmuxRoute::parse(value).ok_or(())?.canonicalized();
         let segments: Vec<_> = route.path_segments().collect();
         if route.host() != "vm" {
-            return None;
+            return Err(());
         }
-        let (selection, panel) = match segments.as_slice() {
-            [] | ["docker"] | ["docker", "containers"] => (String::new(), "info"),
+        let (selection, project, panel) = match segments.as_slice() {
+            [] | ["docker"] | ["docker", "containers"] => (String::new(), String::new(), "info"),
             ["docker", "containers", "groups", group, panel] => (
-                format!("project:{}", percent_decode_str(group).decode_utf8().ok()?),
+                format!(
+                    "project:{}",
+                    percent_decode_str(group).decode_utf8().map_err(|_| ())?
+                ),
+                String::new(),
                 *panel,
             ),
-            ["docker", "containers", "groups", _, "containers", id, panel]
-            | ["docker", "containers", id, panel] => ((*id).to_string(), *panel),
-            _ => return None,
+            [
+                "docker",
+                "containers",
+                "groups",
+                group,
+                "containers",
+                id,
+                panel,
+            ] => (
+                (*id).to_string(),
+                percent_decode_str(group)
+                    .decode_utf8()
+                    .map_err(|_| ())?
+                    .into_owned(),
+                *panel,
+            ),
+            ["docker", "containers", id, panel] => ((*id).to_string(), String::new(), *panel),
+            _ => return Err(()),
         };
         if !matches!(panel, "info" | "logs") {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             selection,
+            project,
             panel: panel.into(),
         })
     }
+}
 
-    pub(super) fn url(&self, entries: &[ContainerEntry]) -> String {
+impl fmt::Display for Location {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Ok(mut url) = Url::parse("vmux://vm/docker/containers") else {
-            return "vmux://vm/docker/containers".into();
+            return f.write_str("vmux://vm/docker/containers");
         };
         if let Ok(mut path) = url.path_segments_mut() {
             if let Some(group) = self.selection.strip_prefix("project:") {
                 path.push("groups").push(group).push(&self.panel);
             } else if !self.selection.is_empty() {
-                if let Some(entry) = entries.iter().find(|entry| entry.id == self.selection)
-                    && !entry.project.is_empty()
-                {
-                    path.push("groups").push(&entry.project).push("containers");
+                if !self.project.is_empty() {
+                    path.push("groups").push(&self.project).push("containers");
                 }
                 path.push(&self.selection).push(&self.panel);
             }
         }
-        url.to_string()
-    }
-
-    pub(super) fn open(&self, entries: &[ContainerEntry]) -> Result<(), EventListenerError> {
-        send(&OpenRequest {
-            value: self.url(entries),
-            open: Some(OpenTarget::InPlace),
-        })
+        f.write_str(url.as_str())
     }
 }

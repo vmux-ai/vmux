@@ -231,7 +231,7 @@ fn sync_catalog(
                 let known = active
                     .zip(cfg)
                     .and_then(|(d, s)| SpaceProject::find_in(&s.spaces, &s.projects, d));
-                SpaceProjectFilter::from_space(space, &snapshot).build_rows(snapshot, active, known)
+                SpaceBaseProjects::from((space, snapshot, active, known)).0
             }
             None => Vec::new(),
         };
@@ -264,7 +264,8 @@ fn sync_layout(
     mut commands: Commands,
 ) {
     for (entity, base, catalog, expanded, current_layout) in &spaces {
-        let expanded_rows = ProjectOutline(expanded).expand_rows(base.0.clone());
+        let expanded_dirs = expanded.map_or(&[][..], |dirs| dirs.0.as_slice());
+        let expanded_rows = Vec::<ProjectRow>::from(ProjectOutline(expanded_dirs, base.0.clone()));
         let layout =
             SpaceLayoutProjects::from((catalog.selector.as_slice(), expanded_rows.as_slice()));
         if !current_layout.is_some_and(|current| current == &layout) {
@@ -273,48 +274,51 @@ fn sync_layout(
     }
 }
 
-struct SpaceProjectFilter<'a>(Option<&'a [SpaceProject]>);
-
-impl<'a> SpaceProjectFilter<'a> {
-    fn from_space(space: Option<&'a SpaceOverrides>, snapshot: &Snapshot) -> Self {
+impl
+    From<(
+        Option<&SpaceOverrides>,
+        Snapshot,
+        Option<&str>,
+        Option<&SpaceProject>,
+    )> for SpaceBaseProjects
+{
+    fn from(
+        (space, snapshot, active, known): (
+            Option<&SpaceOverrides>,
+            Snapshot,
+            Option<&str>,
+            Option<&SpaceProject>,
+        ),
+    ) -> Self {
         let projects = space
             .map(|s| s.projects.as_slice())
             .filter(|p| !p.is_empty())
             .filter(|projects| {
                 snapshot.projects.iter().any(|(id, record)| {
-                    !snapshot.hidden.contains(id) && Self::matches(projects, id, &record.directory)
+                    if snapshot.hidden.contains(id) {
+                        return false;
+                    }
+                    let resolved_dir = PathIdentity::resolve(&record.directory);
+                    projects.iter().any(|project| {
+                        (!project.id.is_empty() && project.id == *id)
+                            || Path::new(&project.path) == record.directory
+                            || PathIdentity::resolve(&project.path) == resolved_dir
+                    })
                 })
             });
-        Self(projects)
-    }
-
-    fn matches(projects: &[SpaceProject], id: &str, directory: &Path) -> bool {
-        let resolved_dir = PathIdentity::resolve(directory);
-        projects.iter().any(|project| {
-            (!project.id.is_empty() && project.id == id)
-                || Path::new(&project.path) == directory
-                || PathIdentity::resolve(&project.path) == resolved_dir
-        })
-    }
-
-    fn allows(&self, id: &str, directory: &Path) -> bool {
-        let Some(projects) = self.0 else {
-            return true;
-        };
-        Self::matches(projects, id, directory)
-    }
-
-    fn build_rows(
-        &self,
-        snapshot: Snapshot,
-        active: Option<&str>,
-        known: Option<&SpaceProject>,
-    ) -> Vec<ProjectRow> {
         let mut selected = None;
         if let Some(active) = active {
             let path = Path::new(active);
             for (id, record) in &snapshot.projects {
-                if !self.allows(id, &record.directory) {
+                let allowed = projects.is_none_or(|projects| {
+                    let resolved_dir = PathIdentity::resolve(&record.directory);
+                    projects.iter().any(|project| {
+                        (!project.id.is_empty() && project.id == *id)
+                            || Path::new(&project.path) == record.directory
+                            || PathIdentity::resolve(&project.path) == resolved_dir
+                    })
+                });
+                if !allowed {
                     continue;
                 }
                 if path.starts_with(&record.directory)
@@ -332,7 +336,15 @@ impl<'a> SpaceProjectFilter<'a> {
         }
         let mut rows = Vec::new();
         for (id, record) in snapshot.projects {
-            if snapshot.hidden.contains(&id) || !self.allows(&id, &record.directory) {
+            let allowed = projects.is_none_or(|projects| {
+                let resolved_dir = PathIdentity::resolve(&record.directory);
+                projects.iter().any(|project| {
+                    (!project.id.is_empty() && project.id == id)
+                        || Path::new(&project.path) == record.directory
+                        || PathIdentity::resolve(&project.path) == resolved_dir
+                })
+            });
+            if snapshot.hidden.contains(&id) || !allowed {
                 continue;
             }
             let is_active = selected
@@ -355,6 +367,6 @@ impl<'a> SpaceProjectFilter<'a> {
             });
         }
         rows.sort_by_key(|row| row.label.to_lowercase());
-        rows
+        Self(rows)
     }
 }

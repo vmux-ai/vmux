@@ -178,12 +178,12 @@ pub(super) struct PendingProjectPicker {
     pane_id: Option<u64>,
 }
 
-pub(super) struct PickerDirectory<'a>(pub(super) &'a Path);
+pub(super) struct PickerDirectory<'a>(pub(super) &'a Path, pub(super) &'a str);
 
-impl PickerDirectory<'_> {
-    pub(super) fn initial(&self, path: &str) -> PathBuf {
+impl From<PickerDirectory<'_>> for PathBuf {
+    fn from(PickerDirectory(base, path): PickerDirectory<'_>) -> Self {
         let mut current = if path.trim().is_empty() {
-            self.0.to_path_buf()
+            base.to_path_buf()
         } else {
             PathBuf::from(path.trim())
         };
@@ -214,7 +214,7 @@ fn pick(
         .and_then(|item| item.path())
         .map(PathBuf::from)
         .unwrap_or_default();
-    let initial = PickerDirectory(&projects).initial(&event.payload.current_dir);
+    let initial = PathBuf::from(PickerDirectory(&projects, &event.payload.current_dir));
     commands.spawn((
         OperationBundle::named("space.project_picker"),
         OperationTarget::new(event.page),

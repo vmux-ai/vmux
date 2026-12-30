@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::mpsc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -183,7 +184,19 @@ fn begin_direct(
         if write.path != request.request.path {
             continue;
         }
-        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
+        let result = match write.result.take() {
+            Some(mutex) => {
+                let receiver = match mutex.into_inner() {
+                    Ok(receiver) => receiver,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                match receiver.recv() {
+                    Ok(result) => result,
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+            None => Err("workspace writer result already consumed".to_string()),
+        };
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: target.copied().unwrap_or_else(|| EntityTarget::new(entity)),
@@ -286,8 +299,23 @@ fn drain_writes(
     mut commands: Commands,
 ) {
     for (entity, mut pending) in &mut writes {
-        let Some(result) = super::snapshot::SnapshotWriter::poll_pending_write(&mut pending) else {
+        let Some(mutex) = pending.result.as_mut() else {
             continue;
+        };
+        let receiver = match mutex.get_mut() {
+            Ok(receiver) => receiver,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => {
+                pending.result = None;
+                result
+            }
+            Err(mpsc::TryRecvError::Empty) => continue,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                pending.result = None;
+                Err("Workspace writer stopped before completion".to_string())
+            }
         };
         commands.trigger(WriteCompleted {
             capture: pending.capture.clone(),
@@ -312,8 +340,23 @@ fn drain_orphans(
     mut commands: Commands,
 ) {
     for (entity, target, mut write) in &mut pending {
-        let Some(result) = super::snapshot::SnapshotWriter::poll_pending_write(&mut write) else {
+        let Some(mutex) = write.result.as_mut() else {
             continue;
+        };
+        let receiver = match mutex.get_mut() {
+            Ok(receiver) => receiver,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => {
+                write.result = None;
+                result
+            }
+            Err(mpsc::TryRecvError::Empty) => continue,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                write.result = None;
+                Err("Workspace writer stopped before completion".to_string())
+            }
         };
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
@@ -340,7 +383,19 @@ fn flush_orphans(
 ) {
     exits.clear();
     for (entity, target, mut write) in &mut pending {
-        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
+        let result = match write.result.take() {
+            Some(mutex) => {
+                let receiver = match mutex.into_inner() {
+                    Ok(receiver) => receiver,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                match receiver.recv() {
+                    Ok(result) => result,
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+            None => Err("workspace writer result already consumed".to_string()),
+        };
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: *target,
@@ -359,7 +414,19 @@ fn flush_attached(
 ) {
     exits.clear();
     for (entity, mut write) in &mut pending {
-        let result = super::snapshot::SnapshotWriter::finish_pending_write(&mut write);
+        let result = match write.result.take() {
+            Some(mutex) => {
+                let receiver = match mutex.into_inner() {
+                    Ok(receiver) => receiver,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                match receiver.recv() {
+                    Ok(result) => result,
+                    Err(error) => Err(error.to_string()),
+                }
+            }
+            None => Err("workspace writer result already consumed".to_string()),
+        };
         commands.trigger(WriteCompleted {
             capture: write.capture.clone(),
             target: EntityTarget::new(entity),

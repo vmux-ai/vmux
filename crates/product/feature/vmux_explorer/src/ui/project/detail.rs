@@ -18,7 +18,6 @@ use vmux_ui::icon::{BuiltinIconView, GitSymbol, GitSymbolView, LineIcon, LineIco
 use vmux_ui::navigation::PageNavigation;
 use vmux_ui::transport::HostBinding;
 
-use super::ProjectPath;
 use crate::ui::project_form::ProjectEditor;
 
 #[component]
@@ -134,7 +133,7 @@ fn ProjectGitPanel(root: String) -> Element {
     let result = state
         .repositories
         .iter()
-        .find(|result| ProjectPath(&result.root).same(&root));
+        .find(|result| result.root.trim_end_matches('/') == root.trim_end_matches('/'));
     rsx! { ProjectGit {
         root,
         repository: result.and_then(|result| result.summary.clone()),

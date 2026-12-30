@@ -75,50 +75,6 @@ pub(super) struct SnapshotWriter {
 }
 
 impl SnapshotWriter {
-    pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
-        let receiver = match write.result.as_mut()?.get_mut() {
-            Ok(receiver) => receiver,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        let result = receiver.try_recv();
-        match result {
-            Ok(result) => {
-                write.result = None;
-                Some(result)
-            }
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                write.result = None;
-                Some(Err("Workspace writer stopped before completion".to_string()))
-            }
-        }
-    }
-
-    pub(super) fn finish_pending_write(write: &mut PendingWrite) -> Result<(), String> {
-        let receiver = match write
-            .result
-            .take()
-            .ok_or("workspace writer result already consumed")?
-            .into_inner()
-        {
-            Ok(receiver) => receiver,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        receiver.recv().map_err(|error| error.to_string())?
-    }
-    fn write(self) -> Result<(), String> {
-        let data = self
-            .world
-            .serialize(&self.registry.read())
-            .map_err(|error| error.to_string())?;
-        Self::write_snapshot(&self.path, &data).map_err(|error| error.to_string())?;
-        Self::write_schema_version(&self.path).map_err(|error| error.to_string())
-    }
-
-    fn write_snapshot(path: &Path, data: &str) -> io::Result<()> {
-        WrittenStoreFile::try_from((path, data)).map(|_| ())
-    }
-
     pub(super) fn write_schema_version(path: &Path) -> io::Result<()> {
         AtomicFile::write(
             StoreFiles(path).version_path(),
@@ -219,7 +175,17 @@ impl Command for SubmitSnapshot {
         let (send, result) = mpsc::channel();
         IoTaskPool::get()
             .spawn(async move {
-                let _ = send.send(writer.write());
+                let outcome = writer
+                    .world
+                    .serialize(&writer.registry.read())
+                    .map_err(|error| error.to_string())
+                    .and_then(|data| {
+                        WrittenStoreFile::try_from((writer.path.as_path(), data.as_str()))
+                            .map_err(|error| error.to_string())?;
+                        SnapshotWriter::write_schema_version(&writer.path)
+                            .map_err(|error| error.to_string())
+                    });
+                let _ = send.send(outcome);
                 if let Some(wake) = wake {
                     wake.wake();
                 }
@@ -292,13 +258,16 @@ impl Command for SnapshotSave {
                 .extract_entities(entities.iter().copied())
                 .build()
         };
-        let result = SnapshotWriter {
-            world: snapshot,
-            registry,
-            path: self.request.path.clone(),
-            filter,
-        }
-        .write();
+        let result = snapshot
+            .serialize(&registry.read())
+            .map_err(|error| error.to_string())
+            .and_then(|data| {
+                WrittenStoreFile::try_from((self.request.path.as_path(), data.as_str()))
+                    .map_err(|error| error.to_string())?;
+                SnapshotWriter::write_schema_version(&self.request.path)
+                    .map_err(|error| error.to_string())
+            });
+        let _ = filter;
         world.trigger(DirectCompleted { result });
     }
 }

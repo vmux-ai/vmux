@@ -141,7 +141,7 @@ impl ProbeTransport {
             Arc::new(AtomicBool::new(false)),
             Some(Arc::new(outgoing_rx.clone())),
         );
-        (Transport::new(handle), outgoing_rx)
+        (Transport::from(handle), outgoing_rx)
     }
 }
 

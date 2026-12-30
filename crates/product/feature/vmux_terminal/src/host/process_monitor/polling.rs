@@ -17,6 +17,7 @@ use super::formatting::{ProcessMemory, ProcessUptime, Sparkline};
 use super::process::{LocalVmuxProcess, ServiceProcess, Usage};
 use super::{MonitorReconcileSet, ProcessMonitor, ProcessMonitorView, ProcessPid};
 use crate::Terminal;
+use crate::host::process_sampler::ProcessSnapshot;
 
 struct ProcessMonitorPoll;
 
@@ -112,16 +113,19 @@ fn sample_process_usage(
         .map(|(pid, _)| pid.0)
         .collect::<Vec<_>>();
     let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
-    let Some(snapshot) = runtime
-        .sampler
-        .refresh(now, claimed, opened || claimed, service_roots)
-    else {
+    let Ok(snapshot) = ProcessSnapshot::try_from((
+        &mut runtime.sampler,
+        now,
+        claimed,
+        opened || claimed,
+        service_roots,
+    )) else {
         return;
     };
     runtime.cpu_ready = snapshot.cpu_ready;
 
     for (pid, mut usage) in &mut service_processes {
-        *usage = Usage::subtree(pid.0, &snapshot.samples);
+        *usage = Usage::from((pid.0, &snapshot.samples));
     }
 
     let mut existing = HashMap::new();
@@ -235,11 +239,11 @@ fn collect_service_rows(
                 rows: process.rows,
                 pid: pid.0,
                 uptime_secs: process.uptime_secs,
-                uptime_label: ProcessUptime(process.uptime_secs).label(&locale),
+                uptime_label: String::from(ProcessUptime(process.uptime_secs, &locale)),
                 cpu_percent: usage.cpu_percent,
                 cpu_label: format!("{:.1}", usage.cpu_percent),
                 mem_bytes: usage.mem_bytes,
-                memory_label: ProcessMemory(usage.mem_bytes).label(),
+                memory_label: ProcessMemory(usage.mem_bytes).to_string(),
                 attached: attached_ids.contains(id),
                 preview_lines: Vec::new(),
             },
@@ -306,8 +310,8 @@ impl Command for BroadcastMonitorState {
         let mem_hist: Vec<_> = monitor.memory_history_mb.iter().copied().collect();
         let peak_cpu = cpu_hist.iter().copied().fold(0.0_f32, f32::max);
         let peak_mem = (mem_hist.iter().copied().fold(0.0_f32, f32::max) * 1024.0 * 1024.0) as u64;
-        let cpu_graph = Sparkline::plot(&cpu_hist, 5.0);
-        let mem_graph = Sparkline::plot(&mem_hist, 64.0);
+        let cpu_graph = Sparkline::from((cpu_hist.as_slice(), 5.0));
+        let mem_graph = Sparkline::from((mem_hist.as_slice(), 64.0));
         let cpu = if self.cpu_ready {
             ProcessUsageUiState {
                 label: "CPU".to_string(),
@@ -330,8 +334,8 @@ impl Command for BroadcastMonitorState {
             cpu,
             memory: ProcessUsageUiState {
                 label: self.locale.translate("services-memory"),
-                value: ProcessMemory(total_mem).label(),
-                peak: format!("↑ {}", ProcessMemory(peak_mem).label()),
+                value: ProcessMemory(total_mem).to_string(),
+                peak: format!("↑ {}", ProcessMemory(peak_mem)),
                 line: mem_graph.line,
                 area: mem_graph.area,
             },
@@ -426,11 +430,11 @@ fn broadcast_to_monitors(
                     rows: 0,
                     pid: pid.0,
                     uptime_secs: info.uptime_secs,
-                    uptime_label: ProcessUptime(info.uptime_secs).label(&locale),
+                    uptime_label: String::from(ProcessUptime(info.uptime_secs, &locale)),
                     cpu_percent: usage.cpu_percent,
                     cpu_label: format!("{:.1}", usage.cpu_percent),
                     mem_bytes: usage.mem_bytes,
-                    memory_label: ProcessMemory(usage.mem_bytes).label(),
+                    memory_label: ProcessMemory(usage.mem_bytes).to_string(),
                     attached: false,
                     preview_lines: Vec::new(),
                 },

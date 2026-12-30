@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn raw_http_response_prefers_earliest_lf_header_separator_over_body_crlf() {
         let raw = "HTTP/1.1 200 OK\nContent-Type: text/plain\n\nline1\r\n\r\nline2";
-        let (status, head, body) = RawHttpResponse(raw).parse().unwrap();
+        let RawHttpResponse { status, head, body } = RawHttpResponse::try_from(raw).unwrap();
         assert_eq!(status, 200);
         assert_eq!(head, "HTTP/1.1 200 OK\nContent-Type: text/plain");
         assert_eq!(body, "line1\r\n\r\nline2");

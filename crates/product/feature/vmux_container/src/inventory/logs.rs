@@ -11,7 +11,7 @@ use vmux_vm::{DockerClient, Settings};
 use crate::event::ContainerInspectRequest;
 use crate::host::{EngineView, Observed, PageView};
 
-use super::{Catalog, Entry, EntryRow, InventorySet, Output};
+use super::{Entry, EntryRow, InventorySet, Output};
 
 struct LogPollDeadline;
 
@@ -61,7 +61,11 @@ fn select(
     let Ok(engine) = engines.single() else {
         return;
     };
-    if !event.payload.id.is_empty() && !Catalog(&entries).contains(engine, &event.payload.id) {
+    if !event.payload.id.is_empty()
+        && !entries
+            .iter()
+            .any(|row| row.parent.parent() == engine && row.id.0 == event.payload.id)
+    {
         return;
     }
     let now = clock

@@ -48,27 +48,6 @@ pub(super) struct Connection {
     runtime: SingleWorkerRuntime,
 }
 
-impl Connection {
-    fn exchange(
-        &self,
-        message: ClientMessage,
-        timeout: Duration,
-    ) -> Result<ServiceMessage, String> {
-        self.runtime.block_on(async {
-            time::timeout(timeout, async {
-                self.service.send(&message).await?;
-                self.service
-                    .recv()
-                    .await?
-                    .ok_or_else(|| io::Error::other("Control service disconnected"))
-            })
-            .await
-            .map_err(|_| "Control exchange timed out".to_string())?
-            .map_err(|error| error.to_string())
-        })
-    }
-}
-
 #[derive(Clone, Component)]
 #[component(immutable, on_insert = wake_request)]
 pub(super) struct Connect {
@@ -189,10 +168,21 @@ fn submit_hello(
             entity,
             Lane::Long,
             move |_| {
-                let result = match job.connection.exchange(
-                    ClientMessage::ControlHello(Box::new(job.request)),
-                    job.timeout,
-                ) {
+                let message = ClientMessage::ControlHello(Box::new(job.request));
+                let response = job.connection.runtime.block_on(async {
+                    time::timeout(job.timeout, async {
+                        job.connection.service.send(&message).await?;
+                        job.connection
+                            .service
+                            .recv()
+                            .await?
+                            .ok_or_else(|| io::Error::other("Control service disconnected"))
+                    })
+                    .await
+                    .map_err(|_| "Control exchange timed out".to_string())?
+                    .map_err(|error| error.to_string())
+                });
+                let result = match response {
                     Ok(ServiceMessage::ControlReady(reply)) => Ok(reply),
                     Ok(_) => Err("unexpected Control hello response".into()),
                     Err(error) => Err(error),
@@ -231,10 +221,21 @@ fn submit_offer(
             entity,
             Lane::Long,
             move |_| {
-                let result = match job.connection.exchange(
-                    ClientMessage::CredentialOffer(Box::new(job.request)),
-                    job.timeout,
-                ) {
+                let message = ClientMessage::CredentialOffer(Box::new(job.request));
+                let response = job.connection.runtime.block_on(async {
+                    time::timeout(job.timeout, async {
+                        job.connection.service.send(&message).await?;
+                        job.connection
+                            .service
+                            .recv()
+                            .await?
+                            .ok_or_else(|| io::Error::other("Control service disconnected"))
+                    })
+                    .await
+                    .map_err(|_| "Control exchange timed out".to_string())?
+                    .map_err(|error| error.to_string())
+                });
+                let result = match response {
                     Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
                     Ok(_) => Err("unexpected Control credential response".into()),
                     Err(error) => Err(error),
@@ -276,10 +277,21 @@ fn submit_withdraw(
             entity,
             Lane::Long,
             move |_| {
-                let result = match job.connection.exchange(
-                    ClientMessage::CredentialWithdraw(Box::new(job.request)),
-                    job.timeout,
-                ) {
+                let message = ClientMessage::CredentialWithdraw(Box::new(job.request));
+                let response = job.connection.runtime.block_on(async {
+                    time::timeout(job.timeout, async {
+                        job.connection.service.send(&message).await?;
+                        job.connection
+                            .service
+                            .recv()
+                            .await?
+                            .ok_or_else(|| io::Error::other("Control service disconnected"))
+                    })
+                    .await
+                    .map_err(|_| "Control exchange timed out".to_string())?
+                    .map_err(|error| error.to_string())
+                });
+                let result = match response {
                     Ok(ServiceMessage::CredentialReply(reply)) => Ok(reply),
                     Ok(_) => Err("unexpected Control withdrawal response".into()),
                     Err(error) => Err(error),

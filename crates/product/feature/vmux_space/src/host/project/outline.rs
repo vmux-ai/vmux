@@ -236,78 +236,66 @@ const UNLISTED_DIRS: &[&str] = &[
     "venv",
 ];
 
-pub(super) struct ProjectOutline<'a>(pub(super) Option<&'a ExpandedProjectDirs>);
+pub(super) struct ProjectOutline<'a>(pub(super) &'a [String], pub(super) Vec<ProjectRow>);
 
-impl ProjectOutline<'_> {
-    pub(super) fn expand_rows(&self, listed: Vec<ProjectRow>) -> Vec<ProjectRow> {
+impl From<ProjectOutline<'_>> for Vec<ProjectRow> {
+    fn from(ProjectOutline(expanded, listed): ProjectOutline<'_>) -> Self {
         let mut rows = Vec::new();
         for mut project in listed {
-            let open = !project.missing
-                && ((project.is_active && !self.is_collapsed(&project.path))
-                    || self.holds(&project.path));
+            let is_collapsed = expanded
+                .iter()
+                .any(|held| held.strip_prefix('!') == Some(project.path.as_str()));
+            let holds_root = expanded.iter().any(|held| held == project.path.as_str());
+            let open = !project.missing && ((project.is_active && !is_collapsed) || holds_root);
             project.expanded = open;
-            let path = project.path.clone();
-            let depth = project.depth;
-            rows.push(project);
-            if open {
-                rows.extend(self.dir_children(Path::new(&path), depth + 1));
+            let mut stack = vec![project];
+            while let Some(current) = stack.pop() {
+                let descend = current.expanded;
+                let dir_path = current.path.clone();
+                let next_depth = current.depth + 1;
+                rows.push(current);
+                if !descend {
+                    continue;
+                }
+                let mut children = Vec::new();
+                for (name, entry_path, is_dir) in DirEntries::from(Path::new(&dir_path)).0 {
+                    if UNLISTED_DIRS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    let path = entry_path.to_string_lossy().into_owned();
+                    let holds = expanded.iter().any(|held| held == path.as_str());
+                    children.push(ProjectRow {
+                        label: name,
+                        identity: String::new(),
+                        display_path: path.clone(),
+                        depth: next_depth,
+                        kind: if is_dir {
+                            ProjectRowKind::Directory
+                        } else {
+                            ProjectRowKind::File
+                        },
+                        expanded: is_dir && holds,
+                        path,
+                        is_active: false,
+                        is_worktree: false,
+                        missing: false,
+                        branch: String::new(),
+                    });
+                }
+                children.sort_by(|a, b| {
+                    let b_opens =
+                        matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+                    let a_opens =
+                        matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
+                    b_opens
+                        .cmp(&a_opens)
+                        .then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
+                });
+                for child in children.into_iter().rev() {
+                    stack.push(child);
+                }
             }
         }
         rows
-    }
-
-    fn holds(&self, path: &str) -> bool {
-        self.0
-            .is_some_and(|dirs| dirs.0.iter().any(|held| held == path))
-    }
-
-    fn is_collapsed(&self, path: &str) -> bool {
-        self.0.is_some_and(|dirs| {
-            dirs.0
-                .iter()
-                .any(|held| held.strip_prefix('!') == Some(path))
-        })
-    }
-
-    fn dir_children(&self, dir: &Path, depth: u32) -> Vec<ProjectRow> {
-        let mut rows = Vec::new();
-        for (name, entry_path, is_dir) in DirEntries::from(dir).0 {
-            if UNLISTED_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            let path = entry_path.to_string_lossy().into_owned();
-            rows.push(ProjectRow {
-                label: name,
-                identity: String::new(),
-                display_path: path.clone(),
-                depth,
-                kind: match is_dir {
-                    true => ProjectRowKind::Directory,
-                    false => ProjectRowKind::File,
-                },
-                expanded: is_dir && self.holds(&path),
-                path,
-                is_active: false,
-                is_worktree: false,
-                missing: false,
-                branch: String::new(),
-            });
-        }
-        rows.sort_by(|a, b| {
-            let b_opens = matches!(b.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-            let a_opens = matches!(a.kind, ProjectRowKind::Project | ProjectRowKind::Directory);
-            let folder_first = b_opens.cmp(&a_opens);
-            folder_first.then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase()))
-        });
-        let mut out = Vec::new();
-        for row in rows {
-            let descend = row.expanded;
-            let path = row.path.clone();
-            out.push(row);
-            if descend {
-                out.extend(self.dir_children(Path::new(&path), depth + 1));
-            }
-        }
-        out
     }
 }

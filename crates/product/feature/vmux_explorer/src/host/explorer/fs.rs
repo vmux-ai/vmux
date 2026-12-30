@@ -1,70 +1,26 @@
-use std::fs::Metadata;
 use std::path::{Component, Path, PathBuf};
 
 use crate::storage::ExplorerStorage;
 
-struct RenameTarget<'a> {
-    source: &'a Path,
-    target: &'a Path,
+pub(super) struct ExplorerFs {
+    pub(super) path: PathBuf,
+    pub(super) is_dir: bool,
 }
 
-impl RenameTarget<'_> {
-    fn is_case_only(&self, source_meta: &Metadata, target_meta: &Metadata) -> bool {
-        let same_name = self
-            .source
-            .file_name()
-            .and_then(|s| s.to_str())
-            .zip(self.target.file_name().and_then(|t| t.to_str()))
-            .is_some_and(|(s, t)| s != t && s.to_lowercase() == t.to_lowercase());
-        if !same_name {
-            return false;
-        }
-        crate::platform::SameEntry::from((self.source, self.target, source_meta, target_meta)).0
-    }
-}
+impl TryFrom<(&Path, &Path, &str, bool)> for ExplorerFs {
+    type Error = String;
 
-struct ExplorerRoot {
-    original: PathBuf,
-    canonical: PathBuf,
-}
-
-impl ExplorerRoot {
-    fn open(root: &Path) -> Result<Self, String> {
-        let canonical = root
+    fn try_from((root, parent, name, is_dir): (&Path, &Path, &str, bool)) -> Result<Self, String> {
+        let canonical_root = root
             .canonicalize()
             .map_err(|error| format!("Cannot access {}: {error}", root.display()))?;
-        Ok(Self {
-            original: root.to_path_buf(),
-            canonical,
-        })
-    }
-
-    fn rebase(&self, path: PathBuf) -> PathBuf {
-        path.strip_prefix(&self.canonical)
-            .map(|rel| self.original.join(rel))
-            .unwrap_or(path)
-    }
-}
-
-pub(super) struct ExplorerFs {
-    root: ExplorerRoot,
-}
-
-impl ExplorerFs {
-    pub(super) fn new(root: &Path) -> Result<Self, String> {
-        Ok(Self {
-            root: ExplorerRoot::open(root)?,
-        })
-    }
-
-    pub(super) fn create(
-        &self,
-        parent: &Path,
-        name: &str,
-        is_dir: bool,
-    ) -> Result<PathBuf, String> {
         let name = EntryName::try_from(name)?.0;
-        let parent = self.parent(parent)?;
+        let parent = parent
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", parent.display()))?;
+        if !parent.starts_with(&canonical_root) {
+            return Err("Path is outside the Explorer root".to_string());
+        }
         let target = parent.join(name);
         if target.exists() {
             return Err(format!("{} already exists", target.display()));
@@ -75,12 +31,35 @@ impl ExplorerFs {
             ExplorerStorage(&target).create_new()
         }
         .map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
-        Ok(self.root.rebase(target))
+        let path = target
+            .strip_prefix(&canonical_root)
+            .map(|rel| root.join(rel))
+            .unwrap_or(target);
+        Ok(Self { path, is_dir })
     }
+}
 
-    pub(super) fn rename(&self, path: &Path, name: &str) -> Result<(PathBuf, bool), String> {
+impl TryFrom<(&Path, &Path, &str)> for ExplorerFs {
+    type Error = String;
+
+    fn try_from((root, path, name): (&Path, &Path, &str)) -> Result<Self, String> {
+        let canonical_root = root
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", root.display()))?;
         let name = EntryName::try_from(name)?.0;
-        let source = self.source(path)?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
+        let parent = parent
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", parent.display()))?;
+        if !parent.starts_with(&canonical_root) {
+            return Err("Path is outside the Explorer root".to_string());
+        }
+        let file_name = path
+            .file_name()
+            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
+        let source = parent.join(file_name);
         let metadata = ExplorerStorage(&source)
             .symlink_metadata()
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
@@ -89,25 +68,67 @@ impl ExplorerFs {
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?
             .join(name);
         if target == source {
-            return Ok((self.root.rebase(target), metadata.is_dir()));
+            let path = target
+                .strip_prefix(&canonical_root)
+                .map(|rel| root.join(rel))
+                .unwrap_or(target);
+            return Ok(Self {
+                path,
+                is_dir: metadata.is_dir(),
+            });
         }
-        if let Ok(target_meta) = ExplorerStorage(&target).symlink_metadata()
-            && !(RenameTarget {
-                source: &source,
-                target: &target,
-            })
-            .is_case_only(&metadata, &target_meta)
-        {
-            return Err(format!("{} already exists", target.display()));
+        if let Ok(target_meta) = ExplorerStorage(&target).symlink_metadata() {
+            let same_name = source
+                .file_name()
+                .and_then(|s| s.to_str())
+                .zip(target.file_name().and_then(|t| t.to_str()))
+                .is_some_and(|(s, t)| s != t && s.to_lowercase() == t.to_lowercase());
+            let case_only = same_name
+                && crate::platform::SameEntry::from((
+                    source.as_path(),
+                    target.as_path(),
+                    &metadata,
+                    &target_meta,
+                ))
+                .0;
+            if !case_only {
+                return Err(format!("{} already exists", target.display()));
+            }
         }
         ExplorerStorage(&source)
             .rename_to(&target)
             .map_err(|error| format!("Cannot rename {}: {error}", source.display()))?;
-        Ok((self.root.rebase(target), metadata.is_dir()))
+        let path = target
+            .strip_prefix(&canonical_root)
+            .map(|rel| root.join(rel))
+            .unwrap_or(target);
+        Ok(Self {
+            path,
+            is_dir: metadata.is_dir(),
+        })
     }
+}
 
-    pub(super) fn delete(&self, path: &Path) -> Result<(PathBuf, bool), String> {
-        let source = self.source(path)?;
+impl TryFrom<(&Path, &Path)> for ExplorerFs {
+    type Error = String;
+
+    fn try_from((root, path): (&Path, &Path)) -> Result<Self, String> {
+        let canonical_root = root
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", root.display()))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
+        let parent = parent
+            .canonicalize()
+            .map_err(|error| format!("Cannot access {}: {error}", parent.display()))?;
+        if !parent.starts_with(&canonical_root) {
+            return Err("Path is outside the Explorer root".to_string());
+        }
+        let file_name = path
+            .file_name()
+            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
+        let source = parent.join(file_name);
         let metadata = ExplorerStorage(&source)
             .symlink_metadata()
             .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
@@ -122,32 +143,11 @@ impl ExplorerFs {
             .parent()
             .ok_or_else(|| "Explorer root cannot be changed".to_string())?
             .to_path_buf();
-        Ok((self.root.rebase(parent), is_dir))
-    }
-
-    fn parent(&self, parent: &Path) -> Result<PathBuf, String> {
-        let parent = parent
-            .canonicalize()
-            .map_err(|error| format!("Cannot access {}: {error}", parent.display()))?;
-        if !parent.starts_with(&self.root.canonical) {
-            return Err("Path is outside the Explorer root".to_string());
-        }
-        Ok(parent)
-    }
-
-    fn source(&self, path: &Path) -> Result<PathBuf, String> {
-        let parent = path
-            .parent()
-            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
-        let parent = self.parent(parent)?;
-        let name = path
-            .file_name()
-            .ok_or_else(|| "Explorer root cannot be changed".to_string())?;
-        let source = parent.join(name);
-        ExplorerStorage(&source)
-            .symlink_metadata()
-            .map_err(|error| format!("Cannot access {}: {error}", source.display()))?;
-        Ok(source)
+        let path = parent
+            .strip_prefix(&canonical_root)
+            .map(|rel| root.join(rel))
+            .unwrap_or(parent);
+        Ok(Self { path, is_dir })
     }
 }
 
@@ -177,64 +177,70 @@ mod tests {
     fn creates_renames_and_deletes_entries() {
         let tmp = vmux_test::TempDir::new("vmux-exp-src-host-explorer-fs").unwrap();
         let root = tmp.path();
-        let fs = ExplorerFs::new(root).unwrap();
-        let file = fs.create(root, "a.txt", false).unwrap();
+        let file = ExplorerFs::try_from((root, root, "a.txt", false))
+            .unwrap()
+            .path;
         assert!(file.is_file());
-        let (renamed, is_dir) = fs.rename(&file, "b.txt").unwrap();
-        assert!(!is_dir);
-        assert!(renamed.is_file());
-        fs.delete(&renamed).unwrap();
-        assert!(!renamed.exists());
+        let renamed = ExplorerFs::try_from((root, file.as_path(), "b.txt")).unwrap();
+        assert!(!renamed.is_dir);
+        assert!(renamed.path.is_file());
+        ExplorerFs::try_from((root, renamed.path.as_path())).unwrap();
+        assert!(!renamed.path.exists());
 
-        let dir = fs.create(root, "src", true).unwrap();
+        let dir = ExplorerFs::try_from((root, root, "src", true))
+            .unwrap()
+            .path;
         write(dir.join("lib.rs"), "").unwrap();
-        let (renamed, is_dir) = fs.rename(&dir, "source").unwrap();
-        assert!(is_dir);
-        fs.delete(&renamed).unwrap();
-        assert!(!renamed.exists());
+        let renamed = ExplorerFs::try_from((root, dir.as_path(), "source")).unwrap();
+        assert!(renamed.is_dir);
+        ExplorerFs::try_from((root, renamed.path.as_path())).unwrap();
+        assert!(!renamed.path.exists());
     }
 
     #[test]
     fn rejects_nested_names_and_outside_paths() {
         let tmp = vmux_test::TempDir::new("vmux-exp-src-host-explorer-fs").unwrap();
         let outside = vmux_test::TempDir::new("vmux-exp-src-host-explorer-fs").unwrap();
-        let fs = ExplorerFs::new(tmp.path()).unwrap();
-        assert!(fs.create(tmp.path(), "a/b", false).is_err());
-        assert!(fs.create(outside.path(), "x", false).is_err());
+        assert!(ExplorerFs::try_from((tmp.path(), tmp.path(), "a/b", false)).is_err());
+        assert!(ExplorerFs::try_from((tmp.path(), outside.path(), "x", false)).is_err());
     }
 
     #[test]
     fn rejects_root_mutation() {
         let tmp = vmux_test::TempDir::new("vmux-exp-src-host-explorer-fs").unwrap();
-        let fs = ExplorerFs::new(tmp.path()).unwrap();
-        assert!(fs.rename(tmp.path(), "other").is_err());
-        assert!(fs.delete(tmp.path()).is_err());
+        assert!(ExplorerFs::try_from((tmp.path(), tmp.path(), "other")).is_err());
+        assert!(ExplorerFs::try_from((tmp.path(), tmp.path())).is_err());
     }
 
     #[test]
     fn case_only_rename_succeeds_while_distinct_target_is_rejected() {
         let tmp = vmux_test::TempDir::new("vmux-exp-src-host-explorer-fs").unwrap();
         let root = tmp.path();
-        let fs = ExplorerFs::new(root).unwrap();
-        let file = fs.create(root, "readme.txt", false).unwrap();
+        let file = ExplorerFs::try_from((root, root, "readme.txt", false))
+            .unwrap()
+            .path;
         write(&file, "hello").unwrap();
 
-        let (renamed, is_dir) = fs.rename(&file, "Readme.txt").unwrap();
-        assert!(!is_dir);
-        assert_eq!(renamed.file_name().unwrap(), "Readme.txt");
-        assert_eq!(read_to_string(&renamed).unwrap(), "hello");
+        let renamed = ExplorerFs::try_from((root, file.as_path(), "Readme.txt")).unwrap();
+        assert!(!renamed.is_dir);
+        assert_eq!(renamed.path.file_name().unwrap(), "Readme.txt");
+        assert_eq!(read_to_string(&renamed.path).unwrap(), "hello");
         let entries: Vec<_> = read_dir(root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
         assert_eq!(entries, vec![OsString::from("Readme.txt")]);
 
-        let other = fs.create(root, "other.txt", false).unwrap();
-        assert!(fs.rename(&other, "Readme.txt").is_err());
+        let other = ExplorerFs::try_from((root, root, "other.txt", false))
+            .unwrap()
+            .path;
+        assert!(ExplorerFs::try_from((root, other.as_path(), "Readme.txt")).is_err());
 
-        let dir = fs.create(root, "notes", true).unwrap();
-        let (renamed_dir, is_dir) = fs.rename(&dir, "Notes").unwrap();
-        assert!(is_dir);
-        assert_eq!(renamed_dir.file_name().unwrap(), "Notes");
+        let dir = ExplorerFs::try_from((root, root, "notes", true))
+            .unwrap()
+            .path;
+        let renamed_dir = ExplorerFs::try_from((root, dir.as_path(), "Notes")).unwrap();
+        assert!(renamed_dir.is_dir);
+        assert_eq!(renamed_dir.path.file_name().unwrap(), "Notes");
     }
 }

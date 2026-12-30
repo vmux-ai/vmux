@@ -378,7 +378,7 @@ fn finish_server_starts(
         let transport = value.map(vmux_lsp::Transport::from);
         commands
             .entity(entity)
-            .insert(ServerCompleted::new(start.0.clone(), transport))
+            .insert(ServerCompleted::from((start.0.clone(), transport)))
             .remove::<(
                 LspServerStartTask,
                 ServerStartOutcome,

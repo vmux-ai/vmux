@@ -75,12 +75,12 @@ impl FileWalkConfig {
 pub struct IndexedPath {
     pub relative: String,
     pub folded: Option<String>,
-    mask: u64,
+    pub mask: u64,
     pub is_dir: bool,
 }
 
-impl IndexedPath {
-    pub fn new(relative: String, is_dir: bool) -> Self {
+impl From<(String, bool)> for IndexedPath {
+    fn from((relative, is_dir): (String, bool)) -> Self {
         let lowered = relative.to_lowercase();
         let mask = CharMask::from(lowered.as_str()).0;
         let folded = if lowered == relative {
@@ -94,10 +94,6 @@ impl IndexedPath {
             mask,
             is_dir,
         }
-    }
-
-    pub fn mask(&self) -> u64 {
-        self.mask
     }
 }
 
@@ -151,10 +147,10 @@ impl From<(&Path, FileWalkConfig, Option<&AtomicBool>)> for WorkspaceFileIndex {
             let Ok(relative) = entry.path().strip_prefix(root) else {
                 continue;
             };
-            index.paths.push(IndexedPath::new(
+            index.paths.push(IndexedPath::from((
                 relative.to_string_lossy().into_owned(),
                 is_dir,
-            ));
+            )));
         }
         index
     }
@@ -170,7 +166,7 @@ impl WorkspaceFileIndex {
             self.partial = true;
             return false;
         }
-        self.paths.push(IndexedPath::new(relative, is_dir));
+        self.paths.push(IndexedPath::from((relative, is_dir)));
         true
     }
 
@@ -183,7 +179,7 @@ impl WorkspaceFileIndex {
         let mut seen = 0usize;
         for path in &self.paths {
             let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
-            let Ok(hit) = FuzzyMatch::try_from((matcher, folded, path.mask())) else {
+            let Ok(hit) = FuzzyMatch::try_from((matcher, folded, path.mask)) else {
                 continue;
             };
             seen += 1;

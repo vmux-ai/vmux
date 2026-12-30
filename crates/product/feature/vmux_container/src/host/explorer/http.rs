@@ -250,9 +250,9 @@ fn poll_tasks(
             }
             state.loading = false;
             match result {
-                Ok(output) => match RawHttpResponse(&output.raw).parse() {
-                    Some((code, head, body)) => {
-                        state.status_code = Some(code);
+                Ok(output) => match RawHttpResponse::try_from(output.raw.as_str()) {
+                    Ok(RawHttpResponse { status, head, body }) => {
+                        state.status_code = Some(status);
                         state.response_headers = head.to_string();
                         state.response_bytes = body.len() as u64;
                         state.response_body =
@@ -265,7 +265,7 @@ fn poll_tasks(
                         let row = HttpHistoryRow {
                             method: state.method.clone(),
                             url: state.url.clone(),
-                            status_code: Some(code),
+                            status_code: Some(status),
                             elapsed_ms: output.elapsed_ms,
                         };
                         state
@@ -274,7 +274,7 @@ fn poll_tasks(
                         state.history.insert(0, row);
                         state.history.truncate(12);
                     }
-                    None => {
+                    Err(()) => {
                         state.error = "could not parse HTTP status line".to_string();
                     }
                 },
@@ -286,11 +286,17 @@ fn poll_tasks(
     }
 }
 
-pub(super) struct RawHttpResponse<'a>(pub(super) &'a str);
+pub(super) struct RawHttpResponse<'a> {
+    pub(super) status: u16,
+    pub(super) head: &'a str,
+    pub(super) body: &'a str,
+}
 
-impl<'a> RawHttpResponse<'a> {
-    pub(super) fn parse(&self) -> Option<(u16, &'a str, &'a str)> {
-        let mut remaining = self.0;
+impl<'a> TryFrom<&'a str> for RawHttpResponse<'a> {
+    type Error = ();
+
+    fn try_from(value: &'a str) -> Result<Self, Self::Error> {
+        let mut remaining = value;
         loop {
             let (head, body) = match (remaining.find("\r\n\r\n"), remaining.find("\n\n")) {
                 (Some(crlf), Some(lf)) if lf < crlf => {
@@ -300,11 +306,12 @@ impl<'a> RawHttpResponse<'a> {
                 (None, Some(_)) => remaining.split_once("\n\n").unwrap_or((remaining, "")),
                 (None, None) => (remaining, ""),
             };
-            let first_line = head.lines().next()?;
+            let first_line = head.lines().next().ok_or(())?;
             let status = first_line
                 .split_whitespace()
                 .nth(1)
-                .and_then(|code| code.parse::<u16>().ok())?;
+                .and_then(|code| code.parse::<u16>().ok())
+                .ok_or(())?;
             let is_proxy_established = status == 200
                 && first_line
                     .to_ascii_lowercase()
@@ -314,7 +321,7 @@ impl<'a> RawHttpResponse<'a> {
                 remaining = body;
                 continue;
             }
-            return Some((status, head, body));
+            return Ok(Self { status, head, body });
         }
     }
 }

@@ -4,10 +4,7 @@ use bevy_tasks::IoTaskPool;
 use vmux_contract::event::{ExplorerDocument, ExplorerFileDeleted, ExplorerNavigateRequest};
 use vmux_ecs::{Dirty, OperationBundle, OperationCompleted, OperationState, OperationTarget};
 
-use super::{
-    CreateEntry, DeleteEntry, ExplorerCreateOutcome, ExplorerCreateTask, ExplorerDeleteOutcome,
-    ExplorerDeleteTask,
-};
+use super::{CreateEntry, DeleteEntry, ExplorerCreateTask, ExplorerDeleteTask};
 use crate::host::explorer::fs::ExplorerFs;
 use crate::host::explorer::{
     ExplorerTree, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict, UsesExplorerTree,
@@ -40,19 +37,16 @@ fn create(
     };
     let root = tree.root.clone();
     let parent = trigger.event().parent.clone();
+    let task_parent = parent.clone();
     let name = trigger.event().name.clone();
     let is_dir = trigger.event().is_dir;
     let waker = wake
         .as_deref()
         .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let outcome = ExplorerFs::new(&root)
-            .and_then(|fs| fs.create(&parent, &name, is_dir))
-            .map(|path| ExplorerCreateOutcome {
-                path,
-                parent,
-                is_dir,
-            });
+        let outcome =
+            ExplorerFs::try_from((root.as_path(), task_parent.as_path(), name.as_str(), is_dir))
+                .map(|created| created.path);
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -62,7 +56,11 @@ fn create(
         OperationBundle::named("file.create").running(),
         OperationTarget::new(entity),
         ChildOf(entity),
-        ExplorerCreateTask(task),
+        ExplorerCreateTask {
+            parent,
+            is_dir,
+            task,
+        },
     ));
 }
 
@@ -82,18 +80,13 @@ fn delete(
     };
     let root = tree.root.clone();
     let path = trigger.event().path.clone();
+    let task_path = path.clone();
     let waker = wake
         .as_deref()
         .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let outcome =
-            ExplorerFs::new(&root)
-                .and_then(|fs| fs.delete(&path))
-                .map(|(parent, was_dir)| ExplorerDeleteOutcome {
-                    path,
-                    parent,
-                    was_dir,
-                });
+        let outcome = ExplorerFs::try_from((root.as_path(), task_path.as_path()))
+            .map(|deleted| (deleted.path, deleted.is_dir));
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -103,7 +96,7 @@ fn delete(
         OperationBundle::named("file.delete").running(),
         OperationTarget::new(entity),
         ChildOf(entity),
-        ExplorerDeleteTask(task),
+        ExplorerDeleteTask { path, task },
     ));
 }
 
@@ -124,7 +117,7 @@ fn drain_creates(
             commands.entity(task_entity).remove::<ExplorerCreateTask>();
             continue;
         }
-        let Some(result) = poll.poll(&mut pending.0) else {
+        let Some(result) = poll.poll(&mut pending.task) else {
             continue;
         };
         let webview = target.entity();
@@ -133,8 +126,8 @@ fn drain_creates(
         let Ok(tree_of) = views.get(webview) else {
             continue;
         };
-        let outcome = match result {
-            Ok(outcome) => outcome,
+        let path = match result {
+            Ok(path) => path,
             Err(error) => {
                 commands.trigger(ExplorerFeedback {
                     target: webview,
@@ -146,16 +139,16 @@ fn drain_creates(
         };
         commands.trigger(ExplorerTreeDirRefresh {
             tree: tree_of.0,
-            path: outcome.parent,
+            path: pending.parent.clone(),
         });
         commands
             .entity(webview)
             .insert(Dirty::<ExplorerTree>::new());
-        let kind = if outcome.is_dir { "folder" } else { "file" };
-        if !outcome.is_dir {
+        let kind = if pending.is_dir { "folder" } else { "file" };
+        if !pending.is_dir {
             commands.trigger(ExplorerNavigateRequest {
                 entity: webview,
-                path: outcome.path.clone(),
+                path: path.clone(),
                 top_line: 0,
                 selection: None,
             });
@@ -165,11 +158,7 @@ fn drain_creates(
             ok: true,
             message: format!(
                 "Created {kind} {}",
-                outcome
-                    .path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
+                path.file_name().unwrap_or_default().to_string_lossy()
             ),
         });
     }
@@ -192,7 +181,7 @@ fn drain_deletes(
             commands.entity(task_entity).remove::<ExplorerDeleteTask>();
             continue;
         }
-        let Some(result) = poll.poll(&mut pending.0) else {
+        let Some(result) = poll.poll(&mut pending.task) else {
             continue;
         };
         let webview = target.entity();
@@ -201,7 +190,7 @@ fn drain_deletes(
         let Ok((file_view, tree_of)) = views.get(webview) else {
             continue;
         };
-        let outcome = match result {
+        let (parent, was_dir) = match result {
             Ok(outcome) => outcome,
             Err(error) => {
                 commands.trigger(ExplorerFeedback {
@@ -212,27 +201,27 @@ fn drain_deletes(
                 continue;
             }
         };
-        let open_path = if file_view.path.starts_with(&outcome.path) {
-            Some(outcome.parent.clone())
+        let open_path = if file_view.path.starts_with(&pending.path) {
+            Some(parent.clone())
         } else {
             None
         };
-        if outcome.was_dir {
+        if was_dir {
             commands.trigger(ExplorerTreeSubtreeEvict {
                 tree: tree_of.0,
-                path: outcome.path.clone(),
+                path: pending.path.clone(),
             });
         }
         commands.trigger(ExplorerTreeDirRefresh {
             tree: tree_of.0,
-            path: outcome.parent,
+            path: parent,
         });
         commands
             .entity(webview)
             .insert(Dirty::<ExplorerTree>::new());
         commands.trigger(ExplorerFileDeleted {
             entity: webview,
-            path: outcome.path.clone(),
+            path: pending.path.clone(),
         });
         if let Some(path) = open_path {
             commands.trigger(ExplorerNavigateRequest {
@@ -247,7 +236,7 @@ fn drain_deletes(
             ok: true,
             message: format!(
                 "Deleted {}",
-                outcome
+                pending
                     .path
                     .file_name()
                     .unwrap_or_default()

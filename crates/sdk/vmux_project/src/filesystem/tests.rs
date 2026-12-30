@@ -87,7 +87,8 @@ fn pending_io_completion_wakes_the_registered_host_after_publication() {
         gate.await;
         true
     });
-    assert!(FileWakePoller::poll_with(&wake, &mut task).is_none());
+    let mut context = Context::from_waker(&wake.0);
+    assert!(Future::poll(Pin::new(&mut task), &mut context).is_pending());
     let before = counter.0.load(Ordering::SeqCst);
     signal.release();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -96,7 +97,8 @@ fn pending_io_completion_wakes_the_registered_host_after_publication() {
         thread::yield_now();
     }
     assert!(task.is_finished());
-    assert!(FileWakePoller::poll_with(&wake, &mut task).is_some());
+    let mut context = Context::from_waker(&wake.0);
+    assert!(Future::poll(Pin::new(&mut task), &mut context).is_ready());
 }
 
 #[test]

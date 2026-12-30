@@ -1,4 +1,4 @@
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 
 #[vmux_api::contract(Copy, Default, Eq)]
 pub enum HttpRequestTab {
@@ -114,23 +114,21 @@ pub struct ContainerLogFilterRequest {
     pub pattern: String,
 }
 
-pub struct LogHighlightPattern<'a>(pub &'a str);
+pub struct LogHighlightPattern(pub Option<Regex>);
 
-impl LogHighlightPattern<'_> {
-    pub fn matching_lines(&self, text: &str) -> Result<Vec<String>, String> {
-        let pattern = self.0.trim();
+impl TryFrom<&str> for LogHighlightPattern {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let pattern = value.trim();
         if pattern.is_empty() {
-            return Ok(text.lines().map(str::to_owned).collect());
+            return Ok(Self(None));
         }
-        let regex = RegexBuilder::new(pattern)
+        RegexBuilder::new(pattern)
             .case_insensitive(true)
             .build()
-            .map_err(|error| error.to_string())?;
-        Ok(text
-            .lines()
-            .filter(|line| regex.is_match(line))
-            .map(str::to_owned)
-            .collect())
+            .map(|regex| Self(Some(regex)))
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -140,14 +138,12 @@ mod tests {
 
     #[test]
     fn log_regex_matcher_filters_lines_and_rejects_invalid_patterns() {
-        let matched = LogHighlightPattern("50[0-9]")
-            .matching_lines("200 OK\n502 Bad Gateway\n504 Timeout\n")
-            .unwrap();
+        let compiled = LogHighlightPattern::try_from("50[0-9]").unwrap();
+        let matched: Vec<&str> = "200 OK\n502 Bad Gateway\n504 Timeout\n"
+            .lines()
+            .filter(|line| compiled.0.as_ref().is_none_or(|regex| regex.is_match(line)))
+            .collect();
         assert_eq!(matched, vec!["502 Bad Gateway", "504 Timeout"]);
-        assert!(
-            LogHighlightPattern("[unclosed")
-                .matching_lines("abc")
-                .is_err()
-        );
+        assert!(LogHighlightPattern::try_from("[unclosed").is_err());
     }
 }

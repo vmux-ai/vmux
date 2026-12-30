@@ -18,7 +18,7 @@ use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 use super::LoadStoreSet;
 use super::hydration::{DecodeSnapshot, WorkspaceLoaded};
 use super::schema::{STORE_SCHEMA_VERSION, WorkspaceStoreSource};
-use crate::platform::{BackupCopied, StoreText};
+use crate::platform::{BackupCopied, StoreText, WrittenStoreFile};
 
 pub(super) struct WorkspaceRecoveryPlugin;
 
@@ -229,14 +229,14 @@ fn load_on_startup(
         return;
     }
     if let Ok(StoreText(body)) = StoreText::try_from(path.as_path()) {
-        let normalized_body = WorkspaceStoreSource(&body).without_resources();
+        let normalized_body = Option::<String>::from(WorkspaceStoreSource(&body, None));
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
         if version != Some(STORE_SCHEMA_VERSION)
             || RejectedValidator::from((&validators, &*registry, inspect))
                 .0
                 .is_some()
-            || WorkspaceStoreSource::has_unregistered_types(inspect, &registry)
+            || bool::from(WorkspaceStoreSource(inspect, Some(&*registry)))
         {
             match super::hydration::StoreFiles(path).backup_for_reset() {
                 Ok(backup) => {
@@ -262,7 +262,18 @@ fn load_on_startup(
             }
         }
     }
-    WorkspaceStoreSource::normalize_if_needed(path);
+    if let Ok(StoreText(body)) = StoreText::try_from(path.as_path())
+        && let Some(normalized) = Option::<String>::from(WorkspaceStoreSource(&body, None))
+    {
+        if let Err(error) = WrittenStoreFile::try_from((path.as_path(), normalized.as_str())) {
+            tracing::warn!(
+                "Failed to remove legacy workspace resources from {:?}: {error}",
+                path
+            );
+        } else {
+            tracing::info!("Removed legacy workspace resources from {:?}", path);
+        }
+    }
     let exists = path.exists();
     restore.store_present = exists;
     if exists {

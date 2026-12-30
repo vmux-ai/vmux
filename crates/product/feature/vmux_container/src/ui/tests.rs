@@ -132,22 +132,24 @@ fn vm_routes_restore_group_and_container_views_without_losing_names() {
             "/groups/cloud%20+%20%E9%96%8B%E7%99%BA/containers/aaaaaaaaaaaa/logs",
         ),
     ] {
-        let location = Location {
-            selection: selection.into(),
-            panel: panel.into(),
-        };
-        let url = location.url(&entries);
+        let location = Location::from((selection.into(), panel.into(), entries.as_slice()));
+        let url = location.to_string();
         assert_eq!(url, format!("vmux://vm/docker/containers{suffix}"));
-        assert_eq!(Location::parse(&url), Some(location));
+        assert_eq!(url.parse::<Location>().ok(), Some(location));
     }
     assert_eq!(
-        Location::parse("vmux://docker/containers")
+        "vmux://docker/containers"
+            .parse::<Location>()
             .unwrap()
             .selection,
         ""
     );
-    assert!(Location::parse("vmux://vm/docker/images").is_none());
-    assert!(Location::parse("vmux://vm/kubernetes/containers").is_none());
+    assert!("vmux://vm/docker/images".parse::<Location>().is_err());
+    assert!(
+        "vmux://vm/kubernetes/containers"
+            .parse::<Location>()
+            .is_err()
+    );
 }
 
 struct Preview {

@@ -170,9 +170,10 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                 Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
             >::new(page.app.world_mut());
             let current = registrations.get(page.app.world()).unwrap();
+            let resolved_root = vmux_path::PathIdentity::resolve(root.path());
             assert!(
-                ProjectRegistrations(&current)
-                    .get(root.path(), url)
+                vmux_project::RecordLookup::from((&current, resolved_root.as_path(), url))
+                    .0
                     .is_some()
             );
         } else {

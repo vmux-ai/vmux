@@ -13,7 +13,7 @@ use vmux_project::contract::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCreateRequest,
     ProjectDeleteRequest, ProjectImportRequest, ProjectUiState, ProjectView,
 };
-use vmux_project::{ProjectRoute, RegistrationData, RegistrationFilter};
+use vmux_project::{ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter};
 use vmux_window::dialog::FolderPickSpec;
 
 use super::{
@@ -125,21 +125,29 @@ fn create(
         OperationTarget::new(webview),
         OperationTargetRevision(revision.value),
     );
-    let operation = match ProjectName::parse(&trigger.event().payload.name)
-        .and_then(|name| name.provision(root))
-    {
-        Ok(operation) => operation,
-        Err(error) => {
-            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
-                webview,
-                &ProjectUiState {
-                    view: ProjectView::Error(error),
-                    ..Default::default()
-                },
-            ));
-            return;
-        }
-    };
+    let operation =
+        match ProjectName::try_from(trigger.event().payload.name.as_str()).and_then(|name| {
+            let destination = root.join(&name.0);
+            if destination.exists() {
+                return Err(vmux_i18n::translate("project-already-exists"));
+            }
+            Ok(vmux_git::RepositoryProvisionOperation::Initialize {
+                destination,
+                initial_branch: "main".to_string(),
+            })
+        }) {
+            Ok(operation) => operation,
+            Err(error) => {
+                commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
+                    webview,
+                    &ProjectUiState {
+                        view: ProjectView::Error(error),
+                        ..Default::default()
+                    },
+                ));
+                return;
+            }
+        };
     commands.trigger(PublishPendingCatalog {
         webview,
         exclude_url: None,
@@ -249,9 +257,26 @@ fn clone(
         OperationTarget::new(webview),
         OperationTargetRevision(revision.value),
     );
-    let operation = match GitHubRepository::parse(&trigger.event().payload.repository)
-        .and_then(|repository| repository.provision(root))
-    {
+    let operation = match GitHubRepository::try_from(trigger.event().payload.repository.as_str())
+        .and_then(|repository| {
+            let destination = root
+                .join("github.com")
+                .join(&repository.owner)
+                .join(&repository.name);
+            if !vmux_path::PathIdentity::resolve(&destination)
+                .as_path()
+                .starts_with(vmux_path::PathIdentity::resolve(root).as_path())
+            {
+                return Err(vmux_i18n::translate("project-clone-invalid"));
+            }
+            if destination.exists() {
+                return Err(vmux_i18n::translate("project-already-exists"));
+            }
+            Ok(vmux_git::RepositoryProvisionOperation::Clone {
+                remote: repository.remote,
+                destination,
+            })
+        }) {
         Ok(operation) => operation,
         Err(error) => {
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
@@ -354,8 +379,9 @@ fn delete(
         OperationTargetRevision(revision.value),
     );
     let url = &trigger.event().payload.url;
-    if ProjectRegistrations(&registrations)
-        .get(root, url)
+    let resolved_root = vmux_path::PathIdentity::resolve(root);
+    if RecordLookup::from((&registrations, resolved_root.as_path(), url.as_str()))
+        .0
         .is_some()
     {
         commands.trigger(PublishPendingCatalog {
@@ -373,7 +399,7 @@ fn delete(
         ));
         return;
     }
-    let deletion = match ProjectDeletion::resolve(root, url) {
+    let deletion = match ProjectDeletion::try_from((root, url.as_str())) {
         Ok(deletion) => deletion,
         Err(error) => {
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
@@ -392,7 +418,15 @@ fn delete(
     });
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let result = deletion.remove();
+        let result = if deletion.imported {
+            crate::storage::ExplorerStorage(&deletion.path)
+                .remove_file()
+                .map_err(|error| error.to_string())
+        } else {
+            crate::storage::ExplorerStorage(&deletion.path)
+                .remove_dir_all()
+                .map_err(|error| error.to_string())
+        };
         if let Some(wake) = wake {
             wake.wake();
         }

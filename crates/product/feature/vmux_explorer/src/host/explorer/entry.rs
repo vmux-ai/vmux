@@ -81,12 +81,6 @@ struct DeleteEntry {
     path: PathBuf,
 }
 
-struct ExplorerCreateOutcome {
-    path: PathBuf,
-    parent: PathBuf,
-    is_dir: bool,
-}
-
 #[derive(Component, Clone)]
 struct ExplorerRenameOutcome {
     old_path: PathBuf,
@@ -95,20 +89,21 @@ struct ExplorerRenameOutcome {
     was_dir: bool,
 }
 
-struct ExplorerDeleteOutcome {
-    path: PathBuf,
-    parent: PathBuf,
-    was_dir: bool,
-}
-
 #[derive(Component)]
-struct ExplorerCreateTask(Task<Result<ExplorerCreateOutcome, String>>);
+struct ExplorerCreateTask {
+    parent: PathBuf,
+    is_dir: bool,
+    task: Task<Result<PathBuf, String>>,
+}
 
 #[derive(Component)]
 struct ExplorerRenameTask(Task<Result<ExplorerRenameOutcome, String>>);
 
 #[derive(Component)]
-struct ExplorerDeleteTask(Task<Result<ExplorerDeleteOutcome, String>>);
+struct ExplorerDeleteTask {
+    path: PathBuf,
+    task: Task<Result<(PathBuf, bool), String>>,
+}
 
 #[derive(Component)]
 struct RenamePending {

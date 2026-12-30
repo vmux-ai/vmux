@@ -427,7 +427,7 @@ fn project_picker_starts_at_the_nearest_existing_directory() {
     let missing = existing.join("github.com/vmux-ai/vmux");
 
     assert_eq!(
-        PickerDirectory(&existing).initial(&missing.to_string_lossy()),
+        PathBuf::from(PickerDirectory(&existing, &missing.to_string_lossy())),
         existing
     );
 }
@@ -436,7 +436,7 @@ fn project_picker_starts_at_the_nearest_existing_directory() {
 fn adding_a_project_starts_in_the_project_catalog() {
     let root = vmux_test::TempDir::new("vmux-space-add-proj").unwrap();
     let projects = root.create_dir("projects").unwrap();
-    assert_eq!(PickerDirectory(&projects).initial(""), projects);
+    assert_eq!(PathBuf::from(PickerDirectory(&projects, "")), projects);
 }
 
 #[test]

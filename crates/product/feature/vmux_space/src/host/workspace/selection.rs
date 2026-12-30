@@ -74,41 +74,28 @@ struct SelectedWorkspace {
     is_git: bool,
 }
 
-pub(super) struct SelectionContinuation<'a>(pub(super) &'a Path);
+#[derive(Clone, Copy)]
+pub(super) struct SelectionContinuation<'a>(
+    pub(super) Option<&'a Path>,
+    pub(super) bool,
+    pub(super) &'a str,
+);
 
-impl SelectionContinuation<'_> {
-    pub(super) fn git_ready(&self) -> String {
-        format!(
-            "VMUX PROJECT SELECTION COMPLETED: Git project {} is ready for reading and inspection. Continue the original user request in this same conversation. Immediately before the first edit, write, test, build, or other mutation, call create_worktree; if it reports multiple candidates, ask the user whether to create or choose an existing worktree.",
-            self.0.display()
-        )
-    }
-
-    fn new_git_ready(&self) -> String {
-        format!(
-            "VMUX NEW PROJECT READY: Git project {} is the dedicated project root. Continue the original user request immediately in this directory. Do not call create_worktree for this project.",
-            self.0.display()
-        )
-    }
-
-    pub(super) fn plain_ready(&self) -> String {
-        format!(
-            "VMUX PROJECT SELECTION COMPLETED: Project {} is ready without Git. Continue the original user request in this same conversation. Do not call create_worktree unless Git is initialized later.",
-            self.0.display()
-        )
-    }
-
-    fn git_initialization_failed(&self, error: &str) -> String {
-        format!(
-            "VMUX GIT INITIALIZATION FAILED: {error}. Project {} remains selected and usable without Git. Continue the original user request in this same conversation. Do not call create_worktree.",
-            self.0.display()
-        )
-    }
-
-    pub(super) fn failed(message: &str) -> String {
-        format!(
-            "VMUX PROJECT SELECTION DID NOT COMPLETE: {message}. Do not retry automatically. Wait for the user to request project selection again."
-        )
+impl From<SelectionContinuation<'_>> for String {
+    fn from(SelectionContinuation(path, is_git, message): SelectionContinuation<'_>) -> Self {
+        match (path, is_git) {
+            (Some(path), true) => format!(
+                "VMUX PROJECT SELECTION COMPLETED: Git project {} is ready for reading and inspection. Continue the original user request in this same conversation. Immediately before the first edit, write, test, build, or other mutation, call create_worktree; if it reports multiple candidates, ask the user whether to create or choose an existing worktree.",
+                path.display()
+            ),
+            (Some(path), false) => format!(
+                "VMUX PROJECT SELECTION COMPLETED: Project {} is ready without Git. Continue the original user request in this same conversation. Do not call create_worktree unless Git is initialized later.",
+                path.display()
+            ),
+            (None, _) => format!(
+                "VMUX PROJECT SELECTION DID NOT COMPLETE: {message}. Do not retry automatically. Wait for the user to request project selection again."
+            ),
+        }
     }
 }
 
@@ -127,16 +114,29 @@ fn initialize_git_agent_choice(
         return;
     }
     let continuation = if !tabs.contains(initialize.tab_entity) {
-        SelectionContinuation::failed("The project tab no longer exists")
+        String::from(SelectionContinuation(
+            None,
+            false,
+            "The project tab no longer exists",
+        ))
     } else if event.payload.index == 0 {
         match CheckoutInfo::initialize(&initialize.workspace) {
-            Ok(checkout) => SelectionContinuation(&checkout.root).new_git_ready(),
-            Err(error) => {
-                SelectionContinuation(&initialize.workspace).git_initialization_failed(&error.0)
-            }
+            Ok(checkout) => format!(
+                "VMUX NEW PROJECT READY: Git project {} is the dedicated project root. Continue the original user request immediately in this directory. Do not call create_worktree for this project.",
+                checkout.root.display()
+            ),
+            Err(error) => format!(
+                "VMUX GIT INITIALIZATION FAILED: {}. Project {} remains selected and usable without Git. Continue the original user request in this same conversation. Do not call create_worktree.",
+                error.0,
+                initialize.workspace.display()
+            ),
         }
     } else {
-        SelectionContinuation(&initialize.workspace).plain_ready()
+        String::from(SelectionContinuation(
+            Some(initialize.workspace.as_path()),
+            false,
+            "",
+        ))
     };
     continuations.write(AgentContinuationRequest {
         session: choice.session_entity,
@@ -202,7 +202,7 @@ fn apply_picker(
             Err(message) => {
                 continuations.write(AgentContinuationRequest {
                     session: picker.session_entity,
-                    context: SelectionContinuation::failed(&message),
+                    context: String::from(SelectionContinuation(None, false, &message)),
                 });
                 commands.entity(picker_entity).despawn();
                 continue;
@@ -278,7 +278,11 @@ fn finish_picker(
         if workspace.is_git {
             continuations.write(AgentContinuationRequest {
                 session: workspace.session_entity,
-                context: SelectionContinuation(&workspace.execution_dir).git_ready(),
+                context: String::from(SelectionContinuation(
+                    Some(workspace.execution_dir.as_path()),
+                    true,
+                    "",
+                )),
             });
         } else if chat_views.contains(workspace.agent_entity) {
             commands

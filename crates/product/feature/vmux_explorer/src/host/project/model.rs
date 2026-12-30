@@ -91,39 +91,29 @@ impl From<(&Path, &RepositoryProvisionOperation)> for PendingSource {
     }
 }
 
-pub(in crate::host) struct ProjectName(String);
+pub(in crate::host) struct ProjectName(pub(in crate::host) String);
 
-impl ProjectName {
-    pub(in crate::host) fn parse(value: &str) -> Result<Self, String> {
+impl TryFrom<&str> for ProjectName {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let value = value.trim();
         if value.is_empty() || value == "." || value == ".." || value.contains(['/', '\\']) {
             return Err(vmux_i18n::translate("project-name-invalid"));
         }
         Ok(Self(value.to_string()))
     }
-
-    pub(in crate::host) fn provision(
-        self,
-        root: &Path,
-    ) -> Result<RepositoryProvisionOperation, String> {
-        let destination = root.join(&self.0);
-        if destination.exists() {
-            return Err(vmux_i18n::translate("project-already-exists"));
-        }
-        Ok(RepositoryProvisionOperation::Initialize {
-            destination,
-            initial_branch: "main".to_string(),
-        })
-    }
 }
 
 pub(super) struct ProjectDeletion {
-    path: PathBuf,
-    imported: bool,
+    pub(super) path: PathBuf,
+    pub(super) imported: bool,
 }
 
-impl ProjectDeletion {
-    pub(super) fn resolve(root: &Path, url: &str) -> Result<Self, String> {
+impl TryFrom<(&Path, &str)> for ProjectDeletion {
+    type Error = String;
+
+    fn try_from((root, url): (&Path, &str)) -> Result<Self, Self::Error> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
         let path = ProjectRoute(url)
             .route_path(&root)
@@ -143,28 +133,18 @@ impl ProjectDeletion {
         }
         Ok(Self { path, imported })
     }
-
-    pub(super) fn remove(self) -> Result<(), String> {
-        if self.imported {
-            ExplorerStorage(&self.path)
-                .remove_file()
-                .map_err(|error| error.to_string())
-        } else {
-            ExplorerStorage(&self.path)
-                .remove_dir_all()
-                .map_err(|error| error.to_string())
-        }
-    }
 }
 
 pub(in crate::host) struct GitHubRepository {
-    pub(super) owner: String,
-    pub(super) name: String,
-    pub(super) remote: String,
+    pub(in crate::host) owner: String,
+    pub(in crate::host) name: String,
+    pub(in crate::host) remote: String,
 }
 
-impl GitHubRepository {
-    pub(in crate::host) fn parse(value: &str) -> Result<Self, String> {
+impl TryFrom<&str> for GitHubRepository {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let input = value.trim().trim_end_matches('/');
         if input.starts_with("http://") {
             return Err(vmux_i18n::translate("project-clone-invalid"));
@@ -201,34 +181,6 @@ impl GitHubRepository {
             owner: owner.to_string(),
             name: name.to_string(),
             remote,
-        })
-    }
-
-    pub(in crate::host) fn destination(&self, root: &Path) -> PathBuf {
-        root.join("github.com").join(&self.owner).join(&self.name)
-    }
-
-    pub(in crate::host) fn remote(&self) -> &str {
-        &self.remote
-    }
-
-    pub(in crate::host) fn provision(
-        self,
-        root: &Path,
-    ) -> Result<RepositoryProvisionOperation, String> {
-        let destination = self.destination(root);
-        if !vmux_path::PathIdentity::resolve(&destination)
-            .as_path()
-            .starts_with(vmux_path::PathIdentity::resolve(root).as_path())
-        {
-            return Err(vmux_i18n::translate("project-clone-invalid"));
-        }
-        if destination.exists() {
-            return Err(vmux_i18n::translate("project-already-exists"));
-        }
-        Ok(RepositoryProvisionOperation::Clone {
-            remote: self.remote,
-            destination,
         })
     }
 }

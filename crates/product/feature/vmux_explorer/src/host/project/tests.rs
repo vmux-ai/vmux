@@ -76,7 +76,11 @@ impl ProjectPage {
         loop {
             app.update();
             let current = registrations.get(app.world()).unwrap();
-            match ProjectRegistrations(&current).ready(root) {
+            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            match vmux_project::RootReady::try_from((&current, resolved_root.as_path()))
+                .map(|ready| ready.0)
+                .map_err(ProjectRegistrations::localize_error)
+            {
                 Ok(true) => break,
                 Ok(false) => {}
                 Err(error) => panic!("project registrations must load: {error}"),

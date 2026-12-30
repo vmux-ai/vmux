@@ -1,31 +1,32 @@
+use std::fmt;
+
 use vmux_ui::i18n::{Locale, TranslationValue};
 
 #[derive(Clone, Copy)]
 pub(super) struct ProcessMemory(pub(super) u64);
 
-impl ProcessMemory {
-    pub(super) fn label(self) -> String {
+impl fmt::Display for ProcessMemory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mb = 1024.0 * 1024.0;
         let gb = mb * 1024.0;
         let bytes = self.0 as f64;
         if self.0 == 0 {
-            "—".to_string()
+            f.write_str("—")
         } else if bytes < mb {
-            "<1 MB".to_string()
+            f.write_str("<1 MB")
         } else if bytes < gb {
-            format!("{:.0} MB", bytes / mb)
+            write!(f, "{:.0} MB", bytes / mb)
         } else {
-            format!("{:.1} GB", bytes / gb)
+            write!(f, "{:.1} GB", bytes / gb)
         }
     }
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ProcessUptime(pub(super) u64);
+pub(super) struct ProcessUptime<'a>(pub(super) u64, pub(super) &'a Locale);
 
-impl ProcessUptime {
-    pub(super) fn label(self, locale: &Locale) -> String {
-        let seconds = self.0;
+impl From<ProcessUptime<'_>> for String {
+    fn from(ProcessUptime(seconds, locale): ProcessUptime<'_>) -> Self {
         if seconds < 60 {
             locale.translate_with(
                 "services-uptime-seconds",
@@ -71,8 +72,8 @@ pub(super) struct Sparkline {
     pub(super) area: String,
 }
 
-impl Sparkline {
-    pub(super) fn plot(samples: &[f32], minimum_span: f32) -> Self {
+impl From<(&[f32], f32)> for Sparkline {
+    fn from((samples, minimum_span): (&[f32], f32)) -> Self {
         let samples = if samples.is_empty() {
             vec![0.0, 0.0]
         } else if samples.len() == 1 {

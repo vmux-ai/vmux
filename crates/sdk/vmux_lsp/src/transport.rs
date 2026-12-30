@@ -130,12 +130,14 @@ pub struct Transport {
 }
 
 impl Transport {
-    pub fn new(handle: TransportHandle) -> Self {
-        Self::with_identity(handle, uuid::Uuid::new_v4())
-    }
-
     pub fn with_identity(handle: TransportHandle, identity: uuid::Uuid) -> Self {
         Self { identity, handle }
+    }
+}
+
+impl From<TransportHandle> for Transport {
+    fn from(handle: TransportHandle) -> Self {
+        Self::with_identity(handle, uuid::Uuid::new_v4())
     }
 }
 

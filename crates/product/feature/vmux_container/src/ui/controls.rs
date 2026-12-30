@@ -37,19 +37,11 @@ impl ContainerUiState {
 #[derive(Clone, Copy)]
 pub(super) struct Controls {
     pub(super) state: Signal<ContainerUiState>,
-    pending: Signal<Option<Pending>>,
-    error: Signal<String>,
+    pub(super) pending: Signal<Option<Pending>>,
+    pub(super) error: Signal<String>,
 }
 
 impl Controls {
-    pub(super) fn use_state(state: Signal<ContainerUiState>) -> Self {
-        Self {
-            state,
-            pending: use_signal(|| None),
-            error: use_signal(String::new),
-        }
-    }
-
     pub(super) fn current() -> Self {
         use_context()
     }
@@ -63,31 +55,6 @@ impl Controls {
             snapshot.error = (self.error)();
         }
         snapshot
-    }
-
-    pub(super) fn reconcile(mut self) {
-        let snapshot = (self.state)();
-        let done = self.pending.peek().as_ref().is_some_and(|pending| {
-            if snapshot.control_revision == pending.revision {
-                return false;
-            }
-            if !snapshot.control_error.is_empty() || !snapshot.inventory_error.is_empty() {
-                return true;
-            }
-            match &pending.intent {
-                Intent::Start => snapshot.ready,
-                Intent::Stop => !snapshot.running,
-                Intent::Containers { .. } => {
-                    !snapshot.available()
-                        || (snapshot.inventory_ready
-                            && snapshot.inventory_error.is_empty()
-                            && snapshot.inventory_revision == snapshot.engine_revision)
-                }
-            }
-        });
-        if done {
-            self.pending.set(None);
-        }
     }
 
     pub(super) fn request(mut self, intent: Intent) {
@@ -137,9 +104,9 @@ impl Controls {
 }
 
 #[derive(Clone)]
-struct Pending {
-    revision: u64,
-    intent: Intent,
+pub(super) struct Pending {
+    pub(super) revision: u64,
+    pub(super) intent: Intent,
 }
 
 impl TryFrom<(u64, Intent)> for Pending {

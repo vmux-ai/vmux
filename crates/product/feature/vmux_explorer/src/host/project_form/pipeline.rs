@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{JobWake, OperationCompleted, OperationState, TaskPoll};
 use vmux_git::{RepositoryProvisionCompleted, RepositoryProvisionRequest};
+use vmux_project::{RecordLookup, RootReady};
 use vmux_window::dialog::{FolderPickOutcome, NativeDialogSet};
 
 use super::{
@@ -54,7 +55,11 @@ fn prepare(
 ) {
     let registrations = ProjectRegistrations(&registrations);
     for (entity, draft) in &drafts {
-        match registrations.ready(&draft.root) {
+        let resolved_root = vmux_path::PathIdentity::resolve(&draft.root);
+        match RootReady::try_from((registrations.0, resolved_root.as_path()))
+            .map(|ready| ready.0)
+            .map_err(ProjectRegistrations::localize_error)
+        {
             Ok(false) => continue,
             Ok(true) => {}
             Err(error) => {
@@ -73,9 +78,10 @@ fn prepare(
             }
         }
         let current = if let Some(id) = &draft.request.project {
-            let revision = registrations
-                .get(&draft.root, &id.0)
-                .map_or(0, |record| record.revision);
+            let revision =
+                RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str()))
+                    .0
+                    .map_or(0, |record| record.revision);
             if revision != draft.request.revision {
                 let error = vmux_i18n::translate("project-edit-conflict");
                 commands.queue(FinishFormFeedback {
@@ -119,7 +125,7 @@ fn prepare(
         let chosen = draft.selected.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let result = SavePlan::prepare(root, request, chosen, current);
+            let result = SavePlan::try_from((root, request, chosen, current));
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -216,8 +222,21 @@ fn finish_preparations(
                     });
                 } else {
                     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+                    let mut plan = plan;
                     let work = IoTaskPool::get().spawn(async move {
-                        let result = plan.validate();
+                        let result = plan
+                            .directory
+                            .canonicalize()
+                            .map_err(|error| error.to_string())
+                            .and_then(|directory| {
+                                if !directory.join(".git").exists() {
+                                    return Err(vmux_i18n::translate(
+                                        "project-import-not-repository",
+                                    ));
+                                }
+                                plan.directory = directory;
+                                Ok(plan)
+                            });
                         if let Some(wake) = wake {
                             wake.wake();
                         }
@@ -274,10 +293,20 @@ fn finish_provisions(
             });
             continue;
         }
-        let plan = prepared.plan.clone();
+        let mut plan = prepared.plan.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let result = plan.validate();
+            let result = plan
+                .directory
+                .canonicalize()
+                .map_err(|error| error.to_string())
+                .and_then(|directory| {
+                    if !directory.join(".git").exists() {
+                        return Err(vmux_i18n::translate("project-import-not-repository"));
+                    }
+                    plan.directory = directory;
+                    Ok(plan)
+                });
             if let Some(wake) = wake {
                 wake.wake();
             }

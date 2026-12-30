@@ -5,7 +5,9 @@ use vmux_contract::workspace::{ProjectSessionActivity, ScopeProjectionRequest};
 use vmux_ecs::{CollectionView, JobWake, PageMetadata, UiState, UiStateWrite};
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{ProjectCatalogView, ProjectDetailView, ProjectUiState, ProjectView};
-use vmux_project::{ProjectChanged, ProjectId, ProjectRoute, RegistrationData, RegistrationFilter};
+use vmux_project::{
+    ProjectChanged, ProjectId, ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter,
+};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectPostSet};
 use crate::host::project_store::{ProjectRegistrations, ProjectSaved};
@@ -106,7 +108,9 @@ fn saved(
                 webview: entity,
                 cwd: Some(event.directory.clone()),
             });
-            let registered = registrations.get(root, &id.0);
+            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let registered =
+                RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {
                 Some(record) => record.directory.clone(),
                 None => match registrations.resolve(&id.0, root) {

@@ -33,16 +33,3 @@ pub fn ProjectPage(#[props(default = rsx! {})] sessions: Element) -> Element {
         }
     }
 }
-
-#[derive(Clone, Copy)]
-struct ProjectPath<'a>(&'a str);
-
-impl<'a> ProjectPath<'a> {
-    fn clean(self) -> &'a str {
-        self.0.trim_end_matches('/')
-    }
-
-    fn same(self, other: &str) -> bool {
-        self.clean() == ProjectPath(other).clean()
-    }
-}

@@ -51,10 +51,21 @@ impl TestRepository {
 
 #[test]
 fn workspace_selection_continuations_resume_original_request() {
-    let ready = super::selection::SelectionContinuation(Path::new("/repo/dashboard")).git_ready();
-    let plain = super::selection::SelectionContinuation(Path::new("/tmp/demo")).plain_ready();
-    let cancelled =
-        super::selection::SelectionContinuation::failed("The user cancelled project selection");
+    let ready = String::from(super::selection::SelectionContinuation(
+        Some(Path::new("/repo/dashboard")),
+        true,
+        "",
+    ));
+    let plain = String::from(super::selection::SelectionContinuation(
+        Some(Path::new("/tmp/demo")),
+        false,
+        "",
+    ));
+    let cancelled = String::from(super::selection::SelectionContinuation(
+        None,
+        false,
+        "The user cancelled project selection",
+    ));
 
     assert!(ready.contains("same conversation"));
     assert!(ready.contains("Git project /repo/dashboard is ready"));
@@ -382,9 +393,9 @@ fn worktree_candidates_resolve_known_path_and_offer_create_when_ambiguous() {
 
     let candidates = ExistingWorktreeCandidates::for_project(&project_dir).unwrap();
     let resolved = ExistingWorktreeCandidates::resolve(&project_dir, &first).unwrap();
-    let message = candidates.ambiguous_message();
 
     assert_eq!(candidates.0.len(), 2);
+    let message = candidates.automatic().unwrap_err();
     assert_eq!(resolved.branch, "feature/first");
     assert!(message.contains("1. Create new worktree"));
     assert!(message.contains("feature/first"));

@@ -9,7 +9,7 @@ pub struct FuzzyMatch {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FuzzyMatcher {
     terms: Vec<String>,
-    mask: u64,
+    pub mask: u64,
 }
 
 pub(super) struct CharMask(pub(super) u64);
@@ -58,10 +58,6 @@ impl FuzzyMatcher {
             terms.push(lowered);
         }
         Self { terms, mask }
-    }
-
-    pub fn mask(&self) -> u64 {
-        self.mask
     }
 
     pub fn match_text(&self, candidate: &str) -> Option<FuzzyMatch> {
