@@ -51,9 +51,21 @@ pub(super) fn StorybookSection(
                 SegmentedControl {
                     active: tab().to_string(),
                     items: vec![
-                        SegmentedControlItem::new("preview", "Preview"),
-                        SegmentedControlItem::new("code", "Code"),
-                        SegmentedControlItem::new("props", "Props"),
+                        SegmentedControlItem {
+                            id: "preview".into(),
+                            label: "Preview".into(),
+                            icon: None,
+                        },
+                        SegmentedControlItem {
+                            id: "code".into(),
+                            label: "Code".into(),
+                            icon: None,
+                        },
+                        SegmentedControlItem {
+                            id: "props".into(),
+                            label: "Props".into(),
+                            icon: None,
+                        },
                     ],
                     onselect: move |next: String| {
                         tab.set(match next.as_str() {

@@ -19,7 +19,11 @@ mod timestamp_tests {
 
     #[test]
     fn streaming_markdown_animates_each_new_word() {
-        let html = HtmlRenderer::render_streaming("Hello brave world", "Hello ");
+        let html = String::from(HtmlRenderer {
+            source: "Hello brave world",
+            previous: Some("Hello "),
+            plain_text: false,
+        });
 
         assert_eq!(html.matches("chat-stream-word").count(), 2);
         assert!(html.contains("Hello "));
@@ -29,7 +33,11 @@ mod timestamp_tests {
 
     #[test]
     fn streaming_markdown_keeps_existing_words_stable() {
-        let html = HtmlRenderer::render_streaming("One two three", "One two");
+        let html = String::from(HtmlRenderer {
+            source: "One two three",
+            previous: Some("One two"),
+            plain_text: false,
+        });
 
         assert_eq!(html.matches("chat-stream-word").count(), 1);
         assert!(html.contains("One two "));

@@ -6,7 +6,7 @@ use vmux_ui::components::manager::ManagerView;
 use vmux_ui::components::motion::Collapse;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::navigation::{NavigationGesture, PageNavigation};
+use vmux_ui::navigation::PageNavigation;
 
 use super::super::manager_controller::*;
 use super::super::manager_model::*;
@@ -99,10 +99,7 @@ fn SessionListItem(
             class: "group relative flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-xs transition-colors hover:bg-foreground/[0.03]",
             onclick: move |event| {
                 if !leaving {
-                    PageNavigation::gesture(
-                        String::from(&open_session),
-                        NavigationGesture::from_mouse(&event),
-                    );
+                    PageNavigation::click(String::from(&open_session), &event);
                 }
             },
             if let Some(selection) = selection {
@@ -179,10 +176,7 @@ fn SessionBoardItem(
             class: "group relative cursor-pointer rounded-lg border border-border/60 bg-card/55 px-2.5 py-2.5 transition-colors hover:border-foreground/20 hover:bg-card",
             onclick: move |event| {
                 if !leaving {
-                    PageNavigation::gesture(
-                        String::from(&open_session),
-                        NavigationGesture::from_mouse(&event),
-                    );
+                    PageNavigation::click(String::from(&open_session), &event);
                 }
             },
             div { class: "flex items-start gap-2",

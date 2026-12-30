@@ -5,7 +5,7 @@ use bevy_ecs::prelude::With;
 use dioxus::prelude::*;
 use vmux_ecs::{PagePresented, UiSurface};
 use vmux_sdk::tui::prelude::*;
-use vmux_sdk::tui::{CellGrid, CellGridSvg, GridLayout, TerminalOptions, ThemePreset, TuiSession};
+use vmux_sdk::tui::{CellGrid, CellGridSvg, TerminalOptions, ThemePreset, TuiSession};
 
 fn main() {
     let headless = std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some();
@@ -19,7 +19,7 @@ fn main() {
     app.world_mut().spawn((
         UiSurface::new("vmux://example/diff", "Diff Table", &[]),
         PagePresented,
-        TuiPage::new(DiffTableApp),
+        (TuiPage::default(), TuiPageMount(DiffTableApp as fn() -> _)),
     ));
     if headless {
         for _ in 0..3 {
@@ -39,7 +39,7 @@ fn main() {
                 })
             );
         } else {
-            println!("{}", GridLayout::for_grid(grid).plain_text(grid));
+            println!("{}", String::from(grid));
         }
     } else {
         let _ = TuiRunOutcome::try_from((TuiRunner::default(), app));
@@ -97,7 +97,7 @@ fn DiffTableApp() -> Element {
                 bg: Color::Rgb(24, 24, 37),
                 Badge { label: "vmux tui git".to_string(), fg: Color::Rgb(17, 17, 27), bg: Color::Rgb(166, 227, 161), bold: true }
                 Text { text: active_file.to_string(), fg: Color::Rgb(205, 214, 244), bold: true, flex_grow: 1.0 }
-                Badge { label: format!("theme: {}", preset.id()), fg: Color::Rgb(205, 214, 244), bg: Color::Rgb(49, 50, 68), bold: false }
+                Badge { label: format!("theme: {}", preset.as_ref()), fg: Color::Rgb(205, 214, 244), bg: Color::Rgb(49, 50, 68), bold: false }
             }
             View {
                 direction: Direction::Row,

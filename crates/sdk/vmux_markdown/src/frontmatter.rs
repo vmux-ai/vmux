@@ -156,7 +156,7 @@ pub struct FrontmatterMetadata {
 
 impl FrontmatterMetadata {
     pub fn parse(source: &str) -> Self {
-        let Some(bounds) = FrontmatterBounds::detect(source) else {
+        let Ok(bounds) = FrontmatterBounds::try_from(source) else {
             return Self::default();
         };
         let yaml = source
@@ -164,7 +164,12 @@ impl FrontmatterMetadata {
             .unwrap_or_default();
         let parsed = YamlCollector::from(yaml);
         let entries = parsed.entries;
-        let yaml_line_starts = bounds.line_starts(yaml);
+        let mut yaml_line_starts = vec![bounds.yaml_start];
+        for (index, byte) in yaml.bytes().enumerate() {
+            if byte == b'\n' {
+                yaml_line_starts.push(bounds.yaml_start + index + 1);
+            }
+        }
         let trimmed = yaml.trim_start();
         let editable = parsed.valid
             && !trimmed.starts_with('{')

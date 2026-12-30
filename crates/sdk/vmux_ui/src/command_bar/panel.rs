@@ -1,5 +1,5 @@
 use super::{CommandBarUi, CommandPalette, CommandPaletteSurface};
-use crate::components::popup::{Dismissal, SurfaceStyle};
+use crate::components::popup::{SurfaceStyle, use_dismissal};
 use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{DeactivateRequest, DismissRequest};
@@ -12,7 +12,7 @@ pub fn CommandBarPanel() -> Element {
     });
 
     let open = state().snapshot.open_id.is_open();
-    Dismissal::use_listener(
+    use_dismissal(
         open,
         EventHandler::new(move |()| {
             let _ = send(&DeactivateRequest);

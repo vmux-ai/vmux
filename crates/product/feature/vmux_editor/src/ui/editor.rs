@@ -207,21 +207,29 @@ fn EditorLineRow(
     };
     let diff_tone = diff_marker.map(|marker| DiffTone::from(GitLineTone(marker)));
     let row_class = match diff_tone {
-        Some(tone) => format!(
-            "group absolute inset-x-0 flex items-start {}",
-            tone.row_class()
-        ),
+        Some(tone) => {
+            let tint = match tone {
+                DiffTone::Added => "bg-success/[0.06] hover:bg-success/[0.10]",
+                DiffTone::Modified => "bg-warning/[0.06] hover:bg-warning/[0.10]",
+                DiffTone::Deleted => "bg-destructive/[0.06] hover:bg-destructive/[0.10]",
+                DiffTone::Staged => "bg-warning/[0.035] hover:bg-warning/[0.07]",
+            };
+            format!("group absolute inset-x-0 flex items-start {tint}")
+        }
         None => "group absolute inset-x-0 flex items-start".to_string(),
     };
-    let line_no_class = match diff_tone {
-        Some(tone) => format!("shrink-0 text-right opacity-90 {}", tone.text_class()),
+    let tone_text_class = diff_tone.map(|tone| match tone {
+        DiffTone::Added => "text-success",
+        DiffTone::Modified => "text-warning",
+        DiffTone::Deleted => "text-destructive",
+        DiffTone::Staged => "text-warning/80",
+    });
+    let line_no_class = match tone_text_class {
+        Some(class) => format!("shrink-0 text-right opacity-90 {class}"),
         None => "shrink-0 text-right opacity-40 group-hover:opacity-90".to_string(),
     };
-    let sign_class = match diff_tone {
-        Some(tone) => format!(
-            "ml-1 w-[1ch] shrink-0 text-center font-semibold {}",
-            tone.text_class()
-        ),
+    let sign_class = match tone_text_class {
+        Some(class) => format!("ml-1 w-[1ch] shrink-0 text-center font-semibold {class}"),
         None => "ml-1 w-[1ch] shrink-0".to_string(),
     };
     let severity_class = severity.map(|s| <&str>::from(DiagnosticPresentation(s)));
@@ -329,7 +337,7 @@ fn EditorLineRow(
                 span {
                     class: "{sign_class}",
                     if let Some(tone) = diff_tone {
-                        span { title: translate("editor-changed-line"), "{tone.sign()}" }
+                        span { title: translate("editor-changed-line"), "{tone.as_ref()}" }
                     }
                 }
                 match fold {

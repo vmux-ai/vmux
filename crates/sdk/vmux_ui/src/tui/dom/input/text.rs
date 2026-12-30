@@ -14,7 +14,6 @@ use crate::tui::elements::{CHANGE_EVENT, KEY_EVENT, NodeKind, SUBMIT_EVENT, Text
 use crate::tui::input::TuiKeyCode;
 use crate::tui::surface::TuiDomStore;
 
-use super::super::tree::TuiDomTreeMut;
 use super::{
     DomFallbackKeyInput, DomPasteInput, DomTextChanged, DomTextKeyInput, DomTextSubmitted,
 };
@@ -35,7 +34,7 @@ fn on_key(trigger: On<DomTextKeyInput>, store: NonSend<TuiDomStore>, mut command
         return;
     };
     let (key, input_id) = (trigger.key, trigger.input_id);
-    let Some((node, value, caret, multiline)) = dom.tree.node(input_id).and_then(|node| {
+    let Some((node, value, caret, multiline)) = dom.tree.nodes.get(&input_id).and_then(|node| {
         if let NodeKind::TextInput {
             value,
             caret,
@@ -134,7 +133,7 @@ fn on_submit(trigger: On<DomTextSubmitted>, store: NonSend<TuiDomStore>) {
     let Some(dom) = store.pages.get(&trigger.page) else {
         return;
     };
-    let Some(node) = dom.tree.node(trigger.input_id) else {
+    let Some(node) = dom.tree.nodes.get(&trigger.input_id) else {
         return;
     };
     let rt = dom.dom.runtime();
@@ -182,22 +181,23 @@ fn on_change(trigger: On<DomTextChanged>, mut store: NonSendMut<TuiDomStore>) {
             trigger.input_id,
         );
     }
-    TuiDomTreeMut(&mut dom.tree).mark_dirty();
+    dom.tree.dirty = true;
 }
 
 fn on_paste(trigger: On<DomPasteInput>, store: NonSend<TuiDomStore>, mut commands: Commands) {
     let Some(dom) = store.pages.get(&trigger.page) else {
         return;
     };
+    let nodes = &dom.tree.nodes;
     let mut best: Option<(i32, ElementId)> = None;
     let mut stack = vec![(ElementId(0), 0i32)];
     while let Some((id, base_z)) = stack.pop() {
-        let Some(node) = dom.tree.node(id) else {
+        let Some(node) = nodes
+            .get(&id)
+            .filter(|n| !n.placeholder && n.spec.style.display != Display::None)
+        else {
             continue;
         };
-        if node.placeholder || node.spec.style.display == Display::None {
-            continue;
-        }
         let z = base_z.saturating_add(node.spec.style.z_index);
         if matches!(node.spec.kind, NodeKind::Modal { .. })
             && best.is_none_or(|(best_z, _)| z >= best_z)
@@ -207,18 +207,51 @@ fn on_paste(trigger: On<DomPasteInput>, store: NonSend<TuiDomStore>, mut command
         let mut ordered: Vec<(i32, ElementId)> = node
             .children
             .iter()
-            .filter_map(|&child_id| Some((dom.tree.node(child_id)?.spec.style.z_index, child_id)))
+            .filter_map(|&c| Some((nodes.get(&c)?.spec.style.z_index, c)))
             .collect();
         ordered.sort_by_key(|&(child_z, _)| child_z);
-        for (_, child_id) in ordered.into_iter().rev() {
-            stack.push((child_id, z));
-        }
+        stack.extend(ordered.into_iter().rev().map(|(_, c)| (c, z)));
     }
     let modal = best.map(|(_, id)| id);
-    let Some(input_id) = dom.active_text_input(modal) else {
+    let in_scope = |id: ElementId| {
+        modal.is_none_or(|m| {
+            let mut cur = Some(id);
+            while let Some(c) = cur {
+                if c == m {
+                    return true;
+                }
+                cur = nodes.get(&c).and_then(|n| n.parent);
+            }
+            false
+        })
+    };
+    let (mut active_input, mut focus_blocks) = (None, false);
+    if let Some(id) = dom.focused.filter(|&id| in_scope(id))
+        && let Some(node) = nodes.get(&id)
+    {
+        if matches!(node.spec.kind, NodeKind::TextInput { .. }) {
+            active_input = Some(id);
+        } else if node.spec.focusable && !matches!(node.spec.kind, NodeKind::Modal { .. }) {
+            focus_blocks = true;
+        }
+    }
+    if active_input.is_none() && !focus_blocks {
+        let mut scan = vec![ElementId(0)];
+        while let Some(id) = scan.pop() {
+            let Some(node) = nodes.get(&id) else {
+                continue;
+            };
+            if matches!(node.spec.kind, NodeKind::TextInput { focused: true, .. }) && in_scope(id) {
+                active_input = Some(id);
+                break;
+            }
+            scan.extend(node.children.iter().rev().copied());
+        }
+    }
+    let Some(input_id) = active_input else {
         return;
     };
-    let Some(node) = dom.tree.node(input_id) else {
+    let Some(node) = nodes.get(&input_id) else {
         return;
     };
     let NodeKind::TextInput {
@@ -235,17 +268,15 @@ fn on_paste(trigger: On<DomPasteInput>, store: NonSend<TuiDomStore>, mut command
     while insert_at > 0 && !next.is_char_boundary(insert_at) {
         insert_at -= 1;
     }
-    let cleaned = if *multiline {
-        trigger.pasted.clone()
-    } else {
-        trigger.pasted.replace(['\r', '\n'], " ")
+    let cleaned = match *multiline {
+        true => trigger.pasted.clone(),
+        false => trigger.pasted.replace(['\r', '\n'], " "),
     };
     next.insert_str(insert_at, &cleaned);
-    let next_caret = insert_at + cleaned.len();
     commands.trigger(DomTextChanged {
         page: trigger.page,
         input_id,
         value: next,
-        caret: next_caret,
+        caret: insert_at + cleaned.len(),
     });
 }

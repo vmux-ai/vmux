@@ -34,16 +34,12 @@ pub fn use_key_claim(
 
 #[derive(Clone, Copy)]
 pub struct KeyClaim {
-    claims: Signal<KeyClaimsUiState>,
-    unclaimed: Unclaimed,
-    resolves: bool,
+    pub claims: Signal<KeyClaimsUiState>,
+    pub unclaimed: Unclaimed,
+    pub resolves: bool,
 }
 
 impl KeyClaim {
-    pub fn resolves(&self) -> bool {
-        self.resolves
-    }
-
     pub fn command(&self, event: &Event<KeyboardData>) -> Option<String> {
         let stroke = PressedKey::new(&event.data()).stroke()?;
         self.claims.read().command(&stroke).map(str::to_string)

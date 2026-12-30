@@ -251,7 +251,7 @@ impl From<(Palette, &TermColor)> for ResolvedTermColor {
     fn from((palette, color): (Palette, &TermColor)) -> Self {
         Self(match *color {
             TermColor::Default => None,
-            TermColor::Indexed(index) => Some(palette.ansi(index)),
+            TermColor::Indexed(index) => Some(Rgb::from((palette, index))),
             TermColor::Rgb(r, g, b) => Some(Rgb(r, g, b)),
         })
     }
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn lifts_low_contrast_fg_colors_against_theme_bg_while_preserving_hidden_cells() {
-        let palette = ThemePreset::Nord.palette();
+        let palette = Palette::from(ThemePreset::Nord);
         let dark_green = TermColor::Rgb(28, 92, 68);
         let out = String::from(TermSpanStyle {
             palette,
@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn preserves_exact_rgb_for_half_block_graphics_and_explicit_backgrounds() {
-        let palette = ThemePreset::Nord.palette();
+        let palette = Palette::from(ThemePreset::Nord);
 
         let top = TermColor::Rgb(56, 189, 248);
         let bottom = TermColor::Rgb(52, 180, 242);
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn renders_sgr_undercurl_colored_underline_blink_hidden_and_osc8_links() {
-        let palette = ThemePreset::Nord.palette();
+        let palette = Palette::from(ThemePreset::Nord);
         let line = TermLine {
             spans: vec![vmux_api::terminal::TermSpan {
                 text: "docs".into(),

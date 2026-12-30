@@ -45,9 +45,7 @@ pub fn Checkbox(
             "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80 data-[state=indeterminate]:border-foreground/80 data-[state=indeterminate]:bg-foreground/80"
         }
     };
-    let merged = Attributes::new()
-        .class(cn([CHECKBOX_BASE, tone_classes]))
-        .merge(attributes);
+    let merged = Attributes::from(("class", cn([CHECKBOX_BASE, tone_classes]))) + attributes;
     let indicator_state = if checked || indeterminate {
         "scale-100 opacity-100"
     } else {

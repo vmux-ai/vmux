@@ -143,7 +143,7 @@ pub fn TuiToastStack(items: Vec<TuiToastItem>) -> Element {
                     key: "tui-toast-{item.id}",
                     direction: Direction::Column,
                     border: BorderStyle::Rounded,
-                    padding: EdgeInsets::xy(1, 0),
+                    padding: EdgeInsets::from((1, 0)),
                     width: Val::Px(42.0),
                     Text { text: item.title, bold: true }
                     if let Some(detail) = item.detail {

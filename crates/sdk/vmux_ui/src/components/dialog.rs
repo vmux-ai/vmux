@@ -2,7 +2,7 @@ use crate::components::button::{Button, ButtonSize, ButtonVariant};
 pub use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::input::Input;
 use crate::components::motion::use_presence;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::ime::use_ime_guard;
@@ -74,7 +74,7 @@ pub struct DialogDescriptionProps {
 pub fn DialogRoot(props: DialogRootProps) -> Element {
     let (open, set_open) =
         use_controlled_state(props.open, props.default_open, props.on_open_change);
-    Dismissal::use_listener(open(), EventHandler::new(move |()| set_open.call(false)));
+    use_dismissal(open(), EventHandler::new(move |()| set_open.call(false)));
     let title_id = use_signal(|| None::<String>);
     let description_id = use_signal(|| None::<String>);
     use_context_provider(|| DialogContext {
@@ -87,7 +87,7 @@ pub fn DialogRoot(props: DialogRootProps) -> Element {
     if !presence.mounted {
         return rsx! {};
     }
-    let merged = Attributes::new().class(DIALOG_ROOT).merge(props.attributes);
+    let merged = Attributes::from(("class", DIALOG_ROOT)) + props.attributes;
     rsx! {
         div {
             id: (props.id)(),
@@ -119,9 +119,7 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
         let _ = bool::from(HostEffect::from((&trap, false)));
     });
     let state = if (context.open)() { "open" } else { "closed" };
-    let merged = Attributes::new()
-        .class(DIALOG_PANEL)
-        .merge(props.attributes);
+    let merged = Attributes::from(("class", DIALOG_PANEL)) + props.attributes;
     rsx! {
         div {
             id: resolved_id,
@@ -158,9 +156,7 @@ pub fn DialogTitle(props: DialogTitleProps) -> Element {
     use_effect(move || {
         context.title_id.set(Some(id_for_effect.clone()));
     });
-    let merged = Attributes::new()
-        .class(DIALOG_TITLE)
-        .merge(props.attributes);
+    let merged = Attributes::from(("class", DIALOG_TITLE)) + props.attributes;
     rsx! {
         h2 {
             id: resolved_id,
@@ -180,7 +176,7 @@ pub fn DialogDescription(props: DialogDescriptionProps) -> Element {
     use_effect(move || {
         context.description_id.set(Some(id_for_effect.clone()));
     });
-    let merged = Attributes::new().class(DIALOG_DESC).merge(props.attributes);
+    let merged = Attributes::from(("class", DIALOG_DESC)) + props.attributes;
     rsx! {
         p {
             id: resolved_id,

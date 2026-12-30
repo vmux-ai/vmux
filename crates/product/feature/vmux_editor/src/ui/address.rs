@@ -5,7 +5,7 @@ use vmux_ui::hooks::UiStateBinding;
 
 #[component]
 pub(super) fn EditorAddress(show_search: bool) -> Element {
-    let source = UiStateBinding::<PageAddressUiState>::use_context().state;
+    let source = use_context::<UiStateBinding<PageAddressUiState>>().state;
     let Some(mut state) = source.read().address.clone() else {
         return rsx! {};
     };

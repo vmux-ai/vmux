@@ -47,25 +47,23 @@ pub struct TuiKeyEvent {
     pub repeat: bool,
 }
 
-impl TuiKeyEvent {
-    pub fn new(code: TuiKeyCode) -> Self {
+impl From<TuiKeyCode> for TuiKeyEvent {
+    fn from(code: TuiKeyCode) -> Self {
         Self {
             code,
             modifiers: TuiKeyModifiers::default(),
             repeat: false,
         }
     }
+}
 
-    pub fn with_modifiers(code: TuiKeyCode, modifiers: TuiKeyModifiers) -> Self {
+impl From<(TuiKeyCode, TuiKeyModifiers)> for TuiKeyEvent {
+    fn from((code, modifiers): (TuiKeyCode, TuiKeyModifiers)) -> Self {
         Self {
             code,
             modifiers,
             repeat: false,
         }
-    }
-
-    pub fn is_ctrl_c(&self) -> bool {
-        self.modifiers.ctrl && matches!(self.code, TuiKeyCode::Char('c' | 'C'))
     }
 }
 

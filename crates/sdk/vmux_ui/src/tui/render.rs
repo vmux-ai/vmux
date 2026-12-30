@@ -7,10 +7,11 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
+use unicode_segmentation::UnicodeSegmentation;
 use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
 use vmux_flex::{ComputedNode, Direction, LayoutSystems, Node, Val, Viewport};
 
-use crate::tui::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
+use crate::tui::dom::{TuiDomNode, TuiDomTree};
 use crate::tui::elements::NodeKind;
 use crate::tui::grid::{Cell, CellGrid, CellRect, TextCells, TuiHitMap};
 use crate::tui::style::{TextWrap, TuiStyleLayout};
@@ -98,10 +99,10 @@ impl
             u16,
         ),
     ) -> Self {
-        let valid_ids: HashSet<ElementId> = tree.all_nodes().keys().copied().collect();
+        let valid_ids: HashSet<ElementId> = tree.nodes.keys().copied().collect();
         let mut stack = vec![(ElementId(0), None, viewport_cols)];
         while let Some((element, parent_entity, available_width)) = stack.pop() {
-            let Some(node) = tree.node(element) else {
+            let Some(node) = tree.nodes.get(&element) else {
                 continue;
             };
             let FlexNodeSpec {
@@ -130,7 +131,7 @@ impl
             let mut child_entities = Vec::with_capacity(node.children.len());
             let mut next = Vec::with_capacity(node.children.len());
             for (&child, child_width) in node.children.iter().zip(child_widths) {
-                if tree.node(child).is_none() {
+                if !tree.nodes.contains_key(&child) {
                     continue;
                 }
                 let child_entity = match index.entities.get(&(page, child)).copied() {
@@ -184,7 +185,7 @@ impl From<(&TuiDomNode, &TuiDomTree, u16)> for WidthBudget {
         let mut visible_count = 0usize;
         let mut fixed_each = Vec::with_capacity(children.len());
         for &child_id in children {
-            let child = tree.node(child_id);
+            let child = tree.nodes.get(&child_id);
             if child
                 .is_some_and(|n| !n.placeholder && n.spec.style.display != vmux_flex::Display::None)
             {
@@ -206,7 +207,7 @@ impl From<(&TuiDomNode, &TuiDomTree, u16)> for WidthBudget {
                     ),
                     Val::Auto => match &child_node.spec.kind {
                         NodeKind::Text(text) if child_style.wrap != TextWrap::Wrap => {
-                            Some(TextCells(text).measure().0.saturating_add(inset))
+                            Some(<(u16, u16)>::from(TextCells(text)).0.saturating_add(inset))
                         }
                         NodeKind::Rule { vertical: true } => Some(1u16.saturating_add(inset)),
                         _ => None,
@@ -268,17 +269,37 @@ impl From<(&TuiDomNode, u16)> for FlexNodeSpec {
         let (intrinsic_w, intrinsic_h) = match &node.spec.kind {
             NodeKind::Text(text) if style.wrap == TextWrap::Wrap => {
                 let (w, c) = (inner_width.max(1), TextCells(text));
-                (Some(c.measure().0.min(w)), Some(c.measure_wrapped(w)))
+                let limit = usize::from(w);
+                let mut rows = 0usize;
+                for line in text.split('\n') {
+                    rows += 1;
+                    let mut col = 0usize;
+                    for grapheme in line.graphemes(true) {
+                        let width = usize::from(u8::from(TextCells(grapheme)));
+                        if width == 0 {
+                            continue;
+                        }
+                        if col + width > limit && col > 0 {
+                            rows += 1;
+                            col = 0;
+                        }
+                        col += width;
+                    }
+                }
+                (
+                    Some(<(u16, u16)>::from(c).0.min(w)),
+                    Some(u16::try_from(rows.max(1)).unwrap_or(u16::MAX)),
+                )
             }
             NodeKind::Text(text) => {
-                let (width, height) = TextCells(text).measure();
+                let (width, height) = <(u16, u16)>::from(TextCells(text));
                 (Some(width), Some(height))
             }
             NodeKind::TextInput {
                 value, placeholder, ..
             } => {
                 let sample = if value.is_empty() { placeholder } else { value };
-                let (width, height) = TextCells(sample).measure();
+                let (width, height) = <(u16, u16)>::from(TextCells(sample));
                 (Some(width.max(8)), Some(height.max(1)))
             }
             NodeKind::Rule { vertical: true } => (Some(1), None),
@@ -330,7 +351,15 @@ fn reconcile(
             continue;
         };
         let rendered = if !dom.rebuilt {
-            TuiDomMut(dom).rebuild(&waker);
+            let palette = dom.tree.palette;
+            dom.tree = TuiDomTree::from(palette);
+            dom.dom.rebuild(&mut dom.tree);
+            dom.snapshots.0.borrow_mut().values.clear();
+            dom.rebuilt = true;
+            let mut context = Context::from_waker(&waker);
+            if pin!(dom.dom.wait_for_work()).poll(&mut context).is_ready() {
+                waker.wake_by_ref();
+            }
             true
         } else {
             let mut context = Context::from_waker(&waker);
@@ -339,7 +368,7 @@ fn reconcile(
                 Poll::Ready(())
             );
             if !has_work {
-                dom.tree.is_dirty()
+                dom.tree.dirty
             } else {
                 dom.dom.render_immediate(&mut dom.tree);
                 let mut context = Context::from_waker(&waker);
@@ -349,11 +378,15 @@ fn reconcile(
                 true
             }
         };
-        if bool::from(dom.host().as_ref()) {
+        if bool::from(dom.host.as_ref()) {
             waker.wake_by_ref();
         }
-        has_animation |= dom.tree().has_animation();
-        if !rendered && !dom.tree().is_dirty() && !cols_changed {
+        has_animation |= dom
+            .tree
+            .nodes
+            .values()
+            .any(|node| matches!(node.spec.kind, NodeKind::MatrixRain { .. }));
+        if !rendered && !dom.tree.dirty && !cols_changed {
             continue;
         }
         let _ = SyncedDomEntities::from((
@@ -361,7 +394,7 @@ fn reconcile(
             &mut commands,
             page,
             session,
-            dom.tree(),
+            &dom.tree,
             viewport_cols,
         ));
     }
@@ -391,9 +424,13 @@ fn draw(
     let Some(dom) = store.pages.get_mut(&page) else {
         return;
     };
-    let has_animation = dom.tree().has_animation();
+    let has_animation = dom
+        .tree
+        .nodes
+        .values()
+        .any(|node| matches!(node.spec.kind, NodeKind::MatrixRain { .. }));
     let page_changed = index.last_painted_page != Some(page);
-    if !dom.tree().is_dirty() && !has_animation && !page_changed && !grid.full_redraw {
+    if !dom.tree.dirty && !has_animation && !page_changed && !grid.full_redraw {
         return;
     }
     index.last_painted_page = Some(page);
@@ -410,17 +447,16 @@ fn draw(
         &*index,
         &computed,
         (page, focused, tick),
-        dom.tree(),
+        &dom.tree,
         clip,
         (&mut *grid, &mut *hits),
     ));
-    TuiDomMut(dom).tree_mut().clear_dirty();
+    dom.tree.dirty = false;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::GridLayout;
     use crate::tui::prelude::*;
     use dioxus::prelude::*;
     use vmux_ecs::KeyboardOwner;
@@ -450,7 +486,10 @@ mod tests {
             bevy_app::Startup,
             |mut commands: Commands| {
                 commands.spawn((
-                    TuiPage::new(WrappedParagraphPage),
+                    (
+                        TuiPage::default(),
+                        TuiPageMount(WrappedParagraphPage as fn() -> _),
+                    ),
                     KeyboardOwner,
                     Name::new("page"),
                 ));
@@ -465,11 +504,7 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let rows: Vec<String> = GridLayout::for_grid(grid)
-            .plain_text(grid)
-            .lines()
-            .map(str::to_string)
-            .collect();
+        let rows: Vec<String> = String::from(grid).lines().map(str::to_string).collect();
         assert_eq!(rows[0], "abcdefghij");
         assert_eq!(rows[1], "1234567890");
         assert_eq!(rows[2], "AFTER");
@@ -483,11 +518,7 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let rows: Vec<String> = GridLayout::for_grid(grid)
-            .plain_text(grid)
-            .lines()
-            .map(str::to_string)
-            .collect();
+        let rows: Vec<String> = String::from(grid).lines().map(str::to_string).collect();
         assert_eq!(rows[0], "abcdefghij1234567890");
         assert_eq!(rows[1], "AFTER");
     }

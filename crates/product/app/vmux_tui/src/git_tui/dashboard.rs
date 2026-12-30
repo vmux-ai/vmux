@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::tui::Rgb;
 use vmux_ui::tui::prelude::*;
 
 use vmux_git::event::PanelSelectRequest;
@@ -18,7 +19,7 @@ pub(super) fn GitDashboard(on_open_commit: EventHandler<()>) -> Element {
     let mut sidebar_cols = use_signal(|| 28u16);
     let mut dragging = use_signal(|| false);
     let p = use_tui_palette();
-    let rule_fg = Color::from(p.bg.lift(p.fg, 22));
+    let rule_fg = Color::from(Rgb::from((p.bg, p.fg, 22, 100)));
     let drag_fg = Color::from(p.primary);
 
     let panel = state.controller.read().focused_panel;
@@ -159,7 +160,7 @@ fn GitHeader(on_open_commit: EventHandler<()>) -> Element {
 fn PanelTab(panel: Panel, index: u8, label: String, active: Panel) -> Element {
     let selected = panel == active;
     let p = use_tui_palette();
-    let active_fg = if p.is_light() {
+    let active_fg = if bool::from(p) {
         Color::Rgb(255, 255, 255)
     } else {
         Color::from(p.bg)

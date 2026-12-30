@@ -3,10 +3,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::components::icon::Icon;
-use crate::components::popup::{Dismissal, Surface, SurfaceStyle};
+use crate::components::popup::{Surface, SurfaceStyle, use_dismissal};
 use crate::i18n::translate;
 use crate::navigation::ListNavIntent;
 use crate::primitives::{Attributes, use_controlled_state};
+use crate::transport::DismissWatch;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -168,7 +169,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         close_and_focus,
     });
     use_context_provider(|| SelectValueContext { value, set_value });
-    Dismissal::use_listener(
+    use_dismissal(
         open(),
         EventHandler::new(move |()| {
             open.set(false);
@@ -177,10 +178,10 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     );
     let mut outside_open = open;
     let mut outside_focus = focused_index;
-    let merged = Attributes::new()
-        .class("relative")
-        .attr("data-vmux-select-owner", owner.to_string())
-        .merge(props.attributes);
+    let merged = Attributes::from([
+        ("class", "relative".into()),
+        ("data-vmux-select-owner", owner.to_string()),
+    ]) + props.attributes;
     rsx! {
         div {
             id: "{root_id}",
@@ -213,10 +214,10 @@ fn SelectOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Element
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(
-                &root_id,
-                Some("data-vmux-select-open"),
-            )
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: Some("data-vmux-select-open".to_string()),
+            })
             .await
             {
                 ondismiss.call(());
@@ -231,9 +232,10 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
     let mut state: SelectState = use_context();
     let is_open = (state.open)();
     let is_disabled = (state.disabled)();
-    let merged = Attributes::new()
-        .class("relative box-border flex cursor-pointer flex-row items-center justify-between gap-1.5 rounded-md border border-control-border bg-control-bg px-2.5 py-1.5 text-ui text-foreground shadow-xs transition-[background-color,border-color,box-shadow] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 data-[state=open]:border-control-border-focus data-[state=open]:ring-2 data-[state=open]:ring-ring/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50")
-        .merge(props.attributes);
+    let merged = Attributes::from((
+        "class",
+        "relative box-border flex cursor-pointer flex-row items-center justify-between gap-1.5 rounded-md border border-control-border bg-control-bg px-2.5 py-1.5 text-ui text-foreground shadow-xs transition-[background-color,border-color,box-shadow] hover:border-control-border-hover hover:bg-control-bg-hover focus-visible:border-control-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/25 data-[state=open]:border-control-border-focus data-[state=open]:ring-2 data-[state=open]:ring-ring/25 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50",
+    )) + props.attributes;
     rsx! {
         button {
             r#type: "button",
@@ -316,11 +318,11 @@ pub fn SelectList(props: SelectListProps) -> Element {
     let list_class = "absolute left-0 top-full z-[1000] mt-1 min-w-full origin-top rounded-lg border border-border bg-popover p-1 shadow-md will-change-opacity";
     let is_open = (state.open)();
     let resolved_id = (props.id)().unwrap_or_else(|| (state.listbox_id)());
-    let merged = Attributes::new()
-        .class(format!("{list_class} {animation}"))
-        .attr("style", motion_style)
-        .attr("data-vmux-popup-kind", <&str>::from(Surface::Select))
-        .merge(props.attributes);
+    let merged = Attributes::from([
+        ("class", format!("{list_class} {animation}")),
+        ("style", motion_style),
+        ("data-vmux-popup-kind", <&str>::from(Surface::Select).into()),
+    ]) + props.attributes;
     rsx! {
         div {
             id: resolved_id,
@@ -412,9 +414,10 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
             });
         }
     });
-    let merged = Attributes::new()
-        .class("flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-surface-hover data-[state=checked]:text-foreground data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground")
-        .merge(props.attributes);
+    let merged = Attributes::from((
+        "class",
+        "flex cursor-pointer items-center justify-between rounded-[calc(0.5rem-0.25rem)] px-3 py-2 text-sm hover:bg-accent hover:text-foreground focus-visible:outline-none data-[state=checked]:bg-surface-hover data-[state=checked]:text-foreground data-[disabled=true]:cursor-not-allowed data-[disabled=true]:text-muted-foreground",
+    )) + props.attributes;
     rsx! {
         div {
             id: (props.id)(),

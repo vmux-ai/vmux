@@ -63,11 +63,11 @@ pub fn Textarea(
             "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-transparent bg-transparent px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:bg-surface-hover focus:border-control-border-focus focus:ring-1 focus:ring-border-strong disabled:cursor-not-allowed disabled:opacity-45"
         }
     };
-    let merged = Attributes::new()
-        .class(tw_classes)
-        .attr("data-slot", "textarea")
-        .attr("data-style", <&str>::from(variant))
-        .merge(attributes);
+    let merged = Attributes::from([
+        ("class", tw_classes),
+        ("data-slot", "textarea"),
+        ("data-style", <&str>::from(variant)),
+    ]) + attributes;
     rsx! {
         textarea {
             aria_invalid: invalid.then_some("true"),

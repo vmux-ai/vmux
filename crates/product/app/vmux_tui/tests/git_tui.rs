@@ -26,7 +26,7 @@ use vmux_git::event::{
 use vmux_git::state::RepositoryUiState;
 use vmux_tui::git_tui::{GitTuiPlugin, Page as GitTuiPage};
 use vmux_ui::tui::prelude::*;
-use vmux_ui::tui::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
+use vmux_ui::tui::{CellGrid, TuiSession, TuiTerminalInput};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -61,7 +61,7 @@ fn grid_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 fn wait_for_text(app: &mut App, needle: &str) -> String {
@@ -130,7 +130,11 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     surface.metadata.url = page_url.clone();
     let page = app
         .world_mut()
-        .spawn((surface, PagePresented, TuiPage::new(GitTuiPage)))
+        .spawn((
+            surface,
+            PagePresented,
+            (TuiPage::default(), TuiPageMount(GitTuiPage as fn() -> _)),
+        ))
         .id();
 
     app.world_mut().write_message(UiReceiveRaw::from_event(
@@ -149,40 +153,40 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '?',
         ))));
     let help = wait_for_text(&mut app, "1-4 / Tab");
     assert!(help.contains("Space"), "expected shortcuts in:\n{help}");
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     assert!(!grid_text(&mut app).contains("1-4 / Tab"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '3',
         ))));
     let commits = wait_for_text(&mut app, "initial commit");
     assert!(commits.contains("initial commit"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '1',
         ))));
     let back_to_files = wait_for_text(&mut app, "tracked.txt");
     assert!(back_to_files.contains("tracked.txt"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             ' ',
         ))));
     let staged = wait_for_text(&mut app, "S tracked.txt");
     assert!(staged.contains("S tracked.txt"));
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             'c',
         ))));
     app.update();
@@ -191,17 +195,17 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
         .write_message(TuiTerminalInput::Paste("tui commit message".into()));
     app.update();
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::with_modifiers(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from((
             TuiKeyCode::Enter,
             TuiKeyModifiers {
                 ctrl: true,
                 ..TuiKeyModifiers::default()
             },
-        )));
+        ))));
     wait_for_text(&mut app, "committed");
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '3',
         ))));
     let committed = wait_for_text(&mut app, "tui commit message");
@@ -209,7 +213,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
 
     fs::write(repo.path().join("tracked.txt"), "line one\ndirty change\n").unwrap();
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             '1',
         ))));
     app.world_mut().write_message(UiReceiveRaw::from_event(
@@ -221,12 +225,12 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     wait_for_text(&mut app, "dirty change");
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             'x',
         ))));
     wait_for_text(&mut app, "Discard: tracked.txt");
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     for _ in 0..4 {
         app.update();
     }
@@ -238,12 +242,12 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             'x',
         ))));
     wait_for_text(&mut app, "Discard: tracked.txt");
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Enter)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Enter)));
     wait_for_text(&mut app, "clean");
     assert!(
         !std::fs::read_to_string(repo.path().join("tracked.txt"))

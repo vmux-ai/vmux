@@ -1,6 +1,5 @@
 use crate::cn::cn;
 use crate::components::virtual_list::{VirtualList, VirtualListRow};
-use crate::diff::DiffTone;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
@@ -218,15 +217,15 @@ pub fn DiffViewer(
                     };
                     let (row_class, sign_class, sign, kind_attr) = match line.kind {
                         DiffLineKind::Added => (
-                            DiffTone::Added.row_class(),
-                            DiffTone::Added.text_class(),
-                            DiffTone::Added.sign(),
+                            "bg-success/[0.06] hover:bg-success/[0.10]",
+                            "text-success",
+                            "+",
                             "added",
                         ),
                         DiffLineKind::Deleted => (
-                            DiffTone::Deleted.row_class(),
-                            DiffTone::Deleted.text_class(),
-                            DiffTone::Deleted.sign(),
+                            "bg-destructive/[0.06] hover:bg-destructive/[0.10]",
+                            "text-destructive",
+                            "-",
                             "deleted",
                         ),
                         DiffLineKind::HunkHeader => (
@@ -263,14 +262,14 @@ fn DiffSideCell(line: Option<DiffLine>, show_new: bool) -> Element {
     };
     let (row_class, sign_class, sign) = match line.kind {
         DiffLineKind::Added => (
-            DiffTone::Added.row_class(),
-            DiffTone::Added.text_class(),
-            DiffTone::Added.sign(),
+            "bg-success/[0.06] hover:bg-success/[0.10]",
+            "text-success",
+            "+",
         ),
         DiffLineKind::Deleted => (
-            DiffTone::Deleted.row_class(),
-            DiffTone::Deleted.text_class(),
-            DiffTone::Deleted.sign(),
+            "bg-destructive/[0.06] hover:bg-destructive/[0.10]",
+            "text-destructive",
+            "-",
         ),
         DiffLineKind::HunkHeader => ("bg-primary-subtle text-primary", "text-primary", "@"),
         DiffLineKind::Context => ("", "text-muted-foreground/40", " "),

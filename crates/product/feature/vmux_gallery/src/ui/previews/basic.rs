@@ -38,7 +38,7 @@ use vmux_ui::prompt_ghost::PromptGhost;
 pub(crate) fn AuxiliaryPreview(state: GalleryUiState) -> Element {
     let revision = state.revision;
     use_context_provider(move || {
-        PageBack::new(EventHandler::new(move |_| {
+        PageBack(EventHandler::new(move |_| {
             let _ = send(&GalleryClickRequest {
                 revision,
                 label: "BackButton".into(),

@@ -78,10 +78,26 @@ pub fn Page() -> Element {
     .to_string();
 
     let tabs = vec![
-        SegmentedControlItem::new("plugins", translate("inspector-tab-plugins")),
-        SegmentedControlItem::new("ecs", translate("inspector-tab-ecs")),
-        SegmentedControlItem::new("timeline", translate("inspector-tab-timeline")),
-        SegmentedControlItem::new("snapshots", translate("inspector-tab-snapshots")),
+        SegmentedControlItem {
+            id: "plugins".into(),
+            label: translate("inspector-tab-plugins"),
+            icon: None,
+        },
+        SegmentedControlItem {
+            id: "ecs".into(),
+            label: translate("inspector-tab-ecs"),
+            icon: None,
+        },
+        SegmentedControlItem {
+            id: "timeline".into(),
+            label: translate("inspector-tab-timeline"),
+            icon: None,
+        },
+        SegmentedControlItem {
+            id: "snapshots".into(),
+            label: translate("inspector-tab-snapshots"),
+            icon: None,
+        },
     ];
 
     let header_bar = rsx! {
@@ -99,7 +115,11 @@ pub fn Page() -> Element {
                                 } else {
                                     format!("{} ({})", rt.label, rt.target_profile)
                                 };
-                                SegmentedControlItem::new(rt.id.clone(), label)
+                                SegmentedControlItem {
+                                    id: rt.id.clone(),
+                                    label,
+                                    icon: None,
+                                }
                             })
                             .collect(),
                         onselect: move |runtime_id: String| {

@@ -63,7 +63,7 @@ pub struct Chat {
 
 pub fn use_chat(session: String) -> Chat {
     use_theme();
-    let root = UiStateBinding::<ChatUiState>::use_context().state;
+    let root = use_context::<UiStateBinding<ChatUiState>>().state;
     let key_input_requested = use_signal(|| false);
     let onboarding = use_ui_state::<crate::onboarding::OnboardingUiState>().state;
     let transcript = use_transcript(root, session);

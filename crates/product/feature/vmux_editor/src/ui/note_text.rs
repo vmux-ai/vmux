@@ -39,7 +39,11 @@ pub(super) struct NoteRenderedPosition<'a>(pub(super) &'a str, pub(super) u32, p
 
 impl From<NoteRenderedPosition<'_>> for (u32, u32) {
     fn from(query: NoteRenderedPosition<'_>) -> Self {
-        let offset = InlineSource::new(query.0).rendered_char_offset(query.2);
+        let offset = u32::from(InlineSource {
+            source: query.0,
+            heading_level: None,
+            target: query.2,
+        });
         NoteCellPosition(query.0, query.1, offset).into()
     }
 }
@@ -123,7 +127,10 @@ mod tests {
 
     fn live_preview(source: &str, caret: u32) -> String {
         let chars = source.chars().collect::<Vec<_>>();
-        let nodes = InlineSource::new(source).parse_nodes(None);
+        let nodes = Vec::<NoteInlineNode>::from(InlineSource {
+            source,
+            ..Default::default()
+        });
         let mut output = String::new();
         append_live_nodes(&chars, &nodes, caret, &mut output);
         output
@@ -170,20 +177,17 @@ mod tests {
 
     #[test]
     fn list_prefix_excludes_marker_and_task_checkbox() {
-        assert_eq!(InlineSource::list_marker_prefix_len("- item"), Some((0, 2)));
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("  12. item"),
-            Some((2, 6))
-        );
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("- [ ] task"),
-            Some((0, 6))
-        );
-        assert_eq!(
-            InlineSource::list_marker_prefix_len("  * [x] done"),
-            Some((2, 8))
-        );
-        assert_eq!(InlineSource::list_marker_prefix_len("paragraph"), None);
+        let list_prefix = |source| {
+            Option::<(usize, usize)>::from(InlineSource {
+                source,
+                ..Default::default()
+            })
+        };
+        assert_eq!(list_prefix("- item"), Some((0, 2)));
+        assert_eq!(list_prefix("  12. item"), Some((2, 6)));
+        assert_eq!(list_prefix("- [ ] task"), Some((0, 6)));
+        assert_eq!(list_prefix("  * [x] done"), Some((2, 8)));
+        assert_eq!(list_prefix("paragraph"), None);
     }
 
     #[test]

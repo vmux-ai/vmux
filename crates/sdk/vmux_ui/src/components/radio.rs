@@ -10,23 +10,12 @@ pub enum RadioGroupOrientation {
     Horizontal,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RadioOption {
     pub value: String,
     pub label: String,
     pub description: Option<String>,
     pub disabled: bool,
-}
-
-impl RadioOption {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            value: value.into(),
-            label: label.into(),
-            description: None,
-            disabled: false,
-        }
-    }
 }
 
 #[component]
@@ -167,7 +156,11 @@ mod tests {
                         description: Some("Tighter spacing".into()),
                         disabled: false,
                     },
-                    RadioOption::new("comfortable", "Comfortable"),
+                    RadioOption {
+                        value: "comfortable".into(),
+                        label: "Comfortable".into(),
+                        ..RadioOption::default()
+                    },
                     RadioOption {
                         value: "spacious".into(),
                         label: "Spacious".into(),

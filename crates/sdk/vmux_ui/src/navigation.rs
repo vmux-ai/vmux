@@ -13,22 +13,24 @@ pub struct NavigationGesture {
     shift: bool,
 }
 
-impl NavigationGesture {
-    pub fn from_mouse(event: &MouseEvent) -> Self {
+impl From<&MouseEvent> for NavigationGesture {
+    fn from(event: &MouseEvent) -> Self {
         let modifiers = event.modifiers();
         Self {
             meta: modifiers.meta(),
             shift: modifiers.shift(),
         }
     }
+}
 
-    pub fn open_target(self) -> OpenTarget {
-        if self.meta && self.shift {
-            OpenTarget::InNewTab
-        } else if self.meta {
-            OpenTarget::InNewStack
+impl From<NavigationGesture> for OpenTarget {
+    fn from(gesture: NavigationGesture) -> Self {
+        if gesture.meta && gesture.shift {
+            Self::InNewTab
+        } else if gesture.meta {
+            Self::InNewStack
         } else {
-            OpenTarget::InPlace
+            Self::InPlace
         }
     }
 }
@@ -50,13 +52,9 @@ impl From<PageNavigation> for OpenRequest {
 
 impl PageNavigation {
     pub fn click(url: impl Into<String>, event: &MouseEvent) {
-        Self::gesture(url, NavigationGesture::from_mouse(event));
-    }
-
-    pub fn gesture(url: impl Into<String>, gesture: NavigationGesture) {
         let _ = send(&OpenRequest::from(Self {
             url: url.into(),
-            target: gesture.open_target(),
+            target: OpenTarget::from(NavigationGesture::from(event)),
         }));
     }
 

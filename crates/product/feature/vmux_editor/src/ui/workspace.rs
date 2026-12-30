@@ -12,6 +12,7 @@ use vmux_ui::file_icon::FilePath;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;
+use vmux_ui::transport::HostEffect;
 
 use crate::event::ExplorerSearchPaginationUiState;
 
@@ -173,8 +174,24 @@ fn EditorWorkspace() -> Element {
 
                     onkeydown: move |e: Event<KeyboardData>| {
                         let current_mode = (ws.doc.mode)();
-                        if current_mode == Mode::Dir && directory_keys.offer(&e) {
-                            return;
+                        if current_mode == Mode::Dir {
+                            let modifiers = e.modifiers();
+                            if !(modifiers.ctrl() || modifiers.meta() || modifiers.alt()) {
+                                let handler = match e.key().to_string().as_str() {
+                                    "j" | "ArrowDown" => Some(directory_keys.on_next),
+                                    "k" | "ArrowUp" => Some(directory_keys.on_previous),
+                                    "l" | "ArrowRight" | "Enter" => Some(directory_keys.on_activate),
+                                    "h" | "ArrowLeft" => Some(directory_keys.on_parent),
+                                    "." => Some(directory_keys.on_toggle_hidden),
+                                    _ => None,
+                                };
+                                if let Some(handler) = handler {
+                                    e.prevent_default();
+                                    e.stop_propagation();
+                                    handler.call(());
+                                    return;
+                                }
+                            }
                         }
                         if current_mode != Mode::Dir && ws.keys.offer(&e) {
                             return;
@@ -201,7 +218,9 @@ fn EditorWorkspace() -> Element {
                                 }
                                 " " if plain_key => {
                                     e.prevent_default();
-                                    MediaElement::with_id("preview-video").toggle_playback();
+                                    let _ = bool::from(HostEffect::from(MediaElement {
+                                        element_id: "preview-video".into(),
+                                    }));
                                 }
                                 _ => {
                                     ws.keys.offer(&e);
@@ -460,7 +479,24 @@ mod tests {
             on_parent: EventHandler::new(move |_| parent.borrow_mut().push("parent")),
             on_toggle_hidden: EventHandler::new(move |_| hidden.borrow_mut().push("hidden")),
         };
-        rsx! { div { onkeydown: move |event| { keys.offer(&event); } } }
+        rsx! { div { onkeydown: move |event: KeyboardEvent| {
+            let modifiers = event.modifiers();
+            if !(modifiers.ctrl() || modifiers.meta() || modifiers.alt()) {
+                let handler = match event.key().to_string().as_str() {
+                    "j" | "ArrowDown" => Some(keys.on_next),
+                    "k" | "ArrowUp" => Some(keys.on_previous),
+                    "l" | "ArrowRight" | "Enter" => Some(keys.on_activate),
+                    "h" | "ArrowLeft" => Some(keys.on_parent),
+                    "." => Some(keys.on_toggle_hidden),
+                    _ => None,
+                };
+                if let Some(handler) = handler {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    handler.call(());
+                }
+            }
+        } } }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::future::{Future, ready};
+use std::future::{Future, IntoFuture, ready};
 use std::mem;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -205,19 +205,20 @@ impl HostBinding {
         }
         None
     }
+}
 
-    pub(crate) fn watch_outside_dismiss(
-        element_id: &str,
-        open_attribute: Option<&str>,
-    ) -> DismissAnswer {
-        Self::current()
+impl IntoFuture for DismissWatch {
+    type Output = bool;
+    type IntoFuture = DismissAnswer;
+
+    fn into_future(self) -> Self::IntoFuture {
+        HostBinding::current()
             .and_then(|binding| {
-                binding.0.watch_dismiss.as_ref().map(|handler| {
-                    handler(DismissWatch::Outside {
-                        element: element_id.to_string(),
-                        open_attribute: open_attribute.map(str::to_string),
-                    })
-                })
+                binding
+                    .0
+                    .watch_dismiss
+                    .as_ref()
+                    .map(|handler| handler(self))
             })
             .unwrap_or_else(|| Box::pin(ready(false)))
     }

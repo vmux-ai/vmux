@@ -14,9 +14,10 @@ use vmux_ui::surface::{
     SurfaceRole, SurfaceSize, SurfaceTextChange,
 };
 use vmux_ui::tui::{
-    CellGrid, ColorProfile, EncodedAnsiFrame, FrameDiffEncoder, GridLayout, HitTest, Osc52Sequence,
+    CellGrid, ColorProfile, EncodedAnsiFrame, FrameDiffEncoder, HitRegion, HitTest, Osc52Sequence,
     Palette, TerminalEnv, TerminalOptions, TuiHitMap, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers,
-    TuiMouseButton, TuiMouseEvent, TuiMouseKind, TuiPage, TuiPlugin, TuiSession, TuiTerminalInput,
+    TuiMouseButton, TuiMouseEvent, TuiMouseKind, TuiPage, TuiPageMount, TuiPlugin, TuiSession,
+    TuiTerminalInput,
 };
 
 #[component]
@@ -120,7 +121,7 @@ fn render_tui_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 fn find_text_cell(app: &mut App, needle: &str) -> (u16, u16) {
@@ -153,7 +154,10 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     app.add_plugins(TuiPlugin::headless(80, 24).with_palette(Palette::default()));
     app.world_mut().spawn((
         UiSurface::new("vmux://shared-demo/", "Shared", &[]),
-        TuiPage::new(SharedWorkspacePage),
+        (
+            TuiPage::default(),
+            TuiPageMount(SharedWorkspacePage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();
@@ -174,13 +178,15 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
             .query_filtered::<&TuiHitMap, With<TuiSession>>()
             .single(world)
             .expect("hit map");
-        (HitTest {
-            col: btn_col,
-            row: btn_row,
-            scrollable_only: false,
-        })
-        .find(&hits.regions)
-        .is_some()
+        HitRegion::try_from((
+            HitTest {
+                col: btn_col,
+                row: btn_row,
+                scrollable_only: false,
+            },
+            hits.regions.as_slice(),
+        ))
+        .is_ok()
     };
     assert!(hit_exists, "Increment button must be in TuiHitMap");
 
@@ -200,7 +206,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Enter)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Enter)));
     app.update();
     app.update();
     let after_enter = render_tui_text(&mut app);
@@ -220,13 +226,13 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     app.update();
     for ch in ['!', 'o', 'k'] {
         app.world_mut()
-            .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
                 ch,
             ))));
         app.update();
     }
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Enter)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Enter)));
     app.update();
     app.update();
     let after_submit = render_tui_text(&mut app);
@@ -252,7 +258,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Char(
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Char(
             'z',
         ))));
     app.update();
@@ -264,7 +270,7 @@ fn same_shared_component_renders_to_html_dom_and_interactive_tui_cell_grid() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     let after_close = render_tui_text(&mut app);
@@ -288,7 +294,10 @@ fn color_profiles_encode_truecolor_ansi256_ansi16_and_monochrome_accurately() {
     );
     app.world_mut().spawn((
         UiSurface::new("vmux://profiles/", "Profiles", &[]),
-        TuiPage::new(SharedWorkspacePage),
+        (
+            TuiPage::default(),
+            TuiPageMount(SharedWorkspacePage as fn() -> _),
+        ),
     ));
     app.update();
     app.update();

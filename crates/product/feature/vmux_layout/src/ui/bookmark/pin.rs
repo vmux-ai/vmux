@@ -97,7 +97,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                                 let _ = send(&BookmarkOpenRequest {
                                     url: u.clone(),
                                     force_new: false,
-                                    open: Option::<OpenTarget>::from(NavigationGesture::from_mouse(
+                                    open: Option::<OpenTarget>::from(NavigationGesture::from(
                                         &event,
                                     )),
                                 });

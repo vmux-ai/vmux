@@ -1,3 +1,6 @@
+use std::ops::{Add, Not};
+use std::str::FromStr;
+
 use serde::{Deserialize, Serialize};
 
 pub use color::{Palette, Rgb};
@@ -51,8 +54,10 @@ impl ThemePreset {
         Self::SolarizedDark,
         Self::SolarizedLight,
     ];
+}
 
-    pub fn id(self) -> &'static str {
+impl AsRef<str> for ThemePreset {
+    fn as_ref(&self) -> &'static str {
         match self {
             Self::CatppuccinMocha => "catppuccin-mocha",
             Self::CatppuccinLatte => "catppuccin-latte",
@@ -71,27 +76,36 @@ impl ThemePreset {
             Self::SolarizedLight => "solarized-light",
         }
     }
+}
 
-    pub fn parse(name: &str) -> Option<Self> {
+impl FromStr for ThemePreset {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
         let normalized = name.trim().to_ascii_lowercase();
         Self::ALL
             .into_iter()
-            .find(|preset| preset.id() == normalized)
+            .find(|preset| preset.as_ref() == normalized)
+            .ok_or(())
     }
+}
 
-    pub fn is_light(self) -> bool {
+impl From<ThemePreset> for bool {
+    fn from(preset: ThemePreset) -> Self {
         matches!(
-            self,
-            Self::CatppuccinLatte | Self::GithubLight | Self::SolarizedLight
+            preset,
+            ThemePreset::CatppuccinLatte | ThemePreset::GithubLight | ThemePreset::SolarizedLight
         )
     }
+}
 
-    pub fn for_scheme(self, light: bool) -> Self {
-        if light == self.is_light() {
-            return self;
+impl From<(ThemePreset, bool)> for ThemePreset {
+    fn from((preset, light): (ThemePreset, bool)) -> Self {
+        if light == bool::from(preset) {
+            return preset;
         }
         if light {
-            match self {
+            match preset {
                 Self::CatppuccinMocha | Self::CatppuccinFrappe | Self::CatppuccinMacchiato => {
                     Self::CatppuccinLatte
                 }
@@ -99,20 +113,24 @@ impl ThemePreset {
                 _ => Self::GithubLight,
             }
         } else {
-            match self {
+            match preset {
                 Self::CatppuccinLatte => Self::CatppuccinMocha,
                 Self::SolarizedLight => Self::SolarizedDark,
                 _ => Self::GithubDark,
             }
         }
     }
+}
 
-    pub fn next(self) -> Self {
+impl Add<usize> for ThemePreset {
+    type Output = Self;
+
+    fn add(self, offset: usize) -> Self::Output {
         let index = Self::ALL
             .iter()
             .position(|preset| *preset == self)
             .unwrap_or(0);
-        Self::ALL[(index + 1) % Self::ALL.len()]
+        Self::ALL[(index + offset) % Self::ALL.len()]
     }
 }
 
@@ -135,7 +153,7 @@ impl From<(ThemePreset, Palette, bool)> for Theme {
 
 impl Theme {
     pub fn new(preset: ThemePreset, color: bool) -> Self {
-        Self::from((preset, preset.palette(), color))
+        Self::from((preset, Palette::from(preset), color))
     }
 
     pub fn palette(self) -> Palette {
@@ -162,16 +180,22 @@ pub enum BarPosition {
     Bottom,
 }
 
-impl BarPosition {
-    pub fn parse(value: &str) -> Option<Self> {
+impl FromStr for BarPosition {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "bottom" | "footer" => Some(Self::Bottom),
-            "top" | "header" => Some(Self::Top),
-            _ => None,
+            "bottom" | "footer" => Ok(Self::Bottom),
+            "top" | "header" => Ok(Self::Top),
+            _ => Err(()),
         }
     }
+}
 
-    pub fn toggle(self) -> Self {
+impl Not for BarPosition {
+    type Output = Self;
+
+    fn not(self) -> Self::Output {
         match self {
             Self::Bottom => Self::Top,
             Self::Top => Self::Bottom,

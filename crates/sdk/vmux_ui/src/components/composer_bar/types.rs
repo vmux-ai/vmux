@@ -5,7 +5,7 @@ use vmux_api::project::{ProjectBranch, ProjectRow};
 
 use crate::components::project_picker::ProjectPick;
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct ComposerChip {
     pub label: String,
     pub title: String,
@@ -26,58 +26,6 @@ pub enum ComposerChipVisual {
     Identity {
         seed: String,
     },
-}
-
-impl ComposerChip {
-    pub fn loading() -> Self {
-        Self {
-            label: String::new(),
-            title: String::new(),
-            visual: ComposerChipVisual::Kind,
-            loading: true,
-            disabled: false,
-            on_open: None,
-        }
-    }
-
-    pub fn ready(label: impl Into<String>, title: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            title: title.into(),
-            visual: ComposerChipVisual::Kind,
-            loading: false,
-            disabled: false,
-            on_open: None,
-        }
-    }
-
-    pub fn opens(mut self, on_open: EventHandler<()>) -> Self {
-        self.disabled = false;
-        self.on_open = Some(on_open);
-        self
-    }
-
-    pub fn readonly(mut self) -> Self {
-        self.disabled = true;
-        self.on_open = None;
-        self
-    }
-
-    pub fn with_agent(mut self, icon: PageIcon, seed: impl Into<String>) -> Self {
-        self.visual = ComposerChipVisual::Agent {
-            icon,
-            seed: seed.into(),
-        };
-        self
-    }
-
-    pub fn with_identity(mut self, seed: impl Into<String>) -> Self {
-        let seed = seed.into();
-        if !seed.is_empty() {
-            self.visual = ComposerChipVisual::Identity { seed };
-        }
-        self
-    }
 }
 
 #[derive(Clone, PartialEq)]

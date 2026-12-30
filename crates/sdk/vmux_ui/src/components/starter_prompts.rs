@@ -5,13 +5,13 @@ use dioxus::prelude::*;
 pub fn StarterPrompts(on_choose: EventHandler<String>) -> Element {
     rsx! {
         div { class: "flex flex-wrap gap-2",
-            for prompt in StarterPrompt::all() {
+            for prompt in StarterPrompt::ALL {
                 button {
                     r#type: "button",
-                    aria_label: prompt.text(),
+                    aria_label: String::from(prompt),
                     class: "cursor-pointer rounded-xl border border-border bg-card px-4 py-3 text-start text-sm text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 hover:border-control-border-hover hover:bg-popover focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
-                    onclick: move |_| on_choose.call(prompt.text()),
-                    {prompt.text()}
+                    onclick: move |_| on_choose.call(String::from(prompt)),
+                    {String::from(prompt)}
                 }
             }
         }
@@ -26,15 +26,15 @@ pub enum StarterPrompt {
 }
 
 impl StarterPrompt {
-    pub fn all() -> [Self; 3] {
-        [Self::Explain, Self::Fix, Self::Build]
-    }
+    pub const ALL: [Self; 3] = [Self::Explain, Self::Fix, Self::Build];
+}
 
-    pub fn text(self) -> String {
-        translate(match self {
-            Self::Explain => "onboarding-explain",
-            Self::Fix => "onboarding-fix",
-            Self::Build => "onboarding-build",
+impl From<StarterPrompt> for String {
+    fn from(prompt: StarterPrompt) -> Self {
+        translate(match prompt {
+            StarterPrompt::Explain => "onboarding-explain",
+            StarterPrompt::Fix => "onboarding-fix",
+            StarterPrompt::Build => "onboarding-build",
         })
     }
 }

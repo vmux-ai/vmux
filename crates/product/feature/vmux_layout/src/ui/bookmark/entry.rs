@@ -100,7 +100,7 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                                 let _ = send(&BookmarkOpenRequest {
                                     url: u.clone(),
                                     force_new: false,
-                                    open: Option::<OpenTarget>::from(NavigationGesture::from_mouse(
+                                    open: Option::<OpenTarget>::from(NavigationGesture::from(
                                         &event,
                                     )),
                                 });

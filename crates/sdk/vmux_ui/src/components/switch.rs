@@ -64,9 +64,7 @@ pub fn Switch(props: SwitchProps) -> Element {
         SwitchSize::Sm => "h-5 w-9 p-0.5",
         SwitchSize::Md => "h-6 w-11 p-0.5",
     };
-    let merged = Attributes::new()
-        .class(cn([SWITCH, track_class]))
-        .merge(props.attributes);
+    let merged = Attributes::from(("class", cn([SWITCH, track_class]))) + props.attributes;
     rsx! {
         button {
             r#type: "button",
@@ -114,9 +112,7 @@ pub fn SwitchThumb(props: SwitchThumbProps) -> Element {
             "size-5 group-data-[state=checked]:translate-x-5 rtl:group-data-[state=checked]:-translate-x-5"
         }
     };
-    let merged = Attributes::new()
-        .class(cn([SWITCH_THUMB, thumb_class]))
-        .merge(props.attributes);
+    let merged = Attributes::from(("class", cn([SWITCH_THUMB, thumb_class]))) + props.attributes;
     rsx! {
         span { "data-slot": "switch-thumb", ..merged, {props.children} }
     }

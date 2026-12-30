@@ -59,14 +59,12 @@ impl From<(ElementId, String)> for TuiDomNode {
 }
 
 pub struct TuiDomTree {
-    pub(crate) nodes: HashMap<ElementId, TuiDomNode>,
+    pub nodes: HashMap<ElementId, TuiDomNode>,
     pub(super) stack: Vec<ElementId>,
     pub(super) next_anonymous: usize,
-    pub(super) dirty: bool,
-    pub(super) palette: Palette,
+    pub(crate) dirty: bool,
+    pub(crate) palette: Palette,
 }
-
-pub(crate) struct TuiDomTreeMut<'a>(pub(crate) &'a mut TuiDomTree);
 
 impl Default for TuiDomTree {
     fn default() -> Self {
@@ -106,46 +104,5 @@ impl From<Palette> for TuiDomTree {
             dirty: true,
             palette,
         }
-    }
-}
-
-impl TuiDomTree {
-    pub fn node(&self, id: ElementId) -> Option<&TuiDomNode> {
-        self.nodes.get(&id)
-    }
-
-    pub fn all_nodes(&self) -> &HashMap<ElementId, TuiDomNode> {
-        &self.nodes
-    }
-
-    pub fn is_dirty(&self) -> bool {
-        self.dirty
-    }
-
-    pub fn has_animation(&self) -> bool {
-        self.nodes
-            .values()
-            .any(|node| matches!(node.spec.kind, NodeKind::MatrixRain { .. }))
-    }
-
-    pub fn is_descendant(&self, candidate: ElementId, ancestor: ElementId) -> bool {
-        let mut cursor = Some(candidate);
-        while let Some(current) = cursor {
-            if current == ancestor {
-                return true;
-            }
-            cursor = self.nodes.get(&current).and_then(|n| n.parent);
-        }
-        false
-    }
-}
-
-impl<'a> TuiDomTreeMut<'a> {
-    pub fn clear_dirty(self) {
-        self.0.dirty = false;
-    }
-
-    pub fn mark_dirty(self) {
-        self.0.dirty = true;
     }
 }

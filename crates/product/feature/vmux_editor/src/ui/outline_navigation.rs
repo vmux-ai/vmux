@@ -2,7 +2,8 @@ use dioxus::prelude::*;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_contract::event::{ExplorerGoto, NoteBlock, OutlineRow};
 use vmux_ui::hooks::{UiStateBinding, send};
-use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
+use vmux_ui::scroll::{ScrollIntoView, SectionNavigation, use_section_navigation};
+use vmux_ui::transport::HostEffect;
 
 use super::SCROLL_ID;
 use super::note::NoteBlockIndex;
@@ -26,7 +27,7 @@ pub(super) fn use_outline_navigation(
     path: Memo<String>,
 ) -> OutlineNavigation {
     let navigation = OutlineNavigation {
-        sections: SectionNavigation::use_state(),
+        sections: use_section_navigation(),
         note,
         blocks,
         rows,
@@ -35,7 +36,7 @@ pub(super) fn use_outline_navigation(
         measuring: use_signal(|| false),
         pending: use_signal(|| false),
     };
-    let location = UiStateBinding::<PageLocationUiState>::use_context().state;
+    let location = use_context::<UiStateBinding<PageLocationUiState>>().state;
     let mut scope = use_signal(String::new);
     use_effect(move || {
         let path = path();
@@ -58,7 +59,11 @@ pub(super) fn use_outline_navigation(
         }
         applied.set(key);
         if note() {
-            ScrollIntoView::section(SCROLL_ID, &request.target, request.behavior);
+            let _ = bool::from(HostEffect::ScrollSection {
+                container: SCROLL_ID.into(),
+                element: request.target,
+                behavior: request.behavior,
+            });
         }
     });
     use_effect(move || {
@@ -145,7 +150,7 @@ impl From<OutlineMeasure> for () {
         navigation.measuring.set(true);
         let path = (navigation.path)();
         spawn(async move {
-            let line = ScrollIntoView::section_at_top(SCROLL_ID).await;
+            let line = ScrollIntoView(SCROLL_ID).await;
             navigation.measuring.set(false);
             if (navigation.path)() == path
                 && (navigation.note)()

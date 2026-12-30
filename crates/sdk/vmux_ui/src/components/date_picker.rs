@@ -3,9 +3,10 @@ use std::fmt;
 use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{DismissWatch, HostEffect};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -55,7 +56,7 @@ pub fn DatePicker(
     }));
     let presence = use_presence(open() && !disabled, 140);
 
-    Dismissal::use_listener(
+    use_dismissal(
         open() && !disabled,
         EventHandler::new(move |()| open.set(false)),
     );
@@ -149,7 +150,11 @@ pub fn DatePicker(
                     role: "dialog",
                     "data-slot": "date-picker-popover",
                     "data-state": presence.state,
-                    onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
+                    onmounted: move |_| {
+                        let _ = bool::from(HostEffect::from(FloatingCollision::from(
+                            mount_id.clone(),
+                        )));
+                    },
                     onclick: move |event: MouseEvent| event.stop_propagation(),
                     class: "absolute start-0 top-full z-[90] mt-2 w-64 rounded-xl border border-border bg-popover p-3 text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                     div { class: "mb-2 flex items-center justify-between gap-2",
@@ -238,7 +243,12 @@ fn DatePickerOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Ele
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: None,
+            })
+            .await
+            {
                 ondismiss.call(());
             }
         }

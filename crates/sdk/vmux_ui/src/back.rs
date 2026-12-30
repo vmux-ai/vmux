@@ -3,13 +3,7 @@ use crate::icon::LineIcon;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct PageBack(EventHandler<()>);
-
-impl PageBack {
-    pub fn new(on_back: EventHandler<()>) -> Self {
-        Self(on_back)
-    }
-}
+pub struct PageBack(pub EventHandler<()>);
 
 #[component]
 pub fn BackButton() -> Element {

@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use crate::theme::Theme;
+use crate::theme::{Rgb, Theme};
 use crate::world::PaneView;
 
 use super::SanitizedTerminalText;
@@ -33,7 +33,7 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
         let border = if pane.focused {
             p.primary
         } else {
-            p.bg.lift(p.fg, 22)
+            Rgb::from((p.bg, p.fg, 22, 100))
         };
         let inner_w = usize::from(pane.rect.w.saturating_sub(2));
         let inner_h = pane.rect.h.saturating_sub(2);

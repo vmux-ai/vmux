@@ -7,6 +7,7 @@ use vmux_ui::components::context_menu::{
 };
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::transport::HostEffect;
 
 #[component]
 pub(super) fn ConnectorAuthorization(authorization: McpAuthorization, service: String) -> Element {
@@ -19,7 +20,9 @@ pub(super) fn ConnectorAuthorization(authorization: McpAuthorization, service: S
                 div { class: "flex items-center gap-2",
                     code { dir: "ltr", class: "select-all rounded-md bg-muted px-2 py-1 font-mono text-sm tracking-wide", "{code}" }
                     Button { size: ButtonSize::Xs, variant: ButtonVariant::Ghost,
-                        onclick: move |_| Clipboard::write(&code),
+                        onclick: move |_| {
+                            let _ = bool::from(HostEffect::from(Clipboard(&code)));
+                        },
                         {translate("common-copy")}
                     }
                 }

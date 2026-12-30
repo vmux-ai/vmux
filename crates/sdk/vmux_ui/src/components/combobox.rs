@@ -1,34 +1,19 @@
 use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{DismissWatch, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ComboboxItem {
     pub value: String,
     pub label: String,
     pub secondary: Option<String>,
     pub disabled: bool,
-}
-
-impl ComboboxItem {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
-        Self {
-            value: value.into(),
-            label: label.into(),
-            secondary: None,
-            disabled: false,
-        }
-    }
-
-    pub fn with_secondary(mut self, secondary: impl Into<String>) -> Self {
-        self.secondary = Some(secondary.into());
-        self
-    }
 }
 
 #[component]
@@ -51,7 +36,7 @@ pub fn Combobox(
     let listbox_id = format!("vmux-combobox-list-{scope_id}");
     let presence = use_presence(open(), 140);
 
-    Dismissal::use_listener(open(), EventHandler::new(move |()| open.set(false)));
+    use_dismissal(open(), EventHandler::new(move |()| open.set(false)));
 
     let needle = query().trim().to_lowercase();
     let filtered: Vec<ComboboxItem> = items
@@ -271,7 +256,11 @@ pub fn Combobox(
                             aria_multiselectable: multiple.then_some("true"),
                             "data-slot": "combobox-list",
                             "data-state": presence.state,
-                            onmounted: move |_| FloatingCollision::new(list_mount_id.clone()).adjust(),
+                            onmounted: move |_| {
+                                let _ = bool::from(HostEffect::from(FloatingCollision::from(
+                                    list_mount_id.clone(),
+                                )));
+                            },
                             onclick: move |event: MouseEvent| event.stop_propagation(),
                             class: "vmux-scroll-area absolute inset-x-0 top-full z-[90] mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-border bg-popover p-1 text-start shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
                     if filtered.is_empty() || enabled_count == 0 {
@@ -346,7 +335,12 @@ fn ComboboxOutsideDismiss(root_id: String, ondismiss: EventHandler<()>) -> Eleme
     use_future(move || {
         let root_id = root_id.clone();
         async move {
-            if crate::transport::HostBinding::watch_outside_dismiss(&root_id, None).await {
+            if (DismissWatch::Outside {
+                element: root_id,
+                open_attribute: None,
+            })
+            .await
+            {
                 ondismiss.call(());
             }
         }
@@ -367,8 +361,16 @@ mod tests {
                 selected: vec!["rust".into()],
                 on_change: move |_| {},
                 items: vec![
-                    ComboboxItem::new("rust", "Rust"),
-                    ComboboxItem::new("ts", "TypeScript"),
+                    ComboboxItem {
+                        value: "rust".into(),
+                        label: "Rust".into(),
+                        ..ComboboxItem::default()
+                    },
+                    ComboboxItem {
+                        value: "ts".into(),
+                        label: "TypeScript".into(),
+                        ..ComboboxItem::default()
+                    },
                 ],
             }
         }

@@ -74,7 +74,7 @@ fn launch_interactive(
             continue;
         }
         if let Some(name) = CliArgValue::from((invocation, "theme")).0 {
-            let Some(preset) = ThemePreset::parse(name) else {
+            let Ok(preset) = name.parse::<ThemePreset>() else {
                 commands
                     .entity(entity)
                     .insert(CliOutcome(Err(format!("Unknown TUI theme: {name}"))));
@@ -89,7 +89,7 @@ fn launch_interactive(
             theme = preset;
             explicit_theme = true;
             if !InteractiveTty::from(()).0 {
-                let message = format!("CLI TUI theme set to {}\n", preset.id());
+                let message = format!("CLI TUI theme set to {}\n", preset.as_ref());
                 let _ = StdoutWritten::from(message.as_str());
                 commands.entity(entity).insert(CliOutcome::default());
                 continue;

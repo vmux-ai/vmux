@@ -16,7 +16,7 @@ use vmux_ui::agent_accent::AgentAccent;
 use vmux_ui::components::composer::{
     PROMPT_INPUT_ID, PromptComposer, PromptComposerMode, PromptFocus,
 };
-use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip};
+use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip, ComposerChipVisual};
 use vmux_ui::components::mcp_menu::McpMenu;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -118,7 +118,7 @@ fn ChatComposer(chat: Chat) -> Element {
             snapshot.queued.is_empty(),
         )
     };
-    let accent = AgentAccent::for_agent(&agent_id);
+    let accent = AgentAccent::from(agent_id.as_str());
     let keys = use_context::<ChatKeys>();
     let in_use = (chat.in_use)();
     let drafted = chat.root.read().composer_draft.clone();
@@ -207,11 +207,22 @@ fn ComposerFooter(chat: Chat) -> Element {
             snapshot.queued.len(),
         )
     };
-    let agent_chip = ComposerChip::ready(header_name.clone(), header_name)
-        .with_agent(agent_icon.into(), agent_id);
+    let agent_chip = ComposerChip {
+        label: header_name.clone(),
+        title: header_name,
+        visual: ComposerChipVisual::Agent {
+            icon: agent_icon.into(),
+            seed: agent_id,
+        },
+        ..ComposerChip::default()
+    };
     let mut status = (chat.status)();
+    let loading_chip = ComposerChip {
+        loading: true,
+        ..ComposerChip::default()
+    };
     let mut model = if !(chat.model.ready)() {
-        Some(ComposerChip::loading())
+        Some(loading_chip.clone())
     } else {
         let model_state = chat.model.value.read();
         let name = model_state.current_model_name.clone();
@@ -229,11 +240,16 @@ fn ComposerFooter(chat: Chat) -> Element {
                 chat.edit_draft.call("/model ".to_string());
                 PromptFocus::end(PROMPT_INPUT_ID);
             });
-            Some(ComposerChip::ready(label, translate("agent-change-model")).opens(open))
+            Some(ComposerChip {
+                label,
+                title: translate("agent-change-model"),
+                on_open: Some(open),
+                ..ComposerChip::default()
+            })
         }
     };
     let mut effort = if !(chat.model.ready)() {
-        Some(ComposerChip::loading())
+        Some(loading_chip.clone())
     } else {
         let effort_state = chat.model.value.read();
         if effort_state.effort_levels.is_empty() {
@@ -265,7 +281,12 @@ fn ComposerFooter(chat: Chat) -> Element {
                 });
                 PromptFocus::end(PROMPT_INPUT_ID);
             });
-            Some(ComposerChip::ready(label, translate("agent-effort-tooltip")).opens(open))
+            Some(ComposerChip {
+                label,
+                title: translate("agent-effort-tooltip"),
+                on_open: Some(open),
+                ..ComposerChip::default()
+            })
         }
     };
     let mut permission = {
@@ -304,7 +325,12 @@ fn ComposerFooter(chat: Chat) -> Element {
                 });
                 PromptFocus::end(PROMPT_INPUT_ID);
             });
-            Some(ComposerChip::ready(label, title).opens(open))
+            Some(ComposerChip {
+                label,
+                title,
+                on_open: Some(open),
+                ..ComposerChip::default()
+            })
         }
     };
     let project_seed = match ProjectRow::for_directory(&context.projects, &context.cwd) {
@@ -312,24 +338,40 @@ fn ComposerFooter(chat: Chat) -> Element {
         None => context.cwd.as_str(),
     };
     let project = if !(chat.composer.ready)() {
-        Some(ComposerChip::loading())
+        Some(loading_chip)
     } else if context.cwd.is_empty() {
         None
     } else {
-        Some(
-            ComposerChip::ready(context.workspace_name.clone(), context.cwd.clone())
-                .with_identity(project_seed),
-        )
+        Some(ComposerChip {
+            label: context.workspace_name.clone(),
+            title: context.cwd.clone(),
+            visual: if project_seed.is_empty() {
+                ComposerChipVisual::Kind
+            } else {
+                ComposerChipVisual::Identity {
+                    seed: project_seed.to_string(),
+                }
+            },
+            ..ComposerChip::default()
+        })
     };
-    let branch = (!context.branch.is_empty()).then(|| {
-        ComposerChip::ready(context.branch.clone(), context.branch.clone())
-            .with_identity(context.branch.clone())
+    let branch = (!context.branch.is_empty()).then(|| ComposerChip {
+        label: context.branch.clone(),
+        title: context.branch.clone(),
+        visual: ComposerChipVisual::Identity {
+            seed: context.branch.clone(),
+        },
+        ..ComposerChip::default()
     });
     if (chat.in_use)() {
         status.clear();
-        model = model.map(|chip| chip.readonly());
-        effort = effort.map(|chip| chip.readonly());
-        permission = permission.map(|chip| chip.readonly());
+        for chip in [&mut model, &mut effort, &mut permission]
+            .into_iter()
+            .flatten()
+        {
+            chip.disabled = true;
+            chip.on_open = None;
+        }
     }
     rsx! {
         ComposerBar {

@@ -18,7 +18,7 @@ use vmux_ui::components::tooltip::Tooltip;
 use vmux_ui::hooks::{CollectionController, send, use_collection_controller, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
-use vmux_ui::navigation::{NavigationGesture, PageNavigation};
+use vmux_ui::navigation::PageNavigation;
 
 use crate::ui::project_form::ProjectEditor;
 use crate::ui::project_manager::{
@@ -307,7 +307,7 @@ fn ProjectActions(entry: ProjectEntry) -> Element {
                         danger: false,
                         onclick: move |_| {
                             let _ = send(&ProjectActionMenuRequest { url: None });
-                            PageNavigation::gesture(resume_url.clone(), NavigationGesture::default());
+                            PageNavigation::replace(resume_url.clone());
                         },
                     }
                     ProjectActionMenuItem {

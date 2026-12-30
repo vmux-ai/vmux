@@ -1,7 +1,7 @@
 use std::ptr;
 
 #[cfg(native_webview)]
-use vmux_ui::favicon::FaviconSource;
+use vmux_ui::favicon::FaviconUrl;
 #[cfg(native_webview)]
 use wry::http::Response;
 
@@ -118,8 +118,9 @@ impl From<PageShell<'_>> for Response<Vec<u8>> {
             crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
         };
         let favicon = if page.favicon {
-            FaviconSource::vmux(page.url)
-                .or_else(|| FaviconSource::vmux(page.document_url()))
+            String::try_from(FaviconUrl(page.url))
+                .ok()
+                .or_else(|| String::try_from(FaviconUrl(page.document_url())).ok())
                 .map(|url| format!(r#"<link rel="icon" type="image/svg+xml" href="{url}"/>"#))
                 .unwrap_or_default()
         } else {

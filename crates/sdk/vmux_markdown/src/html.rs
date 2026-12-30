@@ -1,52 +1,47 @@
-use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CowStr, Event, Parser, Tag, TagEnd, html};
 
 use crate::Parser as MarkdownParser;
 use crate::url::FilteredEvent;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HtmlRenderer {
-    options: Options,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HtmlRenderer<'a> {
+    pub source: &'a str,
+    pub previous: Option<&'a str>,
+    pub plain_text: bool,
 }
 
-impl Default for HtmlRenderer {
-    fn default() -> Self {
-        Self {
-            options: MarkdownParser::BASE_OPTIONS,
+impl From<HtmlRenderer<'_>> for String {
+    fn from(renderer: HtmlRenderer<'_>) -> Self {
+        if renderer.plain_text {
+            let mut visible = Self::new();
+            let mut metadata_depth = 0usize;
+            for event in Parser::new_ext(renderer.source, MarkdownParser::BASE_OPTIONS)
+                .filter_map(|event| Option::from(FilteredEvent(event)))
+            {
+                match event {
+                    Event::Start(Tag::MetadataBlock(_)) => metadata_depth += 1,
+                    Event::End(TagEnd::MetadataBlock(_)) => {
+                        metadata_depth = metadata_depth.saturating_sub(1);
+                    }
+                    Event::Text(text) | Event::Code(text) if metadata_depth == 0 => {
+                        visible.push_str(&text);
+                    }
+                    _ => {}
+                }
+            }
+            return visible;
         }
-    }
-}
-
-impl HtmlRenderer {
-    pub fn render(source: &str) -> String {
-        let parser = Parser::new_ext(source, Self::default().options)
+        if let Some(previous) = renderer.previous {
+            return Self::from(HtmlSource {
+                source: renderer.source,
+                previous,
+            });
+        }
+        let parser = Parser::new_ext(renderer.source, MarkdownParser::BASE_OPTIONS)
             .filter_map(|event| Option::from(FilteredEvent(event)));
-        let mut out = String::new();
+        let mut out = Self::new();
         html::push_html(&mut out, parser);
         out
-    }
-
-    pub fn render_streaming(source: &str, previous: &str) -> String {
-        String::from(HtmlSource { source, previous })
-    }
-
-    pub fn plain_text(source: &str) -> String {
-        let mut visible = String::new();
-        let mut metadata_depth = 0usize;
-        for event in Parser::new_ext(source, MarkdownParser::BASE_OPTIONS)
-            .filter_map(|event| Option::from(FilteredEvent(event)))
-        {
-            match event {
-                Event::Start(Tag::MetadataBlock(_)) => metadata_depth += 1,
-                Event::End(TagEnd::MetadataBlock(_)) => {
-                    metadata_depth = metadata_depth.saturating_sub(1);
-                }
-                Event::Text(text) | Event::Code(text) if metadata_depth == 0 => {
-                    visible.push_str(&text);
-                }
-                _ => {}
-            }
-        }
-        visible
     }
 }
 
@@ -57,8 +52,16 @@ struct HtmlSource<'a> {
 
 impl From<HtmlSource<'_>> for String {
     fn from(input: HtmlSource<'_>) -> Self {
-        let prev_plain = HtmlRenderer::plain_text(input.previous);
-        let curr_plain = HtmlRenderer::plain_text(input.source);
+        let prev_plain = Self::from(HtmlRenderer {
+            source: input.previous,
+            previous: None,
+            plain_text: true,
+        });
+        let curr_plain = Self::from(HtmlRenderer {
+            source: input.source,
+            previous: None,
+            plain_text: true,
+        });
         let mut stable = 0;
         for (left, right) in prev_plain.chars().zip(curr_plain.chars()) {
             if left != right {
@@ -148,50 +151,75 @@ mod tests {
 
     #[test]
     fn strips_raw_html_and_animates_only_new_streaming_words() {
-        let html = HtmlRenderer::render("Hello <script>alert(1)</script> **world**");
+        let html = String::from(HtmlRenderer {
+            source: "Hello <script>alert(1)</script> **world**",
+            ..Default::default()
+        });
         assert!(!html.contains("<script>"));
         assert!(html.contains("<strong>world</strong>"));
 
-        let streamed = HtmlRenderer::render_streaming("Hello brave world", "Hello ");
+        let streamed = String::from(HtmlRenderer {
+            source: "Hello brave world",
+            previous: Some("Hello "),
+            plain_text: false,
+        });
         assert_eq!(streamed.matches("chat-stream-word").count(), 2);
         assert!(streamed.contains("Hello "));
         assert!(streamed.contains("brave"));
         assert!(streamed.contains("world"));
 
-        let stable = HtmlRenderer::render_streaming("One two three", "One two");
+        let stable = String::from(HtmlRenderer {
+            source: "One two three",
+            previous: Some("One two"),
+            plain_text: false,
+        });
         assert_eq!(stable.matches("chat-stream-word").count(), 1);
     }
 
     #[test]
     fn extracts_plain_text_using_shared_options() {
         assert_eq!(
-            HtmlRenderer::plain_text("## Final **answer** with ~~strike~~ and `code`"),
+            String::from(HtmlRenderer {
+                source: "## Final **answer** with ~~strike~~ and `code`",
+                previous: None,
+                plain_text: true,
+            }),
             "Final answer with strike and code"
         );
     }
 
     #[test]
     fn neutralizes_unsafe_link_and_image_schemes() {
-        let rendered = HtmlRenderer::render(
-            "[xss](javascript:alert(1)) [vmux](vmux://terminal/) [safe](https://example.com) ![img](javascript:alert(2))",
-        );
+        let rendered = String::from(HtmlRenderer {
+            source: "[xss](javascript:alert(1)) [vmux](vmux://terminal/) [safe](https://example.com) ![img](javascript:alert(2))",
+            ..Default::default()
+        });
         assert!(!rendered.contains("javascript:"));
         assert!(!rendered.contains("vmux://"));
         assert!(rendered.contains("https://example.com"));
 
-        let streamed = HtmlRenderer::render_streaming("[click](JaVaScRiPt:alert(1))", "");
+        let streamed = String::from(HtmlRenderer {
+            source: "[click](JaVaScRiPt:alert(1))",
+            previous: Some(""),
+            plain_text: false,
+        });
         assert!(!streamed.to_ascii_lowercase().contains("javascript:"));
     }
 
     #[test]
     fn streaming_multibyte_markdown_never_panics_on_char_boundaries() {
-        let html = HtmlRenderer::render_streaming("~~a~~ テストです", "~~a~~ テスト");
+        let html = String::from(HtmlRenderer {
+            source: "~~a~~ テストです",
+            previous: Some("~~a~~ テスト"),
+            plain_text: false,
+        });
         assert!(html.contains("<del>a</del>"));
         assert!(html.contains("テスト"));
-        let table = HtmlRenderer::render_streaming(
-            "| 列 |\n| --- |\n| 日本語テキスト |",
-            "| 列 |\n| --- |\n| 日本語 |",
-        );
+        let table = String::from(HtmlRenderer {
+            source: "| 列 |\n| --- |\n| 日本語テキスト |",
+            previous: Some("| 列 |\n| --- |\n| 日本語 |"),
+            plain_text: false,
+        });
         assert!(table.contains("日本語"));
     }
 }

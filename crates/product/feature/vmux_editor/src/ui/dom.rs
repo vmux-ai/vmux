@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use vmux_contract::event::{FileDocumentKind, FileViewMode};
-use vmux_ui::scroll::ScrollIntoView;
+use vmux_ui::transport::HostEffect;
 
 use super::SCROLL_ID;
 
@@ -72,13 +72,14 @@ impl From<CenterRow> for () {
         if center.char_height <= 0.0 || geometry.size.1 <= 0.0 {
             return;
         }
-        ScrollIntoView::element_to(
-            SCROLL_ID,
-            f64::from(ScrollPosition {
-                target_center: center.row as f64 * center.char_height + center.char_height * 0.5,
-                viewport_height: geometry.size.1,
-            }),
-        );
+        let top = f64::from(ScrollPosition {
+            target_center: center.row as f64 * center.char_height + center.char_height * 0.5,
+            viewport_height: geometry.size.1,
+        });
+        let _ = bool::from(HostEffect::ScrollTo {
+            element: SCROLL_ID.into(),
+            top: top.max(0.0),
+        });
     }
 }
 

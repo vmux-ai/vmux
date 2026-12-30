@@ -1,30 +1,29 @@
-use std::future::ready;
+use std::future::{Future, IntoFuture, ready};
+use std::pin::Pin;
 
 use crate::transport::{HostBinding, HostMeasurement};
 
 pub struct TextRun {
-    element_id: String,
+    pub element_id: String,
+    pub x: f64,
+    pub y: f64,
 }
 
-impl TextRun {
-    pub fn in_element(element_id: impl Into<String>) -> Self {
-        Self {
-            element_id: element_id.into(),
-        }
-    }
+impl IntoFuture for TextRun {
+    type Output = Option<u32>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Option<u32>>>>;
 
-    pub async fn offset_at(&self, x: f64, y: f64) -> Option<u32> {
-        let answer = HostBinding::current()
+    fn into_future(self) -> Self::IntoFuture {
+        HostBinding::current()
             .and_then(|binding| {
                 binding.0.measure.as_ref().map(|handler| {
                     handler(HostMeasurement::TextOffsetAt {
                         element: self.element_id.clone(),
-                        x,
-                        y,
+                        x: self.x,
+                        y: self.y,
                     })
                 })
             })
-            .unwrap_or_else(|| Box::pin(ready(None)));
-        answer.await
+            .unwrap_or_else(|| Box::pin(ready(None)))
     }
 }

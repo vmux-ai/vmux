@@ -102,11 +102,13 @@ impl From<Disclosure> for String {
 
 impl Disclosure {
     const RUNTIME: &str = include_str!("disclosure.js");
+}
 
-    pub fn install() {
-        let _ = bool::from(HostEffect::RunScript {
-            script: String::from(Self::default()),
-        });
+impl From<Disclosure> for HostEffect {
+    fn from(disclosure: Disclosure) -> Self {
+        Self::RunScript {
+            script: String::from(disclosure),
+        }
     }
 }
 

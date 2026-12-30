@@ -34,7 +34,7 @@ impl From<ImeGuard> for ImeInput {
         let mut state = guard.state.write();
         state.composition = Composition {
             active: false,
-            committed_at: Some(Platform::now()),
+            committed_at: Some(i64::from(Platform::Now)),
         };
         Self(state.pending_input.take())
     }
@@ -58,7 +58,7 @@ impl ImeGuard {
         let mut state = self.state.write();
         state.composition = Composition {
             active: false,
-            committed_at: Some(Platform::now()),
+            committed_at: Some(i64::from(Platform::Now)),
         };
         state.pending_input = None;
     }
@@ -70,7 +70,7 @@ impl ImeGuard {
             &mut state.composition,
             &data.key(),
             data.is_composing(),
-            Platform::now(),
+            i64::from(Platform::Now),
         ));
         match verdict {
             ImeVerdict::Editor => false,

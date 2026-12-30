@@ -137,9 +137,24 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                             disabled: state.disabled,
                             selected: combobox_selected,
                             items: vec![
-                                ComboboxItem::new("rust", "Rust").with_secondary("Systems"),
-                                ComboboxItem::new("bevy", "Bevy ECS").with_secondary("State"),
-                                ComboboxItem::new("dioxus", "Dioxus").with_secondary("UI"),
+                                ComboboxItem {
+                                    value: "rust".into(),
+                                    label: "Rust".into(),
+                                    secondary: Some("Systems".into()),
+                                    ..ComboboxItem::default()
+                                },
+                                ComboboxItem {
+                                    value: "bevy".into(),
+                                    label: "Bevy ECS".into(),
+                                    secondary: Some("State".into()),
+                                    ..ComboboxItem::default()
+                                },
+                                ComboboxItem {
+                                    value: "dioxus".into(),
+                                    label: "Dioxus".into(),
+                                    secondary: Some("UI".into()),
+                                    ..ComboboxItem::default()
+                                },
                             ],
                             on_change: move |next: Vec<String>| {
                                 let text = if next.is_empty() {
@@ -279,9 +294,21 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                         aria_label: "Density".to_string(),
                         value: choice_value.to_string(),
                         options: vec![
-                            RadioOption::new("one", "Compact"),
-                            RadioOption::new("two", "Comfortable"),
-                            RadioOption::new("three", "Spacious"),
+                            RadioOption {
+                                value: "one".into(),
+                                label: "Compact".into(),
+                                ..RadioOption::default()
+                            },
+                            RadioOption {
+                                value: "two".into(),
+                                label: "Comfortable".into(),
+                                ..RadioOption::default()
+                            },
+                            RadioOption {
+                                value: "three".into(),
+                                label: "Spacious".into(),
+                                ..RadioOption::default()
+                            },
                         ],
                         on_change: move |choice: String| {
                             let _ = send(&GalleryChoiceRequest { revision, choice });
@@ -367,9 +394,21 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                             aria_label: "Format".to_string(),
                             pressed_values: vec![choice_value.to_string()],
                             items: vec![
-                                ToggleOption::new("one", "Left"),
-                                ToggleOption::new("two", "Center"),
-                                ToggleOption::new("three", "Right"),
+                                ToggleOption {
+                                    value: "one".into(),
+                                    label: "Left".into(),
+                                    ..ToggleOption::default()
+                                },
+                                ToggleOption {
+                                    value: "two".into(),
+                                    label: "Center".into(),
+                                    ..ToggleOption::default()
+                                },
+                                ToggleOption {
+                                    value: "three".into(),
+                                    label: "Right".into(),
+                                    ..ToggleOption::default()
+                                },
                             ],
                             on_change: move |vals: Vec<String>| {
                                 if let Some(choice) = vals.first().cloned() {

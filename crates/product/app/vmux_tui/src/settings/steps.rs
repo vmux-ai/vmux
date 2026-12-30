@@ -40,12 +40,12 @@ impl TryFrom<(SettingsValueStep, &SettingsRow)> for SettingsMutation {
                 let all = ThemePreset::ALL;
                 let pos = all
                     .iter()
-                    .position(|preset| preset.id() == *value)
+                    .position(|preset| preset.as_ref() == *value)
                     .unwrap_or(0) as isize;
                 let next = (pos + step_val.delta).rem_euclid(all.len() as isize) as usize;
                 Ok(Self::Update {
                     path: path.clone(),
-                    value: json!(all[next].id()),
+                    value: json!(all[next].as_ref()),
                 })
             }
             SettingsRow::Number {

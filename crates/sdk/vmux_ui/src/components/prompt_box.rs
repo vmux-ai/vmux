@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::components::button::IconButton;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::icon::LineIcon;
 use crate::primitives::Attributes;
 use dioxus::prelude::*;
@@ -49,10 +49,7 @@ pub fn PromptBox(
     children: Element,
 ) -> Element {
     let class = if glass { PROMPT_BOX_ROOT } else { "" };
-    let merged = Attributes::new()
-        .class(class)
-        .attr("data-slot", "prompt-box")
-        .merge(attributes);
+    let merged = Attributes::from([("class", class), ("data-slot", "prompt-box")]) + attributes;
     rsx! {
         div { ..merged,
             {children}
@@ -69,7 +66,7 @@ pub fn PromptPopup(
     children: Element,
 ) -> Element {
     let root = PROMPT_POPUP_ROOT;
-    Dismissal::use_listener(
+    use_dismissal(
         on_dismiss.is_some(),
         EventHandler::new(move |()| {
             if let Some(on_dismiss) = on_dismiss {
@@ -82,10 +79,8 @@ pub fn PromptPopup(
         PromptPopupPlacement::Downward => cn([root, "top-full mt-2"]),
         PromptPopupPlacement::Inline => String::new(),
     };
-    let merged = Attributes::new()
-        .class(class)
-        .attr("data-slot", "prompt-popup")
-        .merge(attributes);
+    let merged =
+        Attributes::from([("class", class), ("data-slot", "prompt-popup".into())]) + attributes;
     let header_class = cn([
         PROMPT_POPUP_HEADER,
         if heading.is_some() { "bg-popover" } else { "" },

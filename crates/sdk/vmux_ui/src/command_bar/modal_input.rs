@@ -1,9 +1,11 @@
+use crate::clipboard::Clipboard;
 use crate::command_bar::controls::{CommandBarControlButton, PaletteGlyphIcon, PaletteModeChip};
 use crate::command_bar::input::CommandBarField;
 use crate::components::prompt_box::PromptBox;
 use crate::dom::DomSelection;
 use crate::hooks::send;
 use crate::ime::ImeInput;
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarControl, CommandPaletteDraftRequest, CommandPaletteProjection, OpenId,
@@ -65,11 +67,11 @@ pub(super) fn PaletteModalBox(
                             let canonical = canonical_q.clone();
                             let displayed = q.clone();
                             move |event| {
-                                let (start, end) =
-                                    DomSelection::in_field(CommandBarField::INPUT_ID);
+                                let DomSelection { start, end } =
+                                    DomSelection::from(CommandBarField::INPUT_ID);
                                 if start == 0 && end == displayed.len() && canonical != displayed {
                                     event.prevent_default();
-                                    crate::clipboard::Clipboard::write(&canonical);
+                                    let _ = bool::from(HostEffect::from(Clipboard(&canonical)));
                                 }
                             }
                         },

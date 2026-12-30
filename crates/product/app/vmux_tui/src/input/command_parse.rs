@@ -310,7 +310,7 @@ impl TryFrom<(&str, &[String])> for TuiPromptCommand {
             "theme" => {
                 let preset = args
                     .first()
-                    .and_then(|n| ThemePreset::parse(n))
+                    .and_then(|n| n.parse::<ThemePreset>().ok())
                     .ok_or_else(|| "Unknown theme preset".to_string())?;
                 Ok(Self::Theme(preset))
             }

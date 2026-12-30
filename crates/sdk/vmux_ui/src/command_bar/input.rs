@@ -1,6 +1,7 @@
 use super::readline::Edited;
 use crate::dom::DomSelection;
 use crate::hooks::KeyClaim;
+use crate::key_stroke::PressedKey;
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenId;
@@ -81,7 +82,13 @@ impl TryFrom<(Readline, &KeyboardEvent, KeyClaim, &str, &str)> for Edited {
                 caret: query.len(),
             });
         }
-        let command = keys.command(event).ok_or(())?;
+        let stroke = PressedKey::new(&event.data()).stroke().ok_or(())?;
+        let command = keys
+            .claims
+            .read()
+            .command(&stroke)
+            .map(str::to_string)
+            .ok_or(())?;
         if Self::try_from((command.as_str(), "", 0, "")).is_err() {
             return Err(());
         }

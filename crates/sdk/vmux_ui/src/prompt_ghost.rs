@@ -147,7 +147,9 @@ mod component {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                (Platform::now() as usize).checked_rem(len).unwrap_or(0)
+                (i64::from(Platform::Now) as usize)
+                    .checked_rem(len)
+                    .unwrap_or(0)
             }
         };
         let mut last_terminal = use_signal(|| terminal);

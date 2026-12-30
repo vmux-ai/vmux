@@ -9,34 +9,16 @@ use rkyv::rancor;
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::mem;
 use std::rc::Rc;
 use vmux_api::{UiState, UiStateFrame};
 
 #[derive(Clone, Default)]
-pub struct UiStateSnapshots(Rc<RefCell<SnapshotValues>>);
+pub struct UiStateSnapshots(pub Rc<RefCell<SnapshotValues>>);
 
 #[derive(Default)]
-struct SnapshotValues {
-    values: HashMap<TypeId, Box<dyn Any>>,
-    readers: HashMap<TypeId, Box<dyn Fn() -> Option<Box<dyn Any>>>>,
-}
-
-impl UiStateSnapshots {
-    pub fn capture(&self) {
-        let readers = mem::take(&mut self.0.borrow_mut().readers);
-        let mut values = HashMap::new();
-        for (id, read) in readers {
-            if let Some(value) = read() {
-                values.insert(id, value);
-            }
-        }
-        self.0.borrow_mut().values = values;
-    }
-
-    pub fn finish_restore(&self) {
-        self.0.borrow_mut().values.clear();
-    }
+pub struct SnapshotValues {
+    pub values: HashMap<TypeId, Box<dyn Any>>,
+    pub readers: HashMap<TypeId, Box<dyn Fn() -> Option<Box<dyn Any>>>>,
 }
 
 pub struct UiStateBinding<T> {
@@ -48,10 +30,6 @@ impl<T> UiStateBinding<T>
 where
     T: 'static,
 {
-    pub fn use_context() -> Self {
-        use_context::<Self>()
-    }
-
     pub fn use_selector<S>(self, select: impl Fn(&T) -> S + 'static) -> Memo<S>
     where
         S: Clone + PartialEq + 'static,

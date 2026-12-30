@@ -36,7 +36,7 @@ impl TryFrom<TuiWindowRequest> for () {
         let runtime = TokioRuntime::new();
         let payload = AgentTuiWindowOpen {
             cwd: Some(request.cwd.to_string_lossy().into_owned()),
-            theme: request.theme.map(|preset| preset.id().to_owned()),
+            theme: request.theme.map(|preset| preset.as_ref().to_owned()),
         };
         let request_id = AgentRequestId::new();
         runtime.handle.block_on(async move {

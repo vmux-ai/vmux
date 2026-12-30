@@ -24,7 +24,7 @@ use vmux_ui::page::{PageMountConfig, UiPagePlugin};
 use vmux_ui::surface::Renderer;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 use vmux_ui::tui::prelude::*;
-use vmux_ui::tui::{CellGrid, EncodedAnsiFrame, GridLayout, Palette, TuiSession, TuiTerminalInput};
+use vmux_ui::tui::{CellGrid, EncodedAnsiFrame, Palette, TuiSession, TuiTerminalInput};
 
 fn sample_history_state(clear_confirm_open: bool) -> HistoryUiState {
     let now = 30 * 86_400_000 + 3_600_000;
@@ -101,7 +101,7 @@ fn render_tui_text(app: &mut App) -> String {
         .query_filtered::<&CellGrid, With<TuiSession>>()
         .single(world)
         .expect("tui session grid");
-    GridLayout::for_grid(grid).plain_text(grid)
+    String::from(grid)
 }
 
 fn find_text_cell(app: &mut App, needle: &str) -> (u16, u16) {
@@ -294,7 +294,7 @@ fn single_history_page_renders_html_dom_and_interactive_ansi_tui_grid() {
     );
 
     app.world_mut()
-        .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+        .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
     app.update();
     app.update();
     assert_eq!(

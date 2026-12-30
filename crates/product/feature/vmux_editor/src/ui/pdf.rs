@@ -2,15 +2,17 @@ use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
 use vmux_contract::event::{FileMediaEvent, FileOpenExternalRequest, NoteInline};
+use vmux_ui::clipboard::Clipboard;
 use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::transport::HostEffect;
 
 use super::markdown::NoteInlines;
 
 #[component]
 pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Element {
-    let location = UiStateBinding::<PageLocationUiState>::use_context().state;
+    let location = use_context::<UiStateBinding<PageLocationUiState>>().state;
     let page = location
         .read()
         .fragment
@@ -79,7 +81,7 @@ pub(super) fn PdfViewerPane(media: FileMediaEvent, display_path: String) -> Elem
                             let anchor = format!(
                                 "[{cite_name} p.{page}](vmux://pdf/?path={encoded_path}#page={page})"
                             );
-                            vmux_ui::clipboard::Clipboard::write(&anchor);
+                            let _ = bool::from(HostEffect::from(Clipboard(&anchor)));
                         },
                         LineIconView {
                             icon: LineIcon::Copy,

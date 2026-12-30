@@ -4,9 +4,10 @@ use crate::cn::cn;
 use crate::components::skeleton::Skeleton;
 #[cfg(feature = "tui")]
 use crate::primitives::ScrollView;
-use crate::scroll::{PreloadDecision, ScrollIntoView, ScrollPreload};
+use crate::scroll::{PreloadDecision, ScrollPreload};
 #[cfg(feature = "tui")]
 use crate::surface::{Renderer, SurfaceRole, SurfaceSize, use_renderer};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 
 pub use extract::{ExtractedVirtualRange, ScrollAnchor, VirtualRangePlan};
@@ -136,7 +137,10 @@ pub fn VirtualList(
                     (current + if delta.is_finite() { delta } else { 0.0 }).clamp(0.0, max_top);
                 scroll_offset.set(next_offset);
                 if !horizontal {
-                    ScrollIntoView::element_to(&sync_id, next_offset);
+                    let _ = bool::from(HostEffect::ScrollTo {
+                        element: sync_id.clone(),
+                        top: next_offset.max(0.0),
+                    });
                 }
             }
             return;
@@ -179,7 +183,10 @@ pub fn VirtualList(
                 scroll_offset.set(offset);
                 last_target.set(desired);
                 if !horizontal {
-                    ScrollIntoView::element_to(&target_id, offset);
+                    let _ = bool::from(HostEffect::ScrollTo {
+                        element: target_id.clone(),
+                        top: offset.max(0.0),
+                    });
                 }
             }
         } else if last_target.peek().is_some() {
@@ -409,7 +416,10 @@ pub fn VirtualList(
                                             .clamp(0.0, max_top);
                                             scroll_offset.set(next_offset);
                                             if !horizontal {
-                                                ScrollIntoView::element_to(&row_resize_id, next_offset);
+                                                let _ = bool::from(HostEffect::ScrollTo {
+                                                    element: row_resize_id.clone(),
+                                                    top: next_offset.max(0.0),
+                                                });
                                             }
                                         }
                                     },

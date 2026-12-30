@@ -9,6 +9,7 @@ use crate::primitives::{Column, Text};
 use crate::surface::{
     Renderer, SemanticTone, SurfaceBorder, SurfaceInsets, SurfaceRole, SurfaceSize, use_renderer,
 };
+use crate::transport::HostEffect;
 use dioxus::prelude::ErrorBoundary as DioxusErrorBoundary;
 use dioxus::prelude::*;
 
@@ -203,7 +204,7 @@ pub fn ErrorBoundaryCard(
                             size: ButtonSize::Xs,
                             "data-vmux-error-copy": "",
                             onclick: move |_| {
-                                Clipboard::write(&copy_payload);
+                                let _ = bool::from(HostEffect::from(Clipboard(&copy_payload)));
                                 if let Some(handler) = on_copy {
                                     handler.call(copy_payload.clone());
                                 }

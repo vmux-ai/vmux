@@ -13,8 +13,8 @@ use vmux_api::editor::KeymapKind;
 use vmux_contract::event::{FileNoteEditRequest, NoteBlock};
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
-use vmux_ui::scroll::ScrollIntoView;
 use vmux_ui::text_run::TextRun;
+use vmux_ui::transport::HostEffect;
 
 pub(super) use block::NoteBlockView;
 pub(super) use properties::NoteProperties;
@@ -89,7 +89,10 @@ impl From<NoteActivate> for () {
                     format!("note-live-block-{}", activate.block_index),
                     format!("note-block-{}", activate.block_index),
                 ];
-                ScrollIntoView::first_rendered_centered(&anchors.each_ref().map(String::as_str));
+                let _ = bool::from(HostEffect::RevealFirstRendered {
+                    elements: anchors.into(),
+                    centered: true,
+                });
             }
         });
     }
@@ -108,7 +111,10 @@ impl From<NoteReveal> for () {
             format!("note-live-block-{}", reveal.block_index),
             format!("note-block-{}", reveal.block_index),
         ];
-        ScrollIntoView::first_rendered(&anchors.each_ref().map(String::as_str));
+        let _ = bool::from(HostEffect::RevealFirstRendered {
+            elements: anchors.into(),
+            centered: false,
+        });
     }
 }
 
@@ -125,9 +131,12 @@ impl From<RenderedPlacement> for () {
     fn from(placement: RenderedPlacement) -> Self {
         let rev = placement.cursor.generation;
         spawn(async move {
-            let Some(offset) = TextRun::in_element(format!("note-block-{}", placement.index))
-                .offset_at(placement.at.x, placement.at.y)
-                .await
+            let Some(offset) = TextRun {
+                element_id: format!("note-block-{}", placement.index),
+                x: placement.at.x,
+                y: placement.at.y,
+            }
+            .await
             else {
                 return;
             };
@@ -288,9 +297,12 @@ impl From<SourcePlacement> for () {
         let document_revision = placement.cursor.generation;
         let revision = placement.cursor.revision;
         spawn(async move {
-            let Some(offset) = TextRun::in_element(placement.element_id)
-                .offset_at(placement.at.x, placement.at.y)
-                .await
+            let Some(offset) = TextRun {
+                element_id: placement.element_id,
+                x: placement.at.x,
+                y: placement.at.y,
+            }
+            .await
             else {
                 return;
             };
@@ -326,9 +338,12 @@ impl From<ListPlacement> for () {
     fn from(placement: ListPlacement) -> Self {
         let rev = placement.cursor.generation;
         spawn(async move {
-            let Some(offset) = TextRun::in_element(format!("note-list-line-{}", placement.line))
-                .offset_at(placement.at.x, placement.at.y)
-                .await
+            let Some(offset) = TextRun {
+                element_id: format!("note-list-line-{}", placement.line),
+                x: placement.at.x,
+                y: placement.at.y,
+            }
+            .await
             else {
                 return;
             };
@@ -366,9 +381,12 @@ impl From<BlockPlacement> for () {
     fn from(placement: BlockPlacement) -> Self {
         let rev = placement.cursor.generation;
         spawn(async move {
-            let Some(offset) = TextRun::in_element(format!("note-live-block-{}", placement.index))
-                .offset_at(placement.at.x, placement.at.y)
-                .await
+            let Some(offset) = TextRun {
+                element_id: format!("note-live-block-{}", placement.index),
+                x: placement.at.x,
+                y: placement.at.y,
+            }
+            .await
             else {
                 return;
             };

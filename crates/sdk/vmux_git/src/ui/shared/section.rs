@@ -23,19 +23,19 @@ pub(super) fn DiffLineRow(
 ) -> Element {
     let (sign, row_class, text_class, gutter_class) = match line.kind {
         DiffKind::Add => (
-            DiffTone::Added.sign(),
+            DiffTone::Added.as_ref(),
             "bg-git-added hover:bg-git-added-hover",
             "text-git-added-foreground",
             "bg-git-added-gutter",
         ),
         DiffKind::Remove => (
-            DiffTone::Deleted.sign(),
+            DiffTone::Deleted.as_ref(),
             "bg-git-removed hover:bg-git-removed-hover",
             "text-git-removed-foreground",
             "bg-git-removed-gutter",
         ),
         DiffKind::Staged => (
-            DiffTone::Staged.sign(),
+            DiffTone::Staged.as_ref(),
             "bg-git-staged hover:bg-git-staged-hover",
             "text-git-staged-foreground",
             "bg-git-staged-gutter",

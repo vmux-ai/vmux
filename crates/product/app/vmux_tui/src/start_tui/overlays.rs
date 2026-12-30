@@ -60,7 +60,7 @@ pub fn ComposerBar(
             View {
                 direction: Direction::Row,
                 width: Val::Percent(100.0),
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 column_gap: 1,
                 Text { text: "❯".to_string(), fg: c.fg_accent, bold: true }
                 TextInput {
@@ -82,7 +82,7 @@ pub fn ComposerBar(
                 direction: Direction::Row,
                 width: Val::Percent(100.0),
                 height: Val::Px(1.0),
-                padding: EdgeInsets::xy(1, 0),
+                padding: EdgeInsets::from((1, 0)),
                 column_gap: 2,
                 KeyHint { shortcut: "Enter".to_string(), label: translate("mobile-chat-send"), key_fg: c.fg_accent, label_fg: c.fg_muted }
                 KeyHint { shortcut: "S-Tab".to_string(), label: translate("schema-mode"), key_fg: c.fg_accent, label_fg: c.fg_muted }

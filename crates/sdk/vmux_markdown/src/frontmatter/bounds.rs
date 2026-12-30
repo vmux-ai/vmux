@@ -11,22 +11,24 @@ pub(super) struct FrontmatterBounds {
     pub(super) block_range: Range<usize>,
 }
 
-impl FrontmatterBounds {
-    pub(super) fn detect(source: &str) -> Option<Self> {
+impl TryFrom<&str> for FrontmatterBounds {
+    type Error = ();
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let mut events = Parser::new_ext(source, MarkdownParser::BASE_OPTIONS).into_offset_iter();
         let (Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)), range) =
-            events.next()?
+            events.next().ok_or(())?
         else {
-            return None;
+            return Err(());
         };
         if range.start != 0 || range.end > source.len() {
-            return None;
+            return Err(());
         }
-        let block = source.get(range.start..range.end)?;
+        let block = source.get(range.start..range.end).ok_or(())?;
         let mut lines = block.split_inclusive('\n');
-        let first = lines.next()?;
+        let first = lines.next().ok_or(())?;
         if first.trim_end_matches(['\r', '\n']) != "---" {
-            return None;
+            return Err(());
         }
         let yaml_start = first.len();
         let mut offset = yaml_start;
@@ -43,8 +45,8 @@ impl FrontmatterBounds {
             }
             offset += line.len();
         }
-        let yaml_end = yaml_end?;
-        let mut body_offset = closing_end?;
+        let yaml_end = yaml_end.ok_or(())?;
+        let mut body_offset = closing_end.ok_or(())?;
         if !closing_had_newline && let Some(rest) = source.get(body_offset..) {
             if rest.starts_with("\r\n") {
                 body_offset += 2;
@@ -52,21 +54,11 @@ impl FrontmatterBounds {
                 body_offset += 1;
             }
         }
-        Some(Self {
+        Ok(Self {
             yaml_start,
             yaml_end,
             body_offset,
             block_range: 0..body_offset,
         })
-    }
-
-    pub(super) fn line_starts(&self, yaml: &str) -> Vec<usize> {
-        let mut starts = vec![self.yaml_start];
-        for (index, byte) in yaml.bytes().enumerate() {
-            if byte == b'\n' {
-                starts.push(self.yaml_start + index + 1);
-            }
-        }
-        starts
     }
 }

@@ -151,25 +151,25 @@ const SOLARIZED_LIGHT: [[u8; 3]; 8] = [
     [42, 161, 152],
 ];
 
-impl ThemePreset {
-    pub fn palette(self) -> Palette {
-        let colors = match self {
-            Self::CatppuccinMocha => CATPPUCCIN_MOCHA,
-            Self::CatppuccinLatte => CATPPUCCIN_LATTE,
-            Self::CatppuccinFrappe => CATPPUCCIN_FRAPPE,
-            Self::CatppuccinMacchiato => CATPPUCCIN_MACCHIATO,
-            Self::TokyoNight => TOKYO_NIGHT,
-            Self::Dracula => DRACULA,
-            Self::RosePine => ROSE_PINE,
-            Self::Kanagawa => KANAGAWA,
-            Self::Nord => NORD,
-            Self::GruvboxDark => GRUVBOX_DARK,
-            Self::OneDark => ONE_DARK,
-            Self::GithubDark => GITHUB_DARK,
-            Self::GithubLight => GITHUB_LIGHT,
-            Self::SolarizedDark => SOLARIZED_DARK,
-            Self::SolarizedLight => SOLARIZED_LIGHT,
+impl From<ThemePreset> for Palette {
+    fn from(preset: ThemePreset) -> Self {
+        let colors = match preset {
+            ThemePreset::CatppuccinMocha => CATPPUCCIN_MOCHA,
+            ThemePreset::CatppuccinLatte => CATPPUCCIN_LATTE,
+            ThemePreset::CatppuccinFrappe => CATPPUCCIN_FRAPPE,
+            ThemePreset::CatppuccinMacchiato => CATPPUCCIN_MACCHIATO,
+            ThemePreset::TokyoNight => TOKYO_NIGHT,
+            ThemePreset::Dracula => DRACULA,
+            ThemePreset::RosePine => ROSE_PINE,
+            ThemePreset::Kanagawa => KANAGAWA,
+            ThemePreset::Nord => NORD,
+            ThemePreset::GruvboxDark => GRUVBOX_DARK,
+            ThemePreset::OneDark => ONE_DARK,
+            ThemePreset::GithubDark => GITHUB_DARK,
+            ThemePreset::GithubLight => GITHUB_LIGHT,
+            ThemePreset::SolarizedDark => SOLARIZED_DARK,
+            ThemePreset::SolarizedLight => SOLARIZED_LIGHT,
         };
-        Palette::from(colors)
+        Self::from(colors)
     }
 }

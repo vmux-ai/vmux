@@ -30,33 +30,31 @@ impl TuiModals<'_, '_> {
         boot: &BootConfig,
         projection: &LayoutProjection,
     ) {
-        let webview = self.ensure_settings_entity();
+        let page = self.ensure_settings_entity();
         match mutation {
             SettingsMutation::Update { path, value } => {
                 if path.ends_with(".color_scheme")
-                    && let Some(preset) = value.as_str().and_then(ThemePreset::parse)
+                    && let Some(preset) = value.as_str().and_then(|s| s.parse::<ThemePreset>().ok())
                 {
                     (display.theme, display.explicit_theme) = (preset, true);
                     let _ = <()>::try_from(ThemeStore::from(preset));
                 } else if path == "appearance.mode" {
                     display.explicit_theme = false;
                 }
-                self.commands.trigger(UiEvent {
-                    page: webview,
-                    payload: SettingsRequest {
-                        path,
-                        value: value.into(),
-                    },
-                });
+                let payload = SettingsRequest {
+                    path,
+                    value: value.into(),
+                };
+                self.commands.trigger(UiEvent { page, payload });
             }
-            SettingsMutation::Edit { path, draft } => self.commands.trigger(UiEvent {
-                page: webview,
-                payload: SettingsEditRequest { path, draft },
-            }),
-            SettingsMutation::Filter { query } => self.commands.trigger(UiEvent {
-                page: webview,
-                payload: SettingsFilterRequest { query },
-            }),
+            SettingsMutation::Edit { path, draft } => {
+                let payload = SettingsEditRequest { path, draft };
+                self.commands.trigger(UiEvent { page, payload });
+            }
+            SettingsMutation::Filter { query } => {
+                let payload = SettingsFilterRequest { query };
+                self.commands.trigger(UiEvent { page, payload });
+            }
             SettingsMutation::OpenPathPicker { path, current } => {
                 self.commands.spawn(FileNavigator::from((
                     SettingPickerStart::from((current.as_str(), boot.cwd.as_path(), projection)).0,

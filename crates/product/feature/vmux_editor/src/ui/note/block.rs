@@ -71,7 +71,11 @@ pub(in crate::ui) fn NoteBlockView(
     let end = note_block.end_line;
     let note_diff_marker_class = NoteBlockDiffMarker::from((&*diff_markers.read(), start, end))
         .0
-        .map(|marker| DiffTone::from(GitLineTone(marker)).marker_class());
+        .map(|marker| match DiffTone::from(GitLineTone(marker)) {
+            DiffTone::Added => "bg-success",
+            DiffTone::Modified | DiffTone::Staged => "bg-warning",
+            DiffTone::Deleted => "bg-destructive",
+        });
     let source = note_block.source.clone();
     let pointer_source = source.clone();
     let live_pointer_source = source.clone();
@@ -88,7 +92,11 @@ pub(in crate::ui) fn NoteBlockView(
             .lines()
             .nth(active_edit_line.saturating_sub(start) as usize)
             .unwrap_or_default();
-        let prefix = InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix);
+        let prefix = Option::<(usize, usize)>::from(InlineSource {
+            source: raw,
+            ..Default::default()
+        })
+        .map_or(0, |(_, prefix)| prefix);
         vec![(
             active_edit_line,
             raw.chars().skip(prefix).collect::<String>(),
@@ -110,7 +118,11 @@ pub(in crate::ui) fn NoteBlockView(
     };
     let (live_nodes, live_source, live_caret, live_selections) = if editing && is_live_inline {
         (
-            InlineSource::new(&source).parse_nodes(heading_level),
+            Vec::from(InlineSource {
+                source: &source,
+                heading_level,
+                target: 0,
+            }),
             source.chars().collect::<Vec<_>>(),
             NoteCharOffset::from((source.as_str(), start, current.line, current.char_col)).0,
             NoteSelectionRanges::from((source.as_str(), start, selections.as_slice())).0,
@@ -163,7 +175,11 @@ pub(in crate::ui) fn NoteBlockView(
             .nth(line.saturating_sub(start) as usize)
             .unwrap_or_default();
         if is_list {
-            InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+            Option::<(usize, usize)>::from(InlineSource {
+                source: raw,
+                ..Default::default()
+            })
+            .map_or(0, |(_, prefix)| prefix as u32)
         } else {
             0
         }
@@ -179,7 +195,11 @@ pub(in crate::ui) fn NoteBlockView(
                     .nth(line.saturating_sub(block.start_line) as usize)
                     .unwrap_or_default();
                 let prefix = if matches!(block.block, NoteBlockKind::List { .. }) {
-                    InlineSource::list_marker_prefix_len(raw).map_or(0, |(_, prefix)| prefix as u32)
+                    Option::<(usize, usize)>::from(InlineSource {
+                        source: raw,
+                        ..Default::default()
+                    })
+                    .map_or(0, |(_, prefix)| prefix as u32)
                 } else {
                     0
                 };

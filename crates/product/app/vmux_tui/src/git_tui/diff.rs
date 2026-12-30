@@ -119,7 +119,7 @@ fn DiffLineRow(
     path_bytes: Vec<u8>,
 ) -> Element {
     let p = use_tui_palette();
-    let is_light = p.is_light();
+    let is_light = bool::from(p);
     let (prefix, row_bg, sign_fg) = if is_light {
         match line.kind {
             DiffKind::Add => ("+", Color::Rgb(226, 246, 231), Color::from(p.green)),
@@ -197,7 +197,7 @@ fn HunkControls(repo_root: String, path: String, path_bytes: Vec<u8>, hunk: u32)
     rsx! {
         View {
             direction: Direction::Row,
-            padding: EdgeInsets::xy(1, 0),
+            padding: EdgeInsets::from((1, 0)),
             column_gap: 1,
             View {
                 on_mouse: move |mouse: TuiMouseEvent| {

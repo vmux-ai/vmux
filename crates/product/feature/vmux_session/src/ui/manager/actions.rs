@@ -10,7 +10,7 @@ use vmux_ui::components::skeleton::Skeleton;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{BuiltinIconView, GitIconView, LineIcon, LineIconView};
-use vmux_ui::navigation::{NavigationGesture, PageNavigation};
+use vmux_ui::navigation::PageNavigation;
 use vmux_ui::primitives::Attributes;
 
 use crate::event::SessionsCleanup;
@@ -27,10 +27,7 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
                 visibility: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100".to_string(),
                 onclick: move |event: MouseEvent| {
                     event.stop_propagation();
-                    PageNavigation::gesture(
-                        String::from(&resume),
-                        NavigationGesture::from_mouse(&event),
-                    );
+                    PageNavigation::click(String::from(&resume), &event);
                 },
                 LineIconView { icon: LineIcon::MessagesRound, class: "size-3.5".to_string() }
             }
@@ -191,7 +188,7 @@ fn SessionGroupMenuItem(
 ) -> Element {
     if context {
         return rsx! { ContextMenuItem {
-            attributes: Vec::from(Attributes::new().attr("aria-label", label.clone())),
+            attributes: Vec::from(Attributes::from(("aria-label", label.clone()))),
             on_select: move |_: String| on_select.call(()),
             LineIconView { icon, class: "mr-2 size-3.5" }
             "{label}"

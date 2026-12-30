@@ -59,7 +59,7 @@ pub struct UiThemeTokens {
 
 impl From<(ThemePreset, ThemeScheme)> for UiThemeTokens {
     fn from((preset, scheme): (ThemePreset, ThemeScheme)) -> Self {
-        let swatch = preset.swatch();
+        let swatch = ThemeSwatch::from(preset);
         let is_light = matches!(scheme, ThemeScheme::Light);
         let (bg, surface, fg, warning, success, destructive, info) = if is_light {
             (
@@ -129,8 +129,10 @@ impl ThemePreset {
         Self::Ocean,
         Self::StudioDusk,
     ];
+}
 
-    pub fn as_str(self) -> &'static str {
+impl AsRef<str> for ThemePreset {
+    fn as_ref(&self) -> &'static str {
         match self {
             Self::Default => "default",
             Self::Paper => "paper",
@@ -140,10 +142,12 @@ impl ThemePreset {
             Self::StudioDusk => "studio-dusk",
         }
     }
+}
 
-    pub fn swatch(self) -> ThemeSwatch {
-        match self {
-            Self::Default => ThemeSwatch {
+impl From<ThemePreset> for ThemeSwatch {
+    fn from(preset: ThemePreset) -> Self {
+        match preset {
+            ThemePreset::Default => Self {
                 id: "default",
                 light_bg: [241, 241, 241],
                 light_surface: [250, 250, 250],
@@ -153,7 +157,7 @@ impl ThemePreset {
                 dark_fg: [236, 236, 236],
                 accent: [99, 102, 241],
             },
-            Self::Paper => ThemeSwatch {
+            ThemePreset::Paper => Self {
                 id: "paper",
                 light_bg: [248, 244, 236],
                 light_surface: [253, 250, 244],
@@ -163,7 +167,7 @@ impl ThemePreset {
                 dark_fg: [241, 237, 229],
                 accent: [79, 70, 229],
             },
-            Self::Latte => ThemeSwatch {
+            ThemePreset::Latte => Self {
                 id: "latte",
                 light_bg: [244, 238, 228],
                 light_surface: [251, 247, 240],
@@ -173,7 +177,7 @@ impl ThemePreset {
                 dark_fg: [242, 235, 227],
                 accent: [124, 58, 237],
             },
-            Self::Sakura => ThemeSwatch {
+            ThemePreset::Sakura => Self {
                 id: "sakura",
                 light_bg: [251, 242, 244],
                 light_surface: [254, 248, 249],
@@ -183,7 +187,7 @@ impl ThemePreset {
                 dark_fg: [247, 235, 239],
                 accent: [225, 29, 72],
             },
-            Self::Ocean => ThemeSwatch {
+            ThemePreset::Ocean => Self {
                 id: "ocean",
                 light_bg: [237, 243, 248],
                 light_surface: [246, 250, 253],
@@ -193,7 +197,7 @@ impl ThemePreset {
                 dark_fg: [232, 240, 248],
                 accent: [2, 132, 199],
             },
-            Self::StudioDusk => ThemeSwatch {
+            ThemePreset::StudioDusk => Self {
                 id: "studio-dusk",
                 light_bg: [243, 240, 249],
                 light_surface: [250, 248, 253],
@@ -465,8 +469,8 @@ mod tests {
     #[test]
     fn every_theme_preset_meets_wcag_aa_contrast_in_light_and_dark() {
         for preset in ThemePreset::ALL {
-            assert_eq!(preset.as_str().parse::<ThemePreset>(), Ok(preset));
-            let swatch = preset.swatch();
+            assert_eq!(preset.as_ref().parse::<ThemePreset>(), Ok(preset));
+            let swatch = ThemeSwatch::from(preset);
             let light_bg_ratio = contrast_ratio(swatch.light_fg, swatch.light_bg);
             let light_surface_ratio = contrast_ratio(swatch.light_fg, swatch.light_surface);
             let dark_bg_ratio = contrast_ratio(swatch.dark_fg, swatch.dark_bg);

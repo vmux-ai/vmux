@@ -215,7 +215,7 @@ impl From<StartPageKeys<'_>> for () {
             (popover_index, history_index, recent_index),
         ): StartPageKeys<'_>,
     ) -> Self {
-        if key.is_ctrl_c() {
+        if key.modifiers.ctrl && matches!(key.code, TuiKeyCode::Char('c' | 'C')) {
             if state.run_status == RunStatusKind::Streaming || state.phase == StartPhase::Starting {
                 let _ = send(&StartCancelTurnRequest);
             } else {

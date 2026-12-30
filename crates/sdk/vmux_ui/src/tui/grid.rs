@@ -1,3 +1,5 @@
+use std::ops::BitAnd;
+
 use bevy_ecs::prelude::Component;
 use dioxus_core::ElementId;
 use unicode_segmentation::UnicodeSegmentation;
@@ -14,8 +16,8 @@ pub struct CellRect {
     pub height: u16,
 }
 
-impl CellRect {
-    pub fn from_computed(node: &ComputedNode) -> Self {
+impl From<&ComputedNode> for CellRect {
+    fn from(node: &ComputedNode) -> Self {
         let min = vmux_flex::NodeRect::from(node).min();
         Self {
             x: min.x.max(0.0).round() as u16,
@@ -24,8 +26,10 @@ impl CellRect {
             height: node.size.y.max(0.0).round() as u16,
         }
     }
+}
 
-    pub(crate) fn from_signed_bounds(left: i32, top: i32, right: i32, bottom: i32) -> Self {
+impl From<(i32, i32, i32, i32)> for CellRect {
+    fn from((left, top, right, bottom): (i32, i32, i32, i32)) -> Self {
         if right <= 0 || bottom <= 0 || left >= i32::from(u16::MAX) || top >= i32::from(u16::MAX) {
             return Self::default();
         }
@@ -38,28 +42,22 @@ impl CellRect {
             height: (bottom - y).clamp(0, i32::from(u16::MAX)) as u16,
         }
     }
+}
 
-    pub fn right(self) -> u16 {
-        self.x.saturating_add(self.width)
-    }
+impl BitAnd for CellRect {
+    type Output = Self;
 
-    pub fn bottom(self) -> u16 {
-        self.y.saturating_add(self.height)
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.width == 0 || self.height == 0
-    }
-
-    pub fn contains(self, col: u16, row: u16) -> bool {
-        col >= self.x && col < self.right() && row >= self.y && row < self.bottom()
-    }
-
-    pub fn intersect(self, other: Self) -> Self {
+    fn bitand(self, other: Self) -> Self {
         let x = self.x.max(other.x);
         let y = self.y.max(other.y);
-        let right = self.right().min(other.right());
-        let bottom = self.bottom().min(other.bottom());
+        let right = self
+            .x
+            .saturating_add(self.width)
+            .min(other.x.saturating_add(other.width));
+        let bottom = self
+            .y
+            .saturating_add(self.height)
+            .min(other.y.saturating_add(other.height));
         Self {
             x,
             y,
@@ -109,13 +107,17 @@ pub struct HitTest {
     pub scrollable_only: bool,
 }
 
-impl HitTest {
-    pub fn find(self, regions: &[HitRegion]) -> Option<HitRegion> {
-        let mut best: Option<(usize, HitRegion)> = None;
+impl TryFrom<(HitTest, &[HitRegion])> for HitRegion {
+    type Error = ();
+
+    fn try_from((test, regions): (HitTest, &[Self])) -> Result<Self, Self::Error> {
+        let mut best: Option<(usize, Self)> = None;
         for (order, region) in regions.iter().copied().enumerate() {
-            if (self.scrollable_only && !region.scrollable)
-                || !region.rect.contains(self.col, self.row)
-            {
+            let contains = test.col >= region.rect.x
+                && test.col < region.rect.x.saturating_add(region.rect.width)
+                && test.row >= region.rect.y
+                && test.row < region.rect.y.saturating_add(region.rect.height);
+            if (test.scrollable_only && !region.scrollable) || !contains {
                 continue;
             }
             let replace = match best {
@@ -129,7 +131,7 @@ impl HitTest {
                 best = Some((order, region));
             }
         }
-        best.map(|(_, region)| region)
+        best.map(|(_, region)| region).ok_or(())
     }
 }
 
@@ -170,95 +172,13 @@ impl From<&CellGrid> for CellRect {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct GridLayout {
-    pub cols: u16,
-    pub rows: u16,
-}
-
-impl GridLayout {
-    pub fn for_grid(grid: &CellGrid) -> Self {
-        Self {
-            cols: grid.cols,
-            rows: grid.rows,
-        }
-    }
-
-    pub fn write_cell(
-        self,
-        grid: &mut CellGrid,
-        col: u16,
-        row: u16,
-        symbol: &str,
-        width: u8,
-        style: CellStyle,
-    ) {
-        if col >= self.cols || row >= self.rows {
-            return;
-        }
-        let cols = usize::from(self.cols);
-        let idx = usize::from(row) * cols + usize::from(col);
-        if grid.back[idx].continuation && col > 0 {
-            let prev = idx - 1;
-            grid.back[prev] = Cell {
-                style: grid.back[prev].style,
-                ..Cell::default()
-            };
-        }
-        if grid.back[idx].width > 1 && col + 1 < self.cols {
-            let next = idx + 1;
-            grid.back[next] = Cell {
-                style: grid.back[next].style,
-                ..Cell::default()
-            };
-        }
-        if width > 1 {
-            if col + 1 >= grid.cols {
-                grid.back[idx] = Cell {
-                    style,
-                    ..Cell::default()
-                };
-                return;
-            }
-            if col + 1 < self.cols {
-                let next = idx + 1;
-                if grid.back[next].width > 1 && usize::from(col) + 2 < cols {
-                    let after = idx + 2;
-                    grid.back[after] = Cell {
-                        style: grid.back[after].style,
-                        ..Cell::default()
-                    };
-                }
-                grid.back[next] = Cell {
-                    symbol: String::new(),
-                    width: 0,
-                    style,
-                    continuation: true,
-                };
-            }
-        }
-        grid.back[idx] = Cell {
-            symbol: symbol.to_string(),
-            width,
-            style,
-            continuation: false,
-        };
-    }
-
-    pub fn cell(self, grid: &CellGrid, col: u16, row: u16) -> Option<&Cell> {
-        if col >= self.cols || row >= self.rows {
-            return None;
-        }
-        grid.back
-            .get(usize::from(row) * usize::from(self.cols) + usize::from(col))
-    }
-
-    pub fn plain_text(self, grid: &CellGrid) -> String {
-        let cols = usize::from(self.cols);
-        let mut lines = Vec::with_capacity(usize::from(self.rows));
-        for row in 0..self.rows {
+impl From<&CellGrid> for String {
+    fn from(grid: &CellGrid) -> Self {
+        let cols = usize::from(grid.cols);
+        let mut lines = Vec::with_capacity(usize::from(grid.rows));
+        for row in 0..grid.rows {
             let start = usize::from(row) * cols;
-            let mut line = String::new();
+            let mut line = Self::new();
             for cell in &grid.back[start..start + cols] {
                 if !cell.continuation {
                     line.push_str(&cell.symbol);
@@ -270,23 +190,95 @@ impl GridLayout {
     }
 }
 
+impl<'a> Extend<(u16, u16, &'a str, u8, CellStyle)> for CellGrid {
+    fn extend<T: IntoIterator<Item = (u16, u16, &'a str, u8, CellStyle)>>(&mut self, iter: T) {
+        let cols = usize::from(self.cols);
+        for (col, row, symbol, width, style) in iter {
+            if col >= self.cols || row >= self.rows {
+                continue;
+            }
+            let idx = usize::from(row) * cols + usize::from(col);
+            if self.back[idx].continuation && col > 0 {
+                let prev = idx - 1;
+                self.back[prev] = Cell {
+                    style: self.back[prev].style,
+                    ..Cell::default()
+                };
+            }
+            if self.back[idx].width > 1 && col + 1 < self.cols {
+                let next = idx + 1;
+                self.back[next] = Cell {
+                    style: self.back[next].style,
+                    ..Cell::default()
+                };
+            }
+            if width > 1 {
+                if col + 1 >= self.cols {
+                    self.back[idx] = Cell {
+                        style,
+                        ..Cell::default()
+                    };
+                    continue;
+                }
+                let next = idx + 1;
+                if self.back[next].width > 1 && usize::from(col) + 2 < cols {
+                    let after = idx + 2;
+                    self.back[after] = Cell {
+                        style: self.back[after].style,
+                        ..Cell::default()
+                    };
+                }
+                self.back[next] = Cell {
+                    symbol: String::new(),
+                    width: 0,
+                    style,
+                    continuation: true,
+                };
+            }
+            self.back[idx] = Cell {
+                symbol: symbol.to_string(),
+                width,
+                style,
+                continuation: false,
+            };
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct GridLayout {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl From<&CellGrid> for GridLayout {
+    fn from(grid: &CellGrid) -> Self {
+        Self {
+            cols: grid.cols,
+            rows: grid.rows,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct TextCells<'a>(pub &'a str);
 
-impl TextCells<'_> {
-    pub fn grapheme_width(self) -> u8 {
-        let width = UnicodeWidthStr::width(self.0);
-        u8::try_from(width.min(2)).unwrap_or(1)
+impl From<TextCells<'_>> for u8 {
+    fn from(cells: TextCells<'_>) -> Self {
+        let width = UnicodeWidthStr::width(cells.0);
+        Self::try_from(width.min(2)).unwrap_or(1)
     }
+}
 
-    pub fn measure(self) -> (u16, u16) {
+impl From<TextCells<'_>> for (u16, u16) {
+    fn from(cells: TextCells<'_>) -> Self {
         let mut max_width = 0usize;
         let mut lines = 0usize;
-        for line in self.0.split('\n') {
+        for line in cells.0.split('\n') {
             lines += 1;
             let width: usize = line
                 .graphemes(true)
-                .map(|grapheme| usize::from(Self(grapheme).grapheme_width()))
+                .map(|grapheme| usize::from(u8::from(TextCells(grapheme))))
                 .sum();
             max_width = max_width.max(width);
         }
@@ -294,26 +286,5 @@ impl TextCells<'_> {
             u16::try_from(max_width).unwrap_or(u16::MAX),
             u16::try_from(lines.max(1)).unwrap_or(u16::MAX),
         )
-    }
-
-    pub fn measure_wrapped(self, max_width: u16) -> u16 {
-        let limit = usize::from(max_width.max(1));
-        let mut rows = 0usize;
-        for line in self.0.split('\n') {
-            rows += 1;
-            let mut col = 0usize;
-            for grapheme in line.graphemes(true) {
-                let width = usize::from(Self(grapheme).grapheme_width());
-                if width == 0 {
-                    continue;
-                }
-                if col + width > limit && col > 0 {
-                    rows += 1;
-                    col = 0;
-                }
-                col += width;
-            }
-        }
-        u16::try_from(rows.max(1)).unwrap_or(u16::MAX)
     }
 }

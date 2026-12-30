@@ -13,7 +13,6 @@ use crate::hooks::{
 };
 use crate::ime::use_ime_guard;
 use crate::prompt_recall::PromptHistoryDirection;
-use crate::scroll::ScrollIntoView;
 use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
@@ -195,10 +194,9 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         if snapshot.open_id != state().open_id {
             return;
         }
-        ScrollIntoView::nearest(&format!(
-            "command-bar-item-{}",
-            snapshot.projection.selected
-        ));
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: format!("command-bar-item-{}", snapshot.projection.selected),
+        });
     });
 
     use_effect(move || {
@@ -206,7 +204,9 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         if snapshot.open_id != state().open_id {
             return;
         }
-        ScrollIntoView::nearest(&format!("prompt-media-item-{}", snapshot.media_selected));
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: format!("prompt-media-item-{}", snapshot.media_selected),
+        });
     });
 
     let workspace_selection = tree().workspace_selection;
@@ -272,7 +272,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                     return;
                 }
                 e.prevent_default();
-                if keys.resolves() {
+                if keys.resolves {
                     keys.on_keydown(&e, |_| false);
                     return;
                 }
@@ -304,7 +304,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                     || e.key() == Key::Enter && !e.modifiers().shift()
                     || e.key() == Key::Escape
                     || ctrl && e.code() == Code::KeyC;
-                if keys.resolves() && handled {
+                if keys.resolves && handled {
                     keys.on_keydown(&e, |_| false);
                     return;
                 }
@@ -342,17 +342,18 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                     }
                 }),
                 false => {
-                    let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
+                    let DomSelection { start, end } = DomSelection::from(PROMPT_INPUT_ID);
                     let entering = go_up && projection.selected == 0;
                     entering
                         .then(|| {
-                            PromptHistoryDirection::from_key(
-                                &e.key().to_string(),
+                            PromptHistoryDirection::try_from((
+                                e.key().to_string().as_str(),
                                 ctrl,
-                                &query,
+                                query.as_str(),
                                 start,
                                 end,
-                            )
+                            ))
+                            .ok()
                         })
                         .flatten()
                 }
@@ -374,7 +375,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                 keys.on_keydown(&e, |_| false);
             } else if e.key() == Key::Enter && !e.modifiers().shift() {
                 e.prevent_default();
-                if keys.resolves() {
+                if keys.resolves {
                     keys.on_keydown(&e, |_| false);
                 } else {
                     let _ = send(&CommandPaletteSubmitRequest {
@@ -430,7 +431,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             }
             if e.key() == Key::Enter {
                 e.prevent_default();
-                if keys.resolves() {
+                if keys.resolves {
                     keys.on_keydown(&e, |_| false);
                 } else {
                     let _ = send(&CommandPaletteSubmitRequest {

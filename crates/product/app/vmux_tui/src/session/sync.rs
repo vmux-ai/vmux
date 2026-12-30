@@ -15,7 +15,7 @@ use vmux_transport::{ServiceRequest, ServiceUnavailable};
 use crate::input::TuiBufferPicker;
 use crate::navigator::{FileNavigator, NavigatorMode};
 use crate::settings::SettingsModal;
-use crate::theme::ThemeStore;
+use crate::theme::{ThemePreset, ThemeStore};
 use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlayState};
 
 use super::types::{
@@ -145,7 +145,7 @@ fn apply_leader_key_display(
                 display.full_clear = true;
             }
             b'u' => {
-                display.bar_position = display.bar_position.toggle();
+                display.bar_position = !display.bar_position;
                 let _ = <()>::try_from(ThemeStore::from(display.bar_position));
                 display.full_clear = true;
             }
@@ -156,7 +156,7 @@ fn apply_leader_key_display(
                 display.full_clear = true;
             }
             b't' => {
-                display.theme = display.theme.next();
+                display.theme = display.theme + 1;
                 display.explicit_theme = true;
                 let _ = <()>::try_from(ThemeStore::from(display.theme));
                 display.full_clear = true;
@@ -273,8 +273,8 @@ fn apply_display_settings(
         && (scheme.is_changed() || appearance_changed)
     {
         let is_light = scheme.0 == ResolvedScheme::Light;
-        if display.theme.is_light() != is_light && !display.explicit_theme {
-            display.theme = display.theme.for_scheme(is_light);
+        if bool::from(display.theme) != is_light && !display.explicit_theme {
+            display.theme = ThemePreset::from((display.theme, is_light));
             display.full_clear = true;
         }
     }

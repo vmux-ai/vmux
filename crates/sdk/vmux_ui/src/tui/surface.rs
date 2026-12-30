@@ -1,5 +1,9 @@
 use std::collections::HashMap;
-use std::task::Waker;
+use std::future::Future;
+use std::iter;
+use std::mem;
+use std::pin::pin;
+use std::task::{Context, Waker};
 
 use crate::page::{PageComponentCatalog, PageMount, PageRegistration};
 use crate::surface::Renderer;
@@ -18,9 +22,9 @@ use vmux_flex::Display;
 use crate::tui::dom::input::{
     DomInputPlugin, DomKeyInput, DomMouseInput, DomPasteInput, DomWheelInput,
 };
-use crate::tui::dom::{TuiDom, TuiDomMut, TuiPageComponent};
+use crate::tui::dom::{TuiDom, TuiDomTree, TuiPageComponent};
 use crate::tui::elements::{NodeKind, ScrollWheelEvent};
-use crate::tui::grid::{HitTest, TuiHitMap};
+use crate::tui::grid::{HitRegion, HitTest, TuiHitMap};
 use crate::tui::input::{TuiMouseKind, TuiTerminalInput};
 use crate::tui::terminal_plugin::{TuiInputSet, TuiSession};
 use crate::tui::theme::TuiPalette;
@@ -33,29 +37,9 @@ pub struct TuiPageRegistration {
 
 #[derive(Component)]
 #[component(on_add = on_add_registration::<F>)]
-pub struct TuiPageRegistrationMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(F);
-
-impl TuiPageRegistration {
-    pub fn page(url: &'static str, component: TuiPageComponent) -> impl Bundle {
-        (
-            Self {
-                url,
-                owns_subtree: false,
-            },
-            TuiPageRegistrationMount(component),
-        )
-    }
-
-    pub fn subtree(url: &'static str, component: TuiPageComponent) -> impl Bundle {
-        (
-            Self {
-                url,
-                owns_subtree: true,
-            },
-            TuiPageRegistrationMount(component),
-        )
-    }
-}
+pub struct TuiPageRegistrationMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(
+    pub F,
+);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TuiPage {
@@ -64,13 +48,7 @@ pub struct TuiPage {
 
 #[derive(Component)]
 #[component(on_add = on_add_page::<F>)]
-pub struct TuiPageMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(F);
-
-impl TuiPage {
-    pub fn new(component: TuiPageComponent) -> (Self, TuiPageMount<TuiPageComponent>) {
-        (Self { mounted: false }, TuiPageMount(component))
-    }
-}
+pub struct TuiPageMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(pub F);
 
 fn on_add_registration<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(
     mut world: DeferredWorld,
@@ -153,14 +131,8 @@ impl Command for RegisterTuiPageMount {
 #[derive(Default)]
 pub struct TuiDomStore {
     pub(crate) pages: HashMap<Entity, TuiDom>,
-    registrations: HashMap<Entity, TuiPageComponent>,
+    pub registrations: HashMap<Entity, TuiPageComponent>,
     pending_mounts: HashMap<Entity, TuiPageComponent>,
-}
-
-impl TuiDomStore {
-    pub fn registration(&self, entity: Entity) -> Option<TuiPageComponent> {
-        self.registrations.get(&entity).copied()
-    }
 }
 
 pub struct TuiSurfacePlugin;
@@ -255,12 +227,20 @@ fn mount_pages(
         let Some(component) = store.pending_mounts.remove(&entity) else {
             continue;
         };
-        let mut dom = TuiDom::mount_with_palette(
+        let mut dom = TuiDom::from((
             component,
             revision.map_or(1, |value| value.0),
             active_palette,
-        );
-        TuiDomMut(&mut dom).rebuild(&waker);
+        ));
+        let palette = dom.tree.palette;
+        dom.tree = TuiDomTree::from(palette);
+        dom.dom.rebuild(&mut dom.tree);
+        dom.snapshots.0.borrow_mut().values.clear();
+        dom.rebuilt = true;
+        let mut context = Context::from_waker(&waker);
+        if pin!(dom.dom.wait_for_work()).poll(&mut context).is_ready() {
+            waker.wake_by_ref();
+        }
         store.pages.insert(entity, dom);
         page.mounted = true;
         commands.trigger(UiPageReady { page: entity });
@@ -302,10 +282,31 @@ fn deliver_host_emit(
     {
         return;
     }
-    dom.host().set_navigation_revision(revision.0);
-    if dom.deliver_host_bytes(event.id, event.payload.as_ref()) {
+    dom.host.state.borrow_mut().navigation_revision = revision.0;
+    let mut listeners = {
+        let mut state = dom.host.state.borrow_mut();
+        let Some(entries) = state.listeners.get_mut(event.id) else {
+            return;
+        };
+        mem::take(entries)
+    };
+    let mut delivered = false;
+    let mut retained = Vec::with_capacity(listeners.len());
+    for mut listener in listeners.drain(..) {
+        delivered = true;
+        if listener(event.payload.as_ref()) {
+            retained.push(listener);
+        }
+    }
+    if !retained.is_empty() {
+        let mut state = dom.host.state.borrow_mut();
+        let slot = state.listeners.entry(event.id.to_string()).or_default();
+        retained.append(slot);
+        *slot = retained;
+    }
+    if delivered {
         event.receipt.mark_delivered();
-        TuiDomMut(dom).tree_mut().mark_dirty();
+        dom.tree.dirty = true;
         if let Some(wake) = wake.as_deref() {
             wake.0.wake_by_ref();
         }
@@ -320,14 +321,12 @@ fn route_input(
     mut store: NonSendMut<TuiDomStore>,
     mut commands: Commands,
 ) {
-    let Some(page) = focused_pages
+    let Some((page, dom)) = focused_pages
         .iter()
         .next()
         .or_else(|| all_pages.iter().next())
+        .and_then(|p| store.pages.get_mut(&p).map(|d| (p, d)))
     else {
-        return;
-    };
-    let Some(dom) = store.pages.get_mut(&page) else {
         return;
     };
     let hit_map = hits.iter().next();
@@ -342,71 +341,71 @@ fn route_input(
                 let Some(hit_map) = hit_map.filter(|_| !mouse.modifiers.shift) else {
                     continue;
                 };
-                let mut best: Option<(i32, ElementId)> = None;
-                let mut stack = vec![(ElementId(0), 0i32)];
+                let nodes = &dom.tree.nodes;
+                let (mut best, mut stack) = (None::<(i32, ElementId)>, vec![(ElementId(0), 0i32)]);
                 while let Some((id, base_z)) = stack.pop() {
-                    let Some(node) = dom
-                        .tree()
-                        .node(id)
+                    let Some(n) = nodes
+                        .get(&id)
                         .filter(|n| !n.placeholder && n.spec.style.display != Display::None)
                     else {
                         continue;
                     };
-                    let z = base_z.saturating_add(node.spec.style.z_index);
-                    if matches!(node.spec.kind, NodeKind::Modal { .. })
-                        && best.is_none_or(|(best_z, _)| z >= best_z)
+                    let z = base_z.saturating_add(n.spec.style.z_index);
+                    if matches!(n.spec.kind, NodeKind::Modal { .. })
+                        && best.is_none_or(|(bz, _)| z >= bz)
                     {
                         best = Some((z, id));
                     }
-                    let mut ordered: Vec<(i32, ElementId)> = node
+                    let mut kids: Vec<_> = n
                         .children
                         .iter()
-                        .filter_map(|&c| Some((dom.tree().node(c)?.spec.style.z_index, c)))
+                        .filter_map(|&c| Some((nodes.get(&c)?.spec.style.z_index, c)))
                         .collect();
-                    ordered.sort_by_key(|&(child_z, _)| child_z);
-                    stack.extend(ordered.into_iter().rev().map(|(_, c)| (c, z)));
+                    kids.sort_by_key(|&(cz, _)| cz);
+                    stack.extend(kids.into_iter().rev().map(|(_, c)| (c, z)));
                 }
                 let modal = best.map(|(_, id)| id);
-                let scroll_delta = match mouse.kind {
+                let delta_y = match mouse.kind {
                     TuiMouseKind::ScrollUp => Some(-3),
                     TuiMouseKind::ScrollDown => Some(3),
                     _ => None,
                 };
-                let Some(hit) = (HitTest {
-                    col: mouse.col,
-                    row: mouse.row,
-                    scrollable_only: scroll_delta.is_some(),
-                })
-                .find(&hit_map.regions)
-                .filter(|h| {
-                    modal.is_none_or(|m| h.element == m || dom.tree().is_descendant(h.element, m))
-                }) else {
+                let (col, row) = (mouse.col, mouse.row);
+                let test = HitTest {
+                    col,
+                    row,
+                    scrollable_only: delta_y.is_some(),
+                };
+                let Ok(hit) = HitRegion::try_from((test, hit_map.regions.as_slice())) else {
                     continue;
                 };
-                if let Some(delta_y) = scroll_delta {
-                    commands.trigger(DomWheelInput {
+                let target = hit.element;
+                if let Some(m) = modal
+                    && !iter::successors(Some(target), |c| nodes.get(c).and_then(|n| n.parent))
+                        .any(|c| c == m)
+                {
+                    continue;
+                }
+                match delta_y {
+                    Some(delta_y) => {
+                        let wheel = ScrollWheelEvent { delta_y, col, row };
+                        commands.trigger(DomWheelInput {
+                            page,
+                            target,
+                            modal,
+                            wheel,
+                        });
+                    }
+                    None => commands.trigger(DomMouseInput {
                         page,
-                        target: hit.element,
-                        modal,
-                        wheel: ScrollWheelEvent {
-                            delta_y,
-                            col: mouse.col,
-                            row: mouse.row,
-                        },
-                    });
-                } else {
-                    commands.trigger(DomMouseInput {
-                        page,
-                        target: hit.element,
+                        target,
                         modal,
                         mouse: *mouse,
-                    });
+                    }),
                 }
             }
-            TuiTerminalInput::Resize { .. } => TuiDomMut(dom).tree_mut().mark_dirty(),
-            TuiTerminalInput::FocusGained
-            | TuiTerminalInput::FocusLost
-            | TuiTerminalInput::Interrupt => {}
+            TuiTerminalInput::Resize { .. } => dom.tree.dirty = true,
+            _ => {}
         }
     }
 }
@@ -429,7 +428,7 @@ fn flush_outbound(
         let Some(dom) = store.pages.get(&entity) else {
             continue;
         };
-        for (id, payload) in dom.drain_outbound() {
+        for (id, payload) in mem::take(&mut dom.host.state.borrow_mut().outbound) {
             raw_events.write(UiReceiveRaw {
                 page: entity,
                 id,

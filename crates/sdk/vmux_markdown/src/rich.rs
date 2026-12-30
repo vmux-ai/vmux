@@ -6,66 +6,51 @@ use crate::map::{MapHtmlRenderer, MapStop};
 use crate::url::{ExternalHost, FilteredEvent};
 use crate::{HtmlRenderer, Parser as MarkdownParser, RichLinkLabel, TextUrlParts, Url};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RichHtml<'a> {
-    source: &'a str,
-    copy_label: &'a str,
-    app_scheme: &'a str,
-    map_title: &'a str,
-    map_open_label: &'a str,
+    pub source: &'a str,
+    pub previous: Option<&'a str>,
+    pub copy_label: &'a str,
+    pub app_scheme: &'a str,
+    pub map_title: &'a str,
+    pub map_open_label: &'a str,
 }
 
-impl<'a> RichHtml<'a> {
-    pub const fn new(source: &'a str, copy_label: &'a str, app_scheme: &'a str) -> Self {
+impl Default for RichHtml<'_> {
+    fn default() -> Self {
         Self {
-            source,
-            copy_label,
-            app_scheme,
+            source: "",
+            previous: None,
+            copy_label: "",
+            app_scheme: "",
             map_title: "Route Map",
             map_open_label: "Map",
         }
     }
+}
 
-    pub const fn with_map_labels(mut self, title: &'a str, open_label: &'a str) -> Self {
-        self.map_title = title;
-        self.map_open_label = open_label;
-        self
-    }
-
-    pub fn render(self) -> String {
-        let events: Vec<Event<'_>> = Parser::new_ext(self.source, MarkdownParser::BASE_OPTIONS)
-            .filter_map(|event| Option::from(FilteredEvent(event)))
-            .collect();
+impl From<RichHtml<'_>> for String {
+    fn from(rich: RichHtml<'_>) -> Self {
+        let events: Vec<Event<'_>> = match rich.previous {
+            Some(previous) => Vec::from(RichStream {
+                source: rich.source,
+                previous,
+            }),
+            None => Parser::new_ext(rich.source, MarkdownParser::BASE_OPTIONS)
+                .filter_map(|event| Option::from(FilteredEvent(event)))
+                .collect(),
+        };
         let decorated = Vec::from(RichLinkChips {
-            app_scheme: self.app_scheme,
+            app_scheme: rich.app_scheme,
             events: Vec::from(RichEventDecorator {
-                copy_label: self.copy_label,
-                app_scheme: self.app_scheme,
-                map_title: self.map_title,
-                map_open_label: self.map_open_label,
+                copy_label: rich.copy_label,
+                app_scheme: rich.app_scheme,
+                map_title: rich.map_title,
+                map_open_label: rich.map_open_label,
                 events,
             }),
         });
-        let mut out = String::new();
-        html::push_html(&mut out, decorated.into_iter());
-        out
-    }
-
-    pub fn render_streaming(self, previous: &str) -> String {
-        let events = Vec::from(RichStream {
-            source: self.source,
-            previous,
-        });
-        let decorated = Vec::from(RichLinkChips {
-            app_scheme: self.app_scheme,
-            events: Vec::from(RichEventDecorator {
-                copy_label: self.copy_label,
-                app_scheme: self.app_scheme,
-                map_title: self.map_title,
-                map_open_label: self.map_open_label,
-                events,
-            }),
-        });
-        let mut out = String::new();
+        let mut out = Self::new();
         html::push_html(&mut out, decorated.into_iter());
         out
     }
@@ -78,8 +63,16 @@ struct RichStream<'a> {
 
 impl<'a> From<RichStream<'a>> for Vec<Event<'a>> {
     fn from(stream: RichStream<'a>) -> Self {
-        let prev_plain = HtmlRenderer::plain_text(stream.previous);
-        let curr_plain = HtmlRenderer::plain_text(stream.source);
+        let prev_plain = String::from(HtmlRenderer {
+            source: stream.previous,
+            previous: None,
+            plain_text: true,
+        });
+        let curr_plain = String::from(HtmlRenderer {
+            source: stream.source,
+            previous: None,
+            plain_text: true,
+        });
         let mut stable = 0;
         for (left, right) in prev_plain.chars().zip(curr_plain.chars()) {
             if left != right {
@@ -198,20 +191,25 @@ impl<'e> From<RichEventDecorator<'_, 'e>> for Vec<Event<'e>> {
             match &events[index] {
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                     let lang = info.split_whitespace().next().unwrap_or_default().trim();
-                    if MapStop::is_map_lang(lang) {
+                    if matches!(
+                        lang.trim().to_ascii_lowercase().as_str(),
+                        "map" | "itinerary" | "route"
+                    ) {
                         let mut body = String::new();
                         let mut matched_map = None;
                         for (offset, event) in events.iter().enumerate().skip(index + 1) {
                             match event {
                                 Event::End(TagEnd::CodeBlock) => {
-                                    let stops = MapStop::parse_block(&body);
+                                    let stops: Vec<_> =
+                                        body.lines().filter_map(MapStop::parse).collect();
                                     if !stops.is_empty() {
-                                        let renderer = MapHtmlRenderer {
+                                        let map_html = String::from(MapHtmlRenderer {
                                             title: decorator.map_title,
                                             open_label: decorator.map_open_label,
                                             tile_scheme: decorator.app_scheme,
-                                        };
-                                        matched_map = Some((renderer.render(&stops), offset + 1));
+                                            stops: &stops,
+                                        });
+                                        matched_map = Some((map_html, offset + 1));
                                     }
                                     break;
                                 }
@@ -265,7 +263,8 @@ impl<'e> From<RichLinkChips<'_, 'e>> for Vec<Event<'e>> {
         let (mut index, mut in_code, mut link_depth, mut image_depth) = (0, false, 0usize, 0usize);
         let resolve_chip = |url: &str| {
             let fav = String::try_from(ExternalHost { url, app_scheme }).ok()?;
-            Some((fav, RichLinkLabel(url).compact_title(app_scheme)?))
+            let compact = String::try_from(RichLinkLabel { url, app_scheme }).ok()?;
+            Some((fav, compact))
         };
         let push_chip = |out: &mut Self, raw_href: &str, fav: &str| {
             let (href, fav) = (RichAttr(raw_href), RichAttr(fav));
@@ -282,7 +281,10 @@ impl<'e> From<RichLinkChips<'_, 'e>> for Vec<Event<'e>> {
                         && image_depth == 0
                         && (text.contains("https://") || text.contains("http://")) =>
                 {
-                    for (is_url, part) in TextUrlParts(text.as_ref()).split(app_scheme) {
+                    for (is_url, part) in Vec::from(TextUrlParts {
+                        text: text.as_ref(),
+                        app_scheme,
+                    }) {
                         if is_url
                             && let Some(safe) = Url(part).sanitize_link()
                             && let Some((fav, compact)) = resolve_chip(safe)
@@ -345,12 +347,12 @@ mod tests {
 
     #[test]
     fn rich_renderer_decorates_external_links_with_favicon_chips_and_code_blocks_with_copy() {
-        let html = RichHtml::new(
-            "See https://github.com/vmux-ai/vmux/pull/1671 and [Docs](https://docs.rs/bevy)\n\n```rust\nfn main() {}\n```",
-            "Copy",
-            "app",
-        )
-        .render();
+        let html = String::from(RichHtml {
+            source: "See https://github.com/vmux-ai/vmux/pull/1671 and [Docs](https://docs.rs/bevy)\n\n```rust\nfn main() {}\n```",
+            copy_label: "Copy",
+            app_scheme: "app",
+            ..Default::default()
+        });
         assert!(html.contains("chat-url-chip"), "{html}");
         assert!(html.contains("chat-url-favicon"), "{html}");
         assert!(html.contains("app://favicon/host/github.com.png"), "{html}");
@@ -360,7 +362,12 @@ mod tests {
         assert!(html.contains("chat-code-lang\">rust</span>"), "{html}");
         assert!(html.contains("data-vmux-copy-code=\"1\""), "{html}");
 
-        let unsafe_html = RichHtml::new("[x](javascript:alert(1))", "Copy", "app").render();
+        let unsafe_html = String::from(RichHtml {
+            source: "[x](javascript:alert(1))",
+            copy_label: "Copy",
+            app_scheme: "app",
+            ..Default::default()
+        });
         assert!(!unsafe_html.contains("javascript:"));
         assert!(!unsafe_html.contains("chat-url-chip"));
     }
@@ -368,9 +375,14 @@ mod tests {
     #[test]
     fn rich_renderer_renders_fenced_map_blocks_and_escapes_html() {
         let md = "```map\nDay 1 | Baixa <script> | 38.7107, -9.1390 | Walk <b>now</b>\nDay 2 | Belem | 38.6916, -9.2160 | Tower\n```";
-        let html = RichHtml::new(md, "Copy", "app")
-            .with_map_labels("Route Map", "Open")
-            .render();
+        let html = String::from(RichHtml {
+            source: md,
+            copy_label: "Copy",
+            app_scheme: "app",
+            map_title: "Route Map",
+            map_open_label: "Open",
+            ..Default::default()
+        });
         assert!(html.contains("chat-map-card"), "{html}");
         assert!(html.contains("app://map/tiles/light/"), "{html}");
         assert!(html.contains("app://map/tiles/dark/"), "{html}");

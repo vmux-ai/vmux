@@ -26,7 +26,7 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("LineIcon::{name}")
             .to_ascii_lowercase()
             .contains(&query)
-            && let Some(icon) = LineIcon::parse(name)
+            && let Ok(icon) = name.parse::<LineIcon>()
         {
             lines.push((name, icon));
         }
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn declared_icon_names_decode_for_every_preview_family() {
         for &name in LineIcon::VARIANT_NAMES {
-            assert!(LineIcon::parse(name).is_some(), "LineIcon::{name}");
+            assert!(name.parse::<LineIcon>().is_ok(), "LineIcon::{name}");
         }
         for &name in BuiltinIcon::VARIANT_NAMES {
             ron::from_str::<BuiltinIcon>(name).expect(name);

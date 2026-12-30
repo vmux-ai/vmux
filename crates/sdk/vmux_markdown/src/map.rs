@@ -23,13 +23,6 @@ pub struct MapStop {
 }
 
 impl MapStop {
-    pub fn is_map_lang(lang: &str) -> bool {
-        matches!(
-            lang.trim().to_ascii_lowercase().as_str(),
-            "map" | "itinerary" | "route"
-        )
-    }
-
     pub fn parse(line: &str) -> Option<Self> {
         let trimmed = line.trim().trim_start_matches(['-', '*', '•']).trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -95,10 +88,6 @@ impl MapStop {
             coords,
             note,
         })
-    }
-
-    pub fn parse_block(source: &str) -> Vec<Self> {
-        source.lines().filter_map(Self::parse).collect()
     }
 
     pub fn open_url(&self) -> String {
@@ -314,20 +303,22 @@ pub(crate) struct MapHtmlRenderer<'a> {
     pub(crate) title: &'a str,
     pub(crate) open_label: &'a str,
     pub(crate) tile_scheme: &'a str,
+    pub(crate) stops: &'a [MapStop],
 }
 
 #[cfg(feature = "html")]
-impl MapHtmlRenderer<'_> {
-    pub(crate) fn render(&self, stops: &[MapStop]) -> String {
+impl From<MapHtmlRenderer<'_>> for String {
+    fn from(renderer: MapHtmlRenderer<'_>) -> Self {
+        let stops = renderer.stops;
         let escape = |raw: &str| {
             raw.replace('&', "&amp;")
                 .replace('"', "&quot;")
                 .replace('<', "&lt;")
                 .replace('>', "&gt;")
         };
-        let mut out = String::with_capacity(2048);
-        let title = escape(self.title);
-        let open_label = escape(self.open_label);
+        let mut out = Self::with_capacity(2048);
+        let title = escape(renderer.title);
+        let open_label = escape(renderer.open_label);
         out.push_str("<div class=\"chat-map-card\"><div class=\"chat-map-head\"><span class=\"chat-map-title\">");
         out.push_str(&title);
         out.push_str("</span><span class=\"chat-map-count\">");
@@ -337,7 +328,7 @@ impl MapHtmlRenderer<'_> {
             stops,
             width: MAP_VIEWPORT_WIDTH,
             height: MAP_VIEWPORT_HEIGHT,
-            tile_scheme: self.tile_scheme,
+            tile_scheme: renderer.tile_scheme,
         }) {
             out.push_str("<div class=\"chat-map-canvas\"><div class=\"chat-map-tiles\" aria-hidden=\"true\">");
             for tile in &viewport.tiles {
@@ -426,11 +417,12 @@ mod tests {
 
     #[test]
     fn mercator_viewport_fits_lisbon_route_inside_canvas_with_valid_tiles() {
-        let stops = MapStop::parse_block(
-            "Day 1 | Baixa-Chiado | 38.7107, -9.1390 | Walkable Tram 28 start\n\
+        let stops: Vec<_> = "Day 1 | Baixa-Chiado | 38.7107, -9.1390 | Walkable Tram 28 start\n\
              Day 1 | Alfama Viewpoint | 38.7117, -9.1303 | Sunset over the Tagus\n\
-             Day 2 | Belem Tower | 38.6916, -9.2160 | Morning waterfront walk",
-        );
+             Day 2 | Belem Tower | 38.6916, -9.2160 | Morning waterfront walk"
+            .lines()
+            .filter_map(MapStop::parse)
+            .collect();
         let viewport = MapViewport::fit(&stops, MAP_VIEWPORT_WIDTH, MAP_VIEWPORT_HEIGHT).unwrap();
         assert!((10..=15).contains(&viewport.zoom), "zoom={}", viewport.zoom);
         assert_eq!(viewport.pins.len(), 3);
@@ -470,7 +462,10 @@ mod tests {
 
     #[test]
     fn mercator_viewport_rejects_non_finite_dimensions_and_nan_coords() {
-        let valid = MapStop::parse_block("Day 1 | Alfama | 38.7117, -9.1303 | View");
+        let valid: Vec<_> = "Day 1 | Alfama | 38.7117, -9.1303 | View"
+            .lines()
+            .filter_map(MapStop::parse)
+            .collect();
         assert!(MapViewport::fit(&valid, f64::NAN, 220.0).is_none());
         assert!(MapViewport::fit(&valid, f64::INFINITY, 220.0).is_none());
         assert!(MapViewport::fit(&valid, 560.0, f64::INFINITY).is_none());

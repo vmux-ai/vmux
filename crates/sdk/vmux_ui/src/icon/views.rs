@@ -14,7 +14,7 @@ pub fn LineIconView(icon: LineIcon, class: String) -> Element {
         return rsx! { GitSymbolView { symbol, class } };
     }
     let mut d = String::new();
-    for path in icon.paths() {
+    for path in icon.as_ref() {
         d.push_str("M0 0 ");
         d.push_str(path);
         d.push(' ');

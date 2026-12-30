@@ -27,7 +27,7 @@ pub fn use_theme() -> Signal<String> {
         }
         if is_html {
             let scheme = <&str>::from(data.scheme);
-            let preset = data.preset.as_str();
+            let preset = data.preset.as_ref();
             let _ = bool::from(HostEffect::RunScript {
                 script: format!(
                     "document.documentElement.dataset.theme='{scheme}';document.documentElement.dataset.preset='{preset}';document.documentElement.style.colorScheme='{scheme}';"

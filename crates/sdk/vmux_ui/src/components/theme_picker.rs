@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::select::SelectOptionItem;
-use crate::theme::ThemePreset;
+use crate::theme::{ThemePreset, ThemeSwatch};
 
 #[component]
 pub fn ThemePresetPicker(
@@ -31,10 +31,7 @@ fn ThemePresetSwatch(
     selected: bool,
     onselect: EventHandler<String>,
 ) -> Element {
-    let swatch = preset_id
-        .parse::<ThemePreset>()
-        .unwrap_or_default()
-        .swatch();
+    let swatch = ThemeSwatch::from(preset_id.parse::<ThemePreset>().unwrap_or_default());
     let [lb_r, lb_g, lb_b] = swatch.light_bg;
     let [db_r, db_g, db_b] = swatch.dark_bg;
     let [ac_r, ac_g, ac_b] = swatch.accent;

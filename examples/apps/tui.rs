@@ -220,7 +220,7 @@ fn handle_input(
             }
             (TuiKeyCode::Char, Some('t'), false) => {
                 for mut screen in &mut screens {
-                    screen.theme = screen.theme.next();
+                    screen.theme = screen.theme + 1;
                     screen.full_clear = true;
                 }
             }
@@ -356,7 +356,7 @@ fn render_workspace(
         TuiBarDraw {
             rect: header_rect,
             left: &format!(" {} · Vmux TUI Framework", theme.primary("●")),
-            right: &format!("theme: {} ", screen.theme.id()),
+            right: &format!("theme: {} ", screen.theme.as_ref()),
             theme,
         }
     );

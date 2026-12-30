@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::framework::{TuiFrame, TuiRect};
-use crate::theme::Theme;
+use crate::theme::{Rgb, Theme};
 
 pub struct TuiBarDraw<'a> {
     pub rect: TuiRect,
@@ -45,7 +45,7 @@ impl fmt::Display for TuiBoxDraw<'_> {
         let border = if self.focused {
             p.primary
         } else {
-            p.bg.lift(p.fg, 24)
+            Rgb::from((p.bg, p.fg, 24, 100))
         };
         let text_fg = if self.focused { p.fg } else { p.muted };
         let inner_w = usize::from(self.rect.w.saturating_sub(2));

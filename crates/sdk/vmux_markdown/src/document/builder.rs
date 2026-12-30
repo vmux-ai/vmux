@@ -1,12 +1,14 @@
+use std::fmt::Write;
+
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
 
 use crate::frontmatter::FrontmatterMetadata;
 
-use super::frames::{Frame, FrameStack};
-use super::lines::{AnchorCandidate, SourceLines};
-use super::links::{LinkRecorder, LinkSpan, ReferenceDestination};
+use super::frames::{ClosedTableTag, Frame, FrameStack, TextEvent};
+use super::lines::SourceLines;
+use super::links::LinkRecorder;
 use super::{
-    Block, BlockAnchor, CodeBlock, Document, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
+    Block, CodeBlock, Document, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
     PositionedBlock,
 };
 
@@ -19,11 +21,10 @@ impl From<DocumentBuilder<'_>> for Document {
     fn from(builder: DocumentBuilder<'_>) -> Self {
         let frontmatter = FrontmatterMetadata::parse(builder.source);
         let body = builder.source.get(frontmatter.body_offset..).unwrap_or("");
-        let lines = SourceLines::new(builder.source);
+        let lines = SourceLines::from(builder.source);
         let parser = Parser::new_ext(body, builder.options).into_offset_iter();
-        let ref_defs =
-            ReferenceDestination(builder.source).collect_defs(frontmatter.body_offset, &parser);
-        let (mut frames, mut links) = (FrameStack::new(), LinkRecorder::new(ref_defs));
+        let mut links = LinkRecorder::from((builder.source, frontmatter.body_offset, &parser));
+        let mut frames = FrameStack::default();
         let (mut headings, mut block_anchors) = (Vec::new(), Vec::new());
         let (mut ranges, mut top_start): (Vec<(usize, usize)>, Option<usize>) = (Vec::new(), None);
         for (event, range) in parser {
@@ -34,11 +35,22 @@ impl From<DocumentBuilder<'_>> for Document {
             if frames.frames.len() == 1 && matches!(&event, Event::Start(_)) {
                 top_start = Some(start);
             }
-            frames.track_link_child_end(end, &event);
+            if !matches!(event, Event::Start(_) | Event::End(_)) {
+                for frame in frames.frames.iter_mut().rev() {
+                    if let Frame::Link { span, .. } | Frame::Image { span, .. } = frame {
+                        span.last_child_end = span.last_child_end.max(end);
+                        break;
+                    }
+                }
+            }
             match event {
                 Event::Start(tag) => {
-                    let line = lines.offset_to_line(start);
-                    frames.frames.push(Frame::open_tag(tag, line, start, end));
+                    let line = lines
+                        .starts
+                        .binary_search(&start)
+                        .unwrap_or_else(|i| i.saturating_sub(1))
+                        as u32;
+                    frames.frames.push(Frame::from((tag, line, start, end)));
                 }
                 Event::End(tag) => {
                     let _ =
@@ -54,10 +66,10 @@ impl From<DocumentBuilder<'_>> for Document {
                         end,
                     ));
                 }
-                Event::Code(code) => frames.push_inline(Inline::Code(code.to_string())),
-                Event::SoftBreak => frames.push_inline(Inline::SoftBreak),
-                Event::HardBreak => frames.push_inline(Inline::HardBreak),
-                Event::Rule => frames.push_block(Block::ThematicBreak),
+                Event::Code(code) => frames.extend([Inline::Code(code.to_string())]),
+                Event::SoftBreak => frames.extend([Inline::SoftBreak]),
+                Event::HardBreak => frames.extend([Inline::HardBreak]),
+                Event::Rule => frames.extend([Block::ThematicBreak]),
                 Event::TaskListMarker(checked) => {
                     if let Some(Frame::Item { task, .. }) = frames.frames.last_mut() {
                         *task = Some(checked);
@@ -67,12 +79,12 @@ impl From<DocumentBuilder<'_>> for Document {
                     if let Some(Frame::Html(buffer)) = frames.frames.last_mut() {
                         buffer.push_str(&raw);
                     } else {
-                        frames.push_block(Block::Html { raw: raw.into() });
+                        frames.extend([Block::Html { raw: raw.into() }]);
                     }
                 }
-                Event::InlineHtml(raw) => frames.push_inline(Inline::Text(raw.to_string())),
+                Event::InlineHtml(raw) => frames.extend([Inline::Text(raw.to_string())]),
                 Event::FootnoteReference(label) => {
-                    frames.push_inline(Inline::Text(format!("[^{label}]")));
+                    frames.extend([Inline::Text(format!("[^{label}]"))]);
                 }
                 _ => {}
             }
@@ -116,14 +128,26 @@ impl From<BlockRanges<'_>> for Vec<PositionedBlock> {
     fn from(input: BlockRanges<'_>) -> Self {
         let mut positioned = Self::with_capacity(input.blocks.len());
         for (block, (start, end)) in input.blocks.into_iter().zip(input.ranges) {
+            let start_line = input
+                .lines
+                .starts
+                .binary_search(&start)
+                .unwrap_or_else(|i| i.saturating_sub(1)) as u32;
+            let end_byte = end.saturating_sub(1);
+            let end_line = input
+                .lines
+                .starts
+                .binary_search(&end_byte)
+                .unwrap_or_else(|i| i.saturating_sub(1)) as u32
+                + 1;
             positioned.push(PositionedBlock {
                 start,
                 end,
-                start_line: input.lines.offset_to_line(start),
-                end_line: input.lines.offset_to_line(end.saturating_sub(1)) + 1,
+                start_line,
+                end_line,
                 source: input
                     .lines
-                    .source()
+                    .source
                     .get(start..end)
                     .unwrap_or_default()
                     .to_string(),
@@ -131,48 +155,6 @@ impl From<BlockRanges<'_>> for Vec<PositionedBlock> {
             });
         }
         positioned
-    }
-}
-
-struct TextEvent;
-
-impl
-    From<(
-        &str,
-        &mut FrameStack,
-        &SourceLines<'_>,
-        &mut Vec<BlockAnchor>,
-        usize,
-        usize,
-    )> for TextEvent
-{
-    fn from(
-        (text, frames, lines, block_anchors, start, end): (
-            &str,
-            &mut FrameStack,
-            &SourceLines<'_>,
-            &mut Vec<BlockAnchor>,
-            usize,
-            usize,
-        ),
-    ) -> Self {
-        match frames.frames.last_mut() {
-            Some(Frame::Code { code, .. }) => {
-                code.push_str(text);
-                return Self;
-            }
-            Some(Frame::Image { alt, .. }) => {
-                alt.push_str(text);
-                return Self;
-            }
-            Some(Frame::Sink(_)) => return Self,
-            _ => {}
-        }
-        if !frames.inside_link_or_code() {
-            AnchorCandidate { start, end }.extract(lines, block_anchors);
-        }
-        frames.push_inline(Inline::Text(text.to_string()));
-        Self
     }
 }
 
@@ -249,7 +231,7 @@ impl
         match tag {
             TagEnd::Paragraph => {
                 if let Some(Frame::Para(inlines)) = frames.frames.pop() {
-                    frames.push_block(Block::Paragraph { inlines });
+                    frames.extend([Block::Paragraph { inlines }]);
                 }
             }
             TagEnd::Heading(_) => {
@@ -259,9 +241,17 @@ impl
                     inlines,
                 }) = frames.frames.pop()
                 {
-                    let text = Inline::plain_text(&inlines).trim().to_string();
+                    let mut raw_text = String::new();
+                    for inline in &inlines {
+                        let _ = write!(raw_text, "{inline}");
+                    }
+                    let text = raw_text.trim().to_string();
                     if !text.is_empty() {
-                        let line = lines.offset_to_line(start);
+                        let line = lines
+                            .starts
+                            .binary_search(&start)
+                            .unwrap_or_else(|i| i.saturating_sub(1))
+                            as u32;
                         for open in headings.iter_mut().rev() {
                             if open.level < level {
                                 break;
@@ -281,12 +271,12 @@ impl
                             end,
                         });
                     }
-                    frames.push_block(Block::Heading { level, inlines });
+                    frames.extend([Block::Heading { level, inlines }]);
                 }
             }
             TagEnd::BlockQuote(_) => {
                 if let Some(Frame::Quote(blocks)) = frames.frames.pop() {
-                    frames.push_block(Block::BlockQuote { blocks });
+                    frames.extend([Block::BlockQuote { blocks }]);
                 }
             }
             TagEnd::List(_) => {
@@ -296,11 +286,11 @@ impl
                     items,
                 }) = frames.frames.pop()
                 {
-                    frames.push_block(Block::List {
+                    frames.extend([Block::List {
                         ordered,
                         start,
                         items,
-                    });
+                    }]);
                 }
             }
             TagEnd::Item => {
@@ -325,12 +315,12 @@ impl
             }
             TagEnd::CodeBlock => {
                 if let Some(Frame::Code { lang, code }) = frames.frames.pop() {
-                    frames.push_block(Block::CodeBlock(CodeBlock { lang, code }));
+                    frames.extend([Block::CodeBlock(CodeBlock { lang, code })]);
                 }
             }
             TagEnd::HtmlBlock => {
                 if let Some(Frame::Html(raw)) = frames.frames.pop() {
-                    frames.push_block(Block::Html { raw });
+                    frames.extend([Block::Html { raw }]);
                 }
             }
             _ => {}
@@ -346,124 +336,90 @@ impl From<(TagEnd, &mut FrameStack, &SourceLines<'_>, &mut LinkRecorder)> for Cl
         (tag, frames, lines, links): (TagEnd, &mut FrameStack, &SourceLines<'_>, &mut LinkRecorder),
     ) -> Self {
         match tag {
-            TagEnd::Emphasis => {
-                if let Some(Frame::Emphasis(inlines)) = frames.frames.pop() {
-                    frames.push_inline(Inline::Emphasis(inlines));
+            TagEnd::Emphasis | TagEnd::Strong | TagEnd::Strikethrough => {
+                match frames.frames.pop() {
+                    Some(Frame::Emphasis(inlines)) => frames.extend([Inline::Emphasis(inlines)]),
+                    Some(Frame::Strong(inlines)) => frames.extend([Inline::Strong(inlines)]),
+                    Some(Frame::Strikethrough(inlines)) => {
+                        frames.extend([Inline::Strikethrough(inlines)]);
+                    }
+                    _ => {}
                 }
             }
-            TagEnd::Strong => {
-                if let Some(Frame::Strong(inlines)) = frames.frames.pop() {
-                    frames.push_inline(Inline::Strong(inlines));
+            TagEnd::Link | TagEnd::Image => {
+                let popped = frames.frames.pop();
+                if let Some(Frame::Link { span, .. } | Frame::Image { span, .. }) = &popped {
+                    for frame in frames.frames.iter_mut().rev() {
+                        if let Frame::Link { span: parent, .. }
+                        | Frame::Image { span: parent, .. } = frame
+                        {
+                            parent.last_child_end = parent.last_child_end.max(span.end);
+                            break;
+                        }
+                    }
                 }
-            }
-            TagEnd::Strikethrough => {
-                if let Some(Frame::Strikethrough(inlines)) = frames.frames.pop() {
-                    frames.push_inline(Inline::Strikethrough(inlines));
-                }
-            }
-            TagEnd::Link | TagEnd::Image => match frames.frames.pop() {
-                Some(Frame::Link {
-                    syntax,
-                    link_type,
-                    href,
-                    ref_id,
-                    embed,
-                    has_pothole,
-                    start,
-                    end,
-                    last_child_end,
-                    inlines,
-                }) => {
-                    frames.advance_parent_link_end(end);
-                    let span = LinkSpan {
-                        link_type,
-                        start,
-                        end,
-                        last_child_end,
-                        embed,
-                    };
-                    match syntax {
+                match popped {
+                    Some(Frame::Link {
+                        syntax,
+                        href,
+                        ref_id,
+                        has_pothole,
+                        span,
+                        inlines,
+                    }) => match syntax {
                         LinkSyntax::Wiki => {
-                            let inline =
-                                links.finish_wiki(lines, &href, has_pothole, span, inlines);
-                            frames.push_inline(inline);
+                            let embed = span.embed;
+                            let link = DocumentLink::from((
+                                lines,
+                                href.as_str(),
+                                has_pothole,
+                                span,
+                                inlines.as_slice(),
+                            ));
+                            let target = link.raw_target.clone();
+                            links.links.push(link);
+                            frames.extend([Inline::WikiLink {
+                                target,
+                                inlines,
+                                embed,
+                            }]);
                         }
                         LinkSyntax::Markdown => {
-                            let label_text = Inline::plain_text(&inlines);
-                            let label = (!label_text.trim().is_empty()).then_some(label_text);
-                            links.record_markdown(lines, &href, &ref_id, label, span);
-                            frames.push_inline(Inline::Link { href, inlines });
+                            let mut text = String::new();
+                            for inline in &inlines {
+                                let _ = write!(text, "{inline}");
+                            }
+                            let label = (!text.trim().is_empty()).then_some(text);
+                            links.links.push(DocumentLink::from((
+                                &*links,
+                                lines,
+                                href.as_str(),
+                                ref_id.as_str(),
+                                label,
+                                span,
+                            )));
+                            frames.extend([Inline::Link { href, inlines }]);
                         }
+                    },
+                    Some(Frame::Image {
+                        src,
+                        ref_id,
+                        alt,
+                        span,
+                    }) => {
+                        if DocumentLink::is_internal_markdown_href(&src, true) {
+                            links.links.push(DocumentLink::from((
+                                &*links,
+                                lines,
+                                src.as_str(),
+                                ref_id.as_str(),
+                                Some(alt.clone()),
+                                span,
+                            )));
+                        }
+                        frames.extend([Inline::Image { src, alt }]);
                     }
-                }
-                Some(Frame::Image {
-                    src,
-                    ref_id,
-                    alt,
-                    start,
-                    end,
-                    last_child_end,
-                    link_type,
-                }) => {
-                    frames.advance_parent_link_end(end);
-                    if DocumentLink::is_internal_markdown_href(&src, true) {
-                        let span = LinkSpan {
-                            link_type,
-                            start,
-                            end,
-                            last_child_end,
-                            embed: true,
-                        };
-                        links.record_markdown(lines, &src, &ref_id, Some(alt.clone()), span);
-                    }
-                    frames.push_inline(Inline::Image { src, alt });
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-        Self
-    }
-}
-
-struct ClosedTableTag;
-
-impl From<(TagEnd, &mut FrameStack)> for ClosedTableTag {
-    fn from((tag, frames): (TagEnd, &mut FrameStack)) -> Self {
-        match tag {
-            TagEnd::Table => {
-                if let Some(Frame::Table {
-                    aligns,
-                    header,
-                    rows,
-                }) = frames.frames.pop()
-                {
-                    frames.push_block(Block::Table {
-                        aligns,
-                        header,
-                        rows,
-                    });
-                }
-            }
-            TagEnd::TableHead => {
-                if let Some(Frame::Head(cells)) = frames.frames.pop()
-                    && let Some(Frame::Table { header, .. }) = frames.frames.last_mut()
-                {
-                    *header = cells;
-                }
-            }
-            TagEnd::TableRow => {
-                if let Some(Frame::Row(cells)) = frames.frames.pop()
-                    && let Some(Frame::Table { rows, .. }) = frames.frames.last_mut()
-                {
-                    rows.push(cells);
-                }
-            }
-            TagEnd::TableCell => {
-                if let Some(Frame::Cell(inlines)) = frames.frames.pop()
-                    && let Some(Frame::Head(cells) | Frame::Row(cells)) = frames.frames.last_mut()
-                {
-                    cells.push(inlines);
+                    _ => {}
                 }
             }
             _ => {}

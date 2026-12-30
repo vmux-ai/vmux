@@ -9,8 +9,8 @@ pub struct AgentAccent {
     pub rain_rgb: &'static str,
 }
 
-impl AgentAccent {
-    pub fn for_agent(segment: &str) -> Self {
+impl From<&str> for AgentAccent {
+    fn from(segment: &str) -> Self {
         let segment = segment.to_ascii_lowercase();
         match segment.as_str() {
             "claude" | "claude-acp" => AgentAccent {
@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn claude_uses_rose_orange() {
         for id in ["claude", "claude-acp"] {
-            let a = AgentAccent::for_agent(id);
+            let a = AgentAccent::from(id);
             assert_eq!(a.grad, "from-orange-400 to-rose-500");
             assert_eq!(a.accent_text, "text-rose-600 dark:text-rose-400");
             assert_eq!(a.accent_bg, "bg-rose-400");
@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn codex_uses_emerald_teal() {
         for id in ["codex", "codex-acp"] {
-            let a = AgentAccent::for_agent(id);
+            let a = AgentAccent::from(id);
             assert_eq!(a.grad, "from-emerald-500 to-teal-600");
             assert_eq!(a.accent_text, "text-emerald-600 dark:text-emerald-400");
             assert_eq!(a.rain_rgb, "52 211 153");
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn terminal_uses_green() {
-        let a = AgentAccent::for_agent("terminal");
+        let a = AgentAccent::from("terminal");
         assert_eq!(a.accent_text, "text-[#00a82d] dark:text-[#00ff41]");
         assert_eq!(a.rain_rgb, "0 255 65");
     }
@@ -97,7 +97,7 @@ mod tests {
     #[test]
     fn mistral_vibe_uses_brand_orange() {
         for id in ["vibe", "mistral-vibe", "Mistral Vibe"] {
-            let a = AgentAccent::for_agent(id);
+            let a = AgentAccent::from(id);
             assert_eq!(a.grad, "from-[#ff7000] to-[#ff7000]");
             assert_eq!(a.accent_bg, "bg-[#ff7000]");
             assert_eq!(a.rain_rgb, "255 112 0");
@@ -106,7 +106,7 @@ mod tests {
 
     #[test]
     fn unknown_falls_back_to_orange_amber() {
-        let a = AgentAccent::for_agent("nope");
+        let a = AgentAccent::from("nope");
         assert_eq!(a.grad, "from-orange-500 to-amber-600");
         assert_eq!(a.rain_rgb, "251 146 60");
     }

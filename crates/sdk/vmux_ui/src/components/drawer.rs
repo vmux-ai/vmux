@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::components::motion::use_presence;
-use crate::components::popup::Dismissal;
+use crate::components::popup::use_dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -33,7 +33,7 @@ pub fn Drawer(
     let title_id = format!("{panel_id}-title");
     let desc_id = format!("{panel_id}-desc");
 
-    Dismissal::use_listener(
+    use_dismissal(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
     );

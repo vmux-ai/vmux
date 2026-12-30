@@ -10,7 +10,7 @@ use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::platform::Platform;
-use vmux_ui::scroll::ScrollIntoView;
+use vmux_ui::transport::HostEffect;
 
 use super::bookmark::{BookmarkDragState, BookmarksSection};
 use super::state::LayoutUi;
@@ -101,12 +101,10 @@ fn SideSheetContent() -> Element {
         if settled_reveal().is_some_and(|settled| settled.revision >= target.revision) {
             return;
         }
-        if ScrollIntoView::nearest(&format!(
-            "sidesheet-stack-{}-{}",
-            target.pane_id, target.stack_id
-        )) {
-            settled_reveal.set(Some(target));
-        }
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: format!("sidesheet-stack-{}-{}", target.pane_id, target.stack_id),
+        });
+        settled_reveal.set(Some(target));
     });
     let peeking = state.side_sheet_peek && !state.side_sheet_open;
     let host_sheet_width = if peeking {

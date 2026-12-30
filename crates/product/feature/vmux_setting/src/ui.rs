@@ -17,7 +17,8 @@ use vmux_ui::components::page_address::PageBreadcrumbs;
 use vmux_ui::components::video_preview::DemoVideoPreview;
 use vmux_ui::hooks::{send, use_theme, use_ui_state, use_versioned_effect};
 use vmux_ui::i18n::translate;
-use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
+use vmux_ui::scroll::{ScrollIntoView, SectionNavigation, use_section_navigation};
+use vmux_ui::transport::HostEffect;
 
 mod controls;
 mod fields;
@@ -254,7 +255,7 @@ fn use_settings_section_navigation(
         }
         ids
     });
-    let navigation = SectionNavigation::use_state();
+    let navigation = use_section_navigation();
     let mut measuring = use_signal(|| false);
     let mut pending = use_signal(|| false);
     let measure = use_callback(move |()| {
@@ -266,7 +267,7 @@ fn use_settings_section_navigation(
         spawn(async move {
             loop {
                 let ids = section_ids();
-                let section = ScrollIntoView::section_at_top(SETTINGS_SCROLL_ID).await;
+                let section = ScrollIntoView(SETTINGS_SCROLL_ID).await;
                 if section_ids() == ids
                     && let Some(index) = section
                     && let Some(id) = ids.get(index as usize)
@@ -299,7 +300,11 @@ fn use_settings_section_navigation(
             Some((reveal.revision, (reveal.target, reveal.behavior)))
         },
         move |(target, behavior)| {
-            ScrollIntoView::section(SETTINGS_SCROLL_ID, &target, behavior);
+            let _ = bool::from(HostEffect::ScrollSection {
+                container: SETTINGS_SCROLL_ID.into(),
+                element: target,
+                behavior,
+            });
         },
     );
     use_effect(move || {

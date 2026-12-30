@@ -6,6 +6,7 @@ use crate::components::log_viewer::HighlightedText;
 use crate::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::HostEffect;
 use dioxus::prelude::*;
 use std::fmt;
 
@@ -279,7 +280,9 @@ pub fn StreamLogViewer(
                                 class: "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",
                                 onclick: move |event: MouseEvent| {
                                     event.stop_propagation();
-                                    Clipboard::write(&copy_line.to_string());
+                                    let _ = bool::from(HostEffect::from(Clipboard(
+                                        &copy_line.to_string(),
+                                    )));
                                     if let Some(handler) = on_copy_line {
                                         handler.call(copy_line.clone());
                                     }

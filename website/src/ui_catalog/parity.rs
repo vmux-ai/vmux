@@ -42,9 +42,21 @@ use vmux_ui::components::combobox::{Combobox, ComboboxItem};
 fn TagCombobox() -> Element {
     let mut selected = use_signal(|| vec!["rust".to_string()]);
     let items = vec![
-        ComboboxItem::new("rust", "Rust"),
-        ComboboxItem::new("bevy", "Bevy ECS"),
-        ComboboxItem::new("dioxus", "Dioxus"),
+        ComboboxItem {
+            value: "rust".into(),
+            label: "Rust".into(),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "bevy".into(),
+            label: "Bevy ECS".into(),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "dioxus".into(),
+            label: "Dioxus".into(),
+            ..ComboboxItem::default()
+        },
     ];
     rsx! {
         Combobox {
@@ -82,9 +94,21 @@ use vmux_ui::components::toggle_group::{ToggleGroup, ToggleOption};
 fn FormatToggles() -> Element {
     let mut formats = use_signal(|| vec!["bold".to_string()]);
     let items = vec![
-        ToggleOption::new("bold", "B"),
-        ToggleOption::new("italic", "I"),
-        ToggleOption::new("code", "</>"),
+        ToggleOption {
+            value: "bold".into(),
+            label: "B".into(),
+            ..ToggleOption::default()
+        },
+        ToggleOption {
+            value: "italic".into(),
+            label: "I".into(),
+            ..ToggleOption::default()
+        },
+        ToggleOption {
+            value: "code".into(),
+            label: "</>".into(),
+            ..ToggleOption::default()
+        },
     ];
     rsx! {
         ToggleGroup {
@@ -214,11 +238,36 @@ pub(super) fn ParityAdvancedSections() -> Element {
     let mut ctx_last = use_signal(|| "right-click box".to_string());
 
     let combo_items = vec![
-        ComboboxItem::new("rust", "Rust").with_secondary("Systems & WASM"),
-        ComboboxItem::new("bevy", "Bevy ECS").with_secondary("Pure-data state"),
-        ComboboxItem::new("dioxus", "Dioxus").with_secondary("Desktop, Web, Mobile"),
-        ComboboxItem::new("tailwind", "Tailwind v4").with_secondary("OKLCH tokens"),
-        ComboboxItem::new("tui", "vmux_ui::tui").with_secondary("Terminal renderer"),
+        ComboboxItem {
+            value: "rust".into(),
+            label: "Rust".into(),
+            secondary: Some("Systems & WASM".into()),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "bevy".into(),
+            label: "Bevy ECS".into(),
+            secondary: Some("Pure-data state".into()),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "dioxus".into(),
+            label: "Dioxus".into(),
+            secondary: Some("Desktop, Web, Mobile".into()),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "tailwind".into(),
+            label: "Tailwind v4".into(),
+            secondary: Some("OKLCH tokens".into()),
+            ..ComboboxItem::default()
+        },
+        ComboboxItem {
+            value: "tui".into(),
+            label: "vmux_ui::tui".into(),
+            secondary: Some("Terminal renderer".into()),
+            ..ComboboxItem::default()
+        },
     ];
 
     rsx! {
@@ -326,11 +375,21 @@ pub(super) fn ParityAdvancedSections() -> Element {
                             pressed_values: toggle_values(),
                             on_change: move |next| toggle_values.set(next),
                             items: vec![
-                                ToggleOption::new("bold", "Bold"),
-                                ToggleOption::new("italic", "Italic"),
                                 ToggleOption {
+                                    value: "bold".into(),
+                                    label: "Bold".into(),
+                                    ..ToggleOption::default()
+                                },
+                                ToggleOption {
+                                    value: "italic".into(),
+                                    label: "Italic".into(),
+                                    ..ToggleOption::default()
+                                },
+                                ToggleOption {
+                                    value: "code".into(),
+                                    label: "Code".into(),
                                     icon: Some(LineIcon::Terminal),
-                                    ..ToggleOption::new("code", "Code")
+                                    ..ToggleOption::default()
                                 },
                             ],
                         }

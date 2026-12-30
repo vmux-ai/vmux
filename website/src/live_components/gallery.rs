@@ -144,7 +144,7 @@ fn preset_options(locale: &VmuxLocale) -> Vec<SelectOptionItem> {
     ThemePreset::ALL
         .iter()
         .map(|preset| {
-            let id = preset.as_str();
+            let id = preset.as_ref();
             let label = locale.translate(&format!("schema-preset-{id}"));
             SelectOptionItem::from((id, label))
         })

@@ -1,5 +1,5 @@
 use crate::i18n::translate;
-use crate::scroll::ScrollIntoView;
+use crate::transport::HostEffect;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -29,7 +29,9 @@ pub fn ChoiceOptions(
     let item_prefix = id_prefix.unwrap_or_else(|| format!("choice-{}", current_scope_id().0));
     let scroll_prefix = item_prefix.clone();
     use_effect(use_reactive!(|(selected, scroll_prefix)| {
-        ScrollIntoView::nearest(&format!("{scroll_prefix}-{selected}"));
+        let _ = bool::from(HostEffect::ScrollIntoView {
+            element: format!("{scroll_prefix}-{selected}"),
+        });
     }));
     rsx! {
         div { class: if framed { "px-2 py-2" } else if compact { "" } else { "border-l-2 border-border-strong py-2 pl-3.5" },
@@ -82,32 +84,34 @@ pub enum ChoiceKey {
     Number(usize),
 }
 
-impl ChoiceKey {
-    pub fn of(event: &KeyboardEvent, numbers: bool) -> Option<Self> {
+impl TryFrom<(&KeyboardEvent, bool)> for ChoiceKey {
+    type Error = ();
+
+    fn try_from((event, numbers): (&KeyboardEvent, bool)) -> Result<Self, Self::Error> {
         let modifiers = event.modifiers();
         if event.data().is_composing() || modifiers.meta() || modifiers.alt() || modifiers.shift() {
-            return None;
+            return Err(());
         }
         let key = event.key();
         if key == Key::ArrowDown || modifiers.ctrl() && key == Key::Character("n".into()) {
-            return Some(Self::Next);
+            return Ok(Self::Next);
         }
         if key == Key::ArrowUp || modifiers.ctrl() && key == Key::Character("p".into()) {
-            return Some(Self::Previous);
+            return Ok(Self::Previous);
         }
         if key == Key::Enter && !modifiers.ctrl() {
-            return Some(Self::Submit);
+            return Ok(Self::Submit);
         }
         if !numbers || modifiers.ctrl() {
-            return None;
+            return Err(());
         }
         let Key::Character(number) = key else {
-            return None;
+            return Err(());
         };
-        let number = number.parse::<usize>().ok()?;
+        let number = number.parse::<usize>().map_err(|_| ())?;
         if !(1..=9).contains(&number) {
-            return None;
+            return Err(());
         }
-        Some(Self::Number(number - 1))
+        Ok(Self::Number(number - 1))
     }
 }

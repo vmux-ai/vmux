@@ -148,13 +148,13 @@ impl From<BarPosition> for ThemeStore {
 impl From<ThemeStore> for ThemePreset {
     fn from(store: ThemeStore) -> Self {
         if let Some(name) = store.tui_theme.as_deref()
-            && let Some(preset) = Self::parse(name)
+            && let Ok(preset) = name.parse::<Self>()
         {
             return preset;
         }
         if let Some(path) = store.config.as_deref()
             && let Ok(stored) = StoredPreferences::try_from(path)
-            && let Some(preset) = Self::parse(&stored.theme)
+            && let Ok(preset) = stored.theme.parse::<Self>()
         {
             return preset;
         }
@@ -195,7 +195,7 @@ impl TryFrom<ThemeStore> for () {
             prefs.sidebar_width = Some(width);
         }
         if let Some(preset) = store.pending_theme {
-            prefs.theme = preset.id().to_owned();
+            prefs.theme = preset.as_ref().to_owned();
         }
         if let Some(bar_position) = store.pending_bar_position {
             prefs.bar_position = bar_position;
@@ -211,20 +211,20 @@ impl TryFrom<ThemeStore> for () {
 impl From<ThemeStore> for Option<ThemePreset> {
     fn from(store: ThemeStore) -> Self {
         if let Some(name) = store.tui_theme.as_deref()
-            && let Some(preset) = ThemePreset::parse(name)
+            && let Ok(preset) = name.parse::<ThemePreset>()
         {
             return Some(preset);
         }
         let path = store.config.as_deref()?;
         let stored = StoredPreferences::try_from(path).ok()?;
-        ThemePreset::parse(&stored.theme)
+        stored.theme.parse::<ThemePreset>().ok()
     }
 }
 
 impl From<ThemeStore> for BarPosition {
     fn from(store: ThemeStore) -> Self {
         if let Some(value) = store.tui_bar.as_deref()
-            && let Some(position) = Self::parse(value)
+            && let Ok(position) = value.parse::<Self>()
         {
             return position;
         }
@@ -404,7 +404,7 @@ impl<'a> From<SharedSettings<'a>> for Option<ThemePreset> {
             extract_theme_scheme(themes, target)
                 .or_else(|| extract_theme_scheme(themes, "default"))
                 .or_else(|| extract_ron_string(themes, "color_scheme:"))
-                .and_then(ThemePreset::parse)
+                .and_then(|value| value.parse::<ThemePreset>().ok())
         });
         let mode = extract_balanced(settings.0, "appearance:", '(', ')').and_then(|block| {
             let idx = block.find("mode:")?;
@@ -419,11 +419,11 @@ impl<'a> From<SharedSettings<'a>> for Option<ThemePreset> {
             (!token.is_empty()).then_some(token)
         });
         match (preset, mode) {
-            (Some(p), Some("light")) => Some(p.for_scheme(true)),
-            (Some(p), Some("dark")) => Some(p.for_scheme(false)),
+            (Some(p), Some("light")) => Some(ThemePreset::from((p, true))),
+            (Some(p), Some("dark")) => Some(ThemePreset::from((p, false))),
             (Some(p), _) => Some(p),
-            (None, Some("light")) => Some(ThemePreset::default().for_scheme(true)),
-            (None, Some("dark")) => Some(ThemePreset::default().for_scheme(false)),
+            (None, Some("light")) => Some(ThemePreset::from((ThemePreset::default(), true))),
+            (None, Some("dark")) => Some(ThemePreset::from((ThemePreset::default(), false))),
             (None, _) => None,
         }
     }

@@ -3,12 +3,12 @@ use std::ops::Index;
 use super::BlockAnchor;
 
 pub(super) struct SourceLines<'a> {
-    source: &'a str,
-    starts: Vec<usize>,
+    pub(super) source: &'a str,
+    pub(super) starts: Vec<usize>,
 }
 
-impl<'a> SourceLines<'a> {
-    pub(super) fn new(source: &'a str) -> Self {
+impl<'a> From<&'a str> for SourceLines<'a> {
+    fn from(source: &'a str) -> Self {
         let mut starts = vec![0];
         for (index, byte) in source.bytes().enumerate() {
             if byte == b'\n' {
@@ -16,17 +16,6 @@ impl<'a> SourceLines<'a> {
             }
         }
         Self { source, starts }
-    }
-
-    pub(super) fn source(&self) -> &'a str {
-        self.source
-    }
-
-    pub(super) fn offset_to_line(&self, byte: usize) -> u32 {
-        match self.starts.binary_search(&byte) {
-            Ok(index) => index as u32,
-            Err(index) => index.saturating_sub(1) as u32,
-        }
     }
 }
 
@@ -53,13 +42,19 @@ pub(super) struct AnchorCandidate {
     pub(super) end: usize,
 }
 
-impl AnchorCandidate {
-    pub(super) fn extract(self, lines: &SourceLines<'_>, anchors: &mut Vec<BlockAnchor>) {
-        let source = lines.source();
-        if self.start >= self.end || self.end > source.len() {
-            return;
+impl TryFrom<(AnchorCandidate, &SourceLines<'_>)> for BlockAnchor {
+    type Error = ();
+
+    fn try_from((candidate, lines): (AnchorCandidate, &SourceLines<'_>)) -> Result<Self, ()> {
+        let source = lines.source;
+        if candidate.start >= candidate.end || candidate.end > source.len() {
+            return Err(());
         }
-        let line = lines.offset_to_line(self.end.saturating_sub(1));
+        let end_byte = candidate.end.saturating_sub(1);
+        let line = match lines.starts.binary_search(&end_byte) {
+            Ok(index) => index as u32,
+            Err(index) => index.saturating_sub(1) as u32,
+        };
         let idx = line as usize;
         let line_start = lines.starts.get(idx).copied().unwrap_or(0);
         let line_end = lines.starts.get(idx + 1).copied().unwrap_or(source.len());
@@ -68,26 +63,22 @@ impl AnchorCandidate {
             .unwrap_or_default()
             .trim_end_matches(['\r', '\n']);
         let line_trimmed_end = line_start + line_slice.trim_end().len();
-        if self.end < line_trimmed_end {
-            return;
+        if candidate.end < line_trimmed_end {
+            return Err(());
         }
-        let text_end = self.end.min(line_trimmed_end);
-        let seg_start = self.start.max(line_start);
+        let text_end = candidate.end.min(line_trimmed_end);
+        let seg_start = candidate.start.max(line_start);
         if seg_start >= text_end {
-            return;
+            return Err(());
         }
-        let Some(segment) = source.get(seg_start..text_end) else {
-            return;
-        };
-        let Some((before, candidate)) = segment.rsplit_once('^') else {
-            return;
-        };
-        if candidate.is_empty()
-            || !candidate.chars().all(|character| {
+        let segment = source.get(seg_start..text_end).ok_or(())?;
+        let (before, id) = segment.rsplit_once('^').ok_or(())?;
+        if id.is_empty()
+            || !id.chars().all(|character| {
                 character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
             })
         {
-            return;
+            return Err(());
         }
         let caret_pos = seg_start + before.len();
         let preceded_by_space = source
@@ -97,19 +88,13 @@ impl AnchorCandidate {
             .next_back()
             .is_some_and(char::is_whitespace);
         if !preceded_by_space {
-            return;
+            return Err(());
         }
-        if anchors
-            .iter()
-            .any(|anchor| anchor.line == line && anchor.id.eq_ignore_ascii_case(candidate))
-        {
-            return;
-        }
-        anchors.push(BlockAnchor {
-            id: candidate.to_string(),
+        Ok(Self {
+            id: id.to_string(),
             line,
             start: caret_pos,
             end: text_end,
-        });
+        })
     }
 }

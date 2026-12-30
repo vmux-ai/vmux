@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use vmux_ecs::UiPlugin;
 use vmux_transport::{ServiceInbound, ServiceRequest};
-use vmux_ui::tui::TuiPageRegistration;
+use vmux_ui::tui::{TuiPageRegistration, TuiPageRegistrationMount};
 
 pub use contract::{
     AgentOption, ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind,
@@ -48,10 +48,20 @@ impl Plugin for StartTuiPlugin {
                 ingest::StartIngestPlugin,
                 host::StartHostPlugin,
             ));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(START_PAGE_URL, Page),));
-        app.world_mut()
-            .spawn((TuiPageRegistration::subtree(SESSIONS_PAGE_URL, Page),));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: START_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
+        app.world_mut().spawn((
+            TuiPageRegistration {
+                url: SESSIONS_PAGE_URL,
+                owns_subtree: true,
+            },
+            TuiPageRegistrationMount(Page as fn() -> _),
+        ));
     }
 }
 
@@ -61,14 +71,18 @@ mod tests {
     use bevy_ecs::prelude::*;
     use vmux_ecs::KeyboardOwner;
     use vmux_ui::tui::prelude::*;
-    use vmux_ui::tui::{CellGrid, GridLayout, TuiSession, TuiTerminalInput};
+    use vmux_ui::tui::{CellGrid, TuiSession, TuiTerminalInput};
 
     #[test]
     fn question_mark_on_empty_composer_opens_help_picker_without_leaking_text() {
         let mut app = App::new();
         app.add_plugins((TuiPlugin::headless(80, 24), StartTuiPlugin))
             .add_systems(Startup, |mut commands: Commands| {
-                commands.spawn((TuiPage::new(Page), KeyboardOwner, Name::new("start")));
+                commands.spawn((
+                    (TuiPage::default(), TuiPageMount(Page as fn() -> _)),
+                    KeyboardOwner,
+                    Name::new("start"),
+                ));
             });
 
         app.update();
@@ -88,7 +102,7 @@ mod tests {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(app.world())
             .unwrap();
-        let screen = GridLayout::for_grid(grid).plain_text(grid);
+        let screen = String::from(grid);
         assert!(
             screen.contains("Enter") && screen.contains("Esc"),
             "Help picker modal should open on '?' when composer is empty:\n{screen}"

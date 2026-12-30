@@ -141,8 +141,16 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
                 SegmentedControl {
                     active: polarity_scheme(),
                     items: vec![
-                        SegmentedControlItem::new("light", "Light"),
-                        SegmentedControlItem::new("dark", "Dark"),
+                        SegmentedControlItem {
+                            id: "light".into(),
+                            label: "Light".into(),
+                            icon: None,
+                        },
+                        SegmentedControlItem {
+                            id: "dark".into(),
+                            label: "Dark".into(),
+                            icon: None,
+                        },
                     ],
                     onselect: move |next| polarity_scheme.set(next),
                 }
@@ -219,8 +227,16 @@ pub(super) fn DesignSystemGuidesSections() -> Element {
                 SegmentedControl {
                     active: matrix_scheme(),
                     items: vec![
-                        SegmentedControlItem::new("light", "Light"),
-                        SegmentedControlItem::new("dark", "Dark"),
+                        SegmentedControlItem {
+                            id: "light".into(),
+                            label: "Light".into(),
+                            icon: None,
+                        },
+                        SegmentedControlItem {
+                            id: "dark".into(),
+                            label: "Dark".into(),
+                            icon: None,
+                        },
                     ],
                     onselect: move |next| matrix_scheme.set(next),
                 }

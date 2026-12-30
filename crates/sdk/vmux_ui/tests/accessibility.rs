@@ -526,7 +526,7 @@ mod tui_accessibility {
     use vmux_ui::components::roving_tabindex::{RovingOrientation, RovingTabindex};
     use vmux_ui::primitives::{Column, Text};
     use vmux_ui::tui::{
-        CellGrid, GridLayout, Palette, TuiKeyCode, TuiKeyEvent, TuiPage, TuiPlugin, TuiSession,
+        CellGrid, Palette, TuiKeyCode, TuiKeyEvent, TuiPage, TuiPageMount, TuiPlugin, TuiSession,
         TuiTerminalInput,
     };
 
@@ -579,7 +579,7 @@ mod tui_accessibility {
             .query_filtered::<&CellGrid, With<TuiSession>>()
             .single(world)
             .expect("tui session grid");
-        GridLayout::for_grid(grid).plain_text(grid)
+        String::from(grid)
     }
 
     #[test]
@@ -588,7 +588,10 @@ mod tui_accessibility {
         app.add_plugins(TuiPlugin::headless(80, 24).with_palette(Palette::default()));
         app.world_mut().spawn((
             UiSurface::new("vmux://a11y-eb/", "ErrorBoundary", &[]),
-            TuiPage::new(TuiErrorBoundaryPage),
+            (
+                TuiPage::default(),
+                TuiPageMount(TuiErrorBoundaryPage as fn() -> _),
+            ),
         ));
         app.update();
         app.update();
@@ -602,7 +605,10 @@ mod tui_accessibility {
         app.add_plugins(TuiPlugin::headless(80, 24).with_palette(Palette::default()));
         app.world_mut().spawn((
             UiSurface::new("vmux://a11y-ft/", "FocusTrap", &[]),
-            TuiPage::new(TuiFocusAndRovingPage),
+            (
+                TuiPage::default(),
+                TuiPageMount(TuiFocusAndRovingPage as fn() -> _),
+            ),
         ));
         app.update();
         app.update();
@@ -611,7 +617,7 @@ mod tui_accessibility {
         assert!(initial.contains("open=true"), "tui:\n{initial}");
 
         app.world_mut()
-            .write_message(TuiTerminalInput::Key(TuiKeyEvent::new(TuiKeyCode::Esc)));
+            .write_message(TuiTerminalInput::Key(TuiKeyEvent::from(TuiKeyCode::Esc)));
         app.update();
         app.update();
         let after_esc = render_tui_text(&mut app);

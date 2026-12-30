@@ -7,7 +7,7 @@ use crate::components::composer::ComposerButton;
 use crate::components::progress::LoadingIcon;
 use crate::i18n::translate;
 use crate::icon::LineIcon;
-use crate::scroll::ScrollIntoView;
+use crate::transport::HostEffect;
 
 #[component]
 pub fn ConversationPrompt(
@@ -77,7 +77,7 @@ pub fn PromptSelection(
     };
     use_effect(use_reactive!(|reveal| {
         if let Some(id) = reveal {
-            ScrollIntoView::nearest(&id);
+            let _ = bool::from(HostEffect::ScrollIntoView { element: id });
         }
     }));
     rsx! {
@@ -93,7 +93,7 @@ pub fn PromptSelection(
             },
             onkeydown: move |event| {
                 if !numbered || disabled { return; }
-                let Some(ChoiceKey::Number(index)) = ChoiceKey::of(&event, true) else { return; };
+                let Ok(ChoiceKey::Number(index)) = ChoiceKey::try_from((&event, true)) else { return; };
                 let Some(option) = keyboard_options.get(index) else { return; };
                 if option.disabled { return; }
                 event.prevent_default();
