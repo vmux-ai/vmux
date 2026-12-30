@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit, Last, Plugin, PostUpdate, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
-    PluginGraphSnapshot, RuntimeTargetRow, SnapshotData, TracePage, TraceQuery,
+    PluginGraphSnapshot, RuntimeKind, RuntimeTargetRow, SnapshotData, TracePage, TraceQuery,
 };
 use vmux_ecs::cli::CliWake;
 use vmux_inspect::{
@@ -267,11 +267,11 @@ fn finish_capture(
         let runtime = capture
             .runtime
             .clone()
-            .unwrap_or_else(|| RuntimeTargetRow::from(&RuntimeIdentity::local_cli()));
+            .unwrap_or_else(|| RuntimeTargetRow::from(&RuntimeIdentity::from(RuntimeKind::Cli)));
         let graph = capture.graph.clone().unwrap_or_default();
         let snapshot = capture.snapshot.clone().unwrap_or_default();
         let trace = capture.trace.clone().unwrap_or_default();
-        let archive = PostMortemArchive::from_parts(runtime, graph, snapshot, trace);
+        let archive = PostMortemArchive::from((runtime, graph, snapshot, trace));
         if let Ok(bytes) = Vec::<u8>::try_from(&archive) {
             let _ = vmux_path::AtomicFile::write_private(&capture.path, &bytes);
         }

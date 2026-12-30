@@ -17,17 +17,6 @@ impl SecurePath {
         DirAllCreatedWithMode::try_from((path.as_ref(), Self::PRIVATE_DIR_MODE)).map(|_| ())
     }
 
-    pub fn ensure_private_parent(path: impl AsRef<Path>) -> io::Result<()> {
-        let Some(parent) = path
-            .as_ref()
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        else {
-            return Ok(());
-        };
-        Self::ensure_private_dir(parent)
-    }
-
     pub fn restrict_dir(path: impl AsRef<Path>) -> io::Result<()> {
         Self::set_mode(path, Self::PRIVATE_DIR_MODE)
     }
@@ -102,26 +91,6 @@ mod tests {
                 0o700
             );
         }
-    }
-
-    #[test]
-    fn ensure_private_parent_handles_nested_and_bare_paths() {
-        let root = tempfile::tempdir().unwrap();
-        let target = root.path().join("secrets/credentials.json");
-
-        SecurePath::ensure_private_parent(&target).unwrap();
-        assert!(root.path().join("secrets").is_dir());
-        #[cfg(unix)]
-        assert_eq!(
-            fs::metadata(root.path().join("secrets"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o700
-        );
-
-        SecurePath::ensure_private_parent(Path::new("standalone.json")).unwrap();
     }
 
     #[test]

@@ -80,14 +80,14 @@ impl From<&Path> for IsExecutable {
             return Self(false);
         }
         let pathext = WindowsEnvValue::from("PATHEXT").0;
-        Self(WindowsPathExt::new(pathext.as_deref()).matches_path(path))
+        Self::from((WindowsPathExt(pathext.as_deref()), path))
     }
 }
 
 impl From<(&Path, &str)> for ExecutableCandidates {
     fn from((directory, command): (&Path, &str)) -> Self {
         let pathext = WindowsEnvValue::from("PATHEXT").0;
-        Self(WindowsPathExt::new(pathext.as_deref()).candidates(directory, command))
+        Self::from((WindowsPathExt(pathext.as_deref()), directory, command))
     }
 }
 
@@ -97,15 +97,12 @@ impl From<()> for HomeDir {
         let homedrive = WindowsEnvValue::from("HOMEDRIVE").0;
         let homepath = WindowsEnvValue::from("HOMEPATH").0;
         let home = WindowsEnvValue::from("HOME").0;
-        Self(
-            WindowsHomeEnv {
-                userprofile: userprofile.as_deref(),
-                homedrive: homedrive.as_deref(),
-                homepath: homepath.as_deref(),
-                home: home.as_deref(),
-            }
-            .resolve(),
-        )
+        Self(Option::<PathBuf>::from(WindowsHomeEnv {
+            userprofile: userprofile.as_deref(),
+            homedrive: homedrive.as_deref(),
+            homepath: homepath.as_deref(),
+            home: home.as_deref(),
+        }))
     }
 }
 
@@ -138,7 +135,7 @@ impl From<()> for FallbackExecutableDirs {
 
 impl From<&str> for FileUrlPath {
     fn from(decoded: &str) -> Self {
-        let Some(raw) = WindowsPathValidator::from_file_url_path(decoded) else {
+        let Some(raw) = Option::<String>::from(WindowsPathValidator(decoded)) else {
             return Self(None);
         };
         let path = PathBuf::from(raw);

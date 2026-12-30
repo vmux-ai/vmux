@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 use std::convert::Infallible;
 
-use bevy_ecs::component::ComponentInfo;
+use bevy_ecs::component::{ComponentInfo, Components};
 use bevy_ecs::observer::Observer;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
+use bevy_reflect::TypeRegistry;
 use vmux_api::inspect::{
     EntitySummaryRow, SnapshotComponentEntry, SnapshotData, SnapshotEntityEntry,
     SnapshotResourceEntry,
@@ -29,11 +30,6 @@ impl Command for CaptureSnapshotCommand {
     fn apply(self, world: &mut World) -> Self::Out {
         let registry = world.get_resource::<AppTypeRegistry>().cloned();
         let guard = registry.as_ref().map(|reg| reg.read());
-        let entity_capture = SnapshotEntityCapture {
-            world,
-            registry: guard.as_deref(),
-            redaction: &self.redaction,
-        };
         let mut entities = Vec::new();
         let mut resources = Vec::new();
         let mut byte_size: u64 = 0;
@@ -58,7 +54,15 @@ impl Command for CaptureSnapshotCommand {
                 if resource_entities.contains(&entity) {
                     continue;
                 }
-                if let Some((item, size)) = entity_capture.capture(entity) {
+                let Ok(entity_ref) = world.get_entity(entity) else {
+                    continue;
+                };
+                if let Some((item, size)) = Option::from(SnapshotEntityCapture {
+                    entity_ref,
+                    components: world.components(),
+                    registry: guard.as_deref(),
+                    redaction: &self.redaction,
+                }) {
                     byte_size += size;
                     entities.push(item);
                 }
@@ -102,17 +106,24 @@ impl Command for CaptureSnapshotCommand {
 }
 
 struct SnapshotEntityCapture<'a> {
-    world: &'a World,
-    registry: Option<&'a bevy_reflect::TypeRegistry>,
+    entity_ref: EntityRef<'a>,
+    components: &'a Components,
+    registry: Option<&'a TypeRegistry>,
     redaction: &'a RedactionConfig,
 }
 
-impl SnapshotEntityCapture<'_> {
-    fn capture(&self, entity: Entity) -> Option<(SnapshotEntityEntry, u64)> {
-        let entity_ref = self.world.get_entity(entity).ok()?;
+impl From<SnapshotEntityCapture<'_>> for Option<(SnapshotEntityEntry, u64)> {
+    fn from(capture: SnapshotEntityCapture<'_>) -> Self {
+        let SnapshotEntityCapture {
+            entity_ref,
+            components: components_info,
+            registry,
+            redaction,
+        } = capture;
         if entity_ref.contains::<SnapshotRecord>() {
             return None;
         }
+        let entity = entity_ref.id();
         let name = entity_ref
             .get::<Name>()
             .map(|name| name.as_str().to_string())
@@ -127,7 +138,7 @@ impl SnapshotEntityCapture<'_> {
         let mut size = (key.len() + name.len()) as u64;
 
         for &comp_id in entity_ref.archetype().components() {
-            let Some(info) = self.world.components().get_info(comp_id) else {
+            let Some(info) = components_info.get_info(comp_id) else {
                 continue;
             };
             let full_name = info.name().to_string();
@@ -135,8 +146,8 @@ impl SnapshotEntityCapture<'_> {
             let value = String::from(SnapshotValueSource {
                 entity_ref,
                 info,
-                registry: self.registry,
-                redaction: self.redaction,
+                registry,
+                redaction,
             });
             size += (full_name.len() + value.len()) as u64;
             components.push(SnapshotComponentEntry {
@@ -177,7 +188,7 @@ impl SnapshotEntityCapture<'_> {
 struct SnapshotValueSource<'a> {
     entity_ref: EntityRef<'a>,
     info: &'a ComponentInfo,
-    registry: Option<&'a bevy_reflect::TypeRegistry>,
+    registry: Option<&'a TypeRegistry>,
     redaction: &'a RedactionConfig,
 }
 

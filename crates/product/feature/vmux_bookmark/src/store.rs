@@ -372,11 +372,15 @@ fn recover_failed_load(
         return;
     };
     let (entity, path) = *pending;
-    match vmux_path::AtomicFile::backup_regular(&path.0, 16 * 1024 * 1024, "ron.restore-failed") {
+    match vmux_path::AtomicFile::try_from((
+        path.0.as_path(),
+        16 * 1024 * 1024,
+        "ron.restore-failed",
+    )) {
         Ok(backup) => {
             warn!(
                 path = %path.0.display(),
-                backup = %backup.display(),
+                backup = %backup.as_ref().display(),
                 "bookmark store load did not complete; preserved original file and recovering with defaults"
             );
             state.phase = vmux_store::Phase::Ready;

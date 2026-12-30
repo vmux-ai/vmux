@@ -209,19 +209,21 @@ impl FrontmatterMetadata {
             editable,
         }
     }
+}
 
-    pub fn property_slot(&self, key: &str) -> FrontmatterSlot {
-        let Some(content_end) = self.content_end else {
-            return FrontmatterSlot::Missing;
+impl From<(&FrontmatterMetadata, &str)> for FrontmatterSlot {
+    fn from((metadata, key): (&FrontmatterMetadata, &str)) -> Self {
+        let Some(content_end) = metadata.content_end else {
+            return Self::Missing;
         };
-        if !self.editable {
-            return FrontmatterSlot::Uneditable;
+        if !metadata.editable {
+            return Self::Uneditable;
         }
         let key = key.trim();
         if !key.is_empty() {
-            for property in &self.properties {
+            for property in &metadata.properties {
                 if property.key.eq_ignore_ascii_case(key) {
-                    return FrontmatterSlot::Span {
+                    return Self::Span {
                         start: property.start,
                         end: property.end,
                         present: true,
@@ -229,7 +231,7 @@ impl FrontmatterMetadata {
                 }
             }
         }
-        FrontmatterSlot::Span {
+        Self::Span {
             start: content_end,
             end: content_end,
             present: false,

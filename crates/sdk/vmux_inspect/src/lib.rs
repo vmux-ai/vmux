@@ -119,7 +119,10 @@ impl Plugin for InspectProbePlugin {
             .next()
             .is_none()
         {
-            world.spawn((Name::new("Local runtime"), RuntimeIdentity::local_desktop()));
+            world.spawn((
+                Name::new("Local runtime"),
+                RuntimeIdentity::from(RuntimeKind::Desktop),
+            ));
         }
     }
 }
@@ -170,65 +173,35 @@ pub struct RuntimeIdentity {
     pub read_only: bool,
 }
 
+impl From<RuntimeKind> for RuntimeIdentity {
+    fn from(kind: RuntimeKind) -> Self {
+        let (prefix, label, target_profile) = match kind {
+            RuntimeKind::Desktop => ("desktop", "Desktop", "desktop"),
+            RuntimeKind::Service => ("service", "Service", "daemon"),
+            RuntimeKind::Cli => ("cli", "CLI", "cli"),
+            RuntimeKind::Mcp => ("mcp", "MCP", "mcp"),
+            RuntimeKind::Mobile => ("mobile", "Mobile", "mobile"),
+        };
+        let pid = process::id();
+        Self {
+            id: format!("{prefix}-{pid}"),
+            kind,
+            label: label.to_string(),
+            target_profile: target_profile.to_string(),
+            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
+            pid,
+            read_only: true,
+        }
+    }
+}
+
 impl RuntimeIdentity {
-    pub fn local_desktop() -> Self {
-        Self {
-            id: format!("desktop-{}", process::id()),
-            kind: RuntimeKind::Desktop,
-            label: "Desktop".to_string(),
-            target_profile: "desktop".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: process::id(),
-            read_only: true,
-        }
-    }
-
     pub fn local_service() -> Self {
-        Self {
-            id: format!("service-{}", process::id()),
-            kind: RuntimeKind::Service,
-            label: "Service".to_string(),
-            target_profile: "daemon".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn local_cli() -> Self {
-        Self {
-            id: format!("cli-{}", process::id()),
-            kind: RuntimeKind::Cli,
-            label: "CLI".to_string(),
-            target_profile: "cli".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: process::id(),
-            read_only: true,
-        }
-    }
-
-    pub fn local_mcp() -> Self {
-        Self {
-            id: format!("mcp-{}", process::id()),
-            kind: RuntimeKind::Mcp,
-            label: "MCP".to_string(),
-            target_profile: "mcp".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: process::id(),
-            read_only: true,
-        }
+        Self::from(RuntimeKind::Service)
     }
 
     pub fn local_mobile() -> Self {
-        Self {
-            id: format!("mobile-{}", process::id()),
-            kind: RuntimeKind::Mobile,
-            label: "Mobile".to_string(),
-            target_profile: "mobile".to_string(),
-            sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: process::id(),
-            read_only: true,
-        }
+        Self::from(RuntimeKind::Mobile)
     }
 }
 

@@ -49,15 +49,20 @@ impl FrontmatterEditor<'_> {
         let text = self.0;
         let original = edit.original_key.trim();
         let key = edit.key.trim();
-        if !edit.remove && !original.eq_ignore_ascii_case(key) && self.has_property(key) {
+        let metadata = FrontmatterMetadata::parse(text);
+        let has_property = metadata
+            .properties
+            .iter()
+            .any(|property| property.key.eq_ignore_ascii_case(key));
+        if !edit.remove && !original.eq_ignore_ascii_case(key) && has_property {
             return Err(FrontmatterEditError::PropertyExists(key.to_string()));
         }
-        let (start, end, present) = match FrontmatterMetadata::parse(text).property_slot(original) {
+        let (start, end, present) = match FrontmatterSlot::from((&metadata, original)) {
             FrontmatterSlot::Missing => {
                 if edit.remove {
                     return Ok(text.to_string());
                 }
-                let source = PropertySource(edit).render()?;
+                let source = String::try_from(PropertySource(edit))?;
                 return Ok(format!("---\n{source}---\n\n{text}"));
             }
             FrontmatterSlot::Uneditable => {
@@ -77,24 +82,19 @@ impl FrontmatterEditor<'_> {
             output.replace_range(start..end, "");
             return Ok(output);
         }
-        let source = PropertySource(edit).render()?;
+        let source = String::try_from(PropertySource(edit))?;
         output.replace_range(start..end, &source);
         Ok(output)
-    }
-
-    fn has_property(&self, key: &str) -> bool {
-        FrontmatterMetadata::parse(self.0)
-            .properties
-            .iter()
-            .any(|property| property.key.eq_ignore_ascii_case(key))
     }
 }
 
 struct PropertySource<'a>(&'a FrontmatterEdit<'a>);
 
-impl PropertySource<'_> {
-    fn render(&self) -> Result<String, FrontmatterEditError> {
-        let edit = self.0;
+impl TryFrom<PropertySource<'_>> for String {
+    type Error = FrontmatterEditError;
+
+    fn try_from(source: PropertySource<'_>) -> Result<Self, Self::Error> {
+        let edit = source.0;
         let key = edit.key.trim();
         if key.is_empty()
             || key.len() > 100
@@ -103,17 +103,30 @@ impl PropertySource<'_> {
         {
             return Err(FrontmatterEditError::InvalidKey);
         }
-        let clean = Self::clean_values(edit.values);
+        let quote = |value: &str| {
+            let escaped = value
+                .replace('\\', "\\\\")
+                .replace('"', "\\\"")
+                .replace(['\r', '\n'], " ");
+            format!("\"{escaped}\"")
+        };
+        let mut clean = Vec::new();
+        for value in edit.values {
+            let value = value.trim().replace(['\r', '\n'], " ");
+            if !value.is_empty() {
+                clean.push(value);
+            }
+        }
         match edit.kind {
             PropertyKind::Tags | PropertyKind::List => {
                 if clean.is_empty() {
                     return Ok(format!("{key}: []\n"));
                 }
-                let mut source = format!("{key}:\n");
+                let mut rendered = format!("{key}:\n");
                 for value in &clean {
-                    source.push_str(&format!("  - {}\n", Self::quote(value)));
+                    rendered.push_str(&format!("  - {}\n", quote(value)));
                 }
-                Ok(source)
+                Ok(rendered)
             }
             PropertyKind::Checkbox => {
                 let checked = clean
@@ -136,31 +149,12 @@ impl PropertySource<'_> {
                     } else {
                         format!("[[{value}]]")
                     };
-                Ok(format!("{key}: {}\n", Self::quote(&value)))
+                Ok(format!("{key}: {}\n", quote(&value)))
             }
             PropertyKind::Date | PropertyKind::Text => {
                 let value = clean.first().map(String::as_str).unwrap_or_default();
-                Ok(format!("{key}: {}\n", Self::quote(value)))
+                Ok(format!("{key}: {}\n", quote(value)))
             }
         }
-    }
-
-    fn quote(value: &str) -> String {
-        let escaped = value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace(['\r', '\n'], " ");
-        format!("\"{escaped}\"")
-    }
-
-    fn clean_values(values: &[String]) -> Vec<String> {
-        let mut clean = Vec::new();
-        for value in values {
-            let value = value.trim().replace(['\r', '\n'], " ");
-            if !value.is_empty() {
-                clean.push(value);
-            }
-        }
-        clean
     }
 }

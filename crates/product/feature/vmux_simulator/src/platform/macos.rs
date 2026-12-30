@@ -1,5 +1,5 @@
 use std::ffi::CStr;
-use std::process::{Child, Command, ExitStatus};
+use std::process::Command;
 use std::sync::OnceLock;
 
 use bevy_app::{App, Plugin};
@@ -8,12 +8,8 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSString, NSUUID};
 
+use super::HardwareKeyboardConfigured;
 use super::hid::{ProcessSimulatorEnv, SimulatorEnvConfig};
-use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
-use super::{
-    ChildInterrupted, HardwareKeyboardConfigured, InterruptedStatus, ProcessGroupConfigured,
-    ProcessGroupKilled,
-};
 #[cfg(feature = "ui")]
 use crate::ui::SimulatorPage;
 
@@ -35,9 +31,25 @@ impl TryFrom<(&str, bool)> for HardwareKeyboardConfigured {
 
     fn try_from((udid, enabled): (&str, bool)) -> Result<Self, String> {
         autoreleasepool(|_| {
-            let lookup = CoreSimulatorDevice { udid };
-            lookup.load_framework()?;
-            let device = lookup.find()?;
+            static LOADED: OnceLock<Result<(), String>> = OnceLock::new();
+            LOADED
+                .get_or_init(|| {
+                    let path = c"/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator";
+                    let handle =
+                        unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL) };
+                    if !handle.is_null() {
+                        return Ok(());
+                    }
+                    let error = unsafe { libc::dlerror() };
+                    if error.is_null() {
+                        return Err("could not load CoreSimulator".to_string());
+                    }
+                    Err(unsafe { CStr::from_ptr(error) }
+                        .to_string_lossy()
+                        .into_owned())
+                })
+                .clone()?;
+            let device = Retained::<AnyObject>::try_from(CoreSimulatorDevice { udid })?;
             let selector = sel!(setHardwareKeyboardEnabled:keyboardType:error:);
             if !device.class().responds_to(selector) {
                 return Err("CoreSimulator hardware keyboard control is unavailable".to_string());
@@ -57,39 +69,18 @@ impl TryFrom<(&str, bool)> for HardwareKeyboardConfigured {
     }
 }
 
-impl From<&Child> for ChildInterrupted {
-    fn from(child: &Child) -> Self {
-        UnixChild(child).interrupt();
-        Self(())
-    }
-}
-
-impl From<ExitStatus> for InterruptedStatus {
-    fn from(status: ExitStatus) -> Self {
-        Self(UnixExitStatus(status).was_interrupted())
-    }
-}
-
-impl From<&Child> for ProcessGroupKilled {
-    fn from(child: &Child) -> Self {
-        UnixChild(child).kill_process_group();
-        Self(())
-    }
-}
-
-impl From<&mut Command> for ProcessGroupConfigured {
-    fn from(command: &mut Command) -> Self {
-        UnixProcessGroup::OWN.configure(command);
-        Self(())
-    }
-}
-
 struct CoreSimulatorDevice<'a> {
     udid: &'a str,
 }
 
-impl CoreSimulatorDevice<'_> {
-    fn find(&self) -> Result<Retained<AnyObject>, String> {
+impl TryFrom<CoreSimulatorDevice<'_>> for Retained<AnyObject> {
+    type Error = String;
+
+    fn try_from(lookup: CoreSimulatorDevice<'_>) -> Result<Self, String> {
+        let format_error = |prefix: &str, error: Option<Retained<NSError>>| match error {
+            Some(error) => format!("{prefix}: {}", error.localizedDescription()),
+            None => prefix.to_string(),
+        };
         let class = AnyClass::get(c"SimServiceContext")
             .ok_or_else(|| "CoreSimulator service context is unavailable".to_string())?;
         if class
@@ -98,7 +89,27 @@ impl CoreSimulatorDevice<'_> {
         {
             return Err("CoreSimulator service context lookup is unavailable".to_string());
         }
-        let developer_directory = NSString::from_str(&Self::developer_directory()?);
+        let dev_dir = match SimulatorEnvConfig::from(ProcessSimulatorEnv).developer_dir_utf8 {
+            Some(path) => path,
+            None => {
+                let output = Command::new("xcode-select")
+                    .arg("--print-path")
+                    .output()
+                    .map_err(|error| format!("could not locate Xcode: {error}"))?;
+                if !output.status.success() {
+                    return Err(format!(
+                        "could not locate Xcode: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    ));
+                }
+                let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if path.is_empty() {
+                    return Err("xcode-select returned an empty developer directory".to_string());
+                }
+                path
+            }
+        };
+        let developer_directory = NSString::from_str(&dev_dir);
         let mut context_error: Option<Retained<NSError>> = None;
         let context: Option<Retained<AnyObject>> = unsafe {
             msg_send![
@@ -107,9 +118,8 @@ impl CoreSimulatorDevice<'_> {
                 error: &mut context_error
             ]
         };
-        let context = context.ok_or_else(|| {
-            Self::core_simulator_error("could not connect to CoreSimulator", context_error)
-        })?;
+        let context = context
+            .ok_or_else(|| format_error("could not connect to CoreSimulator", context_error))?;
         if !context
             .class()
             .responds_to(sel!(defaultDeviceSetWithError:))
@@ -120,7 +130,7 @@ impl CoreSimulatorDevice<'_> {
         let device_set: Option<Retained<AnyObject>> =
             unsafe { msg_send![&*context, defaultDeviceSetWithError: &mut device_set_error] };
         let device_set = device_set.ok_or_else(|| {
-            Self::core_simulator_error("could not load CoreSimulator devices", device_set_error)
+            format_error("could not load CoreSimulator devices", device_set_error)
         })?;
         if !device_set.class().responds_to(sel!(devices)) {
             return Err("CoreSimulator device listing is unavailable".to_string());
@@ -131,61 +141,12 @@ impl CoreSimulatorDevice<'_> {
                 continue;
             }
             let identifier: Option<Retained<NSUUID>> = unsafe { msg_send![&*device, UDID] };
-            if identifier.is_some_and(|identifier| identifier.UUIDString().to_string() == self.udid)
+            if identifier
+                .is_some_and(|identifier| identifier.UUIDString().to_string() == lookup.udid)
             {
                 return Ok(device.clone());
             }
         }
-        Err(format!("iOS Simulator {} is unavailable", self.udid))
-    }
-
-    fn developer_directory() -> Result<String, String> {
-        if let Some(path) = SimulatorEnvConfig::from(ProcessSimulatorEnv).developer_dir_utf8 {
-            return Ok(path);
-        }
-        let output = Command::new("xcode-select")
-            .arg("--print-path")
-            .output()
-            .map_err(|error| format!("could not locate Xcode: {error}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "could not locate Xcode: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if path.is_empty() {
-            return Err("xcode-select returned an empty developer directory".to_string());
-        }
-        Ok(path)
-    }
-
-    fn load_framework(&self) -> Result<(), String> {
-        static LOADED: OnceLock<Result<(), String>> = OnceLock::new();
-        LOADED
-            .get_or_init(|| {
-                let path =
-                    c"/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator";
-                let handle =
-                    unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL) };
-                if !handle.is_null() {
-                    return Ok(());
-                }
-                let error = unsafe { libc::dlerror() };
-                if error.is_null() {
-                    return Err("could not load CoreSimulator".to_string());
-                }
-                Err(unsafe { CStr::from_ptr(error) }
-                    .to_string_lossy()
-                    .into_owned())
-            })
-            .clone()
-    }
-
-    fn core_simulator_error(prefix: &str, error: Option<Retained<NSError>>) -> String {
-        match error {
-            Some(error) => format!("{prefix}: {}", error.localizedDescription()),
-            None => prefix.to_string(),
-        }
+        Err(format!("iOS Simulator {} is unavailable", lookup.udid))
     }
 }

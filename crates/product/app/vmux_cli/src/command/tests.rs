@@ -149,7 +149,7 @@ fn post_mortem_capture_writes_archive_from_live_app_before_exit() {
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("CLI runtime"),
-        vmux_inspect::RuntimeIdentity::local_cli(),
+        vmux_inspect::RuntimeIdentity::from(RuntimeKind::Cli),
         CliPostMortem(path.clone()),
     ));
     app.world_mut().spawn(CliArguments(vec!["vmux".into()]));
@@ -189,7 +189,7 @@ fn post_mortem_capture_defers_app_exit_until_ecs_schedules_complete() {
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("CLI runtime"),
-        vmux_inspect::RuntimeIdentity::local_cli(),
+        vmux_inspect::RuntimeIdentity::from(RuntimeKind::Cli),
         CliPostMortem(path.clone()),
     ));
     app.world_mut().spawn(CliArguments(vec!["vmux".into()]));

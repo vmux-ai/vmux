@@ -3,7 +3,9 @@ use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
-use vmux_api::inspect::{MutationActor, TraceBoundary, TraceQuery, WorldInspectQuery};
+use vmux_api::inspect::{
+    MutationActor, SnapshotDiff, TraceBoundary, TraceQuery, WorldInspectQuery,
+};
 use vmux_ecs::Uuid;
 use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
 
@@ -365,11 +367,10 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
         .unwrap()
         .result
         .unwrap();
-    let result = diff::SnapshotDiffer {
+    let result = SnapshotDiff::from(diff::SnapshotDiffer {
         before: &before_data,
         after: &after_data,
-    }
-    .compute();
+    });
 
     assert_eq!(result.added_entities.len(), 1);
     assert_eq!(result.added_entities[0].name, "Added");

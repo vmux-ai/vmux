@@ -1,13 +1,11 @@
+#[cfg(not(unix))]
 use std::process::{Child, Command, ExitStatus};
 
 use bevy_app::{App, Plugin};
 
-#[cfg(unix)]
-use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
-use super::{
-    ChildInterrupted, HardwareKeyboardConfigured, InterruptedStatus, ProcessGroupConfigured,
-    ProcessGroupKilled,
-};
+use super::HardwareKeyboardConfigured;
+#[cfg(not(unix))]
+use super::{ChildInterrupted, InterruptedStatus, ProcessGroupConfigured, ProcessGroupKilled};
 
 pub(crate) const SUPPORTS_CORE_SIMULATOR: bool = false;
 
@@ -25,46 +23,30 @@ impl TryFrom<(&str, bool)> for HardwareKeyboardConfigured {
     }
 }
 
+#[cfg(not(unix))]
 impl From<&Child> for ChildInterrupted {
-    fn from(child: &Child) -> Self {
-        #[cfg(unix)]
-        UnixChild(child).interrupt();
-        #[cfg(not(unix))]
-        let _ = child;
+    fn from(_child: &Child) -> Self {
         Self(())
     }
 }
 
+#[cfg(not(unix))]
 impl From<ExitStatus> for InterruptedStatus {
-    fn from(status: ExitStatus) -> Self {
-        #[cfg(unix)]
-        {
-            Self(UnixExitStatus(status).was_interrupted())
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = status;
-            Self(false)
-        }
+    fn from(_status: ExitStatus) -> Self {
+        Self(false)
     }
 }
 
+#[cfg(not(unix))]
 impl From<&Child> for ProcessGroupKilled {
-    fn from(child: &Child) -> Self {
-        #[cfg(unix)]
-        UnixChild(child).kill_process_group();
-        #[cfg(not(unix))]
-        let _ = child;
+    fn from(_child: &Child) -> Self {
         Self(())
     }
 }
 
+#[cfg(not(unix))]
 impl From<&mut Command> for ProcessGroupConfigured {
-    fn from(command: &mut Command) -> Self {
-        #[cfg(unix)]
-        UnixProcessGroup::OWN.configure(command);
-        #[cfg(not(unix))]
-        let _ = command;
+    fn from(_command: &mut Command) -> Self {
         Self(())
     }
 }

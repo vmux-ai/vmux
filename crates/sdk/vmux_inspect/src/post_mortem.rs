@@ -14,12 +14,21 @@ pub struct MobileInspectOptIn {
 #[derive(Clone, Debug)]
 pub struct PostMortemArchive(pub PostMortemSnapshot);
 
-impl PostMortemArchive {
-    pub fn from_parts(
-        mut runtime: RuntimeTargetRow,
-        graph: PluginGraphSnapshot,
-        snapshot: SnapshotData,
-        trace: TracePage,
+impl
+    From<(
+        RuntimeTargetRow,
+        PluginGraphSnapshot,
+        SnapshotData,
+        TracePage,
+    )> for PostMortemArchive
+{
+    fn from(
+        (mut runtime, graph, snapshot, trace): (
+            RuntimeTargetRow,
+            PluginGraphSnapshot,
+            SnapshotData,
+            TracePage,
+        ),
     ) -> Self {
         runtime.status = ConnectionStatus::OfflineSnapshot;
         runtime.read_only = true;
