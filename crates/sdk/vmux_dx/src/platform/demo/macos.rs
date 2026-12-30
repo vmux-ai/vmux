@@ -68,9 +68,9 @@ impl TryFrom<&ScreenshotRequest> for CapturedScreenshot {
         let output = Command::new("/usr/bin/swift")
             .arg(&script_path)
             .arg(&request.output)
-            .arg(request.format.as_str())
-            .arg(request.backdrop.as_str())
-            .arg(request.theme.as_str())
+            .arg(request.format.as_ref())
+            .arg(request.backdrop.as_ref())
+            .arg(request.theme.as_ref())
             .arg(request.padding.to_string())
             .arg(&request.app)
             .arg(backdrop_settle_ms.to_string())
@@ -94,7 +94,7 @@ impl TryFrom<&ScreenshotRequest> for CapturedScreenshot {
             .rev()
             .find(|line| line.starts_with("FRAME "))
             .ok_or("Studio screenshot helper did not report capture geometry")?;
-        CaptureFrame::parse_line(frame_line).map(Self)
+        CaptureFrame::try_from(frame_line).map(Self)
     }
 }
 

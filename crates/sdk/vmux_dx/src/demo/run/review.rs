@@ -280,14 +280,13 @@ impl
         let poster_str = poster.map(|p| p.display().to_string());
         let dir = ctx.out.join("keyframes").join(&demo.slug);
         if video.is_some() {
-            ReviewDirectory(&dir).create_all()?;
+            <()>::try_from(ReviewDirectory(&dir))?;
         }
         let bin = ctx
             .req
             .ffmpeg_bin
             .as_deref()
             .unwrap_or_else(|| Path::new("ffmpeg"));
-        let extractor = KeyframeExtractor(bin);
         let (mut available, mut frames) = (true, Vec::with_capacity(demo.chapters.len()));
         for (idx, ch) in demo.chapters.iter().enumerate() {
             let chapter_index = idx + 1;
@@ -295,7 +294,14 @@ impl
                 None => (poster_str.clone(), false),
                 Some(vp) => {
                     let dst = dir.join(format!("chapter-{chapter_index:02}.jpg"));
-                    if extractor.extract(&demo.slug, chapter_index, ch.start_sec, vp, &dst)? {
+                    if bool::try_from(KeyframeExtractor {
+                        bin,
+                        slug: demo.slug.as_str(),
+                        chapter_index,
+                        start_sec: ch.start_sec,
+                        video: vp,
+                        dst: dst.as_path(),
+                    })? {
                         (Some(dst.display().to_string()), true)
                     } else {
                         available = false;
@@ -424,7 +430,7 @@ impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
                 return Err(DemoReviewError::UnknownSlug(slug.to_owned()));
             }
         }
-        ReviewDirectory(&out).create_all()?;
+        <()>::try_from(ReviewDirectory(&out))?;
         let (mut ffmpeg_available, mut demos, mut screenshots) = (true, Vec::new(), Vec::new());
         for d in all_demos
             .iter()
@@ -441,7 +447,7 @@ impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
             .filter(|s| selected.is_empty() || selected.contains(s.slug.as_str()))
         {
             let path = res(Path::new(&s.output));
-            let (exists, bytes) = ReviewDirectory(&path).file_info();
+            let (exists, bytes) = <(bool, u64)>::from(ReviewDirectory(&path));
             if !exists && selected.contains(s.slug.as_str()) {
                 return Err(DemoReviewError::MissingMedia {
                     slug: s.slug.clone(),

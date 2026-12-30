@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::result;
 
 use super::super::Native;
@@ -5,19 +6,21 @@ use super::super::cef::CefManifest;
 use crate::Result;
 use crate::execution::Execution;
 use crate::platform::Host;
-use crate::project_config::DxProjectConfig;
+use crate::project_config::{DxProjectConfig, ProjectConfigKind};
 
 pub(crate) struct Doctor(pub(crate) Native);
 
-impl Doctor {
-    pub(crate) fn checks(&self) -> Result<Vec<(String, result::Result<String, String>)>> {
-        let config = DxProjectConfig::load(&self.0.checkout.root).ok();
+impl TryFrom<&Doctor> for Vec<(String, result::Result<String, String>)> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(doctor: &Doctor) -> Result<Self> {
+        let config = DxProjectConfig::load(&doctor.0.checkout.root).ok();
         let mut tools: Vec<(String, String)> = vec![
             ("CARGO_BIN".into(), "cargo".into()),
             ("RUSTUP_BIN".into(), "rustup".into()),
         ];
         if config.as_ref().is_none_or(|c| {
-            (c.project.kind == crate::project_config::ProjectConfigKind::Workspace)
+            (c.project.kind == ProjectConfigKind::Workspace)
                 || c.targets.web.is_some()
                 || c.targets.mobile.is_some()
         }) {
@@ -35,10 +38,10 @@ impl Doctor {
         {
             tools.push((cef.bundle_tool_env.clone(), cef.bundle_tool.clone()));
         }
-        let mut results = Vec::new();
+        let mut results = Self::new();
         for (key, name) in &tools {
-            let binary = self.0.get(key, name);
-            let mut command = self.0.command(&binary);
+            let binary = doctor.0.get(key, name);
+            let mut command = doctor.0.command(&binary);
             command.arg("--version");
             let status = match Execution::new(command).output_any(None) {
                 Ok(output) if output.status.success() => {
@@ -54,7 +57,7 @@ impl Doctor {
                 .and_then(|c| c.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()))
                 .is_some()
         {
-            let manifest = CefManifest(self.0.clone());
+            let manifest = CefManifest(doctor.0.clone());
             let status = manifest
                 .validate(&manifest.framework()?)
                 .map(|()| "verified".into())
@@ -63,10 +66,14 @@ impl Doctor {
         }
         Ok(results)
     }
+}
 
-    pub(crate) fn run(&self) -> Result<()> {
+impl TryFrom<Doctor> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(doctor: Doctor) -> Result<Self> {
         let mut missing = false;
-        for (name, status) in self.checks()? {
+        for (name, status) in Vec::<(String, result::Result<String, String>)>::try_from(&doctor)? {
             match status {
                 Ok(detail) => println!("{name}: {detail}"),
                 Err(error) => {

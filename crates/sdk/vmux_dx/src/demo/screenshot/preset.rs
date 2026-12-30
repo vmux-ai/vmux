@@ -1,8 +1,11 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use ron::extensions::Extensions;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+use vmux_path::BoundedFile;
 
 use crate::Result;
 
@@ -31,8 +34,10 @@ impl BackdropTheme {
             other => Err(format!("Unsupported theme '{other}'; expected dark or light").into()),
         }
     }
+}
 
-    pub fn as_str(self) -> &'static str {
+impl AsRef<str> for BackdropTheme {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Dark => "dark",
             Self::Light => "light",
@@ -42,7 +47,7 @@ impl BackdropTheme {
 
 impl fmt::Display for BackdropTheme {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.write_str(self.as_ref())
     }
 }
 
@@ -68,8 +73,10 @@ impl BackdropKind {
             _ => Ok((Self::Custom, Some(PathBuf::from(trimmed)))),
         }
     }
+}
 
-    pub fn as_str(self) -> &'static str {
+impl AsRef<str> for BackdropKind {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Os => "os",
             Self::Gradient => "gradient",
@@ -80,7 +87,7 @@ impl BackdropKind {
 
 impl fmt::Display for BackdropKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
+        formatter.write_str(self.as_ref())
     }
 }
 
@@ -91,22 +98,32 @@ pub enum StageArrangement {
     PrimaryWithColumn,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StagePage {
     pub url: String,
-    #[serde(default = "StagePage::default_kind")]
     pub kind: String,
 }
 
-impl StagePage {
-    pub fn browser(url: impl Into<String>) -> Self {
-        Self {
-            url: url.into(),
-            kind: Self::default_kind(),
+impl<'de> Deserialize<'de> for StagePage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct RawStagePage {
+            url: String,
+            #[serde(default)]
+            kind: Option<String>,
         }
+        let raw = RawStagePage::deserialize(deserializer)?;
+        Ok(Self {
+            url: raw.url,
+            kind: raw.kind.unwrap_or_else(|| "browser".to_owned()),
+        })
     }
+}
 
-    pub fn parse_spec(raw: &str) -> Result<Self> {
+impl TryFrom<&str> for StagePage {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(raw: &str) -> Result<Self> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Err("Page entry must not be empty".into());
@@ -123,11 +140,10 @@ impl StagePage {
                 kind: kind.to_ascii_lowercase(),
             });
         }
-        Ok(Self::browser(trimmed))
-    }
-
-    fn default_kind() -> String {
-        "browser".to_owned()
+        Ok(Self {
+            url: trimmed.to_owned(),
+            kind: "browser".to_owned(),
+        })
     }
 }
 
@@ -163,24 +179,41 @@ impl fmt::Display for CaptureTrigger {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConversationStage {
-    #[serde(default)]
     pub agent: AgentChoice,
     pub prompt: String,
-    #[serde(default)]
     pub capture_on: CaptureTrigger,
-    #[serde(default = "ConversationStage::default_timeout_ms")]
     pub timeout_ms: u64,
-    #[serde(default)]
     pub cwd: Option<PathBuf>,
 }
 
-impl ConversationStage {
-    fn default_timeout_ms() -> u64 {
-        DEFAULT_CONVERSATION_TIMEOUT_MS
+impl<'de> Deserialize<'de> for ConversationStage {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct RawConversationStage {
+            #[serde(default)]
+            agent: AgentChoice,
+            prompt: String,
+            #[serde(default)]
+            capture_on: CaptureTrigger,
+            #[serde(default)]
+            timeout_ms: Option<u64>,
+            #[serde(default)]
+            cwd: Option<PathBuf>,
+        }
+        let raw = RawConversationStage::deserialize(deserializer)?;
+        Ok(Self {
+            agent: raw.agent,
+            prompt: raw.prompt,
+            capture_on: raw.capture_on,
+            timeout_ms: raw.timeout_ms.unwrap_or(DEFAULT_CONVERSATION_TIMEOUT_MS),
+            cwd: raw.cwd,
+        })
     }
+}
 
+impl ConversationStage {
     pub fn resolve_agent(
         &self,
         override_agent: Option<&str>,
@@ -239,19 +272,10 @@ pub struct ScreenshotCatalog {
     pub presets: Vec<ScreenshotPreset>,
 }
 
-impl ScreenshotCatalog {
-    pub fn load(path: &Path) -> Result<Self> {
-        let content = vmux_path::BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024)
-            .map_err(|error| {
-                format!(
-                    "Failed to read screenshot preset catalog {}: {error}",
-                    path.display()
-                )
-            })?;
-        Self::parse(&content)
-    }
+impl TryFrom<&str> for ScreenshotCatalog {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn parse(source: &str) -> Result<Self> {
+    fn try_from(source: &str) -> Result<Self> {
         let catalog: Self = ron::Options::default()
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
@@ -260,6 +284,19 @@ impl ScreenshotCatalog {
             return Err("Screenshot preset catalog contains no presets".into());
         }
         Ok(catalog)
+    }
+}
+
+impl ScreenshotCatalog {
+    pub fn load(path: &Path) -> Result<Self> {
+        let content =
+            BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024).map_err(|error| {
+                format!(
+                    "Failed to read screenshot preset catalog {}: {error}",
+                    path.display()
+                )
+            })?;
+        Self::try_from(content.as_str())
     }
 
     pub fn find(&self, name: &str) -> Result<&ScreenshotPreset> {
@@ -336,8 +373,10 @@ impl ImageFormat {
             None => Err("Screenshot output path must end in .png, .jpg, or .jpeg".into()),
         }
     }
+}
 
-    pub fn as_str(self) -> &'static str {
+impl AsRef<str> for ImageFormat {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Png => "png",
             Self::Jpeg => "jpg",
@@ -353,8 +392,10 @@ pub struct CaptureFrame {
     pub height: u32,
 }
 
-impl CaptureFrame {
-    pub fn frame_window(window: Self, display: Self, padding: u32) -> Result<Self> {
+impl TryFrom<(Self, Self, u32)> for CaptureFrame {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((window, display, padding): (Self, Self, u32)) -> Result<Self> {
         if window.width == 0 || window.height == 0 {
             return Err("Target window has zero area".into());
         }
@@ -386,8 +427,12 @@ impl CaptureFrame {
             height,
         })
     }
+}
 
-    pub fn parse_line(line: &str) -> Result<Self> {
+impl TryFrom<&str> for CaptureFrame {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(line: &str) -> Result<Self> {
         let mut parts = line.split_whitespace();
         if parts.next() != Some("FRAME") {
             return Err(format!("Unexpected capture metadata: {line}").into());

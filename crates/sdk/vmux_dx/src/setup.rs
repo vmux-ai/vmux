@@ -189,7 +189,8 @@ fn run_health(
             "Verify development environment",
             move |checkout, env, _, _, _| {
                 let native = Native::new(checkout, env);
-                let checks = Doctor(native.clone()).checks()?;
+                let checks =
+                    Vec::<(String, Result<String, String>)>::try_from(&Doctor(native.clone()))?;
                 let hook_installed = GitHooks(native).is_installed();
                 HealthSummary {
                     platform: &step.platform,

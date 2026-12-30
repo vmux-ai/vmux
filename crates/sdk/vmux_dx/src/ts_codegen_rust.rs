@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::Path;
 
 use serde_json::{Map, Value};
+use vmux_path::BoundedFile;
 
 use crate::Result;
 use crate::fs_jobs::ReadDir;
@@ -21,16 +23,20 @@ const ATTR_PREFIXES: &[(&str, TsContractKind)] = &[
 
 pub(crate) struct RustContractScanner<'a>(pub(crate) &'a Path);
 
-impl RustContractScanner<'_> {
-    pub(crate) fn scan(&self) -> Result<Vec<TsContractSpec>> {
-        if !self.0.exists() {
-            return Err(format!("Rust contract path does not exist: {}", self.0.display()).into());
+impl TryFrom<RustContractScanner<'_>> for Vec<TsContractSpec> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(scanner: RustContractScanner<'_>) -> Result<Self> {
+        if !scanner.0.exists() {
+            return Err(
+                format!("Rust contract path does not exist: {}", scanner.0.display()).into(),
+            );
         }
         let mut files = Vec::new();
-        if self.0.is_file() {
-            files.push(self.0.to_path_buf());
+        if scanner.0.is_file() {
+            files.push(scanner.0.to_path_buf());
         } else {
-            let mut stack = vec![self.0.to_path_buf()];
+            let mut stack = vec![scanner.0.to_path_buf()];
             while let Some(dir) = stack.pop() {
                 let Ok(ReadDir(entries)) = ReadDir::try_from(dir) else {
                     continue;
@@ -50,15 +56,17 @@ impl RustContractScanner<'_> {
         files.sort();
         let mut sources = Vec::new();
         for file in files {
-            sources.push(vmux_path::BoundedFile::read_following_symlinks_to_string(
+            sources.push(BoundedFile::read_following_symlinks_to_string(
                 &file,
                 16 * 1024 * 1024,
             )?);
         }
         Ok(ParsedContracts::from(sources.as_slice()).0)
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl RustContractScanner<'_> {
     pub(crate) fn parse_source(source: &str) -> Vec<TsContractSpec> {
         ParsedContracts::from([source.to_string()].as_slice()).0
     }

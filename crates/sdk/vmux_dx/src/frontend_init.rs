@@ -1,8 +1,10 @@
 use std::env;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation};
+use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::Result;
 use crate::frontend::FrontendPackageManager;
@@ -27,35 +29,68 @@ pub(crate) struct FrontendInitPlan {
     pub(crate) vmux_toml_contents: String,
 }
 
-impl FrontendInitPlan {
-    pub(crate) fn build(root: &Path, explicit_dir: Option<&str>, force: bool) -> Result<Self> {
-        let frontend_rel_dir = FrontendDirLocator(root).detect(explicit_dir)?;
+impl TryFrom<(&Path, Option<&str>, bool)> for FrontendInitPlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, explicit_dir, force): (&Path, Option<&str>, bool)) -> Result<Self> {
+        let frontend_rel_dir = String::try_from(FrontendDirLocator { root, explicit_dir })?;
         let frontend_abs = if frontend_rel_dir == "." {
             root.to_path_buf()
         } else {
             root.join(&frontend_rel_dir)
         };
         let package_json_path = frontend_abs.join("package.json");
-        let raw_pkg = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            &package_json_path,
-            16 * 1024 * 1024,
-        )
-        .map_err(|error| format!("Cannot read {}: {error}", package_json_path.display()))?;
+        let raw_pkg =
+            BoundedFile::read_following_symlinks_to_string(&package_json_path, 16 * 1024 * 1024)
+                .map_err(|error| format!("Cannot read {}: {error}", package_json_path.display()))?;
         let mut pkg: Value = serde_json::from_str(&raw_pkg)
             .map_err(|error| format!("Invalid {}: {error}", package_json_path.display()))?;
-        let pm = FrontendPackageManager::detect(&frontend_abs, root);
-        let inspected = PackageJsonInspector(&pkg).inspect(&frontend_rel_dir, &frontend_abs, pm);
-        let project_name = FrontendDirLocator(root).project_name(&pkg);
+        let pm = FrontendPackageManager::from((frontend_abs.as_path(), root));
+        let inspected = InspectedFrontend::from((
+            PackageJsonInspector(&pkg),
+            frontend_rel_dir.as_str(),
+            frontend_abs.as_path(),
+            pm,
+        ));
+        let project_name = if let Ok(raw_cargo) = BoundedFile::read_following_symlinks_to_string(
+            root.join("Cargo.toml"),
+            16 * 1024 * 1024,
+        ) && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
+            && let Some(name) = parsed
+                .get("package")
+                .and_then(|pkg| pkg.get("name"))
+                .and_then(toml::Value::as_str)
+            && !name.trim().is_empty()
+        {
+            name.trim().to_owned()
+        } else if let Some(name) = pkg
+            .get("name")
+            .and_then(Value::as_str)
+            .map(|name| name.rsplit('/').next().unwrap_or(name).trim())
+            .filter(|cleaned| !cleaned.is_empty())
+        {
+            name.to_owned()
+        } else {
+            root.file_name()
+                .and_then(|name| name.to_str())
+                .filter(|name| !name.is_empty())
+                .unwrap_or("vmux_app")
+                .to_owned()
+        };
         let has_cargo_toml = ReadSymlinkMetadata::try_from(root.join("Cargo.toml")).is_ok();
-        let updated_package_json =
-            PackageJsonPatcher(&mut pkg).wire_sdk(&frontend_rel_dir, env!("CARGO_PKG_VERSION"))?;
-        let vmux_toml_contents = VmuxTomlUpdater {
+        let updated_package_json = Option::<String>::try_from(PackageJsonPatcher {
+            pkg: &mut pkg,
+            rel_dir: frontend_rel_dir.as_str(),
+            version: env!("CARGO_PKG_VERSION"),
+        })?;
+        let vmux_toml_contents = String::try_from(VmuxTomlUpdater {
             root,
             project_name: &project_name,
             has_cargo_toml,
             force,
-        }
-        .render(&frontend_rel_dir, &inspected)?;
+            rel_dir: frontend_rel_dir.as_str(),
+            inspected: &inspected,
+        })?;
         Ok(Self {
             root: root.to_path_buf(),
             project_name,
@@ -71,22 +106,28 @@ impl FrontendInitPlan {
             vmux_toml_contents,
         })
     }
+}
 
-    pub(crate) fn write(&self) -> Result<()> {
-        let vmux_toml = self.root.join("vmux.toml");
-        DxProjectConfig::from_toml(&self.vmux_toml_contents, &vmux_toml)?;
-        vmux_path::AtomicFile::write(&vmux_toml, self.vmux_toml_contents.as_bytes())?;
-        if let Some(updated_pkg) = &self.updated_package_json {
-            let pkg_path = if self.frontend_rel_dir == "." {
-                self.root.join("package.json")
+impl TryFrom<&FrontendInitPlan> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(plan: &FrontendInitPlan) -> Result<Self> {
+        let vmux_toml = plan.root.join("vmux.toml");
+        DxProjectConfig::from_toml(&plan.vmux_toml_contents, &vmux_toml)?;
+        AtomicFile::write(&vmux_toml, plan.vmux_toml_contents.as_bytes())?;
+        if let Some(updated_pkg) = &plan.updated_package_json {
+            let pkg_path = if plan.frontend_rel_dir == "." {
+                plan.root.join("package.json")
             } else {
-                self.root.join(&self.frontend_rel_dir).join("package.json")
+                plan.root.join(&plan.frontend_rel_dir).join("package.json")
             };
-            vmux_path::AtomicFile::write(&pkg_path, updated_pkg.as_bytes())?;
+            AtomicFile::write(&pkg_path, updated_pkg.as_bytes())?;
         }
         Ok(())
     }
+}
 
+impl FrontendInitPlan {
     pub(crate) fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
         if !CliFlag::from((invocation, "js")).0 {
             return Err("Specify --js to initialize [targets.frontend] in vmux.toml".into());
@@ -97,11 +138,11 @@ impl FrontendInitPlan {
             .map_or_else(env::current_dir, Ok)?;
         let dir = CliArgValue::from((invocation, "dir")).0;
         let force = CliFlag::from((invocation, "force")).0;
-        let plan = Self::build(&root, dir, force)?;
-        plan.write()?;
+        let plan = Self::try_from((root.as_path(), dir, force))?;
+        <()>::try_from(&plan)?;
         println!(
             "Initialized [targets.frontend] ({}, dir '{}') in {}",
-            plan.package_manager.label(),
+            plan.package_manager.as_ref(),
             plan.frontend_rel_dir,
             plan.root.join("vmux.toml").display()
         );
@@ -116,18 +157,24 @@ impl FrontendInitPlan {
     }
 }
 
-struct FrontendDirLocator<'a>(&'a Path);
+struct FrontendDirLocator<'a> {
+    root: &'a Path,
+    explicit_dir: Option<&'a str>,
+}
 
-impl FrontendDirLocator<'_> {
-    fn detect(&self, explicit_dir: Option<&str>) -> Result<String> {
-        if let Some(dir) = explicit_dir
+impl TryFrom<FrontendDirLocator<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(locator: FrontendDirLocator<'_>) -> Result<Self> {
+        if let Some(dir) = locator
+            .explicit_dir
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
             let candidate = if dir == "." {
-                self.0.to_path_buf()
+                locator.root.to_path_buf()
             } else {
-                self.0.join(dir)
+                locator.root.join(dir)
             };
             if ReadSymlinkMetadata::try_from(candidate.join("package.json")).is_err() {
                 return Err(format!(
@@ -140,9 +187,9 @@ impl FrontendDirLocator<'_> {
         }
         for candidate in CANDIDATE_DIRS {
             let path = if *candidate == "." {
-                self.0.join("package.json")
+                locator.root.join("package.json")
             } else {
-                self.0.join(candidate).join("package.json")
+                locator.root.join(candidate).join("package.json")
             };
             if ReadSymlinkMetadata::try_from(path).is_ok() {
                 return Ok((*candidate).to_owned());
@@ -150,36 +197,9 @@ impl FrontendDirLocator<'_> {
         }
         Err(format!(
             "No package.json found under '{}' (checked ., web, frontend, app, client); pass --dir <DIR>",
-            self.0.display()
+            locator.root.display()
         )
         .into())
-    }
-
-    fn project_name(&self, pkg: &Value) -> String {
-        if let Ok(raw_cargo) = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            self.0.join("Cargo.toml"),
-            16 * 1024 * 1024,
-        ) && let Ok(parsed) = toml::from_str::<toml::Table>(&raw_cargo)
-            && let Some(name) = parsed
-                .get("package")
-                .and_then(|pkg| pkg.get("name"))
-                .and_then(toml::Value::as_str)
-            && !name.trim().is_empty()
-        {
-            return name.trim().to_owned();
-        }
-        if let Some(name) = pkg.get("name").and_then(Value::as_str) {
-            let cleaned = name.rsplit('/').next().unwrap_or(name).trim();
-            if !cleaned.is_empty() {
-                return cleaned.to_owned();
-            }
-        }
-        self.0
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.is_empty())
-            .unwrap_or("vmux_app")
-            .to_owned()
     }
 }
 
@@ -193,14 +213,32 @@ struct InspectedFrontend {
 
 struct PackageJsonInspector<'a>(&'a Value);
 
-impl PackageJsonInspector<'_> {
-    fn inspect(
-        &self,
-        rel_dir: &str,
-        abs_dir: &Path,
-        pm: FrontendPackageManager,
-    ) -> InspectedFrontend {
-        let scripts = self.0.get("scripts").and_then(Value::as_object);
+impl
+    From<(
+        PackageJsonInspector<'_>,
+        &str,
+        &Path,
+        FrontendPackageManager,
+    )> for InspectedFrontend
+{
+    fn from(
+        (inspector, rel_dir, abs_dir, pm): (
+            PackageJsonInspector<'_>,
+            &str,
+            &Path,
+            FrontendPackageManager,
+        ),
+    ) -> Self {
+        let has_dependency = |name: &str| {
+            ["dependencies", "devDependencies"].iter().any(|section| {
+                inspector
+                    .0
+                    .get(*section)
+                    .and_then(Value::as_object)
+                    .is_some_and(|deps| deps.contains_key(name))
+            })
+        };
+        let scripts = inspector.0.get("scripts").and_then(Value::as_object);
         let dev_script = if scripts.is_some_and(|map| map.contains_key("dev")) {
             "dev"
         } else if scripts.is_some_and(|map| map.contains_key("start")) {
@@ -208,7 +246,7 @@ impl PackageJsonInspector<'_> {
         } else {
             "dev"
         };
-        let is_next = self.has_dependency("next");
+        let is_next = has_dependency("next");
         let dist_leaf = if is_next { ".next" } else { "dist" };
         let dist = if rel_dir == "." {
             dist_leaf.to_owned()
@@ -220,7 +258,7 @@ impl PackageJsonInspector<'_> {
         } else {
             "http://127.0.0.1:5173".to_owned()
         };
-        let has_ts = self.has_dependency("typescript")
+        let has_ts = has_dependency("typescript")
             || ReadSymlinkMetadata::try_from(abs_dir.join("tsconfig.json")).is_ok();
         let codegen_out = if has_ts || ReadSymlinkMetadata::try_from(abs_dir.join("src")).is_ok() {
             let file = if has_ts {
@@ -236,30 +274,28 @@ impl PackageJsonInspector<'_> {
         } else {
             None
         };
-        InspectedFrontend {
-            dev: pm.script_command(dev_script),
-            build: pm.script_command("build"),
+        let cmd_prefix: &'static str = pm.into();
+        Self {
+            dev: format!("{cmd_prefix} {dev_script}"),
+            build: format!("{cmd_prefix} build"),
             dist,
             url,
             codegen_out,
         }
     }
-
-    fn has_dependency(&self, name: &str) -> bool {
-        ["dependencies", "devDependencies"].iter().any(|section| {
-            self.0
-                .get(*section)
-                .and_then(Value::as_object)
-                .is_some_and(|deps| deps.contains_key(name))
-        })
-    }
 }
 
-struct PackageJsonPatcher<'a>(&'a mut Value);
+struct PackageJsonPatcher<'a> {
+    pkg: &'a mut Value,
+    rel_dir: &'a str,
+    version: &'a str,
+}
 
-impl PackageJsonPatcher<'_> {
-    fn wire_sdk(&mut self, rel_dir: &str, version: &str) -> Result<Option<String>> {
-        let Some(root) = self.0.as_object_mut() else {
+impl TryFrom<PackageJsonPatcher<'_>> for Option<String> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(patcher: PackageJsonPatcher<'_>) -> Result<Self> {
+        let Some(root) = patcher.pkg.as_object_mut() else {
             return Err("package.json root must be a JSON object".into());
         };
         let mut changed = false;
@@ -269,7 +305,10 @@ impl PackageJsonPatcher<'_> {
         if let Some(deps_map) = deps.as_object_mut()
             && !deps_map.contains_key("@vmux/sdk")
         {
-            deps_map.insert("@vmux/sdk".to_owned(), Value::String(format!("^{version}")));
+            deps_map.insert(
+                "@vmux/sdk".to_owned(),
+                Value::String(format!("^{}", patcher.version)),
+            );
             changed = true;
         }
         let scripts = root
@@ -278,7 +317,11 @@ impl PackageJsonPatcher<'_> {
         if let Some(scripts_map) = scripts.as_object_mut()
             && !scripts_map.contains_key("codegen")
         {
-            let src_arg = if rel_dir == "." { "src" } else { "../src" };
+            let src_arg = if patcher.rel_dir == "." {
+                "src"
+            } else {
+                "../src"
+            };
             scripts_map.insert(
                 "codegen".to_owned(),
                 Value::String(format!(
@@ -290,7 +333,7 @@ impl PackageJsonPatcher<'_> {
         if !changed {
             return Ok(None);
         }
-        let mut formatted = serde_json::to_string_pretty(&self.0)?;
+        let mut formatted = serde_json::to_string_pretty(&patcher.pkg)?;
         formatted.push('\n');
         Ok(Some(formatted))
     }
@@ -301,23 +344,30 @@ struct VmuxTomlUpdater<'a> {
     project_name: &'a str,
     has_cargo_toml: bool,
     force: bool,
+    rel_dir: &'a str,
+    inspected: &'a InspectedFrontend,
 }
 
-impl VmuxTomlUpdater<'_> {
-    fn render(&self, rel_dir: &str, inspected: &InspectedFrontend) -> Result<String> {
+impl TryFrom<VmuxTomlUpdater<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(updater: VmuxTomlUpdater<'_>) -> Result<Self> {
         let mut block = format!(
             "[targets.frontend]\ndir = {:?}\ndev = {:?}\nbuild = {:?}\ndist = {:?}\nurl = {:?}\n",
-            rel_dir, inspected.dev, inspected.build, inspected.dist, inspected.url
+            updater.rel_dir,
+            updater.inspected.dev,
+            updater.inspected.build,
+            updater.inspected.dist,
+            updater.inspected.url
         );
-        if let Some(out) = &inspected.codegen_out {
+        if let Some(out) = &updater.inspected.codegen_out {
             block.push_str(&format!("codegen_out = {out:?}\n"));
         }
-        let path = self.root.join("vmux.toml");
+        let path = updater.root.join("vmux.toml");
         if ReadSymlinkMetadata::try_from(path.clone()).is_ok() {
-            let existing =
-                vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
+            let existing = BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
             let parsed = DxProjectConfig::from_toml(&existing, &path)?;
-            if parsed.targets.frontend.is_some() && !self.force {
+            if parsed.targets.frontend.is_some() && !updater.force {
                 return Err(format!(
                     "{} already declares [targets.frontend]; pass --force to replace it",
                     path.display()
@@ -334,17 +384,17 @@ impl VmuxTomlUpdater<'_> {
                 return Ok(merged);
             }
         }
-        let service_section = if self.has_cargo_toml {
+        let service_section = if updater.has_cargo_toml {
             format!(
                 "[targets.service]\npackage = {:?}\nbin = {:?}\n\n",
-                self.project_name, self.project_name
+                updater.project_name, updater.project_name
             )
         } else {
-            String::new()
+            Self::new()
         };
         Ok(format!(
             "[project]\nname = {:?}\nkind = \"app\"\n\n{service_section}{block}",
-            self.project_name
+            updater.project_name
         ))
     }
 }
