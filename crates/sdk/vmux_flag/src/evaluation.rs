@@ -7,9 +7,8 @@ use sha2::{Digest, Sha256};
 use crate::FlagSet;
 use crate::model::{
     CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, Context, EnvOverrides, FlagEvaluated, FlagType,
-    LocalOverrides, Source, Spec, State, Value,
+    Index, LocalOverrides, Source, Spec, State, Value,
 };
-use crate::query::Flags;
 use crate::requests::{Exposure, RecordFlagExposureRequest, ValueChanged};
 use crate::rules::{CloudSnapshot, MatchOperator};
 
@@ -237,12 +236,17 @@ fn recompute(
 
 fn record_exposures(
     mut requests: MessageReader<RecordFlagExposureRequest>,
-    flags: Flags,
+    index: Option<Res<Index>>,
+    states: Query<&State>,
     mut writer: MessageWriter<Exposure>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(state) = flags.state(&request.key.0) else {
+        let Some(state) = index
+            .as_deref()
+            .and_then(|index| index.0.get(&request.key.0).copied())
+            .and_then(|entity| states.get(entity).ok())
+        else {
             continue;
         };
         let exposure = Exposure {

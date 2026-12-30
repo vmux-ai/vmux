@@ -2,12 +2,13 @@ use std::collections::HashSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::{Command, SystemState};
 use vmux_contract::WorkspaceKind;
 use vmux_contract::{ArchivedPage, ArchivedPagePosition, PageArchiveRequest};
 use vmux_ecs::page::ArchiveCaptureRequest;
 use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
-use super::TabArchiveLayout;
+use super::ResolveArchivePage;
 use super::topology;
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{CloseStackReason, CloseStackRequest, CloseStackSet, StackCommandSet};
@@ -75,18 +76,26 @@ pub(super) struct CapturePage {
     pub(super) operation: Entity,
 }
 
-fn stack_close(
-    mut reader: PopulatedMessageReader<CloseStackRequest>,
-    layout: TabArchiveLayout,
-    mut writer: MessageWriter<PageArchiveRequest>,
-) {
+fn stack_close(world: &mut World, state: &mut SystemState<MessageReader<CloseStackRequest>>) {
     let mut seen = HashSet::new();
-    for request in reader.read() {
-        if request.reason != CloseStackReason::ByUser || !seen.insert(request.stack) {
-            continue;
-        }
-        if let Some(archive) = layout.request_page(request.stack, false) {
-            writer.write(archive);
+    let stacks: Vec<Entity> = {
+        let Ok(mut reader) = state.get_mut(world) else {
+            return;
+        };
+        reader
+            .read()
+            .filter(|request| request.reason == CloseStackReason::ByUser)
+            .filter_map(|request| seen.insert(request.stack).then_some(request.stack))
+            .collect()
+    };
+    for stack in stacks {
+        if let Ok(Some(archive)) = (ResolveArchivePage {
+            stack,
+            include_empty: false,
+        })
+        .apply(world)
+        {
+            world.write_message(archive);
         }
     }
 }

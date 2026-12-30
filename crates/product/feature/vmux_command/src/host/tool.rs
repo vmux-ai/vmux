@@ -10,9 +10,9 @@ use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CommandCall,
-    CommandFallback, CompletedCliTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
-    UnclaimedToolInvocation,
+    AddedTool, CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall,
+    CliToolCompleted, CliToolSpawn, CommandCall, CompletedCliTool, QueryCall, QueryMessage,
+    ToolInputPlugin, ToolQueryPlugin, UnclaimedToolInvocation,
 };
 use vmux_transport::ServiceRequest;
 
@@ -163,23 +163,28 @@ fn apply_invocations(
 
 fn list_ui(
     invocations: Populated<(Entity, &CliInvocation), Added<AgentUiList>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
-        let mut request = responder.commands.spawn((
+        let mut request = commands.spawn((
             CliToolCall {
                 invocation: entity,
                 command: invocation.command.clone(),
-                json,
-                profile,
+                json: prepared.json,
+                profile: prepared.profile,
                 out_path: None,
             },
             QueryCall(AgentRequest::try_from(AgentPayload(&AgentListCommands))),
         ));
-        if let Some(anchor) = anchor {
+        if let Some(anchor) = prepared.anchor {
             request.insert(ProcessAnchor(anchor));
         }
     }
@@ -187,11 +192,16 @@ fn list_ui(
 
 fn invoke_ui(
     invocations: Populated<(Entity, &CliInvocation, &AgentUi), Added<AgentUi>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         let Some(command_id) = command
             .command_id
@@ -199,11 +209,12 @@ fn invoke_ui(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {
-            responder.fail(
-                entity,
-                json,
-                "missing UI command ID; run `vmux ui list` to inspect available commands".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "missing UI command ID; run `vmux ui list` to inspect available commands"
+                    .into(),
+            });
             continue;
         };
         let parsed = match &command.args {
@@ -213,18 +224,20 @@ fn invoke_ui(
         };
         match parsed {
             Ok(arguments) => {
-                let request = responder.spawn_tool(
-                    entity,
-                    &invocation.command,
-                    json,
-                    anchor,
-                    profile,
-                    command_id,
+                commands.queue(CliToolSpawn {
+                    invocation: entity,
+                    command: invocation.command.clone(),
+                    prepared,
+                    tool: command_id.to_string(),
                     arguments,
-                );
-                responder.commands.entity(request).insert(CommandFallback);
+                    fallback: true,
+                });
             }
-            Err(error) => responder.fail(entity, json, error),
+            Err(error) => commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error,
+            }),
         }
     }
 }

@@ -17,7 +17,7 @@ use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 
-use super::{PendingIoData, PendingIoFilter};
+use super::PendingIoFilter;
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
@@ -121,7 +121,7 @@ pub(in crate::worktree::checkout) struct RemoveJournal(pub PathBuf);
 pub(in crate::worktree::checkout) struct RemoveJournalOutcome(pub Result<(), String>);
 
 fn submit_references(
-    pending: Query<PendingIoData<References>, PendingIoFilter<ReferencesOutcome>>,
+    pending: Query<(Entity, &References, &OperationState), PendingIoFilter<ReferencesOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -168,7 +168,7 @@ fn submit_references(
 }
 
 fn submit_identify(
-    pending: Query<PendingIoData<Identify>, PendingIoFilter<IdentifyOutcome>>,
+    pending: Query<(Entity, &Identify, &OperationState), PendingIoFilter<IdentifyOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -199,7 +199,7 @@ fn submit_identify(
 }
 
 fn submit_run_command(
-    pending: Query<PendingIoData<RunCommand>, PendingIoFilter<RunCommandOutcome>>,
+    pending: Query<(Entity, &RunCommand, &OperationState), PendingIoFilter<RunCommandOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -228,7 +228,7 @@ fn submit_run_command(
 }
 
 fn submit_create(
-    pending: Query<PendingIoData<Create>, PendingIoFilter<CreateOutcome>>,
+    pending: Query<(Entity, &Create, &OperationState), PendingIoFilter<CreateOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -263,7 +263,7 @@ fn submit_create(
 }
 
 fn submit_acquire(
-    pending: Query<PendingIoData<Acquire>, PendingIoFilter<AcquireOutcome>>,
+    pending: Query<(Entity, &Acquire, &OperationState), PendingIoFilter<AcquireOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -292,7 +292,7 @@ fn submit_acquire(
 }
 
 fn submit_write_journal(
-    pending: Query<PendingIoData<WriteJournal>, PendingIoFilter<WriteJournalOutcome>>,
+    pending: Query<(Entity, &WriteJournal, &OperationState), PendingIoFilter<WriteJournalOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -330,7 +330,10 @@ fn submit_write_journal(
 }
 
 fn submit_remove_journal(
-    pending: Query<PendingIoData<RemoveJournal>, PendingIoFilter<RemoveJournalOutcome>>,
+    pending: Query<
+        (Entity, &RemoveJournal, &OperationState),
+        PendingIoFilter<RemoveJournalOutcome>,
+    >,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

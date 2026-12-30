@@ -11,8 +11,8 @@ use vmux_ecs::{IoTask, TaskError};
 use vmux_time::Clock;
 
 use crate::{
-    CacheCancel, CacheClient, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription,
-    FetchPending, InvalidateTag, Phase, Policy, QueryCachePlugin,
+    CacheCancel, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription, FetchPending,
+    InvalidateTag, Phase, Policy, QueryCachePlugin,
 };
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
@@ -104,20 +104,32 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         .add_systems(Update, sync_fetch);
 
     app.world_mut()
-        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
-            client.fetch(GreetingKey("vmux".into()));
-            client.fetch(GreetingKey("vmux".into()));
-        })
+        .run_system_once(
+            |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
+                writer.write(CacheFetch::from(GreetingKey("vmux".into())));
+                writer.write(CacheFetch::from(GreetingKey("vmux".into())));
+            },
+        )
         .unwrap();
     app.update();
     app.update();
 
     let (phase, value, revision) = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            let (phase, value, meta) = client.entry(&GreetingKey("vmux".into())).unwrap();
-            (phase, value.cloned(), meta.revision)
-        })
+        .run_system_once(
+            |entries: Query<(
+                &GreetingKey,
+                &Phase,
+                Option<&Greeting>,
+                &CacheMeta<Greeting>,
+            )>| {
+                entries
+                    .iter()
+                    .find(|(key, _, _, _)| **key == GreetingKey("vmux".into()))
+                    .map(|(_, phase, value, meta)| (*phase, value.cloned(), meta.revision))
+                    .unwrap()
+            },
+        )
         .unwrap();
     assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Hello, vmux #1!".into())));
@@ -131,9 +143,11 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
     );
 
     app.world_mut()
-        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
-            client.fetch(GreetingKey("vmux".into()));
-        })
+        .run_system_once(
+            |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
+                writer.write(CacheFetch::from(GreetingKey("vmux".into())));
+            },
+        )
         .unwrap();
     app.update();
     assert_eq!(
@@ -148,19 +162,31 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         .resource::<Clock>()
         .advance(Duration::from_millis(31_000));
     app.world_mut()
-        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
-            client.fetch(GreetingKey("vmux".into()));
-        })
+        .run_system_once(
+            |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
+                writer.write(CacheFetch::from(GreetingKey("vmux".into())));
+            },
+        )
         .unwrap();
     app.update();
     app.update();
 
     let (phase, value, revision) = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            let (phase, value, meta) = client.entry(&GreetingKey("vmux".into())).unwrap();
-            (phase, value.cloned(), meta.revision)
-        })
+        .run_system_once(
+            |entries: Query<(
+                &GreetingKey,
+                &Phase,
+                Option<&Greeting>,
+                &CacheMeta<Greeting>,
+            )>| {
+                entries
+                    .iter()
+                    .find(|(key, _, _, _)| **key == GreetingKey("vmux".into()))
+                    .map(|(_, phase, value, meta)| (*phase, value.cloned(), meta.revision))
+                    .unwrap()
+            },
+        )
         .unwrap();
     assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Hello, vmux #2!".into())));
@@ -180,9 +206,11 @@ fn async_io_task_resolves_directly_into_value_component() {
         .add_systems(Update, async_fetch);
 
     app.world_mut()
-        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
-            client.fetch(GreetingKey("async".into()));
-        })
+        .run_system_once(
+            |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
+                writer.write(CacheFetch::from(GreetingKey("async".into())));
+            },
+        )
         .unwrap();
 
     wait_until(&mut app, |world| {
@@ -193,8 +221,11 @@ fn async_io_task_resolves_directly_into_value_component() {
 
     let value = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            client.data(&GreetingKey("async".into())).cloned()
+        .run_system_once(|entries: Query<(&GreetingKey, Option<&Greeting>)>| {
+            entries
+                .iter()
+                .find(|(key, _)| **key == GreetingKey("async".into()))
+                .and_then(|(_, value)| value.cloned())
         })
         .unwrap();
     assert_eq!(value, Some(Greeting("Async async #1".into())));
@@ -239,10 +270,15 @@ fn retry_backoff_recovers_after_transient_errors() {
     app.update();
     let (phase, error) = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            let (phase, _, meta) = client.entry(&GreetingKey("flaky".into())).unwrap();
-            (phase, meta.error.clone())
-        })
+        .run_system_once(
+            |entries: Query<(&GreetingKey, &Phase, &CacheMeta<Greeting>)>| {
+                entries
+                    .iter()
+                    .find(|(key, _, _)| **key == GreetingKey("flaky".into()))
+                    .map(|(_, phase, meta)| (*phase, meta.error.clone()))
+                    .unwrap()
+            },
+        )
         .unwrap();
     assert_eq!(phase, Phase::Pending);
     assert_eq!(error.as_deref(), Some("temporary failure #1"));
@@ -268,10 +304,20 @@ fn retry_backoff_recovers_after_transient_errors() {
 
     let (phase, value, error) = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            let (phase, value, meta) = client.entry(&GreetingKey("flaky".into())).unwrap();
-            (phase, value.cloned(), meta.error.clone())
-        })
+        .run_system_once(
+            |entries: Query<(
+                &GreetingKey,
+                &Phase,
+                Option<&Greeting>,
+                &CacheMeta<Greeting>,
+            )>| {
+                entries
+                    .iter()
+                    .find(|(key, _, _, _)| **key == GreetingKey("flaky".into()))
+                    .map(|(_, phase, value, meta)| (*phase, value.cloned(), meta.error.clone()))
+                    .unwrap()
+            },
+        )
         .unwrap();
     assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Recovered flaky on #3".into())));
@@ -343,8 +389,12 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     app.update();
     let phase = app
         .world_mut()
-        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
-            client.entry(&GreetingKey("tagged".into())).unwrap().0
+        .run_system_once(|entries: Query<(&GreetingKey, &Phase)>| {
+            entries
+                .iter()
+                .find(|(key, _)| **key == GreetingKey("tagged".into()))
+                .map(|(_, phase)| *phase)
+                .unwrap()
         })
         .unwrap();
     assert_eq!(phase, Phase::Ready);

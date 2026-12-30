@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_flag::{
     ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, CloudFlagRule, CloudSnapshot,
-    EnvOverrides, FlagError, FlagOverrideSyncPlugin, FlagPlugin, FlagType, Flags, Index, Key, Kind,
+    EnvOverrides, FlagError, FlagOverrideSyncPlugin, FlagPlugin, FlagType, Index, Key, Kind,
     LocalOverrides, OverrideFailed, OverrideStore, RegisterFlagRequest,
     SetLocalFlagOverrideRequest, Source, Spec, State, Value, ValueChanged,
 };
@@ -72,10 +72,16 @@ impl OverrideSyncFixture {
         let target = key.to_string();
         self.app
             .world_mut()
-            .run_system_once(move |flags: Flags| SnapshotRead {
-                enabled: flags.enabled(&target),
-                value: flags.value(&target).cloned(),
-                source: flags.source(&target),
+            .run_system_once(move |index: Option<Res<Index>>, states: Query<&State>| {
+                let state = index
+                    .as_deref()
+                    .and_then(|index| index.0.get(&target).copied())
+                    .and_then(|entity| states.get(entity).ok());
+                SnapshotRead {
+                    enabled: state.is_some_and(|state| state.enabled),
+                    value: state.map(|state| state.value.clone()),
+                    source: state.map(|state| state.source),
+                }
             })
             .expect("read flag")
     }

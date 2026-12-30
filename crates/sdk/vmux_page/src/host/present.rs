@@ -4,6 +4,7 @@ use bevy_ecs::prelude::NonSend;
 use bevy_ecs::prelude::{
     Changed, ChildOf, Entity, Has, IntoScheduleConfigs, Populated, Query, Single, With,
 };
+use bevy_window::{PrimaryWindow, Window};
 use vmux_ecs::UiIpcReady;
 use vmux_flex::ComputedNode;
 
@@ -11,7 +12,6 @@ use vmux_flex::ComputedNode;
 use super::native;
 use super::{
     BackendMode, HostedPage, PageAppearance, PageBounds, PageHostSet, PageLifecycle, PageRoot,
-    TargetWindows,
 };
 
 pub(super) struct PageHostPresentPlugin;
@@ -43,7 +43,8 @@ fn sync_bounds(
         ),
         (With<HostedPage>, With<UiIpcReady>),
     >,
-    windows: TargetWindows,
+    windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
+    parents: Query<&ChildOf>,
     mode: Single<&BackendMode>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
 ) {
@@ -53,10 +54,21 @@ fn sync_bounds(
         {
             PageBounds::from(node)
         } else {
-            let Some(window) = windows
-                .target(child_of, is_root)
-                .and_then(|id| windows.get(id))
-            else {
+            let mut target = None;
+            let mut current = child_of.map(ChildOf::parent);
+            while let Some(candidate) = current {
+                if windows.contains(candidate) {
+                    target = Some(candidate);
+                    break;
+                }
+                current = parents.get(candidate).ok().map(ChildOf::parent);
+            }
+            if target.is_none() && is_root {
+                target = windows
+                    .iter()
+                    .find_map(|(id, _, is_primary)| is_primary.then_some(id));
+            }
+            let Some((_, window, _)) = target.and_then(|id| windows.get(id).ok()) else {
                 continue;
             };
             PageBounds::from(window)

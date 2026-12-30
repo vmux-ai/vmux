@@ -5,7 +5,8 @@ use bevy_ecs::prelude::{
     ChildOf, Commands, Discard, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter, Name,
     NonSend, NonSendMut, On, Populated, Query, ResMut, Single, With, Without,
 };
-use bevy_window::PrimaryWindow;
+use bevy_ecs::query::QueryData;
+use bevy_window::{PrimaryWindow, Window};
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
 use vmux_ecs::UiPageReady;
@@ -19,7 +20,7 @@ pub use components::{
     AttachHostedPage, HostedPage, PageAppearance, PageBounds, PageFocusRequest, PageHostConfig,
     PageHostMode, PageHostSet, PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
-use components::{BackendMode, RegisteredPermissions, TargetWindows};
+use components::{BackendMode, RegisteredPermissions};
 use interaction::PageHostInteractionPlugin;
 use present::PageHostPresentPlugin;
 
@@ -230,27 +231,29 @@ fn on_discard(trigger: On<Discard<HostedPage>>, mut catalog: NonSendMut<crate::P
     catalog.hosted.remove(&trigger.event_target());
 }
 
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct MountPage {
+    entity: Entity,
+    hosted: &'static HostedPage,
+    child_of: Option<&'static ChildOf>,
+    computed: Option<&'static ComputedNode>,
+    stylesheet: Option<&'static PageStylesheet>,
+    asset_dir: Option<&'static FilePath>,
+    appearance: &'static PageAppearance,
+    generation: &'static mut UiIpcGeneration,
+    revision: &'static mut UiIpcNavigationRevision,
+    epoch: &'static mut UiIpcEpoch,
+    bounds: &'static mut PageBounds,
+    lifecycle: &'static mut PageLifecycle,
+    is_root: Has<PageRoot>,
+    blocked: Has<UiIpcBlocked>,
+}
+
 fn mount(
-    mut pages: Query<
-        (
-            Entity,
-            &HostedPage,
-            Option<&ChildOf>,
-            Option<&ComputedNode>,
-            Option<&PageStylesheet>,
-            Option<&FilePath>,
-            &PageAppearance,
-            &mut UiIpcGeneration,
-            &mut UiIpcNavigationRevision,
-            &mut UiIpcEpoch,
-            &mut PageBounds,
-            &mut PageLifecycle,
-            Has<PageRoot>,
-            Has<UiIpcBlocked>,
-        ),
-        Without<UiIpcReady>,
-    >,
-    windows: TargetWindows,
+    mut pages: Query<MountPage, Without<UiIpcReady>>,
+    windows: Query<(Entity, &Window, Has<PrimaryWindow>)>,
+    parents: Query<&ChildOf>,
     mode: Single<&BackendMode>,
     #[cfg(native_host)] catalog: NonSend<crate::PageCatalog>,
     #[cfg(native_host)] proxy: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
@@ -258,31 +261,29 @@ fn mount(
     mut commands: Commands,
 ) {
     let native = mode.0;
-    for (
-        entity,
-        hosted,
-        child_of,
-        computed,
-        stylesheet,
-        asset_dir,
-        appearance,
-        mut generation,
-        mut revision,
-        mut epoch,
-        mut bounds,
-        mut lifecycle,
-        is_root,
-        blocked,
-    ) in &mut pages
-    {
-        let target_window = windows.target(child_of, is_root);
-        let resolved_bounds = computed
+    for mut page in &mut pages {
+        let mut target_window = None;
+        let mut current = page.child_of.map(ChildOf::parent);
+        while let Some(candidate) = current {
+            if windows.contains(candidate) {
+                target_window = Some(candidate);
+                break;
+            }
+            current = parents.get(candidate).ok().map(ChildOf::parent);
+        }
+        if target_window.is_none() && page.is_root {
+            target_window = windows
+                .iter()
+                .find_map(|(id, _, is_primary)| is_primary.then_some(id));
+        }
+        let resolved_bounds = page
+            .computed
             .filter(|node| !vmux_flex::NodeRect::from(*node).is_empty())
             .map(PageBounds::from)
             .or_else(|| {
                 target_window
-                    .and_then(|window| windows.get(window))
-                    .map(PageBounds::from)
+                    .and_then(|window| windows.get(window).ok())
+                    .map(|(_, window, _)| PageBounds::from(window))
             })
             .unwrap_or(PageBounds {
                 left: 0.0,
@@ -290,59 +291,66 @@ fn mount(
                 width: 800.0,
                 height: 600.0,
             });
-        let next_generation = generation.0.wrapping_add(1).max(1);
+        let next_generation = page.generation.0.wrapping_add(1).max(1);
         #[cfg(native_host)]
         if native {
-            if native_pages.renderer.pages.contains_key(&entity) {
+            if native_pages.renderer.pages.contains_key(&page.entity) {
                 continue;
             }
             let Some(window_entity) = target_window else {
                 continue;
             };
-            let Some(page) = catalog.hosted(entity) else {
+            let Some(page_def) = catalog.hosted(page.entity) else {
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
             match native_pages.mount_page(native::NativePageMount {
-                entity,
+                entity: page.entity,
                 window: window_entity,
-                page,
+                page: page_def,
                 bounds: resolved_bounds,
-                appearance: *appearance,
-                interactive: !blocked,
+                appearance: *page.appearance,
+                interactive: !page.blocked,
                 generation: next_generation,
-                stylesheet: stylesheet.map(|sheet| sheet.0.clone()),
-                asset_directory: asset_dir.map(|path| path.as_ref().to_path_buf()),
+                stylesheet: page.stylesheet.map(|sheet| sheet.0.clone()),
+                asset_directory: page.asset_dir.map(|path| path.as_ref().to_path_buf()),
                 proxy: event_proxy,
             }) {
                 Ok((nav_rev, webview_state)) => {
                     let ipc_epoch = webview_state.interactive.ipc_epoch.max(1);
-                    generation.0 = next_generation;
-                    revision.0 = nav_rev;
-                    epoch.0 = ipc_epoch;
-                    *bounds = resolved_bounds;
-                    lifecycle.mounted = true;
-                    lifecycle.mount_generation = next_generation;
-                    lifecycle.navigation_revision = nav_rev;
+                    page.generation.0 = next_generation;
+                    page.revision.0 = nav_rev;
+                    page.epoch.0 = ipc_epoch;
+                    *page.bounds = resolved_bounds;
+                    page.lifecycle.mounted = true;
+                    page.lifecycle.mount_generation = next_generation;
+                    page.lifecycle.navigation_revision = nav_rev;
                     commands
-                        .entity(entity)
+                        .entity(page.entity)
                         .try_insert((webview_state, UiIpcReady));
                 }
                 Err(error) => {
-                    tracing::debug!("vmux_page: deferring mount for {entity:?}: {error}");
+                    tracing::debug!("vmux_page: deferring mount for {:?}: {error}", page.entity);
                 }
             }
             continue;
         }
-        let _ = (hosted, stylesheet, asset_dir, appearance, blocked, native);
-        generation.0 = next_generation;
-        revision.0 = revision.0.max(1);
-        epoch.0 = epoch.0.max(1);
-        *bounds = resolved_bounds;
-        lifecycle.mounted = true;
-        lifecycle.mount_generation = next_generation;
-        lifecycle.navigation_revision = revision.0;
-        commands.entity(entity).try_insert(UiIpcReady);
+        let _ = (
+            page.hosted,
+            page.stylesheet,
+            page.asset_dir,
+            page.appearance,
+            page.blocked,
+            native,
+        );
+        page.generation.0 = next_generation;
+        page.revision.0 = page.revision.0.max(1);
+        page.epoch.0 = page.epoch.0.max(1);
+        *page.bounds = resolved_bounds;
+        page.lifecycle.mounted = true;
+        page.lifecycle.mount_generation = next_generation;
+        page.lifecycle.navigation_revision = page.revision.0;
+        commands.entity(page.entity).try_insert(UiIpcReady);
     }
 }
 
@@ -352,7 +360,8 @@ fn unmount_retired(
         (Option<&ChildOf>, Has<PageRoot>, Option<&mut PageLifecycle>),
         With<HostedPage>,
     >,
-    windows: TargetWindows,
+    windows: Query<(Entity, Has<PrimaryWindow>), With<Window>>,
+    parents: Query<&ChildOf>,
     mode: Single<&BackendMode>,
     mut native_pages: native::NativePages,
     mut commands: Commands,
@@ -365,7 +374,20 @@ fn unmount_retired(
         let should_unmount = match live.get(entity) {
             Err(_) => true,
             Ok((child_of, is_root, _)) => {
-                let target = windows.target(child_of, is_root);
+                let mut target = None;
+                let mut current = child_of.map(ChildOf::parent);
+                while let Some(candidate) = current {
+                    if windows.contains(candidate) {
+                        target = Some(candidate);
+                        break;
+                    }
+                    current = parents.get(candidate).ok().map(ChildOf::parent);
+                }
+                if target.is_none() && is_root {
+                    target = windows
+                        .iter()
+                        .find_map(|(id, is_primary)| is_primary.then_some(id));
+                }
                 let mounted_window = native_pages
                     .renderer
                     .pages

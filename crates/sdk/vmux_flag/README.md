@@ -8,10 +8,9 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`).
 
 ```rust
 use bevy_app::{App, Startup, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter};
+use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter, Query, Res};
 use vmux_flag::{
-    Spec, Key, Kind, FlagPlugin, FlagSet, Value, Flags,
-    RegisterFlagRequest,
+    FlagPlugin, FlagSet, Index, Key, Kind, RegisterFlagRequest, Spec, State, Value,
 };
 
 fn main() {
@@ -33,8 +32,11 @@ fn register_flags(mut register: MessageWriter<RegisterFlagRequest>) {
     }));
 }
 
-fn check_flag(flags: Flags) {
-    let _enabled = flags.enabled("editor.inline_diff");
+fn check_flag(index: Option<Res<Index>>, states: Query<&State>) {
+    let _enabled = index
+        .and_then(|index| index.0.get("editor.inline_diff").copied())
+        .and_then(|entity| states.get(entity).ok())
+        .is_some_and(|state| state.enabled);
 }
 ```
 
@@ -42,7 +44,7 @@ fn check_flag(flags: Flags) {
 
 | Feature | Default | Description |
 | --- | --- | --- |
-| `ecs` | Yes | Registers `FlagPlugin`, `RuntimePlugin`, `Flags`, and Bevy ECS components/messages |
+| `ecs` | Yes | Registers `FlagPlugin`, `RuntimePlugin`, and Bevy ECS components/messages |
 | `sync` | Yes | Persists and file-watches local overrides (`FlagOverrideSyncPlugin`, `OverrideStore`) |
 | `manifest-gate` | No | Gates feature manifests on flag state (`ManifestFlagGatePlugin`) |
 | `profile` | No | Integrates profile-scoped override paths via `vmux_profile` |
@@ -55,7 +57,6 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 - **Plugins**: `FlagPlugin`, `RuntimePlugin`, `FlagOverrideSyncPlugin` (`sync`), `ManifestFlagGatePlugin` (`manifest-gate`).
 - **System sets**: `FlagSet::{Register, Evaluate, Notify}`, `Set::{Clock, Prepare, Accept, Evaluate, Retain, Publish}`, `FlagOverrideSyncSet` (`sync`), `ManifestFlagGateSet` (`manifest-gate`).
-- **SystemParam**: `Flags` (`enabled`, `value`, `source`, `variant`, `definition`, `state`, `when_enabled`).
 - **Components & resources**: `Index`, `Spec`, `State`, `Context`, `EnvOverrides`, `LocalOverrides`, `CloudSnapshot`, `Provider`, `ReleaseProvider`, `Now`, `OverridePolicy`.
 - **Messages & events**: `RegisterFlagRequest`, `SetLocalFlagOverrideRequest`, `ClearLocalFlagOverrideRequest`, `ApplyFlagSnapshotRequest`, `RecordFlagExposureRequest`, `ValueChanged`, `Exposure`, `OverrideFailed`.
 - **Rules**: `TargetingRule`, `RolloutRule`, `AttributeCondition`, `MatchOperator`, `CloudFlagRule`.

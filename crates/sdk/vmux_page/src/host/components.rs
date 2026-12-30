@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource, With, World};
-use bevy_ecs::system::{Command, SystemParam};
-use bevy_window::{PrimaryWindow, Window};
+use bevy_ecs::prelude::{Component, Entity, EntityEvent, Resource, World};
+use bevy_ecs::system::Command;
+use bevy_window::Window;
 use vmux_ecs::{FilePath, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
 use vmux_flex::{ComputedNode, LogicalComputedNode};
 
@@ -107,38 +107,6 @@ impl Command for AttachHostedPage {
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageStylesheet(pub String);
-
-#[derive(SystemParam)]
-pub(super) struct TargetWindows<'w, 's> {
-    windows: Query<'w, 's, &'static Window>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    primary: Query<'w, 's, Entity, With<PrimaryWindow>>,
-}
-
-impl TargetWindows<'_, '_> {
-    pub(super) fn target(&self, child_of: Option<&ChildOf>, is_root: bool) -> Option<Entity> {
-        let mut current = child_of.map(ChildOf::parent);
-        while let Some(candidate) = current {
-            if self.windows.contains(candidate) {
-                return Some(candidate);
-            }
-            current = self.parents.get(candidate).ok().map(ChildOf::parent);
-        }
-        if is_root {
-            return self.primary.iter().next();
-        }
-        None
-    }
-
-    pub(super) fn get(&self, entity: Entity) -> Option<&Window> {
-        self.windows.get(entity).ok()
-    }
-
-    #[cfg(native_host)]
-    pub(super) fn contains(&self, entity: Entity) -> bool {
-        self.windows.contains(entity)
-    }
-}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PageRoot;

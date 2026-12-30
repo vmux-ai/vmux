@@ -17,8 +17,6 @@ pub use model::{
     LocalOverrides, ManifestFlagDefinition, Source, Spec, State, Value,
 };
 #[cfg(feature = "ecs")]
-pub use query::Flags;
-#[cfg(feature = "ecs")]
 pub use requests::{
     ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, Exposure, OverrideFailed,
     RecordFlagExposureRequest, RegisterFlagRequest, SetLocalFlagOverrideRequest, ValueChanged,
@@ -55,8 +53,6 @@ mod lifecycle;
 #[cfg(feature = "manifest-gate")]
 pub mod manifest_gate;
 mod model;
-#[cfg(feature = "ecs")]
-mod query;
 #[cfg(feature = "ecs")]
 mod requests;
 mod rules;

@@ -6,7 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_job::JobsPlugin;
-use vmux_query::cache::{CacheClient, FetchPending, QueryCachePlugin};
+use vmux_query::cache::{CacheFetch, FetchPending, QueryCachePlugin};
 use vmux_query::{
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
     InfiniteQuerySubscription, InvalidateTag, Key, MutationPhase, MutationPlugin, MutationRecord,
@@ -275,16 +275,21 @@ fn mutation_plugin_and_cache_plugin_auto_register_runtime() {
     assert!(cache_app.is_plugin_added::<QueryRuntimePlugin>());
     cache_app
         .world_mut()
-        .run_system_once(|mut client: CacheClient<CacheKey, CacheVal>| {
-            client.fetch(CacheKey("hello".into()));
-        })
+        .run_system_once(
+            |mut writer: MessageWriter<CacheFetch<CacheKey, CacheVal>>| {
+                writer.write(CacheFetch::from(CacheKey("hello".into())));
+            },
+        )
         .unwrap();
     cache_app.update();
     cache_app.update();
     let val = cache_app
         .world_mut()
-        .run_system_once(|client: CacheClient<CacheKey, CacheVal>| {
-            client.data(&CacheKey("hello".into())).cloned()
+        .run_system_once(|entries: Query<(&CacheKey, Option<&CacheVal>)>| {
+            entries
+                .iter()
+                .find(|(key, _)| **key == CacheKey("hello".into()))
+                .and_then(|(_, val)| val.cloned())
         })
         .unwrap();
     assert_eq!(val, Some(CacheVal("cached:hello".into())));

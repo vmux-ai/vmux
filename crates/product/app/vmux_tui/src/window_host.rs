@@ -37,8 +37,8 @@ pub struct TuiWindowHost {
     _store_dir: StoreDirGuard,
     pub grid: TuiGrid,
     pub(crate) last_output: String,
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
+    pub cols: u16,
+    pub rows: u16,
 }
 
 impl From<(u16, u16, PathBuf, Option<ThemePreset>)> for TuiWindowHost {

@@ -53,7 +53,7 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 - **System sets**: `QuerySet`.
 - **Components**: `Key`, `Snapshot`, `Phase`, `Policy`, `Tags`, `Subscription`, `SubscriptionManaged`, `InFlight`, `RetryAt`, `GcDeadline`, `InfiniteQuerySubscription`, `InfinitePages`, `MutationRecord`, `MutationPhase`.
 - **Messages**: `FetchRequest`, `CancelRequest`, `Invalidate`, `InvalidateTag`, `FetchNextPage`, `FetchPreviousPage`, `InfiniteFetchRequest`, `InfiniteCancelRequest`, `InfiniteInvalidate`, `MutationRequest`, `MutationCompleted`, `MutationFailed`.
-- **SystemParams**: `Client`, `InfiniteQueryClient`, `CacheClient`.
+- **SystemParams**: `Client`, `InfiniteQueryClient`.
 
 ## Documentation
 

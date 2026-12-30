@@ -3,7 +3,10 @@ use bevy_ecs::prelude::*;
 use serde_json::{Map, Value};
 use vmux_api::protocol::{AgentBookmarkNode, AgentBookmarks};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
-use vmux_tool::{CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool};
+use vmux_tool::{
+    CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall, CliToolCompleted,
+    CliToolSpawn, CompletedCliTool,
+};
 
 use crate::cli_commands::AgentBookmarkPin;
 
@@ -18,18 +21,23 @@ impl Plugin for BookmarkCliPlugin {
 
 fn pin(
     invocations: Populated<(Entity, &CliInvocation, &AgentBookmarkPin), Added<AgentBookmarkPin>>,
-    mut responder: CliResponder,
+    env_anchor: Option<Res<CliEnvAnchor>>,
+    mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let Some((json, anchor, profile)) = responder.prepare(entity, invocation) else {
-            continue;
+        let prepared = match CliPreparedCall::try_from((invocation, env_anchor.as_deref())) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                commands.queue(CliFail::from((entity, error)));
+                continue;
+            }
         };
         if command.uuid.is_some() && command.url.is_some() {
-            responder.fail(
-                entity,
-                json,
-                "bookmark pin accepts either --uuid or --url, not both".into(),
-            );
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "bookmark pin accepts either --uuid or --url, not both".into(),
+            });
             continue;
         }
         let mut args = Map::new();
@@ -63,18 +71,21 @@ fn pin(
                 args.insert("uuid".into(), target.clone().into());
             }
         } else {
-            responder.fail(entity, json, "bookmark pin requires a UUID or URL".into());
+            commands.queue(CliFail {
+                invocation: entity,
+                json: prepared.json,
+                error: "bookmark pin requires a UUID or URL".into(),
+            });
             continue;
         }
-        responder.spawn_tool(
-            entity,
-            &invocation.command,
-            json,
-            anchor,
-            profile,
-            "bookmark_pin",
-            Value::Object(args),
-        );
+        commands.queue(CliToolSpawn {
+            invocation: entity,
+            command: invocation.command.clone(),
+            prepared,
+            tool: "bookmark_pin".into(),
+            arguments: Value::Object(args),
+            fallback: false,
+        });
     }
 }
 

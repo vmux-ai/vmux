@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::Operation;
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
 pub(super) use filesystem::{
@@ -32,8 +32,6 @@ pub type BlockingResultData<O> = (Option<&'static O>, Option<&'static BlockingTa
 pub struct BlockingResultFilter<O: Component> {
     _filter: Or<(With<O>, With<BlockingTaskFailed<O>>)>,
 }
-
-pub(super) type PendingIoData<In> = (Entity, &'static In, &'static OperationState);
 
 #[derive(QueryFilter)]
 pub(super) struct PendingIoFilter<Out: Component> {

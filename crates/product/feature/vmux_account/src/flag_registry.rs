@@ -11,8 +11,8 @@ use vmux_flag::{CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT
 
 #[cfg(feature = "cloud")]
 use vmux_flag::{
-    ClearLocalFlagOverrideRequest, CloudFlagRule, CloudSnapshot, Flags, Key,
-    SetLocalFlagOverrideRequest, Value,
+    ClearLocalFlagOverrideRequest, CloudFlagRule, CloudSnapshot, Index, Key,
+    SetLocalFlagOverrideRequest, State, Value,
 };
 
 pub const ACCOUNT_CLOUD_FLAG: &str = "account.cloud";
@@ -263,11 +263,16 @@ fn clear_failed_bridges(
 
 #[cfg(feature = "cloud")]
 fn sync_bridged_current(
-    flags: Flags,
+    index: Option<Res<Index>>,
+    states: Query<&State>,
     mut bridged: Populated<(&Name, &mut vmux_flag::Current), With<BridgedToggle>>,
 ) {
     for (name, mut current) in &mut bridged {
-        let enabled = flags.enabled(name.as_str());
+        let enabled = index
+            .as_deref()
+            .and_then(|index| index.0.get(name.as_str()).copied())
+            .and_then(|entity| states.get(entity).ok())
+            .is_some_and(|state| state.enabled);
         if current.0 != enabled {
             current.0 = enabled;
         }

@@ -12,7 +12,7 @@ use vmux_path::{DirectoryEntries, DirectoryTreeCreated, LinkMetadata};
 
 use crate::storage::CheckoutRegularFile;
 
-use super::{PendingIoData, PendingIoFilter};
+use super::PendingIoFilter;
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
@@ -95,7 +95,7 @@ pub(in crate::worktree::checkout) struct ReadFile {
 pub(in crate::worktree::checkout) struct ReadFileOutcome(pub Result<Vec<u8>, String>);
 
 fn submit_canonicalize(
-    pending: Query<PendingIoData<Canonicalize>, PendingIoFilter<CanonicalizeOutcome>>,
+    pending: Query<(Entity, &Canonicalize, &OperationState), PendingIoFilter<CanonicalizeOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -124,7 +124,7 @@ fn submit_canonicalize(
 }
 
 fn submit_inspect(
-    pending: Query<PendingIoData<Inspect>, PendingIoFilter<InspectOutcome>>,
+    pending: Query<(Entity, &Inspect, &OperationState), PendingIoFilter<InspectOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -167,7 +167,10 @@ fn submit_inspect(
 }
 
 fn submit_canonical_parent(
-    pending: Query<PendingIoData<CanonicalParent>, PendingIoFilter<CanonicalParentOutcome>>,
+    pending: Query<
+        (Entity, &CanonicalParent, &OperationState),
+        PendingIoFilter<CanonicalParentOutcome>,
+    >,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -208,7 +211,10 @@ fn submit_canonical_parent(
 }
 
 fn submit_create_directory(
-    pending: Query<PendingIoData<CreateDirectory>, PendingIoFilter<CreateDirectoryOutcome>>,
+    pending: Query<
+        (Entity, &CreateDirectory, &OperationState),
+        PendingIoFilter<CreateDirectoryOutcome>,
+    >,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -243,7 +249,10 @@ fn submit_create_directory(
 }
 
 fn submit_directory_paths(
-    pending: Query<PendingIoData<DirectoryPaths>, PendingIoFilter<DirectoryPathsOutcome>>,
+    pending: Query<
+        (Entity, &DirectoryPaths, &OperationState),
+        PendingIoFilter<DirectoryPathsOutcome>,
+    >,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -302,7 +311,7 @@ fn submit_directory_paths(
 }
 
 fn submit_read_file(
-    pending: Query<PendingIoData<ReadFile>, PendingIoFilter<ReadFileOutcome>>,
+    pending: Query<(Entity, &ReadFile, &OperationState), PendingIoFilter<ReadFileOutcome>>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

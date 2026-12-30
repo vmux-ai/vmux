@@ -5,8 +5,8 @@ use vmux_job::{JobsPlugin, Lane};
 use vmux_time::{DeadlinePlugin, TimePlugin};
 
 pub use cache::{
-    CacheCancel, CacheClient, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription,
-    FetchPending, QueryCachePlugin,
+    CacheCancel, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription, FetchPending,
+    QueryCachePlugin,
 };
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,

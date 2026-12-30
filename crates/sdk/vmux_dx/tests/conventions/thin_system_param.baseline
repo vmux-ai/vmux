@@ -1,5 +1,3 @@
 crates/sdk/vmux_ecs/src/page.rs::Activity
 crates/sdk/vmux_ecs/src/watch.rs::WatchSuppressions
-crates/sdk/vmux_flag/src/query.rs::Flags
-crates/sdk/vmux_tool/src/cli_bridge.rs::CliResponder
 crates/sdk/vmux_tool/src/execution.rs::Executor

@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::Command;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentImage, ProcessId};
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{JsonArguments, ProcessAnchor};
 
-use crate::Invocation;
+use crate::{CommandFallback, Invocation};
 
 pub use vmux_ecs::cli::CliToolSet;
 
@@ -41,29 +41,25 @@ pub struct CompletedCliTool {
     _unrendered: Without<CliRenderedOutput>,
 }
 
-#[derive(SystemParam)]
-pub struct CliResponder<'w, 's> {
-    pub commands: Commands<'w, 's>,
-    env_anchor: Option<Res<'w, CliEnvAnchor>>,
+#[derive(Clone, Debug)]
+pub struct CliPreparedCall {
+    pub json: bool,
+    pub anchor: Option<ProcessId>,
+    pub profile: Option<String>,
 }
 
-impl CliResponder<'_, '_> {
-    pub fn fail(&mut self, invocation: Entity, json: bool, error: String) {
-        if json {
-            println!("{}", json!({ "ok": false, "error": error }));
-            self.commands.entity(invocation).insert(CliOutcome(Ok(1)));
-        } else {
-            self.commands
-                .entity(invocation)
-                .insert(CliOutcome(Err(error)));
-        }
-    }
+#[derive(Clone, Debug)]
+pub struct CliPrepareError {
+    pub json: bool,
+    pub error: String,
+}
 
-    pub fn prepare(
-        &mut self,
-        invocation_entity: Entity,
-        invocation: &CliInvocation,
-    ) -> Option<(bool, Option<ProcessId>, Option<String>)> {
+impl TryFrom<(&CliInvocation, Option<&CliEnvAnchor>)> for CliPreparedCall {
+    type Error = CliPrepareError;
+
+    fn try_from(
+        (invocation, env_anchor): (&CliInvocation, Option<&CliEnvAnchor>),
+    ) -> Result<Self, Self::Error> {
         let json = CliFlag::from((invocation, "json")).0;
         let profile = CliArgValue::from((invocation, "profile"))
             .0
@@ -75,53 +71,88 @@ impl CliResponder<'_, '_> {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string)
-            .or_else(|| {
-                self.env_anchor
-                    .as_deref()
-                    .and_then(|anchor| anchor.0.clone())
-            });
+            .or_else(|| env_anchor.and_then(|anchor| anchor.0.clone()));
         let anchor = match raw_anchor {
             Some(value) => match value.parse::<ProcessId>() {
                 Ok(parsed) => Some(parsed),
                 Err(_) => {
-                    self.fail(
-                        invocation_entity,
+                    return Err(CliPrepareError {
                         json,
-                        format!("invalid anchor process ID: {value}"),
-                    );
-                    return None;
+                        error: format!("invalid anchor process ID: {value}"),
+                    });
                 }
             },
             None => None,
         };
-        Some((json, anchor, profile))
+        Ok(Self {
+            json,
+            anchor,
+            profile,
+        })
     }
+}
 
-    pub fn spawn_tool(
-        &mut self,
-        invocation: Entity,
-        command: &str,
-        json: bool,
-        anchor: Option<ProcessId>,
-        profile: Option<String>,
-        tool: &str,
-        arguments: Value,
-    ) -> Entity {
-        let mut request = self.commands.spawn((
+pub struct CliFail {
+    pub invocation: Entity,
+    pub json: bool,
+    pub error: String,
+}
+
+impl From<(Entity, CliPrepareError)> for CliFail {
+    fn from((invocation, error): (Entity, CliPrepareError)) -> Self {
+        Self {
+            invocation,
+            json: error.json,
+            error: error.error,
+        }
+    }
+}
+
+impl Command for CliFail {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if self.json {
+            println!("{}", json!({ "ok": false, "error": self.error }));
+            if let Ok(mut entity) = world.get_entity_mut(self.invocation) {
+                entity.insert(CliOutcome(Ok(1)));
+            }
+        } else if let Ok(mut entity) = world.get_entity_mut(self.invocation) {
+            entity.insert(CliOutcome(Err(self.error)));
+        }
+    }
+}
+
+pub struct CliToolSpawn {
+    pub invocation: Entity,
+    pub command: String,
+    pub prepared: CliPreparedCall,
+    pub tool: String,
+    pub arguments: Value,
+    pub fallback: bool,
+}
+
+impl Command for CliToolSpawn {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut request = world.spawn((
             CliToolCall {
-                invocation,
-                command: command.to_string(),
-                json,
-                profile,
+                invocation: self.invocation,
+                command: self.command,
+                json: self.prepared.json,
+                profile: self.prepared.profile,
                 out_path: None,
             },
-            Name::new(tool.to_string()),
-            JsonArguments(arguments),
+            Name::new(self.tool),
+            JsonArguments(self.arguments),
             Invocation,
         ));
-        if let Some(anchor) = anchor {
+        if let Some(anchor) = self.prepared.anchor {
             request.insert(ProcessAnchor(anchor));
         }
-        request.id()
+        if self.fallback {
+            request.insert(CommandFallback);
+        }
     }
 }

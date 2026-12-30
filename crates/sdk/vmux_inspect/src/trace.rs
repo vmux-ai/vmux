@@ -4,7 +4,6 @@ use std::mem;
 
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::inspect::{TraceBoundary, TraceEntry, TracePage, TraceQuery};
 use vmux_ecs::{Operation, UnixMillis};
 
@@ -81,78 +80,6 @@ pub struct TraceRing {
     pub dropped_count: u64,
 }
 
-#[derive(SystemParam)]
-struct TraceWriter<'w, 's> {
-    session: Single<'w, 's, &'static mut TraceSession>,
-    ring: Single<'w, 's, &'static mut TraceRing>,
-    redaction: Single<'w, 's, &'static RedactionConfig>,
-}
-
-impl TraceWriter<'_, '_> {
-    fn estimate_bytes(entry: &TraceEntry) -> u64 {
-        (entry.type_name.len()
-            + entry.short_name.len()
-            + entry.summary.len()
-            + entry.producer.len()
-            + entry.consumer.len()
-            + 96) as u64
-    }
-
-    fn push(&mut self, entry: TraceEntry) {
-        let entry_bytes = Self::estimate_bytes(&entry);
-        self.ring.ring_bytes = self.ring.ring_bytes.saturating_add(entry_bytes);
-        self.ring.total_recorded = self.ring.total_recorded.saturating_add(1);
-        self.ring.entries.push_back(entry);
-        while self.ring.entries.len() > MAX_TRACE_ENTRIES || self.ring.ring_bytes > MAX_TRACE_BYTES
-        {
-            let Some(evicted) = self.ring.entries.pop_front() else {
-                break;
-            };
-            self.ring.ring_bytes = self
-                .ring
-                .ring_bytes
-                .saturating_sub(Self::estimate_bytes(&evicted));
-            self.ring.dropped_count = self.ring.dropped_count.saturating_add(1);
-        }
-    }
-
-    fn record(&mut self, timestamp_ms: i64, req: &TraceRecordRequest) {
-        let type_redacted = bool::from(RedactedType {
-            config: *self.redaction,
-            type_id: None,
-            type_name: &req.type_name,
-        });
-        let field_redacted = bool::from(RedactedField {
-            config: *self.redaction,
-            field_name: &req.summary,
-        });
-        let redacted = type_redacted || field_redacted;
-        let summary = if redacted {
-            "[REDACTED]".to_string()
-        } else if req.summary.len() > MAX_SUMMARY_BYTES {
-            let end = req.summary.floor_char_boundary(MAX_SUMMARY_BYTES);
-            format!("{}...", req.summary.get(..end).unwrap_or_default())
-        } else {
-            req.summary.clone()
-        };
-        self.session.next_sequence = self.session.next_sequence.saturating_add(1);
-        self.push(TraceEntry {
-            sequence: self.session.next_sequence,
-            timestamp_ms,
-            boundary: req.boundary,
-            type_name: req.type_name.clone(),
-            short_name: TypeName(&req.type_name).short(),
-            summary,
-            entity: req.entity,
-            correlation_id: req.correlation_id,
-            producer: req.producer.clone(),
-            consumer: req.consumer.clone(),
-            byte_size: req.byte_size,
-            redacted,
-        });
-    }
-}
-
 #[derive(Message, Clone, Debug)]
 pub struct TraceRecordRequest {
     pub boundary: TraceBoundary,
@@ -217,45 +144,203 @@ fn apply_control(
 
 fn ingest_records(
     mut requests: PopulatedMessageReader<TraceRecordRequest>,
-    mut writer: TraceWriter,
+    mut session: Single<&mut TraceSession>,
+    mut ring: Single<&mut TraceRing>,
+    redaction: Single<&RedactionConfig>,
 ) {
-    if !writer.session.recording {
+    if !session.recording {
         requests.clear();
         return;
     }
-    let now = UnixMillis::now().0;
+    let timestamp_ms = UnixMillis::now().0;
     for req in requests.read() {
-        writer.record(now, req);
+        let redacted = bool::from(RedactedType {
+            config: *redaction,
+            type_id: None,
+            type_name: &req.type_name,
+        }) || bool::from(RedactedField {
+            config: *redaction,
+            field_name: &req.summary,
+        });
+        let summary = if redacted {
+            "[REDACTED]".to_string()
+        } else if req.summary.len() > MAX_SUMMARY_BYTES {
+            let end = req.summary.floor_char_boundary(MAX_SUMMARY_BYTES);
+            format!("{}...", req.summary.get(..end).unwrap_or_default())
+        } else {
+            req.summary.clone()
+        };
+        session.next_sequence = session.next_sequence.saturating_add(1);
+        let entry = TraceEntry {
+            sequence: session.next_sequence,
+            timestamp_ms,
+            boundary: req.boundary,
+            type_name: req.type_name.clone(),
+            short_name: TypeName(&req.type_name).short(),
+            summary,
+            entity: req.entity,
+            correlation_id: req.correlation_id,
+            producer: req.producer.clone(),
+            consumer: req.consumer.clone(),
+            byte_size: req.byte_size,
+            redacted,
+        };
+        let entry_bytes = (entry.type_name.len()
+            + entry.short_name.len()
+            + entry.summary.len()
+            + entry.producer.len()
+            + entry.consumer.len()
+            + 96) as u64;
+        ring.ring_bytes = ring.ring_bytes.saturating_add(entry_bytes);
+        ring.total_recorded = ring.total_recorded.saturating_add(1);
+        ring.entries.push_back(entry);
+        while ring.entries.len() > MAX_TRACE_ENTRIES || ring.ring_bytes > MAX_TRACE_BYTES {
+            let Some(evicted) = ring.entries.pop_front() else {
+                break;
+            };
+            let evicted_bytes = (evicted.type_name.len()
+                + evicted.short_name.len()
+                + evicted.summary.len()
+                + evicted.producer.len()
+                + evicted.consumer.len()
+                + 96) as u64;
+            ring.ring_bytes = ring.ring_bytes.saturating_sub(evicted_bytes);
+            ring.dropped_count = ring.dropped_count.saturating_add(1);
+        }
     }
 }
 
-fn ingest_audits(mut requests: PopulatedMessageReader<TraceAuditRequest>, mut writer: TraceWriter) {
-    let now = UnixMillis::now().0;
-    for req in requests.read() {
-        writer.record(now, &req.0);
+fn ingest_audits(
+    mut requests: PopulatedMessageReader<TraceAuditRequest>,
+    mut session: Single<&mut TraceSession>,
+    mut ring: Single<&mut TraceRing>,
+    redaction: Single<&RedactionConfig>,
+) {
+    let timestamp_ms = UnixMillis::now().0;
+    for audit in requests.read() {
+        let req = &audit.0;
+        let redacted = bool::from(RedactedType {
+            config: *redaction,
+            type_id: None,
+            type_name: &req.type_name,
+        }) || bool::from(RedactedField {
+            config: *redaction,
+            field_name: &req.summary,
+        });
+        let summary = if redacted {
+            "[REDACTED]".to_string()
+        } else if req.summary.len() > MAX_SUMMARY_BYTES {
+            let end = req.summary.floor_char_boundary(MAX_SUMMARY_BYTES);
+            format!("{}...", req.summary.get(..end).unwrap_or_default())
+        } else {
+            req.summary.clone()
+        };
+        session.next_sequence = session.next_sequence.saturating_add(1);
+        let entry = TraceEntry {
+            sequence: session.next_sequence,
+            timestamp_ms,
+            boundary: req.boundary,
+            type_name: req.type_name.clone(),
+            short_name: TypeName(&req.type_name).short(),
+            summary,
+            entity: req.entity,
+            correlation_id: req.correlation_id,
+            producer: req.producer.clone(),
+            consumer: req.consumer.clone(),
+            byte_size: req.byte_size,
+            redacted,
+        };
+        let entry_bytes = (entry.type_name.len()
+            + entry.short_name.len()
+            + entry.summary.len()
+            + entry.producer.len()
+            + entry.consumer.len()
+            + 96) as u64;
+        ring.ring_bytes = ring.ring_bytes.saturating_add(entry_bytes);
+        ring.total_recorded = ring.total_recorded.saturating_add(1);
+        ring.entries.push_back(entry);
+        while ring.entries.len() > MAX_TRACE_ENTRIES || ring.ring_bytes > MAX_TRACE_BYTES {
+            let Some(evicted) = ring.entries.pop_front() else {
+                break;
+            };
+            let evicted_bytes = (evicted.type_name.len()
+                + evicted.short_name.len()
+                + evicted.summary.len()
+                + evicted.producer.len()
+                + evicted.consumer.len()
+                + 96) as u64;
+            ring.ring_bytes = ring.ring_bytes.saturating_sub(evicted_bytes);
+            ring.dropped_count = ring.dropped_count.saturating_add(1);
+        }
     }
 }
 
 fn tap_operations(
     changed: Populated<(NameOrEntity, &Operation), Changed<Operation>>,
-    mut writer: TraceWriter,
+    mut session: Single<&mut TraceSession>,
+    mut ring: Single<&mut TraceRing>,
+    redaction: Single<&RedactionConfig>,
 ) {
-    if !writer.session.recording {
+    if !session.recording {
         return;
     }
-    let now = UnixMillis::now().0;
+    let timestamp_ms = UnixMillis::now().0;
     for (target, operation) in &changed {
-        let req = TraceRecordRequest {
+        let type_name = any::type_name::<Operation>().to_string();
+        let raw_summary = format!("{target}: {operation:?}");
+        let redacted = bool::from(RedactedType {
+            config: *redaction,
+            type_id: None,
+            type_name: &type_name,
+        }) || bool::from(RedactedField {
+            config: *redaction,
+            field_name: &raw_summary,
+        });
+        let summary = if redacted {
+            "[REDACTED]".to_string()
+        } else if raw_summary.len() > MAX_SUMMARY_BYTES {
+            let end = raw_summary.floor_char_boundary(MAX_SUMMARY_BYTES);
+            format!("{}...", raw_summary.get(..end).unwrap_or_default())
+        } else {
+            raw_summary
+        };
+        session.next_sequence = session.next_sequence.saturating_add(1);
+        let entry = TraceEntry {
+            sequence: session.next_sequence,
+            timestamp_ms,
             boundary: TraceBoundary::ProcessJob,
-            type_name: any::type_name::<Operation>().to_string(),
-            summary: format!("{target}: {operation:?}"),
+            short_name: TypeName(&type_name).short(),
+            type_name,
+            summary,
             entity: Some(target.entity.to_bits()),
             correlation_id: None,
             producer: "vmux_ecs::Operation".to_string(),
             consumer: "OperationLifecycle".to_string(),
             byte_size: mem::size_of::<Operation>() as u64,
+            redacted,
         };
-        writer.record(now, &req);
+        let entry_bytes = (entry.type_name.len()
+            + entry.short_name.len()
+            + entry.summary.len()
+            + entry.producer.len()
+            + entry.consumer.len()
+            + 96) as u64;
+        ring.ring_bytes = ring.ring_bytes.saturating_add(entry_bytes);
+        ring.total_recorded = ring.total_recorded.saturating_add(1);
+        ring.entries.push_back(entry);
+        while ring.entries.len() > MAX_TRACE_ENTRIES || ring.ring_bytes > MAX_TRACE_BYTES {
+            let Some(evicted) = ring.entries.pop_front() else {
+                break;
+            };
+            let evicted_bytes = (evicted.type_name.len()
+                + evicted.short_name.len()
+                + evicted.summary.len()
+                + evicted.producer.len()
+                + evicted.consumer.len()
+                + 96) as u64;
+            ring.ring_bytes = ring.ring_bytes.saturating_sub(evicted_bytes);
+            ring.dropped_count = ring.dropped_count.saturating_add(1);
+        }
     }
 }
 
