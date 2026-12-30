@@ -29,6 +29,11 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
         if let Some(rest) = rel.strip_prefix("crates/product/app/vmux_tui/src/git_tui/") {
             candidate_paths.insert(format!("crates/sdk/vmux_git/src/tui/{rest}"));
         }
+        if let Some(rest) = rel.strip_prefix("crates/product/vmux_board/") {
+            candidate_paths.insert(format!("crates/product/vmux_tasks/{rest}"));
+        } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
+            candidate_paths.insert(format!("crates/product/vmux_acp/{rest}"));
+        }
         if let Some(rest) = rel.strip_prefix("crates/product/app/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
         } else if let Some(rest) = rel.strip_prefix("crates/product/") {
@@ -44,6 +49,14 @@ fn product_ui_sources_do_not_introduce_new_non_ecs_signals() {
             .or_else(|| {
                 rel.strip_prefix("crates/product/app/vmux_tui/src/git_tui/")
                     .and_then(|rest| base_blobs.get(&format!("crates/sdk/vmux_git/src/tui/{rest}")))
+            })
+            .or_else(|| {
+                rel.strip_prefix("crates/product/vmux_board/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/product/vmux_tasks/{rest}")))
+            })
+            .or_else(|| {
+                rel.strip_prefix("crates/product/vmux_agent/")
+                    .and_then(|rest| base_blobs.get(&format!("crates/product/vmux_acp/{rest}")))
             })
             .or_else(|| {
                 rel.strip_prefix("crates/product/app/")

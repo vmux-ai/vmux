@@ -22,7 +22,7 @@ impl Plugin for SessionHostRuntimePlugin {
             vmux_remote::RemoteDomainPlugin,
             vmux_session::SessionHostPlugin,
             ServiceDaemonPlugin,
-            vmux_acp::AcpServicePlugin,
+            vmux_agent::AcpServicePlugin,
         ));
     }
 }

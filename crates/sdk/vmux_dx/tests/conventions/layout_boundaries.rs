@@ -139,13 +139,13 @@ vmux_layout = { path = "../vmux_layout" }
 
     let target_gated = r#"
 [package]
-name = "vmux_tasks"
+name = "vmux_board"
 [target.'cfg(not(target_os = "ios"))'.dependencies]
 vmux_layout = { path = "../vmux_layout", optional = true }
 "#;
     assert_eq!(
         manifest_layout_dependent(target_gated).as_deref(),
-        Some("vmux_tasks")
+        Some("vmux_board")
     );
 
     let dev_dep = r#"

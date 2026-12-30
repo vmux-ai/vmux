@@ -4,9 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_ecs::{
-    ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet, Order,
-};
+use vmux_ecs::{ExternalIdentityIndex, ExternalIdentityIndexSet, IdentityPlugin, Order};
 
 use super::{
     ProviderKind, ProviderSessionId, ProviderSessionKey, ProviderStage, ProviderStageChangeRequest,
@@ -17,7 +15,7 @@ pub(crate) struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ExternalIdentityIndexPlugin::<
+        app.add_plugins(IdentityPlugin::<
             ProviderKind,
             ProviderSessionId,
             ProviderStage,

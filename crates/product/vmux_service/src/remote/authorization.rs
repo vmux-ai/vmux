@@ -18,7 +18,7 @@ pub use crate::storage::authorization::{
 pub(crate) use crate::storage::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 pub use crate::storage::credential::{AccountRelayCredential, AccountRelayCredentialIo};
 
-pub struct RemoteAuthorizationPlugin;
+pub struct RemoteAuthPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Phase {
@@ -28,7 +28,7 @@ enum Phase {
     Revalidate,
 }
 
-impl Plugin for RemoteAuthorizationPlugin {
+impl Plugin for RemoteAuthPlugin {
     fn build(&self, app: &mut App) {
         RemoteAuthorizations::add_channels(app);
         app.add_plugins(GenerationPlugin::<AuthorizationAuthority>::default())
@@ -392,7 +392,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                RemoteAuthorizationPlugin,
+                RemoteAuthPlugin,
             ));
             let authority = app.world_mut().spawn(bundle).id();
             app.update();

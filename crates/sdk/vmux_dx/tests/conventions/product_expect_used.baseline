@@ -1,4 +1,4 @@
-crates/product/vmux_acp/src/approval/receipts.rs|1
+crates/product/vmux_agent/src/approval/receipts.rs|1
 crates/product/vmux_editor/src/bin/vmux_mock_lsp.rs|3
 crates/product/vmux_editor/src/host/editor.rs|1
 crates/product/vmux_extension/src/core/pipeline.rs|1

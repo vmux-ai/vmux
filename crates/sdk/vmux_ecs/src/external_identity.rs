@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use crate::identity::IdentityMap;
 
 #[vmux_ecs::phantom_default]
-pub struct ExternalIdentityIndexPlugin<
+pub struct IdentityPlugin<
     P: Component<Mutability = Immutable>,
     I: Component<Mutability = Immutable>,
     M: Component,
@@ -19,7 +19,7 @@ impl<
     P: Component<Mutability = Immutable> + Clone + Eq + Hash,
     I: Component<Mutability = Immutable> + Clone + Eq + Hash,
     M: Component,
-> Plugin for ExternalIdentityIndexPlugin<P, I, M>
+> Plugin for IdentityPlugin<P, I, M>
 {
     fn build(&self, app: &mut App) {
         let set = ExternalIdentityIndexSet::of::<P, I, M>();
@@ -219,8 +219,8 @@ mod tests {
     fn providers_and_marker_scopes_keep_the_same_external_id_independent() {
         let mut app = App::new();
         app.add_plugins((
-            ExternalIdentityIndexPlugin::<Provider, Key, Primary>::default(),
-            ExternalIdentityIndexPlugin::<Provider, Key, Secondary>::default(),
+            IdentityPlugin::<Provider, Key, Primary>::default(),
+            IdentityPlugin::<Provider, Key, Secondary>::default(),
         ));
         let first = app
             .world_mut()

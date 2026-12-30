@@ -683,8 +683,8 @@ jobs:
         if: matrix.reuse == '' && matrix.key == 'test-rust'
         run: VMUX_SKIP_DX_BUILD=1 cargo nextest run --locked --no-tests=pass --retries 2 ${{ needs.changes.outputs.args }}
       - name: ACP service
-        if: matrix.reuse == '' && matrix.key == 'test-rust' && (needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace') || contains(format(' {0} ', needs.changes.outputs.args), ' -p vmux_acp '))
-        run: VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_acp --lib --no-default-features --features service -- --test-threads=1
+        if: matrix.reuse == '' && matrix.key == 'test-rust' && (needs.changes.outputs.args == '' || contains(needs.changes.outputs.args, '--workspace') || contains(format(' {0} ', needs.changes.outputs.args), ' -p vmux_agent '))
+        run: VMUX_SKIP_DX_BUILD=1 cargo test --locked -p vmux_agent --lib --no-default-features --features service -- --test-threads=1
       - name: Records
         if: matrix.reuse == '' && matrix.key == 'test-rust' && needs.changes.outputs.records == 'true'
         run: cargo test --locked -p vmux_ecs --no-default-features --features records
@@ -893,7 +893,7 @@ jobs:
       - name: Check the pages that ship on the phone
         run: |
           cargo check --locked --target aarch64-apple-ios \
-            -p vmux_acp -p vmux_session -p vmux_command -p vmux_editor -p vmux_history -p vmux_shortcut \
+            -p vmux_agent -p vmux_session -p vmux_command -p vmux_editor -p vmux_history -p vmux_shortcut \
             -p vmux_layout -p vmux_setting -p vmux_space -p vmux_start -p vmux_team \
             -p vmux_terminal -p vmux_ui
 

@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_state::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_window::macos_glass::{MacosSplashPlugin, MacosSplashSet, SplashPanel, SplashPanelActive};
+use vmux_window::macos_glass::{self, MacosSplashSet, SplashPanel, SplashPanelActive};
 
 use crate::boot_status::{
     BootPhase, BootStatusText, Closed, Dismissal, PageCounts, PresentedAt, SplashRequestSet,
@@ -21,16 +21,19 @@ struct FadeStarted(Instant);
 
 impl Plugin for SplashPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((DeadlinePlugin::<SplashFade>::default(), MacosSplashPlugin))
-            .add_observer(record_presented)
-            .add_systems(PostStartup, show.before(MacosSplashSet::Sync))
-            .add_systems(
-                Last,
-                (update_text, dismiss, drain)
-                    .chain()
-                    .after(SplashRequestSet)
-                    .before(MacosSplashSet::Sync),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<SplashFade>::default(),
+            macos_glass::SplashPlugin,
+        ))
+        .add_observer(record_presented)
+        .add_systems(PostStartup, show.before(MacosSplashSet::Sync))
+        .add_systems(
+            Last,
+            (update_text, dismiss, drain)
+                .chain()
+                .after(SplashRequestSet)
+                .before(MacosSplashSet::Sync),
+        );
     }
 }
 

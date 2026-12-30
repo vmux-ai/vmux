@@ -10,7 +10,7 @@ use super::{Workspace, cfg_test, test_source};
 
 const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_account",
-    "vmux_acp",
+    "vmux_agent",
     "vmux_bookmark",
     "vmux_cli",
     "vmux_desktop",
@@ -119,6 +119,14 @@ fn vmux_manifest_does_not_contain_flag_or_experiment_runtime_modules() {
     assert!(
         !root.join("crates/sdk/vmux_feature").exists(),
         "crates/sdk/vmux_feature is retired (VMX-985); use crates/sdk/vmux_manifest instead"
+    );
+    assert!(
+        !root.join("crates/product/vmux_tasks").exists(),
+        "crates/product/vmux_tasks is retired (VMX-1024); use crates/product/vmux_board instead"
+    );
+    assert!(
+        !root.join("crates/product/vmux_acp").exists(),
+        "crates/product/vmux_acp is retired (VMX-1024); use crates/product/vmux_agent instead"
     );
     let manifest_src = root.join("crates/sdk/vmux_manifest/src");
     let violations = audit_vmux_manifest_flag_runtime_modules(&manifest_src);
@@ -334,13 +342,13 @@ vmux_ui = { path = "../../../sdk/vmux_ui" }
 
     let host_only_with_i18n = r#"
 [package]
-name = "vmux_acp"
+name = "vmux_agent"
 
 [dependencies]
 vmux_i18n = { path = "../../../sdk/vmux_i18n" }
 "#;
     assert!(
-        audit_crate_boundaries("crates/product/vmux_acp/Cargo.toml", host_only_with_i18n)
+        audit_crate_boundaries("crates/product/vmux_agent/Cargo.toml", host_only_with_i18n)
             .is_empty()
     );
 

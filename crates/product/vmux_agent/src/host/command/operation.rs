@@ -35,7 +35,7 @@ impl Plugin for OperationPlugin {
                     acknowledge_turn_ended,
                     create_session,
                     reject_created_session,
-                    list_agents,
+                    list,
                 )
                     .in_set(CommandSet::Commands)
                     .after(InstalledSet)
@@ -174,7 +174,7 @@ fn create_session(
     }
 }
 
-fn list_agents(
+fn list(
     mut requests: PopulatedMessageReader<AgentRequestReady>,
     catalog: Query<&RegistryAgent, With<InstalledAgent>>,
     mut responses: MessageWriter<AgentCommandResponse>,

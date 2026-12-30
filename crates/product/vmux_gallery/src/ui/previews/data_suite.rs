@@ -297,7 +297,7 @@ fn DiffViewShowcase(state: GalleryUiState) -> Element {
     };
     let files = vec![
         DiffFileSection {
-            path: "crates/product/vmux_tasks/src/ui.rs".into(),
+            path: "crates/product/vmux_board/src/ui.rs".into(),
             old_path: None,
             status_label: Some("M".into()),
             collapsed: false,

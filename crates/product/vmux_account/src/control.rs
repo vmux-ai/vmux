@@ -11,9 +11,9 @@ use crate::connection::KeyMaterial;
 mod lease;
 mod session;
 
-pub struct ControlBrokerPlugin;
+pub struct ControlPlugin;
 
-impl bevy_app::Plugin for ControlBrokerPlugin {
+impl bevy_app::Plugin for ControlPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<StoredKeyRequest>()
             .configure_sets(

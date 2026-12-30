@@ -191,7 +191,7 @@ forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "
 
 [ci.consumer_graphs.pure]
 required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_os"]
-forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_acp"]
+forbidden = ["bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "vmux_app", "vmux_browser", "vmux_layout", "vmux_editor", "vmux_service", "vmux_terminal", "vmux_session", "vmux_account", "vmux_command", "vmux_agent"]
 
 [[publish.crates]]
 name = "vmux_macro"
@@ -527,8 +527,8 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_tasks"
-dir = "crates/product/vmux_tasks"
+name = "vmux_board"
+dir = "crates/product/vmux_board"
 tier = "product"
 in_sdk_closure = false
 
@@ -587,8 +587,8 @@ tier = "product"
 in_sdk_closure = false
 
 [[publish.crates]]
-name = "vmux_acp"
-dir = "crates/product/vmux_acp"
+name = "vmux_agent"
+dir = "crates/product/vmux_agent"
 tier = "product"
 in_sdk_closure = false
 

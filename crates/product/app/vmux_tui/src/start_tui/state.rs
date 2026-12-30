@@ -2,7 +2,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
-use vmux_acp::{AcpAgentConfig, AgentSettings};
+use vmux_agent::{AcpAgentConfig, AgentSettings};
 use vmux_manifest::settings::SettingsSection;
 use vmux_path::{BoundedFile, Executable, LinkMetadata};
 

@@ -12,8 +12,8 @@ impl bevy_app::Plugin for AccountCloudPlugin {
         app.add_plugins((
             crate::availability::AvailabilityPlugin,
             transport::TransportPlugin,
-            crate::control::ControlBrokerPlugin,
-            crate::relay::RelayAssertionPlugin,
+            crate::control::ControlPlugin,
+            crate::relay::RelayTokenPlugin,
             credentials::CredentialsPlugin,
         ));
     }

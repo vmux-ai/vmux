@@ -370,7 +370,7 @@ fn headless_runner_plugin_runs_and_shuts_down_with_managed_runtime() {
 
     let mut app = App::new();
     let exit = app
-        .add_plugins(HeadlessRunnerPlugin::headless())
+        .add_plugins(RunnerPlugin::headless())
         .add_systems(Update, request_shutdown)
         .run();
     assert_eq!(exit, AppExit::Success);

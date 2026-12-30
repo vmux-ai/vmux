@@ -21,7 +21,7 @@ pub use tool::VmuxToolPlugin;
 #[cfg(feature = "account")]
 pub use vmux_account as account;
 #[cfg(any(feature = "acp", feature = "acp-approvals"))]
-pub use vmux_acp as acp;
+pub use vmux_agent as acp;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
 #[cfg(any(feature = "bookmark", feature = "bookmark-core"))]

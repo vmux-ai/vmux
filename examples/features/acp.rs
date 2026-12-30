@@ -67,7 +67,7 @@ fn AcpPageView() -> Element {
     let mut tool_draft = use_signal(|| String::from("shell.exec"));
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-4",
-            h1 { class: "text-xl font-semibold tracking-tight", "Vmux ACP Tool Approvals (vmux_acp)" }
+            h1 { class: "text-xl font-semibold tracking-tight", "Vmux ACP Tool Approvals (vmux_agent)" }
             div { class: "space-y-1 text-sm text-zinc-400",
                 p { "Agent: {state.agent} | Workspace: {state.workspace}" }
                 p { "{state.status}" }

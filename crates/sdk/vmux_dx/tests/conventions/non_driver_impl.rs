@@ -349,6 +349,8 @@ fn legacy_path_candidates(path: &str) -> Vec<String> {
     let mut candidates = vec![path.to_string()];
     for (prefix, replacement) in [
         ("crates/sdk/vmux_manifest/", "crates/sdk/vmux_feature/"),
+        ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
+        ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),
         ("crates/sdk/", "crates/product/"),
         ("crates/sdk/", "crates/product/feature/"),
         ("crates/sdk/", "crates/util/"),

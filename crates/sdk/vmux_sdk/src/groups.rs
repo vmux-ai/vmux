@@ -156,7 +156,7 @@ impl PluginGroup for ServerPlugins {
             feature = "tui",
             feature = "server"
         ))]
-        let builder = builder.add(vmux_ecs::HeadlessRunnerPlugin::default());
+        let builder = builder.add(vmux_ecs::RunnerPlugin::default());
         builder
     }
 }

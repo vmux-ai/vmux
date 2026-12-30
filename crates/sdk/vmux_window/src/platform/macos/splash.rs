@@ -17,14 +17,14 @@ const SPLASH_SPINNER_SIZE: f64 = 32.0;
 const SPLASH_STATUS_HEIGHT: f64 = 20.0;
 
 #[derive(Default, Clone, Copy, Debug)]
-pub struct MacosSplashPlugin;
+pub struct SplashPlugin;
 
 #[vmux_ecs::system_set]
 pub enum MacosSplashSet {
     Sync,
 }
 
-impl Plugin for MacosSplashPlugin {
+impl Plugin for SplashPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<SplashPanelHandle>()
             .add_systems(

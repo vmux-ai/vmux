@@ -8738,7 +8738,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_acp"
+name = "vmux_agent"
 version = "0.0.35"
 dependencies = [
  "agent-client-protocol",
@@ -8846,9 +8846,10 @@ dependencies = [
  "tokio",
  "tracing",
  "vmux_account",
- "vmux_acp",
+ "vmux_agent",
  "vmux_annotation",
  "vmux_api",
+ "vmux_board",
  "vmux_bookmark",
  "vmux_browser",
  "vmux_command",
@@ -8887,7 +8888,6 @@ dependencies = [
  "vmux_space",
  "vmux_start",
  "vmux_store",
- "vmux_tasks",
  "vmux_team",
  "vmux_terminal",
  "vmux_test",
@@ -8897,6 +8897,27 @@ dependencies = [
  "vmux_vault",
  "vmux_window",
  "vmux_workflow",
+]
+
+[[package]]
+name = "vmux_board"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_time",
+ "dioxus",
+ "libc",
+ "rkyv",
+ "serde",
+ "vmux_api",
+ "vmux_contract",
+ "vmux_ecs",
+ "vmux_manifest",
+ "vmux_page",
+ "vmux_store",
+ "vmux_test",
+ "vmux_ui",
 ]
 
 [[package]]
@@ -9215,7 +9236,7 @@ dependencies = [
  "serde",
  "tokio",
  "url",
- "vmux_acp",
+ "vmux_agent",
  "vmux_api",
  "vmux_app",
  "vmux_browser",
@@ -10431,27 +10452,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_tasks"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_time",
- "dioxus",
- "libc",
- "rkyv",
- "serde",
- "vmux_api",
- "vmux_contract",
- "vmux_ecs",
- "vmux_manifest",
- "vmux_page",
- "vmux_store",
- "vmux_test",
- "vmux_ui",
-]
-
-[[package]]
 name = "vmux_team"
 version = "0.0.35"
 dependencies = [
@@ -10624,7 +10624,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "uuid",
- "vmux_acp",
+ "vmux_agent",
  "vmux_api",
  "vmux_command",
  "vmux_contract",

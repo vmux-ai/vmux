@@ -24,7 +24,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tracing::{info, warn};
 
 #[derive(Default, Clone, Copy, Debug)]
-pub struct MacosGlassPlugin;
+pub struct GlassPlugin;
 
 #[vmux_ecs::system_set]
 pub enum MacosGlassSet {
@@ -33,7 +33,7 @@ pub enum MacosGlassSet {
     Apply,
 }
 
-impl Plugin for MacosGlassPlugin {
+impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<GlassHandles>()
             .add_observer(on_toggle_fullscreen)

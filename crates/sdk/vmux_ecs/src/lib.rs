@@ -10,7 +10,7 @@ pub use vmux_macro::system_set;
 pub use vmux_macro::types;
 
 #[cfg(feature = "runner")]
-pub use runner::{AppRunner, HeadlessRunnerPlugin, HeadlessTokioRunner, ParkOutcome, RunnerHandle};
+pub use runner::{AppRunner, HeadlessTokioRunner, ParkOutcome, RunnerHandle, RunnerPlugin};
 #[cfg(feature = "winit")]
 pub use runner::{WinitWake, WinitWakePlugin};
 pub use task::{
@@ -41,7 +41,7 @@ pub use drag_drop::{
 };
 pub use error_handler::ErrorHandlerPlugin;
 pub use external_identity::{
-    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
+    ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexSet, IdentityPlugin,
 };
 pub use feedback::{
     ConfirmPromptOpened, ConfirmPromptPlugin, ConfirmPromptResolved, ConfirmPromptSet,

@@ -227,7 +227,7 @@ fn auto_batched_new_types_split_from_newest_target() {
 
     for (i, url) in [
         "https://github.com/vmux-ai/vmux",
-        "file:///repo/crates/vmux_acp/src/plugin.rs",
+        "file:///repo/crates/vmux_agent/src/plugin.rs",
         "vmux://terminal/",
     ]
     .into_iter()
@@ -319,7 +319,7 @@ fn auto_batched_new_browser_stacks_in_existing_browser_bucket_after_other_work()
 
     for (i, url) in [
         "https://github.com/vmux-ai/vmux/pull/221",
-        "file:///repo/crates/vmux_acp/src/plugin.rs",
+        "file:///repo/crates/vmux_agent/src/plugin.rs",
         "file:///repo/crates/vmux_layout/src/pane.rs",
         "vmux://terminal/",
         "https://github.com/vmux-ai/vmux/actions/runs/28544986467",
@@ -386,7 +386,7 @@ fn auto_batched_new_browser_stacks_after_nonbrowser_tab_reuse() {
 
     for (i, url) in [
         "https://github.com/vmux-ai/vmux/pull/221",
-        "file:///repo/crates/vmux_acp/src/plugin.rs",
+        "file:///repo/crates/vmux_agent/src/plugin.rs",
         "vmux://terminal/",
         "https://github.com/vmux-ai/vmux/actions/runs/28544986467",
         "file:///repo/crates/vmux_layout/src/pane.rs",
@@ -452,7 +452,7 @@ fn auto_file_bucket_stays_reusable_after_multiple_file_tabs() {
 
     for (i, url) in [
         "https://github.com/vmux-ai/vmux/pull/221",
-        "file:///repo/crates/vmux_acp/src/plugin.rs",
+        "file:///repo/crates/vmux_agent/src/plugin.rs",
         "file:///repo/crates/vmux_layout/src/pane.rs",
         "vmux://terminal/",
         "file:///repo/crates/vmux_layout/src/placement.rs",
@@ -486,7 +486,7 @@ fn auto_file_bucket_stays_reusable_after_multiple_file_tabs() {
             })
             .unwrap()
     };
-    let plugin_parent = parent_for_url("file:///repo/crates/vmux_acp/src/plugin.rs");
+    let plugin_parent = parent_for_url("file:///repo/crates/vmux_agent/src/plugin.rs");
     let pane_parent = parent_for_url("file:///repo/crates/vmux_layout/src/pane.rs");
     let placement_parent = parent_for_url("file:///repo/crates/vmux_layout/src/placement.rs");
     let terminal_parent = parent_for_url("vmux://terminal/");
@@ -527,7 +527,7 @@ fn auto_terminal_splits_current_file_tail_after_file_bucket_reuse() {
     for (i, url) in [
         "https://github.com/vmux-ai/vmux/pull/221",
         "file:///repo/crates/vmux_layout/src/pane.rs",
-        "file:///repo/crates/vmux_acp/src/plugin.rs",
+        "file:///repo/crates/vmux_agent/src/plugin.rs",
     ]
     .into_iter()
     .enumerate()
@@ -570,7 +570,7 @@ fn auto_terminal_splits_current_file_tail_after_file_bucket_reuse() {
             .unwrap()
     };
     let pr_parent = parent_for_url("https://github.com/vmux-ai/vmux/pull/221");
-    let plugin_parent = parent_for_url("file:///repo/crates/vmux_acp/src/plugin.rs");
+    let plugin_parent = parent_for_url("file:///repo/crates/vmux_agent/src/plugin.rs");
     let terminal_parent = parent_for_url("vmux://terminal/");
 
     assert_eq!(

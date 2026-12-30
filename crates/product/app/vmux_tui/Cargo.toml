@@ -29,7 +29,7 @@ runtime = [
     "dep:rkyv",
     "dep:tokio",
     "dep:uuid",
-    "dep:vmux_acp",
+    "dep:vmux_agent",
     "dep:vmux_api",
     "dep:vmux_command",
     "dep:vmux_ecs",
@@ -79,7 +79,7 @@ dioxus = { version = "=0.7.9", default-features = false, features = ["minimal"],
 rkyv = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
-vmux_acp = { version = "=0.0.35", path = "../../vmux_acp", default-features = false, features = ["service"], optional = true }
+vmux_agent = { version = "=0.0.35", path = "../../vmux_agent", default-features = false, features = ["service"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = true, features = ["product"] }
 vmux_command = { version = "=0.0.35", path = "../../vmux_command", optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["host", "product"], optional = true }

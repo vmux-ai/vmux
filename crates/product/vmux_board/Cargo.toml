@@ -1,5 +1,5 @@
 [package]
-name = "vmux_tasks"
+name = "vmux_board"
 description = "Local-first keyboard task manager and sprint board (vmux://tasks/) for Vmux"
 version.workspace = true
 edition.workspace = true

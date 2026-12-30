@@ -57,7 +57,7 @@ pub use vmux_ecs::{
     feature = "tui",
     feature = "server"
 ))]
-pub use vmux_ecs::{HeadlessRunnerPlugin, TokioRuntime};
+pub use vmux_ecs::{RunnerPlugin, TokioRuntime};
 #[cfg(any(feature = "ui", feature = "page", feature = "http", feature = "test"))]
 pub use vmux_ecs::{
     UiEmitEvent, UiEvent, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiState,

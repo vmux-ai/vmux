@@ -3,16 +3,16 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::PromptRequest;
+use vmux_board::{
+    TaskPriority, TaskStatus, TaskViewMode, TasksCreateRequest, TasksFilterCycleRequest,
+    TasksPlugin, TasksRefreshRequest, TasksUiState,
+};
 use vmux_ecs::page::{HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{UiEvent, UiPageReady};
 use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
-};
-use vmux_tasks::{
-    TaskPriority, TaskStatus, TaskViewMode, TasksCreateRequest, TasksFilterCycleRequest,
-    TasksPlugin, TasksRefreshRequest, TasksUiState,
 };
 use vmux_test::{RecordedUiState, TempDir, UiStateRecorderPlugin};
 

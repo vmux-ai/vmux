@@ -79,7 +79,7 @@ pub(crate) mod live {
     use super::super::*;
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
-    use crate::remote::authorization::{AuthorizationAuthorityBundle, RemoteAuthorizationPlugin};
+    use crate::remote::authorization::{AuthorizationAuthorityBundle, RemoteAuthPlugin};
     use crate::storage::authorization::AuthenticateDevice;
     use crate::wake::ServiceWake;
 
@@ -133,7 +133,7 @@ pub(crate) mod live {
                 let mut authorization_app = App::new();
                 authorization_app.add_plugins((
                     (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                    RemoteAuthorizationPlugin,
+                    RemoteAuthPlugin,
                 ));
                 let entity = authorization_app
                     .world_mut()

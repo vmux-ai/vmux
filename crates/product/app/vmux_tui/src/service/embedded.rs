@@ -9,7 +9,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time;
-use vmux_acp::AcpServicePlugin;
+use vmux_agent::AcpServicePlugin;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::session::ClientOpId;
 use vmux_contract::service::{Operations, Protocols, Remote};

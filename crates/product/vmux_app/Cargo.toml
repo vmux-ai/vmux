@@ -110,9 +110,9 @@ daemon = [
     "dep:vmux_transport",
     "vmux_transport/ecs",
     "vmux_profile?/logging",
-    "dep:vmux_acp",
+    "dep:vmux_agent",
     "dep:vmux_service",
-    "vmux_acp/service",
+    "vmux_agent/service",
 ]
 tool = ["layout-runtime", "dep:vmux_mcp", "vmux_mcp/host"]
 capture = ["tool", "dep:vmux_input"]
@@ -156,7 +156,7 @@ editor = ["layout-runtime", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux
 explorer = ["project", "git", "dep:dioxus", "dep:vmux_explorer", "vmux_explorer/host", "vmux_explorer/ui"]
 git-core = ["ecs", "dep:vmux_git"]
 git = ["git-core", "layout-runtime", "page", "ui", "dep:dioxus", "vmux_contract/settings", "vmux_manifest/command", "vmux_manifest/page-binding", "vmux_git/ui"]
-acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
+acp-approvals = ["ecs", "session-core", "dep:vmux_agent", "vmux_agent/approvals"]
 acp = [
     "command",
     "editor",
@@ -166,8 +166,8 @@ acp = [
     "session",
     "space",
     "terminal",
-    "dep:vmux_acp",
-    "vmux_acp/host",
+    "dep:vmux_agent",
+    "vmux_agent/host",
 ]
 knowledge-core = ["ecs", "dep:vmux_knowledge"]
 knowledge = ["knowledge-core", "runtime", "vmux_knowledge/host"]
@@ -192,8 +192,8 @@ vault-core = ["ecs", "dep:vmux_vault"]
 vault = ["vault-core", "layout-runtime", "vmux_vault/host"]
 workflow-core = ["ecs", "dep:vmux_workflow"]
 workflow = ["workflow-core", "layout-runtime", "vmux_workflow/host", "vmux_workflow/ui", "vmux_contract/workflow"]
-tasks-core = ["ecs", "dep:vmux_tasks"]
-tasks = ["tasks-core", "layout-runtime", "session", "vmux_tasks/host"]
+tasks-core = ["ecs", "dep:vmux_board"]
+tasks = ["tasks-core", "layout-runtime", "session", "vmux_board/host"]
 annotation-core = ["ecs", "dep:vmux_annotation"]
 annotation = ["annotation-core", "command", "tool", "vmux_annotation/host"]
 
@@ -206,7 +206,7 @@ bevy_ecs = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_account = { version = "=0.0.35", path = "../vmux_account", optional = true }
-vmux_acp = { version = "=0.0.35", path = "../vmux_acp", default-features = false, optional = true }
+vmux_agent = { version = "=0.0.35", path = "../vmux_agent", default-features = false, optional = true }
 vmux_annotation = { version = "=0.0.35", path = "../vmux_annotation", default-features = false, optional = true }
 vmux_bookmark = { version = "=0.0.35", path = "../vmux_bookmark", default-features = false, optional = true }
 vmux_browser = { version = "=0.0.35", path = "../vmux_browser", default-features = false, optional = true }
@@ -250,7 +250,7 @@ vmux_team = { version = "=0.0.35", path = "../vmux_team", default-features = fal
 vmux_terminal = { version = "=0.0.35", path = "../vmux_terminal", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
 vmux_vault = { version = "=0.0.35", path = "../vmux_vault", default-features = false, optional = true }
-vmux_tasks = { version = "=0.0.35", path = "../vmux_tasks", default-features = false, optional = true }
+vmux_board = { version = "=0.0.35", path = "../vmux_board", default-features = false, optional = true }
 vmux_workflow = { version = "=0.0.35", path = "../../sdk/vmux_workflow", default-features = false, optional = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
