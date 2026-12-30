@@ -80,7 +80,7 @@ impl ServerLauncher<'_, '_> {
             Err(message) => {
                 self.commands
                     .entity(entity)
-                    .insert(HttpServerError::new(message));
+                    .insert(HttpServerError(message));
                 return;
             }
         };
@@ -91,7 +91,7 @@ impl ServerLauncher<'_, '_> {
         let active_connections = Arc::new(AtomicUsize::new(0));
         let connection_limit = server
             .max_connections
-            .map(|limit| Arc::new(Semaphore::new(limit)));
+            .map(|limit| Arc::new(Semaphore::new(limit.max(1))));
         let accept = AcceptLoop {
             server_entity: entity,
             listener,
@@ -122,13 +122,6 @@ impl ServerLauncher<'_, '_> {
 struct ConnectionGuard {
     active: Arc<AtomicUsize>,
     waker: Arc<Mutex<Option<Waker>>>,
-}
-
-impl ConnectionGuard {
-    fn new(active: Arc<AtomicUsize>, waker: Arc<Mutex<Option<Waker>>>) -> Self {
-        active.fetch_add(1, Ordering::AcqRel);
-        Self { active, waker }
-    }
 }
 
 impl Drop for ConnectionGuard {
@@ -187,10 +180,11 @@ impl IntoFuture for AcceptLoop {
                                     },
                                     None => None,
                                 };
-                                let guard = ConnectionGuard::new(
-                                    Arc::clone(&self.active_connections),
-                                    Arc::clone(&self.drain_waker),
-                                );
+                                self.active_connections.fetch_add(1, Ordering::AcqRel);
+                                let guard = ConnectionGuard {
+                                    active: Arc::clone(&self.active_connections),
+                                    waker: Arc::clone(&self.drain_waker),
+                                };
                                 let connection = ConnectionTask {
                                     server_entity: self.server_entity,
                                     sender: self.sender.clone(),
@@ -198,11 +192,13 @@ impl IntoFuture for AcceptLoop {
                                     request_timeout: self.request_timeout,
                                     header_read_timeout: self.header_read_timeout,
                                     shutdown: self.shutdown.clone(),
+                                    stream,
+                                    peer_addr,
                                 };
                                 self.handle.spawn(async move {
                                     let _permit = permit;
                                     let _guard = guard;
-                                    connection.serve(stream, peer_addr).await;
+                                    connection.await;
                                 });
                             }
                             Err(error) => {
@@ -224,56 +220,65 @@ struct ConnectionTask {
     request_timeout: Option<Duration>,
     header_read_timeout: Option<Duration>,
     shutdown: watch::Receiver<bool>,
+    stream: TcpStream,
+    peer_addr: SocketAddr,
 }
 
-impl ConnectionTask {
-    async fn serve(mut self, stream: TcpStream, peer_addr: SocketAddr) {
-        let io = TokioIo::new(stream);
-        let server_entity = self.server_entity;
-        let sender = self.sender.clone();
-        let max_body_bytes = self.max_body_bytes;
-        let request_timeout = self.request_timeout;
-        let service = service_fn(move |request: hyper::Request<Incoming>| {
-            let task = RequestTask {
-                server_entity,
-                sender: sender.clone(),
-                max_body_bytes,
-                request_timeout,
-                peer_addr,
-            };
-            async move { Ok::<_, Infallible>(task.dispatch(request).await) }
-        });
-        let mut builder = http1::Builder::new();
-        if let Some(timeout) = self.header_read_timeout {
-            builder
-                .timer(TokioTimer::new())
-                .header_read_timeout(timeout);
-        }
-        let mut conn = pin!(builder.serve_connection(io, service));
-        tokio::select! {
-            result = &mut conn => {
-                if let Err(error) = result {
-                    tracing::debug!(%error, %peer_addr, "HTTP connection ended with error");
-                }
+impl IntoFuture for ConnectionTask {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let peer_addr = self.peer_addr;
+            let io = TokioIo::new(self.stream);
+            let server_entity = self.server_entity;
+            let sender = self.sender.clone();
+            let max_body_bytes = self.max_body_bytes;
+            let request_timeout = self.request_timeout;
+            let service = service_fn(move |request: hyper::Request<Incoming>| {
+                let task = RequestTask {
+                    server_entity,
+                    sender: sender.clone(),
+                    max_body_bytes,
+                    request_timeout,
+                    peer_addr,
+                    request,
+                };
+                async move { Ok::<_, Infallible>(task.await) }
+            });
+            let mut builder = http1::Builder::new();
+            if let Some(timeout) = self.header_read_timeout {
+                builder
+                    .timer(TokioTimer::new())
+                    .header_read_timeout(timeout);
             }
-            draining = async { self.shutdown.wait_for(|draining| *draining).await.is_ok() } => {
-                if draining {
-                    conn.as_mut().graceful_shutdown();
-                    let drain_timeout = self
-                        .header_read_timeout
-                        .unwrap_or(Duration::from_secs(5));
-                    match tokio::time::timeout(drain_timeout, conn).await {
-                        Ok(Err(error)) => {
-                            tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
+            let mut conn = pin!(builder.serve_connection(io, service));
+            tokio::select! {
+                result = &mut conn => {
+                    if let Err(error) = result {
+                        tracing::debug!(%error, %peer_addr, "HTTP connection ended with error");
+                    }
+                }
+                draining = async { self.shutdown.wait_for(|draining| *draining).await.is_ok() } => {
+                    if draining {
+                        conn.as_mut().graceful_shutdown();
+                        let drain_timeout = self
+                            .header_read_timeout
+                            .unwrap_or(Duration::from_secs(5));
+                        match tokio::time::timeout(drain_timeout, conn).await {
+                            Ok(Err(error)) => {
+                                tracing::debug!(%error, %peer_addr, "HTTP connection ended during shutdown");
+                            }
+                            Err(_) => {
+                                tracing::debug!(%peer_addr, "HTTP connection drain timed out during shutdown");
+                            }
+                            Ok(Ok(())) => {}
                         }
-                        Err(_) => {
-                            tracing::debug!(%peer_addr, "HTTP connection drain timed out during shutdown");
-                        }
-                        Ok(Ok(())) => {}
                     }
                 }
             }
-        }
+        })
     }
 }
 
@@ -283,66 +288,87 @@ struct RequestTask {
     max_body_bytes: usize,
     request_timeout: Option<Duration>,
     peer_addr: SocketAddr,
+    request: hyper::Request<Incoming>,
 }
 
-impl RequestTask {
-    async fn dispatch(self, request: hyper::Request<Incoming>) -> hyper::Response<Full<Bytes>> {
-        let (parts, body) = request.into_parts();
-        let deadline = self
-            .request_timeout
-            .and_then(|timeout| tokio::time::Instant::now().checked_add(timeout));
-        let read_body = Limited::new(body, self.max_body_bytes).collect();
-        let body_result = match deadline {
-            Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
-                Ok(result) => result,
-                Err(_) => {
-                    return Response::text(StatusCode::REQUEST_TIMEOUT, "request body timed out")
+impl IntoFuture for RequestTask {
+    type Output = hyper::Response<Full<Bytes>>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (parts, body) = self.request.into_parts();
+            let deadline = self
+                .request_timeout
+                .and_then(|timeout| tokio::time::Instant::now().checked_add(timeout));
+            let read_body = Limited::new(body, self.max_body_bytes).collect();
+            let body_result = match deadline {
+                Some(deadline) => match tokio::time::timeout_at(deadline, read_body).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        return Response::from((
+                            StatusCode::REQUEST_TIMEOUT,
+                            "request body timed out",
+                        ))
                         .into();
-                }
-            },
-            None => read_body.await,
-        };
-        let collected = match body_result {
-            Ok(collected) => collected.to_bytes().to_vec(),
-            Err(error) => {
-                if error.downcast_ref::<LengthLimitError>().is_some() {
-                    return Response::text(StatusCode::PAYLOAD_TOO_LARGE, "request body too large")
+                    }
+                },
+                None => read_body.await,
+            };
+            let collected = match body_result {
+                Ok(collected) => collected.to_bytes().to_vec(),
+                Err(error) => {
+                    if error.downcast_ref::<LengthLimitError>().is_some() {
+                        return Response::from((
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "request body too large",
+                        ))
                         .into();
+                    }
+                    return Response::from((
+                        StatusCode::BAD_REQUEST,
+                        "failed to read request body",
+                    ))
+                    .into();
                 }
-                return Response::text(StatusCode::BAD_REQUEST, "failed to read request body")
+            };
+            let http_request = Call(Request {
+                method: parts.method,
+                uri: parts.uri,
+                headers: parts.headers,
+                body: collected,
+                remote_addr: Some(self.peer_addr),
+            });
+            let ReplyChannel {
+                responder,
+                receiver: rx,
+            } = ReplyChannel::default();
+            if self
+                .sender
+                .send((ChildOf(self.server_entity), http_request, responder))
+                .is_err()
+            {
+                return Response::from((StatusCode::SERVICE_UNAVAILABLE, "server shutting down"))
                     .into();
             }
-        };
-        let http_request = Call(Request {
-            method: parts.method,
-            uri: parts.uri,
-            headers: parts.headers,
-            body: collected,
-            remote_addr: Some(self.peer_addr),
-        });
-        let ReplyChannel {
-            responder,
-            receiver: rx,
-        } = ReplyChannel::default();
-        if self
-            .sender
-            .send((ChildOf(self.server_entity), http_request, responder))
-            .is_err()
-        {
-            return Response::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down").into();
-        }
-        let response = match deadline {
-            Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
-                Ok(result) => result,
-                Err(_) => {
-                    return Response::text(StatusCode::GATEWAY_TIMEOUT, "request timed out").into();
-                }
-            },
-            None => rx.await,
-        };
-        match response {
-            Ok(response) => response.into(),
-            Err(_) => Response::internal_error("request dropped without response").into(),
-        }
+            let response = match deadline {
+                Some(deadline) => match tokio::time::timeout_at(deadline, rx).await {
+                    Ok(result) => result,
+                    Err(_) => {
+                        return Response::from((StatusCode::GATEWAY_TIMEOUT, "request timed out"))
+                            .into();
+                    }
+                },
+                None => rx.await,
+            };
+            match response {
+                Ok(response) => response.into(),
+                Err(_) => Response::from((
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "request dropped without response",
+                ))
+                .into(),
+            }
+        })
     }
 }

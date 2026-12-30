@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use crate::model::Location;
 
 pub(crate) use backup::SqliteBackup;
-pub(crate) use connection::{DbMemoryAnchor, SqliteConnection};
-pub(crate) use execute::{SqlValue, SqliteExecutor};
+pub(crate) use connection::{DbMemoryAnchor, OpenedConnection, SqliteConnection};
+pub(crate) use execute::{SqlValue, SqliteExecute, SqliteQuery};
 pub(crate) use fts::SqliteFts;
 pub(crate) use migrate::SqliteMigrator;
 pub(crate) use transaction::SqliteTransaction;

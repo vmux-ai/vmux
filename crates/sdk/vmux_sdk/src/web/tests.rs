@@ -6,22 +6,15 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, Single, With};
 use dioxus::prelude::*;
-use serde::Serialize;
 use vmux_http::{
-    AsyncRuntimePlugin, Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder,
-    Response, Server, ServerBound, StatusCode,
+    AsyncRuntimePlugin, Call, HeaderName, HeaderValue, HttpServerPlugin, HttpServerSet, Method,
+    Responder, Response, Server, ServerBound, StatusCode,
 };
 
 use super::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
 
 #[derive(Resource, Default)]
 struct CounterState {
-    count: i64,
-    requests: u64,
-}
-
-#[derive(Serialize)]
-struct CounterSnapshot {
     count: i64,
     requests: u64,
 }
@@ -101,19 +94,20 @@ fn handle_counter_routes(
         }
         (&Method::GET, "/api/state") => {
             state.requests += 1;
-            Response::json(
-                StatusCode::OK,
-                &CounterSnapshot {
-                    count: state.count,
-                    requests: state.requests,
-                },
-            )
-            .unwrap()
+            let body = format!(
+                r#"{{"count":{},"requests":{}}}"#,
+                state.count, state.requests
+            );
+            Response::from((StatusCode::OK, "application/json", body))
         }
         (&Method::POST, "/reset") => {
             state.count = 0;
-            Response::new(StatusCode::SEE_OTHER)
-                .with_header(HeaderName::from_static("location"), "/")
+            let mut response = Response::from(StatusCode::SEE_OTHER);
+            response.headers.insert(
+                HeaderName::from_static("location"),
+                HeaderValue::from_static("/"),
+            );
+            response
         }
         _ => return,
     };
@@ -233,12 +227,12 @@ fn handle_first_observer(
     };
     if request.method == Method::GET && request.path == "/first" {
         if let Some(tx) = responder.tx.take() {
-            let _ = tx.send(Response::text(StatusCode::OK, "from-first"));
+            let _ = tx.send(Response::from((StatusCode::OK, "from-first")));
         }
     } else if request.method == Method::GET
         && request.path == "/contested"
         && let Some(tx) = responder.tx.take()
-        && tx.send(Response::text(StatusCode::OK, "winner")).is_ok()
+        && tx.send(Response::from((StatusCode::OK, "winner"))).is_ok()
     {
         replies.0 += 1;
     }
@@ -265,7 +259,7 @@ fn handle_second_observer(
     } else if request.method == Method::GET
         && request.path == "/contested"
         && let Some(tx) = responder.tx.take()
-        && tx.send(Response::text(StatusCode::OK, "winner")).is_ok()
+        && tx.send(Response::from((StatusCode::OK, "winner"))).is_ok()
     {
         replies.0 += 1;
     }
@@ -355,7 +349,7 @@ fn handle_manual_http_server(mut requests: Query<(&Call, &mut Responder)>) {
         if request.uri.path() == "/manual"
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(Response::text(StatusCode::OK, "manual-ok"));
+            let _ = tx.send(Response::from((StatusCode::OK, "manual-ok")));
         }
     }
 }

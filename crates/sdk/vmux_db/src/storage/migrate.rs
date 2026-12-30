@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{TransactionBehavior, params};
 
 use crate::model::{DbError, Migration, Outcome};
-use crate::storage::{SqliteConnection, SqliteTarget};
+use crate::storage::{OpenedConnection, SqliteConnection, SqliteTarget};
 
 const CREATE_MIGRATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS _vmux_migrations (
     version INTEGER PRIMARY KEY,
@@ -12,18 +12,26 @@ const CREATE_MIGRATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS _vmux_migratio
     applied_at INTEGER NOT NULL
 );";
 
-pub(crate) struct SqliteMigrator(pub(crate) SqliteTarget);
+pub(crate) struct SqliteMigrator {
+    pub(crate) target: SqliteTarget,
+    pub(crate) migrations: Vec<Migration>,
+}
 
-impl SqliteMigrator {
-    pub(crate) fn run(&self, migrations: Vec<Migration>) -> Result<Outcome, DbError> {
+impl TryFrom<SqliteMigrator> for Outcome {
+    type Error = DbError;
+
+    fn try_from(request: SqliteMigrator) -> Result<Self, Self::Error> {
         let mut previous = 0u32;
-        for migration in &migrations {
+        for migration in &request.migrations {
             if migration.version == 0 || migration.version <= previous {
                 return Err(DbError::InvalidMigrationOrder);
             }
             previous = migration.version;
         }
-        let (mut conn, wal_enabled) = SqliteConnection(self.0.clone()).open()?;
+        let OpenedConnection {
+            mut conn,
+            wal_enabled,
+        } = OpenedConnection::try_from(SqliteConnection(request.target))?;
         conn.execute_batch(CREATE_MIGRATIONS_TABLE)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         let mut applied_versions = BTreeSet::new();
@@ -46,7 +54,7 @@ impl SqliteMigrator {
         }
         let mut current_version = applied_versions.last().copied().unwrap_or(0);
         let mut applied = 0usize;
-        for migration in migrations {
+        for migration in request.migrations {
             if applied_versions.contains(&migration.version) {
                 continue;
             }
@@ -81,7 +89,7 @@ impl SqliteMigrator {
             current_version = current_version.max(migration.version);
             applied += 1;
         }
-        Ok(Outcome::Migrated {
+        Ok(Self::Migrated {
             version: current_version,
             applied,
             wal_enabled,

@@ -235,7 +235,7 @@ impl Command for EntityDetailRead {
                 .unwrap_or((0, 0));
 
             if source_file.is_none() {
-                source_file = SourcePath(&full_name).from_type_name();
+                source_file = Option::<String>::from(SourcePath(&full_name));
             }
 
             let Ok((reflected, redacted, value_json)) = ReflectedValueRead {
@@ -307,7 +307,7 @@ impl Command for ResourceDetailRead {
             .apply(world);
             return Ok(Some(ResourceDetail {
                 id: comp_id.index() as u64,
-                source_file: SourcePath(&full_name).from_type_name(),
+                source_file: Option::<String>::from(SourcePath(&full_name)),
                 name: full_name,
                 short_name: short,
                 reflected,

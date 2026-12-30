@@ -252,15 +252,15 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&Call, &mut Re
             continue;
         };
         if bridge.is_some_and(|bridge| AllowedWebHost::try_from((bridge, &request.0)).is_err()) {
-            let _ = tx.send(
-                Response::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
-                    HeaderName::from_static("x-content-type-options"),
-                    HeaderValue::from_static("nosniff"),
-                ),
+            let mut forbidden = Response::from((StatusCode::FORBIDDEN, "forbidden host"));
+            forbidden.headers.insert(
+                HeaderName::from_static("x-content-type-options"),
+                HeaderValue::from_static("nosniff"),
             );
+            let _ = tx.send(forbidden);
             continue;
         }
-        let response = match (request.method.clone(), request.uri.path()) {
+        let mut response = match (request.method.clone(), request.uri.path()) {
             (Method::GET, "/") | (Method::GET, "/index.html") => {
                 let html = INDEX_HTML.replace(
                     "<meta charset=\"utf-8\" />",
@@ -268,37 +268,37 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&Call, &mut Re
                         "<meta charset=\"utf-8\" />\n    <meta name=\"vmux-token\" content=\"{token}\" />"
                     ),
                 );
-                Response::html(StatusCode::OK, html)
-                    .with_header(
-                        HeaderName::from_static("content-security-policy"),
-                        HeaderValue::from_static(
-                            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
-                        ),
-                    )
-                    .with_header(
-                        HeaderName::from_static("x-frame-options"),
-                        HeaderValue::from_static("DENY"),
-                    )
-                    .with_header(
-                        HeaderName::from_static("cache-control"),
-                        HeaderValue::from_static("no-store"),
-                    )
+                let mut html_response =
+                    Response::from((StatusCode::OK, "text/html; charset=utf-8", html));
+                html_response.headers.insert(
+                    HeaderName::from_static("content-security-policy"),
+                    HeaderValue::from_static(
+                        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+                    ),
+                );
+                html_response.headers.insert(
+                    HeaderName::from_static("x-frame-options"),
+                    HeaderValue::from_static("DENY"),
+                );
+                html_response.headers.insert(
+                    HeaderName::from_static("cache-control"),
+                    HeaderValue::from_static("no-store"),
+                );
+                html_response
             }
-            (Method::GET, "/app.js") => Response::new(StatusCode::OK)
-                .with_header(
-                    HeaderName::from_static("content-type"),
-                    HeaderValue::from_static("text/javascript; charset=utf-8"),
-                )
-                .with_body(APP_JS),
-            (Method::GET, "/sdk/index.js") => Response::new(StatusCode::OK)
-                .with_header(
-                    HeaderName::from_static("content-type"),
-                    HeaderValue::from_static("text/javascript; charset=utf-8"),
-                )
-                .with_body(SDK_JS),
-            _ => Response::not_found(),
-        }
-        .with_header(
+            (Method::GET, "/app.js") => Response::from((
+                StatusCode::OK,
+                "text/javascript; charset=utf-8",
+                APP_JS.to_string(),
+            )),
+            (Method::GET, "/sdk/index.js") => Response::from((
+                StatusCode::OK,
+                "text/javascript; charset=utf-8",
+                SDK_JS.to_string(),
+            )),
+            _ => Response::from((StatusCode::NOT_FOUND, "not found")),
+        };
+        response.headers.insert(
             HeaderName::from_static("x-content-type-options"),
             HeaderValue::from_static("nosniff"),
         );

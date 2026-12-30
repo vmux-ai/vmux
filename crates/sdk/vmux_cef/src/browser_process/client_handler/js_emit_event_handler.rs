@@ -24,11 +24,19 @@ pub struct JsEmitEventHandler {
     embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
 }
 
-impl JsEmitEventHandler {
-    pub fn new(
-        webview: Entity,
-        sender: ChannelSender<IpcEventRaw>,
-        embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
+impl
+    From<(
+        Entity,
+        ChannelSender<IpcEventRaw>,
+        Rc<RefCell<EmbeddedPageEnvConfig>>,
+    )> for JsEmitEventHandler
+{
+    fn from(
+        (webview, sender, embedded_config): (
+            Entity,
+            ChannelSender<IpcEventRaw>,
+            Rc<RefCell<EmbeddedPageEnvConfig>>,
+        ),
     ) -> Self {
         Self {
             sender,

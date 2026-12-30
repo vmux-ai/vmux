@@ -264,7 +264,7 @@ impl
                     entity,
                     BridgeResponse::from((
                         origin.as_deref(),
-                        Response::text(StatusCode::TOO_MANY_REQUESTS, "too many pending polls"),
+                        Response::from((StatusCode::TOO_MANY_REQUESTS, "too many pending polls")),
                     )),
                 ));
             } else {
@@ -382,7 +382,10 @@ fn serve(
                 ));
             }
             _ => {
-                let reply = BridgeResponse::from((origin.as_deref(), Response::not_found()));
+                let reply = BridgeResponse::from((
+                    origin.as_deref(),
+                    Response::from((StatusCode::NOT_FOUND, "not found")),
+                ));
                 let _ = SentReply::from((&mut responders, entity, reply));
             }
         }
@@ -409,7 +412,10 @@ fn flush_pending_polls(
             let _ = SentReply::from((
                 &mut responders,
                 entity,
-                BridgeResponse::from((poll.origin.as_deref(), Response::not_found())),
+                BridgeResponse::from((
+                    poll.origin.as_deref(),
+                    Response::from((StatusCode::NOT_FOUND, "not found")),
+                )),
             ));
             commands
                 .entity(entity)
@@ -444,7 +450,7 @@ fn drain_pending_polls(
                 Ok(outbox) => BridgeResponse::from((poll.origin.as_deref(), poll.since, outbox)),
                 Err(_) => BridgeResponse::from((
                     poll.origin.as_deref(),
-                    Response::text(StatusCode::SERVICE_UNAVAILABLE, "shutting down"),
+                    Response::from((StatusCode::SERVICE_UNAVAILABLE, "shutting down")),
                 )),
             };
             let _ = SentReply::from((&mut responders, entity, response));
@@ -468,7 +474,10 @@ fn on_poll_timeout(
     };
     let response = match bridges.get(poll.bridge) {
         Ok(outbox) => BridgeResponse::from((poll.origin.as_deref(), poll.since, outbox)),
-        Err(_) => BridgeResponse::from((poll.origin.as_deref(), Response::not_found())),
+        Err(_) => BridgeResponse::from((
+            poll.origin.as_deref(),
+            Response::from((StatusCode::NOT_FOUND, "not found")),
+        )),
     };
     let _ = SentReply::from((&mut responders, entity, response));
     commands

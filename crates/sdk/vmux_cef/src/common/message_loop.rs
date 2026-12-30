@@ -19,7 +19,7 @@ use vmux_time::ClockHandle;
 use crate::OsCryptKeyProvider;
 use crate::RunOnMainThread;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
-use crate::browser_process::browsers::release_shared_context;
+use crate::browser_process::browsers::{close_all_browsers, release_shared_context};
 use crate::browser_process::life_span_handler::OPEN_BROWSER_COUNT;
 use crate::common::WebviewSource;
 use crate::core::prelude::{
@@ -187,7 +187,7 @@ where
         browsers.close(&entity);
         commands.entity(entity).try_despawn();
     }
-    for entity in browsers.close_all() {
+    for entity in close_all_browsers(browsers) {
         commands.entity(entity).try_despawn();
     }
     release_shared_context(browsers);

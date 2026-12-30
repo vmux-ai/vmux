@@ -215,7 +215,7 @@ fn store_entries(
         let etag = msg
             .etag
             .clone()
-            .unwrap_or_else(|| ResponseEtag::from(msg.response.body()));
+            .unwrap_or_else(|| ResponseEtag::from(msg.response.body.as_ref()));
         let cached = CachedResponse::from(&msg.response);
         let ttl = CacheTtl {
             stored_at: now,

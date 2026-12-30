@@ -273,7 +273,7 @@ fn begin_shutdown(dbs: Query<(Entity, &Location)>, mut commands: Commands) {
                     kind: OperationKind::Checkpoint,
                 },
                 AsyncIoTask::<Outcome, DbError>::spawn(async move {
-                    SqliteConnection(target).checkpoint()
+                    Outcome::try_from(SqliteConnection(target))
                 }),
             ));
         }

@@ -9,7 +9,9 @@ use cef::{Browser, Frame, ImplFrame, ImplLoadHandler, TransitionType, WrapLoadHa
 use vmux_ecs::channel::ChannelSender;
 use vmux_time::ClockHandle;
 
-use crate::browser_process::client_handler::BinIpcContext;
+use crate::browser_process::client_handler::{
+    BinIpcContext, BinIpcLoadingIdentity, BinIpcNav, BinIpcRevision,
+};
 use crate::browser_process::load_transition::{
     TransitionCore, TransitionQualifiers, decode as decode_transition,
 };
@@ -123,11 +125,13 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
     ) {
         let at = ClockHandle::default().now();
         let loading = is_loading != 0;
+        let BinIpcLoadingIdentity(surface_generation, navigation_epoch) =
+            BinIpcLoadingIdentity::from(&self.bin_ipc_context);
         let _ = self.tx.send(WebviewLoadingStateEvent {
             at,
             webview: self.webview,
-            surface_generation: self.bin_ipc_context.surface_generation(),
-            navigation_epoch: self.bin_ipc_context.navigation_epoch(),
+            surface_generation,
+            navigation_epoch,
             is_loading: loading,
             can_go_back: can_go_back != 0,
             can_go_forward: can_go_forward != 0,
@@ -148,15 +152,16 @@ impl ImplLoadHandler for WebviewLoadHandlerBuilder {
         let is_main_frame = frame.is_main() != 0;
         let url = cef_string_into_string(frame.url());
         if is_main_frame {
-            self.bin_ipc_context.commit(&url);
+            let _ = BinIpcRevision::from((&self.bin_ipc_context, BinIpcNav::Commit, url.as_str()));
         }
         let (transition, qualifiers) = decode_transition(transition_type.get_raw());
+        let navigation_epoch = BinIpcLoadingIdentity::from(&self.bin_ipc_context).1;
         let _ = self.nav_tx.send(WebviewCommittedNavigationEvent {
             at,
             webview: self.webview,
             url,
             is_main_frame,
-            navigation_epoch: Some(self.bin_ipc_context.navigation_epoch()),
+            navigation_epoch: Some(navigation_epoch),
             transition,
             qualifiers,
         });

@@ -15,7 +15,7 @@ use cef_dll_sys::{_cef_browser_host_t, _cef_browser_t, cef_base_ref_counted_t, c
 use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::client_handler::BinIpcContext;
-use crate::embedded_page::{EmbeddedPageEnvConfig, SchemeRoute};
+use crate::embedded_page::{EmbeddedPageEnvConfig, ExtensionFreeContext, SchemeRoute};
 
 use super::input::{
     BACKGROUND_WINDOWLESS_FRAME_RATE, DEFAULT_WINDOWLESS_FRAME_RATE, HIDDEN_WINDOWLESS_FRAME_RATE,
@@ -133,7 +133,7 @@ pub(crate) fn insert_fake_browser_for_test(
         last_mouse_move: Cell::new(None),
         last_renderer_focus: Cell::new(None),
         windowed: false,
-        bin_ipc_context: BinIpcContext::new(1, "https://example.com/", false),
+        bin_ipc_context: BinIpcContext::from((1, "https://example.com/", false)),
         allow_native_focus: false,
         webview_popup_sender: popup_tx,
         eval_tx,
@@ -154,7 +154,7 @@ fn close_all_force_closes_every_tracked_browser_and_devtools() {
     insert_fake_browser_for_test(&mut browsers, first, Arc::clone(&log));
     insert_fake_browser_for_test(&mut browsers, second, Arc::clone(&log));
 
-    let closed = browsers.close_all();
+    let closed = super::close_all_browsers(&mut browsers);
 
     assert_eq!(closed.len(), 2);
     assert!(closed.contains(&first));
@@ -172,7 +172,7 @@ fn close_all_force_closes_every_tracked_browser_and_devtools() {
 #[test]
 fn registered_extension_free_scheme_route_selects_extension_free_context() {
     let default_cfg = EmbeddedPageEnvConfig::default();
-    assert!(!default_cfg.requires_extension_free_context("file:///Users/x/Projects/readme.md"));
+    assert!(!ExtensionFreeContext::from((&default_cfg, "file:///Users/x/Projects/readme.md")).0);
 
     let cfg = default_cfg.with_scheme_routes(vec![SchemeRoute {
         scheme: "file".to_string(),
@@ -183,12 +183,12 @@ fn registered_extension_free_scheme_route_selects_extension_free_context() {
         register_handler: true,
         strip_self_host: false,
     }]);
-    assert!(cfg.requires_extension_free_context("file:///Users/x/Projects/readme.md"));
-    assert!(cfg.requires_extension_free_context("file://"));
-    assert!(!cfg.requires_extension_free_context("vmux://layout/"));
-    assert!(!cfg.requires_extension_free_context("https://example.com/"));
-    assert!(!cfg.requires_extension_free_context("http://example.com/"));
-    assert!(!cfg.requires_extension_free_context("about:blank"));
+    assert!(ExtensionFreeContext::from((&cfg, "file:///Users/x/Projects/readme.md")).0);
+    assert!(ExtensionFreeContext::from((&cfg, "file://")).0);
+    assert!(!ExtensionFreeContext::from((&cfg, "vmux://layout/")).0);
+    assert!(!ExtensionFreeContext::from((&cfg, "https://example.com/")).0);
+    assert!(!ExtensionFreeContext::from((&cfg, "http://example.com/")).0);
+    assert!(!ExtensionFreeContext::from((&cfg, "about:blank")).0);
 }
 
 #[test]

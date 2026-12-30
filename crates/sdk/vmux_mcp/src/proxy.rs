@@ -10,7 +10,7 @@ use tokio::runtime::Handle;
 use tokio::task::{JoinHandle, block_in_place};
 use tokio::time;
 use url::Url;
-use vmux_http::client::{AsyncHttpClient, AsyncHttpResponse};
+use vmux_http::client::{AsyncHttpClient, AsyncHttpGet, AsyncHttpResponse};
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_tool::io::LocalFs;
 use vmux_tool::storage::LegacyToolsMigration;
@@ -161,10 +161,17 @@ impl
         headers.extend(built.iter().cloned());
         let timeout = client.timeout;
         let future = async {
-            time::timeout(timeout, stream_client.get(url, &headers))
-                .await
-                .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
-                .map_err(|error| error.to_string())
+            time::timeout(
+                timeout,
+                AsyncHttpGet {
+                    client: stream_client.clone(),
+                    url: url.to_string(),
+                    headers,
+                },
+            )
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
+            .map_err(|error| error.to_string())
         };
         let response = if Handle::try_current().is_ok() {
             block_in_place(|| runtime.block_on(future))
@@ -240,7 +247,7 @@ impl TryFrom<(&SseStreamClient, &Handle, &mut AsyncHttpResponse, &Url)> for SseE
                             data.push_str(piece);
                         }
                     }
-                    let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())?
+                    let Some(chunk) = (&mut *response).await.map_err(|error| error.to_string())?
                     else {
                         return Err(
                             "MCP SSE stream closed before sending endpoint event".to_string()
@@ -332,7 +339,7 @@ impl
                         data.push_str(piece);
                     }
                 }
-                let Ok(Some(chunk)) = response.chunk().await else {
+                let Ok(Some(chunk)) = (&mut response).await else {
                     return;
                 };
                 if buffer.len().saturating_add(chunk.len()) > max_bytes {

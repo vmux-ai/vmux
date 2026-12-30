@@ -50,7 +50,7 @@ fn echo_outbound_handler(
             continue;
         }
         let body = format!("ok:{}:{}", call.method.as_str(), call.uri.path());
-        let response = Response::text(StatusCode::OK, body);
+        let response = Response::from((StatusCode::OK, body));
         commands.entity(entity).insert(OutboundResponse(response));
     }
 }
@@ -93,25 +93,25 @@ fn cors_preflight_and_response_headers() {
     );
     app.update();
     let preflight = rx.try_recv().expect("preflight response");
-    assert_eq!(preflight.status(), StatusCode::NO_CONTENT);
+    assert_eq!(preflight.status, StatusCode::NO_CONTENT);
     assert_eq!(
-        preflight.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN),
+        preflight.headers.get(ACCESS_CONTROL_ALLOW_ORIGIN),
         Some(&HeaderValue::from_static("https://app.vmux.ai"))
     );
     assert_eq!(
-        preflight.headers().get(ACCESS_CONTROL_ALLOW_METHODS),
+        preflight.headers.get(ACCESS_CONTROL_ALLOW_METHODS),
         Some(&HeaderValue::from_static("GET, POST"))
     );
     assert_eq!(
-        preflight.headers().get(ACCESS_CONTROL_ALLOW_HEADERS),
+        preflight.headers.get(ACCESS_CONTROL_ALLOW_HEADERS),
         Some(&HeaderValue::from_static("Authorization, Content-Type"))
     );
     assert_eq!(
-        preflight.headers().get(ACCESS_CONTROL_ALLOW_CREDENTIALS),
+        preflight.headers.get(ACCESS_CONTROL_ALLOW_CREDENTIALS),
         Some(&HeaderValue::from_static("true"))
     );
     assert_eq!(
-        preflight.headers().get(ACCESS_CONTROL_MAX_AGE),
+        preflight.headers.get(ACCESS_CONTROL_MAX_AGE),
         Some(&HeaderValue::from_static("600"))
     );
 
@@ -131,7 +131,7 @@ fn cors_preflight_and_response_headers() {
     );
     app.update();
     assert_eq!(
-        rx.try_recv().expect("rejected").status(),
+        rx.try_recv().expect("rejected").status,
         StatusCode::FORBIDDEN
     );
 
@@ -155,7 +155,7 @@ fn cors_preflight_and_response_headers() {
     );
     app.update();
     assert_eq!(
-        rx.try_recv().expect("rejected").status(),
+        rx.try_recv().expect("rejected").status,
         StatusCode::FORBIDDEN
     );
 
@@ -171,21 +171,21 @@ fn cors_preflight_and_response_headers() {
     );
     app.update();
     let actual = rx.try_recv().expect("actual response");
-    assert_eq!(actual.status(), StatusCode::OK);
-    assert_eq!(actual.body(), b"ok:GET:/api/items");
+    assert_eq!(actual.status, StatusCode::OK);
+    assert_eq!(actual.body.as_ref(), b"ok:GET:/api/items");
     assert_eq!(
-        actual.headers().get(ACCESS_CONTROL_ALLOW_ORIGIN),
+        actual.headers.get(ACCESS_CONTROL_ALLOW_ORIGIN),
         Some(&HeaderValue::from_static("https://app.vmux.ai"))
     );
     assert_eq!(
-        actual.headers().get(ACCESS_CONTROL_EXPOSE_HEADERS),
+        actual.headers.get(ACCESS_CONTROL_EXPOSE_HEADERS),
         Some(&HeaderValue::from_static("X-Request-Id"))
     );
     assert_eq!(
-        actual.headers().get(ACCESS_CONTROL_ALLOW_CREDENTIALS),
+        actual.headers.get(ACCESS_CONTROL_ALLOW_CREDENTIALS),
         Some(&HeaderValue::from_static("true"))
     );
-    assert!(actual.headers().get(VARY).is_some());
+    assert!(actual.headers.get(VARY).is_some());
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
         None,
     );
     app.update();
-    assert_eq!(rx.try_recv().expect("get allowed").status(), StatusCode::OK);
+    assert_eq!(rx.try_recv().expect("get allowed").status, StatusCode::OK);
 
     let mut rx = spawn_request(
         &mut app,
@@ -227,7 +227,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
     );
     app.update();
     assert_eq!(
-        rx.try_recv().expect("missing origin").status(),
+        rx.try_recv().expect("missing origin").status,
         StatusCode::FORBIDDEN
     );
 
@@ -248,7 +248,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
     );
     app.update();
     assert_eq!(
-        rx.try_recv().expect("bad double submit").status(),
+        rx.try_recv().expect("bad double submit").status,
         StatusCode::FORBIDDEN
     );
 
@@ -268,7 +268,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
         None,
     );
     app.update();
-    assert_eq!(rx.try_recv().expect("valid csrf").status(), StatusCode::OK);
+    assert_eq!(rx.try_recv().expect("valid csrf").status, StatusCode::OK);
 
     let mut rx = spawn_request(
         &mut app,
@@ -280,7 +280,7 @@ fn csrf_validates_origin_referer_double_submit_and_exemptions() {
     );
     app.update();
     assert_eq!(
-        rx.try_recv().expect("exempt webhook").status(),
+        rx.try_recv().expect("exempt webhook").status,
         StatusCode::OK
     );
 }
@@ -318,18 +318,18 @@ fn rate_limit_tracks_canonical_buckets_returns_429_and_prunes_on_window_expiry()
     let resp2 = r2.try_recv().expect("r2");
     let resp3 = r3.try_recv().expect("r3");
     let resp_b = rb.try_recv().expect("rb");
-    assert_eq!(resp1.status(), StatusCode::OK);
-    assert_eq!(resp2.status(), StatusCode::OK);
-    assert_eq!(resp3.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(resp1.status, StatusCode::OK);
+    assert_eq!(resp2.status, StatusCode::OK);
+    assert_eq!(resp3.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(
-        resp3.headers().get(RETRY_AFTER),
+        resp3.headers.get(RETRY_AFTER),
         Some(&HeaderValue::from_static("10"))
     );
     assert_eq!(
-        resp3.headers().get("x-ratelimit-remaining"),
+        resp3.headers.get("x-ratelimit-remaining"),
         Some(&HeaderValue::from_static("0"))
     );
-    assert_eq!(resp_b.status(), StatusCode::OK);
+    assert_eq!(resp_b.status, StatusCode::OK);
 
     let bucket_count = app
         .world_mut()
@@ -350,7 +350,7 @@ fn rate_limit_tracks_canonical_buckets_returns_429_and_prunes_on_window_expiry()
     let mut r4 = spawn_request(&mut app, server, Method::GET, "/v1", h_a, None);
     app.update();
     assert_eq!(
-        r4.try_recv().expect("allowed after reset").status(),
+        r4.try_recv().expect("allowed after reset").status,
         StatusCode::OK
     );
 }
@@ -365,7 +365,7 @@ fn login_handler(
         }
         if call.uri.path() == "/login" {
             commands.entity(entity).insert((
-                OutboundResponse(Response::text(StatusCode::OK, "logged-in")),
+                OutboundResponse(Response::from((StatusCode::OK, "logged-in"))),
                 SessionCookieValue {
                     value: String::from("tok_abc123"),
                     max_age_override: None,
@@ -411,9 +411,9 @@ fn session_cookie_formatting_sanitization_and_attachment() {
     );
     app.update();
     let resp = rx.try_recv().expect("login response");
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status, StatusCode::OK);
     let cookie = resp
-        .headers()
+        .headers
         .get(SET_COOKIE)
         .and_then(|v| v.to_str().ok())
         .expect("set-cookie header");
@@ -470,15 +470,15 @@ fn cache_control_etag_and_304_not_modified_with_route_scope_override() {
     );
     app.update();
     let first = rx.try_recv().expect("first response");
-    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(first.status, StatusCode::OK);
     let etag = first
-        .headers()
+        .headers
         .get(ETAG)
         .and_then(|v| v.to_str().ok())
         .expect("etag present")
         .to_string();
     assert_eq!(
-        first.headers().get(CACHE_CONTROL),
+        first.headers.get(CACHE_CONTROL),
         Some(&HeaderValue::from_static(
             "public, max-age=60, s-maxage=300, stale-while-revalidate=600, must-revalidate"
         ))
@@ -499,10 +499,10 @@ fn cache_control_etag_and_304_not_modified_with_route_scope_override() {
     );
     app.update();
     let second = rx2.try_recv().expect("conditional response");
-    assert_eq!(second.status(), StatusCode::NOT_MODIFIED);
-    assert!(second.body().is_empty());
+    assert_eq!(second.status, StatusCode::NOT_MODIFIED);
+    assert!(second.body.as_ref().is_empty());
     assert_eq!(
-        second.headers().get(ETAG).and_then(|v| v.to_str().ok()),
+        second.headers.get(ETAG).and_then(|v| v.to_str().ok()),
         Some(etag.as_str())
     );
 
@@ -517,8 +517,8 @@ fn cache_control_etag_and_304_not_modified_with_route_scope_override() {
     app.update();
     let private_resp = rx3.try_recv().expect("private response");
     assert_eq!(
-        private_resp.headers().get(CACHE_CONTROL),
+        private_resp.headers.get(CACHE_CONTROL),
         Some(&HeaderValue::from_static("no-store"))
     );
-    assert!(private_resp.headers().get(ETAG).is_none());
+    assert!(private_resp.headers.get(ETAG).is_none());
 }

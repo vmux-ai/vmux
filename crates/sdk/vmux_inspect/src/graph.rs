@@ -50,18 +50,27 @@ pub struct GraphResponse {
 #[derive(Clone, Copy)]
 pub struct SourcePath<'a>(pub &'a str);
 
-impl SourcePath<'_> {
-    pub fn from_type_name(self) -> Option<String> {
-        let crate_name = self.crate_name();
-        SourcePath(&crate_name).from_crate()
+impl From<SourcePath<'_>> for String {
+    fn from(path: SourcePath<'_>) -> Self {
+        let trimmed = path.0.trim().trim_start_matches("crate::");
+        trimmed
+            .split("::")
+            .next()
+            .unwrap_or(trimmed)
+            .split('<')
+            .next()
+            .unwrap_or(trimmed)
+            .to_string()
     }
+}
 
-    pub fn from_crate(self) -> Option<String> {
-        let crate_name = self.0;
+impl From<SourcePath<'_>> for Option<String> {
+    fn from(path: SourcePath<'_>) -> Self {
+        let crate_name = String::from(path);
         if !crate_name.starts_with("vmux_") {
             return None;
         }
-        let bucket = match crate_name {
+        let bucket = match crate_name.as_str() {
             "vmux_cli" | "vmux_desktop" | "vmux_mobile" | "vmux_tui" => "crates/product/app",
             "vmux_app" | "vmux_browser" | "vmux_vm" => "crates/product",
             "vmux_api" | "vmux_capture" | "vmux_ecs" | "vmux_manifest" | "vmux_flex"
@@ -73,18 +82,6 @@ impl SourcePath<'_> {
             _ => "crates/product",
         };
         Some(format!("{bucket}/{crate_name}/src/lib.rs"))
-    }
-
-    fn crate_name(self) -> String {
-        let trimmed = self.0.trim().trim_start_matches("crate::");
-        trimmed
-            .split("::")
-            .next()
-            .unwrap_or(trimmed)
-            .split('<')
-            .next()
-            .unwrap_or(trimmed)
-            .to_string()
     }
 }
 
@@ -195,7 +192,7 @@ impl Command for ReadGraph {
 
         let mut rows: BTreeMap<String, PluginDescriptorRow> = BTreeMap::new();
         for entry in &catalog {
-            let row = DeclaredRowBuilder(entry).build(&manifests);
+            let row = DeclaredDescriptorRow::from((entry, manifests.as_slice())).0;
             rows.insert(row.id.clone(), row);
         }
         for (owner, manifest) in &manifests {
@@ -203,7 +200,7 @@ impl Command for ReadGraph {
                 .metadata
                 .as_ref()
                 .map(|meta| meta.id.clone())
-                .unwrap_or_else(|| SourcePath(owner).crate_name());
+                .unwrap_or_else(|| String::from(SourcePath(owner)));
             if rows
                 .values()
                 .any(|row| row.crate_name == id || row.id == id)
@@ -288,17 +285,15 @@ impl Command for CollectManifests {
     }
 }
 
-#[derive(Clone, Copy)]
-struct DeclaredRowBuilder<'a>(&'a DeclaredPlugin);
+struct DeclaredDescriptorRow(PluginDescriptorRow);
 
-impl DeclaredRowBuilder<'_> {
-    fn build(self, manifests: &[(String, FeatureManifest)]) -> PluginDescriptorRow {
-        let entry = self.0;
+impl From<(&DeclaredPlugin, &[(String, FeatureManifest)])> for DeclaredDescriptorRow {
+    fn from((entry, manifests): (&DeclaredPlugin, &[(String, FeatureManifest)])) -> Self {
         let primary_plugin = entry.plugins.first().copied().unwrap_or(entry.option);
         let cleaned = primary_plugin.replace(' ', "");
-        let crate_name = SourcePath(&cleaned).crate_name();
+        let crate_name = String::from(SourcePath(&cleaned));
         let matched = manifests.iter().find(|(owner, _)| {
-            SourcePath(owner).crate_name() == crate_name
+            String::from(SourcePath(owner)) == crate_name
                 || owner.contains(&format!("vmux_{}", entry.option))
         });
 
@@ -336,24 +331,24 @@ impl DeclaredRowBuilder<'_> {
                 .collect();
         }
 
-        let source_file = SourcePath(&crate_name)
-            .from_crate()
+        let source_file = Option::<String>::from(SourcePath(&crate_name))
             .unwrap_or_else(|| entry.source_file.to_string());
         let source_line = if source_file == entry.source_file {
             entry.source_line
         } else {
             1
         };
-        let label = PluginLabel {
-            crate_name: &crate_name,
-            option: entry.option,
-        };
 
-        PluginDescriptorRow {
+        Self(PluginDescriptorRow {
             id: entry.option.to_string(),
-            name: label.display_name(),
+            name: PluginDisplayName::from(entry.option).0,
             type_name: cleaned,
-            adapter_role: label.role(&provides),
+            adapter_role: PluginRole::from((
+                crate_name.as_str(),
+                entry.option,
+                provides.as_slice(),
+            ))
+            .0,
             crate_name,
             feature_flag: entry.feature.to_string(),
             enabled: entry.enabled,
@@ -371,7 +366,7 @@ impl DeclaredRowBuilder<'_> {
             tools,
             source_file,
             source_line,
-        }
+        })
     }
 }
 
@@ -379,7 +374,7 @@ struct ManifestDescriptorRow(PluginDescriptorRow);
 
 impl From<(&str, &FeatureManifest, String)> for ManifestDescriptorRow {
     fn from((owner, manifest, id): (&str, &FeatureManifest, String)) -> Self {
-        let crate_name = SourcePath(owner).crate_name();
+        let crate_name = String::from(SourcePath(owner));
         let (dependencies, provides, capabilities, permissions, targets) =
             if let Some(meta) = &manifest.metadata {
                 (
@@ -392,14 +387,11 @@ impl From<(&str, &FeatureManifest, String)> for ManifestDescriptorRow {
             } else {
                 (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
             };
-        let source_file = SourcePath(&crate_name).from_crate().unwrap_or_default();
-        let label = PluginLabel {
-            crate_name: &crate_name,
-            option: &id,
-        };
+        let source_file = Option::<String>::from(SourcePath(&crate_name)).unwrap_or_default();
         Self(PluginDescriptorRow {
-            name: label.display_name(),
-            adapter_role: label.role(&provides),
+            name: PluginDisplayName::from(id.as_str()).0,
+            adapter_role: PluginRole::from((crate_name.as_str(), id.as_str(), provides.as_slice()))
+                .0,
             id,
             type_name: owner.to_string(),
             crate_name,
@@ -427,43 +419,41 @@ impl From<(&str, &FeatureManifest, String)> for ManifestDescriptorRow {
     }
 }
 
-#[derive(Clone, Copy)]
-struct PluginLabel<'a> {
-    crate_name: &'a str,
-    option: &'a str,
-}
+struct PluginRole(AdapterRole);
 
-impl PluginLabel<'_> {
-    fn role(self, provides: &[String]) -> AdapterRole {
+impl From<(&str, &str, &[String])> for PluginRole {
+    fn from((crate_name, option, provides): (&str, &str, &[String])) -> Self {
         if matches!(
-            self.crate_name,
+            crate_name,
             "vmux_ecs" | "vmux_job" | "vmux_flex" | "vmux_inspect" | "vmux_app"
-        ) || matches!(self.option, "ecs" | "jobs" | "flex" | "inspect")
+        ) || matches!(option, "ecs" | "jobs" | "flex" | "inspect")
         {
-            return AdapterRole::Core;
+            return Self(AdapterRole::Core);
         }
-        if matches!(
-            self.crate_name,
-            "vmux_window" | "vmux_desktop" | "vmux_mobile"
-        ) || self.option.contains("native")
-            || self.option.contains("mobile")
+        if matches!(crate_name, "vmux_window" | "vmux_desktop" | "vmux_mobile")
+            || option.contains("native")
+            || option.contains("mobile")
         {
-            return AdapterRole::Platform;
+            return Self(AdapterRole::Platform);
         }
         if !provides.is_empty()
-            || self.option.contains("runtime")
-            || self.option.contains("service")
-            || self.option.contains("daemon")
-            || self.option.contains("remote")
+            || option.contains("runtime")
+            || option.contains("service")
+            || option.contains("daemon")
+            || option.contains("remote")
         {
-            return AdapterRole::Adapter;
+            return Self(AdapterRole::Adapter);
         }
-        AdapterRole::Feature
+        Self(AdapterRole::Feature)
     }
+}
 
-    fn display_name(self) -> String {
+struct PluginDisplayName(String);
+
+impl From<&str> for PluginDisplayName {
+    fn from(option: &str) -> Self {
         let mut out = String::new();
-        for (idx, part) in self.option.split(['_', '-', '.']).enumerate() {
+        for (idx, part) in option.split(['_', '-', '.']).enumerate() {
             if part.is_empty() {
                 continue;
             }
@@ -477,9 +467,9 @@ impl PluginLabel<'_> {
             }
         }
         if out.is_empty() {
-            self.option.to_string()
+            Self(option.to_string())
         } else {
-            out
+            Self(out)
         }
     }
 }

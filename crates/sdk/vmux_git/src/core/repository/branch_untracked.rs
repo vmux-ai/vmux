@@ -162,8 +162,8 @@ impl TryFrom<(&Path, &mut File, &Path, &Path)> for UntrackedDiffSpool {
         SeparatedDiffSpool::try_from(&mut *output)?;
         let content = DiffFileContent::try_from((BranchCheckout(root), path))?;
         let display = prefix.join(path).to_string_lossy().into_owned();
-        let left = DiffHeaderPath::format_segment("a/", &display);
-        let right = DiffHeaderPath::format_segment("b/", &display);
+        let left = DiffHeaderPath::from(("a/", display.as_str())).0;
+        let right = DiffHeaderPath::from(("b/", display.as_str())).0;
         writeln!(output, "diff --git {left} {right}")
             .and_then(|_| writeln!(output, "--- /dev/null"))
             .and_then(|_| writeln!(output, "+++ {right}"))

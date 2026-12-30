@@ -2,7 +2,7 @@ use rusqlite::params;
 use rusqlite::types::ValueRef;
 
 use crate::model::{DbError, FtsHit, Outcome};
-use crate::storage::{SqliteConnection, SqliteTarget};
+use crate::storage::{OpenedConnection, SqliteConnection, SqliteTarget};
 
 struct FtsFieldText(String);
 
@@ -19,15 +19,18 @@ impl From<ValueRef<'_>> for FtsFieldText {
     }
 }
 
-pub(crate) struct SqliteFts(pub(crate) SqliteTarget);
+pub(crate) struct SqliteFts {
+    pub(crate) target: SqliteTarget,
+    pub(crate) table: String,
+    pub(crate) query: String,
+    pub(crate) limit: usize,
+}
 
-impl SqliteFts {
-    pub(crate) fn search(
-        &self,
-        table: &str,
-        query: &str,
-        limit: usize,
-    ) -> Result<Outcome, DbError> {
+impl TryFrom<SqliteFts> for Outcome {
+    type Error = DbError;
+
+    fn try_from(request: SqliteFts) -> Result<Self, Self::Error> {
+        let table = &request.table;
         if table.is_empty()
             || !table
                 .bytes()
@@ -37,9 +40,10 @@ impl SqliteFts {
                 "invalid FTS5 table identifier: {table}"
             )));
         }
-        let (conn, wal_enabled) = SqliteConnection(self.0.clone()).open()?;
-        if limit == 0 || query.trim().is_empty() {
-            return Ok(Outcome::FtsSearched {
+        let OpenedConnection { conn, wal_enabled } =
+            OpenedConnection::try_from(SqliteConnection(request.target))?;
+        if request.limit == 0 || request.query.trim().is_empty() {
+            return Ok(Self::FtsSearched {
                 hits: Vec::new(),
                 wal_enabled,
             });
@@ -51,9 +55,9 @@ impl SqliteFts {
             .prepare(&sql)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         let col_count = stmt.column_count();
-        let limit_i64 = i64::try_from(limit).unwrap_or(i64::MAX);
+        let limit_i64 = i64::try_from(request.limit).unwrap_or(i64::MAX);
         let mut rows = stmt
-            .query(params![query, limit_i64])
+            .query(params![&request.query, limit_i64])
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         let mut hits = Vec::new();
         while let Some(row) = rows
@@ -79,6 +83,6 @@ impl SqliteFts {
                 fields,
             });
         }
-        Ok(Outcome::FtsSearched { hits, wal_enabled })
+        Ok(Self::FtsSearched { hits, wal_enabled })
     }
 }

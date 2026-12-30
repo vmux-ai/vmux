@@ -14,7 +14,9 @@ use cef::{
 };
 use vmux_ecs::channel::ChannelSender;
 
-use crate::browser_process::client_handler::{BinIpcAuthorityToken, BinIpcBlockUpdate};
+use crate::browser_process::client_handler::{
+    BinIpcAuthorityToken, BinIpcBlockUpdate, BinIpcLoadingIdentity,
+};
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::embedded_page::is_trusted_embedded_page_with;
 use crate::render_process::render_process_handler::{
@@ -107,7 +109,9 @@ pub fn bin_ipc_context(browsers: &Browsers, webview: &Entity) -> Option<(u64, u6
 
 pub fn loading_identity(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
     let context = &browsers.browsers.get(webview)?.bin_ipc_context;
-    Some((context.surface_generation(), context.navigation_epoch()))
+    let BinIpcLoadingIdentity(surface_generation, navigation_epoch) =
+        BinIpcLoadingIdentity::from(context);
+    Some((surface_generation, navigation_epoch))
 }
 
 pub fn set_bin_ipc_blocked(browsers: &Browsers, webview: &Entity, blocked: bool) {
@@ -118,17 +122,10 @@ pub fn set_bin_ipc_blocked(browsers: &Browsers, webview: &Entity, blocked: bool)
             && let Some(arguments) = message.argument_list()
             && let Some(frame) = browser.client.main_frame()
         {
-            arguments.set_string(
-                0,
-                Some(
-                    &browser
-                        .bin_ipc_context
-                        .ipc_epoch()
-                        .to_string()
-                        .as_str()
-                        .into(),
-                ),
-            );
+            let epoch = <(u64, u64, u64)>::from(&browser.bin_ipc_context)
+                .2
+                .to_string();
+            arguments.set_string(0, Some(&epoch.as_str().into()));
             frame.send_process_message(
                 ProcessId::from(cef_process_id_t::PID_RENDERER),
                 Some(&mut message),

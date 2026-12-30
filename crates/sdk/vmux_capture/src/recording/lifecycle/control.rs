@@ -143,6 +143,10 @@ fn request_finish(
         return;
     };
     if intent.is_none() && !matches!(*phase, Phase::Complete | Phase::Failed | Phase::Canceled) {
-        commands.entity(entity).insert(StopIntent::automatic());
+        commands.entity(entity).insert(StopIntent {
+            directory: None,
+            name: None,
+            automatic: true,
+        });
     }
 }

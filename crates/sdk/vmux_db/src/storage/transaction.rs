@@ -1,7 +1,7 @@
 use rusqlite::{TransactionBehavior, params_from_iter};
 
 use crate::model::{DbError, Outcome, Statement};
-use crate::storage::{SqlValue, SqliteConnection, SqliteTarget};
+use crate::storage::{OpenedConnection, SqlValue, SqliteConnection, SqliteTarget};
 
 pub(crate) struct SqliteTransaction {
     pub(crate) target: SqliteTarget,
@@ -19,7 +19,10 @@ impl TryFrom<SqliteTransaction> for Outcome {
                 ));
             }
         }
-        let (mut conn, wal_enabled) = SqliteConnection(request.target).open()?;
+        let OpenedConnection {
+            mut conn,
+            wal_enabled,
+        } = OpenedConnection::try_from(SqliteConnection(request.target))?;
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;

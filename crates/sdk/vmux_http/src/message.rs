@@ -4,9 +4,8 @@ use std::ops::Deref;
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
 use http::header;
-pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
+use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use http_body_util::Full;
-use serde::Serialize;
 use tokio::sync::oneshot;
 
 #[derive(Clone, Debug)]
@@ -31,90 +30,57 @@ impl Deref for Call {
 
 #[derive(Clone, Debug)]
 pub struct Response {
-    pub(crate) status: StatusCode,
-    pub(crate) headers: HeaderMap,
-    pub(crate) body: Bytes,
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Bytes,
 }
 
 #[derive(Component, Clone, Debug)]
 pub struct OutboundResponse(pub Response);
 
-impl Response {
-    pub fn new(status: StatusCode) -> Self {
+impl From<StatusCode> for Response {
+    fn from(status: StatusCode) -> Self {
         Self {
             status,
             headers: HeaderMap::new(),
             body: Bytes::new(),
         }
     }
+}
 
-    pub fn text(status: StatusCode, text: impl Into<String>) -> Self {
-        Self::new(status)
-            .with_header(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/plain; charset=utf-8"),
-            )
-            .with_body(Bytes::from(text.into()))
+impl From<(StatusCode, String)> for Response {
+    fn from((status, text): (StatusCode, String)) -> Self {
+        Self::from((status, "text/plain; charset=utf-8", Bytes::from(text)))
     }
+}
 
-    pub fn html(status: StatusCode, body: impl Into<String>) -> Self {
-        Self::new(status)
-            .with_header(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("text/html; charset=utf-8"),
-            )
-            .with_body(Bytes::from(body.into()))
+impl From<(StatusCode, &str)> for Response {
+    fn from((status, text): (StatusCode, &str)) -> Self {
+        Self::from((status, text.to_string()))
     }
+}
 
-    pub fn json<T: Serialize>(status: StatusCode, value: &T) -> Result<Self, serde_json::Error> {
-        let body = serde_json::to_vec(value)?;
-        Ok(Self::new(status)
-            .with_header(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            )
-            .with_body(body))
-    }
-
-    pub fn not_found() -> Self {
-        Self::text(StatusCode::NOT_FOUND, "not found")
-    }
-
-    pub fn internal_error(message: impl Into<String>) -> Self {
-        Self::text(StatusCode::INTERNAL_SERVER_ERROR, message)
-    }
-
-    pub fn with_header<K, V>(mut self, name: K, value: V) -> Self
-    where
-        K: TryInto<HeaderName>,
-        V: TryInto<HeaderValue>,
-    {
-        match (name.try_into(), value.try_into()) {
-            (Ok(name), Ok(value)) => {
-                self.headers.insert(name, value);
-            }
-            _ => {
-                tracing::warn!("ignoring invalid HTTP response header");
-            }
+impl From<(StatusCode, &'static str, Bytes)> for Response {
+    fn from((status, content_type, body): (StatusCode, &'static str, Bytes)) -> Self {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+        Self {
+            status,
+            headers,
+            body,
         }
-        self
     }
+}
 
-    pub fn with_body(mut self, body: impl Into<Bytes>) -> Self {
-        self.body = body.into();
-        self
+impl From<(StatusCode, &'static str, String)> for Response {
+    fn from((status, content_type, body): (StatusCode, &'static str, String)) -> Self {
+        Self::from((status, content_type, Bytes::from(body)))
     }
+}
 
-    pub fn status(&self) -> StatusCode {
-        self.status
-    }
-
-    pub fn headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
-    pub fn body(&self) -> &[u8] {
-        &self.body
+impl From<(StatusCode, &'static str, Vec<u8>)> for Response {
+    fn from((status, content_type, body): (StatusCode, &'static str, Vec<u8>)) -> Self {
+        Self::from((status, content_type, Bytes::from(body)))
     }
 }
 
@@ -150,7 +116,10 @@ impl Default for ReplyChannel {
 impl Drop for Responder {
     fn drop(&mut self) {
         if let Some(tx) = self.tx.take() {
-            let _ = tx.send(Response::internal_error("unhandled request"));
+            let _ = tx.send(Response::from((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "unhandled request",
+            )));
         }
     }
 }

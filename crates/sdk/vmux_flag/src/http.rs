@@ -334,7 +334,7 @@ fn submit_fetch(
                     let response = client.send(request).map_err(|error| error.to_string())?;
                     let status = response.status().as_u16();
                     let mut etag = None;
-                    if let Some(header) = response.headers().get("etag") {
+                    if let Some(header) = response.headers.get("etag") {
                         let header = header.to_str().map_err(|error| error.to_string())?;
                         if header.len() > 128 {
                             return Err("feature ETag exceeds 128 bytes".into());

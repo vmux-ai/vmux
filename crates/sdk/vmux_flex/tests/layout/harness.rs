@@ -417,7 +417,7 @@ pub(super) fn edge_cases() -> Vec<(&'static str, TreeSpec, UVec2, f32)> {
             TreeSpec::new(
                 "root",
                 FlexNode {
-                    padding: UiRect::all(Val::Px(11.0)),
+                    padding: UiRect::from(Val::Px(11.0)),
                     ..fill()
                 },
             )

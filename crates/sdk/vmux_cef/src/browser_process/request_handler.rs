@@ -9,9 +9,9 @@ use bevy_log::warn;
 use cef::rc::{Rc, RcImpl};
 use cef::{
     Browser, Callback, CefString, Frame, ImplFrame, ImplRequest, ImplRequestHandler,
-    ImplResourceRequestHandler, ImplResponse, Request, RequestHandler, ResourceRequestHandler,
-    ResourceType, Response, ReturnValue, TerminationStatus, UrlrequestStatus,
-    WindowOpenDisposition, WrapRequestHandler, WrapResourceRequestHandler, sys,
+    ImplResourceRequestHandler, ImplResponse, Request, ResourceRequestHandler, ResourceType,
+    Response, ReturnValue, TerminationStatus, UrlrequestStatus, WindowOpenDisposition,
+    WrapRequestHandler, WrapResourceRequestHandler, sys,
 };
 use vmux_ecs::channel::ChannelSender;
 
@@ -158,16 +158,27 @@ pub struct RequestHandlerBuilder {
     wake: Option<TextureWake>,
 }
 
-impl RequestHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        tx: WebviewPopupSenderInner,
-        renderer_terminated_tx: WebviewRendererTerminatedSenderInner,
-        network_tx: NetworkSenderInner,
-        embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
-        wake: Option<TextureWake>,
-    ) -> RequestHandler {
-        RequestHandler::new(Self {
+impl
+    From<(
+        Entity,
+        WebviewPopupSenderInner,
+        WebviewRendererTerminatedSenderInner,
+        NetworkSenderInner,
+        StdRc<RefCell<EmbeddedPageEnvConfig>>,
+        Option<TextureWake>,
+    )> for RequestHandlerBuilder
+{
+    fn from(
+        (webview, tx, renderer_terminated_tx, network_tx, embedded_config, wake): (
+            Entity,
+            WebviewPopupSenderInner,
+            WebviewRendererTerminatedSenderInner,
+            NetworkSenderInner,
+            StdRc<RefCell<EmbeddedPageEnvConfig>>,
+            Option<TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             tx,
@@ -175,7 +186,7 @@ impl RequestHandlerBuilder {
             network_tx,
             embedded_config,
             wake,
-        })
+        }
     }
 }
 

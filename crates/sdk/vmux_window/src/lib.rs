@@ -118,36 +118,6 @@ impl Default for HostConfig {
     }
 }
 
-impl HostConfig {
-    pub fn new(title: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            ..Default::default()
-        }
-    }
-
-    pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.width = width;
-        self.height = height;
-        self
-    }
-
-    pub fn transparent(mut self, transparent: bool) -> Self {
-        self.transparent = transparent;
-        self
-    }
-
-    pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
-        self.exit_on_last_window_close = exit;
-        self
-    }
-
-    pub fn headless(mut self) -> Self {
-        self.headless = true;
-        self
-    }
-}
-
 pub struct HostWindowSpec<'a>(pub &'a HostConfig);
 
 impl From<HostWindowSpec<'_>> for Window {
@@ -182,28 +152,36 @@ impl WindowHostPlugin {
 
     pub fn titled(title: impl Into<String>) -> Self {
         Self {
-            config: HostConfig::new(title),
+            config: HostConfig {
+                title: title.into(),
+                ..Default::default()
+            },
         }
     }
 
     pub fn headless(title: impl Into<String>) -> Self {
         Self {
-            config: HostConfig::new(title).headless(),
+            config: HostConfig {
+                title: title.into(),
+                headless: true,
+                ..Default::default()
+            },
         }
     }
 
     pub fn size(mut self, width: u32, height: u32) -> Self {
-        self.config = self.config.size(width, height);
+        self.config.width = width;
+        self.config.height = height;
         self
     }
 
     pub fn transparent(mut self, transparent: bool) -> Self {
-        self.config = self.config.transparent(transparent);
+        self.config.transparent = transparent;
         self
     }
 
     pub fn exit_on_last_window_close(mut self, exit: bool) -> Self {
-        self.config = self.config.exit_on_last_window_close(exit);
+        self.config.exit_on_last_window_close = exit;
         self
     }
 
@@ -322,13 +300,19 @@ pub struct OpenWindowRequest {
     pub height: Option<u32>,
 }
 
-impl OpenWindowRequest {
-    pub fn new(title: impl Into<String>) -> Self {
+impl From<String> for OpenWindowRequest {
+    fn from(title: String) -> Self {
         Self {
-            title: title.into(),
+            title,
             width: None,
             height: None,
         }
+    }
+}
+
+impl From<&str> for OpenWindowRequest {
+    fn from(title: &str) -> Self {
+        Self::from(title.to_string())
     }
 }
 
@@ -536,7 +520,13 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(HostConfig::new("Demo App").size(1024, 720).headless()),
+            WindowHostPlugin::new(HostConfig {
+                title: "Demo App".into(),
+                width: 1024,
+                height: 720,
+                headless: true,
+                ..Default::default()
+            }),
         ));
         app.update();
 
@@ -557,7 +547,7 @@ mod tests {
         app.update();
 
         app.world_mut()
-            .write_message(OpenWindowRequest::new("Secondary"));
+            .write_message(OpenWindowRequest::from("Secondary"));
         Driver(&mut app).update_n(2);
 
         let world = app.world_mut();
@@ -589,7 +579,13 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
-            WindowHostPlugin::new(HostConfig::new("Main").size(1280, 800).headless()),
+            WindowHostPlugin::new(HostConfig {
+                title: "Main".into(),
+                width: 1280,
+                height: 800,
+                headless: true,
+                ..Default::default()
+            }),
         ));
         app.update();
 
@@ -634,7 +630,7 @@ mod tests {
             .single(app.world())
             .unwrap();
         app.world_mut()
-            .write_message(OpenWindowRequest::new("Second"));
+            .write_message(OpenWindowRequest::from("Second"));
         app.world_mut().write_message(CloseWindowRequest(first));
         app.update();
 
@@ -645,7 +641,7 @@ mod tests {
         assert!(app.world().resource::<Messages<AppExit>>().is_empty());
 
         app.world_mut()
-            .write_message(OpenWindowRequest::new("Third"));
+            .write_message(OpenWindowRequest::from("Third"));
         app.update();
         let remaining: Vec<Entity> = app
             .world_mut()

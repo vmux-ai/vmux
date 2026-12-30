@@ -9,8 +9,8 @@ use bevy_ecs::schedule::ApplyDeferred;
 #[cfg(feature = "web")]
 use dioxus::prelude::Element;
 use vmux_http::{
-    AsyncRuntimePlugin, Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder,
-    Response, Server, StatusCode, WebSessionConfig, WebSessionPlugin, WebSessionSet,
+    AsyncRuntimePlugin, Call, HeaderName, HeaderValue, HttpServerPlugin, HttpServerSet, Method,
+    Responder, Response, Server, StatusCode, WebSessionConfig, WebSessionPlugin, WebSessionSet,
 };
 
 #[cfg(all(test, feature = "web"))]
@@ -254,9 +254,16 @@ impl From<WebDocument> for String {
 impl From<WebDocument> for Response {
     fn from(document: WebDocument) -> Self {
         let status = document.status;
-        Response::html(status, String::from(document))
-            .with_header(HeaderName::from_static("x-content-type-options"), "nosniff")
-            .with_header(HeaderName::from_static("x-frame-options"), "DENY")
+        let mut response = Self::from((status, "text/html; charset=utf-8", String::from(document)));
+        response.headers.insert(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
+        response.headers.insert(
+            HeaderName::from_static("x-frame-options"),
+            HeaderValue::from_static("DENY"),
+        );
+        response
     }
 }
 
@@ -319,7 +326,7 @@ fn fallback(
         if servers.contains(child_of.parent())
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(Response::not_found());
+            let _ = tx.send(Response::from((StatusCode::NOT_FOUND, "not found")));
         }
     }
 }

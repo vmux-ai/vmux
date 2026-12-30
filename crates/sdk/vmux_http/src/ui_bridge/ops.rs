@@ -56,17 +56,17 @@ impl TryFrom<(&Request, usize)> for DecodedEventBody {
 
     fn try_from((request, max_bytes): (&Request, usize)) -> Result<Self, Self::Error> {
         if request.body.len() > max_bytes {
-            return Err(Box::new(Response::text(
+            return Err(Box::new(Response::from((
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "event body too large",
-            )));
+            ))));
         }
         let parsed =
             serde_json::from_slice::<IncomingUiEventBody>(&request.body).map_err(|_| {
-                Box::new(Response::text(
+                Box::new(Response::from((
                     StatusCode::BAD_REQUEST,
                     "invalid event json",
-                ))
+                )))
             })?;
         let value = if parsed.payload.is_null() {
             serde_json::json!({})
@@ -74,7 +74,7 @@ impl TryFrom<(&Request, usize)> for DecodedEventBody {
             parsed.payload
         };
         let payload = serde_json::to_vec(&value)
-            .map_err(|_| Box::new(Response::text(StatusCode::BAD_REQUEST, "invalid payload")))?;
+            .map_err(|_| Box::new(Response::from((StatusCode::BAD_REQUEST, "invalid payload"))))?;
         Ok(Self {
             id: parsed.id,
             payload,
@@ -239,25 +239,31 @@ impl TryFrom<(&WebSession, &Request)> for ResolvedOrigin {
 pub(super) struct BridgeResponse(pub(super) Response);
 
 impl From<(Option<&str>, Response)> for BridgeResponse {
-    fn from((origin, response): (Option<&str>, Response)) -> Self {
-        let mut response = response
-            .with_header(CACHE_CONTROL, HeaderValue::from_static("no-store"))
-            .with_header(
-                HeaderName::from_static("x-content-type-options"),
-                HeaderValue::from_static("nosniff"),
-            );
+    fn from((origin, mut response): (Option<&str>, Response)) -> Self {
+        response
+            .headers
+            .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        response.headers.insert(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
         if let Some(origin) = origin {
-            response = response
-                .with_header(ACCESS_CONTROL_ALLOW_ORIGIN, origin)
-                .with_header(VARY, HeaderValue::from_static("Origin"))
-                .with_header(
-                    ACCESS_CONTROL_ALLOW_METHODS,
-                    HeaderValue::from_static("GET, POST, OPTIONS"),
-                )
-                .with_header(
-                    ACCESS_CONTROL_ALLOW_HEADERS,
-                    HeaderValue::from_static("content-type, authorization, x-vmux-token"),
-                );
+            if let Ok(origin_value) = HeaderValue::from_str(origin) {
+                response
+                    .headers
+                    .insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin_value);
+            }
+            response
+                .headers
+                .insert(VARY, HeaderValue::from_static("Origin"));
+            response.headers.insert(
+                ACCESS_CONTROL_ALLOW_METHODS,
+                HeaderValue::from_static("GET, POST, OPTIONS"),
+            );
+            response.headers.insert(
+                ACCESS_CONTROL_ALLOW_HEADERS,
+                HeaderValue::from_static("content-type, authorization, x-vmux-token"),
+            );
         }
         Self(response)
     }
@@ -265,8 +271,11 @@ impl From<(Option<&str>, Response)> for BridgeResponse {
 
 impl From<Option<&str>> for BridgeResponse {
     fn from(origin: Option<&str>) -> Self {
-        let body = Response::json(StatusCode::OK, &serde_json::json!({ "ok": true }))
-            .unwrap_or_else(|_| Response::internal_error("encode failed"));
+        let body = serde_json::to_vec(&serde_json::json!({ "ok": true }))
+            .map(|bytes| Response::from((StatusCode::OK, "application/json", bytes)))
+            .unwrap_or_else(|_| {
+                Response::from((StatusCode::INTERNAL_SERVER_ERROR, "encode failed"))
+            });
         Self::from((origin, body))
     }
 }
@@ -274,8 +283,11 @@ impl From<Option<&str>> for BridgeResponse {
 impl From<(Option<&str>, u64, &WebSessionOutbox)> for BridgeResponse {
     fn from((origin, since, outbox): (Option<&str>, u64, &WebSessionOutbox)) -> Self {
         let PollResponseJson(payload) = PollResponseJson::from((outbox, since));
-        let body = Response::json(StatusCode::OK, &payload)
-            .unwrap_or_else(|_| Response::internal_error("encode failed"));
+        let body = serde_json::to_vec(&payload)
+            .map(|bytes| Response::from((StatusCode::OK, "application/json", bytes)))
+            .unwrap_or_else(|_| {
+                Response::from((StatusCode::INTERNAL_SERVER_ERROR, "encode failed"))
+            });
         Self::from((origin, body))
     }
 }
@@ -289,25 +301,25 @@ impl TryFrom<(&WebSession, &Call)> for AuthorizedOrigin {
         if AllowedWebHost::try_from((bridge, &request.0)).is_err() {
             return Err(BridgeResponse::from((
                 None,
-                Response::text(StatusCode::FORBIDDEN, "forbidden host"),
+                Response::from((StatusCode::FORBIDDEN, "forbidden host")),
             )));
         }
         let Ok(ResolvedOrigin(origin)) = ResolvedOrigin::try_from((bridge, &request.0)) else {
             return Err(BridgeResponse::from((
                 None,
-                Response::text(StatusCode::FORBIDDEN, "forbidden origin"),
+                Response::from((StatusCode::FORBIDDEN, "forbidden origin")),
             )));
         };
         if request.method == Method::OPTIONS {
             return Err(BridgeResponse::from((
                 origin.as_deref(),
-                Response::new(StatusCode::NO_CONTENT),
+                Response::from(StatusCode::NO_CONTENT),
             )));
         }
         if VerifiedToken::try_from((bridge, &request.0)).is_err() {
             return Err(BridgeResponse::from((
                 origin.as_deref(),
-                Response::text(StatusCode::UNAUTHORIZED, "unauthorized"),
+                Response::from((StatusCode::UNAUTHORIZED, "unauthorized")),
             )));
         }
         Ok(Self(origin))

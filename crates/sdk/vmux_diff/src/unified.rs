@@ -124,8 +124,8 @@ impl From<&str> for PatchSplit {
 
 impl From<(&str, &str, &str)> for PatchSplit {
     fn from((display_path, old, new): (&str, &str, &str)) -> Self {
-        let left = GitDiffPath::format_segment("a/", display_path);
-        let right = GitDiffPath::format_segment("b/", display_path);
+        let left = GitDiffPath::from(("a/", display_path)).0;
+        let right = GitDiffPath::from(("b/", display_path)).0;
         let header = format!("diff --git {left} {right}\n--- {left}\n+++ {right}\n");
         let mut hunk = String::from("@@ -1 +1 @@\n");
         for change in TextDiff::from_lines(old, new).iter_all_changes() {

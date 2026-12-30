@@ -14,7 +14,8 @@ pub use model::{
 use model::{PendingExecute, PendingFtsSearch, PendingMigrate, PendingQuery};
 use ops::{DbStageSet, OpsPlugin};
 use storage::{
-    DbMemoryAnchor, SqliteConnection, SqliteExecutor, SqliteFts, SqliteMigrator, SqliteTarget,
+    DbMemoryAnchor, SqliteConnection, SqliteExecute, SqliteFts, SqliteMigrator, SqliteQuery,
+    SqliteTarget,
 };
 
 mod model;
@@ -89,7 +90,7 @@ fn prepare_anchors(
             commands
                 .entity(entity)
                 .insert(AsyncIoTask::<DbMemoryAnchor, DbError>::spawn(async move {
-                    SqliteConnection(target).open_memory_anchor()
+                    DbMemoryAnchor::try_from(SqliteConnection(target))
                 }));
         }
     }
@@ -246,7 +247,7 @@ fn start_migrate(
         let migrations = work.migrations.clone();
         commands.entity(entity).remove::<PendingMigrate>().insert(
             AsyncIoTask::<Outcome, DbError>::spawn(async move {
-                SqliteMigrator(target).run(migrations)
+                Outcome::try_from(SqliteMigrator { target, migrations })
             }),
         );
     }
@@ -288,7 +289,11 @@ fn start_execute(
         let params = work.params.clone();
         commands.entity(entity).remove::<PendingExecute>().insert(
             AsyncIoTask::<Outcome, DbError>::spawn(async move {
-                SqliteExecutor(target).execute(&sql, &params)
+                Outcome::try_from(SqliteExecute {
+                    target,
+                    sql,
+                    params,
+                })
             }),
         );
     }
@@ -330,7 +335,11 @@ fn start_query(
         let params = work.params.clone();
         commands.entity(entity).remove::<PendingQuery>().insert(
             AsyncIoTask::<Outcome, DbError>::spawn(async move {
-                SqliteExecutor(target).query(&sql, &params)
+                Outcome::try_from(SqliteQuery {
+                    target,
+                    sql,
+                    params,
+                })
             }),
         );
     }
@@ -373,7 +382,12 @@ fn start_fts_search(
         let limit = work.limit;
         commands.entity(entity).remove::<PendingFtsSearch>().insert(
             AsyncIoTask::<Outcome, DbError>::spawn(async move {
-                SqliteFts(target).search(&table, &query, limit)
+                Outcome::try_from(SqliteFts {
+                    target,
+                    table,
+                    query,
+                    limit,
+                })
             }),
         );
     }

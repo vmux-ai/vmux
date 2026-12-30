@@ -564,8 +564,8 @@ mod window_tests {
             DiffHeaderPath::try_from(r#"diff --git "a/old\tfile.txt" b/my dir/new.txt"#).unwrap();
         assert_eq!(leading.0, "my dir/new.txt");
 
-        let left = DiffHeaderPath::format_segment("a/", "dir/has \"quote\"\nline.txt");
-        let right = DiffHeaderPath::format_segment("b/", "dir/has \"quote\"\nline.txt");
+        let left = DiffHeaderPath::from(("a/", "dir/has \"quote\"\nline.txt")).0;
+        let right = DiffHeaderPath::from(("b/", "dir/has \"quote\"\nline.txt")).0;
         let round_trip =
             DiffHeaderPath::try_from(format!("diff --git {left} {right}").as_str()).unwrap();
         assert_eq!(round_trip.0, "dir/has \"quote\"\nline.txt");

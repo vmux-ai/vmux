@@ -202,7 +202,7 @@ fn flush_outbound(
 ) {
     for (entity, mut outbound, mut responder) in &mut responses {
         if let Some(tx) = responder.tx.take() {
-            let response = mem::replace(&mut outbound.0, Response::new(StatusCode::OK));
+            let response = mem::replace(&mut outbound.0, Response::from(StatusCode::OK));
             let _ = tx.send(response);
         }
         commands.entity(entity).remove::<OutboundResponse>();

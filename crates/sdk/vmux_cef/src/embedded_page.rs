@@ -91,18 +91,6 @@ impl EmbeddedPageEnvConfig {
         self
     }
 
-    pub fn requires_extension_free_context(&self, url: &str) -> bool {
-        self.scheme_routes
-            .iter()
-            .find(|route| {
-                !route.scheme.is_empty()
-                    && url
-                        .strip_prefix(&route.scheme)
-                        .is_some_and(|rest| rest.starts_with("://"))
-            })
-            .is_some_and(|route| route.extension_free)
-    }
-
     pub fn is_bridge_allowed_origin(&self, url: &str) -> bool {
         let Some(rest) = url.strip_prefix("https://") else {
             return false;
@@ -113,6 +101,25 @@ impl EmbeddedPageEnvConfig {
                 .bridge_origins
                 .iter()
                 .any(|allowed| allowed == authority)
+    }
+}
+
+pub(crate) struct ExtensionFreeContext(pub(crate) bool);
+
+impl From<(&EmbeddedPageEnvConfig, &str)> for ExtensionFreeContext {
+    fn from((config, url): (&EmbeddedPageEnvConfig, &str)) -> Self {
+        Self(
+            config
+                .scheme_routes
+                .iter()
+                .find(|route| {
+                    !route.scheme.is_empty()
+                        && url
+                            .strip_prefix(&route.scheme)
+                            .is_some_and(|rest| rest.starts_with("://"))
+                })
+                .is_some_and(|route| route.extension_free),
+        )
     }
 }
 
@@ -336,8 +343,8 @@ mod tests {
         assert!(config.is_bridge_allowed_origin("https://chat.mistral.ai/chat"));
         assert!(!config.is_bridge_allowed_origin("http://chat.mistral.ai/chat"));
         assert!(!config.is_bridge_allowed_origin("https://evil.example/"));
-        assert!(config.requires_extension_free_context("file:///tmp/demo.rs"));
-        assert!(!config.requires_extension_free_context("https://example.com/"));
+        assert!(ExtensionFreeContext::from((&config, "file:///tmp/demo.rs")).0);
+        assert!(!ExtensionFreeContext::from((&config, "https://example.com/")).0);
         assert_eq!(
             embedded_page_host_of_with("file:///tmp/demo.rs", &config).as_deref(),
             Some("files")

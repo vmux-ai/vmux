@@ -120,9 +120,10 @@ fn start_manifest(
                     .map_err(|error| error.to_string())?;
                 let response = client
                     .send(ClientRequest::get(url))
-                    .map_err(|error| error.to_string())?
-                    .error_for_status()
                     .map_err(|error| error.to_string())?;
+                if response.status.is_client_error() || response.status.is_server_error() {
+                    return Err(format!("HTTP {} for {}", response.status, response.url));
+                }
                 let manifest_bytes = response
                     .read_bounded(MAX_MANIFEST_BYTES, "update manifest")
                     .map_err(|error| error.to_string())?;
@@ -237,10 +238,11 @@ fn start_download(
                     .map_err(|error| error.to_string())?;
                 let mut response = client
                     .send(ClientRequest::get(url))
-                    .map_err(|error| error.to_string())?
-                    .error_for_status()
                     .map_err(|error| error.to_string())?;
-                let total = response.content_length().unwrap_or(0);
+                if response.status.is_client_error() || response.status.is_server_error() {
+                    return Err(format!("HTTP {} for {}", response.status, response.url));
+                }
+                let total = response.content_length.unwrap_or(0);
                 if total > MAX_ARCHIVE_BYTES as u64 {
                     return Err("update archive exceeds size limit".to_string());
                 }

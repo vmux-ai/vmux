@@ -9,17 +9,30 @@ use super::stream::ClientStream;
 const MAX_HEADER_LINES: usize = 128;
 const MAX_HEADER_LINE_BYTES: usize = 16 * 1024;
 
-pub(super) struct RequestWriter<'a>(pub(super) Option<&'a str>);
+pub(super) struct RequestWritten;
 
-impl RequestWriter<'_> {
-    pub(super) fn write(
-        &self,
-        stream: &mut ClientStream,
-        method: &Method,
-        url: &Url,
-        headers: &HeaderMap,
-        body: &[u8],
-    ) -> Result<(), HttpClientError> {
+impl
+    TryFrom<(
+        &mut ClientStream,
+        Option<&str>,
+        &Method,
+        &Url,
+        &HeaderMap,
+        &[u8],
+    )> for RequestWritten
+{
+    type Error = HttpClientError;
+
+    fn try_from(
+        (stream, user_agent, method, url, headers, body): (
+            &mut ClientStream,
+            Option<&str>,
+            &Method,
+            &Url,
+            &HeaderMap,
+            &[u8],
+        ),
+    ) -> Result<Self, Self::Error> {
         let path = match url.query() {
             Some(query) => format!("{}?{query}", url.path()),
             None => url.path().to_string(),
@@ -36,7 +49,7 @@ impl RequestWriter<'_> {
         )
         .map_err(|error| HttpClientError::Io(error.to_string()))?;
         if !headers.contains_key(header::USER_AGENT)
-            && let Some(ua) = self.0
+            && let Some(ua) = user_agent
         {
             write!(raw, "User-Agent: {ua}\r\n")
                 .map_err(|error| HttpClientError::Io(error.to_string()))?;
@@ -64,17 +77,23 @@ impl RequestWriter<'_> {
             .map_err(|error| HttpClientError::Io(error.to_string()))?;
         stream
             .flush()
-            .map_err(|error| HttpClientError::Io(error.to_string()))
+            .map_err(|error| HttpClientError::Io(error.to_string()))?;
+        Ok(Self)
     }
 }
 
-pub(super) struct HeaderReader<'a>(pub(super) &'a mut BufReader<ClientStream>);
+pub(super) struct HttpHead {
+    pub(super) status: StatusCode,
+    pub(super) headers: HeaderMap,
+}
 
-impl HeaderReader<'_> {
-    pub(super) fn read_head(&mut self) -> Result<(StatusCode, HeaderMap), HttpClientError> {
-        let status_line = self
-            .read_line()
-            .map_err(|error| HttpClientError::Io(error.to_string()))?;
+impl TryFrom<&mut BufReader<ClientStream>> for HttpHead {
+    type Error = HttpClientError;
+
+    fn try_from(reader: &mut BufReader<ClientStream>) -> Result<Self, Self::Error> {
+        let status_line = HttpHeaderLine::try_from(&mut *reader)
+            .map_err(|error| HttpClientError::Io(error.to_string()))?
+            .0;
         let mut parts = status_line.split_whitespace();
         let proto = parts.next().unwrap_or("");
         if !proto.starts_with("HTTP/1.") {
@@ -93,12 +112,12 @@ impl HeaderReader<'_> {
             .map_err(|_| HttpClientError::InvalidResponse(format!("unknown HTTP status {code}")))?;
         let mut headers = HeaderMap::new();
         for _ in 0..MAX_HEADER_LINES {
-            let line = self
-                .read_line()
-                .map_err(|error| HttpClientError::Io(error.to_string()))?;
+            let line = HttpHeaderLine::try_from(&mut *reader)
+                .map_err(|error| HttpClientError::Io(error.to_string()))?
+                .0;
             let trimmed = line.trim_end_matches(['\r', '\n']);
             if trimmed.is_empty() {
-                return Ok((status, headers));
+                return Ok(Self { status, headers });
             }
             let Some((name, value)) = trimmed.split_once(':') else {
                 return Err(HttpClientError::InvalidResponse(
@@ -118,11 +137,17 @@ impl HeaderReader<'_> {
             "HTTP response exceeded maximum header count".into(),
         ))
     }
+}
 
-    pub(super) fn read_line(&mut self) -> io::Result<String> {
+pub(super) struct HttpHeaderLine(pub(super) String);
+
+impl TryFrom<&mut BufReader<ClientStream>> for HttpHeaderLine {
+    type Error = io::Error;
+
+    fn try_from(reader: &mut BufReader<ClientStream>) -> io::Result<Self> {
         let mut line = Vec::new();
         loop {
-            let buf = self.0.fill_buf()?;
+            let buf = reader.fill_buf()?;
             if buf.is_empty() {
                 if line.is_empty() {
                     return Err(io::Error::new(
@@ -141,7 +166,7 @@ impl HeaderReader<'_> {
                     ));
                 }
                 line.extend_from_slice(&buf[..take]);
-                self.0.consume(take);
+                reader.consume(take);
                 break;
             }
             let len = buf.len();
@@ -152,9 +177,10 @@ impl HeaderReader<'_> {
                 ));
             }
             line.extend_from_slice(buf);
-            self.0.consume(len);
+            reader.consume(len);
         }
-        String::from_utf8(line)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "non-UTF-8 HTTP header"))
+        let text = String::from_utf8(line)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "non-UTF-8 HTTP header"))?;
+        Ok(Self(text))
     }
 }

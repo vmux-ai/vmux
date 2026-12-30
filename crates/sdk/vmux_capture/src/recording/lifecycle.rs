@@ -130,8 +130,8 @@ pub(crate) struct Source {
     scale: f64,
 }
 
-impl Source {
-    fn new(capture: Target, temporary_root: PathBuf, output_directory: PathBuf) -> Self {
+impl From<(Target, PathBuf, PathBuf)> for Source {
+    fn from((capture, temporary_root, output_directory): (Target, PathBuf, PathBuf)) -> Self {
         let raw_size = match capture.crop {
             Some(crop) => Size::from((crop.w, crop.h)),
             None => capture.size,
@@ -156,8 +156,8 @@ struct TemporaryOutputs {
     gif: Option<PathBuf>,
 }
 
-impl TemporaryOutputs {
-    fn new(root: &Path, attempt: Entity, gif: bool) -> Self {
+impl From<(&Path, Entity, bool)> for TemporaryOutputs {
+    fn from((root, attempt, gif): (&Path, Entity, bool)) -> Self {
         let stamp = CompactNanosStamp(CivilDateTime::from(Utc(WallClock)));
         let directory = root.join(format!(".vmux-recording-{stamp}-{}", attempt.to_bits()));
         Self {
@@ -209,16 +209,6 @@ struct StopIntent {
     automatic: bool,
 }
 
-impl StopIntent {
-    fn automatic() -> Self {
-        Self {
-            directory: None,
-            name: None,
-            automatic: true,
-        }
-    }
-}
-
 #[derive(Component)]
 struct EncodedDuration(u64);
 
@@ -228,14 +218,18 @@ struct OutputPaths {
     gif: Option<PathBuf>,
 }
 
-impl OutputPaths {
-    fn resolve(
-        directory: Option<&Path>,
-        name: Option<&str>,
-        gif: bool,
-        timestamp: &str,
-        default_directory: &Path,
-    ) -> Result<Self, String> {
+impl TryFrom<(Option<&Path>, Option<&str>, bool, &str, &Path)> for OutputPaths {
+    type Error = String;
+
+    fn try_from(
+        (directory, name, gif, timestamp, default_directory): (
+            Option<&Path>,
+            Option<&str>,
+            bool,
+            &str,
+            &Path,
+        ),
+    ) -> Result<Self, Self::Error> {
         let directory = match directory {
             Some(raw) => {
                 let raw_text = raw.to_string_lossy();

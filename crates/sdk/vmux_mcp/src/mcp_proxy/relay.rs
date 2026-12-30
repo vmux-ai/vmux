@@ -4,8 +4,8 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 use url::Url;
-use vmux_http::StatusCode;
 use vmux_http::client::{Client, ClientRequest, ClientResponse as Response};
+use vmux_http::{Method, StatusCode};
 
 use crate::mcp_config::AuthSpec;
 use crate::mcp_oauth::OauthFlow;
@@ -104,13 +104,13 @@ impl TryFrom<(HttpResponseParser, Response)> for ParsedHttpResponse {
         (parser, mut response): (HttpResponseParser, Response),
     ) -> Result<Self, Self::Error> {
         let session = response
-            .headers()
+            .headers
             .get("mcp-session-id")
             .and_then(|value| value.to_str().ok())
             .map(str::to_string);
         let status = response.status();
         let content_type = response
-            .headers()
+            .headers
             .get("content-type")
             .and_then(|value| value.to_str().ok())
             .unwrap_or_default()
@@ -231,10 +231,15 @@ impl TryFrom<(&HttpRelayPost<'_>, bool, bool)> for RelayHttpResponse {
         (post, is_oauth, force_refresh): (&HttpRelayPost<'_>, bool, bool),
     ) -> Result<Self, Self::Error> {
         let parsed = Url::parse(post.post_url).map_err(|e| e.to_string())?;
-        let mut request = ClientRequest::post(parsed)
-            .header_str("Content-Type", "application/json")
-            .and_then(|req| req.header_str("Accept", "application/json, text/event-stream"))
-            .map_err(|e| e.to_string())?;
+        let mut request = ClientRequest::try_from((
+            ClientRequest::new(Method::POST, parsed),
+            "Content-Type",
+            "application/json",
+        ))
+        .and_then(|req| {
+            ClientRequest::try_from((req, "Accept", "application/json, text/event-stream"))
+        })
+        .map_err(|e| e.to_string())?;
         if let Some(session_id) = post
             .relay
             .session_id
@@ -242,8 +247,7 @@ impl TryFrom<(&HttpRelayPost<'_>, bool, bool)> for RelayHttpResponse {
             .unwrap_or_else(|e| e.into_inner())
             .as_deref()
         {
-            request = request
-                .header_str("Mcp-Session-Id", session_id)
+            request = ClientRequest::try_from((request, "Mcp-Session-Id", session_id))
                 .map_err(|e| e.to_string())?;
         }
         let built = BuiltProxyHeaders::try_from(&HeaderBuildRequest {
@@ -256,8 +260,7 @@ impl TryFrom<(&HttpRelayPost<'_>, bool, bool)> for RelayHttpResponse {
             force_refresh,
         })?;
         for (name, value) in built.0 {
-            request = request
-                .header_str(&name, &value)
+            request = ClientRequest::try_from((request, name.as_str(), value.as_str()))
                 .map_err(|e| e.to_string())?;
         }
         post.relay

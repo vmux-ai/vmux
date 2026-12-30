@@ -7,7 +7,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig as TlsClientConfig, RootCertStore};
 use url::Url;
 
-use super::codec::{HeaderReader, RequestWriter};
+use super::codec::{HttpHead, HttpHeaderLine, RequestWritten};
 use super::error::HttpClientError;
 use super::stream::{ClientDial, ClientStream};
 use super::{ClientConfig, ClientResponse};
@@ -61,14 +61,14 @@ impl Read for HttpBodyReader {
                     }
                     return Ok(read);
                 }
-                let line = HeaderReader(&mut self.reader).read_line()?;
+                let line = HttpHeaderLine::try_from(&mut self.reader)?.0;
                 let size_hex = line.trim().split(';').next().unwrap_or("").trim();
                 let size = usize::from_str_radix(size_hex, 16).map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidData, "invalid HTTP chunk size")
                 })?;
                 if size == 0 {
                     loop {
-                        let trailer = HeaderReader(&mut self.reader).read_line()?;
+                        let trailer = HttpHeaderLine::try_from(&mut self.reader)?.0;
                         if trailer.trim().is_empty() {
                             break;
                         }
@@ -131,15 +131,19 @@ impl TryFrom<ClientWire<'_>> for ClientResponse {
             io_timeout: wire.config.timeout,
             tls: wire.tls,
         })?;
-        RequestWriter(wire.config.user_agent.as_deref()).write(
+        let _ = RequestWritten::try_from((
             &mut stream,
+            wire.config.user_agent.as_deref(),
             wire.method,
             wire.url,
             wire.headers,
             wire.body,
-        )?;
+        ))?;
         let mut reader = BufReader::new(stream);
-        let (status, response_headers) = HeaderReader(&mut reader).read_head()?;
+        let HttpHead {
+            status,
+            headers: response_headers,
+        } = HttpHead::try_from(&mut reader)?;
         let content_length = response_headers
             .get(header::CONTENT_LENGTH)
             .and_then(|value| value.to_str().ok())

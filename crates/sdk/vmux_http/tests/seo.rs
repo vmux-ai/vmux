@@ -43,10 +43,17 @@ fn page_handler(
             let html = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>About</h1></body></html>";
             commands
                 .entity(entity)
-                .insert(OutboundResponse(Response::html(StatusCode::OK, html)));
+                .insert(OutboundResponse(Response::from((
+                    StatusCode::OK,
+                    "text/html; charset=utf-8",
+                    html.to_string(),
+                ))));
         } else if call.uri.path() == "/api/data" {
-            let resp = Response::text(StatusCode::OK, "{\"ok\":true}")
-                .with_header(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            let resp = Response::from((
+                StatusCode::OK,
+                "application/json",
+                "{\"ok\":true}".to_string(),
+            ));
             commands.entity(entity).insert(OutboundResponse(resp));
         }
     }
@@ -220,34 +227,34 @@ fn seo_plugin_serves_sitemap_robots_and_injects_html_metadata() {
     app.update();
 
     let sitemap_resp = rx_sitemap.try_recv().expect("sitemap");
-    assert_eq!(sitemap_resp.status(), StatusCode::OK);
+    assert_eq!(sitemap_resp.status, StatusCode::OK);
     assert_eq!(
-        sitemap_resp.headers().get(CONTENT_TYPE),
+        sitemap_resp.headers.get(CONTENT_TYPE),
         Some(&HeaderValue::from_static("application/xml; charset=utf-8"))
     );
-    let sitemap_str = String::from_utf8(sitemap_resp.body().to_vec()).expect("utf8");
+    let sitemap_str = String::from_utf8(sitemap_resp.body.as_ref().to_vec()).expect("utf8");
     let pos_a = sitemap_str.find("https://vmux.ai/a-page").expect("a-page");
     let pos_z = sitemap_str.find("https://vmux.ai/z-page").expect("z-page");
     assert!(pos_a < pos_z);
 
     let head_resp = rx_sitemap_head.try_recv().expect("sitemap head");
-    assert_eq!(head_resp.status(), StatusCode::OK);
-    assert!(head_resp.body().is_empty());
+    assert_eq!(head_resp.status, StatusCode::OK);
+    assert!(head_resp.body.as_ref().is_empty());
 
     let robots_resp = rx_robots.try_recv().expect("robots");
-    assert_eq!(robots_resp.status(), StatusCode::OK);
+    assert_eq!(robots_resp.status, StatusCode::OK);
     assert_eq!(
-        robots_resp.headers().get(CONTENT_TYPE),
+        robots_resp.headers.get(CONTENT_TYPE),
         Some(&HeaderValue::from_static("text/plain; charset=utf-8"))
     );
-    let robots_str = String::from_utf8(robots_resp.body().to_vec()).expect("utf8");
+    let robots_str = String::from_utf8(robots_resp.body.as_ref().to_vec()).expect("utf8");
     assert!(robots_str.contains("User-agent: *\n"));
     assert!(robots_str.contains("Disallow: /internal\n"));
     assert!(robots_str.contains("Sitemap: https://vmux.ai/sitemap.xml\n"));
 
     let about_resp = rx_about.try_recv().expect("about");
-    assert_eq!(about_resp.status(), StatusCode::OK);
-    let about_html = String::from_utf8(about_resp.body().to_vec()).expect("utf8");
+    assert_eq!(about_resp.status, StatusCode::OK);
+    let about_html = String::from_utf8(about_resp.body.as_ref().to_vec()).expect("utf8");
     assert!(about_html.contains("<title>About Vmux</title>"));
     assert!(about_html.contains("<link rel=\"canonical\" href=\"https://vmux.ai/about\">"));
     let title_pos = about_html.find("<title>About Vmux</title>").expect("title");
@@ -255,5 +262,5 @@ fn seo_plugin_serves_sitemap_robots_and_injects_html_metadata() {
     assert!(title_pos < head_end);
 
     let api_resp = rx_api.try_recv().expect("api");
-    assert_eq!(api_resp.body(), b"{\"ok\":true}");
+    assert_eq!(api_resp.body.as_ref(), b"{\"ok\":true}");
 }

@@ -7,7 +7,7 @@ use bevy_ecs::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
     Browser, BrowserSettings, CefString, Client, DictionaryValue, Frame, ImplLifeSpanHandler,
-    LifeSpanHandler, PopupFeatures, WindowInfo, WindowOpenDisposition, WrapLifeSpanHandler, sys,
+    PopupFeatures, WindowInfo, WindowOpenDisposition, WrapLifeSpanHandler, sys,
 };
 use vmux_ecs::channel::ChannelSender;
 
@@ -34,20 +34,29 @@ pub struct LifeSpanHandlerBuilder {
     wake: Option<TextureWake>,
 }
 
-impl LifeSpanHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        tx: WebviewPopupSenderInner,
-        permissions: PendingMediaPermissions,
-        wake: Option<TextureWake>,
-    ) -> LifeSpanHandler {
-        LifeSpanHandler::new(Self {
+impl
+    From<(
+        Entity,
+        WebviewPopupSenderInner,
+        PendingMediaPermissions,
+        Option<TextureWake>,
+    )> for LifeSpanHandlerBuilder
+{
+    fn from(
+        (webview, tx, permissions, wake): (
+            Entity,
+            WebviewPopupSenderInner,
+            PendingMediaPermissions,
+            Option<TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             tx,
             permissions,
             wake,
-        })
+        }
     }
 }
 

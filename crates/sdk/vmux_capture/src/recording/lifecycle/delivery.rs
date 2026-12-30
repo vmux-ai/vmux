@@ -64,13 +64,13 @@ fn select_output(
             continue;
         }
         let timestamp = CompactMillisStamp(CivilDateTime::from(Local(WallClock))).to_string();
-        match OutputPaths::resolve(
+        match OutputPaths::try_from((
             intent.directory.as_deref(),
             intent.name.as_deref(),
             temporary.gif.is_some(),
-            &timestamp,
-            &source.output_directory,
-        ) {
+            timestamp.as_str(),
+            source.output_directory.as_path(),
+        )) {
             Ok(paths) => {
                 commands.entity(entity).insert(paths);
             }
