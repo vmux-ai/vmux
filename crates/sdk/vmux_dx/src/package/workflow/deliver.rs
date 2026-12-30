@@ -1,3 +1,5 @@
+use std::env;
+
 use super::Bundle;
 use super::CertificateDirectory;
 use super::CleanupPhase;
@@ -156,7 +158,7 @@ fn verify_desktop(
             entity,
             Purpose::new(PurposeKind::CertificateDirectory),
             CreateTemporary {
-                parent: std::env::temp_dir(),
+                parent: env::temp_dir(),
                 prefix: "vmux-signature-check".into(),
             },
         )));

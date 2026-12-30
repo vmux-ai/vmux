@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::task::Wake;
 
 use bevy_app::Update;
 
@@ -17,7 +18,7 @@ impl CountWake {
     }
 }
 
-impl std::task::Wake for CountWake {
+impl Wake for CountWake {
     fn wake(self: Arc<Self>) {
         self.0.fetch_add(1, Ordering::AcqRel);
     }

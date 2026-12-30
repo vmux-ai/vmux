@@ -7,6 +7,7 @@ use bevy_input::keyboard::KeyboardInput;
 use bevy_input::prelude::*;
 use bevy_window::Window;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
+use vmux_feature::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};
@@ -23,7 +24,7 @@ impl Plugin for DisplayPanesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<DisplayPanesTimeout>::default(),
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[DisplayPanesRequest::COMMAND_MESSAGE],
             },
         ))

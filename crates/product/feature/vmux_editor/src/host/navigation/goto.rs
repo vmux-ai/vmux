@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::PathBuf;
 use vmux_ecs::{Dirty, UiEvent};
 
@@ -5,21 +6,34 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
+use vmux_contract::knowledge::{CreateKnowledgeNoteRequest, KnowledgeNoteCreated};
 use vmux_ecs::PageMetadata;
+use vmux_ecs::time::Deadline;
 
 use super::{FileVisit, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
-use crate::host::editor::{Edit, FileDocumentRevision, FileNavigateRequest, FileView};
-use crate::host::file_lifecycle::{FileBuffer, FileDir, ForcedEncoding};
-use crate::host::keymap::EditorKeymap;
+use crate::host::edit::buffer::{BufferCoords, BufferOffset};
+use crate::host::editor::{
+    Edit, EditorBundle, FileDocumentRevision, FileNavigateRequest, FilePathReplaced, FileView,
+    FileViewPath,
+};
+use crate::host::explorer::OutlineRows;
+use crate::host::file_lifecycle::{FileBuffer, FileDir, FileLoadTask, ForcedEncoding};
+use crate::host::keymap::{EditorKeymap, KeymapConfig};
+use crate::host::language::LspChangeElapsed;
+use crate::host::markdown::ParsedNote;
 use crate::host::media::FileMedia;
 use crate::host::note::{NoteRevealLine, NoteSent};
 use crate::host::parked_edits::{
     Parked, ParkedBuffer, RestoreSavedParkedBuffer, RetainParkedBuffer, SelectedParkedBuffer,
 };
-use crate::host::status::FileInitialMetaSent;
-use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
-use crate::lsp::manager::{LspGoto, LspLine, OriginCurrent};
+use crate::host::status::{DocumentRenderRequest, FileInitialMetaSent};
+use crate::host::viewport::{
+    AutoscrollTarget, CursorRenderRequest, FileViewport, ViewportRenderRequest, ViewportScrollDelta,
+};
+use crate::lsp::manager::{
+    LintRan, LspDocumentCloseRequest, LspGoto, LspLine, LspOpened, OriginCurrent,
+};
 use crate::rope::{LineCount, LineSlice};
 use vmux_lsp::Lookup;
 use vmux_path::LinkMetadata;
@@ -59,7 +73,7 @@ fn apply_file(
         &mut FileViewport,
         &mut PageMetadata,
     )>,
-    mut lsp_closes: Option<MessageWriter<crate::lsp::manager::LspDocumentCloseRequest>>,
+    mut lsp_closes: Option<MessageWriter<LspDocumentCloseRequest>>,
     settings: Query<&crate::EditorSettings>,
     mut commands: Commands,
 ) {
@@ -68,21 +82,16 @@ fn apply_file(
     else {
         return;
     };
-    let previous = crate::host::editor::FilePathReplaced::from((
-        &mut *view,
-        &mut *revision,
-        request.path.clone(),
-    ))
-    .0;
+    let previous = FilePathReplaced::from((&mut *view, &mut *revision, request.path.clone())).0;
     if let Some(lsp_closes) = lsp_closes.as_mut() {
-        lsp_closes.write(crate::lsp::manager::LspDocumentCloseRequest {
+        lsp_closes.write(LspDocumentCloseRequest {
             path: previous.clone(),
             owner: request.entity,
         });
     }
-    metadata.title = crate::host::editor::FileViewPath(&view.path).page_title();
-    metadata.icon = crate::host::editor::FileViewPath(&view.path).page_icon();
-    metadata.url = crate::host::editor::FileViewPath(&view.path).url();
+    metadata.title = FileViewPath(&view.path).page_title();
+    metadata.icon = FileViewPath(&view.path).page_icon();
+    metadata.url = FileViewPath(&view.path).url();
     if let Some(page_url) = &request.page_url {
         metadata.title.clone_from(page_url);
         metadata.url.clone_from(page_url);
@@ -91,22 +100,21 @@ fn apply_file(
     viewport.top_row = request.top_line;
     let entity = request.entity;
     let requested = request.path.clone();
-    let resumed_keymap =
-        crate::host::keymap::KeymapConfig::resolve(settings.iter().next()).keymap();
+    let resumed_keymap = KeymapConfig::resolve(settings.iter().next()).keymap();
     commands
         .entity(entity)
         .remove::<FileDir>()
         .remove::<FileBuffer>()
         .remove::<FileMedia>()
-        .remove::<crate::host::file_lifecycle::FileLoadTask>()
+        .remove::<FileLoadTask>()
         .remove::<EditorKeymap>()
         .remove::<NoteSent>()
-        .remove::<Dirty<crate::host::language::LspChangeElapsed>>()
-        .remove::<crate::host::language::LspChangeElapsed>()
-        .remove::<vmux_ecs::time::Deadline<crate::host::language::LspChangeElapsed>>()
+        .remove::<Dirty<LspChangeElapsed>>()
+        .remove::<LspChangeElapsed>()
+        .remove::<Deadline<LspChangeElapsed>>()
         .remove::<FileInitialMetaSent>()
-        .remove::<crate::lsp::manager::LspOpened>()
-        .remove::<crate::lsp::manager::LintRan>();
+        .remove::<LspOpened>()
+        .remove::<LintRan>();
     commands.queue(move |world: &mut World| {
         let Ok(mut document) = world.get_entity_mut(entity) else {
             return;
@@ -117,7 +125,7 @@ fn apply_file(
         {
             return;
         }
-        let previous = document.take::<(crate::host::editor::EditorBundle, vmux_git::DiffSource)>();
+        let previous = document.take::<(EditorBundle, vmux_git::DiffSource)>();
         let previous = previous.map(|(edit, diff)| world.spawn((edit, diff, ChildOf(entity))).id());
         let keymap = world.spawn((resumed_keymap, ChildOf(entity))).id();
         world.trigger(Navigated {
@@ -139,7 +147,7 @@ fn retain(mut request: On<Navigated>, mut commands: Commands) {
     }
     commands.trigger(Resume {
         entity: request.entity,
-        path: std::mem::take(&mut request.path),
+        path: mem::take(&mut request.path),
         keymap: request.keymap,
     });
 }
@@ -182,14 +190,12 @@ fn resume(
     if !resumed {
         return;
     }
-    if crate::host::markdown::ParsedNote::supports(&request.path) {
+    if ParsedNote::supports(&request.path) {
         commands
             .entity(request.entity)
-            .insert(Dirty::<crate::host::explorer::OutlineRows>::new());
+            .insert(Dirty::<OutlineRows>::new());
     }
-    commands.trigger(crate::host::status::DocumentRenderRequest::from(
-        request.entity,
-    ));
+    commands.trigger(DocumentRenderRequest::from(request.entity));
 }
 
 fn knowledge_link_open(
@@ -203,7 +209,7 @@ fn knowledge_link_open(
     let root = vmux_profile::Paths::current().config().join("knowledge");
     let requested = PathBuf::from(&request.path);
     if request.create {
-        commands.trigger(vmux_contract::knowledge::CreateKnowledgeNoteRequest {
+        commands.trigger(CreateKnowledgeNoteRequest {
             entity,
             path: requested,
             title: request.title.clone(),
@@ -241,7 +247,7 @@ fn knowledge_link_open(
 }
 
 fn knowledge_note_created(
-    trigger: On<vmux_contract::knowledge::KnowledgeNoteCreated>,
+    trigger: On<KnowledgeNoteCreated>,
     mut goto: MessageWriter<LspGoto>,
     mut visits: MessageWriter<RecordVisitRequest>,
     views: Query<(), With<FileView>>,
@@ -318,16 +324,14 @@ fn apply(
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect::<String>();
             let character_column = LspLine::new(line_text).char_col(goto.utf16_col);
-            let caret = crate::host::edit::buffer::BufferOffset::from((
+            let caret = BufferOffset::from((
                 &edit.core.buffer,
-                crate::host::edit::buffer::BufferCoords(line, character_column as usize),
+                BufferCoords(line, character_column as usize),
             ))
             .0;
             edit.core.set_caret(caret);
-            if let Some(top) =
-                super::super::viewport::AutoscrollTarget::from((&*viewport, &mut edit)).0
-                && let Some(scroll) =
-                    super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
+            if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
+                && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
                 && browsers.can_emit_to(&goto.entity)
             {
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -364,15 +368,10 @@ fn apply_pending(
             .collect::<String>();
         let lsp_line = LspLine::new(line_text);
         let start = lsp_line.char_col(pending.utf16_col) as usize;
-        let caret = crate::host::edit::buffer::BufferOffset::from((
-            &edit.core.buffer,
-            crate::host::edit::buffer::BufferCoords(line, start),
-        ))
-        .0;
+        let caret = BufferOffset::from((&edit.core.buffer, BufferCoords(line, start))).0;
         edit.core.set_caret(caret);
-        if let Some(top) = super::super::viewport::AutoscrollTarget::from((&*viewport, &mut edit)).0
-            && let Some(scroll) =
-                super::super::viewport::ViewportScrollDelta::from((&mut *viewport, top)).0
+        if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
+            && let Some(scroll) = ViewportScrollDelta::from((&mut *viewport, top)).0
             && browsers.can_emit_to(&entity)
         {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
@@ -380,11 +379,7 @@ fn apply_pending(
         edit.core.viewport.top_row = viewport.top_row;
         if let Some(end) = pending.select_end_col {
             let end = lsp_line.char_col(end) as usize;
-            let head = crate::host::edit::buffer::BufferOffset::from((
-                &edit.core.buffer,
-                crate::host::edit::buffer::BufferCoords(line, end),
-            ))
-            .0;
+            let head = BufferOffset::from((&edit.core.buffer, BufferCoords(line, end))).0;
             edit.core.carets.selections = vec![Selection {
                 anchor: caret,
                 head,

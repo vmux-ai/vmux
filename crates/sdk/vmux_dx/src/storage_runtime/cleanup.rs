@@ -1,4 +1,7 @@
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -161,7 +164,7 @@ fn select(
                 continue;
             }
 
-            match std::str::from_utf8(&output.stdout) {
+            match str::from_utf8(&output.stdout) {
                 Ok(text) => {
                     let revision = text.trim();
                     if revision.len() != 7
@@ -428,14 +431,14 @@ fn retain_apps(
                     name.as_str() == current.0,
                 ));
             }
-            ordered.sort_by_key(|(modified, _, _, _)| std::cmp::Reverse(*modified));
-            let mut retained = std::collections::HashSet::new();
+            ordered.sort_by_key(|(modified, _, _, _)| Reverse(*modified));
+            let mut retained = HashSet::new();
             for (_, _, artifact, is_current) in &ordered {
                 if *is_current {
                     retained.insert(*artifact);
                 }
             }
-            let mut counts = std::collections::HashMap::new();
+            let mut counts = HashMap::new();
             for (_, profile, _, is_current) in &ordered {
                 if *is_current {
                     *counts.entry(profile.clone()).or_insert(0usize) += 1;

@@ -1,3 +1,5 @@
+use std::str;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, Order, Ready};
@@ -185,7 +187,7 @@ fn timestamp(
                     .entity(entity)
                     .insert(Failed(Failure::status(output.0.status)));
             } else {
-                match std::str::from_utf8(&output.0.stdout) {
+                match str::from_utf8(&output.0.stdout) {
                     Ok(value) if !value.trim().is_empty() && !value.contains('/') => {
                         commands
                             .entity(entity)

@@ -215,8 +215,10 @@ impl From<JoinHandle<()>> for TokioTask {
 
 #[cfg(test)]
 mod tests {
+    use std::future;
     use std::sync::{Arc, mpsc};
     use std::task::Wake;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use bevy_ecs::world::World;
@@ -239,7 +241,7 @@ mod tests {
                 return outcome;
             }
             assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -257,7 +259,7 @@ mod tests {
             .spawn(TokioTask::spawn(runtime.handle(), async move {
                 let _notice = DropNotice(dropped_tx);
                 started_tx.send(()).unwrap();
-                std::future::pending::<()>().await;
+                future::pending::<()>().await;
             }))
             .id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -285,7 +287,7 @@ mod tests {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let mut canceled = TokioTask::spawn(runtime.handle(), async move {
             started_tx.send(()).unwrap();
-            std::future::pending::<()>().await;
+            future::pending::<()>().await;
         });
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         canceled.abort();
@@ -343,7 +345,7 @@ mod tests {
         let mut canceled = TokioTask::spawn(runtime.handle(), async move {
             let _notice = DropNotice(dropped_tx);
             started_tx.send(()).unwrap();
-            std::future::pending::<()>().await;
+            future::pending::<()>().await;
         });
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         canceled.abort();

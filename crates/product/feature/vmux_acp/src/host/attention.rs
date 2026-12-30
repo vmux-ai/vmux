@@ -9,7 +9,7 @@ use bevy_window::prelude::*;
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentPayload, AgentTurnEnded, ProcessId};
 use vmux_contract::ComputeFocusSet;
-use vmux_contract::agent::AgentRequestReady;
+use vmux_contract::agent::{AgentRequestDispatchSet, AgentRequestReady};
 #[cfg(test)]
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 use vmux_contract::layout::stack::{FocusedStack, Stack};
@@ -34,7 +34,7 @@ impl Plugin for AttentionPlugin {
                     bell,
                     notify_turn_ended
                         .in_set(TurnEndedSet)
-                        .after(vmux_contract::agent::AgentRequestDispatchSet)
+                        .after(AgentRequestDispatchSet)
                         .after(ServiceMessageSet),
                 )
                     .chain()
@@ -230,6 +230,9 @@ mod tests {
     use super::*;
     use crate::host::event::CommandOrigin;
     use bevy_window::Window;
+    use vmux_api::protocol::AgentRequestId;
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
+    use vmux_contract::layout::LayoutContractPlugin;
 
     struct AttentionFixture(App);
 
@@ -238,8 +241,8 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                vmux_contract::agent::AgentRequestDispatchPlugin,
-                vmux_contract::layout::LayoutContractPlugin,
+                AgentRequestDispatchPlugin,
+                LayoutContractPlugin,
                 AttentionPlugin,
             ))
             .add_message::<AgentRequestInput>();
@@ -290,7 +293,7 @@ mod tests {
         fn send_attention(&mut self, entity: Entity) {
             self.0
                 .world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<AgentAttention>>()
+                .resource_mut::<Messages<AgentAttention>>()
                 .write(AgentAttention {
                     entity,
                     title: None,
@@ -301,9 +304,9 @@ mod tests {
         fn send_turn_ended(&mut self, anchor: ProcessId) {
             self.0
                 .world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<AgentRequestInput>>()
+                .resource_mut::<Messages<AgentRequestInput>>()
                 .write(AgentRequestInput {
-                    request_id: vmux_api::protocol::AgentRequestId::new(),
+                    request_id: AgentRequestId::new(),
                     origin: CommandOrigin::Agent {
                         sid: None,
                         anchor: Some(anchor),
@@ -314,19 +317,13 @@ mod tests {
         }
 
         fn attentions(&self) -> Vec<Entity> {
-            let messages = self
-                .0
-                .world()
-                .resource::<bevy_ecs::message::Messages<AgentAttention>>();
+            let messages = self.0.world().resource::<Messages<AgentAttention>>();
             let mut cursor = messages.get_cursor();
             cursor.read(messages).map(|a| a.entity).collect()
         }
 
         fn os_notify_count(&self) -> usize {
-            let messages = self
-                .0
-                .world()
-                .resource::<bevy_ecs::message::Messages<OsNotify>>();
+            let messages = self.0.world().resource::<Messages<OsNotify>>();
             let mut cursor = messages.get_cursor();
             cursor.read(messages).count()
         }
@@ -359,7 +356,7 @@ mod tests {
         fixture
             .0
             .world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<BellReceived>>()
+            .resource_mut::<Messages<BellReceived>>()
             .write(BellReceived { process_id: pid });
         fixture.0.update();
         assert_eq!(fixture.attentions(), vec![agent]);
@@ -372,7 +369,7 @@ mod tests {
         fixture
             .0
             .world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<BellReceived>>()
+            .resource_mut::<Messages<BellReceived>>()
             .write(BellReceived {
                 process_id: ProcessId::default(),
             });

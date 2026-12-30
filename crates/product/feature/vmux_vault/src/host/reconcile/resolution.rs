@@ -11,8 +11,10 @@ use crate::platform::HostDeviceName;
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use serde::de::IgnoredAny;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::str;
 use std::task::Waker;
 use vmux_ecs::time::{CivilDateTime, FileTimestamp, Local, WallClock};
 use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
@@ -132,9 +134,9 @@ fn drain_text_merge(
         match result {
             Ok(bytes) => {
                 let valid = !require_ron
-                    || std::str::from_utf8(&bytes)
+                    || str::from_utf8(&bytes)
                         .ok()
-                        .is_some_and(|s| ron::from_str::<serde::de::IgnoredAny>(s).is_ok());
+                        .is_some_and(|s| ron::from_str::<IgnoredAny>(s).is_ok());
                 if valid && let Some(local_entry) = &local.0 {
                     commands.entity(entity).insert((
                         ProposedMutation(Some(local_entry.with_data(bytes))),

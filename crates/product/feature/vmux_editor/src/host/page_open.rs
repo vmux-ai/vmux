@@ -1,12 +1,12 @@
+use std::option::Option;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::prelude::{Children, Commands, Has, MessageWriter, Query, Res, With};
 use bevy_math::Vec2;
 use bevy_time::prelude::Time;
 use bevy_transform::components::Transform;
-use std::option::Option;
+use vmux_api::editor::WordWrap;
 use vmux_cef::prelude::*;
 use vmux_contract::event::RecordVisitRequest;
 use vmux_contract::knowledge::KNOWLEDGE_PAGE_URL;
@@ -17,10 +17,12 @@ use vmux_contract::layout::tab::Context as TabContext;
 use vmux_contract::page_open::{PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask};
 use vmux_contract::store::PageRestore;
 use vmux_contract::{PageNavigation, Url, WorkspaceKind};
+use vmux_ecs::page::{BindsEditingChords, HostHistory, HostsPage};
 use vmux_ecs::{LastVisitedAt, LayoutSet, PageMetadata, PageTransition};
 use vmux_flex::prelude::*;
 use vmux_path::PathIdentity;
 use vmux_profile::{Paths, ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
+use vmux_project::search::FileWalkConfig;
 
 use super::editor::{FileNavigateRequest, FileView, FileViewPath};
 use super::explorer::{ArchivedEditorState, ExplorerState, RestoreEditors};
@@ -93,9 +95,9 @@ struct FileViewBundle {
     native_focus: WebviewWindowedNativeFocus,
     opaque_background: WebviewOpaqueWindowedBackground,
     metadata: PageMetadata,
-    hosts_page: vmux_ecs::page::HostsPage,
-    binds_editing_chords: vmux_ecs::page::BindsEditingChords,
-    history: vmux_ecs::page::HostHistory,
+    hosts_page: HostsPage,
+    binds_editing_chords: BindsEditingChords,
+    history: HostHistory,
     size: WebviewSize,
     transform: Transform,
     node: Node,
@@ -118,7 +120,7 @@ impl From<(WorkspaceKind, &str, PathBuf)> for FileViewBundle {
                 top_row: 0,
                 rows: 0,
                 wrap_columns: 0,
-                word_wrap: vmux_api::editor::WordWrap::default(),
+                word_wrap: WordWrap::default(),
                 word_wrap_column: 80,
                 scroll_revision: 0,
             },
@@ -133,9 +135,9 @@ impl From<(WorkspaceKind, &str, PathBuf)> for FileViewBundle {
                 icon,
                 bg_color: None,
             },
-            hosts_page: vmux_ecs::page::HostsPage,
-            binds_editing_chords: vmux_ecs::page::BindsEditingChords,
-            history: vmux_ecs::page::HostHistory::default(),
+            hosts_page: HostsPage,
+            binds_editing_chords: BindsEditingChords,
+            history: HostHistory::default(),
             size: WebviewSize(Vec2::new(1280.0, 720.0)),
             transform: Transform::default(),
             node: Node {
@@ -443,10 +445,10 @@ impl KnowledgeLanding<'_> {
         if welcome.is_file() {
             return Some(welcome);
         }
-        vmux_project::search::FileWalkConfig {
+        FileWalkConfig {
             include_dirs: false,
             max_entries: None,
-            ..vmux_project::search::FileWalkConfig::default()
+            ..FileWalkConfig::default()
         }
         .find_first(self.0, |path, is_dir| !is_dir && is_note(path))
     }

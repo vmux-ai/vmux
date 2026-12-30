@@ -10,7 +10,7 @@ use super::super::{
 use super::PlanStep;
 use crate::Settings;
 use crate::ci::runtime::io::fs::{Print, Written};
-use crate::ci::runtime::io::process::{Captured, CapturedText};
+use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct MaterializePlugin;
 
@@ -113,11 +113,7 @@ fn checkout_start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                crate::ci::runtime::io::process::Capture::git(
-                    &context.root,
-                    &settings.0,
-                    &["rev-parse", "HEAD"],
-                ),
+                Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD"]),
                 CommitSlot,
             )));
             commands
@@ -137,7 +133,7 @@ fn checkout_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
+            Capture::git(
                 &context.root,
                 &settings.0,
                 &["merge-tree", "--write-tree", &request.base, &request.head],
@@ -190,7 +186,7 @@ fn checkout_tree(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
+            Capture::git(
                 &context.root,
                 &settings.0,
                 &["show", "-s", "--format=%cI", &request.head],
@@ -232,7 +228,7 @@ fn checkout_date(
                 continue;
             }
         };
-        let mut process = crate::ci::runtime::io::process::Capture::git(
+        let mut process = Capture::git(
             &context.root,
             &settings.0,
             &[
@@ -313,7 +309,7 @@ fn checkout_commit(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                crate::ci::runtime::io::process::Capture::git(
+                Capture::git(
                     &context.root,
                     &settings.0,
                     &["checkout", "--detach", &request.commit],

@@ -4,6 +4,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bevy_app::{PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use tokio::runtime::{Builder, Runtime};
+use tokio::sync::oneshot;
+use tokio::time;
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
@@ -11,8 +14,8 @@ use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake
 
 use super::*;
 
-fn test_runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_multi_thread()
+fn test_runtime() -> Runtime {
+    Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
@@ -45,8 +48,8 @@ struct LifecycleLog(Arc<Mutex<Vec<&'static str>>>);
 
 #[derive(Resource)]
 struct BarrierRelease {
-    tx: Option<tokio::sync::oneshot::Sender<()>>,
-    rx: Option<tokio::sync::oneshot::Receiver<()>>,
+    tx: Option<oneshot::Sender<()>>,
+    rx: Option<oneshot::Receiver<()>>,
 }
 
 #[derive(Component)]
@@ -95,17 +98,17 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
     let (handle, mut runner) = HeadlessTokioRunner::handles(rt.handle().clone());
     runner = runner.with_housekeeping_floor(Duration::from_secs(30));
     let log = Arc::new(Mutex::new(Vec::new()));
-    let (start_tx, start_rx) = tokio::sync::oneshot::channel();
-    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let (start_tx, start_rx) = oneshot::channel();
+    let (done_tx, done_rx) = oneshot::channel();
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
     let task = TokioTask::spawn(rt.handle(), async move {
         start_rx.await.unwrap();
-        tokio::time::sleep(Duration::from_millis(15)).await;
+        time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
         wake_handle.wake();
-        tokio::time::sleep(Duration::from_millis(15)).await;
+        time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
     });
 
@@ -258,7 +261,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
     ));
     let sender = app.world().resource::<MessageSender<Ping>>().clone();
     rt.spawn(async move {
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        time::sleep(Duration::from_millis(25)).await;
         sender.send(Ping(7)).unwrap();
     });
 
@@ -291,17 +294,17 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
     assert!(!runner.try_recv_wake());
 
     let log = Arc::new(Mutex::new(Vec::new()));
-    let (start_tx, start_rx) = tokio::sync::oneshot::channel();
-    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let (start_tx, start_rx) = oneshot::channel();
+    let (done_tx, done_rx) = oneshot::channel();
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
     let task = TokioTask::spawn(&Handle::current(), async move {
         start_rx.await.unwrap();
-        tokio::time::sleep(Duration::from_millis(15)).await;
+        time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
         wake_handle.wake();
-        tokio::time::sleep(Duration::from_millis(15)).await;
+        time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
     });
 
@@ -319,7 +322,7 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
 
     let shutdown_handle = handle.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        time::sleep(Duration::from_millis(10)).await;
         shutdown_handle.shutdown_async().await;
     });
 
@@ -343,12 +346,12 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
     let (handle, runner) = HeadlessTokioRunner::handles(Handle::current());
     let runner = runner.with_housekeeping_floor(Duration::from_secs(30));
     let log = Arc::new(Mutex::new(Vec::new()));
-    let (start_tx, start_rx) = tokio::sync::oneshot::channel();
-    let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+    let (start_tx, start_rx) = oneshot::channel();
+    let (done_tx, done_rx) = oneshot::channel();
     let wake_handle = handle.clone();
     tokio::spawn(async move {
         start_rx.await.unwrap();
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        time::sleep(Duration::from_millis(10)).await;
         let _ = done_tx.send(());
         wake_handle.wake();
     });
@@ -366,7 +369,7 @@ async fn into_future_is_send_and_completes_on_handle_shutdown() {
 
     let started = Instant::now();
     let task = tokio::spawn(runner.run_detached(app));
-    tokio::time::sleep(Duration::from_millis(15)).await;
+    time::sleep(Duration::from_millis(15)).await;
     handle.shutdown();
 
     let exit = task.await.unwrap();

@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::*;
+use tokio::signal;
 use vmux_ecs::ShutdownComplete;
 use vmux_task::TokioTask;
 
@@ -27,7 +28,7 @@ fn install_signals(
     };
     let shutdown_tx = target.shutdown_tx.clone();
     let task = TokioTask::spawn(&target.runtime, async move {
-        let _ = tokio::signal::ctrl_c().await;
+        let _ = signal::ctrl_c().await;
         let _ = shutdown_tx.send(()).await;
     });
     commands.spawn((SignalListener, task));

@@ -1,13 +1,15 @@
+use std::time::Duration;
+
+use crate::event::*;
+use crate::host::edit::buffer::BufferCoords;
+use crate::host::editor::EditReadOnlyItem;
+use crate::lsp::manager::LspLine;
+use crate::rope::{LineCount, LineSlice};
 use crate::text::DisplayCells;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::*;
 use vmux_ecs::UiIpcEventPlugin;
-
-use crate::event::*;
-use crate::host::editor::EditReadOnlyItem;
-use crate::lsp::manager::LspLine;
-use crate::rope::{LineCount, LineSlice};
 
 mod input;
 mod queries;
@@ -59,7 +61,7 @@ impl From<&FileRenamePrompt> for FileRenameState {
 }
 
 #[derive(Component, Default)]
-pub(crate) struct LspChangeElapsed(std::time::Duration);
+pub(crate) struct LspChangeElapsed(Duration);
 
 #[derive(EntityEvent)]
 pub(super) struct WikiCompletionRequest(#[event_target] Entity);
@@ -218,8 +220,7 @@ impl From<(&EditReadOnlyItem<'_, '_>, u32, u32)> for LspPosition {
 impl From<&EditReadOnlyItem<'_, '_>> for LspPosition {
     fn from(edit: &EditReadOnlyItem<'_, '_>) -> Self {
         let head = edit.core.primary().head;
-        let crate::host::edit::buffer::BufferCoords(line, char_col) =
-            crate::host::edit::buffer::BufferCoords::from((edit.core.buffer, head));
+        let BufferCoords(line, char_col) = BufferCoords::from((edit.core.buffer, head));
         Self::from((edit, line as u32, char_col))
     }
 }
@@ -255,31 +256,35 @@ impl From<(&str, usize)> for IdentifierSpan {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
-    use crate::host::editor::FileView;
+    use crate::edit::highlight_cache::HighlightCache;
+    use crate::host::editor::{EditorBundle, FileView};
     use bevy_time::Time;
+    use vmux_ecs::time::TimePlugin;
 
     #[test]
     fn dirty_views_flush_on_their_own_interval_and_release_the_timer() {
         let mut app = App::new();
         app.init_resource::<Time>()
             .add_message::<vmux_lsp::ChangeDocument>()
-            .add_plugins((vmux_ecs::time::TimePlugin, LanguagePlugin));
+            .add_plugins((TimePlugin, LanguagePlugin));
         let mut views = Vec::new();
         for name in ["first", "second"] {
-            let path = std::path::PathBuf::from(format!("/workspace/{name}.rs"));
+            let path = PathBuf::from(format!("/workspace/{name}.rs"));
             let entity = app
                 .world_mut()
                 .spawn((
                     FileView { path: path.clone() },
-                    crate::host::editor::EditorBundle::new(
+                    EditorBundle::new(
                         crate::edit::Document::new(
                             path.clone(),
                             "Rust".into(),
                             name,
                             crate::edit::EditMode::Normal,
                         ),
-                        crate::edit::highlight_cache::HighlightCache::plain(&path),
+                        HighlightCache::plain(&path),
                         crate::fold::FoldState::default(),
                     ),
                 ))
@@ -291,7 +296,7 @@ mod tests {
             .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
         app.world_mut()
             .resource_mut::<Time>()
-            .advance_by(std::time::Duration::from_millis(100));
+            .advance_by(Duration::from_millis(100));
         app.update();
         assert!(
             app.world_mut()
@@ -305,7 +310,7 @@ mod tests {
             .insert(vmux_ecs::Dirty::<LspChangeElapsed>::new());
         app.world_mut()
             .resource_mut::<Time>()
-            .advance_by(std::time::Duration::from_millis(50));
+            .advance_by(Duration::from_millis(50));
         app.update();
         let changes: Vec<_> = app
             .world_mut()
@@ -323,7 +328,7 @@ mod tests {
         );
         app.world_mut()
             .resource_mut::<Time>()
-            .advance_by(std::time::Duration::from_millis(100));
+            .advance_by(Duration::from_millis(100));
         app.update();
         let changes: Vec<_> = app
             .world_mut()

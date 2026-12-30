@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+
 use super::ClipboardHandle;
 use crate::edit::core::EditCoreItem;
 use crate::edit::register::Registers;
@@ -30,6 +32,7 @@ pub(crate) use text::{
     InsertTextRequest, LineOpened, LinesJoined, OperatorRequest, ReplaceTextRequest,
 };
 use vmux_contract::layout::tab::TabHierarchy;
+use vmux_ecs::clipboard::Clipboard;
 use vmux_git::RepoInfoCache;
 
 mod commands;
@@ -113,7 +116,7 @@ where
         let mut order = vec![was_active];
         if per_caret {
             order = (0..core.carets.selections.len()).collect();
-            order.sort_by_key(|&i| std::cmp::Reverse(core.carets.selections[i].range().start));
+            order.sort_by_key(|&i| Reverse(core.carets.selections[i].range().start));
         }
         let mut outcome = EditOutcome::default();
         core.transaction.in_sweep = per_caret && order.len() > 1;
@@ -190,7 +193,7 @@ where
             }
             if self.flags & CLIPBOARD_REGISTER != 0
                 && clipboard.iter().next().is_some_and(|handle| handle.0)
-                && let Some(text) = vmux_ecs::clipboard::Clipboard::read_text()
+                && let Some(text) = Clipboard::read_text()
                 && text != core.registers.clipboard_shadow
             {
                 core.registers.clipboard_shadow.clone_from(&text);

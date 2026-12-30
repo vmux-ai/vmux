@@ -1,6 +1,10 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
+use vmux_contract::event::{CompletionItem, FileRenameState};
+use vmux_contract::knowledge::{
+    KnowledgeCompletionRequest, KnowledgeCompletionResponse, LiveKnowledgeVault,
+};
 use vmux_ecs::Dirty;
 use vmux_lsp::Lookup;
 
@@ -11,9 +15,14 @@ use super::{
     EditorTypeDefinitionRequest, FileRenamePrompt, IdentifierSpan, LspChangeElapsed, LspPosition,
     WikiCompletionRequest, WordStartCol,
 };
-use crate::host::editor::EditReadOnly;
+use crate::host::edit::buffer::WikiPrefix;
+use crate::host::editor::{EditReadOnly, FileView};
+use crate::host::feedback::ClearEditFailure;
 use crate::host::markdown::ParsedNote;
-use crate::lsp::manager::{BuiltLspRequest, LspLine, LspRequestInput, LspSynced, ReqKind};
+use crate::host::panel::CompletionResult;
+use crate::lsp::manager::{
+    BuiltLspRequest, LspCodeActionRequest, LspLine, LspRequestInput, LspSynced, ReqKind,
+};
 
 pub(super) struct QueriesPlugin;
 
@@ -142,7 +151,7 @@ fn references(
 
 fn rename(
     trigger: On<EditorRenameRequest>,
-    views: Query<EditReadOnly, With<crate::host::editor::FileView>>,
+    views: Query<EditReadOnly, With<FileView>>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -172,10 +181,10 @@ fn rename(
         current: current.clone(),
         draft: current,
     };
-    let state = vmux_contract::event::FileRenameState::from(&prompt);
+    let state = FileRenameState::from(&prompt);
     commands.entity(entity).insert(prompt);
     commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
-    commands.trigger(crate::host::feedback::ClearEditFailure(entity));
+    commands.trigger(ClearEditFailure(entity));
 }
 
 fn completion(
@@ -406,14 +415,14 @@ fn format_selection(
 fn code_action(
     trigger: On<EditorCodeActionRequest>,
     views: Query<EditReadOnly>,
-    mut requests: MessageWriter<crate::lsp::manager::LspCodeActionRequest>,
+    mut requests: MessageWriter<LspCodeActionRequest>,
 ) {
     let entity = trigger.event_target();
     let Ok(edit) = views.get(entity) else {
         return;
     };
     let (from_line, to_line) = edit.core.selected_lines();
-    requests.write(crate::lsp::manager::LspCodeActionRequest {
+    requests.write(LspCodeActionRequest {
         entity,
         path: edit.core.buffer.path.clone(),
         from_line,
@@ -424,7 +433,7 @@ fn code_action(
 fn wiki_completion(
     trigger: On<WikiCompletionRequest>,
     views: Query<EditReadOnly>,
-    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&LiveKnowledgeVault>,
     mut commands: Commands,
 ) {
     let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded) else {
@@ -440,11 +449,11 @@ fn wiki_completion(
         return;
     }
     let Some((line, replace_from_col, prefix)) =
-        crate::host::edit::buffer::WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
+        WikiPrefix::from((edit.core.buffer, edit.core.primary().head)).0
     else {
         return;
     };
-    commands.trigger(vmux_contract::knowledge::KnowledgeCompletionRequest {
+    commands.trigger(KnowledgeCompletionRequest {
         entity,
         path: edit.core.buffer.path.clone(),
         prefix,
@@ -454,21 +463,18 @@ fn wiki_completion(
     });
 }
 
-fn apply_knowledge_completion(
-    trigger: On<vmux_contract::knowledge::KnowledgeCompletionResponse>,
-    mut commands: Commands,
-) {
+fn apply_knowledge_completion(trigger: On<KnowledgeCompletionResponse>, mut commands: Commands) {
     let response = trigger.event();
     let mut items = Vec::with_capacity(response.entries.len());
     for (title, relative) in &response.entries {
-        items.push(vmux_contract::event::CompletionItem {
+        items.push(CompletionItem {
             label: title.clone(),
             insert_text: format!("{title}]]"),
             detail: relative.clone(),
             kind: "knowledge".to_string(),
         });
     }
-    commands.trigger(crate::host::panel::CompletionResult::new(
+    commands.trigger(CompletionResult::new(
         trigger.event_target(),
         items,
         response.replace_from_col,

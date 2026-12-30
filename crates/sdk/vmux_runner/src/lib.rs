@@ -1,4 +1,5 @@
 use std::future::{Future, pending};
+use std::mem;
 use std::sync::Arc;
 use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
@@ -8,6 +9,7 @@ use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::{Component, Entity, Resource, With};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::{task, time};
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::time::TimeWake;
 use vmux_ecs::{
@@ -166,7 +168,7 @@ impl HeadlessTokioRunner {
     pub fn run_detached(mut self, mut app: App) -> impl Future<Output = AppExit> + Send {
         self.prepare_app(&mut app);
         Self::finalize_plugins(&mut app);
-        let mut sub_app = std::mem::take(app.main_mut());
+        let mut sub_app = mem::take(app.main_mut());
         async move {
             loop {
                 sub_app.update();
@@ -228,7 +230,7 @@ impl HeadlessTokioRunner {
                 Some(()) => ParkOutcome::Woken,
                 None => ParkOutcome::Shutdown,
             },
-            _ = tokio::time::sleep(floor) => ParkOutcome::TimedOut,
+            _ = time::sleep(floor) => ParkOutcome::TimedOut,
         };
         if outcome == ParkOutcome::Woken {
             self.drain_wakes();
@@ -258,11 +260,10 @@ impl HeadlessTokioRunner {
             app.add_plugins(ShutdownPlugin);
         }
         if self.os_signals {
-            let target = SignalShutdownTarget {
+            app.insert_resource(SignalShutdownTarget {
                 runtime: self.runtime.clone(),
                 shutdown_tx: self.internal_shutdown_tx.clone(),
-            };
-            app.insert_resource(target);
+            });
             if can_add && !app.is_plugin_added::<RunnerPlatformPlugin>() {
                 app.add_plugins(RunnerPlatformPlugin);
             }
@@ -300,7 +301,7 @@ impl HeadlessTokioRunner {
     async fn finalize_plugins_async(app: &mut App) {
         while app.plugins_state() == PluginsState::Adding {
             bevy_tasks::tick_global_task_pools_on_main_thread();
-            tokio::task::yield_now().await;
+            task::yield_now().await;
         }
         if app.plugins_state() == PluginsState::Ready {
             app.finish();
@@ -376,7 +377,7 @@ impl HeadlessTokioRunner {
         tokio::select! {
             _ = self.internal_wake_rx.recv() => {}
             Some(()) = Self::recv_wake(&mut self.external_wake_rx) => {}
-            _ = tokio::time::sleep(wait) => {}
+            _ = time::sleep(wait) => {}
         }
         self.drain_wakes();
     }

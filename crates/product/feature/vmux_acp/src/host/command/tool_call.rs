@@ -153,6 +153,7 @@ fn report_errors(
 mod tests {
     use super::*;
     use serde::Deserialize;
+    use vmux_api::json::JsonValue;
     use vmux_api::protocol::AgentRequest;
     use vmux_feature::manifest::FeaturePlugin;
     use vmux_tool::{AddedTool, QueryCall, ToolInputPlugin, ToolRegistryPlugin};
@@ -221,7 +222,7 @@ mod tests {
                 request_id: AgentRequestId::new(),
                 sid: "agent".to_string(),
                 name: "test_query".to_string(),
-                args: vmux_api::json::JsonValue::from(serde_json::json!({})),
+                args: JsonValue::from(serde_json::json!({})),
             });
         app.update();
 

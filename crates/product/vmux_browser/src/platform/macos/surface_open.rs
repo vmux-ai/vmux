@@ -1,3 +1,5 @@
+use std::mem;
+use std::ptr;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -25,6 +27,7 @@ use vmux_page::{
     Appearance, LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PagePlacement,
     PageRegistration, PageRouteState, WryWebView, WryWebViewBuilder, WryWebViewState, WryWebViews,
 };
+use wry::dpi::{LogicalPosition, LogicalSize};
 
 use super::MacosUpdateSet;
 use super::embedder::ReadyPageEmbedder;
@@ -185,7 +188,7 @@ fn resolve_wanted(
         return;
     }
     let primary_window = primary_windows.iter().next();
-    let mut wanted = std::mem::take(&mut scratch.discovery.wanted);
+    let mut wanted = mem::take(&mut scratch.discovery.wanted);
     for (entity, registration, _, claim_changed) in wanted.drain(..) {
         let mut host_window = None;
         let mut current = entity;
@@ -288,7 +291,7 @@ fn reuse_or_queue_wanted(
             .as_ref()
             .filter(|current| current.window == item.window_entity && item.has_surface)
             .and_then(|current| {
-                let same_page = std::ptr::eq(current.page, page);
+                let same_page = ptr::eq(current.page, page);
                 let same_document = !same_page
                     && current.page.transparent == page.transparent
                     && current.page.document_url() == page.document_url();
@@ -400,8 +403,8 @@ fn build_wanted(
     };
     let appearance = PageRenderer::appearance(appearance.0);
     let bounds = wry::Rect {
-        position: wry::dpi::LogicalPosition::new(0.0, 0.0).into(),
-        size: wry::dpi::LogicalSize::new(1.0, 1.0).into(),
+        position: LogicalPosition::new(0.0, 0.0).into(),
+        size: LogicalSize::new(1.0, 1.0).into(),
     };
     for build in pending.read() {
         let entity = build.entity;

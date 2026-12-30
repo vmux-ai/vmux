@@ -1,5 +1,8 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::editor::WordWrap;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
@@ -12,20 +15,18 @@ use vmux_ecs::scroll::{
 use vmux_ecs::{Dirty, UiEvent, UiIpcEventPlugin};
 use vmux_path::PathIdentity;
 
-use crate::host::edit::Selection;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset, LineStart};
 use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
-use crate::host::editing::document::CaretsCollapsed;
 use crate::host::editor::{Edit, EditItem, FileView};
-use crate::host::file_lifecycle::EditorFileLoadedSet;
 use crate::host::fold::{
     FoldHeaderToggled, FoldIndent, FoldRegionsUpdated, FoldState, FoldView, HidingFoldHeader,
     LineFoldGutter, StickyFoldHeaders,
 };
-use crate::host::highlight::HighlightScheme;
-use crate::host::keymap::EditorKeymap;
-use crate::keymap::KeymapKind;
-use crate::rope::LineCount;
+use crate::host::{edit::Selection, lsp::manager::LspFolds};
+use crate::host::{editing::document::CaretsCollapsed, file_lifecycle::EditorFileLoadedSet};
+use crate::host::{fold_preferences::FoldSet, highlight::HighlightScheme, keymap::EditorKeymap};
+use crate::keymap::{KeymapKind, vim::VimKeymap};
+use crate::{lsp::manager::OriginCurrent, rope::LineCount};
 
 pub(crate) struct ViewportPlugin;
 
@@ -41,7 +42,7 @@ impl Plugin for ViewportPlugin {
                 (
                     sync_wrap_settings.after(EditorFileLoadedSet),
                     rehighlight_on_color_scheme,
-                    apply_lsp_folds.before(crate::host::fold_preferences::FoldSet::Project),
+                    apply_lsp_folds.before(FoldSet::Project),
                 ),
             )
             .add_observer(file_resize)
@@ -52,8 +53,10 @@ impl Plugin for ViewportPlugin {
         let world = app.world_mut();
         let mut schemes = world.query::<&HighlightScheme>();
         if schemes.iter(world).next().is_none() {
-            let scheme = HighlightScheme::default();
-            world.spawn((Name::new("Editor highlight scheme"), scheme));
+            world.spawn((
+                Name::new("Editor highlight scheme"),
+                HighlightScheme::default(),
+            ));
         }
     }
 }
@@ -63,7 +66,7 @@ pub(crate) struct FileViewport {
     pub(crate) top_row: u32,
     pub(crate) rows: u16,
     pub(crate) wrap_columns: u16,
-    pub(crate) word_wrap: vmux_api::editor::WordWrap,
+    pub(crate) word_wrap: WordWrap,
     pub(crate) word_wrap_column: u16,
     pub(crate) scroll_revision: u64,
 }
@@ -190,7 +193,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
                 let Some(line) = window.get_mut((layout.line_no - first_line) as usize) else {
                     continue;
                 };
-                let mut line = std::mem::take(line);
+                let mut line = mem::take(line);
                 line.fold = LineFoldGutter::from((&*edit.folds, layout.line_no)).0;
                 line.indent_levels = FoldIndent(&edit.core.buffer.rope)
                     .levels(indent_width, layout.line_no as usize);
@@ -269,10 +272,7 @@ impl From<Entity> for CursorRenderRequest {
 
 fn render_cursor(
     trigger: On<CursorRenderRequest>,
-    mut views: Query<
-        (Edit, &EditorKeymap, &FileViewport),
-        (With<crate::keymap::vim::VimKeymap>, With<FileView>),
-    >,
+    mut views: Query<(Edit, &EditorKeymap, &FileViewport), (With<VimKeymap>, With<FileView>)>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -488,7 +488,7 @@ fn file_fold_toggle(
 }
 
 fn apply_lsp_folds(
-    mut folds: PopulatedMessageReader<crate::host::lsp::manager::LspFolds>,
+    mut folds: PopulatedMessageReader<LspFolds>,
     mut views: Query<(Edit, &FileView), (With<EditorKeymap>, With<FileViewport>)>,
     lookup: vmux_lsp::Lookup,
     mut commands: Commands,
@@ -499,7 +499,7 @@ fn apply_lsp_folds(
         };
         if fold.origin.is_some_and(|origin| {
             origin.owner != fold.entity
-                || !crate::lsp::manager::OriginCurrent::from((
+                || !OriginCurrent::from((
                     &origin,
                     file.path.as_path(),
                     edit.core.revision.content,
@@ -526,13 +526,17 @@ fn apply_lsp_folds(
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
     use std::path::PathBuf;
 
     use crate::rope::Rope;
 
     use super::*;
-    use crate::host::edit::EditCommand;
-    use crate::host::edit::highlight_cache::HighlightCache;
+    use crate::host::edit::document::Carets;
+    use crate::host::edit::highlight_cache::{HighlightCache, HighlightInvalidated};
+    use crate::host::edit::{EditCommand, EditMode};
+    use crate::host::editor::EditorBundle;
+    use crate::host::fold::FoldClosed;
 
     struct Fixture {
         world: World,
@@ -540,7 +544,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new(editor: crate::host::editor::EditorBundle, viewport: FileViewport) -> Self {
+        fn new(editor: EditorBundle, viewport: FileViewport) -> Self {
             let mut world = World::new();
             let entity = world.spawn((editor, viewport)).id();
             Self { world, entity }
@@ -549,30 +553,17 @@ mod tests {
         fn at(cursor_line: usize, top_row: u32, rows: u16) -> Self {
             let text = (0..40).map(|i| format!("line {i}\n")).collect::<String>();
             let path = PathBuf::from("/tmp/scroll.rs");
-            let mut core = crate::edit::Document::new(
-                path.clone(),
-                "Rust".into(),
-                &text,
-                crate::host::edit::EditMode::Normal,
-            );
-            core.carets = crate::host::edit::document::Carets::at(
-                crate::host::edit::buffer::BufferOffset::from((
-                    &core.buffer,
-                    crate::host::edit::buffer::BufferCoords(cursor_line, 3),
-                ))
-                .0,
-            );
+            let mut core =
+                crate::edit::Document::new(path.clone(), "Rust".into(), &text, EditMode::Normal);
+            core.carets =
+                Carets::at(BufferOffset::from((&core.buffer, BufferCoords(cursor_line, 3))).0);
             Self::new(
-                crate::host::editor::EditorBundle::new(
-                    core,
-                    HighlightCache::new(&path),
-                    crate::host::fold::FoldState::default(),
-                ),
+                EditorBundle::new(core, HighlightCache::new(&path), FoldState::default()),
                 FileViewport {
                     top_row,
                     rows,
                     wrap_columns: 0,
-                    word_wrap: vmux_api::editor::WordWrap::Off,
+                    word_wrap: WordWrap::Off,
                     word_wrap_column: 80,
                     scroll_revision: 0,
                 },
@@ -589,21 +580,17 @@ mod tests {
                 }
             }
             let path = PathBuf::from("/tmp/window.rs");
-            let core = crate::edit::Document::new(
-                path.clone(),
-                "Rust".into(),
-                &text,
-                crate::host::edit::EditMode::Normal,
-            );
-            let mut folds = crate::host::fold::FoldState::default();
+            let core =
+                crate::edit::Document::new(path.clone(), "Rust".into(), &text, EditMode::Normal);
+            let mut folds = FoldState::default();
             let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
             let mut fixture = Self::new(
-                crate::host::editor::EditorBundle::new(core, HighlightCache::new(&path), folds),
+                EditorBundle::new(core, HighlightCache::new(&path), folds),
                 FileViewport {
                     top_row: 0,
                     rows: 40,
                     wrap_columns: 0,
-                    word_wrap: vmux_api::editor::WordWrap::On,
+                    word_wrap: WordWrap::On,
                     word_wrap_column: 80,
                     scroll_revision: 0,
                 },
@@ -615,17 +602,9 @@ mod tests {
         fn scrolling(top_row: u32, rows: u16) -> (App, Entity) {
             let text = (0..400).map(|i| format!("line {i}\n")).collect::<String>();
             let path = PathBuf::from("/tmp/scroll-report.rs");
-            let core = crate::edit::Document::new(
-                path.clone(),
-                "Rust".into(),
-                &text,
-                crate::host::edit::EditMode::Normal,
-            );
-            let edit = crate::host::editor::EditorBundle::new(
-                core,
-                HighlightCache::new(&path),
-                crate::host::fold::FoldState::default(),
-            );
+            let core =
+                crate::edit::Document::new(path.clone(), "Rust".into(), &text, EditMode::Normal);
+            let edit = EditorBundle::new(core, HighlightCache::new(&path), FoldState::default());
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -640,18 +619,18 @@ mod tests {
                         top_row,
                         rows,
                         wrap_columns: 0,
-                        word_wrap: vmux_api::editor::WordWrap::Off,
+                        word_wrap: WordWrap::Off,
                         word_wrap_column: 80,
                         scroll_revision: 0,
                     },
-                    EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
+                    EditorKeymap(KeymapKind::Vscode),
                 ))
                 .id();
             (app, entity)
         }
 
         fn edit(&mut self) -> EditItem<'_, 'static> {
-            crate::host::editor::Edit::get_mut(&mut self.world, self.entity).unwrap()
+            Edit::get_mut(&mut self.world, self.entity).unwrap()
         }
 
         fn viewport(&self) -> FileViewport {
@@ -682,7 +661,7 @@ mod tests {
 
         fn paired(patch: &FileViewportPatch) -> bool {
             patch.lines.len() == patch.layouts.len()
-                && std::iter::zip(&patch.lines, &patch.layouts)
+                && iter::zip(&patch.lines, &patch.layouts)
                     .all(|(line, layout)| line.line_no == layout.line_no)
         }
     }
@@ -690,9 +669,9 @@ mod tests {
     #[test]
     fn collapsed_region_is_hidden_from_the_window() {
         let rope = Rope::from("fn a() {\n    x;\n    y;\n}\nz;\n");
-        let mut folds = crate::host::fold::FoldState::default();
+        let mut folds = FoldState::default();
         let _ = FoldRegionsUpdated::from((&mut folds, &rope));
-        let _ = crate::host::fold::FoldClosed::from((&mut folds, 0));
+        let _ = FoldClosed::from((&mut folds, 0));
         let view = FoldView::from((&folds, LineCount::from(&rope).0 as u32));
         let visible = view.lines_for_window(0, view.visible_count());
 
@@ -745,7 +724,7 @@ mod tests {
             120
         );
         assert_eq!(
-            crate::host::editor::Edit::read(app.world(), entity)
+            Edit::read(app.world(), entity)
                 .unwrap()
                 .core
                 .viewport
@@ -780,8 +759,7 @@ mod tests {
                 if collapsed {
                     let mut edit = fixture.edit();
                     for header in (0..400).step_by(8) {
-                        let _ =
-                            crate::host::fold::FoldClosed::from((&mut *edit.folds, header as u32));
+                        let _ = FoldClosed::from((&mut *edit.folds, header as u32));
                     }
                     edit.sync_fold_view();
                 }
@@ -806,11 +784,7 @@ mod tests {
         let mut fixture = Fixture::nested_file(400);
         fixture.scrolled(300, 100);
         let mut edit = fixture.edit();
-        let at = crate::host::edit::buffer::BufferOffset::from((
-            &edit.core.buffer,
-            crate::host::edit::buffer::BufferCoords(316, 0),
-        ))
-        .0;
+        let at = BufferOffset::from((&edit.core.buffer, BufferCoords(316, 0))).0;
         edit.core.set_caret(at);
 
         for command in [
@@ -820,17 +794,11 @@ mod tests {
             let mut edit = fixture.edit();
             edit.core.apply(command);
             let (line, _) = {
-                let crate::host::edit::buffer::BufferCoords(line, col) =
-                    crate::host::edit::buffer::BufferCoords::from((
-                        &edit.core.buffer,
-                        edit.core.primary().head,
-                    ));
+                let BufferCoords(line, col) =
+                    BufferCoords::from((&edit.core.buffer, edit.core.primary().head));
                 (line, col)
             };
-            let _ = crate::host::edit::highlight_cache::HighlightInvalidated::from((
-                &mut *edit.hl,
-                line.saturating_sub(1),
-            ));
+            let _ = HighlightInvalidated::from((&mut *edit.hl, line.saturating_sub(1)));
             let _ = FoldRegionsUpdated::from((&mut *edit.folds, &edit.core.buffer.rope));
             edit.sync_fold_view();
             assert!(Fixture::paired(&fixture.patch()));

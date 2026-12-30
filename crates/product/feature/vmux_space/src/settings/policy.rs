@@ -361,6 +361,8 @@ fn sync_entities(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
     use bevy_ecs::message::Messages;
 
@@ -450,7 +452,7 @@ mod tests {
                     rows.push(ProjectRow {
                         is_active: active.as_deref() == Some(in_use.as_str()),
                         is_worktree: checkout.is_some(),
-                        missing: !std::path::Path::new(&in_use).is_dir(),
+                        missing: !Path::new(&in_use).is_dir(),
                         path: in_use,
                         identity: project.identity().to_string(),
                         label: project.display_label().to_string(),
@@ -493,7 +495,7 @@ mod tests {
                 rows.push(ProjectRow {
                     is_active: false,
                     is_worktree: project.checkout.is_some(),
-                    missing: !std::path::Path::new(&in_use).is_dir(),
+                    missing: !Path::new(&in_use).is_dir(),
                     path: in_use,
                     identity: project.identity().to_string(),
                     label: project.display_label().to_string(),

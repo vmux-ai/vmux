@@ -1,22 +1,21 @@
-use crate::event::DocumentPropertyInput;
-use crate::host::editor::EditReadOnly;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use vmux_ecs::page::PageReady;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
+use vmux_api::knowledge::{KnowledgeProperty, KnowledgeReference};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{
     FileNoteEditDismissRequest, FileNoteEditRequest, FileNoteEvent,
     FileNotePropertiesToggleRequest, FilePropertyDraftRequest, FilePropertyDraftState,
-    FileViewMode, NoteBlockKind,
+    FileViewMode, NoteBlock, NoteBlockKind,
 };
+use vmux_contract::knowledge::{LiveKnowledgeVault, NoteGraphResolved, ResolveNoteGraphRequest};
+use vmux_ecs::page::PageReady;
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
-use crate::host::editor::{Editor, FileView};
+use crate::event::DocumentPropertyInput;
+use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
 use crate::host::markdown::ParsedNote;
 use crate::host::note_links::{NoteBlockLinkApplier, NoteBlockLinkCollector};
 use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
@@ -102,7 +101,7 @@ impl From<Entity> for RenderRequest {
 struct PendingNoteEmit {
     path: PathBuf,
     title: String,
-    properties: Vec<vmux_api::knowledge::KnowledgeProperty>,
+    properties: Vec<KnowledgeProperty>,
     properties_open: bool,
     property_drafts: Vec<FilePropertyDraftState>,
     cursor_line: u32,
@@ -113,7 +112,7 @@ struct PendingNoteEmit {
 fn render(
     request: On<RenderRequest>,
     mode: Single<&SharedFileViewMode>,
-    vaults: Query<&vmux_contract::knowledge::LiveKnowledgeVault>,
+    vaults: Query<&LiveKnowledgeVault>,
     notes: Query<
         (
             Entity,
@@ -171,7 +170,7 @@ fn render(
     {
         let links = NoteBlockLinkCollector::collect(&note.blocks);
         commands.entity(entity).insert(pending);
-        commands.trigger(vmux_contract::knowledge::ResolveNoteGraphRequest {
+        commands.trigger(ResolveNoteGraphRequest {
             entity,
             path: file.path.clone(),
             links,
@@ -187,7 +186,7 @@ fn render(
 }
 
 fn emit_resolved(
-    trigger: On<vmux_contract::knowledge::NoteGraphResolved>,
+    trigger: On<NoteGraphResolved>,
     pending: Query<&PendingNoteEmit>,
     notes: Query<(&FileView, EditReadOnly), With<PageReady>>,
     browsers: NonSend<Browsers>,
@@ -224,19 +223,9 @@ fn emit_resolved(
 #[derive(serde::Serialize)]
 struct BuiltNoteEvent(FileNoteEvent);
 
-impl
-    From<(
-        PendingNoteEmit,
-        Vec<vmux_contract::event::NoteBlock>,
-        Vec<vmux_api::knowledge::KnowledgeReference>,
-    )> for BuiltNoteEvent
-{
+impl From<(PendingNoteEmit, Vec<NoteBlock>, Vec<KnowledgeReference>)> for BuiltNoteEvent {
     fn from(
-        (pending, blocks, references): (
-            PendingNoteEmit,
-            Vec<vmux_contract::event::NoteBlock>,
-            Vec<vmux_api::knowledge::KnowledgeReference>,
-        ),
+        (pending, blocks, references): (PendingNoteEmit, Vec<NoteBlock>, Vec<KnowledgeReference>),
     ) -> Self {
         let cursor_line = pending.cursor_line;
         let active = blocks
@@ -324,7 +313,7 @@ fn toggle_properties(
 
 fn commit_property(
     trigger: On<UiEvent<DocumentPropertyInput>>,
-    mut presentations: Query<(&mut NotePresentation, &super::editor::FileDocumentRevision)>,
+    mut presentations: Query<(&mut NotePresentation, &FileDocumentRevision)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -347,7 +336,7 @@ fn clear_editing(files: Populated<Entity, Changed<FileView>>, mut commands: Comm
 }
 
 fn mark_notes_on_knowledge_change(
-    _vaults: Populated<(), Changed<vmux_contract::knowledge::LiveKnowledgeVault>>,
+    _vaults: Populated<(), Changed<LiveKnowledgeVault>>,
     files: Populated<Entity, With<FileView>>,
     mut commands: Commands,
 ) {
@@ -359,12 +348,14 @@ fn mark_notes_on_knowledge_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::knowledge::KnowledgePropertyKind;
+    use vmux_contract::event::FilePropertyEdit;
 
     #[test]
     fn property_submission_clears_only_the_current_documents_draft() {
         let mut app = App::new();
         app.add_plugins(NotePlugin);
-        let revision = super::super::editor::FileDocumentRevision::default();
+        let revision = FileDocumentRevision::default();
         let entity = app
             .world_mut()
             .spawn((
@@ -383,10 +374,10 @@ mod tests {
                 },
             ))
             .id();
-        let edit = vmux_contract::event::FilePropertyEdit {
+        let edit = FilePropertyEdit {
             original_key: "title".into(),
             key: "title".into(),
-            kind: vmux_api::knowledge::KnowledgePropertyKind::Text,
+            kind: KnowledgePropertyKind::Text,
             values: vec!["committed".into()],
             remove: false,
         };

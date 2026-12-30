@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
+use std::error::Error;
 use std::fmt;
+use std::mem;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, Weak};
 use std::task::Waker;
@@ -44,7 +46,7 @@ impl<T> fmt::Display for ChannelSendError<T> {
     }
 }
 
-impl<T> std::error::Error for ChannelSendError<T> {}
+impl<T> Error for ChannelSendError<T> {}
 
 pub(crate) struct Channel<T> {
     state: Mutex<Queue<T>>,
@@ -242,7 +244,7 @@ impl<T> Drop for ReceiverGuard<T> {
                 return;
             };
             queue.closed = true;
-            std::mem::take(&mut queue.items)
+            mem::take(&mut queue.items)
         };
         drop(cleared);
     }
@@ -287,7 +289,7 @@ impl<T> RawReceiver<T> {
                 return;
             };
             queue.closed = true;
-            std::mem::take(&mut queue.items)
+            mem::take(&mut queue.items)
         };
         drop(cleared);
     }

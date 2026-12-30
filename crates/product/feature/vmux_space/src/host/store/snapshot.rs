@@ -1,6 +1,7 @@
 #[cfg(test)]
 use bevy_app::prelude::App;
 use bevy_window::Window;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 
@@ -114,11 +115,11 @@ impl SnapshotWriter {
         Self::write_schema_version(&self.path).map_err(|error| error.to_string())
     }
 
-    fn write_snapshot(path: &Path, data: &str) -> std::io::Result<()> {
+    fn write_snapshot(path: &Path, data: &str) -> io::Result<()> {
         WrittenStoreFile::try_from((path, data)).map(|_| ())
     }
 
-    pub(super) fn write_schema_version(path: &Path) -> std::io::Result<()> {
+    pub(super) fn write_schema_version(path: &Path) -> io::Result<()> {
         AtomicFile::write(
             StoreFiles(path).version_path(),
             STORE_SCHEMA_VERSION.to_string().as_bytes(),

@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::convert::Infallible;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -6,6 +7,7 @@ use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_window::PrimaryWindow;
 use vmux_contract::{ArchivedPage, SplitAxis, TabCommandSet};
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::ArchiveCaptureRequest;
 use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
 use super::TabArchiveLayout;
@@ -354,7 +356,7 @@ struct TabRootSpawn {
 }
 
 impl Command for TabRootSpawn {
-    type Out = Result<Option<Entity>, std::convert::Infallible>;
+    type Out = Result<Option<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let tab = self.tab;
@@ -406,7 +408,7 @@ struct TabPagesCapture {
 }
 
 impl Command for TabPagesCapture {
-    type Out = Result<(Option<Entity>, Option<(Entity, i64)>), std::convert::Infallible>;
+    type Out = Result<(Option<Entity>, Option<(Entity, i64)>), Infallible>;
 
     fn apply(mut self, world: &mut World) -> Self::Out {
         let mut state = SystemState::<TabArchiveLayout>::new(world);
@@ -459,7 +461,7 @@ impl Command for TabPagesCapture {
                 world.entity_mut(page).insert(workspace);
             }
             if let Some(source) = request.source {
-                world.trigger(vmux_ecs::page::ArchiveCaptureRequest {
+                world.trigger(ArchiveCaptureRequest {
                     archive: page,
                     source,
                 });

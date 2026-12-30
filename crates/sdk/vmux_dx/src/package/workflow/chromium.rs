@@ -1,5 +1,7 @@
-use std::ffi::OsStr;
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -174,7 +176,7 @@ fn validate_cef(
             if owner.0 != entity {
                 continue;
             };
-            let Ok(text) = std::str::from_utf8(&output.0.stdout) else {
+            let Ok(text) = str::from_utf8(&output.0.stdout) else {
                 continue;
             };
             match purpose.kind {
@@ -412,10 +414,10 @@ fn collect_cef(
     }
 }
 
-struct FrameworkBundleCall(std::ffi::OsString, Vec<std::ffi::OsString>);
+struct FrameworkBundleCall(OsString, Vec<OsString>);
 
 impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCall {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (framework, checkout, settings, bundle): (&Framework, &Checkout, &Settings, &Bundle),

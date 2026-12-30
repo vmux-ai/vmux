@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::PageIcon;
+use vmux_contract::team::Agent;
 use vmux_ecs::{PageIdentity, PageMetadata};
 use vmux_git::DiffSource;
 
@@ -36,7 +37,7 @@ pub(super) struct PaneRows<'w, 's> {
             Has<Loading>,
             Option<&'static PageIdentity>,
             Option<&'static DiffSource>,
-            Has<vmux_contract::team::Agent>,
+            Has<Agent>,
         ),
         With<Browser>,
     >,

@@ -1,7 +1,8 @@
-use std::future::Future;
+use std::future::{self, Future};
 use std::pin::Pin;
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
@@ -84,7 +85,7 @@ fn task_plugin_binds_unbound_waker_when_task_wake_arrives_later() {
     while app.world().get::<TaskOutcome<u32>>(entity).is_none() {
         assert!(Instant::now() < deadline);
         app.update();
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert_eq!(
         app.world_mut()
@@ -101,8 +102,8 @@ fn task_wake_poll_once_polls_ready_and_pending_futures() {
     let (wake_tx, _wake_rx) = mpsc::sync_channel(4);
     let wake = TaskWake(Waker::from(Arc::new(ChannelWake(wake_tx))));
     let mut context = Context::from_waker(&wake.0);
-    let mut ready = std::future::ready(7u32);
+    let mut ready = future::ready(7u32);
     assert_eq!(Pin::new(&mut ready).poll(&mut context), Poll::Ready(7));
-    let mut pending = std::future::pending::<u32>();
+    let mut pending = future::pending::<u32>();
     assert_eq!(Pin::new(&mut pending).poll(&mut context), Poll::Pending);
 }

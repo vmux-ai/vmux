@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -185,7 +186,7 @@ impl fmt::Display for WindowsInvocationError {
     }
 }
 
-impl std::error::Error for WindowsInvocationError {}
+impl Error for WindowsInvocationError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowsCommandSpec {
