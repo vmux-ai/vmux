@@ -1,4 +1,7 @@
+use std::future::ready;
+
 use crate::motion::Motion;
+use crate::transport::{DismissWatch, HostBinding};
 use dioxus::core::Task;
 use dioxus::prelude::*;
 
@@ -14,21 +17,31 @@ impl Surface {
     pub const SELECT: &str = "data-[state=closed]:pointer-events-none data-[state=closed]:opacity-0 data-[state=open]:pointer-events-auto data-[state=open]:opacity-100 data-[state=open]:animate-[vmux-popup-in_var(--vmux-motion-ms)_ease-out_forwards] motion-reduce:animate-none";
 
     const RUNTIME: &str = include_str!("popup_presentation.js");
+}
 
-    pub fn kind(self) -> &'static str {
-        match self {
-            Self::Context => "context",
-            Self::Dropdown => "dropdown",
-            Self::Select => "select",
+impl From<Surface> for &'static str {
+    fn from(surface: Surface) -> Self {
+        match surface {
+            Surface::Context => "context",
+            Surface::Dropdown => "dropdown",
+            Surface::Select => "select",
         }
     }
+}
 
-    pub fn style() -> String {
+pub struct SurfaceStyle;
+
+impl From<SurfaceStyle> for String {
+    fn from(_: SurfaceStyle) -> Self {
         format!("--vmux-motion-ms:{}ms;", Motion::CONTENT_MS)
     }
+}
 
-    pub fn runtime() -> String {
-        Self::RUNTIME.replace("__VMUX_POPUP_EXIT_MS__", &Motion::FEEDBACK_MS.to_string())
+pub struct SurfaceRuntime;
+
+impl From<SurfaceRuntime> for String {
+    fn from(_: SurfaceRuntime) -> Self {
+        Surface::RUNTIME.replace("__VMUX_POPUP_EXIT_MS__", &Motion::FEEDBACK_MS.to_string())
     }
 }
 
@@ -46,7 +59,15 @@ impl Dismissal {
                 return;
             }
             task.set(Some(spawn(async move {
-                while crate::transport::HostBinding::watch_window_dismiss().await {
+                loop {
+                    let answer = HostBinding::with_current(|host| match &host.watch_dismiss {
+                        Some(handler) => handler(DismissWatch::Window),
+                        None => Box::pin(ready(false)),
+                    })
+                    .unwrap_or_else(|_| Box::pin(ready(false)));
+                    if !answer.await {
+                        break;
+                    }
                     dismiss.call(());
                 }
             })));
@@ -91,7 +112,10 @@ mod tests {
         }
 
         fn verify_state() {
-            Self::verify(include_str!("popup_state_test.js"), &Surface::runtime());
+            Self::verify(
+                include_str!("popup_state_test.js"),
+                &String::from(SurfaceRuntime),
+            );
         }
     }
 

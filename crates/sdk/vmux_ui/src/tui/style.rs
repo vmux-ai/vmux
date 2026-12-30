@@ -222,12 +222,8 @@ impl From<&TerminalEnv> for ColorProfile {
     }
 }
 
-impl ColorProfile {
-    pub fn detect() -> Self {
-        Self::from(&TerminalEnv::default())
-    }
-
-    pub fn from_env(colorterm: Option<&str>, term: Option<&str>) -> Self {
+impl From<(Option<&str>, Option<&str>)> for ColorProfile {
+    fn from((colorterm, term): (Option<&str>, Option<&str>)) -> Self {
         Self::from(&TerminalEnv {
             colorterm: colorterm.map(str::to_string),
             term: term.map(str::to_string),
@@ -310,27 +306,29 @@ pub enum BorderStyle {
     Heavy,
 }
 
-impl BorderStyle {
-    pub fn inset(self) -> u16 {
-        u16::from(!matches!(self, Self::None))
+impl From<BorderStyle> for u16 {
+    fn from(border: BorderStyle) -> Self {
+        Self::from(!matches!(border, BorderStyle::None))
     }
+}
 
-    pub fn glyphs(
-        self,
-    ) -> Option<(
+impl From<BorderStyle>
+    for Option<(
         &'static str,
         &'static str,
         &'static str,
         &'static str,
         &'static str,
         &'static str,
-    )> {
-        match self {
-            Self::None => None,
-            Self::Single => Some(("┌", "┐", "└", "┘", "─", "│")),
-            Self::Rounded => Some(("╭", "╮", "╰", "╯", "─", "│")),
-            Self::Double => Some(("╔", "╗", "╚", "╝", "═", "║")),
-            Self::Heavy => Some(("┏", "┓", "┗", "┛", "━", "┃")),
+    )>
+{
+    fn from(border: BorderStyle) -> Self {
+        match border {
+            BorderStyle::None => None,
+            BorderStyle::Single => Some(("┌", "┐", "└", "┘", "─", "│")),
+            BorderStyle::Rounded => Some(("╭", "╮", "╰", "╯", "─", "│")),
+            BorderStyle::Double => Some(("╔", "╗", "╚", "╝", "═", "║")),
+            BorderStyle::Heavy => Some(("┏", "┓", "┗", "┛", "━", "┃")),
         }
     }
 }
@@ -450,7 +448,7 @@ pub struct TuiStyleLayout<'a> {
 impl From<TuiStyleLayout<'_>> for Node {
     fn from(layout: TuiStyleLayout<'_>) -> Self {
         let style = layout.style;
-        let inset = style.border.inset();
+        let inset = u16::from(style.border);
         let width = match (style.width, layout.intrinsic_width) {
             (Val::Auto, Some(cells)) => Val::Px(f32::from(cells.saturating_add(inset * 2))),
             (value, _) => value,

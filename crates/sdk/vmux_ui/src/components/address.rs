@@ -14,6 +14,8 @@ use crate::file_icon::TypeIcon;
 use crate::hooks::send;
 use crate::i18n::translate;
 use crate::icon::{BuiltinIconView, LineIcon, LineIconView};
+use crate::scroll::{PreloadDecision, ScrollPreload};
+use crate::transport::{HostBinding, HostEffect};
 
 #[component]
 pub fn AddressTrail(
@@ -55,20 +57,19 @@ pub fn AddressTrail(
                 "__VMUX_ADDRESS_DURATION__",
                 &crate::motion::Motion::LAYOUT_MS.to_string(),
             );
-        crate::transport::HostBinding::run_script(script);
+        HostBinding::emit_effect(HostEffect::RunScript { script });
     });
     let motion_id = root_id.clone();
     use_drop(move || {
-        crate::transport::HostBinding::run_script(format!(
-            "globalThis.__vmuxAddressMotion?.get({motion_id:?})?.();"
-        ));
+        HostBinding::emit_effect(HostEffect::RunScript {
+            script: format!("globalThis.__vmuxAddressMotion?.get({motion_id:?})?.();"),
+        });
     });
-    let visible = PathVisibility {
+    let visible = usize::from(&PathVisibility {
         paths: &state.paths,
         available: available(),
         widths: &widths.read(),
-    }
-    .start();
+    });
     let requests = AddressSender::from(&state);
     let current_is_parent = matches!(&state.current.intent, Some(AddressIntent::Navigate { url }) if url.trim_end_matches('/') != state.document_url().trim_end_matches('/'));
     rsx! {
@@ -277,7 +278,8 @@ fn AddressMenu(
             }
             div { class: "flex max-h-72 flex-col gap-0.5 overflow-y-auto",
                 onscroll: move |event: Event<ScrollData>| {
-                    if !crumb.pending && crate::scroll::ScrollPreload::LIST.reached(&event)
+                    if !crumb.pending
+                        && PreloadDecision::from((ScrollPreload::LIST, event.data().as_ref())).0
                         && let Some(intent) = &more
                     {
                         let _ = send(&PageAddressRequest { owner: more_requests.owner, revision: more_requests.revision, url: more_requests.url.to_string(), intent: intent.clone() });
@@ -366,24 +368,29 @@ struct PathVisibility<'a> {
 
 impl PathVisibility<'_> {
     const MAX_PATHS: usize = 4;
+}
 
-    fn start(&self) -> usize {
-        let mut hidden = self.paths.len().saturating_sub(Self::MAX_PATHS);
-        if self.available <= 0.0 {
+impl From<&PathVisibility<'_>> for usize {
+    fn from(visibility: &PathVisibility<'_>) -> Self {
+        let mut hidden = visibility
+            .paths
+            .len()
+            .saturating_sub(PathVisibility::MAX_PATHS);
+        if visibility.available <= 0.0 {
             return hidden;
         }
         let mut total = if hidden > 0 { 28.0 } else { 0.0 };
-        for crumb in &self.paths[hidden..] {
-            let Some(width) = self.widths.get(&crumb.entry.path) else {
+        for crumb in &visibility.paths[hidden..] {
+            let Some(width) = visibility.widths.get(&crumb.entry.path) else {
                 return hidden;
             };
             total += width;
         }
-        while hidden + 1 < self.paths.len() && total > self.available {
+        while hidden + 1 < visibility.paths.len() && total > visibility.available {
             if hidden == 0 {
                 total += 28.0;
             }
-            total -= self.widths[&self.paths[hidden].entry.path];
+            total -= visibility.widths[&visibility.paths[hidden].entry.path];
             hidden += 1;
         }
         hidden

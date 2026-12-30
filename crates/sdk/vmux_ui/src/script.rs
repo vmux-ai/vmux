@@ -1,7 +1,11 @@
+use crate::transport::{HostBinding, HostEffect};
+
 pub struct PageScript(String);
 
 impl PageScript {
     pub fn run(script: impl Into<String>) {
-        crate::transport::HostBinding::run_script(Self(script.into()).0);
+        HostBinding::emit_effect(HostEffect::RunScript {
+            script: Self(script.into()).0,
+        });
     }
 }

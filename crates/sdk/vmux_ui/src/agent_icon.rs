@@ -1,4 +1,6 @@
 use std::borrow::Cow;
+use std::fmt;
+use std::str::FromStr;
 
 use base64::Engine;
 use dioxus::core::current_scope_id;
@@ -59,56 +61,62 @@ pub enum AgentIcon {
     Windsurf,
 }
 
-impl AgentIcon {
-    pub fn parse(name: &str) -> Option<Self> {
+impl FromStr for AgentIcon {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
         match name {
-            "Amp" => Some(Self::Amp),
-            "Antigravity" => Some(Self::Antigravity),
-            "Anthropic" => Some(Self::Anthropic),
-            "Claude" => Some(Self::Claude),
-            "Cline" => Some(Self::Cline),
-            "CodeBuddy" => Some(Self::CodeBuddy),
-            "Codex" => Some(Self::Codex),
-            "Cursor" => Some(Self::Cursor),
-            "DeepSeek" => Some(Self::DeepSeek),
-            "Devin" => Some(Self::Devin),
-            "Gemini" => Some(Self::Gemini),
-            "GitHubCopilot" => Some(Self::GitHubCopilot),
-            "Glm" => Some(Self::Glm),
-            "Google" => Some(Self::Google),
-            "Goose" => Some(Self::Goose),
-            "Grok" => Some(Self::Grok),
-            "HuggingFace" => Some(Self::HuggingFace),
-            "Junie" => Some(Self::Junie),
-            "KiloCode" => Some(Self::KiloCode),
-            "Kimi" => Some(Self::Kimi),
-            "Kiro" => Some(Self::Kiro),
-            "Lovable" => Some(Self::Lovable),
-            "MetaAi" => Some(Self::MetaAi),
-            "Minimax" => Some(Self::Minimax),
-            "Mistral" => Some(Self::Mistral),
-            "Nova" => Some(Self::Nova),
-            "Ollama" => Some(Self::Ollama),
-            "OpenAi" => Some(Self::OpenAi),
-            "OpenCode" => Some(Self::OpenCode),
-            "Perplexity" => Some(Self::Perplexity),
-            "Poolside" => Some(Self::Poolside),
-            "Qoder" => Some(Self::Qoder),
-            "Qwen" => Some(Self::Qwen),
-            "Replit" => Some(Self::Replit),
-            "RooCode" => Some(Self::RooCode),
-            "Snowflake" => Some(Self::Snowflake),
-            "Trae" => Some(Self::Trae),
-            "V0" => Some(Self::V0),
-            "Windsurf" => Some(Self::Windsurf),
-            _ => None,
+            "Amp" => Ok(Self::Amp),
+            "Antigravity" => Ok(Self::Antigravity),
+            "Anthropic" => Ok(Self::Anthropic),
+            "Claude" => Ok(Self::Claude),
+            "Cline" => Ok(Self::Cline),
+            "CodeBuddy" => Ok(Self::CodeBuddy),
+            "Codex" => Ok(Self::Codex),
+            "Cursor" => Ok(Self::Cursor),
+            "DeepSeek" => Ok(Self::DeepSeek),
+            "Devin" => Ok(Self::Devin),
+            "Gemini" => Ok(Self::Gemini),
+            "GitHubCopilot" => Ok(Self::GitHubCopilot),
+            "Glm" => Ok(Self::Glm),
+            "Google" => Ok(Self::Google),
+            "Goose" => Ok(Self::Goose),
+            "Grok" => Ok(Self::Grok),
+            "HuggingFace" => Ok(Self::HuggingFace),
+            "Junie" => Ok(Self::Junie),
+            "KiloCode" => Ok(Self::KiloCode),
+            "Kimi" => Ok(Self::Kimi),
+            "Kiro" => Ok(Self::Kiro),
+            "Lovable" => Ok(Self::Lovable),
+            "MetaAi" => Ok(Self::MetaAi),
+            "Minimax" => Ok(Self::Minimax),
+            "Mistral" => Ok(Self::Mistral),
+            "Nova" => Ok(Self::Nova),
+            "Ollama" => Ok(Self::Ollama),
+            "OpenAi" => Ok(Self::OpenAi),
+            "OpenCode" => Ok(Self::OpenCode),
+            "Perplexity" => Ok(Self::Perplexity),
+            "Poolside" => Ok(Self::Poolside),
+            "Qoder" => Ok(Self::Qoder),
+            "Qwen" => Ok(Self::Qwen),
+            "Replit" => Ok(Self::Replit),
+            "RooCode" => Ok(Self::RooCode),
+            "Snowflake" => Ok(Self::Snowflake),
+            "Trae" => Ok(Self::Trae),
+            "V0" => Ok(Self::V0),
+            "Windsurf" => Ok(Self::Windsurf),
+            _ => Err(()),
         }
     }
+}
 
-    pub fn from_id(value: &str) -> Option<Self> {
+impl TryFrom<&str> for AgentIcon {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let lower = value.trim().to_ascii_lowercase();
         if lower.is_empty() {
-            return None;
+            return Err(());
         }
         if let Some(exact) = match lower.as_str() {
             "claude-acp" | "claude-code" | "claudecode" => Some(Self::Claude),
@@ -128,7 +136,7 @@ impl AgentIcon {
             "antigravity-acp" => Some(Self::Antigravity),
             _ => None,
         } {
-            return Some(exact);
+            return Ok(exact);
         }
         for token in lower.split(|character: char| !character.is_ascii_alphanumeric()) {
             let matched = match token {
@@ -173,15 +181,17 @@ impl AgentIcon {
                 "windsurf" | "codeium" => Some(Self::Windsurf),
                 _ => None,
             };
-            if matched.is_some() {
-                return matched;
+            if let Some(icon) = matched {
+                return Ok(icon);
             }
         }
-        None
+        Err(())
     }
+}
 
-    pub fn label(self) -> &'static str {
-        match self {
+impl fmt::Display for AgentIcon {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
             Self::Amp => "Amp",
             Self::Antigravity => "Antigravity",
             Self::Anthropic => "Anthropic",
@@ -221,25 +231,29 @@ impl AgentIcon {
             Self::Trae => "Trae",
             Self::V0 => "v0",
             Self::Windsurf => "Windsurf",
-        }
+        })
     }
+}
 
-    pub fn data_uri(self, variant: AgentIconVariant) -> String {
+pub struct AgentIconDataUri(pub String);
+
+impl From<(AgentIcon, AgentIconVariant)> for AgentIconDataUri {
+    fn from((icon, variant): (AgentIcon, AgentIconVariant)) -> Self {
         let raw = match variant {
             AgentIconVariant::Color => {
-                Option::<&'static str>::from(self).unwrap_or_else(|| <&'static str>::from(self))
+                Option::<&'static str>::from(icon).unwrap_or_else(|| <&'static str>::from(icon))
             }
-            AgentIconVariant::Mono => <&'static str>::from(self),
+            AgentIconVariant::Mono => <&'static str>::from(icon),
         };
         let standalone = if raw.contains("currentColor") {
             Cow::Owned(raw.replace("currentColor", "#8b949e"))
         } else {
             Cow::Borrowed(raw)
         };
-        format!(
+        Self(format!(
             "data:image/svg+xml;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(standalone.as_bytes())
-        )
+        ))
     }
 }
 
@@ -359,7 +373,7 @@ pub fn ProviderIconView(
         span {
             class,
             role: "img",
-            aria_label: icon.label(),
+            aria_label: icon.to_string(),
             dangerous_inner_html: "{markup}",
         }
     }
@@ -372,7 +386,7 @@ mod tests {
     #[test]
     fn every_declared_agent_icon_parses_and_provides_valid_svg() {
         for &name in AgentIcon::VARIANT_NAMES {
-            let icon = AgentIcon::parse(name).expect(name);
+            let icon = name.parse::<AgentIcon>().expect(name);
             let mono = <&str>::from(icon);
             assert!(mono.contains("<svg"), "{name} mono");
             assert!(mono.contains("viewBox="), "{name} mono viewBox");
@@ -382,7 +396,8 @@ mod tests {
                 assert!(color.contains("viewBox="), "{name} color viewBox");
             }
             assert!(
-                icon.data_uri(AgentIconVariant::Color)
+                AgentIconDataUri::from((icon, AgentIconVariant::Color))
+                    .0
                     .starts_with("data:image/svg+xml;base64,"),
                 "{name} data uri"
             );
@@ -419,11 +434,11 @@ mod tests {
             ("qoder", AgentIcon::Qoder),
             ("qwen-code", AgentIcon::Qwen),
         ] {
-            assert_eq!(AgentIcon::from_id(id), Some(expected), "{id}");
+            assert_eq!(AgentIcon::try_from(id).ok(), Some(expected), "{id}");
         }
-        assert_eq!(AgentIcon::from_id("claudex"), None);
-        assert_eq!(AgentIcon::from_id("unknown-agent"), None);
-        assert_eq!(AgentIcon::from_id(""), None);
+        assert_eq!(AgentIcon::try_from("claudex").ok(), None);
+        assert_eq!(AgentIcon::try_from("unknown-agent").ok(), None);
+        assert_eq!(AgentIcon::try_from("").ok(), None);
     }
 
     #[component]

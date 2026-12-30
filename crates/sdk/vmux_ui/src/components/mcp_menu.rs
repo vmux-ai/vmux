@@ -95,7 +95,9 @@ pub fn McpMenu(
                             button {
                                 key: "mcp-{server.id}",
                                 r#type: "button",
-                                class: PromptMenuRow::class(index == selected),
+                                class: String::from(PromptMenuRow {
+                                    at_cursor: index == selected,
+                                }),
                                 disabled: row_disabled,
                                 onclick: move |_| on_select.call(index),
                                 onmouseenter: move |_| on_hover.call(index),

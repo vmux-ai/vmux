@@ -28,7 +28,10 @@ pub fn ModelMenu(
                         key: "model{i}",
                         id: "agent-selector-item-{i}",
                         class: cn([
-                            PromptMenuRow::class(i == selected).as_str(),
+                            String::from(PromptMenuRow {
+                                at_cursor: i == selected,
+                            })
+                            .as_str(),
                             "cursor-pointer flex-col items-stretch gap-0.5",
                         ]),
                         onmouseenter: move |_| on_hover.call(i),

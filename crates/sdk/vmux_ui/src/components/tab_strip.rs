@@ -1,8 +1,8 @@
 use crate::cn::cn;
-use crate::components::a11y::{RovingOrientation, RovingTabindex};
+use crate::components::a11y::{RovingNext, RovingOrientation, RovingTabindex};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
-use crate::transport::HostBinding;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -165,13 +165,20 @@ fn TabStripTab(
                         }
                     }
                     let enabled = vec![true; tab_ids.len()];
-                    let roving = RovingTabindex::new(RovingOrientation::Horizontal, true, is_rtl);
-                    if let Some(next_idx) = roving.next_index(&enabled, Some(index), &event.key())
+                    let roving = RovingTabindex {
+                        orientation: RovingOrientation::Horizontal,
+                        wrap: true,
+                        rtl: is_rtl,
+                    };
+                    if let Some(next_idx) =
+                        RovingNext::from((roving, enabled.as_slice(), Some(index), &event.key())).0
                         && let Some(target) = tab_ids.get(next_idx)
                     {
                         event.prevent_default();
                         on_select.call(target.clone());
-                        HostBinding::focus_element(&format!("vmux-tab-strip-{scope_id}-{target}"));
+                        HostBinding::emit_effect(HostEffect::Focus {
+                            element: format!("vmux-tab-strip-{scope_id}-{target}"),
+                        });
                     }
                 },
                 if item.pinned {

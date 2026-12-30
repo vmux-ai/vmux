@@ -1,5 +1,5 @@
 use super::{CommandBarUi, CommandPalette, CommandPaletteSurface};
-use crate::components::popup::Dismissal;
+use crate::components::popup::{Dismissal, SurfaceStyle};
 use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{DeactivateRequest, DismissRequest};
@@ -37,7 +37,7 @@ pub fn CommandBarPanel() -> Element {
                     id: "command-bar-shell",
                     "data-vmux-popup-kind": "command",
                     "data-vmux-popup-activation": format!("{:?}", state().snapshot.open_id),
-                    style: crate::components::popup::Surface::style(),
+                    style: String::from(SurfaceStyle),
                     class: "relative flex w-full flex-col overflow-hidden rounded-2xl border border-foreground/15 bg-popover shadow-[0_24px_80px_-16px_rgb(0_0_0_/_55%),0_8px_24px_rgb(0_0_0_/_25%)] animate-[vmux-popup-in_var(--vmux-motion-ms)_ease-out_forwards] motion-reduce:animate-none",
                     div {
                         class: "flex min-h-0 flex-1 flex-col",

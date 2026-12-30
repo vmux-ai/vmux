@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -164,7 +165,9 @@ pub fn ToggleGroup(
                                     if !multiple {
                                         on_change.call(vec![chosen]);
                                     }
-                                    crate::transport::HostBinding::focus_element(&target_id);
+                                    HostBinding::emit_effect(HostEffect::Focus {
+                                        element: target_id,
+                                    });
                                 }
                             },
                             if let Some(icon) = item.icon {

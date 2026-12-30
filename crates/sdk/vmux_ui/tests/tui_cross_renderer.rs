@@ -390,25 +390,28 @@ fn color_profiles_encode_truecolor_ansi256_ansi16_and_monochrome_accurately() {
 
 #[test]
 fn terminal_compatibility_detection_guards_legacy_terminals_and_no_color() {
-    assert_eq!(ColorProfile::detect(), ColorProfile::Ansi16);
     assert_eq!(
-        ColorProfile::from_env(None, Some("xterm")),
+        ColorProfile::from(&TerminalEnv::default()),
         ColorProfile::Ansi16
     );
     assert_eq!(
-        ColorProfile::from_env(None, Some("vt100")),
+        ColorProfile::from((None, Some("xterm"))),
         ColorProfile::Ansi16
     );
     assert_eq!(
-        ColorProfile::from_env(None, Some("dumb")),
+        ColorProfile::from((None, Some("vt100"))),
+        ColorProfile::Ansi16
+    );
+    assert_eq!(
+        ColorProfile::from((None, Some("dumb"))),
         ColorProfile::Monochrome
     );
     assert_eq!(
-        ColorProfile::from_env(None, Some("xterm-256color")),
+        ColorProfile::from((None, Some("xterm-256color"))),
         ColorProfile::Ansi256
     );
     assert_eq!(
-        ColorProfile::from_env(Some("truecolor"), Some("xterm-256color")),
+        ColorProfile::from((Some("truecolor"), Some("xterm-256color"))),
         ColorProfile::TrueColor
     );
 

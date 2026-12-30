@@ -20,8 +20,9 @@ pub(super) fn AgentLogosSection() -> Element {
         .filter(|name| {
             needle.is_empty()
                 || name.to_ascii_lowercase().contains(&needle)
-                || AgentIcon::parse(name)
-                    .is_some_and(|icon| icon.label().to_ascii_lowercase().contains(&needle))
+                || name
+                    .parse::<AgentIcon>()
+                    .is_ok_and(|icon| icon.to_string().to_ascii_lowercase().contains(&needle))
         })
         .collect();
     let active_variant = variant();
@@ -66,7 +67,7 @@ pub(super) fn AgentLogosSection() -> Element {
             }
             div { class: "mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-6",
                 for name in matching {
-                    if let Some(icon) = AgentIcon::parse(name) {
+                    if let Ok(icon) = name.parse::<AgentIcon>() {
                         button {
                             key: "{name}",
                             r#type: "button",
@@ -80,7 +81,7 @@ pub(super) fn AgentLogosSection() -> Element {
                                 );
                             },
                             ProviderIconView { icon, variant: active_variant, class: "size-6".to_string() }
-                            span { class: "max-w-full truncate text-xs font-medium text-text", "{icon.label()}" }
+                            span { class: "max-w-full truncate text-xs font-medium text-text", "{icon}" }
                             span { class: "max-w-full truncate font-mono text-[10px] text-text-faint", "{name}" }
                         }
                     }

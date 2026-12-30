@@ -68,7 +68,9 @@ fn ProviderMenuRow(
     } else {
         "text-foreground-secondary hover:text-foreground"
     };
-    let row_class = PromptMenuRow::class(at_cursor && !blocked);
+    let row_class = String::from(PromptMenuRow {
+        at_cursor: at_cursor && !blocked,
+    });
     let health_dot = match option.health {
         ProviderHealth::Healthy => Some(("bg-success", translate("provider-health-online"))),
         ProviderHealth::Offline => Some((

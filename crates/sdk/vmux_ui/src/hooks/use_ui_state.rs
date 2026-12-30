@@ -1,4 +1,4 @@
-use crate::listener_guard::GuardedListener;
+use crate::listener_guard::{DeliveredEvent, GuardedListener};
 use crate::transport::event_listener::send;
 use crate::transport::{HostBinding, HostPayload};
 use dioxus::core::{Runtime, current_scope_id};
@@ -121,15 +121,15 @@ where
         }
     });
     let listener = use_hook(|| {
-        GuardedListener::new(move |frame: UiStateFrame<T, T::Update>| match frame {
+        GuardedListener::from(move |frame: UiStateFrame<T, T::Update>| match frame {
             UiStateFrame::Snapshot(snapshot) => state.set(snapshot),
             UiStateFrame::Updates(updates) => {
                 state.write().apply_updates(updates);
             }
         })
     });
-    let listener_guard = listener.guard();
-    use_drop(move || listener_guard.deactivate());
+    let listener_guard = listener.guard.clone();
+    use_drop(move || listener_guard.active.set(false));
     let mut error = use_signal(|| None::<String>);
     let mut listening = use_signal(|| false);
     use_effect(move || {
@@ -152,18 +152,20 @@ where
                         value
                             .downcast_ref::<UiStateFrame<T, T::Update>>()
                             .is_none_or(|frame| {
-                                typed_runtime.in_scope(scope, || typed_listener.call(frame.clone()))
+                                typed_runtime.in_scope(scope, || {
+                                    DeliveredEvent::from((&typed_listener, frame.clone())).0
+                                })
                             })
                     }),
                 )?;
             }
-            host.listen(
+            (host.listen)(
                 T::id(),
                 Box::new(move |bytes| {
                     HostPayload::try_from(bytes)
                         .ok()
                         .is_none_or(|HostPayload(frame)| {
-                            runtime.in_scope(scope, || listener.call(frame))
+                            runtime.in_scope(scope, || DeliveredEvent::from((&listener, frame)).0)
                         })
                 }),
             )

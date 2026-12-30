@@ -23,8 +23,8 @@ fn ServiceTable() -> Element {
     let mut sort = use_signal(|| Option::<SortSpec>::None);
     let filter = use_signal(String::new);
     let columns = vec![
-        DataTableColumn::new("service", "Service").sortable(),
-        DataTableColumn::new("p95", "p95 (ms)").sortable(),
+        DataTableColumn { id: "service".into(), label: "Service".into(), sortable: true, ..DataTableColumn::default() },
+        DataTableColumn { id: "p95".into(), label: "p95 (ms)".into(), sortable: true, ..DataTableColumn::default() },
     ];
     let rows = vec![
         DataTableRow { id: "1".into(), cells: vec!["pulse-api".into(), "18".into()] },
@@ -150,10 +150,30 @@ pub(super) fn DataViewersSections() -> Element {
     let toast = use_toast();
 
     let columns = vec![
-        DataTableColumn::new("service", "Service").sortable(),
-        DataTableColumn::new("region", "Region").sortable(),
-        DataTableColumn::new("p95", "p95 (ms)").sortable(),
-        DataTableColumn::new("status", "Status").sortable(),
+        DataTableColumn {
+            id: "service".into(),
+            label: "Service".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "region".into(),
+            label: "Region".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "p95".into(),
+            label: "p95 (ms)".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "status".into(),
+            label: "Status".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
     ];
     let rows = vec![
         DataTableRow {

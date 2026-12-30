@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 pub(crate) struct ListenerGuard {
-    active: Rc<Cell<bool>>,
+    pub(crate) active: Rc<Cell<bool>>,
 }
 
 impl Clone for ListenerGuard {
@@ -13,15 +13,9 @@ impl Clone for ListenerGuard {
     }
 }
 
-impl ListenerGuard {
-    pub(crate) fn deactivate(&self) {
-        self.active.set(false);
-    }
-}
-
 pub(crate) struct GuardedListener<F> {
-    guard: ListenerGuard,
-    callback: Rc<RefCell<F>>,
+    pub(crate) guard: ListenerGuard,
+    pub(crate) callback: Rc<RefCell<F>>,
 }
 
 impl<F> Clone for GuardedListener<F> {
@@ -33,8 +27,8 @@ impl<F> Clone for GuardedListener<F> {
     }
 }
 
-impl<F> GuardedListener<F> {
-    pub(crate) fn new(callback: F) -> Self {
+impl<F> From<F> for GuardedListener<F> {
+    fn from(callback: F) -> Self {
         Self {
             guard: ListenerGuard {
                 active: Rc::new(Cell::new(true)),
@@ -42,23 +36,23 @@ impl<F> GuardedListener<F> {
             callback: Rc::new(RefCell::new(callback)),
         }
     }
+}
 
-    pub(crate) fn guard(&self) -> ListenerGuard {
-        self.guard.clone()
-    }
+pub(crate) struct DeliveredEvent(pub(crate) bool);
 
-    pub(crate) fn call<T>(&self, value: T) -> bool
-    where
-        F: FnMut(T),
-    {
-        if !self.guard.active.get() {
-            return false;
+impl<F, T> From<(&GuardedListener<F>, T)> for DeliveredEvent
+where
+    F: FnMut(T),
+{
+    fn from((listener, value): (&GuardedListener<F>, T)) -> Self {
+        if !listener.guard.active.get() {
+            return Self(false);
         }
-        let Ok(mut callback) = self.callback.try_borrow_mut() else {
-            return false;
+        let Ok(mut callback) = listener.callback.try_borrow_mut() else {
+            return Self(false);
         };
         callback(value);
-        true
+        Self(true)
     }
 }
 
@@ -73,15 +67,15 @@ mod tests {
     fn inactive_listener_ignores_late_events() {
         let count = Rc::new(Cell::new(0));
         let count_for_listener = Rc::clone(&count);
-        let listener = GuardedListener::new(move |_: ()| {
+        let listener = GuardedListener::from(move |_: ()| {
             count_for_listener.set(count_for_listener.get() + 1);
         });
-        let guard = listener.guard();
+        let guard = listener.guard.clone();
 
-        assert!(listener.call(()));
-        guard.deactivate();
+        assert!(DeliveredEvent::from((&listener, ())).0);
+        guard.active.set(false);
 
-        assert!(!listener.call(()));
+        assert!(!DeliveredEvent::from((&listener, ())).0);
         assert_eq!(count.get(), 1);
     }
 
@@ -91,16 +85,16 @@ mod tests {
         let holder: U8ListenerSlot = Rc::new(RefCell::new(None));
         let count_for_listener = Rc::clone(&count);
         let holder_for_listener = Rc::clone(&holder);
-        let listener = GuardedListener::new(Box::new(move |value| {
+        let listener = GuardedListener::from(Box::new(move |value| {
             count_for_listener.set(count_for_listener.get() + 1);
             if value == 1u8 {
                 let nested = holder_for_listener.borrow();
-                assert!(!nested.as_ref().unwrap().call(2));
+                assert!(!DeliveredEvent::from((nested.as_ref().unwrap(), 2)).0);
             }
         }) as Box<dyn FnMut(u8)>);
         *holder.borrow_mut() = Some(listener.clone());
 
-        assert!(listener.call(1));
+        assert!(DeliveredEvent::from((&listener, 1)).0);
         assert_eq!(count.get(), 1);
     }
 }

@@ -66,7 +66,7 @@ fn EffortOption(
         true => "text-foreground",
         false => "text-foreground-secondary hover:text-foreground",
     };
-    let row_class = PromptMenuRow::class(at_cursor);
+    let row_class = String::from(PromptMenuRow { at_cursor });
     rsx! {
         button {
             class: cn([row_class.as_str(), text]),

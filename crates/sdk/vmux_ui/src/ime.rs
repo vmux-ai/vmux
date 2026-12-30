@@ -15,6 +15,31 @@ pub struct ImeGuard {
 
 const COMMIT_GRACE_MS: i64 = 60;
 
+pub struct ImeInput(pub Option<String>);
+
+impl From<(ImeGuard, String)> for ImeInput {
+    fn from((mut guard, value): (ImeGuard, String)) -> Self {
+        let mut state = guard.state.write();
+        if state.composition.active {
+            state.pending_input = Some(value);
+            return Self(None);
+        }
+        state.pending_input = None;
+        Self(Some(value))
+    }
+}
+
+impl From<ImeGuard> for ImeInput {
+    fn from(mut guard: ImeGuard) -> Self {
+        let mut state = guard.state.write();
+        state.composition = Composition {
+            active: false,
+            committed_at: Some(Platform::now()),
+        };
+        Self(state.pending_input.take())
+    }
+}
+
 impl ImeGuard {
     pub fn active(self) -> bool {
         self.state.peek().composition.active
@@ -36,25 +61,6 @@ impl ImeGuard {
             committed_at: Some(Platform::now()),
         };
         state.pending_input = None;
-    }
-
-    pub fn input(mut self, value: String) -> Option<String> {
-        let mut state = self.state.write();
-        if state.composition.active {
-            state.pending_input = Some(value);
-            return None;
-        }
-        state.pending_input = None;
-        Some(value)
-    }
-
-    pub fn commit_input(mut self) -> Option<String> {
-        let mut state = self.state.write();
-        state.composition = Composition {
-            active: false,
-            committed_at: Some(Platform::now()),
-        };
-        state.pending_input.take()
     }
 
     pub fn swallows(mut self, event: &Event<KeyboardData>) -> bool {
@@ -262,10 +268,13 @@ mod tests {
     fn ImeGuardProbe() -> Element {
         let guard = use_ime_guard();
         guard.start();
-        assert_eq!(guard.input("あ".to_string()), None);
-        assert_eq!(guard.input("あい".to_string()), None);
-        assert_eq!(guard.commit_input(), Some("あい".to_string()));
-        assert_eq!(guard.input("hello".to_string()), Some("hello".to_string()));
+        assert_eq!(ImeInput::from((guard, "あ".to_string())).0, None);
+        assert_eq!(ImeInput::from((guard, "あい".to_string())).0, None);
+        assert_eq!(ImeInput::from(guard).0, Some("あい".to_string()));
+        assert_eq!(
+            ImeInput::from((guard, "hello".to_string())).0,
+            Some("hello".to_string())
+        );
         rsx! {}
     }
 

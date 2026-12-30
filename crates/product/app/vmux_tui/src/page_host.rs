@@ -14,7 +14,7 @@ use vmux_git::event::RepositoryRequest;
 use vmux_git::state::Panel;
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
-    TuiPageRegistration, TuiRunner,
+    TuiPageRegistration, TuiRunOutcome, TuiRunner,
 };
 
 use crate::git_tui::GitTuiPlugin;
@@ -128,7 +128,7 @@ impl From<PageLaunch> for CliOutcome {
         let env = TuiEnvConfig::from(ProcessTuiEnv);
         let options = TerminalOptions {
             mouse_enabled: launch.mouse_enabled,
-            color_profile: ColorProfile::from_env(env.colorterm.as_deref(), env.term.as_deref()),
+            color_profile: ColorProfile::from((env.colorterm.as_deref(), env.term.as_deref())),
             ..TerminalOptions::default()
         };
         let palette = ThemePreset::from(ThemeStore::default()).palette();
@@ -142,9 +142,9 @@ impl From<PageLaunch> for CliOutcome {
         if let Err(error) = launch.configure(&mut app) {
             return CliOutcome(Err(error));
         }
-        match TuiRunner::new(options).run(app) {
-            Ok(AppExit::Success) => CliOutcome(Ok(0)),
-            Ok(AppExit::Error(code)) => CliOutcome(Ok(code.get())),
+        match TuiRunOutcome::try_from((TuiRunner { options }, app)) {
+            Ok(TuiRunOutcome(AppExit::Success)) => CliOutcome(Ok(0)),
+            Ok(TuiRunOutcome(AppExit::Error(code))) => CliOutcome(Ok(code.get())),
             Err(error) => CliOutcome(Err(error.to_string())),
         }
     }

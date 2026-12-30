@@ -58,21 +58,22 @@ impl
             let style = node.spec.style.cell.merge(inherited);
 
             if matches!(node.spec.kind, NodeKind::Modal { backdrop: true }) {
-                BoxPainter(clip).dim_backdrop(grid);
+                let _ = BoxPainter::from(&mut *grid);
             }
 
             let visible = rect.intersect(clip);
             if right > 0 && bottom > 0 && !visible.is_empty() {
                 if style.bg != Color::Reset || matches!(node.spec.kind, NodeKind::Modal { .. }) {
-                    BoxPainter(clip).fill_rect(grid, rect, style);
+                    let _ = BoxPainter::from((clip, &mut *grid, rect, style));
                 }
-                BoxPainter(clip).draw_border(
-                    grid,
+                let _ = BoxPainter::from((
+                    clip,
+                    &mut *grid,
                     bounds,
                     node.spec.style.border,
                     node.spec.style.border_color,
                     style.bg,
-                );
+                ));
                 hits.regions.push(HitRegion {
                     element,
                     rect: visible,
@@ -80,11 +81,11 @@ impl
                     focusable: node.spec.focusable,
                     scrollable: matches!(node.spec.kind, NodeKind::ScrollView { .. }),
                 });
-                LeafPainter(node).paint(focused, tick, bounds, clip, style, grid);
+                let _ = LeafPainter::from((node, focused, tick, bounds, clip, style, &mut *grid));
             }
 
-            let inset = i32::from(node.spec.style.border.inset());
-            let child_clip = ChildClip(clip).resolve(node.spec.style.overflow, inset, bounds);
+            let inset = i32::from(u16::from(node.spec.style.border));
+            let child_clip = ChildClip::from((clip, node.spec.style.overflow, inset, bounds)).0;
             let next_scroll = match node.spec.kind {
                 NodeKind::ScrollView {
                     scroll_x, scroll_y, ..
@@ -111,27 +112,30 @@ impl
 #[derive(Clone, Copy)]
 struct ChildClip(CellRect);
 
-impl ChildClip {
-    fn resolve(self, overflow: Overflow, inset: i32, bounds: (i32, i32, i32, i32)) -> CellRect {
+impl From<(CellRect, Overflow, i32, (i32, i32, i32, i32))> for ChildClip {
+    fn from(
+        (clip, overflow, inset, bounds): (CellRect, Overflow, i32, (i32, i32, i32, i32)),
+    ) -> Self {
         if matches!(overflow, Overflow::Clip | Overflow::Scroll) || inset > 0 {
-            CellRect::from_signed_bounds(
-                bounds.0 + inset,
-                bounds.1 + inset,
-                bounds.2 - inset,
-                bounds.3 - inset,
+            Self(
+                CellRect::from_signed_bounds(
+                    bounds.0 + inset,
+                    bounds.1 + inset,
+                    bounds.2 - inset,
+                    bounds.3 - inset,
+                )
+                .intersect(clip),
             )
-            .intersect(self.0)
         } else {
-            self.0
+            Self(clip)
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct BoxPainter(CellRect);
+struct BoxPainter;
 
-impl BoxPainter {
-    fn dim_backdrop(self, grid: &mut CellGrid) {
+impl From<&mut CellGrid> for BoxPainter {
+    fn from(grid: &mut CellGrid) -> Self {
         let bounds = CellRect::from(&*grid);
         let layout = GridLayout::for_grid(grid);
         for row in 0..bounds.height {
@@ -145,40 +149,64 @@ impl BoxPainter {
                 }
             }
         }
+        Self
     }
+}
 
-    fn fill_rect(self, grid: &mut CellGrid, rect: CellRect, style: CellStyle) {
-        let area = rect.intersect(self.0).intersect(CellRect::from(&*grid));
+impl From<(CellRect, &mut CellGrid, CellRect, CellStyle)> for BoxPainter {
+    fn from((clip, grid, rect, style): (CellRect, &mut CellGrid, CellRect, CellStyle)) -> Self {
+        let area = rect.intersect(clip).intersect(CellRect::from(&*grid));
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
                 GridLayout::for_grid(grid).write_cell(grid, col, row, " ", 1, style);
             }
         }
+        Self
     }
+}
 
-    fn draw_border(
-        self,
-        grid: &mut CellGrid,
-        bounds: (i32, i32, i32, i32),
-        border: BorderStyle,
-        border_color: Color,
-        bg: Color,
-    ) {
-        let Some((tl, tr, bl, br, h, v)) = border.glyphs() else {
-            return;
+impl
+    From<(
+        CellRect,
+        &mut CellGrid,
+        (i32, i32, i32, i32),
+        BorderStyle,
+        Color,
+        Color,
+    )> for BoxPainter
+{
+    fn from(
+        (clip_rect, grid, bounds, border, border_color, bg): (
+            CellRect,
+            &mut CellGrid,
+            (i32, i32, i32, i32),
+            BorderStyle,
+            Color,
+            Color,
+        ),
+    ) -> Self {
+        let Some((tl, tr, bl, br, h, v)) = Option::<(
+            &'static str,
+            &'static str,
+            &'static str,
+            &'static str,
+            &'static str,
+            &'static str,
+        )>::from(border) else {
+            return Self;
         };
         let (left, top, right, bottom) = bounds;
         if right - left < 2 || bottom - top < 2 {
-            return;
+            return Self;
         }
         let style = CellStyle {
             fg: border_color,
             bg,
             ..CellStyle::default()
         };
-        let clip = self.0.intersect(CellRect::from(&*grid));
+        let clip = clip_rect.intersect(CellRect::from(&*grid));
         if clip.is_empty() {
-            return;
+            return Self;
         }
         let right_edge = right - 1;
         let bottom_edge = bottom - 1;
@@ -224,27 +252,38 @@ impl BoxPainter {
                 GridLayout::for_grid(grid).write_cell(grid, c, r, v, 1, style);
             }
         }
+        Self
     }
 }
 
-#[derive(Clone, Copy)]
-struct TextPainter(CellRect);
+struct TextPainter;
 
-impl TextPainter {
-    fn draw_text(
-        self,
-        grid: &mut CellGrid,
-        bounds: (i32, i32, i32, i32),
-        text: &str,
-        style: CellStyle,
-        wrap: TextWrap,
-    ) {
+impl
+    From<(
+        CellRect,
+        &mut CellGrid,
+        (i32, i32, i32, i32),
+        &str,
+        CellStyle,
+        TextWrap,
+    )> for TextPainter
+{
+    fn from(
+        (clip, grid, bounds, text, style, wrap): (
+            CellRect,
+            &mut CellGrid,
+            (i32, i32, i32, i32),
+            &str,
+            CellStyle,
+            TextWrap,
+        ),
+    ) -> Self {
         let (left, top, right, bottom) = bounds;
         let visible = CellRect::from_signed_bounds(left, top, right, bottom)
-            .intersect(self.0)
+            .intersect(clip)
             .intersect(CellRect::from(&*grid));
         if visible.is_empty() {
-            return;
+            return Self;
         }
         let mut row = top;
         for line in text.split('\n') {
@@ -263,7 +302,7 @@ impl TextPainter {
                         TextWrap::Wrap if col > left => {
                             row += 1;
                             if row >= bottom {
-                                return;
+                                return Self;
                             }
                             col = left;
                         }
@@ -291,11 +330,16 @@ impl TextPainter {
             }
             row += 1;
         }
+        Self
     }
+}
 
-    fn paint_matrix_rain(self, rect: CellRect, style: CellStyle, tick: u64, grid: &mut CellGrid) {
+impl From<(CellRect, CellRect, CellStyle, u64, &mut CellGrid)> for TextPainter {
+    fn from(
+        (clip, rect, style, tick, grid): (CellRect, CellRect, CellStyle, u64, &mut CellGrid),
+    ) -> Self {
         const GLYPHS: [&str; 8] = ["⠁", "⠃", "⠇", "⡇", "⣇", "⣧", "⣷", "⣿"];
-        let area = rect.intersect(self.0).intersect(CellRect::from(&*grid));
+        let area = rect.intersect(clip).intersect(CellRect::from(&*grid));
         for row in area.y..area.bottom() {
             for col in area.x..area.right() {
                 let phase = (u64::from(col) * 7 + u64::from(row) * 3 + tick) % 16;
@@ -313,18 +357,18 @@ impl TextPainter {
                 }
             }
         }
+        Self
     }
 }
 
-#[derive(Clone, Copy)]
-struct WrappedCursor<'a>(&'a str);
+struct WrappedCursor(i32, i32);
 
-impl WrappedCursor<'_> {
-    fn position(self, bounds: (i32, i32, i32, i32)) -> (i32, i32) {
+impl From<(&str, (i32, i32, i32, i32))> for WrappedCursor {
+    fn from((text, bounds): (&str, (i32, i32, i32, i32))) -> Self {
         let (left, top, right, bottom) = bounds;
         let mut row = top;
         let mut col = left;
-        let mut lines = self.0.split('\n').peekable();
+        let mut lines = text.split('\n').peekable();
         while let Some(line) = lines.next() {
             for grapheme in line.graphemes(true) {
                 let width = i32::from(TextCells(grapheme).grapheme_width());
@@ -346,25 +390,35 @@ impl WrappedCursor<'_> {
             row += 1;
             col = left;
         }
-        (col.min(right - 1), row.min(bottom - 1))
+        Self(col.min(right - 1), row.min(bottom - 1))
     }
 }
 
-#[derive(Clone, Copy)]
-struct LeafPainter<'a>(&'a TuiDomNode);
+struct LeafPainter;
 
-impl LeafPainter<'_> {
-    fn paint(
-        self,
-        focused: Option<ElementId>,
-        tick: u64,
-        bounds: (i32, i32, i32, i32),
-        clip: CellRect,
-        style: CellStyle,
-        grid: &mut CellGrid,
-    ) {
-        let node = self.0;
-        let inset = i32::from(node.spec.style.border.inset());
+impl
+    From<(
+        &TuiDomNode,
+        Option<ElementId>,
+        u64,
+        (i32, i32, i32, i32),
+        CellRect,
+        CellStyle,
+        &mut CellGrid,
+    )> for LeafPainter
+{
+    fn from(
+        (node, focused, tick, bounds, clip, style, grid): (
+            &TuiDomNode,
+            Option<ElementId>,
+            u64,
+            (i32, i32, i32, i32),
+            CellRect,
+            CellStyle,
+            &mut CellGrid,
+        ),
+    ) -> Self {
+        let inset = i32::from(u16::from(node.spec.style.border));
         let inner_bounds = (
             bounds.0 + inset,
             bounds.1 + inset,
@@ -373,7 +427,14 @@ impl LeafPainter<'_> {
         );
         match &node.spec.kind {
             NodeKind::Text(text) => {
-                TextPainter(clip).draw_text(grid, inner_bounds, text, style, node.spec.style.wrap);
+                let _ = TextPainter::from((
+                    clip,
+                    grid,
+                    inner_bounds,
+                    text.as_str(),
+                    style,
+                    node.spec.style.wrap,
+                ));
             }
             NodeKind::TextInput {
                 value,
@@ -390,13 +451,14 @@ impl LeafPainter<'_> {
                 } else {
                     (value.as_str(), style)
                 };
-                TextPainter(clip).draw_text(
-                    grid,
+                let _ = TextPainter::from((
+                    clip,
+                    &mut *grid,
                     inner_bounds,
                     display,
                     text_style,
                     TextWrap::Wrap,
-                );
+                ));
                 if is_focused && inner_bounds.2 > inner_bounds.0 && inner_bounds.3 > inner_bounds.1
                 {
                     let mut byte = node.caret_override.unwrap_or(*caret).min(value.len());
@@ -404,7 +466,7 @@ impl LeafPainter<'_> {
                         byte -= 1;
                     }
                     let prefix = value.get(..byte).unwrap_or(value.as_str());
-                    let (cx, cy) = WrappedCursor(prefix).position(inner_bounds);
+                    let WrappedCursor(cx, cy) = WrappedCursor::from((prefix, inner_bounds));
                     if let (Ok(cx), Ok(cy)) = (u16::try_from(cx), u16::try_from(cy))
                         && clip.contains(cx, cy)
                     {
@@ -429,14 +491,10 @@ impl LeafPainter<'_> {
                     inner_bounds.2,
                     inner_bounds.3,
                 );
-                TextPainter(clip).paint_matrix_rain(
-                    inner,
-                    style,
-                    base_tick.wrapping_add(tick),
-                    grid,
-                );
+                let _ = TextPainter::from((clip, inner, style, base_tick.wrapping_add(tick), grid));
             }
             NodeKind::Box | NodeKind::ScrollView { .. } | NodeKind::Modal { .. } => {}
         }
+        Self
     }
 }

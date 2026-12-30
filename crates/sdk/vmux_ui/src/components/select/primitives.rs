@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::components::icon::Icon;
-use crate::components::popup::{Dismissal, Surface};
+use crate::components::popup::{Dismissal, Surface, SurfaceStyle};
 use crate::i18n::translate;
 use crate::navigation::{ListKeyNav, ListNavIntent};
 use crate::primitives::{Attributes, use_controlled_state};
@@ -312,14 +312,14 @@ pub fn SelectValue(props: SelectValueProps) -> Element {
 pub fn SelectList(props: SelectListProps) -> Element {
     let mut state: SelectState = use_context();
     let animation = Surface::SELECT;
-    let motion_style = Surface::style();
+    let motion_style = String::from(SurfaceStyle);
     let list_class = "absolute left-0 top-full z-[1000] mt-1 min-w-full origin-top rounded-lg border border-border bg-popover p-1 shadow-md will-change-opacity";
     let is_open = (state.open)();
     let resolved_id = (props.id)().unwrap_or_else(|| (state.listbox_id)());
     let merged = Attributes::new()
         .class(format!("{list_class} {animation}"))
         .style(motion_style)
-        .attr("data-vmux-popup-kind", Surface::Select.kind())
+        .attr("data-vmux-popup-kind", <&str>::from(Surface::Select))
         .merge(props.attributes);
     rsx! {
         div {

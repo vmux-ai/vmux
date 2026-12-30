@@ -44,7 +44,7 @@ where
 {
     let bytes = rkyv::to_bytes::<rancor::Error>(payload)
         .map_err(|_| EventListenerError::SerializePayload)?;
-    HostBinding::with_current(|host| host.send(T::id(), &bytes))?
+    HostBinding::with_current(|host| (host.send)(T::id(), &bytes))?
 }
 
 pub struct DeferredSend<'a, T>(&'a T);

@@ -21,7 +21,7 @@ pub use plugin::{TuiDomPlugin, TuiPlugin};
 #[cfg(feature = "tui")]
 pub use render::{TuiNode, TuiRenderPlugin, TuiRenderSet, VirtualDomGridPlugin};
 #[cfg(feature = "tui")]
-pub use runner::TuiRunner;
+pub use runner::{TuiRunOutcome, TuiRunner};
 #[cfg(feature = "tui")]
 pub use style::{
     BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, KittyKeyboardSupport,
@@ -102,7 +102,7 @@ pub mod prelude {
         TuiAccordion, TuiAccordionSection, TuiProgress, TuiRadioGroup, TuiRadioOption,
         TuiSeparator, TuiTabItem, TuiTabs, TuiToastItem, TuiToastStack,
     };
-    pub use super::runner::TuiRunner;
+    pub use super::runner::{TuiRunOutcome, TuiRunner};
     pub use super::style::{
         BorderStyle, CellModifiers, CellStyle, Color, ColorProfile, EdgeInsets, Overflow, TextWrap,
         TuiStyle,

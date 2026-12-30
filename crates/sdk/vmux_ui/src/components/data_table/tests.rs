@@ -6,14 +6,27 @@ use dioxus_html::{
 
 fn sample_columns() -> Vec<DataTableColumn> {
     vec![
-        DataTableColumn::new("name", "Name").sortable(),
-        DataTableColumn::new("tier", "Tier")
-            .sortable()
-            .align(DataTableAlign::Center),
-        DataTableColumn::new("count", "Count")
-            .sortable()
-            .align(DataTableAlign::Right)
-            .width("w-24 shrink-0"),
+        DataTableColumn {
+            id: "name".into(),
+            label: "Name".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "tier".into(),
+            label: "Tier".into(),
+            sortable: true,
+            align: DataTableAlign::Center,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "count".into(),
+            label: "Count".into(),
+            sortable: true,
+            align: DataTableAlign::Right,
+            width_class: "w-24 shrink-0".into(),
+            ..DataTableColumn::default()
+        },
     ]
 }
 

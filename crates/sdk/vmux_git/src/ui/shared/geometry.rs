@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use vmux_ui::components::virtual_list::{VirtualLayout, VirtualRange};
+use vmux_ui::components::virtual_list::{VirtualIndex, VirtualLayout, VirtualRange};
 
 use crate::event::GitDiffRow;
 
@@ -61,7 +61,7 @@ impl Default for DiffVirtualModel {
             measured_heights: Vec::new(),
             sticky_indices: Vec::new(),
             file_headers: HashMap::new(),
-            virtual_layout: VirtualLayout::fixed(0, DIFF_LINE_HEIGHT, DIFF_OVERSCAN),
+            virtual_layout: VirtualLayout::from((0, DIFF_LINE_HEIGHT, DIFF_OVERSCAN)),
         }
     }
 }
@@ -136,12 +136,12 @@ impl From<(&DiffLayout, &str, &HashSet<String>)> for DiffVirtualModel {
             }
         }
 
-        let virtual_layout = VirtualLayout::variable(
+        let virtual_layout = VirtualLayout::from((
             items.len(),
             DIFF_LINE_HEIGHT,
             DIFF_OVERSCAN,
             measured_heights.clone(),
-        );
+        ));
         Self {
             items,
             measured_heights,
@@ -155,7 +155,7 @@ impl From<(&DiffLayout, &str, &HashSet<String>)> for DiffVirtualModel {
 #[cfg(test)]
 impl DiffVirtualModel {
     pub(super) fn total_height(&self) -> f64 {
-        self.virtual_layout.total_height()
+        f64::from(&self.virtual_layout)
     }
 
     pub(super) fn file_offset(&self, path: &str) -> Option<f64> {
@@ -167,9 +167,8 @@ impl DiffVirtualModel {
         if self.items.is_empty() {
             return None;
         }
-        let index = self
-            .virtual_layout
-            .index_at_offset(offset)
+        let index = VirtualIndex::from((&self.virtual_layout, offset))
+            .0
             .min(self.items.len().saturating_sub(1));
         for item in self.items[..=index].iter().rev() {
             let path = match item {
@@ -192,12 +191,12 @@ impl DiffVirtualModel {
         scroll_top: f64,
         viewport_height: f64,
     ) -> Option<String> {
-        let viewport_only = VirtualLayout::variable(
+        let viewport_only = VirtualLayout::from((
             self.items.len(),
             DIFF_LINE_HEIGHT,
             0,
             self.measured_heights.clone(),
-        )
+        ))
         .visible_range(scroll_top, viewport_height);
         let overscan = self
             .virtual_layout

@@ -49,7 +49,7 @@ impl Default for TerminalOptions {
         Self {
             mouse_enabled: true,
             kitty_keyboard: false,
-            color_profile: ColorProfile::detect(),
+            color_profile: ColorProfile::from(&TerminalEnv::default()),
             tmux: false,
         }
     }

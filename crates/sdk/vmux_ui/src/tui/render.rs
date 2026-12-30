@@ -102,9 +102,10 @@ impl
             let Some(node) = tree.node(element) else {
                 continue;
             };
-            let spec = FlexNodeSpec(node);
-            let inner_width = spec.inner_width(available_width);
-            let flex_node = spec.build(inner_width);
+            let FlexNodeSpec {
+                inner_width,
+                node: flex_node,
+            } = FlexNodeSpec::from((node, available_width));
             let entity = match index.entities.get(&(page, element)).copied() {
                 Some(existing) => {
                     commands.entity(existing).insert(flex_node);
@@ -123,7 +124,7 @@ impl
             if let Some(parent) = parent_entity {
                 commands.entity(entity).insert(ChildOf(parent));
             }
-            let child_widths = WidthBudget(node).child_widths(tree, inner_width);
+            let child_widths = WidthBudget::from((node, tree, inner_width)).0;
             let mut child_entities = Vec::with_capacity(node.children.len());
             let mut next = Vec::with_capacity(node.children.len());
             for (&child, child_width) in node.children.iter().zip(child_widths) {
@@ -167,40 +168,14 @@ impl
     }
 }
 
-#[derive(Clone, Copy)]
-struct WidthBudget<'a>(&'a TuiDomNode);
+struct WidthBudget(Vec<u16>);
 
-impl WidthBudget<'_> {
-    fn fixed_row_width(self, available_width: u16) -> Option<u16> {
-        let style = &self.0.spec.style;
-        if self.0.placeholder || style.display == vmux_flex::Display::None {
-            return Some(0);
-        }
-        if style.flex_grow > 0.0 {
-            return None;
-        }
-        let inset = style.border.inset().saturating_mul(2);
-        match style.width {
-            Val::Px(px) if px.is_finite() => Some(px.max(0.0).round() as u16),
-            Val::Percent(pct) if pct.is_finite() => {
-                Some((f32::from(available_width) * pct.clamp(0.0, 100.0) / 100.0).round() as u16)
-            }
-            Val::Auto => match &self.0.spec.kind {
-                NodeKind::Text(text) if style.wrap != TextWrap::Wrap => {
-                    Some(TextCells(text).measure().0.saturating_add(inset))
-                }
-                NodeKind::Rule { vertical: true } => Some(1u16.saturating_add(inset)),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    fn child_widths(self, tree: &TuiDomTree, inner_width: u16) -> Vec<u16> {
-        let style = &self.0.spec.style;
-        let children = &self.0.children;
+impl From<(&TuiDomNode, &TuiDomTree, u16)> for WidthBudget {
+    fn from((node, tree, inner_width): (&TuiDomNode, &TuiDomTree, u16)) -> Self {
+        let style = &node.spec.style;
+        let children = &node.children;
         if style.direction != Direction::Row {
-            return vec![inner_width; children.len()];
+            return Self(vec![inner_width; children.len()]);
         }
         let mut fixed_total = 0u16;
         let mut flex_count = 0usize;
@@ -213,7 +188,30 @@ impl WidthBudget<'_> {
             {
                 visible_count += 1;
             }
-            let fixed = child.and_then(|c| WidthBudget(c).fixed_row_width(inner_width));
+            let fixed = child.and_then(|child_node| {
+                let child_style = &child_node.spec.style;
+                if child_node.placeholder || child_style.display == vmux_flex::Display::None {
+                    return Some(0);
+                }
+                if child_style.flex_grow > 0.0 {
+                    return None;
+                }
+                let inset = u16::from(child_style.border).saturating_mul(2);
+                match child_style.width {
+                    Val::Px(px) if px.is_finite() => Some(px.max(0.0).round() as u16),
+                    Val::Percent(pct) if pct.is_finite() => Some(
+                        (f32::from(inner_width) * pct.clamp(0.0, 100.0) / 100.0).round() as u16,
+                    ),
+                    Val::Auto => match &child_node.spec.kind {
+                        NodeKind::Text(text) if child_style.wrap != TextWrap::Wrap => {
+                            Some(TextCells(text).measure().0.saturating_add(inset))
+                        }
+                        NodeKind::Rule { vertical: true } => Some(1u16.saturating_add(inset)),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            });
             if let Some(w) = fixed {
                 fixed_total = fixed_total.saturating_add(w);
             } else {
@@ -229,19 +227,23 @@ impl WidthBudget<'_> {
         } else {
             inner_width
         };
-        fixed_each
-            .into_iter()
-            .map(|fixed| fixed.unwrap_or(flex_share).max(1))
-            .collect()
+        Self(
+            fixed_each
+                .into_iter()
+                .map(|fixed| fixed.unwrap_or(flex_share).max(1))
+                .collect(),
+        )
     }
 }
 
-#[derive(Clone, Copy)]
-struct FlexNodeSpec<'a>(&'a TuiDomNode);
+struct FlexNodeSpec {
+    inner_width: u16,
+    node: Node,
+}
 
-impl FlexNodeSpec<'_> {
-    fn inner_width(self, available_width: u16) -> u16 {
-        let style = &self.0.spec.style;
+impl From<(&TuiDomNode, u16)> for FlexNodeSpec {
+    fn from((node, available_width): (&TuiDomNode, u16)) -> Self {
+        let style = &node.spec.style;
         let outer = match style.width {
             Val::Px(px) if px.is_finite() => px.max(0.0).round() as u16,
             Val::Percent(pct) if pct.is_finite() => {
@@ -249,21 +251,20 @@ impl FlexNodeSpec<'_> {
             }
             _ => available_width,
         };
-        let inset = style.border.inset().saturating_mul(2);
+        let inset = u16::from(style.border).saturating_mul(2);
         let padding = style.padding.left.saturating_add(style.padding.right);
-        outer.saturating_sub(inset.saturating_add(padding)).max(1)
-    }
-
-    fn build(self, inner_width: u16) -> Node {
-        let node = self.0;
+        let inner_width = outer.saturating_sub(inset.saturating_add(padding)).max(1);
         if node.placeholder {
-            return Node {
-                display: vmux_flex::Display::None,
-                ..Node::default()
+            return Self {
+                inner_width,
+                node: Node {
+                    display: vmux_flex::Display::None,
+                    ..Node::default()
+                },
             };
         }
         let (intrinsic_w, intrinsic_h) = match &node.spec.kind {
-            NodeKind::Text(text) if node.spec.style.wrap == TextWrap::Wrap => {
+            NodeKind::Text(text) if style.wrap == TextWrap::Wrap => {
                 let (w, c) = (inner_width.max(1), TextCells(text));
                 (Some(c.measure().0.min(w)), Some(c.measure_wrapped(w)))
             }
@@ -282,11 +283,14 @@ impl FlexNodeSpec<'_> {
             NodeKind::Rule { vertical: false } => (None, Some(1)),
             _ => (None, None),
         };
-        Node::from(TuiStyleLayout {
-            style: &node.spec.style,
-            intrinsic_width: intrinsic_w,
-            intrinsic_height: intrinsic_h,
-        })
+        Self {
+            inner_width,
+            node: Node::from(TuiStyleLayout {
+                style,
+                intrinsic_width: intrinsic_w,
+                intrinsic_height: intrinsic_h,
+            }),
+        }
     }
 }
 
@@ -324,7 +328,7 @@ fn reconcile(
             continue;
         };
         let rendered = TuiDomMut(dom).render(&waker);
-        if dom.host().has_outbound() {
+        if bool::from(dom.host().as_ref()) {
             waker.wake_by_ref();
         }
         has_animation |= dom.tree().has_animation();
@@ -379,7 +383,7 @@ fn draw(
     grid.cursor = None;
     hits.regions.clear();
     let clip = CellRect::from(&*grid);
-    let focused = dom.focused();
+    let focused = Option::<ElementId>::from(&*dom);
     let tick = index.tick;
     let _ = paint::PaintedTuiTree::from((
         &*index,

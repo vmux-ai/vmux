@@ -7,6 +7,7 @@ use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::ime::use_ime_guard;
 use crate::primitives::{Attributes, use_controlled_state};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::prelude::*;
 
 const DIALOG_ROOT: &str = "group fixed inset-0 z-[1000] bg-scrim backdrop-blur-[3px] opacity-0 will-change-[opacity,transform] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[dx-fade-zoom-out_150ms_ease-in_forwards] data-[state=open]:animate-[dx-fade-zoom-in_180ms_var(--ease-out)_forwards] motion-reduce:animate-none motion-reduce:opacity-100";
@@ -112,7 +113,10 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
     let drop_id = resolved_id.clone();
     let mount_id = resolved_id.clone();
     use_drop(move || {
-        FocusTrap::new(drop_id).deactivate();
+        let trap = FocusTrap {
+            element_id: drop_id,
+        };
+        HostBinding::emit_effect(HostEffect::from((&trap, false)));
     });
     let state = if (context.open)() { "open" } else { "closed" };
     let merged = Attributes::new()
@@ -128,9 +132,14 @@ pub fn DialogContent(props: DialogContentProps) -> Element {
             aria_describedby: (context.description_id)(),
             "data-state": state,
             onmounted: move |_| {
-                FocusTrap::new(mount_id.clone()).activate();
+                let trap = FocusTrap {
+                    element_id: mount_id.clone(),
+                };
+                HostBinding::emit_effect(HostEffect::from((&trap, true)));
                 #[cfg(target_arch = "wasm32")]
-                crate::transport::HostBinding::focus_element(&mount_id);
+                HostBinding::emit_effect(HostEffect::Focus {
+                    element: mount_id.clone(),
+                });
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,

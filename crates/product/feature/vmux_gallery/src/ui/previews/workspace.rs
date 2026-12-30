@@ -466,7 +466,7 @@ pub(crate) fn SurfacePreview(state: GalleryUiState) -> Element {
                 },
                 Story::Popup => rsx! {
                     div { class: "rounded-lg border border-border bg-popover p-4 text-xs text-foreground shadow-md",
-                        "{Surface::Dropdown.kind()}"
+                        "{<&str>::from(Surface::Dropdown)}"
                     }
                 },
                 Story::Resize => rsx! {

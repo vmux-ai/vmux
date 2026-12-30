@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -93,7 +94,9 @@ pub fn SegmentedControl(
                                     let target = nav_ids[target_idx].clone();
                                     let target_id = format!("vmux-seg-{scope_id}-{target}");
                                     onselect.call(target);
-                                    crate::transport::HostBinding::focus_element(&target_id);
+                                    HostBinding::emit_effect(HostEffect::Focus {
+                                        element: target_id,
+                                    });
                                 }
                             },
                             if let Some(icon) = item.icon {

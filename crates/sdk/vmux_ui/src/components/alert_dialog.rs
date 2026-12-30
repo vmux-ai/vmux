@@ -2,6 +2,7 @@ use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
 use crate::primitives::{Attributes, use_controlled_state};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -120,7 +121,10 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
     let drop_id = resolved_id.clone();
     let mount_id = resolved_id.clone();
     use_drop(move || {
-        FocusTrap::new(drop_id).deactivate();
+        let trap = FocusTrap {
+            element_id: drop_id,
+        };
+        HostBinding::emit_effect(HostEffect::from((&trap, false)));
     });
     let state = if (context.open)() { "open" } else { "closed" };
     let merged = Attributes::new()
@@ -136,9 +140,14 @@ pub fn AlertDialogContent(props: AlertDialogContentProps) -> Element {
             aria_describedby: (context.description_id)(),
             "data-state": state,
             onmounted: move |_| {
-                FocusTrap::new(mount_id.clone()).activate();
+                let trap = FocusTrap {
+                    element_id: mount_id.clone(),
+                };
+                HostBinding::emit_effect(HostEffect::from((&trap, true)));
                 #[cfg(target_arch = "wasm32")]
-                crate::transport::HostBinding::focus_element(&mount_id);
+                HostBinding::emit_effect(HostEffect::Focus {
+                    element: mount_id.clone(),
+                });
             },
             onclick: move |event| event.stop_propagation(),
             ..merged,

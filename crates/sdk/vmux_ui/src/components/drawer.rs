@@ -4,6 +4,7 @@ use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -92,7 +93,10 @@ fn DrawerPanel(
     let heading_id = title_id.clone();
     let body_desc_id = desc_id.clone();
     use_drop(move || {
-        FocusTrap::new(drop_id).deactivate();
+        let trap = FocusTrap {
+            element_id: drop_id,
+        };
+        HostBinding::emit_effect(HostEffect::from((&trap, false)));
     });
     let side_class = match side {
         DrawerSide::Right => {
@@ -119,9 +123,14 @@ fn DrawerPanel(
             "data-slot": "drawer-panel",
             "data-state": state,
             onmounted: move |_| {
-                FocusTrap::new(mount_id.clone()).activate();
+                let trap = FocusTrap {
+                    element_id: mount_id.clone(),
+                };
+                HostBinding::emit_effect(HostEffect::from((&trap, true)));
                 #[cfg(target_arch = "wasm32")]
-                crate::transport::HostBinding::focus_element(&mount_id);
+                HostBinding::emit_effect(HostEffect::Focus {
+                    element: mount_id.clone(),
+                });
             },
             onclick: move |event: MouseEvent| event.stop_propagation(),
             class: cn([

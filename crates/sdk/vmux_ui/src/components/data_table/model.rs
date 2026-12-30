@@ -29,31 +29,16 @@ pub struct DataTableColumn {
     pub align: DataTableAlign,
 }
 
-impl DataTableColumn {
-    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+impl Default for DataTableColumn {
+    fn default() -> Self {
         Self {
-            id: id.into(),
-            label: label.into(),
+            id: String::new(),
+            label: String::new(),
             sortable: false,
             hidden: false,
             width_class: "flex-1 min-w-0".to_string(),
             align: DataTableAlign::Left,
         }
-    }
-
-    pub fn sortable(mut self) -> Self {
-        self.sortable = true;
-        self
-    }
-
-    pub fn width(mut self, width_class: impl Into<String>) -> Self {
-        self.width_class = width_class.into();
-        self
-    }
-
-    pub fn align(mut self, align: DataTableAlign) -> Self {
-        self.align = align;
-        self
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
+use crate::agent_logo::Logo;
 use crate::cn::cn;
 use crate::favicon::FaviconSource;
 use dioxus::prelude::*;
@@ -95,7 +96,7 @@ pub fn ProviderThumbnail(
     #[props(default)] class: String,
     #[props(default)] inverted: bool,
 ) -> Element {
-    if let Some(icon) = AgentIcon::from_id(&seed) {
+    if let Ok(icon) = AgentIcon::try_from(seed.as_str()) {
         let class = cn([
             "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full text-foreground",
             class.as_str(),
@@ -116,7 +117,10 @@ pub fn ProviderThumbnail(
         seed: &seed,
         has_src: src.is_some(),
     });
-    let theme_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
+    let theme_class = if src.as_deref().is_some_and(|source: &str| {
+        source.starts_with("https://cdn.agentclientprotocol.com/registry/")
+            && source.ends_with(".svg")
+    }) {
         if inverted {
             "[&_img]:invert dark:[&_img]:invert-0"
         } else {
@@ -152,7 +156,10 @@ impl From<ProviderThumbnailSource<'_>> for Option<String> {
             }) {
                 return FaviconSource::agent(input.seed).or(Some(source));
             }
-            return FaviconSource::registry(&source).or(Some(source));
+            return <&'static Logo>::try_from(source.as_str())
+                .ok()
+                .map(Logo::source)
+                .or(Some(source));
         }
         FaviconSource::agent(input.seed)
     }
@@ -314,6 +321,7 @@ mod tests {
         AgentIcon, AgentIconVariant, GeneratedAvatar, ProviderThumbnail,
         ProviderThumbnailBackground, ProviderThumbnailSource,
     };
+    use crate::agent_icon::AgentIconDataUri;
     use dioxus::prelude::*;
 
     #[test]
@@ -323,14 +331,14 @@ mod tests {
                 src: Some("vmux://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
             }),
-            Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Codex, AgentIconVariant::Color)).0)
         );
         assert_eq!(
             Option::from(ProviderThumbnailSource {
                 src: Some("app://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
             }),
-            Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Codex, AgentIconVariant::Color)).0)
         );
         assert_eq!(
             Option::<String>::from(ProviderThumbnailSource {

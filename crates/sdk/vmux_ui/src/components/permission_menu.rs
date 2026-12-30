@@ -22,7 +22,10 @@ pub fn PermissionMenu(
                     key: "permission-{mode.id}",
                     id: "agent-selector-item-{index}",
                     class: cn([
-                        PromptMenuRow::class(index == selected).as_str(),
+                        String::from(PromptMenuRow {
+                            at_cursor: index == selected,
+                        })
+                        .as_str(),
                         "flex-col items-stretch gap-0.5 text-left",
                     ]),
                     onmousedown: move |event| event.prevent_default(),

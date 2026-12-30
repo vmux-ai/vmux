@@ -81,7 +81,7 @@ fn LiveViewOption(
         true => "text-foreground",
         false => "text-foreground-secondary hover:text-foreground",
     };
-    let row_class = PromptMenuRow::class(at_cursor);
+    let row_class = String::from(PromptMenuRow { at_cursor });
     let track_class = if active {
         "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-primary p-0.5 transition-colors"
     } else {

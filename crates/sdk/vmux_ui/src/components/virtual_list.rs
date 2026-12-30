@@ -4,7 +4,7 @@ use crate::cn::cn;
 use crate::components::skeleton::Skeleton;
 #[cfg(feature = "tui")]
 use crate::primitives::ScrollView;
-use crate::scroll::{ScrollIntoView, ScrollPreload};
+use crate::scroll::{PreloadDecision, ScrollIntoView, ScrollPreload};
 #[cfg(feature = "tui")]
 use crate::surface::{Renderer, SurfaceRole, SurfaceSize, use_renderer};
 use dioxus::prelude::*;
@@ -13,7 +13,8 @@ pub use extract::{ExtractedVirtualRange, ScrollAnchor, VirtualRangePlan};
 pub use fenwick::FenwickTree;
 pub use grid::{GridVirtualCell, GridVirtualRange, GridVirtualizer, VirtualGrid};
 pub use layout::{
-    VirtualAxis, VirtualLayout, VirtualListRow, VirtualRange, VirtualScrollAlign,
+    VirtualAxis, VirtualIndex, VirtualItemHeight, VirtualLayout, VirtualLayoutCount,
+    VirtualListRow, VirtualRange, VirtualScrollAlign, VirtualScrollDelta, VirtualScrollOffset,
     VirtualScrollTarget,
 };
 
@@ -66,9 +67,9 @@ pub fn VirtualList(
     let mut last_prepend_rev = use_signal(|| 0_u64);
     let mut dynamic_layout = use_signal(|| {
         if measured_heights.is_empty() {
-            VirtualLayout::fixed(item_count, item_height, overscan)
+            VirtualLayout::from((item_count, item_height, overscan))
         } else {
-            VirtualLayout::variable(item_count, item_height, overscan, measured_heights.clone())
+            VirtualLayout::from((item_count, item_height, overscan, measured_heights.clone()))
         }
     });
 
@@ -92,16 +93,16 @@ pub fn VirtualList(
         active_viewport,
     )| {
         if !sync_measured.is_empty() {
-            dynamic_layout.set(VirtualLayout::variable(
+            dynamic_layout.set(VirtualLayout::from((
                 item_count,
                 item_height,
                 overscan,
                 sync_measured.clone(),
-            ));
+            )));
             return;
         }
         if !measure_dynamic && prepend_delta.is_none() {
-            dynamic_layout.set(VirtualLayout::fixed(item_count, item_height, overscan));
+            dynamic_layout.set(VirtualLayout::from((item_count, item_height, overscan)));
             return;
         }
         if let Some((rev, count)) = prepend_delta
@@ -109,9 +110,9 @@ pub fn VirtualList(
         {
             last_prepend_rev.set(rev);
             let mut layout = dynamic_layout.write();
-            let delta = layout.prepend_items(count, &[]);
-            layout.set_item_count(item_count);
-            let total = layout.total_height();
+            let delta = VirtualScrollDelta::from((&mut *layout, count, [].as_slice())).0;
+            let _ = VirtualLayoutCount::from((&mut *layout, item_count));
+            let total = f64::from(&*layout);
             drop(layout);
             if delta > 0.0 {
                 let total_h = if total.is_finite() && total > 0.0 {
@@ -140,17 +141,17 @@ pub fn VirtualList(
             }
             return;
         }
-        dynamic_layout.write().set_item_count(item_count);
+        let _ = VirtualLayoutCount::from((&mut *dynamic_layout.write(), item_count));
     }));
 
     let layout = if measure_dynamic || prepend_delta.is_some() {
         let mut current = dynamic_layout.read().clone();
-        current.set_item_count(item_count);
+        let _ = VirtualLayoutCount::from((&mut current, item_count));
         current
     } else if measured_heights.is_empty() {
-        VirtualLayout::fixed(item_count, item_height, overscan)
+        VirtualLayout::from((item_count, item_height, overscan))
     } else {
-        VirtualLayout::variable(item_count, item_height, overscan, measured_heights)
+        VirtualLayout::from((item_count, item_height, overscan, measured_heights))
     };
 
     let target_layout = layout.clone();
@@ -165,13 +166,16 @@ pub fn VirtualList(
         if let Some(target_index) = scroll_to_index {
             let desired = Some((target_index, scroll_align));
             if *last_target.peek() != desired {
-                let offset = VirtualScrollTarget {
-                    index: target_index,
-                    current_scroll_top: *scroll_offset.peek(),
-                    viewport_height: active_viewport,
-                    align: scroll_align,
-                }
-                .resolve(&target_layout);
+                let offset = VirtualScrollOffset::from((
+                    VirtualScrollTarget {
+                        index: target_index,
+                        current_scroll_top: *scroll_offset.peek(),
+                        viewport_height: active_viewport,
+                        align: scroll_align,
+                    },
+                    &target_layout,
+                ))
+                .0;
                 scroll_offset.set(offset);
                 last_target.set(desired);
                 if !horizontal {
@@ -297,7 +301,15 @@ pub fn VirtualList(
                 } else {
                     f64::from(event.scroll_height())
                 };
-                if preload_cfg.should_load(next_offset, client, total_scroll, has_more, loading_more)
+                if PreloadDecision::from((
+                    preload_cfg,
+                    next_offset,
+                    client,
+                    total_scroll,
+                    has_more,
+                    loading_more,
+                ))
+                .0
                     && let Some(handler) = on_load_more
                 {
                     handler.call(());
@@ -362,8 +374,14 @@ pub fn VirtualList(
                                         let current_offset = *scroll_offset.peek();
                                         let (delta, total) = {
                                             let mut layout = dynamic_layout.write();
-                                            let d = layout.measure_item(row_index, measured, current_offset);
-                                            (d, layout.total_height())
+                                            let d = VirtualScrollDelta::from((
+                                                &mut *layout,
+                                                row_index,
+                                                measured,
+                                                current_offset,
+                                            ))
+                                            .0;
+                                            (d, f64::from(&*layout))
                                         };
                                         if delta.abs() >= 0.5 {
                                             let total_h = if total.is_finite() && total > 0.0 {

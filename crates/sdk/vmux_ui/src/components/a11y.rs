@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::focus::FocusTrap as DomFocusTrap;
-use crate::transport::HostBinding;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -37,82 +37,80 @@ impl Default for RovingTabindex {
     }
 }
 
-impl RovingTabindex {
-    pub const fn new(orientation: RovingOrientation, wrap: bool, rtl: bool) -> Self {
-        Self {
-            orientation,
-            wrap,
-            rtl,
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RovingNext(pub Option<usize>);
 
-    pub fn first_enabled(enabled: &[bool]) -> Option<usize> {
-        enabled.iter().position(|is_enabled| *is_enabled)
-    }
-
-    pub fn next_index(self, enabled: &[bool], current: Option<usize>, key: &Key) -> Option<usize> {
+impl From<(RovingTabindex, &[bool], Option<usize>, &Key)> for RovingNext {
+    fn from(
+        (roving, enabled, current, key): (RovingTabindex, &[bool], Option<usize>, &Key),
+    ) -> Self {
         if enabled.is_empty() {
-            return None;
+            return Self(None);
         }
         let direction = match key {
             Key::Home => RovingDirection::First,
             Key::End => RovingDirection::Last,
-            Key::ArrowRight if self.orientation != RovingOrientation::Vertical => {
-                if self.rtl {
+            Key::ArrowRight if roving.orientation != RovingOrientation::Vertical => {
+                if roving.rtl {
                     RovingDirection::Prev
                 } else {
                     RovingDirection::Next
                 }
             }
-            Key::ArrowLeft if self.orientation != RovingOrientation::Vertical => {
-                if self.rtl {
+            Key::ArrowLeft if roving.orientation != RovingOrientation::Vertical => {
+                if roving.rtl {
                     RovingDirection::Next
                 } else {
                     RovingDirection::Prev
                 }
             }
-            Key::ArrowDown if self.orientation != RovingOrientation::Horizontal => {
+            Key::ArrowDown if roving.orientation != RovingOrientation::Horizontal => {
                 RovingDirection::Next
             }
-            Key::ArrowUp if self.orientation != RovingOrientation::Horizontal => {
+            Key::ArrowUp if roving.orientation != RovingOrientation::Horizontal => {
                 RovingDirection::Prev
             }
-            _ => return None,
+            _ => return Self(None),
         };
-        let first = Self::first_enabled(enabled)?;
-        let last = enabled.iter().rposition(|is_enabled| *is_enabled)?;
-        match direction {
+        let Some(first) = enabled.iter().position(|is_enabled| *is_enabled) else {
+            return Self(None);
+        };
+        let Some(last) = enabled.iter().rposition(|is_enabled| *is_enabled) else {
+            return Self(None);
+        };
+        let next = match direction {
             RovingDirection::First => Some(first),
             RovingDirection::Last => Some(last),
             RovingDirection::Next => {
                 let Some(cur) = current.filter(|idx| *idx < enabled.len()) else {
-                    return Some(first);
+                    return Self(Some(first));
                 };
                 for (idx, is_enabled) in enabled.iter().copied().enumerate().skip(cur + 1) {
                     if is_enabled {
-                        return Some(idx);
+                        return Self(Some(idx));
                     }
                 }
-                if self.wrap {
-                    return Some(first);
+                if roving.wrap {
+                    return Self(Some(first));
                 }
                 if enabled[cur] { Some(cur) } else { Some(last) }
             }
             RovingDirection::Prev => {
                 let Some(cur) = current.filter(|idx| *idx < enabled.len()) else {
-                    return Some(last);
+                    return Self(Some(last));
                 };
                 for (idx, is_enabled) in enabled.iter().copied().enumerate().take(cur).rev() {
                     if is_enabled {
-                        return Some(idx);
+                        return Self(Some(idx));
                     }
                 }
-                if self.wrap {
-                    return Some(last);
+                if roving.wrap {
+                    return Self(Some(last));
                 }
                 if enabled[cur] { Some(cur) } else { Some(first) }
             }
-        }
+        };
+        Self(next)
     }
 }
 
@@ -136,15 +134,16 @@ pub fn FocusTrap(
     let effect_id = trap_id.clone();
     let drop_id = trap_id.clone();
     use_effect(use_reactive!(|(active, effect_id)| {
-        let trap = DomFocusTrap::new(effect_id);
-        if active {
-            trap.activate();
-        } else {
-            trap.deactivate();
-        }
+        let trap = DomFocusTrap {
+            element_id: effect_id,
+        };
+        HostBinding::emit_effect(HostEffect::from((&trap, active)));
     }));
     use_drop(move || {
-        DomFocusTrap::new(drop_id).deactivate();
+        let trap = DomFocusTrap {
+            element_id: drop_id,
+        };
+        HostBinding::emit_effect(HostEffect::from((&trap, false)));
     });
 
     rsx! {
@@ -211,15 +210,21 @@ pub fn RovingGroup(
                 let current = item_ids.iter().position(|id| id == &active_id);
                 let is_rtl = crate::i18n::Locale::current().direction()
                     == unic_langid::CharacterDirection::RTL;
-                let roving = RovingTabindex::new(orientation, wrap, is_rtl);
-                let Some(next_idx) = roving.next_index(&enabled, current, &event.key()) else {
+                let roving = RovingTabindex {
+                    orientation,
+                    wrap,
+                    rtl: is_rtl,
+                };
+                let Some(next_idx) = RovingNext::from((roving, enabled.as_slice(), current, &event.key())).0 else {
                     return;
                 };
                 if let Some(target_id) = item_ids.get(next_idx) {
                     event.prevent_default();
                     on_active_change.call(target_id.clone());
                     if !focus_prefix.is_empty() {
-                        HostBinding::focus_element(&format!("{focus_prefix}{target_id}"));
+                        HostBinding::emit_effect(HostEffect::Focus {
+                            element: format!("{focus_prefix}{target_id}"),
+                        });
                     }
                 }
             },
@@ -239,47 +244,79 @@ mod tests {
     #[test]
     fn roving_tabindex_skips_disabled_wraps_and_respects_rtl() {
         let enabled = [true, false, true, false, true];
-        let horiz_wrap = RovingTabindex::new(RovingOrientation::Horizontal, true, false);
-        let horiz_clamp = RovingTabindex::new(RovingOrientation::Horizontal, false, false);
-        let horiz_rtl = RovingTabindex::new(RovingOrientation::Horizontal, true, true);
-        let vert_wrap = RovingTabindex::new(RovingOrientation::Vertical, true, false);
-        let vert_clamp = RovingTabindex::new(RovingOrientation::Vertical, false, false);
+        let horiz_wrap = RovingTabindex {
+            orientation: RovingOrientation::Horizontal,
+            wrap: true,
+            rtl: false,
+        };
+        let horiz_clamp = RovingTabindex {
+            orientation: RovingOrientation::Horizontal,
+            wrap: false,
+            rtl: false,
+        };
+        let horiz_rtl = RovingTabindex {
+            orientation: RovingOrientation::Horizontal,
+            wrap: true,
+            rtl: true,
+        };
+        let vert_wrap = RovingTabindex {
+            orientation: RovingOrientation::Vertical,
+            wrap: true,
+            rtl: false,
+        };
+        let vert_clamp = RovingTabindex {
+            orientation: RovingOrientation::Vertical,
+            wrap: false,
+            rtl: false,
+        };
         assert_eq!(
-            horiz_wrap.next_index(&enabled, Some(0), &Key::ArrowRight),
+            RovingNext::from((horiz_wrap, enabled.as_slice(), Some(0), &Key::ArrowRight)).0,
             Some(2)
         );
         assert_eq!(
-            horiz_wrap.next_index(&enabled, Some(4), &Key::ArrowRight),
+            RovingNext::from((horiz_wrap, enabled.as_slice(), Some(4), &Key::ArrowRight)).0,
             Some(0)
         );
         assert_eq!(
-            horiz_clamp.next_index(&enabled, Some(4), &Key::ArrowRight),
+            RovingNext::from((horiz_clamp, enabled.as_slice(), Some(4), &Key::ArrowRight)).0,
             Some(4)
         );
         assert_eq!(
-            horiz_wrap.next_index(&enabled, Some(0), &Key::ArrowLeft),
+            RovingNext::from((horiz_wrap, enabled.as_slice(), Some(0), &Key::ArrowLeft)).0,
             Some(4)
         );
         assert_eq!(
-            horiz_rtl.next_index(&enabled, Some(0), &Key::ArrowLeft),
+            RovingNext::from((horiz_rtl, enabled.as_slice(), Some(0), &Key::ArrowLeft)).0,
             Some(2)
         );
         assert_eq!(
-            vert_wrap.next_index(&enabled, None, &Key::ArrowDown),
+            RovingNext::from((vert_wrap, enabled.as_slice(), None, &Key::ArrowDown)).0,
             Some(0)
         );
-        assert_eq!(vert_wrap.next_index(&enabled, None, &Key::ArrowUp), Some(4));
         assert_eq!(
-            vert_clamp.next_index(&enabled, Some(2), &Key::Home),
+            RovingNext::from((vert_wrap, enabled.as_slice(), None, &Key::ArrowUp)).0,
+            Some(4)
+        );
+        assert_eq!(
+            RovingNext::from((vert_clamp, enabled.as_slice(), Some(2), &Key::Home)).0,
             Some(0)
         );
-        assert_eq!(vert_clamp.next_index(&enabled, Some(0), &Key::End), Some(4));
         assert_eq!(
-            vert_wrap.next_index(&[false, false], Some(0), &Key::ArrowDown),
+            RovingNext::from((vert_clamp, enabled.as_slice(), Some(0), &Key::End)).0,
+            Some(4)
+        );
+        assert_eq!(
+            RovingNext::from((
+                vert_wrap,
+                [false, false].as_slice(),
+                Some(0),
+                &Key::ArrowDown
+            ))
+            .0,
             None
         );
         assert_eq!(
-            horiz_wrap.next_index(&enabled, Some(0), &Key::ArrowDown),
+            RovingNext::from((horiz_wrap, enabled.as_slice(), Some(0), &Key::ArrowDown)).0,
             None
         );
     }
