@@ -1,4 +1,6 @@
+use std::future::{Future, IntoFuture};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
@@ -10,48 +12,104 @@ use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
 
 use super::quic::RemoteState;
+use super::quic::session::{RegistrationLease, UnentitledMarked};
 use crate::RemotePaths;
 use crate::pairing::Relay;
-use crate::storage::file::{PrivateFile, RemoteFs};
+use crate::storage::file::{
+    PrivateFileWritten, RemoteFileRemoved, RemoteFileText, RemoteFileWritten,
+};
 use crate::storage::pairing::RelayStorage;
 
-pub(crate) struct RemoteDialer(pub(crate) RemoteState);
+const MIN_BUDGET: usize = 1200 + 64;
+const STABLE_SESSION: Duration = Duration::from_secs(60);
+const BACKOFF_POLICY: BackoffPolicy =
+    BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(30));
 
-impl RemoteDialer {
-    pub(crate) async fn dial(self, liveness: watch::Receiver<bool>) {
-        Self::release_registration(&RemotePaths::current().relay_registration());
-        let mut backoff = Backoff::new();
-        loop {
-            if !*liveness.borrow() {
-                return;
+pub(crate) struct RemoteDialer {
+    pub(crate) state: RemoteState,
+    pub(crate) liveness: watch::Receiver<bool>,
+}
+
+impl IntoFuture for RemoteDialer {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let _ =
+                ReleasedRegistration::from(RemotePaths::current().relay_registration().as_path());
+            let mut backoff = Backoff::default();
+            loop {
+                if !*self.liveness.borrow() {
+                    return;
+                }
+                let ended = match LoadedIdentity::try_from(&IdentityStore(RemotePaths::current())) {
+                    Err(error) => SessionEnd::Unregistered(format!("desktop identity: {error}")),
+                    Ok(LoadedIdentity(identity)) => {
+                        let opened = tokio::select! {
+                            result = OpenRegistration {
+                                device_id: &self.state.device_id,
+                                token: &self.state.relay_token,
+                            } => result,
+                            _ = RemoteStopped(self.liveness.clone()) => {
+                                Err(SessionEnd::Unregistered("remote admission closed".into()))
+                            }
+                        };
+                        match opened {
+                            Ok(registration) => {
+                                ServeRegistration {
+                                    registration,
+                                    state: &self.state,
+                                    identity: &identity,
+                                    liveness: &self.liveness,
+                                }
+                                .await
+                            }
+                            Err(ended) => ended,
+                        }
+                    }
+                };
+                let _ = ReportedSessionEnd::from(&ended);
+                if matches!(ended, SessionEnd::Unentitled) {
+                    let _ = UnentitledMarked::from(&self.state.sessions);
+                    return;
+                }
+                if !*self.liveness.borrow() {
+                    return;
+                }
+                let delay = NextBackoffDelay::from((&mut backoff, &ended)).0;
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {},
+                    _ = RemoteStopped(self.liveness.clone()) => return,
+                }
             }
-            let ended = Registration::hold(&self.0, &liveness).await;
-            ended.report();
-            if matches!(ended, SessionEnd::Unentitled) {
-                self.0.sessions.mark_unentitled();
-                return;
-            }
-            if !*liveness.borrow() {
-                return;
-            }
-            tokio::select! {
-                _ = tokio::time::sleep(backoff.after(&ended)) => {},
-                _ = Self::stopped(liveness.clone()) => return,
-            }
-        }
+        })
     }
+}
 
-    pub(crate) async fn stopped(mut liveness: watch::Receiver<bool>) {
-        while *liveness.borrow() {
-            if liveness.changed().await.is_err() {
-                return;
+pub(crate) struct RemoteStopped(pub(crate) watch::Receiver<bool>);
+
+impl IntoFuture for RemoteStopped {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            while *self.0.borrow() {
+                if self.0.changed().await.is_err() {
+                    return;
+                }
             }
-        }
+        })
     }
+}
 
-    fn release_registration(path: &Path) {
-        match RemoteFs::remove_file(path) {
-            Ok(()) => {}
+struct ReleasedRegistration;
+
+impl From<&Path> for ReleasedRegistration {
+    fn from(path: &Path) -> Self {
+        match RemoteFileRemoved::try_from(path) {
+            Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => tracing::warn!(
                 %error,
@@ -59,6 +117,7 @@ impl RemoteDialer {
                 "remote quic: the relay registration could not be cleared"
             ),
         }
+        Self
     }
 }
 
@@ -68,189 +127,237 @@ struct Registration {
     since: Instant,
 }
 
-impl Registration {
-    const MIN_BUDGET: usize = 1200 + 64;
-
-    async fn hold(state: &RemoteState, liveness: &watch::Receiver<bool>) -> SessionEnd {
-        let identity = match IdentityStore::current().load_or_create() {
-            Ok(identity) => identity,
-            Err(error) => return SessionEnd::unregistered("desktop identity", error),
-        };
-        let opened = tokio::select! {
-            result = Self::open(&state.device_id, &state.relay_token) => result,
-            _ = RemoteDialer::stopped(liveness.clone()) => return SessionEnd::Unregistered("remote admission closed".into()),
-        };
-        match opened {
-            Ok(registration) => registration.serve(state, &identity, liveness).await,
-            Err(ended) => ended,
+impl From<(Registration, String)> for SessionEnd {
+    fn from((registration, reason): (Registration, String)) -> Self {
+        registration
+            .control
+            .close(CloseCode::Normal.as_u32().into(), b"session-ended");
+        Self::Registered {
+            held: registration.since.elapsed(),
+            reason,
         }
     }
+}
 
-    async fn open(device_id: &DeviceId, token: &str) -> Result<Self, SessionEnd> {
-        let relay = RelayStorage::configured();
-        let control = RelayDialer(&relay).connect().await?;
-        Self::register(&control, device_id, token).await?;
-        let registered = RegisteredDevice::new(device_id)
-            .map_err(|error| SessionEnd::unregistered("persist relay registration", error))?;
-        tracing::info!(device_id = %device_id.as_str(), relay = %relay.url(), "remote quic: registered with the relay");
-        Ok(Self {
-            control,
-            _registered: registered,
-            since: Instant::now(),
+struct OpenRegistration<'a> {
+    device_id: &'a DeviceId,
+    token: &'a str,
+}
+
+impl<'a> IntoFuture for OpenRegistration<'a> {
+    type Output = Result<Registration, SessionEnd>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Result<Registration, SessionEnd>> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let relay = RelayStorage::configured();
+            let control = RelayDialer(&relay).await?;
+            RelayRegistrationRequest {
+                control: &control,
+                device_id: self.device_id,
+                token: self.token,
+            }
+            .await?;
+            let registered = RegisteredDevice::try_from(self.device_id).map_err(|error| {
+                SessionEnd::Unregistered(format!("persist relay registration: {error}"))
+            })?;
+            tracing::info!(device_id = %self.device_id.as_str(), relay = %relay.url(), "remote quic: registered with the relay");
+            Ok(Registration {
+                control,
+                _registered: registered,
+                since: Instant::now(),
+            })
         })
     }
+}
 
-    async fn serve(
-        self,
-        state: &RemoteState,
-        identity: &SelfSignedIdentity,
-        liveness: &watch::Receiver<bool>,
-    ) -> SessionEnd {
-        let socket = TunnelSocket::new(self.control.clone());
-        let Some(budget) = socket.usable_mtu() else {
-            return self.ended("the relay refused datagrams, so no packet can be tunnelled");
-        };
-        if budget < Self::MIN_BUDGET {
-            return self.ended(format!(
-                "the path to the relay carries {budget} bytes, below the {} a QUIC handshake needs",
-                Self::MIN_BUDGET
-            ));
-        }
-        let inner = match super::quic::InnerEndpoint::open(socket, identity) {
-            Ok(inner) => inner,
-            Err(error) => return self.ended(error),
-        };
-        let _registration = state.sessions.registration();
-        inner
-            .accept(state.clone(), liveness.clone(), self.control.clone())
-            .await;
-        let reason = format!(
-            "control connection closed: {:?}",
-            self.control.close_reason()
-        );
-        self.ended(reason)
+struct ServeRegistration<'a> {
+    registration: Registration,
+    state: &'a RemoteState,
+    identity: &'a SelfSignedIdentity,
+    liveness: &'a watch::Receiver<bool>,
+}
+
+impl<'a> IntoFuture for ServeRegistration<'a> {
+    type Output = SessionEnd;
+    type IntoFuture = Pin<Box<dyn Future<Output = SessionEnd> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let socket = TunnelSocket::new(self.registration.control.clone());
+            let Some(budget) = socket.usable_mtu() else {
+                return SessionEnd::from((
+                    self.registration,
+                    "the relay refused datagrams, so no packet can be tunnelled".to_string(),
+                ));
+            };
+            if budget < MIN_BUDGET {
+                return SessionEnd::from((
+                    self.registration,
+                    format!(
+                        "the path to the relay carries {budget} bytes, below the {MIN_BUDGET} a QUIC handshake needs"
+                    ),
+                ));
+            }
+            let inner = match super::quic::InnerEndpoint::open(socket, self.identity) {
+                Ok(inner) => inner,
+                Err(error) => return SessionEnd::from((self.registration, error)),
+            };
+            let _registration = RegistrationLease::from(&self.state.sessions);
+            inner
+                .accept(
+                    self.state.clone(),
+                    self.liveness.clone(),
+                    self.registration.control.clone(),
+                )
+                .await;
+            let reason = format!(
+                "control connection closed: {:?}",
+                self.registration.control.close_reason()
+            );
+            SessionEnd::from((self.registration, reason))
+        })
     }
+}
 
-    fn ended(self, reason: impl Into<String>) -> SessionEnd {
-        self.control
-            .close(CloseCode::Normal.as_u32().into(), b"session-ended");
-        SessionEnd::Registered {
-            held: self.since.elapsed(),
-            reason: reason.into(),
-        }
-    }
+struct RelayRegistrationRequest<'a> {
+    control: &'a quinn::Connection,
+    device_id: &'a DeviceId,
+    token: &'a str,
+}
 
-    async fn register(
-        control: &quinn::Connection,
-        device_id: &DeviceId,
-        token: &str,
-    ) -> Result<(), SessionEnd> {
-        let setup = RelaySetup {
-            device_id: device_id.clone(),
-            role: PeerRole::Desktop,
-            token: token.to_string(),
-        };
-        FrameStream::SETUP
-            .round_trip_json::<_, Accepted>(
-                control,
-                MessageType::RELAY_SETUP,
-                &setup,
-                MessageType::RELAY_ACCEPTED,
-            )
-            .await
-            .map_err(|error| match error {
-                RoundTripError::OpenStream(error) => {
-                    SessionEnd::unregistered("relay stream", error)
-                }
-                RoundTripError::Encode(error) => SessionEnd::unregistered("encode setup", error),
-                RoundTripError::FrameTooLarge { .. } | RoundTripError::Write(_) => {
-                    SessionEnd::unregistered("write setup", error)
-                }
-                RoundTripError::Finish(error) => SessionEnd::unregistered("finish", error),
-                RoundTripError::Receive(error) => {
-                    SessionEnd::from_refusal(control, format!("read acceptance: {error:?}"))
-                }
-            })?;
-        Ok(())
+impl<'a> IntoFuture for RelayRegistrationRequest<'a> {
+    type Output = Result<(), SessionEnd>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Result<(), SessionEnd>> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let setup = RelaySetup {
+                device_id: self.device_id.clone(),
+                role: PeerRole::Desktop,
+                token: self.token.to_string(),
+            };
+            FrameStream::SETUP
+                .round_trip_json::<_, Accepted>(
+                    self.control,
+                    MessageType::RELAY_SETUP,
+                    &setup,
+                    MessageType::RELAY_ACCEPTED,
+                )
+                .await
+                .map_err(|error| match error {
+                    RoundTripError::OpenStream(error) => {
+                        SessionEnd::Unregistered(format!("relay stream: {error}"))
+                    }
+                    RoundTripError::Encode(error) => {
+                        SessionEnd::Unregistered(format!("encode setup: {error}"))
+                    }
+                    RoundTripError::FrameTooLarge { .. } | RoundTripError::Write(_) => {
+                        SessionEnd::Unregistered(format!("write setup: {error}"))
+                    }
+                    RoundTripError::Finish(error) => {
+                        SessionEnd::Unregistered(format!("finish: {error}"))
+                    }
+                    RoundTripError::Receive(error) => {
+                        SessionEnd::from((self.control, format!("read acceptance: {error:?}")))
+                    }
+                })?;
+            Ok(())
+        })
     }
 }
 
 struct IdentityStore(RemotePaths);
 
-impl IdentityStore {
-    fn current() -> Self {
-        Self(RemotePaths::current())
-    }
+struct PersistedFingerprint;
 
-    fn load_or_create(&self) -> std::io::Result<SelfSignedIdentity> {
-        let cert_path = self.0.certificate();
-        let key_path = self.0.key();
-        if let (Ok(certificate_pem), Ok(private_key_pem)) = (
-            RemoteFs::read_to_string(&cert_path),
-            RemoteFs::read_to_string(&key_path),
+impl TryFrom<(&RemotePaths, &str)> for PersistedFingerprint {
+    type Error = std::io::Error;
+
+    fn try_from((paths, fingerprint): (&RemotePaths, &str)) -> std::io::Result<Self> {
+        let path = paths.fingerprint();
+        if RemoteFileText::try_from(path.as_path())
+            .is_ok_and(|existing| existing.0.trim() == fingerprint)
+        {
+            return Ok(Self);
+        }
+        let _ = RemoteFileWritten::try_from((path.as_path(), fingerprint.as_bytes()))?;
+        Ok(Self)
+    }
+}
+
+struct LoadedIdentity(SelfSignedIdentity);
+
+impl TryFrom<&IdentityStore> for LoadedIdentity {
+    type Error = std::io::Error;
+
+    fn try_from(store: &IdentityStore) -> std::io::Result<Self> {
+        let cert_path = store.0.certificate();
+        let key_path = store.0.key();
+        if let (Ok(RemoteFileText(certificate_pem)), Ok(RemoteFileText(private_key_pem))) = (
+            RemoteFileText::try_from(cert_path.as_path()),
+            RemoteFileText::try_from(key_path.as_path()),
         ) && !certificate_pem.trim().is_empty()
             && !private_key_pem.trim().is_empty()
         {
             let identity = SelfSignedIdentity::from_pem(certificate_pem, private_key_pem)
                 .map_err(std::io::Error::other)?;
-            self.persist_fingerprint(&identity.fingerprint)?;
-            return Ok(identity);
+            let _ = PersistedFingerprint::try_from((&store.0, identity.fingerprint.as_str()))?;
+            return Ok(Self(identity));
         }
         let identity =
-            SelfSignedIdentity::generate(Self::names()).map_err(std::io::Error::other)?;
-        RemoteFs::write(&cert_path, &identity.certificate_pem)?;
-        PrivateFile::new(key_path).write(&identity.private_key_pem)?;
-        self.persist_fingerprint(&identity.fingerprint)?;
-        Ok(identity)
-    }
-
-    fn persist_fingerprint(&self, fingerprint: &str) -> std::io::Result<()> {
-        let path = self.0.fingerprint();
-        if RemoteFs::read_to_string(&path).is_ok_and(|existing| existing.trim() == fingerprint) {
-            return Ok(());
-        }
-        RemoteFs::write(&path, fingerprint)
-    }
-
-    fn names() -> Vec<String> {
-        vec!["localhost".to_string(), "127.0.0.1".to_string()]
+            SelfSignedIdentity::generate(vec!["localhost".to_string(), "127.0.0.1".to_string()])
+                .map_err(std::io::Error::other)?;
+        let _ = RemoteFileWritten::try_from((
+            cert_path.as_path(),
+            identity.certificate_pem.as_bytes(),
+        ))?;
+        let _ = PrivateFileWritten::try_from((
+            key_path.as_path(),
+            identity.private_key_pem.as_bytes(),
+        ))?;
+        let _ = PersistedFingerprint::try_from((&store.0, identity.fingerprint.as_str()))?;
+        Ok(Self(identity))
     }
 }
 
 struct RelayDialer<'a>(&'a Relay);
 
-impl RelayDialer<'_> {
-    async fn connect(&self) -> Result<quinn::Connection, SessionEnd> {
-        let address = self.address().await.map_err(SessionEnd::Unregistered)?;
-        let server_name = self.host().map_err(SessionEnd::Unregistered)?;
-        let endpoint = vmux_transport::quic::endpoint::Trust::Relay
-            .endpoint(address)
-            .map_err(|error| SessionEnd::unregistered("relay client endpoint", error))?;
-        let connecting = endpoint.connect(address, &server_name).map_err(|error| {
-            SessionEnd::unregistered(format!("relay dial {} at {address}", self.0.url()), error)
-        })?;
-        connecting.await.map_err(|error| {
-            SessionEnd::unregistered(
-                format!("relay connect {} at {address}", self.0.url()),
-                error,
-            )
+impl<'a> IntoFuture for RelayDialer<'a> {
+    type Output = Result<quinn::Connection, SessionEnd>;
+    type IntoFuture =
+        Pin<Box<dyn Future<Output = Result<quinn::Connection, SessionEnd>> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let parsed = url::Url::parse(self.0.url())
+                .map_err(|error| SessionEnd::Unregistered(format!("relay url: {error}")))?;
+            let raw_host = parsed
+                .host_str()
+                .ok_or_else(|| SessionEnd::Unregistered("relay url has no host".to_string()))?;
+            let server_name = raw_host.trim_matches(['[', ']']).to_string();
+            let port = parsed.port().unwrap_or(443);
+            let address = QuicAddress::resolve_preferring_ipv4(&server_name, port)
+                .await
+                .map_err(|error| SessionEnd::Unregistered(error.to_string()))?;
+            let endpoint = vmux_transport::quic::endpoint::Trust::Relay
+                .endpoint(address)
+                .map_err(|error| {
+                    SessionEnd::Unregistered(format!("relay client endpoint: {error}"))
+                })?;
+            let connecting = endpoint.connect(address, &server_name).map_err(|error| {
+                SessionEnd::Unregistered(format!(
+                    "relay dial {} at {address}: {error}",
+                    self.0.url()
+                ))
+            })?;
+            connecting.await.map_err(|error| {
+                SessionEnd::Unregistered(format!(
+                    "relay connect {} at {address}: {error}",
+                    self.0.url()
+                ))
+            })
         })
-    }
-
-    async fn address(&self) -> Result<std::net::SocketAddr, String> {
-        let parsed =
-            url::Url::parse(self.0.url()).map_err(|error| format!("relay url: {error}"))?;
-        let host = self.host()?;
-        let port = parsed.port().unwrap_or(443);
-        QuicAddress::resolve_preferring_ipv4(&host, port)
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    fn host(&self) -> Result<String, String> {
-        let url = url::Url::parse(self.0.url()).map_err(|e| format!("relay url: {e}"))?;
-        let raw = url.host_str().ok_or("relay url has no host")?;
-        Ok(raw.trim_matches(['[', ']']).to_string())
     }
 }
 
@@ -260,14 +367,8 @@ enum SessionEnd {
     Registered { held: Duration, reason: String },
 }
 
-impl SessionEnd {
-    const STABLE: Duration = Duration::from_secs(60);
-
-    fn unregistered(context: impl std::fmt::Display, error: impl std::fmt::Display) -> Self {
-        Self::Unregistered(format!("{context}: {error}"))
-    }
-
-    fn from_refusal(control: &quinn::Connection, fallback: String) -> Self {
+impl From<(&quinn::Connection, String)> for SessionEnd {
+    fn from((control, fallback): (&quinn::Connection, String)) -> Self {
         if let Some(quinn::ConnectionError::ApplicationClosed(frame)) = control.close_reason()
             && u32::try_from(frame.error_code.into_inner())
                 .ok()
@@ -278,30 +379,28 @@ impl SessionEnd {
         }
         Self::Unregistered(fallback)
     }
+}
 
-    fn proves_the_relay_is_up(&self) -> bool {
-        match self {
-            Self::Unentitled | Self::Unregistered(_) => false,
-            Self::Registered { held, .. } => *held >= Self::STABLE,
-        }
-    }
+struct ReportedSessionEnd;
 
-    fn report(&self) {
-        match self {
-            Self::Unentitled => {
+impl From<&SessionEnd> for ReportedSessionEnd {
+    fn from(ended: &SessionEnd) -> Self {
+        match ended {
+            SessionEnd::Unentitled => {
                 tracing::warn!(
                     "remote quic: relay refused registration because the account is not entitled"
                 );
             }
-            Self::Unregistered(reason) => {
+            SessionEnd::Unregistered(reason) => {
                 tracing::warn!(reason = %reason, "remote quic: could not register with the relay");
             }
-            Self::Registered { held, reason } => tracing::warn!(
+            SessionEnd::Registered { held, reason } => tracing::warn!(
                 held_secs = held.as_secs(),
                 reason = %reason,
                 "remote quic: relay session ended"
             ),
         }
+        Self
     }
 }
 
@@ -310,24 +409,28 @@ struct Backoff {
     attempts: u32,
 }
 
-impl Backoff {
-    const POLICY: BackoffPolicy =
-        BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(30));
-
-    fn new() -> Self {
+impl Default for Backoff {
+    fn default() -> Self {
         Self {
-            policy: Self::POLICY,
+            policy: BACKOFF_POLICY,
             attempts: 0,
         }
     }
+}
 
-    fn after(&mut self, ended: &SessionEnd) -> Duration {
-        if ended.proves_the_relay_is_up() {
-            self.policy.reset(&mut self.attempts);
+struct NextBackoffDelay(Duration);
+
+impl From<(&mut Backoff, &SessionEnd)> for NextBackoffDelay {
+    fn from((backoff, ended): (&mut Backoff, &SessionEnd)) -> Self {
+        if matches!(ended, SessionEnd::Registered { held, .. } if *held >= STABLE_SESSION) {
+            backoff.policy.reset(&mut backoff.attempts);
         }
-        self.policy
-            .next_delay(&mut self.attempts)
-            .unwrap_or(self.policy.max)
+        Self(
+            backoff
+                .policy
+                .next_delay(&mut backoff.attempts)
+                .unwrap_or(backoff.policy.max),
+        )
     }
 }
 
@@ -335,17 +438,19 @@ struct RegisteredDevice {
     path: PathBuf,
 }
 
-impl RegisteredDevice {
-    fn new(device_id: &DeviceId) -> std::io::Result<Self> {
+impl TryFrom<&DeviceId> for RegisteredDevice {
+    type Error = std::io::Error;
+
+    fn try_from(device_id: &DeviceId) -> std::io::Result<Self> {
         let path = RemotePaths::current().relay_registration();
-        PrivateFile::new(&path).write(device_id.as_str())?;
+        let _ = PrivateFileWritten::try_from((path.as_path(), device_id.as_str().as_bytes()))?;
         Ok(Self { path })
     }
 }
 
 impl Drop for RegisteredDevice {
     fn drop(&mut self) {
-        RemoteDialer::release_registration(&self.path);
+        let _ = ReleasedRegistration::from(self.path.as_path());
     }
 }
 
@@ -368,10 +473,10 @@ mod tests {
 
     impl Backoff {
         fn delays(ended: impl Fn() -> SessionEnd, rounds: usize) -> Vec<u64> {
-            let mut backoff = Self::new();
+            let mut backoff = Self::default();
             let mut seconds = Vec::new();
             for _ in 0..rounds {
-                seconds.push(backoff.after(&ended()).as_secs());
+                seconds.push(NextBackoffDelay::from((&mut backoff, &ended())).0.as_secs());
             }
             seconds
         }
@@ -387,13 +492,17 @@ mod tests {
 
     #[test]
     fn a_session_that_stood_restarts_the_sequence() {
-        let mut backoff = Backoff::new();
+        let mut backoff = Backoff::default();
         for _ in 0..6 {
-            backoff.after(&SessionEnd::never_connected());
+            let _ = NextBackoffDelay::from((&mut backoff, &SessionEnd::never_connected()));
         }
 
         assert_eq!(
-            backoff.after(&SessionEnd::held_for(Duration::from_secs(12 * 60))),
+            NextBackoffDelay::from((
+                &mut backoff,
+                &SessionEnd::held_for(Duration::from_secs(12 * 60))
+            ))
+            .0,
             Duration::from_secs(1)
         );
     }
@@ -484,9 +593,13 @@ mod tests {
             .expect("dial")
             .await
             .expect("connect");
-        let ended = Registration::register(&control, &DeviceId::new("desk-1"), "assertion")
-            .await
-            .expect_err("unentitled refusal");
+        let ended = RelayRegistrationRequest {
+            control: &control,
+            device_id: &DeviceId::new("desk-1"),
+            token: "assertion",
+        }
+        .await
+        .expect_err("unentitled refusal");
         assert!(matches!(ended, SessionEnd::Unentitled));
         server_task.await.expect("server");
 
@@ -496,9 +609,13 @@ mod tests {
             .expect("dial")
             .await
             .expect("connect");
-        let ended = Registration::register(&control, &DeviceId::new("desk-1"), "assertion")
-            .await
-            .expect_err("capacity refusal");
+        let ended = RelayRegistrationRequest {
+            control: &control,
+            device_id: &DeviceId::new("desk-1"),
+            token: "assertion",
+        }
+        .await
+        .expect_err("capacity refusal");
         assert!(matches!(ended, SessionEnd::Unregistered(_)));
         server_task.await.expect("server");
     }

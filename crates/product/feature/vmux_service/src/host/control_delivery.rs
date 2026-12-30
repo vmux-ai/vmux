@@ -72,8 +72,10 @@ pub struct ControlDeliveryTarget {
     uid: u32,
 }
 
-impl ControlDeliveryTarget {
-    pub fn for_binary(socket: PathBuf, binary: &std::path::Path) -> Result<Self, String> {
+impl TryFrom<(PathBuf, &std::path::Path)> for ControlDeliveryTarget {
+    type Error = String;
+
+    fn try_from((socket, binary): (PathBuf, &std::path::Path)) -> Result<Self, String> {
         Ok(Self {
             socket,
             requirement: CodeRequirement::for_binary(binary).map_err(|error| error.to_string())?,
@@ -144,7 +146,10 @@ fn configure(targets: Query<(), With<ControlDeliveryTarget>>, mut commands: Comm
     let result = super::daemon::DaemonBinary::current()
         .map_err(|error| error.to_string())
         .and_then(|binary| {
-            ControlDeliveryTarget::for_binary(crate::ServicePaths::current().socket(), &binary.0)
+            ControlDeliveryTarget::try_from((
+                crate::ServicePaths::current().socket(),
+                binary.0.as_path(),
+            ))
         });
     match result {
         Ok(target) => {

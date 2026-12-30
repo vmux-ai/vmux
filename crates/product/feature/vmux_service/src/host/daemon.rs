@@ -5,15 +5,13 @@ use bevy_ecs::prelude::Component;
 
 use vmux_profile::{Product, ServicePaths};
 
+use crate::storage::file::{CanonicalRemotePath, RemoteFileMetadata};
+
 #[derive(Component, Clone, Debug, Eq, PartialEq)]
 pub struct DaemonBinary(pub PathBuf);
 
-impl DaemonBinary {
-    pub fn current() -> std::io::Result<Self> {
-        Ok(Self::beside(&std::env::current_exe()?))
-    }
-
-    pub fn beside(exe: &Path) -> Self {
+impl From<&Path> for DaemonBinary {
+    fn from(exe: &Path) -> Self {
         let filename = exe.file_name().and_then(|name| name.to_str());
         if filename == Some("vmux_service") || filename == Some(Product::service_name()) {
             return Self(exe.to_path_buf());
@@ -22,7 +20,7 @@ impl DaemonBinary {
         if let Ok(bundle) = crate::bundle::AppBundle::try_from(exe) {
             return Self(
                 bundle
-                    .path()
+                    .0
                     .join("Contents")
                     .join("Library")
                     .join("LoginItems")
@@ -40,15 +38,39 @@ impl DaemonBinary {
     }
 }
 
-#[derive(Clone, Debug)]
+impl DaemonBinary {
+    pub fn current() -> std::io::Result<Self> {
+        Ok(Self::from(std::env::current_exe()?.as_path()))
+    }
+}
+
+#[derive(Clone, Debug, Eq)]
 pub struct DaemonIdentity(String);
+
+impl PartialEq for DaemonIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.trim() == other.0.trim()
+    }
+}
+
+impl From<&str> for DaemonIdentity {
+    fn from(text: &str) -> Self {
+        Self(text.to_string())
+    }
+}
+
+impl AsRef<str> for DaemonIdentity {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
 
 impl TryFrom<&Path> for DaemonIdentity {
     type Error = std::io::Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        let path = crate::storage::file::RemoteFs::canonicalize(path)?;
-        let metadata = crate::storage::file::RemoteFs::metadata(&path)?;
+        let path = CanonicalRemotePath::try_from(path)?.0;
+        let metadata = RemoteFileMetadata::try_from(path.as_path())?.0;
         let modified = metadata
             .modified()?
             .duration_since(UNIX_EPOCH)
@@ -63,21 +85,9 @@ impl TryFrom<&Path> for DaemonIdentity {
 }
 
 impl DaemonIdentity {
-    pub fn recorded(text: &str) -> Self {
-        Self(text.to_string())
-    }
-
     pub fn record(binary: &DaemonBinary) -> std::io::Result<()> {
         crate::storage::service::ServiceFs(&ServicePaths::current().identity())
-            .write(Self::try_from(binary.0.as_path())?.as_str())
-    }
-
-    pub fn matches(&self, other: &Self) -> bool {
-        self.0.trim() == other.0.trim()
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
+            .write(Self::try_from(binary.0.as_path())?.as_ref())
     }
 }
 
@@ -97,7 +107,7 @@ mod tests {
         dir.write_file("binary", b"newer").unwrap();
         let new_identity = DaemonIdentity::try_from(path.as_path()).expect("new identity");
 
-        assert!(!old_identity.matches(&new_identity));
+        assert_ne!(old_identity, new_identity);
     }
 
     #[test]
@@ -105,7 +115,7 @@ mod tests {
         let exe = PathBuf::from("/Applications/Vmux.app/Contents/MacOS/Vmux");
 
         assert_eq!(
-            DaemonBinary::beside(&exe).0.as_path(),
+            DaemonBinary::from(exe.as_path()).0.as_path(),
             Path::new(
                 "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service"
             )
@@ -118,7 +128,7 @@ mod tests {
             "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service",
         );
 
-        assert_eq!(DaemonBinary::beside(&exe).0, exe);
+        assert_eq!(DaemonBinary::from(exe.as_path()).0, exe);
     }
 
     #[test]
@@ -126,16 +136,20 @@ mod tests {
         let exe = PathBuf::from("/Users/x/repo/target/debug/vmux_desktop");
 
         assert_eq!(
-            DaemonBinary::beside(&exe).0.as_path(),
+            DaemonBinary::from(exe.as_path()).0.as_path(),
             Path::new("/Users/x/repo/target/debug/vmux_service")
         );
     }
 
     #[test]
     fn service_identity_match_requires_exact_record() {
-        assert!(
-            DaemonIdentity::recorded("a\n1\n2\n").matches(&DaemonIdentity::recorded("a\n1\n2"))
+        assert_eq!(
+            DaemonIdentity::from("a\n1\n2\n"),
+            DaemonIdentity::from("a\n1\n2")
         );
-        assert!(!DaemonIdentity::recorded("a\n1\n2").matches(&DaemonIdentity::recorded("a\n1\n3")));
+        assert_ne!(
+            DaemonIdentity::from("a\n1\n2"),
+            DaemonIdentity::from("a\n1\n3")
+        );
     }
 }

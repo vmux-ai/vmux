@@ -9,7 +9,7 @@ fn bundled_path_chooses_sm_app_service() {
     let exe = PathBuf::from(
         "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service",
     );
-    let binary = DaemonBinary::beside(&exe);
+    let binary = DaemonBinary::from(exe.as_path());
 
     assert!(matches!(
         Backend::for_binary(&binary),
@@ -20,7 +20,7 @@ fn bundled_path_chooses_sm_app_service() {
 #[test]
 fn unbundled_path_chooses_launchctl() {
     let exe = PathBuf::from("/Users/x/repo/target/debug/vmux_service");
-    let binary = DaemonBinary::beside(&exe);
+    let binary = DaemonBinary::from(exe.as_path());
 
     assert!(matches!(Backend::for_binary(&binary), Backend::Launchctl));
 }
@@ -31,7 +31,7 @@ fn sm_app_service_registration_plan_is_complete_and_ordered() {
         "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service",
     );
 
-    let binary = DaemonBinary::beside(&exe);
+    let binary = DaemonBinary::from(exe.as_path());
 
     assert_eq!(
         Backend::for_binary(&binary).registration_steps(),
@@ -49,7 +49,7 @@ fn sm_app_service_registration_plan_is_complete_and_ordered() {
 fn launchctl_registration_plan_uses_profile_agent() {
     let exe = PathBuf::from("/Users/x/repo/target/debug/vmux_service");
 
-    let binary = DaemonBinary::beside(&exe);
+    let binary = DaemonBinary::from(exe.as_path());
 
     assert_eq!(
         Backend::for_binary(&binary).registration_steps(),

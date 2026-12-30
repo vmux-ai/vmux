@@ -16,7 +16,6 @@ pub use crate::storage::authorization::{
 };
 pub(crate) use crate::storage::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 pub use crate::storage::credential::{AccountRelayCredential, AccountRelayCredentialIo};
-use crate::wake::ServiceWake;
 
 pub struct RemoteAuthorizationPlugin;
 
@@ -62,8 +61,8 @@ pub(crate) struct AuthorizationAuthority {
     last_sync_error: Option<String>,
 }
 
-impl AuthorizationAuthority {
-    pub(crate) fn new(path: PathBuf) -> Self {
+impl From<PathBuf> for AuthorizationAuthority {
+    fn from(path: PathBuf) -> Self {
         Self {
             path,
             disk_fingerprint: None,
@@ -73,34 +72,20 @@ impl AuthorizationAuthority {
     }
 }
 
-pub(crate) struct AuthorizationChannels(RemoteAuthorizationStore);
+#[derive(Bundle)]
+pub(crate) struct AuthorizationAuthorityBundle {
+    authority: AuthorizationAuthority,
+    generation: Generation<AuthorizationAuthority>,
+    pairing: PairingCredential,
+}
 
-impl AuthorizationChannels {
-    pub(crate) fn open(
-        wake: tokio::sync::mpsc::UnboundedSender<()>,
-    ) -> (RemoteAuthorizations, impl Bundle) {
-        Self(RemoteAuthorizationStore::current()).open_with_store(wake)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_store(store: RemoteAuthorizationStore) -> Self {
-        Self(store)
-    }
-
-    pub(crate) fn open_with_store(
-        self,
-        wake: tokio::sync::mpsc::UnboundedSender<()>,
-    ) -> (RemoteAuthorizations, impl Bundle) {
-        let (senders, receivers) = RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake));
-        (
-            senders,
-            (
-                AuthorizationAuthority::new(self.0.path),
-                Generation::<AuthorizationAuthority>::default(),
-                PairingCredential::default(),
-                receivers,
-            ),
-        )
+impl From<PathBuf> for AuthorizationAuthorityBundle {
+    fn from(path: PathBuf) -> Self {
+        Self {
+            authority: AuthorizationAuthority::from(path),
+            generation: Generation::<AuthorizationAuthority>::default(),
+            pairing: PairingCredential::default(),
+        }
     }
 }
 
@@ -395,8 +380,12 @@ mod tests {
             let directory = TempDir::new("vmux-svc-auth").unwrap();
             let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
             let (wake, _) = mpsc::unbounded_channel();
-            let (_client, bundle) =
-                AuthorizationChannels::with_store(store.clone()).open_with_store(wake);
+            let (_client, receivers) =
+                RemoteAuthorizations::open_with_waker(crate::wake::ServiceWake::waker(wake));
+            let bundle = (
+                AuthorizationAuthorityBundle::from(store.path.clone()),
+                receivers,
+            );
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),

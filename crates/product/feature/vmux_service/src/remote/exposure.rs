@@ -1,18 +1,15 @@
+use std::path::Path;
+
 use bevy_ecs::prelude::Component;
 
-use crate::RemotePaths;
-use crate::storage::file::RemoteFs;
+use crate::storage::file::RemoteFileText;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteExposure(pub bool);
 
-impl RemoteExposure {
-    pub fn current() -> Self {
-        Self::read(&RemotePaths::current().state())
-    }
-
-    fn read(path: &std::path::Path) -> Self {
-        Self(RemoteFs::read_to_string(path).is_ok_and(|state| state.trim() == "enabled"))
+impl From<&Path> for RemoteExposure {
+    fn from(path: &Path) -> Self {
+        Self(RemoteFileText::try_from(path).is_ok_and(|state| state.0.trim() == "enabled"))
     }
 }
 
@@ -26,10 +23,10 @@ mod tests {
     fn reads_exposure_marker() {
         let directory = TempDir::new("vmux-svc-exposure").unwrap();
         let path = directory.join("remote-state");
-        assert!(!RemoteExposure::read(&path).0);
+        assert!(!RemoteExposure::from(path.as_path()).0);
         directory.write_file("remote-state", b"disabled\n").unwrap();
-        assert!(!RemoteExposure::read(&path).0);
+        assert!(!RemoteExposure::from(path.as_path()).0);
         directory.write_file("remote-state", b"enabled\n").unwrap();
-        assert!(RemoteExposure::read(&path).0);
+        assert!(RemoteExposure::from(path.as_path()).0);
     }
 }

@@ -179,7 +179,14 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let (shutdown, shutdown_inbox) = mpsc::channel(1);
     let (exit, mut exit_inbox) = mpsc::channel(1);
     let process = ServiceProtocolHandle::from(Service::new(processes.clone()));
-    let runtime = ConnectionRuntime::new(processes, vec![process], shutdown, Instant::now());
+    let runtime = ConnectionRuntime {
+        processes,
+        protocols: vec![process],
+        shutdown,
+        started_at: Instant::now(),
+        observations: None,
+        admitted: false,
+    };
     let listener = tokio::spawn(
         ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),
     );
@@ -187,7 +194,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     loop {
         tokio::select! {
             Some(stream) = connection_inbox.recv() => {
-                clients.spawn(Connection::new(stream, runtime.clone()).into_future());
+                clients.spawn(Connection { stream, runtime: runtime.clone() }.into_future());
             }
             _ = exit_inbox.recv() => break,
         }

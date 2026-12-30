@@ -1,5 +1,7 @@
-use std::fmt::Write as _;
+use std::fmt;
+use std::future::{Future, IntoFuture};
 use std::io::Write as _;
+use std::pin::Pin;
 use std::time::Duration;
 
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
@@ -15,8 +17,10 @@ struct AttachStdin {
     guard: Option<RawStdinGuard>,
 }
 
-impl AttachStdin {
-    fn new() -> Result<Self, String> {
+impl TryFrom<()> for AttachStdin {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
         Ok(Self {
             guard: Some(EnteredRawStdin::try_from(())?.0),
         })
@@ -32,128 +36,113 @@ impl Drop for AttachStdin {
     }
 }
 
+struct StdoutWritten;
+
+impl From<&[u8]> for StdoutWritten {
+    fn from(bytes: &[u8]) -> Self {
+        let mut stdout = std::io::stdout().lock();
+        let _ = stdout.write_all(bytes);
+        let _ = stdout.flush();
+        Self
+    }
+}
+
 pub(super) struct AttachSession {
     pub(super) profile: Option<String>,
     pub(super) process_id: ProcessId,
 }
 
-impl AttachSession {
-    pub(super) async fn run(self) -> Result<(), String> {
-        let stdin = AttachStdin::new()?;
-        let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-        let conn = std::sync::Arc::new(
-            tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
-                .await
-                .map_err(|_| "timed out connecting to vmux_service".to_string())?
-                .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
-        );
-        let process_id = self.process_id;
-        for message in [
-            ClientMessage::AttachProcess { process_id },
-            ClientMessage::SubscribeProcessOutput {
-                process_id,
-                enabled: true,
-            },
-            ClientMessage::RequestSnapshot { process_id },
-        ] {
-            conn.send(&message)
-                .await
-                .map_err(|e| format!("cannot attach session: {e}"))?;
-        }
-        let (msg_tx, mut msg_rx) = tokio::sync::mpsc::unbounded_channel();
-        let recv_conn = std::sync::Arc::clone(&conn);
-        let recv_task = tokio::spawn(async move {
-            while let Ok(Some(message)) = recv_conn.recv().await {
-                if msg_tx.send(message).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut filter = AttachInputFilter {
-            prefix_pending: false,
-        };
-        loop {
-            tokio::select! {
-                incoming = msg_rx.recv() => match incoming {
-                    Some(ServiceMessage::ProcessOutput { process_id: id, data }) if id == process_id => {
-                        Self::write_stdout(&data);
-                    }
-                    Some(ServiceMessage::Snapshot { process_id: id, lines, cursor, .. }) if id == process_id => {
-                        let rendered = AttachSnapshotFormat { lines: &lines, cursor: &cursor }.render();
-                        Self::write_stdout(rendered.as_bytes());
-                    }
-                    Some(ServiceMessage::ProcessExited { process_id: id, .. }) if id == process_id => break,
-                    None => break,
-                    _ => {}
+impl IntoFuture for AttachSession {
+    type Output = Result<(), String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let stdin = AttachStdin::try_from(())?;
+            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+            let conn = std::sync::Arc::new(
+                tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+                    .await
+                    .map_err(|_| "timed out connecting to vmux_service".to_string())?
+                    .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
+            );
+            let process_id = self.process_id;
+            for message in [
+                ClientMessage::AttachProcess { process_id },
+                ClientMessage::SubscribeProcessOutput {
+                    process_id,
+                    enabled: true,
                 },
-                maybe_bytes = Self::read_stdin(&stdin) => {
-                    let Some(bytes) = maybe_bytes else { break; };
-                    let (forward, detach) = filter.process(&bytes);
-                    if !forward.is_empty()
-                        && conn.send(&ClientMessage::ProcessInput { process_id, data: forward }).await.is_err()
-                    {
-                        break;
-                    }
-                    if detach {
-                        let _ = conn.send(&ClientMessage::SubscribeProcessOutput { process_id, enabled: false }).await;
-                        let _ = conn.send(&ClientMessage::DetachProcess { process_id }).await;
+                ClientMessage::RequestSnapshot { process_id },
+            ] {
+                conn.send(&message)
+                    .await
+                    .map_err(|e| format!("cannot attach session: {e}"))?;
+            }
+            let (msg_tx, mut msg_rx) = tokio::sync::mpsc::unbounded_channel();
+            let recv_conn = std::sync::Arc::clone(&conn);
+            let recv_task = tokio::spawn(async move {
+                while let Ok(Some(message)) = recv_conn.recv().await {
+                    if msg_tx.send(message).is_err() {
                         break;
                     }
                 }
+            });
+            let mut filter = AttachInputFilter {
+                prefix_pending: false,
+            };
+            loop {
+                tokio::select! {
+                    incoming = msg_rx.recv() => match incoming {
+                        Some(ServiceMessage::ProcessOutput { process_id: id, data }) if id == process_id => {
+                            let _ = StdoutWritten::from(data.as_slice());
+                        }
+                        Some(ServiceMessage::Snapshot { process_id: id, lines, cursor, .. }) if id == process_id => {
+                            let rendered = AttachSnapshotFormat { lines: &lines, cursor: &cursor }.to_string();
+                            let _ = StdoutWritten::from(rendered.as_bytes());
+                        }
+                        Some(ServiceMessage::ProcessExited { process_id: id, .. }) if id == process_id => break,
+                        None => break,
+                        _ => {}
+                    },
+                    maybe_bytes = async {
+                        let guard = stdin.guard.as_ref()?;
+                        RawStdinRead::from(guard).0.await
+                    } => {
+                        let Some(bytes) = maybe_bytes else { break; };
+                        let FilteredAttachInput { forward, detach } =
+                            FilteredAttachInput::from((&mut filter, bytes.as_slice()));
+                        if !forward.is_empty()
+                            && conn.send(&ClientMessage::ProcessInput { process_id, data: forward }).await.is_err()
+                        {
+                            break;
+                        }
+                        if detach {
+                            let _ = conn.send(&ClientMessage::SubscribeProcessOutput { process_id, enabled: false }).await;
+                            let _ = conn.send(&ClientMessage::DetachProcess { process_id }).await;
+                            break;
+                        }
+                    }
+                }
             }
-        }
-        recv_task.abort();
-        Ok(())
-    }
-
-    async fn read_stdin(stdin: &AttachStdin) -> Option<Vec<u8>> {
-        let guard = stdin.guard.as_ref()?;
-        RawStdinRead::from(guard).0.await
-    }
-
-    fn write_stdout(bytes: &[u8]) {
-        let mut stdout = std::io::stdout().lock();
-        let _ = stdout.write_all(bytes);
-        let _ = stdout.flush();
+            recv_task.abort();
+            Ok(())
+        })
     }
 }
 
-pub(super) struct AttachSnapshotFormat<'a> {
-    pub(super) lines: &'a [TermLine],
-    pub(super) cursor: &'a TermCursor,
+struct SgrSequence<'a> {
+    fg: &'a TermColor,
+    bg: &'a TermColor,
+    flags: u16,
 }
 
-impl AttachSnapshotFormat<'_> {
-    pub(super) fn render(self) -> String {
-        let mut out = String::from("\x1b[2J\x1b[H");
-        for (row_idx, line) in self.lines.iter().enumerate() {
-            let _ = write!(out, "\x1b[{};1H", row_idx + 1);
-            for span in &line.spans {
-                Self::write_sgr(&mut out, &span.fg, &span.bg, span.flags);
-                out.push_str(&span.text);
-            }
-            out.push_str("\x1b[0m\x1b[K");
+impl fmt::Display for SgrSequence<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if *self.fg == TermColor::Default && *self.bg == TermColor::Default && self.flags == 0 {
+            return f.write_str("\x1b[0m");
         }
-        let vis = if self.cursor.visible {
-            "\x1b[?25h"
-        } else {
-            "\x1b[?25l"
-        };
-        let _ = write!(
-            out,
-            "{vis}\x1b[{};{}H",
-            self.cursor.row + 1,
-            self.cursor.col + 1
-        );
-        out
-    }
-
-    fn write_sgr(out: &mut String, fg: &TermColor, bg: &TermColor, flags: u16) {
-        if *fg == TermColor::Default && *bg == TermColor::Default && flags == 0 {
-            out.push_str("\x1b[0m");
-            return;
-        }
-        out.push_str("\x1b[0");
+        f.write_str("\x1b[0")?;
         for (bit, code) in [
             (FLAG_BOLD, "1"),
             (FLAG_DIM, "2"),
@@ -162,41 +151,63 @@ impl AttachSnapshotFormat<'_> {
             (FLAG_INVERSE, "7"),
             (FLAG_STRIKETHROUGH, "9"),
         ] {
-            if flags & bit != 0 {
-                let _ = write!(out, ";{code}");
+            if self.flags & bit != 0 {
+                write!(f, ";{code}")?;
             }
         }
-        match *fg {
+        match *self.fg {
             TermColor::Default => {}
-            TermColor::Indexed(i) if i < 8 => {
-                let _ = write!(out, ";{}", 30 + i);
-            }
-            TermColor::Indexed(i) if i < 16 => {
-                let _ = write!(out, ";{}", 90 + (i - 8));
-            }
-            TermColor::Indexed(i) => {
-                let _ = write!(out, ";38;5;{i}");
-            }
-            TermColor::Rgb(r, g, b) => {
-                let _ = write!(out, ";38;2;{r};{g};{b}");
-            }
+            TermColor::Indexed(i) if i < 8 => write!(f, ";{}", 30 + i)?,
+            TermColor::Indexed(i) if i < 16 => write!(f, ";{}", 90 + (i - 8))?,
+            TermColor::Indexed(i) => write!(f, ";38;5;{i}")?,
+            TermColor::Rgb(r, g, b) => write!(f, ";38;2;{r};{g};{b}")?,
         }
-        match *bg {
+        match *self.bg {
             TermColor::Default => {}
-            TermColor::Indexed(i) if i < 8 => {
-                let _ = write!(out, ";{}", 40 + i);
-            }
-            TermColor::Indexed(i) if i < 16 => {
-                let _ = write!(out, ";{}", 100 + (i - 8));
-            }
-            TermColor::Indexed(i) => {
-                let _ = write!(out, ";48;5;{i}");
-            }
-            TermColor::Rgb(r, g, b) => {
-                let _ = write!(out, ";48;2;{r};{g};{b}");
-            }
+            TermColor::Indexed(i) if i < 8 => write!(f, ";{}", 40 + i)?,
+            TermColor::Indexed(i) if i < 16 => write!(f, ";{}", 100 + (i - 8))?,
+            TermColor::Indexed(i) => write!(f, ";48;5;{i}")?,
+            TermColor::Rgb(r, g, b) => write!(f, ";48;2;{r};{g};{b}")?,
         }
-        out.push('m');
+        f.write_str("m")
+    }
+}
+
+pub(super) struct AttachSnapshotFormat<'a> {
+    pub(super) lines: &'a [TermLine],
+    pub(super) cursor: &'a TermCursor,
+}
+
+impl fmt::Display for AttachSnapshotFormat<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("\x1b[2J\x1b[H")?;
+        for (row_idx, line) in self.lines.iter().enumerate() {
+            write!(f, "\x1b[{};1H", row_idx + 1)?;
+            for span in &line.spans {
+                write!(
+                    f,
+                    "{}{}",
+                    SgrSequence {
+                        fg: &span.fg,
+                        bg: &span.bg,
+                        flags: span.flags,
+                    },
+                    span.text
+                )?;
+            }
+            f.write_str("\x1b[0m\x1b[K")?;
+        }
+        let vis = if self.cursor.visible {
+            "\x1b[?25h"
+        } else {
+            "\x1b[?25l"
+        };
+        write!(
+            f,
+            "{vis}\x1b[{};{}H",
+            self.cursor.row + 1,
+            self.cursor.col + 1
+        )
     }
 }
 
@@ -204,26 +215,37 @@ pub(super) struct AttachInputFilter {
     pub(super) prefix_pending: bool,
 }
 
-impl AttachInputFilter {
-    pub(super) fn process(&mut self, bytes: &[u8]) -> (Vec<u8>, bool) {
-        let mut out = Vec::with_capacity(bytes.len());
+struct FilteredAttachInput {
+    forward: Vec<u8>,
+    detach: bool,
+}
+
+impl From<(&mut AttachInputFilter, &[u8])> for FilteredAttachInput {
+    fn from((filter, bytes): (&mut AttachInputFilter, &[u8])) -> Self {
+        let mut forward = Vec::with_capacity(bytes.len());
         for &byte in bytes {
-            if self.prefix_pending {
-                self.prefix_pending = false;
+            if filter.prefix_pending {
+                filter.prefix_pending = false;
                 if byte == b'd' {
-                    return (out, true);
+                    return Self {
+                        forward,
+                        detach: true,
+                    };
                 }
-                out.push(0x02);
+                forward.push(0x02);
                 if byte != 0x02 {
-                    out.push(byte);
+                    forward.push(byte);
                 }
             } else if byte == 0x02 {
-                self.prefix_pending = true;
+                filter.prefix_pending = true;
             } else {
-                out.push(byte);
+                forward.push(byte);
             }
         }
-        (out, false)
+        Self {
+            forward,
+            detach: false,
+        }
     }
 }
 
@@ -263,7 +285,7 @@ mod tests {
             lines: &lines,
             cursor: &cursor,
         }
-        .render();
+        .to_string();
         assert!(!rendered.contains('\n'));
         assert!(rendered.starts_with("\x1b[2J\x1b[H\x1b[1;1H"));
         assert!(rendered.contains("\x1b[0;1;32m$ "));
@@ -275,12 +297,16 @@ mod tests {
         let mut filter = AttachInputFilter {
             prefix_pending: false,
         };
-        assert_eq!(filter.process(&[0x02]), (Vec::new(), false));
+        let first = FilteredAttachInput::from((&mut filter, [0x02].as_slice()));
+        assert_eq!((first.forward, first.detach), (Vec::new(), false));
         assert!(filter.prefix_pending);
-        assert_eq!(filter.process(b"d"), (Vec::new(), true));
+        let second = FilteredAttachInput::from((&mut filter, b"d".as_slice()));
+        assert_eq!((second.forward, second.detach), (Vec::new(), true));
         assert!(!filter.prefix_pending);
 
-        assert_eq!(filter.process(&[0x02, b'x']), (vec![0x02, b'x'], false));
-        assert_eq!(filter.process(&[0x02, 0x02]), (vec![0x02], false));
+        let third = FilteredAttachInput::from((&mut filter, [0x02, b'x'].as_slice()));
+        assert_eq!((third.forward, third.detach), (vec![0x02, b'x'], false));
+        let fourth = FilteredAttachInput::from((&mut filter, [0x02, 0x02].as_slice()));
+        assert_eq!((fourth.forward, fourth.detach), (vec![0x02], false));
     }
 }

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -14,13 +15,18 @@ use vmux_transport::{Executor, Register, Wake};
 use crate::AccountRelayCredential;
 use crate::remote::authorization::RemoteAuthorizations;
 use crate::remote::exposure::RemoteExposure;
-use crate::remote::quic::{RemoteState, SessionEnded, SessionPublisher, SessionStarted};
+use crate::remote::quic::{
+    RemoteState, SessionEnded, SessionPublisher, SessionSenders, SessionStarted, UnentitledCleared,
+};
+use crate::storage::credential::CurrentAccountRelayCredential;
+use crate::storage::file::RemoteFileRemoved;
+use crate::wake::ServiceWake;
 
 pub(crate) struct RemotePlugin;
 
 impl Plugin for RemotePlugin {
     fn build(&self, app: &mut App) {
-        SessionPublisher::add_channels(app);
+        SessionSenders::add_channels(app);
         app.add_plugins((
             super::authorization::RemoteAuthorizationPlugin,
             super::client_operation::ClientOperationPlugin,
@@ -157,8 +163,8 @@ fn retire(
                 .any(|session| session.parent() == owner.parent())
         {
             if stale_credential {
-                publisher.0.clear_unentitled();
-            } else if publisher.0.unentitled()
+                let _ = UnentitledCleared::from(&publisher.0);
+            } else if publisher.0.unentitled.load(Ordering::Acquire)
                 && let Some(credential) = credential
             {
                 commands
@@ -182,11 +188,13 @@ fn start(
             continue;
         }
         let legacy = crate::RemotePaths::current();
-        let _ = crate::storage::file::RemoteFs::remove_file(&legacy.relay_token());
-        let requested = RemoteExposure::current();
+        let _ = RemoteFileRemoved::try_from(legacy.relay_token().as_path());
+        let requested = RemoteExposure::from(legacy.state().as_path());
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
-        let (sessions, session_channels) = SessionPublisher::channel(wake.0.clone());
+        let (session_senders, session_channels) =
+            SessionSenders::open_with_waker(ServiceWake::waker(wake.0.clone()));
+        let sessions = SessionPublisher::from((session_senders, wake.0.clone()));
         let epoch = uuid::Uuid::new_v4();
         let (observation, _) = watch::channel(RemoteObservation {
             epoch,
@@ -209,7 +217,7 @@ fn start(
             Requested(requested.0),
             ObservationSource(observation),
         ));
-        if let Some(credential) = AccountRelayCredential::read_current() {
+        if let Some(credential) = CurrentAccountRelayCredential::from(()).0 {
             commands.entity(entity).insert(credential);
         }
     }
@@ -224,21 +232,21 @@ fn read(
     )>,
     mut commands: Commands,
 ) {
-    let exposed = RemoteExposure::current().0;
-    let current = AccountRelayCredential::read_current();
+    let exposed = RemoteExposure::from(crate::RemotePaths::current().state().as_path()).0;
+    let current = CurrentAccountRelayCredential::from(()).0;
     for (entity, mut requested, previous, publisher) in &mut requested {
         requested.0 = exposed;
         match (&current, previous) {
             (Some(next), Some(existing)) if existing == next => {}
             (Some(next), _) => {
-                publisher.0.clear_unentitled();
+                let _ = UnentitledCleared::from(&publisher.0);
                 commands
                     .entity(entity)
                     .insert(next.clone())
                     .remove::<UnentitledAssertion>();
             }
             (None, Some(_)) => {
-                publisher.0.clear_unentitled();
+                let _ = UnentitledCleared::from(&publisher.0);
                 commands
                     .entity(entity)
                     .remove::<AccountRelayCredential>()
@@ -270,7 +278,7 @@ fn refresh(
         *exposure = current;
         if !current.0 {
             liveness.0.send_replace(false);
-            publisher.0.clear_unentitled();
+            let _ = UnentitledCleared::from(&publisher.0);
             commands.entity(entity).remove::<UnentitledAssertion>();
         }
         tracing::info!(enabled = current.0, "remote quic: exposure changed");
@@ -361,10 +369,12 @@ fn dispatch(
         let dial_liveness = liveness.0.clone();
         let task = executor.0.spawn(async move {
             let sessions = dial_state.sessions.clone();
-            super::quic_dialer::RemoteDialer(dial_state)
-                .dial(dial_liveness)
-                .await;
-            sessions.notify_wake();
+            super::quic_dialer::RemoteDialer {
+                state: dial_state,
+                liveness: dial_liveness,
+            }
+            .await;
+            let _ = sessions.wake.send(());
         });
         commands.entity(entity).insert(TokioTask::new(task));
     }
@@ -425,9 +435,9 @@ fn observe(
             continue;
         };
         let phase = if exposure.0 {
-            if publisher.0.registered() {
+            if publisher.0.registered.load(Ordering::Acquire) {
                 RemotePhase::Enabled
-            } else if publisher.0.unentitled() {
+            } else if publisher.0.unentitled.load(Ordering::Acquire) {
                 RemotePhase::Unentitled
             } else {
                 RemotePhase::Starting

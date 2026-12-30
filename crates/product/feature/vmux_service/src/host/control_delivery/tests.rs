@@ -59,7 +59,7 @@ impl Fixture {
         let mut sender = App::new();
         sender.world_mut().spawn((
             Name::new("Control delivery target"),
-            ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap(),
+            ControlDeliveryTarget::try_from((socket.clone(), binary.as_path())).unwrap(),
         ));
         sender.add_plugins((
             vmux_job::JobsPlugin,

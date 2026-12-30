@@ -26,11 +26,11 @@ fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
         ("release", &dev_binary, false),
         ("release", &plain_binary, false),
     ] {
-        let binary = DaemonBinary::beside(exe);
+        let binary = DaemonBinary::from(exe.as_path());
 
         assert_eq!(Backend::requires_registration(&binary, profile), expected);
     }
-    let bundled = DaemonBinary::beside(&main_app);
+    let bundled = DaemonBinary::from(main_app.as_path());
     for (name, value) in [
         ("VMUX_DATA_DIR", "/tmp/copied workspace"),
         ("VMUX_TEST", "1"),

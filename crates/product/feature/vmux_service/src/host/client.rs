@@ -4,11 +4,14 @@ use bevy_ecs::prelude::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
+use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_transport::service::{ServiceCodec, ServiceConnection};
 
 use super::supervisor::RunningDaemon;
+
+const MAX_MESSAGES_PER_DRAIN: usize = 128;
 
 #[derive(Component)]
 pub(super) struct ServiceClient(pub(super) ServiceHandle);
@@ -25,34 +28,36 @@ struct ServiceIdentityCheck<'a> {
     pid: i32,
 }
 
-impl ServiceIdentityCheck<'_> {
-    fn matches_current(&self) -> bool {
+struct ServiceIdentityMatches(bool);
+
+impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
+    fn from(check: ServiceIdentityCheck<'_>) -> Self {
         let current_identity = match DaemonBinary::current()
             .and_then(|daemon| DaemonIdentity::try_from(daemon.0.as_path()))
         {
             Ok(identity) => identity,
             Err(e) => {
                 tracing::error!(error = %e, "failed to identify current executable");
-                ServiceRuntimeFiles::remove(self.paths);
-                return false;
+                ServiceRuntimeFiles::remove(check.paths);
+                return Self(false);
             }
         };
         let service_identity =
-            match crate::storage::service::ServiceFs(&self.paths.identity()).read_to_string() {
-                Ok(identity) => DaemonIdentity::recorded(&identity),
+            match crate::storage::service::ServiceFs(&check.paths.identity()).read_to_string() {
+                Ok(identity) => DaemonIdentity::from(identity.as_str()),
                 Err(_) => {
                     tracing::warn!("service identity missing, cleaning up");
-                    ServiceRuntimeFiles::remove(self.paths);
-                    return false;
+                    ServiceRuntimeFiles::remove(check.paths);
+                    return Self(false);
                 }
             };
-        if !service_identity.matches(&current_identity) {
+        if service_identity != current_identity {
             tracing::warn!(
-                pid = self.pid,
+                pid = check.pid,
                 "service identity mismatch, replacing running daemon"
             );
-            let outcome = RunningDaemon::new(self.pid).replace(|| {
-                let mut stream = ConnectedLocalStream::try_from(self.sock)?.0;
+            let outcome = RunningDaemon::new(check.pid).replace(|| {
+                let mut stream = ConnectedLocalStream::try_from(check.sock)?.0;
                 let _ = LocalWriteTimeout::try_from((
                     &stream,
                     Some(std::time::Duration::from_millis(500)),
@@ -60,16 +65,16 @@ impl ServiceIdentityCheck<'_> {
                 ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");
-            ServiceRuntimeFiles::remove(self.paths);
-            return false;
+            ServiceRuntimeFiles::remove(check.paths);
+            return Self(false);
         }
-        true
+        Self(true)
     }
 }
 
 pub(super) struct ServiceHandle {
-    cmd_tx: tokio::sync::mpsc::UnboundedSender<ClientMessage>,
-    msg_rx: std::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>>,
+    pub(super) cmd_tx: mpsc::UnboundedSender<ClientMessage>,
+    msg_rx: std::sync::Mutex<mpsc::UnboundedReceiver<ServiceMessage>>,
     notifier: ServiceNotifier,
     _runtime: vmux_ecs::TokioRuntime,
 }
@@ -83,16 +88,65 @@ struct ServiceNotifier {
     disconnected: Arc<AtomicBool>,
 }
 
-impl ServiceNotifier {
-    fn new(wake: Option<ServiceWake>) -> Self {
+impl From<Option<ServiceWake>> for ServiceNotifier {
+    fn from(wake: Option<ServiceWake>) -> Self {
         Self {
             wake,
             pending: Arc::new(AtomicBool::new(false)),
             disconnected: Arc::new(AtomicBool::new(false)),
         }
     }
+}
 
-    #[cfg(test)]
+struct NotifierWoke;
+
+impl From<&ServiceNotifier> for NotifierWoke {
+    fn from(notifier: &ServiceNotifier) -> Self {
+        if let Some(wake) = &notifier.wake
+            && !notifier.pending.swap(true, Ordering::AcqRel)
+        {
+            wake.wake_by_ref();
+        }
+        Self
+    }
+}
+
+struct NotifierDisconnected;
+
+impl From<&ServiceNotifier> for NotifierDisconnected {
+    fn from(notifier: &ServiceNotifier) -> Self {
+        notifier.disconnected.store(true, Ordering::Release);
+        let _ = NotifierWoke::from(notifier);
+        Self
+    }
+}
+
+struct NotifierForwarded(bool);
+
+impl
+    From<(
+        &ServiceNotifier,
+        &mpsc::UnboundedSender<ServiceMessage>,
+        ServiceMessage,
+    )> for NotifierForwarded
+{
+    fn from(
+        (notifier, sender, message): (
+            &ServiceNotifier,
+            &mpsc::UnboundedSender<ServiceMessage>,
+            ServiceMessage,
+        ),
+    ) -> Self {
+        if sender.send(message).is_err() {
+            return Self(false);
+        }
+        let _ = NotifierWoke::from(notifier);
+        Self(true)
+    }
+}
+
+#[cfg(test)]
+impl ServiceNotifier {
     fn disconnected() -> Self {
         Self {
             wake: None,
@@ -101,52 +155,57 @@ impl ServiceNotifier {
         }
     }
 
-    fn forward(
-        &self,
-        sender: &tokio::sync::mpsc::UnboundedSender<ServiceMessage>,
-        message: ServiceMessage,
-    ) -> bool {
-        if sender.send(message).is_err() {
-            return false;
-        }
-        self.wake();
-        true
-    }
-
-    fn disconnect(&self) {
-        self.disconnected.store(true, Ordering::Release);
-        self.wake();
-    }
-
-    fn clear_pending(&self) {
-        self.pending.store(false, Ordering::Release);
-    }
-
-    fn take_disconnected(&self) -> bool {
-        self.disconnected.swap(false, Ordering::AcqRel)
-    }
-
-    #[cfg(test)]
     fn drained(&self) -> bool {
-        self.clear_pending();
-        self.take_disconnected()
-    }
-
-    fn wake(&self) {
-        if let Some(wake) = &self.wake
-            && !self.pending.swap(true, Ordering::AcqRel)
-        {
-            wake.wake_by_ref();
-        }
+        self.pending.store(false, Ordering::Release);
+        self.disconnected.swap(false, Ordering::AcqRel)
     }
 }
 
-impl ServiceHandle {
-    const MAX_MESSAGES_PER_DRAIN: usize = 128;
+pub(super) struct ServiceRunning(pub(super) bool);
 
-    pub(super) fn connect(wake: Option<ServiceWake>) -> Option<Self> {
-        if !Self::service_running() {
-            return None;
+impl From<()> for ServiceRunning {
+    fn from((): ()) -> Self {
+        let paths = ServicePaths::current();
+        let sock = paths.socket();
+        if !sock.exists() || !DaemonLockLive::from(DaemonLockProbe(&paths)).0 {
+            return Self(false);
+        }
+        let pid_str = match crate::storage::service::ServiceFs(&paths.pid()).read_to_string() {
+            Ok(s) => s,
+            Err(_) => {
+                tracing::warn!("socket exists but no PID file, cleaning up");
+                ServiceRuntimeFiles::remove(&paths);
+                return Self(false);
+            }
+        };
+        let Ok(pid) = pid_str.trim().parse::<i32>() else {
+            tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
+            ServiceRuntimeFiles::remove(&paths);
+            return Self(false);
+        };
+        if !RunningDaemon::new(pid).is_alive() {
+            tracing::warn!(pid, "stale or invalid service — cleaning up");
+            ServiceRuntimeFiles::remove(&paths);
+            return Self(false);
+        }
+
+        Self(
+            ServiceIdentityMatches::from(ServiceIdentityCheck {
+                paths: &paths,
+                sock: &sock,
+                pid,
+            })
+            .0,
+        )
+    }
+}
+
+pub(super) struct ConnectedServiceHandle(pub(super) Option<ServiceHandle>);
+
+impl From<Option<ServiceWake>> for ConnectedServiceHandle {
+    fn from(wake: Option<ServiceWake>) -> Self {
+        if !ServiceRunning::from(()).0 {
+            return Self(None);
         }
 
         let runtime = vmux_ecs::TokioRuntime::new();
@@ -163,19 +222,17 @@ impl ServiceHandle {
             Ok(Ok(connection)) => Arc::new(connection),
             Ok(Err(error)) => {
                 tracing::error!(%error, "service connect failed");
-                return None;
+                return Self(None);
             }
             Err(_) => {
                 tracing::error!("service connect timed out");
-                return None;
+                return Self(None);
             }
         };
 
-        let (command_sender, mut command_receiver) =
-            tokio::sync::mpsc::unbounded_channel::<ClientMessage>();
-        let (message_sender, message_receiver) =
-            tokio::sync::mpsc::unbounded_channel::<ServiceMessage>();
-        let notifier = ServiceNotifier::new(wake);
+        let (command_sender, mut command_receiver) = mpsc::unbounded_channel::<ClientMessage>();
+        let (message_sender, message_receiver) = mpsc::unbounded_channel::<ServiceMessage>();
+        let notifier = ServiceNotifier::from(wake);
 
         let read_connection = Arc::clone(&connection);
         let reader_notifier = notifier.clone();
@@ -183,7 +240,8 @@ impl ServiceHandle {
             loop {
                 match read_connection.recv().await {
                     Ok(Some(message)) => {
-                        if !reader_notifier.forward(&message_sender, message) {
+                        if !NotifierForwarded::from((&reader_notifier, &message_sender, message)).0
+                        {
                             break;
                         }
                     }
@@ -191,75 +249,42 @@ impl ServiceHandle {
                     Err(_) => break,
                 }
             }
-            reader_notifier.disconnect();
+            let _ = NotifierDisconnected::from(&reader_notifier);
         });
 
         let writer_notifier = notifier.clone();
         handle.spawn(async move {
             while let Some(message) = command_receiver.recv().await {
                 if connection.send(&message).await.is_err() {
-                    writer_notifier.disconnect();
+                    let _ = NotifierDisconnected::from(&writer_notifier);
                     break;
                 }
             }
         });
 
-        Some(Self {
+        Self(Some(ServiceHandle {
             cmd_tx: command_sender,
             msg_rx: std::sync::Mutex::new(message_receiver),
             notifier,
             _runtime: runtime,
-        })
+        }))
     }
+}
 
-    pub(super) fn service_running() -> bool {
-        let paths = ServicePaths::current();
-        let sock = paths.socket();
-        if !sock.exists() || !DaemonLockProbe(&paths).is_live() {
-            return false;
-        }
-        let pid_str = match crate::storage::service::ServiceFs(&paths.pid()).read_to_string() {
-            Ok(s) => s,
-            Err(_) => {
-                tracing::warn!("socket exists but no PID file, cleaning up");
-                ServiceRuntimeFiles::remove(&paths);
-                return false;
-            }
-        };
-        let Ok(pid) = pid_str.trim().parse::<i32>() else {
-            tracing::warn!(pid_file = ?pid_str.trim(), "invalid PID file content");
-            ServiceRuntimeFiles::remove(&paths);
-            return false;
-        };
-        if !RunningDaemon::new(pid).is_alive() {
-            tracing::warn!(pid, "stale or invalid service — cleaning up");
-            ServiceRuntimeFiles::remove(&paths);
-            return false;
-        }
-
-        ServiceIdentityCheck {
-            paths: &paths,
-            sock: &sock,
-            pid,
-        }
-        .matches_current()
+impl From<&ServiceHandle> for ServiceDrain {
+    fn from(handle: &ServiceHandle) -> Self {
+        let mut rx = handle.msg_rx.lock().unwrap();
+        handle.notifier.pending.store(false, Ordering::Release);
+        Self::from((&mut *rx, handle.notifier.disconnected.as_ref()))
     }
+}
 
-    pub(super) fn send(&self, msg: ClientMessage) -> bool {
-        self.cmd_tx.send(msg).is_ok()
-    }
-
-    pub(super) fn drain_with_status(&self) -> ServiceDrain {
-        let mut rx = self.msg_rx.lock().unwrap();
-        self.notifier.clear_pending();
-        ServiceDrain::read_with(&mut rx, || self.notifier.take_disconnected())
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl ServiceHandle {
     pub(crate) fn disconnected() -> Self {
-        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         drop(cmd_rx);
-        let (_msg_tx, msg_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_msg_tx, msg_rx) = mpsc::unbounded_channel();
         Self {
             cmd_tx,
             msg_rx: std::sync::Mutex::new(msg_rx),
@@ -271,13 +296,15 @@ impl ServiceHandle {
 
 struct DaemonLockProbe<'a>(&'a ServicePaths);
 
-impl DaemonLockProbe<'_> {
-    fn is_live(&self) -> bool {
-        match crate::storage::service::ServiceFs(&self.0.daemon_lock()).open_nonblocking_lock() {
+struct DaemonLockLive(bool);
+
+impl From<DaemonLockProbe<'_>> for DaemonLockLive {
+    fn from(probe: DaemonLockProbe<'_>) -> Self {
+        match crate::storage::service::ServiceFs(&probe.0.daemon_lock()).open_nonblocking_lock() {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
-                ServiceRuntimeFiles::remove(self.0);
-                false
+                ServiceRuntimeFiles::remove(probe.0);
+                Self(false)
             }
             Ok(Some(lock)) => {
                 if crate::storage::service::ServiceLockFile(&lock)
@@ -285,28 +312,27 @@ impl DaemonLockProbe<'_> {
                     .unwrap_or(false)
                 {
                     tracing::warn!("socket exists but daemon lock is unheld — cleaning up");
-                    ServiceRuntimeFiles::remove(self.0);
-                    false
+                    ServiceRuntimeFiles::remove(probe.0);
+                    Self(false)
                 } else {
-                    true
+                    Self(true)
                 }
             }
-            Err(_) => true,
+            Err(_) => Self(true),
         }
     }
 }
 
-impl ServiceDrain {
-    fn read_with(
-        rx: &mut tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>,
-        take_disconnected: impl FnOnce() -> bool,
+impl From<(&mut mpsc::UnboundedReceiver<ServiceMessage>, &AtomicBool)> for ServiceDrain {
+    fn from(
+        (rx, disconnected): (&mut mpsc::UnboundedReceiver<ServiceMessage>, &AtomicBool),
     ) -> Self {
-        let mut messages = Vec::with_capacity(ServiceHandle::MAX_MESSAGES_PER_DRAIN);
-        for _ in 0..ServiceHandle::MAX_MESSAGES_PER_DRAIN {
+        let mut messages = Vec::with_capacity(MAX_MESSAGES_PER_DRAIN);
+        for _ in 0..MAX_MESSAGES_PER_DRAIN {
             let Ok(message) = rx.try_recv() else {
                 return Self {
                     messages,
-                    disconnected: take_disconnected(),
+                    disconnected: disconnected.swap(false, Ordering::AcqRel),
                     capped: false,
                 };
             };
@@ -318,14 +344,6 @@ impl ServiceDrain {
             capped: true,
         }
     }
-
-    #[cfg(test)]
-    fn read(
-        rx: &mut tokio::sync::mpsc::UnboundedReceiver<ServiceMessage>,
-        disconnected: bool,
-    ) -> Self {
-        Self::read_with(rx, || disconnected)
-    }
 }
 
 #[cfg(test)]
@@ -336,22 +354,30 @@ mod tests {
 
     #[test]
     fn forwarding_burst_wakes_consumer_once_until_drain() {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::unbounded_channel();
         let (wake, wakes) = JobWake::channel(16);
-        let notifier = ServiceNotifier::new(Some(wake.0));
+        let notifier = ServiceNotifier::from(Some(wake.0));
 
-        assert!(notifier.forward(
-            &tx,
-            ServiceMessage::ProcessList {
-                processes: Vec::new(),
-            },
-        ));
-        assert!(notifier.forward(
-            &tx,
-            ServiceMessage::ProcessList {
-                processes: Vec::new(),
-            },
-        ));
+        assert!(
+            NotifierForwarded::from((
+                &notifier,
+                &tx,
+                ServiceMessage::ProcessList {
+                    processes: Vec::new(),
+                },
+            ))
+            .0
+        );
+        assert!(
+            NotifierForwarded::from((
+                &notifier,
+                &tx,
+                ServiceMessage::ProcessList {
+                    processes: Vec::new(),
+                },
+            ))
+            .0
+        );
 
         assert!(matches!(
             rx.try_recv(),
@@ -364,32 +390,34 @@ mod tests {
         assert_eq!(wakes.try_iter().count(), 1);
 
         assert!(!notifier.drained());
-        assert!(notifier.forward(
-            &tx,
-            ServiceMessage::ProcessList {
-                processes: Vec::new(),
-            },
-        ));
+        assert!(
+            NotifierForwarded::from((
+                &notifier,
+                &tx,
+                ServiceMessage::ProcessList {
+                    processes: Vec::new(),
+                },
+            ))
+            .0
+        );
 
         assert_eq!(wakes.try_iter().count(), 1);
     }
 
     #[test]
     fn service_message_drain_leaves_excess_messages_for_later_frames() {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        for _ in 0..=ServiceHandle::MAX_MESSAGES_PER_DRAIN {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        for _ in 0..=MAX_MESSAGES_PER_DRAIN {
             tx.send(ServiceMessage::ProcessList {
                 processes: Vec::new(),
             })
             .expect("service message should queue");
         }
 
-        let drained = ServiceDrain::read(&mut rx, false);
+        let disconnected = AtomicBool::new(false);
+        let drained = ServiceDrain::from((&mut rx, &disconnected));
 
-        assert_eq!(
-            drained.messages.len(),
-            ServiceHandle::MAX_MESSAGES_PER_DRAIN
-        );
+        assert_eq!(drained.messages.len(), MAX_MESSAGES_PER_DRAIN);
         assert!(
             drained.capped,
             "hitting the cap must report capped so the caller re-wakes"
@@ -399,7 +427,7 @@ mod tests {
 
     #[test]
     fn service_message_drain_reports_not_capped_when_drained_dry() {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::unbounded_channel();
         for _ in 0..3 {
             tx.send(ServiceMessage::ProcessList {
                 processes: Vec::new(),
@@ -407,7 +435,8 @@ mod tests {
             .expect("service message should queue");
         }
 
-        let drained = ServiceDrain::read(&mut rx, false);
+        let disconnected = AtomicBool::new(false);
+        let drained = ServiceDrain::from((&mut rx, &disconnected));
 
         assert_eq!(drained.messages.len(), 3);
         assert!(!drained.disconnected);
@@ -417,9 +446,10 @@ mod tests {
 
     #[test]
     fn service_message_drain_reports_disconnect() {
-        let (_tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let (_tx, mut rx) = mpsc::unbounded_channel();
 
-        let drained = ServiceDrain::read(&mut rx, true);
+        let disconnected = AtomicBool::new(true);
+        let drained = ServiceDrain::from((&mut rx, &disconnected));
 
         assert!(drained.messages.is_empty());
         assert!(drained.disconnected);
@@ -428,26 +458,30 @@ mod tests {
 
     #[test]
     fn capped_drain_delivers_all_buffered_messages_before_reporting_disconnect() {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let notifier = ServiceNotifier::new(None);
-        let total = ServiceHandle::MAX_MESSAGES_PER_DRAIN + 10;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let notifier = ServiceNotifier::from(None);
+        let total = MAX_MESSAGES_PER_DRAIN + 10;
         for _ in 0..total {
-            assert!(notifier.forward(
-                &tx,
-                ServiceMessage::ProcessList {
-                    processes: Vec::new(),
-                },
-            ));
+            assert!(
+                NotifierForwarded::from((
+                    &notifier,
+                    &tx,
+                    ServiceMessage::ProcessList {
+                        processes: Vec::new(),
+                    },
+                ))
+                .0
+            );
         }
         drop(tx);
-        notifier.disconnect();
+        let _ = NotifierDisconnected::from(&notifier);
 
-        let first = ServiceDrain::read_with(&mut rx, || notifier.take_disconnected());
-        assert_eq!(first.messages.len(), ServiceHandle::MAX_MESSAGES_PER_DRAIN);
+        let first = ServiceDrain::from((&mut rx, notifier.disconnected.as_ref()));
+        assert_eq!(first.messages.len(), MAX_MESSAGES_PER_DRAIN);
         assert!(first.capped);
         assert!(!first.disconnected);
 
-        let second = ServiceDrain::read_with(&mut rx, || notifier.take_disconnected());
+        let second = ServiceDrain::from((&mut rx, notifier.disconnected.as_ref()));
         assert_eq!(second.messages.len(), 10);
         assert!(!second.capped);
         assert!(second.disconnected);

@@ -16,6 +16,7 @@ use crate::platform::{
     CliStartService, CliUninstallService, ConnectedLocalStream, LocalReadTimeout,
     LocalWriteTimeout, SUPPORTS_SERVICE_CONTROL, ServiceLogsExecuted,
 };
+use crate::storage::handoff::RuntimeShutdown;
 use crate::storage::service::ServiceFs;
 
 mod attach;
@@ -195,7 +196,12 @@ impl ServiceStop {
         let paths = ServicePaths::current();
         let _desktop = vmux_profile::DataLease::reserve_desktop()?;
         let _ = CliBeforeStop::try_from(())?;
-        super::RuntimeHandoff::shutdown_runtime(&paths.socket(), &paths.daemon_lock(), self.0)
+        RuntimeShutdown::try_from((
+            paths.socket().as_path(),
+            paths.daemon_lock().as_path(),
+            self.0,
+        ))
+        .map(|_| ())
     }
 }
 

@@ -1,10 +1,12 @@
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Component;
 use vmux_transport::DeviceId;
 
-use super::file::{PrivateFile, RemoteFs};
+use super::file::{PrivateFileWritten, RemoteFileRemoved, RemoteFileText};
 use crate::RemotePaths;
 
 #[derive(Clone, Debug, Eq, PartialEq, Component)]
@@ -13,8 +15,10 @@ pub struct AccountRelayCredential {
     pub assertion: String,
 }
 
-impl AccountRelayCredential {
-    pub fn new(device_id: DeviceId, assertion: String) -> Option<Self> {
+impl TryFrom<(DeviceId, String)> for AccountRelayCredential {
+    type Error = ();
+
+    fn try_from((device_id, assertion): (DeviceId, String)) -> Result<Self, ()> {
         let valid_device = uuid::Uuid::parse_str(device_id.as_str()).is_ok_and(|id| !id.is_nil());
         let valid_assertion = assertion
             .strip_prefix("a1.")
@@ -27,43 +31,62 @@ impl AccountRelayCredential {
                     && signature.bytes().all(|byte| byte.is_ascii_hexdigit())
             });
         if !valid_device || !valid_assertion {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             device_id,
             assertion,
         })
     }
+}
 
-    pub fn parse(raw: &str) -> Option<Self> {
+impl FromStr for AccountRelayCredential {
+    type Err = ();
+
+    fn from_str(raw: &str) -> Result<Self, ()> {
         let mut lines = raw.lines().map(str::trim).filter(|line| !line.is_empty());
-        let device_id = lines.next()?;
-        let assertion = lines.next()?;
+        let device_id = lines.next().ok_or(())?;
+        let assertion = lines.next().ok_or(())?;
         if lines.next().is_some() {
-            return None;
+            return Err(());
         }
-        Self::new(DeviceId::new(device_id), assertion.to_string())
+        Self::try_from((DeviceId::new(device_id), assertion.to_string()))
     }
+}
 
-    pub fn read_current() -> Option<Self> {
-        Self::read_at(&RemotePaths::current().relay_assertion())
+impl TryFrom<&Path> for AccountRelayCredential {
+    type Error = ();
+
+    fn try_from(path: &Path) -> Result<Self, ()> {
+        let contents = RemoteFileText::try_from(path).map_err(|_| ())?.0;
+        contents.parse()
     }
+}
 
-    pub fn read_at(path: &Path) -> Option<Self> {
-        let contents = RemoteFs::read_to_string(path).ok()?;
-        Self::parse(&contents)
+pub(crate) struct CurrentAccountRelayCredential(pub(crate) Option<AccountRelayCredential>);
+
+impl From<()> for CurrentAccountRelayCredential {
+    fn from((): ()) -> Self {
+        let path = RemotePaths::current().relay_assertion();
+        Self(AccountRelayCredential::try_from(path.as_path()).ok())
     }
+}
 
-    pub fn wait(timeout: Duration) -> std::io::Result<Self> {
+pub(crate) struct WaitedAccountRelayCredential(pub(crate) AccountRelayCredential);
+
+impl TryFrom<Duration> for WaitedAccountRelayCredential {
+    type Error = io::Error;
+
+    fn try_from(timeout: Duration) -> io::Result<Self> {
         let path = RemotePaths::current().relay_assertion();
         let deadline = Instant::now() + timeout;
         loop {
-            if let Some(credential) = Self::read_at(&path) {
-                return Ok(credential);
+            if let Ok(credential) = AccountRelayCredential::try_from(path.as_path()) {
+                return Ok(Self(credential));
             }
             if Instant::now() >= deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
                     "Sign in to your Vmux account in the desktop app before enabling Live",
                 ));
             }
@@ -72,35 +95,53 @@ impl AccountRelayCredential {
     }
 }
 
-pub struct AccountRelayCredentialIo(std::path::PathBuf);
+pub struct AccountRelayCredentialIo(pub PathBuf);
 
-impl AccountRelayCredentialIo {
-    pub fn write_current(device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
-        let paths = RemotePaths::current();
-        Self::write_at(&paths.relay_assertion(), device_id, assertion)?;
-        let _ = RemoteFs::remove_file(&paths.relay_token());
-        let _ = RemoteFs::remove_file(&paths.relay_device());
-        Ok(())
-    }
+pub(crate) struct AccountRelayCredentialWritten;
 
-    pub fn write_at(path: &Path, device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
-        if AccountRelayCredential::new(device_id.clone(), assertion.to_string()).is_none() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
+impl TryFrom<(&Path, &DeviceId, &str)> for AccountRelayCredentialWritten {
+    type Error = io::Error;
+
+    fn try_from((path, device_id, assertion): (&Path, &DeviceId, &str)) -> io::Result<Self> {
+        if AccountRelayCredential::try_from((device_id.clone(), assertion.to_string())).is_err() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
                 "invalid account relay assertion",
             ));
         }
-        let target = Self(path.to_path_buf());
         let body = format!("{}\n{}\n", device_id.as_str(), assertion);
-        PrivateFile::new(target.0).write(body.as_bytes())
+        let _ = PrivateFileWritten::try_from((path, body.as_bytes()))?;
+        Ok(Self)
     }
+}
 
-    pub fn clear_current() {
+pub(crate) struct CurrentAccountRelayCredentialWritten;
+
+impl TryFrom<(&DeviceId, &str)> for CurrentAccountRelayCredentialWritten {
+    type Error = io::Error;
+
+    fn try_from((device_id, assertion): (&DeviceId, &str)) -> io::Result<Self> {
         let paths = RemotePaths::current();
-        let target = Self(paths.relay_assertion());
-        let _ = std::fs::remove_file(target.0);
+        let _ = AccountRelayCredentialWritten::try_from((
+            paths.relay_assertion().as_path(),
+            device_id,
+            assertion,
+        ))?;
+        let _ = RemoteFileRemoved::try_from(paths.relay_token().as_path());
+        let _ = RemoteFileRemoved::try_from(paths.relay_device().as_path());
+        Ok(Self)
+    }
+}
+
+pub(crate) struct CurrentAccountRelayCredentialCleared;
+
+impl From<()> for CurrentAccountRelayCredentialCleared {
+    fn from((): ()) -> Self {
+        let paths = RemotePaths::current();
+        let _ = std::fs::remove_file(paths.relay_assertion());
         let _ = std::fs::remove_file(paths.relay_token());
         let _ = std::fs::remove_file(paths.relay_device());
+        Self
     }
 }
 
@@ -117,16 +158,25 @@ mod tests {
         let device = DeviceId::new(uuid::Uuid::new_v4().to_string());
         let assertion = "a1.deadbeef.cafebabe";
 
-        AccountRelayCredentialIo::write_at(&path, &device, assertion).expect("write");
-        let loaded = AccountRelayCredential::read_at(&path).expect("read");
+        AccountRelayCredentialWritten::try_from((path.as_path(), &device, assertion))
+            .expect("write");
+        let loaded = AccountRelayCredential::try_from(path.as_path()).expect("read");
         assert_eq!(&loaded.device_id, &device);
         assert_eq!(loaded.assertion, assertion);
 
         assert!(
-            AccountRelayCredential::parse(&format!("{}\nanonymous-token", device.as_str()))
-                .is_none()
+            format!("{}\nanonymous-token", device.as_str())
+                .parse::<AccountRelayCredential>()
+                .is_err()
         );
-        assert!(AccountRelayCredential::parse("not-a-uuid\na1.deadbeef.cafebabe").is_none());
-        assert!(AccountRelayCredentialIo::write_at(&path, &device, "anonymous-token").is_err());
+        assert!(
+            "not-a-uuid\na1.deadbeef.cafebabe"
+                .parse::<AccountRelayCredential>()
+                .is_err()
+        );
+        assert!(
+            AccountRelayCredentialWritten::try_from((path.as_path(), &device, "anonymous-token"))
+                .is_err()
+        );
     }
 }

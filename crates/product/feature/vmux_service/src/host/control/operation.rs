@@ -10,7 +10,7 @@ use super::super::server::{Client, Daemon};
 use super::bridge::{HelloInput, OfferInput, WithdrawInput};
 use super::{
     ActiveBinding, ControlSource, ControlTime, Epoch, HelloReply, Installed, LeaseReply,
-    OfferCheck, OperationSet, Session,
+    OperationSet, Session, ValidatedOffer,
 };
 
 pub(super) struct OperationPlugin;
@@ -143,7 +143,7 @@ fn offer(
             let (daemon, epoch, mut rev, installed, cred, active) = sources
                 .get_mut(source_entity)
                 .map_err(|_| CredentialOutcome::Unavailable)?;
-            OfferCheck(&r).validate(now)?;
+            let _ = ValidatedOffer::try_from((&r, now))?;
             let client = Entity::from_bits(input.client.ok_or(CredentialOutcome::Refused)?);
             let (Ok((owner, peer, task, ok, Some(s))), Ok(policy)) =
                 (clients.get(client), policies.get(daemon.parent()))

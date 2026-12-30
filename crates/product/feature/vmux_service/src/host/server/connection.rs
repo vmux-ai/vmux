@@ -8,71 +8,20 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::time::Clock;
 use vmux_process::Runtime;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolConnection, ServiceProtocolHandle};
-use vmux_transport::service_peer::LocalPeer;
 
 #[derive(Clone)]
 pub(crate) struct ConnectionRuntime {
-    processes: Runtime,
-    protocols: Vec<ServiceProtocolHandle>,
-    shutdown: mpsc::Sender<()>,
-    started_at: Instant,
-    observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
-    admitted: bool,
-}
-
-impl ConnectionRuntime {
-    pub(crate) fn with_local(
-        mut self,
-        client: u64,
-        protocol: ServiceProtocolHandle,
-        peer: LocalPeer,
-        admitted: bool,
-    ) -> Self {
-        self.admitted |= admitted;
-        self.protocols
-            .push(protocol.bind_local(client, peer, admitted));
-        self
-    }
-
-    pub(crate) fn new(
-        processes: Runtime,
-        protocols: Vec<ServiceProtocolHandle>,
-        shutdown: mpsc::Sender<()>,
-        started_at: Instant,
-    ) -> Self {
-        Self {
-            processes,
-            protocols,
-            shutdown,
-            started_at,
-            observations: None,
-            admitted: false,
-        }
-    }
-
-    pub(crate) fn observations(
-        mut self,
-        observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
-    ) -> Self {
-        self.observations = observations;
-        self
-    }
-
-    pub(crate) fn admitted(mut self, admitted: bool) -> Self {
-        self.admitted = admitted;
-        self
-    }
+    pub(crate) processes: Runtime,
+    pub(crate) protocols: Vec<ServiceProtocolHandle>,
+    pub(crate) shutdown: mpsc::Sender<()>,
+    pub(crate) started_at: Instant,
+    pub(crate) observations: Option<watch::Receiver<vmux_api::remote::Observation>>,
+    pub(crate) admitted: bool,
 }
 
 pub(crate) struct Connection {
-    stream: tokio::net::UnixStream,
-    runtime: ConnectionRuntime,
-}
-
-impl Connection {
-    pub(crate) fn new(stream: tokio::net::UnixStream, runtime: ConnectionRuntime) -> Self {
-        Self { stream, runtime }
-    }
+    pub(crate) stream: tokio::net::UnixStream,
+    pub(crate) runtime: ConnectionRuntime,
 }
 
 impl IntoFuture for Connection {
@@ -94,8 +43,8 @@ impl IntoFuture for Connection {
             let writer = Arc::new(tokio::sync::Mutex::new(writer));
 
             let (outbound, inbound) = mpsc::unbounded_channel();
-            let mut protocols = ProtocolRouter::connect(&protocols, &outbound);
-            let writer_task = ConnectionWriter::spawn(writer.clone(), inbound);
+            let mut protocols = ProtocolRouter::from((protocols.as_slice(), &outbound)).0;
+            let writer_task = ConnectionWriter::from((writer.clone(), inbound));
             let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
 
             let outcome = loop {
@@ -116,11 +65,11 @@ impl IntoFuture for Connection {
                     ClientMessage::SubscribeRemoteObservations if observation_task.is_none() => {
                         if let Some(observations) = observations.take() {
                             observation_task = Some(
-                                ObservationStream {
+                                SpawnedObservationStream::from(ObservationStream {
                                     observations,
                                     outbound: outbound.clone(),
-                                }
-                                .start(),
+                                })
+                                .0,
                             );
                         }
                     }
@@ -155,17 +104,25 @@ impl IntoFuture for Connection {
                             break Err(error);
                         }
                     }
-                    message => protocols.dispatch(message).await,
+                    message => {
+                        ProtocolDispatch {
+                            protocols: &mut protocols,
+                            pending: message,
+                        }
+                        .await;
+                    }
                 }
             };
 
-            protocols.disconnect().await;
+            for protocol in &mut protocols {
+                protocol.disconnect().await;
+            }
             if let Some(task) = observation_task {
                 task.abort();
                 let _ = task.await;
             }
             drop(outbound);
-            writer_task.drain().await;
+            writer_task.await;
             outcome
         })
     }
@@ -173,10 +130,17 @@ impl IntoFuture for Connection {
 
 struct ProtocolRouter(Vec<ServiceProtocolConnection>);
 
-impl ProtocolRouter {
-    fn connect(
-        drivers: &[ServiceProtocolHandle],
-        outbound: &mpsc::UnboundedSender<ServiceMessage>,
+impl
+    From<(
+        &[ServiceProtocolHandle],
+        &mpsc::UnboundedSender<ServiceMessage>,
+    )> for ProtocolRouter
+{
+    fn from(
+        (drivers, outbound): (
+            &[ServiceProtocolHandle],
+            &mpsc::UnboundedSender<ServiceMessage>,
+        ),
     ) -> Self {
         Self(
             drivers
@@ -185,30 +149,38 @@ impl ProtocolRouter {
                 .collect(),
         )
     }
+}
 
-    async fn dispatch(&mut self, mut pending: ClientMessage) {
-        for protocol in &mut self.0 {
-            match protocol.dispatch(pending).await {
-                Ok(()) => return,
-                Err(message) => pending = message,
+struct ProtocolDispatch<'a> {
+    protocols: &'a mut [ServiceProtocolConnection],
+    pending: ClientMessage,
+}
+
+impl<'a> IntoFuture for ProtocolDispatch<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut pending = self.pending;
+            for protocol in self.protocols {
+                match protocol.dispatch(pending).await {
+                    Ok(()) => return,
+                    Err(message) => pending = message,
+                }
             }
-        }
-        tracing::warn!("unsupported local service request");
-    }
-
-    async fn disconnect(mut self) {
-        for protocol in &mut self.0 {
-            protocol.disconnect().await;
-        }
+            tracing::warn!("unsupported local service request");
+        })
     }
 }
 
+type SharedWriteHalf = Arc<tokio::sync::Mutex<tokio::net::unix::OwnedWriteHalf>>;
+
 struct ConnectionWriter(tokio::task::JoinHandle<()>);
 
-impl ConnectionWriter {
-    fn spawn(
-        writer: Arc<tokio::sync::Mutex<tokio::net::unix::OwnedWriteHalf>>,
-        mut inbound: mpsc::UnboundedReceiver<ServiceMessage>,
+impl From<(SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>)> for ConnectionWriter {
+    fn from(
+        (writer, mut inbound): (SharedWriteHalf, mpsc::UnboundedReceiver<ServiceMessage>),
     ) -> Self {
         Self(tokio::spawn(async move {
             while let Some(message) = inbound.recv().await {
@@ -223,15 +195,22 @@ impl ConnectionWriter {
             }
         }))
     }
+}
 
-    async fn drain(mut self) {
-        if tokio::time::timeout(std::time::Duration::from_millis(250), &mut self.0)
-            .await
-            .is_err()
-        {
-            self.0.abort();
-            let _ = self.0.await;
-        }
+impl IntoFuture for ConnectionWriter {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if tokio::time::timeout(std::time::Duration::from_millis(250), &mut self.0)
+                .await
+                .is_err()
+            {
+                self.0.abort();
+                let _ = self.0.await;
+            }
+        })
     }
 }
 
@@ -240,23 +219,25 @@ struct ObservationStream {
     outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
-impl ObservationStream {
-    fn start(mut self) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
+struct SpawnedObservationStream(tokio::task::JoinHandle<()>);
+
+impl From<ObservationStream> for SpawnedObservationStream {
+    fn from(mut stream: ObservationStream) -> Self {
+        Self(tokio::spawn(async move {
             loop {
-                let observation = self.observations.borrow_and_update().clone();
-                if self
+                let observation = stream.observations.borrow_and_update().clone();
+                if stream
                     .outbound
                     .send(ServiceMessage::RemoteObserved(observation))
                     .is_err()
                 {
                     return;
                 }
-                if self.observations.changed().await.is_err() {
+                if stream.observations.changed().await.is_err() {
                     return;
                 }
             }
-        })
+        }))
     }
 }
 
@@ -278,10 +259,15 @@ mod tests {
             revision: 1,
             phase: vmux_api::remote::RemotePhase::Disabled,
         });
-        let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
-            .admitted(true)
-            .observations(Some(receiver));
-        let task = tokio::spawn(Connection::new(stream, runtime).into_future());
+        let runtime = ConnectionRuntime {
+            processes,
+            protocols: Vec::new(),
+            shutdown,
+            started_at: Instant::now(),
+            observations: Some(receiver),
+            admitted: true,
+        };
+        let task = tokio::spawn(Connection { stream, runtime }.into_future());
         ServiceCodec::default()
             .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
@@ -326,10 +312,15 @@ mod tests {
             revision: 1,
             phase: vmux_api::remote::RemotePhase::Disabled,
         });
-        let runtime = ConnectionRuntime::new(processes, Vec::new(), shutdown, Instant::now())
-            .admitted(false)
-            .observations(Some(receiver));
-        let task = tokio::spawn(Connection::new(stream, runtime).into_future());
+        let runtime = ConnectionRuntime {
+            processes,
+            protocols: Vec::new(),
+            shutdown,
+            started_at: Instant::now(),
+            observations: Some(receiver),
+            admitted: false,
+        };
+        let task = tokio::spawn(Connection { stream, runtime }.into_future());
         ServiceCodec::default()
             .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
