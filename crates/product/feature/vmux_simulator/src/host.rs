@@ -272,7 +272,7 @@ pub struct SimulatorFocusSet;
 pub struct SimulatorInputSet;
 
 #[derive(Component)]
-struct DevicePoints(f32, f32);
+pub(super) struct DevicePoints(pub(super) f32, pub(super) f32);
 
 #[derive(Component)]
 struct DevicePixels(u32, u32);

@@ -30,32 +30,31 @@ impl MapStop {
         )
     }
 
-    pub fn parse_coords(raw: &str) -> Option<(f64, f64)> {
-        let trimmed = raw
-            .trim()
-            .trim_matches(|ch| matches!(ch, '(' | ')' | '[' | ']'));
-        let (lat_s, lon_s) = trimmed.split_once(',')?;
-        let (lat, lon) = (
-            lat_s.trim().parse::<f64>().ok()?,
-            lon_s.trim().parse::<f64>().ok()?,
-        );
-        let valid = lat.is_finite()
-            && lon.is_finite()
-            && (-90.0..=90.0).contains(&lat)
-            && (-180.0..=180.0).contains(&lon);
-        valid.then_some((lat, lon))
-    }
-
     pub fn parse(line: &str) -> Option<Self> {
         let trimmed = line.trim().trim_start_matches(['-', '*', '•']).trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             return None;
         }
+        let parse_coords = |raw: &str| {
+            let cleaned = raw
+                .trim()
+                .trim_matches(|ch| matches!(ch, '(' | ')' | '[' | ']'));
+            let (lat_s, lon_s) = cleaned.split_once(',')?;
+            let (lat, lon) = (
+                lat_s.trim().parse::<f64>().ok()?,
+                lon_s.trim().parse::<f64>().ok()?,
+            );
+            let valid = lat.is_finite()
+                && lon.is_finite()
+                && (-90.0..=90.0).contains(&lat)
+                && (-180.0..=180.0).contains(&lon);
+            valid.then_some((lat, lon))
+        };
         let non_empty = |s: &str| (!s.is_empty()).then(|| s.to_string());
         let parts: Vec<&str> = trimmed.split('|').map(str::trim).collect();
         let (day, name, coords, note) = match parts.as_slice() {
             [day, name, third, fourth, rest @ ..] => {
-                let coords = Self::parse_coords(third);
+                let coords = parse_coords(third);
                 let tail: Vec<&str> = if coords.is_some() {
                     iter::once(*fourth)
                         .chain(rest.iter().copied())
@@ -70,18 +69,18 @@ impl MapStop {
                 };
                 (non_empty(day), *name, coords, non_empty(&tail.join(" · ")))
             }
-            [a, b, c] => match (Self::parse_coords(b), Self::parse_coords(c)) {
+            [a, b, c] => match (parse_coords(b), parse_coords(c)) {
                 (Some(coords), _) => (None, *a, Some(coords), non_empty(c)),
                 (None, Some(coords)) => (non_empty(a), *b, Some(coords), None),
                 (None, None) => (non_empty(a), *b, None, non_empty(c)),
             },
-            [a, b] => match Self::parse_coords(b) {
+            [a, b] => match parse_coords(b) {
                 Some(coords) => (None, *a, Some(coords), None),
                 None => (None, *a, None, non_empty(b)),
             },
             [single] => match single.split_once(':') {
-                Some((name, right)) if Self::parse_coords(right).is_some() => {
-                    (None, name.trim(), Self::parse_coords(right), None)
+                Some((name, right)) if parse_coords(right).is_some() => {
+                    (None, name.trim(), parse_coords(right), None)
                 }
                 _ => (None, *single, None, None),
             },
@@ -162,89 +161,34 @@ pub struct MapViewport {
 #[derive(Clone, Copy)]
 struct Mercator(u8);
 
-impl Mercator {
-    fn world_x(self, lon: f64) -> f64 {
-        let world = TILE_SIZE * f64::from(1u32 << self.0);
-        ((lon.clamp(-180.0, 180.0) + 180.0) / 360.0) * world
-    }
-
-    fn world_y(self, lat: f64) -> f64 {
-        let world = TILE_SIZE * f64::from(1u32 << self.0);
-        let rad = lat.clamp(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT).to_radians();
-        let merc = (rad.tan() + (1.0 / rad.cos())).ln();
-        (1.0 - merc / PI) * 0.5 * world
-    }
-
-    fn bounds(self, plotted: &[(usize, f64, f64)]) -> (f64, f64, f64, f64) {
-        let mut min_x = f64::INFINITY;
-        let mut max_x = f64::NEG_INFINITY;
-        let mut min_y = f64::INFINITY;
-        let mut max_y = f64::NEG_INFINITY;
-        for &(_, lat, lon) in plotted {
-            let x = self.world_x(lon);
-            let y = self.world_y(lat);
-            min_x = min_x.min(x);
-            max_x = max_x.max(x);
-            min_y = min_y.min(y);
-            max_y = max_y.max(y);
-        }
-        (min_x, max_x, min_y, max_y)
-    }
-
-    fn choose_zoom(plotted: &[(usize, f64, f64)], width: f64, height: f64) -> Self {
+impl From<(&[(usize, f64, f64)], f64, f64)> for Mercator {
+    fn from((plotted, width, height): (&[(usize, f64, f64)], f64, f64)) -> Self {
         if plotted.len() == 1 {
             return Self(SINGLE_STOP_ZOOM);
         }
         let max_span_x = (width - 88.0).max(width * 0.5);
         let max_span_y = (height - 68.0).max(height * 0.5);
         for z in (MIN_ZOOM..=MAX_ZOOM).rev() {
-            let (min_x, max_x, min_y, max_y) = Self(z).bounds(plotted);
+            let world = TILE_SIZE * f64::from(1u32 << z);
+            let mut min_x = f64::INFINITY;
+            let mut max_x = f64::NEG_INFINITY;
+            let mut min_y = f64::INFINITY;
+            let mut max_y = f64::NEG_INFINITY;
+            for &(_, lat, lon) in plotted {
+                let x = ((lon.clamp(-180.0, 180.0) + 180.0) / 360.0) * world;
+                let rad = lat.clamp(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT).to_radians();
+                let merc = (rad.tan() + (1.0 / rad.cos())).ln();
+                let y = (1.0 - merc / PI) * 0.5 * world;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+            }
             if (max_x - min_x) <= max_span_x && (max_y - min_y) <= max_span_y {
                 return Self(z);
             }
         }
         Self(MIN_ZOOM)
-    }
-
-    fn cover_tiles(
-        self,
-        origin_x: f64,
-        origin_y: f64,
-        width: f64,
-        height: f64,
-        tile_scheme: &str,
-    ) -> Vec<MapTile> {
-        let zoom = self.0;
-        let n = 1i64 << zoom;
-        let tx_min = (origin_x / TILE_SIZE).floor() as i64;
-        let tx_max = ((origin_x + width) / TILE_SIZE)
-            .floor()
-            .min(tx_min as f64 + 32.0) as i64;
-        let ty_min = ((origin_y / TILE_SIZE).floor() as i64).clamp(0, n - 1);
-        let ty_max = (((origin_y + height) / TILE_SIZE).floor() as i64)
-            .clamp(ty_min, (ty_min + 32).min(n - 1));
-        let width_pct = (TILE_SIZE / width) * 100.0;
-        let height_pct = (TILE_SIZE / height) * 100.0;
-        let scheme = tile_scheme.trim().to_ascii_lowercase();
-        let mut tiles = Vec::new();
-        for ty in ty_min..=ty_max {
-            for tx in tx_min..=tx_max {
-                let wrapped_x = tx.rem_euclid(n) as u32;
-                let y = ty as u32;
-                tiles.push(MapTile {
-                    zoom,
-                    x: wrapped_x,
-                    y,
-                    left_pct: ((tx as f64 * TILE_SIZE - origin_x) / width) * 100.0,
-                    top_pct: ((ty as f64 * TILE_SIZE - origin_y) / height) * 100.0,
-                    width_pct,
-                    height_pct,
-                    light_url: format!("{scheme}://map/tiles/light/{zoom}/{wrapped_x}/{y}.png"),
-                    dark_url: format!("{scheme}://map/tiles/dark/{zoom}/{wrapped_x}/{y}.png"),
-                });
-            }
-        }
-        tiles
     }
 }
 
@@ -274,21 +218,69 @@ impl TryFrom<MapViewportSpec<'_>> for MapViewport {
         if plotted.is_empty() {
             return Err(());
         }
-        let proj = Mercator::choose_zoom(&plotted, spec.width, spec.height);
-        let (min_x, max_x, min_y, max_y) = proj.bounds(&plotted);
+        let zoom = Mercator::from((plotted.as_slice(), spec.width, spec.height)).0;
+        let world = TILE_SIZE * f64::from(1u32 << zoom);
+        let project = |lat: f64, lon: f64| -> (f64, f64) {
+            let x = ((lon.clamp(-180.0, 180.0) + 180.0) / 360.0) * world;
+            let rad = lat.clamp(-MAX_MERCATOR_LAT, MAX_MERCATOR_LAT).to_radians();
+            let merc = (rad.tan() + (1.0 / rad.cos())).ln();
+            (x, (1.0 - merc / PI) * 0.5 * world)
+        };
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for &(_, lat, lon) in &plotted {
+            let (x, y) = project(lat, lon);
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
         let origin_x = (min_x + max_x) * 0.5 - spec.width * 0.5;
         let origin_y = (min_y + max_y) * 0.5 - spec.height * 0.5;
         let pins = plotted
             .iter()
-            .map(|&(number, lat, lon)| ProjectedPin {
-                number,
-                x: proj.world_x(lon) - origin_x,
-                y: proj.world_y(lat) - origin_y,
+            .map(|&(number, lat, lon)| {
+                let (wx, wy) = project(lat, lon);
+                ProjectedPin {
+                    number,
+                    x: wx - origin_x,
+                    y: wy - origin_y,
+                }
             })
             .collect();
-        let tiles = proj.cover_tiles(origin_x, origin_y, spec.width, spec.height, tile_scheme);
+        let n = 1i64 << zoom;
+        let tx_min = (origin_x / TILE_SIZE).floor() as i64;
+        let tx_max = ((origin_x + spec.width) / TILE_SIZE)
+            .floor()
+            .min(tx_min as f64 + 32.0) as i64;
+        let ty_min = ((origin_y / TILE_SIZE).floor() as i64).clamp(0, n - 1);
+        let ty_max = (((origin_y + spec.height) / TILE_SIZE).floor() as i64)
+            .clamp(ty_min, (ty_min + 32).min(n - 1));
+        let width_pct = (TILE_SIZE / spec.width) * 100.0;
+        let height_pct = (TILE_SIZE / spec.height) * 100.0;
+        let scheme = tile_scheme.to_ascii_lowercase();
+        let mut tiles = Vec::new();
+        for ty in ty_min..=ty_max {
+            for tx in tx_min..=tx_max {
+                let wrapped_x = tx.rem_euclid(n) as u32;
+                let y = ty as u32;
+                tiles.push(MapTile {
+                    zoom,
+                    x: wrapped_x,
+                    y,
+                    left_pct: ((tx as f64 * TILE_SIZE - origin_x) / spec.width) * 100.0,
+                    top_pct: ((ty as f64 * TILE_SIZE - origin_y) / spec.height) * 100.0,
+                    width_pct,
+                    height_pct,
+                    light_url: format!("{scheme}://map/tiles/light/{zoom}/{wrapped_x}/{y}.png"),
+                    dark_url: format!("{scheme}://map/tiles/dark/{zoom}/{wrapped_x}/{y}.png"),
+                });
+            }
+        }
         Ok(Self {
-            zoom: proj.0,
+            zoom,
             width: spec.width,
             height: spec.height,
             tiles,
@@ -327,9 +319,15 @@ pub(crate) struct MapHtmlRenderer<'a> {
 #[cfg(feature = "html")]
 impl MapHtmlRenderer<'_> {
     pub(crate) fn render(&self, stops: &[MapStop]) -> String {
+        let escape = |raw: &str| {
+            raw.replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+        };
         let mut out = String::with_capacity(2048);
-        let title = Self::escape(self.title);
-        let open_label = Self::escape(self.open_label);
+        let title = escape(self.title);
+        let open_label = escape(self.open_label);
         out.push_str("<div class=\"chat-map-card\"><div class=\"chat-map-head\"><span class=\"chat-map-title\">");
         out.push_str(&title);
         out.push_str("</span><span class=\"chat-map-count\">");
@@ -341,89 +339,67 @@ impl MapHtmlRenderer<'_> {
             height: MAP_VIEWPORT_HEIGHT,
             tile_scheme: self.tile_scheme,
         }) {
-            Self::push_canvas(&mut out, &viewport);
+            out.push_str("<div class=\"chat-map-canvas\"><div class=\"chat-map-tiles\" aria-hidden=\"true\">");
+            for tile in &viewport.tiles {
+                let pos = format!(
+                    "left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%",
+                    tile.left_pct, tile.top_pct, tile.width_pct, tile.height_pct
+                );
+                out.push_str(&format!(
+                    "<img class=\"chat-map-tile chat-map-tile-light\" src=\"{}\" style=\"{pos}\" alt=\"\" loading=\"lazy\" decoding=\"async\"><img class=\"chat-map-tile chat-map-tile-dark\" src=\"{}\" style=\"{pos}\" alt=\"\" loading=\"lazy\" decoding=\"async\">",
+                    tile.light_url, tile.dark_url
+                ));
+            }
+            out.push_str(&format!(
+                "</div><svg class=\"chat-map-overlay\" viewBox=\"0 0 {:.0} {:.0}\" preserveAspectRatio=\"none\">",
+                viewport.width, viewport.height
+            ));
+            if viewport.pins.len() > 1 {
+                let points = viewport.polyline_points();
+                out.push_str(&format!(
+                    "<polyline class=\"chat-map-route-halo\" points=\"{points}\" fill=\"none\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polyline class=\"chat-map-route\" points=\"{points}\" fill=\"none\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+                ));
+            }
+            for pin in &viewport.pins {
+                out.push_str(&format!(
+                    "<g><circle class=\"chat-map-pin\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"10\" stroke-width=\"2\"/><text class=\"chat-map-pin-label\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text></g>",
+                    pin.x, pin.y, pin.x, pin.y + 3.4, pin.number
+                ));
+            }
+            out.push_str("</svg><span class=\"chat-map-attr\">© OSM · CARTO</span></div>");
         }
         out.push_str("<div class=\"chat-map-list\">");
         for (idx, stop) in stops.iter().enumerate() {
-            Self::push_stop(&mut out, idx + 1, stop, &open_label);
+            let href = escape(&stop.open_url());
+            let name = escape(&stop.name);
+            out.push_str("<div class=\"chat-map-stop\"><div class=\"chat-map-stop-main\"><span class=\"chat-map-num\">");
+            out.push_str(&(idx + 1).to_string());
+            out.push_str("</span>");
+            if let Some(day) = stop.day.as_deref() {
+                out.push_str("<span class=\"chat-map-day\">");
+                out.push_str(&escape(day));
+                out.push_str("</span>");
+            }
+            out.push_str("<div class=\"chat-map-stop-text\"><div class=\"chat-map-name\">");
+            out.push_str(&name);
+            out.push_str("</div>");
+            if let Some(note) = stop.note.as_deref() {
+                out.push_str("<div class=\"chat-map-note\">");
+                out.push_str(&escape(note));
+                out.push_str("</div>");
+            }
+            out.push_str("</div></div><div class=\"chat-map-stop-meta\">");
+            if let Some((lat, lon)) = stop.coords {
+                out.push_str(&format!(
+                    "<span class=\"chat-map-coords\">{lat:.4}, {lon:.4}</span>"
+                ));
+            }
+            out.push_str(&format!(
+                "<a class=\"chat-map-open\" href=\"{href}\" target=\"_blank\" rel=\"noopener noreferrer\">{open_label}</a></div></div>"
+            ));
         }
         out.push_str("</div></div>");
         out
-    }
-
-    fn push_canvas(out: &mut String, viewport: &MapViewport) {
-        out.push_str(
-            "<div class=\"chat-map-canvas\"><div class=\"chat-map-tiles\" aria-hidden=\"true\">",
-        );
-        for tile in &viewport.tiles {
-            let pos = format!(
-                "left:{:.3}%;top:{:.3}%;width:{:.3}%;height:{:.3}%",
-                tile.left_pct, tile.top_pct, tile.width_pct, tile.height_pct
-            );
-            out.push_str(&format!(
-                "<img class=\"chat-map-tile chat-map-tile-light\" src=\"{}\" style=\"{pos}\" alt=\"\" loading=\"lazy\" decoding=\"async\"><img class=\"chat-map-tile chat-map-tile-dark\" src=\"{}\" style=\"{pos}\" alt=\"\" loading=\"lazy\" decoding=\"async\">",
-                tile.light_url, tile.dark_url
-            ));
-        }
-        out.push_str(&format!(
-            "</div><svg class=\"chat-map-overlay\" viewBox=\"0 0 {:.0} {:.0}\" preserveAspectRatio=\"none\">",
-            viewport.width, viewport.height
-        ));
-        if viewport.pins.len() > 1 {
-            out.push_str(&format!(
-                "<polyline class=\"chat-map-route-halo\" points=\"{}\" fill=\"none\" stroke-width=\"4.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><polyline class=\"chat-map-route\" points=\"{}\" fill=\"none\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
-                viewport.polyline_points(),
-                viewport.polyline_points()
-            ));
-        }
-        for pin in &viewport.pins {
-            out.push_str(&format!(
-                "<g><circle class=\"chat-map-pin\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"10\" stroke-width=\"2\"/><text class=\"chat-map-pin-label\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\">{}</text></g>",
-                pin.x,
-                pin.y,
-                pin.x,
-                pin.y + 3.4,
-                pin.number
-            ));
-        }
-        out.push_str("</svg><span class=\"chat-map-attr\">© OSM · CARTO</span></div>");
-    }
-
-    fn push_stop(out: &mut String, num: usize, stop: &MapStop, open_label: &str) {
-        let href = Self::escape(&stop.open_url());
-        let name = Self::escape(&stop.name);
-        out.push_str("<div class=\"chat-map-stop\"><div class=\"chat-map-stop-main\"><span class=\"chat-map-num\">");
-        out.push_str(&num.to_string());
-        out.push_str("</span>");
-        if let Some(day) = stop.day.as_deref() {
-            out.push_str("<span class=\"chat-map-day\">");
-            out.push_str(&Self::escape(day));
-            out.push_str("</span>");
-        }
-        out.push_str("<div class=\"chat-map-stop-text\"><div class=\"chat-map-name\">");
-        out.push_str(&name);
-        out.push_str("</div>");
-        if let Some(note) = stop.note.as_deref() {
-            out.push_str("<div class=\"chat-map-note\">");
-            out.push_str(&Self::escape(note));
-            out.push_str("</div>");
-        }
-        out.push_str("</div></div><div class=\"chat-map-stop-meta\">");
-        if let Some((lat, lon)) = stop.coords {
-            out.push_str(&format!(
-                "<span class=\"chat-map-coords\">{lat:.4}, {lon:.4}</span>"
-            ));
-        }
-        out.push_str(&format!(
-            "<a class=\"chat-map-open\" href=\"{href}\" target=\"_blank\" rel=\"noopener noreferrer\">{open_label}</a></div></div>"
-        ));
-    }
-
-    fn escape(raw: &str) -> String {
-        raw.replace('&', "&amp;")
-            .replace('"', "&quot;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
     }
 }
 

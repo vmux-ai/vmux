@@ -57,32 +57,38 @@ pub struct DeviceCoordinates {
     pixels: (u32, u32),
 }
 
-impl DeviceCoordinates {
-    pub fn new(points: (f32, f32), pixels: (u32, u32)) -> Option<Self> {
-        if points.0 <= 0.0 || points.1 <= 0.0 || pixels.0 == 0 || pixels.1 == 0 {
-            return None;
-        }
-        Some(Self { points, pixels })
-    }
+impl TryFrom<((f32, f32), (u32, u32))> for DeviceCoordinates {
+    type Error = &'static str;
 
-    fn from_components(
-        points: Option<&DevicePoints>,
-        pixels: Option<&DevicePixels>,
-    ) -> Result<Self, String> {
+    fn try_from((points, pixels): ((f32, f32), (u32, u32))) -> Result<Self, Self::Error> {
+        if points.0 <= 0.0 || points.1 <= 0.0 || pixels.0 == 0 || pixels.1 == 0 {
+            return Err("simulator dimensions are invalid");
+        }
+        Ok(Self { points, pixels })
+    }
+}
+
+impl TryFrom<(Option<&DevicePoints>, Option<&DevicePixels>)> for DeviceCoordinates {
+    type Error = String;
+
+    fn try_from(
+        (points, pixels): (Option<&DevicePoints>, Option<&DevicePixels>),
+    ) -> Result<Self, Self::Error> {
         let points = points.ok_or("simulator point dimensions are unavailable")?;
         let pixels = pixels.ok_or("simulator pixel dimensions are unavailable")?;
-        Self::new((points.0, points.1), (pixels.0, pixels.1))
-            .ok_or_else(|| "simulator dimensions are invalid".to_string())
+        Self::try_from(((points.0, points.1), (pixels.0, pixels.1))).map_err(str::to_string)
     }
+}
 
-    pub fn point(&self, pixel: (u32, u32)) -> (f32, f32) {
-        let max_pixel_x = self.pixels.0.saturating_sub(1).max(1) as f32;
-        let max_pixel_y = self.pixels.1.saturating_sub(1).max(1) as f32;
-        let max_point_x = (self.points.0 - 1.0).max(0.0);
-        let max_point_y = (self.points.1 - 1.0).max(0.0);
-        (
-            pixel.0.min(self.pixels.0.saturating_sub(1)) as f32 / max_pixel_x * max_point_x,
-            pixel.1.min(self.pixels.1.saturating_sub(1)) as f32 / max_pixel_y * max_point_y,
+impl From<(&DeviceCoordinates, (u32, u32))> for DevicePoints {
+    fn from((coords, pixel): (&DeviceCoordinates, (u32, u32))) -> Self {
+        let max_pixel_x = coords.pixels.0.saturating_sub(1).max(1) as f32;
+        let max_pixel_y = coords.pixels.1.saturating_sub(1).max(1) as f32;
+        let max_point_x = (coords.points.0 - 1.0).max(0.0);
+        let max_point_y = (coords.points.1 - 1.0).max(0.0);
+        Self(
+            pixel.0.min(coords.pixels.0.saturating_sub(1)) as f32 / max_pixel_x * max_point_x,
+            pixel.1.min(coords.pixels.1.saturating_sub(1)) as f32 / max_pixel_y * max_point_y,
         )
     }
 }
@@ -114,11 +120,12 @@ fn apply_tap_requests(
         let Ok((_, points, pixels, hid)) = attachments.get(target) else {
             continue;
         };
-        let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
+        let result = match (DeviceCoordinates::try_from((points, pixels)), hid) {
             (Ok(coordinates), Some(hid)) => {
+                let point = DevicePoints::from((&coordinates, (request.x, request.y)));
                 if hid
                     .sender
-                    .send(HidRequest::tap(coordinates.point((request.x, request.y))))
+                    .send(HidRequest::from((point.0, point.1)))
                     .is_err()
                 {
                     tracing::error!("simulator input worker stopped");
@@ -166,13 +173,17 @@ fn apply_swipe_requests(
         let Ok((_, points, pixels, hid)) = attachments.get(target) else {
             continue;
         };
-        let result = match (DeviceCoordinates::from_components(points, pixels), hid) {
+        let result = match (DeviceCoordinates::try_from((points, pixels)), hid) {
             (Ok(coordinates), Some(hid)) => {
-                let from = coordinates.point((request.start_x, request.start_y));
-                let to = coordinates.point((request.end_x, request.end_y));
+                let from = DevicePoints::from((&coordinates, (request.start_x, request.start_y)));
+                let to = DevicePoints::from((&coordinates, (request.end_x, request.end_y)));
                 if hid
                     .sender
-                    .send(HidRequest::swipe(from, to, request.duration_ms))
+                    .send(HidRequest::from((
+                        (from.0, from.1),
+                        (to.0, to.1),
+                        request.duration_ms,
+                    )))
                     .is_err()
                 {
                     tracing::error!("simulator input worker stopped");
@@ -340,9 +351,10 @@ mod tests {
 
     #[test]
     fn screenshot_pixels_map_to_simulator_points() {
-        let coordinates = DeviceCoordinates::new((402.0, 874.0), (1206, 2622)).expect("mapping");
+        let coordinates =
+            DeviceCoordinates::try_from(((402.0, 874.0), (1206, 2622))).expect("mapping");
 
-        let point = coordinates.point((603, 1311));
+        let point = DevicePoints::from((&coordinates, (603, 1311)));
 
         assert!((point.0 - 200.67).abs() < 0.01);
         assert!((point.1 - 436.67).abs() < 0.01);

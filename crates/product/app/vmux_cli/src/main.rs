@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use bevy_app::{App, AppExit};
 #[cfg(feature = "runtime")]
 use bevy_ecs::name::Name;
+#[cfg(feature = "runtime")]
+use vmux_api::inspect::RuntimeKind;
 #[cfg(feature = "dx")]
 use vmux_dx::ci::{CiFeature, CiWorkflowPlugin};
 #[cfg(feature = "dx")]
@@ -134,7 +136,7 @@ impl CliEntrypoint {
         if let Some(path) = self.snapshot_path {
             app.world_mut().spawn((
                 Name::new("CLI runtime"),
-                vmux_inspect::RuntimeIdentity::local_cli(),
+                vmux_inspect::RuntimeIdentity::from(RuntimeKind::Cli),
                 vmux_cli::CliPostMortem(path),
             ));
             app.add_plugins(vmux_inspect::InspectProbePlugin);
@@ -148,7 +150,7 @@ impl CliEntrypoint {
                 .world_mut()
                 .spawn((
                     Name::new("CLI runtime"),
-                    vmux_inspect::RuntimeIdentity::local_cli(),
+                    vmux_inspect::RuntimeIdentity::from(RuntimeKind::Cli),
                 ))
                 .id();
             app.add_plugins((vmux_inspect::InspectProbePlugin, vmux_cli::CliPlugin));

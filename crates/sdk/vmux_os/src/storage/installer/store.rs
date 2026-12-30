@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -264,9 +265,11 @@ pub struct ServerPathEnv(pub OsString);
 
 impl From<&PackageStore> for ServerPathEnv {
     fn from(store: &PackageStore) -> Self {
-        Self(Executable::prepend_path_env(
-            PackageLayout::from(store).bin_dir,
-        ))
+        let mut parts = vec![PackageLayout::from(store).bin_dir];
+        if let Some(path) = Executable::system_path_env() {
+            parts.extend(env::split_paths(&path));
+        }
+        Self(env::join_paths(parts).unwrap_or_default())
     }
 }
 

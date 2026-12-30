@@ -9,10 +9,11 @@ use rollback::RollbackMutationCommand;
 use crate::InspectProbeUpdateSet;
 use crate::detail::TypeName;
 use crate::mutate_value::{
-    MutateComponentReply, MutateComponentRequest, MutationAudit, MutationPolicy,
-    MutationUnlockRequest, MutationUnlockResponse, RollbackMutationReply, RollbackMutationRequest,
+    MutateComponentReply, MutateComponentRequest, MutationPolicy, MutationUnlockRequest,
+    MutationUnlockResponse, RollbackMutationReply, RollbackMutationRequest,
 };
 use crate::snapshot::{SnapshotApplySet, SnapshotCaptureRequest, SnapshotCaptured};
+use crate::trace::TraceAuditRequest;
 
 mod apply;
 mod rollback;
@@ -133,12 +134,12 @@ impl Command for MutationUnlockCommand {
             .unwrap_or_default();
         if req.unlocked && (!cfg!(debug_assertions) || !policy.build_enabled) {
             let error = "ECS mutation is disabled in release builds".to_string();
-            world.write_message(MutationAudit::message(
+            world.write_message(TraceAuditRequest::from((
                 "MutationUnlockRequest",
                 None,
                 req.actor,
                 format!("rejected unlock: {error}"),
-            ));
+            )));
             world.write_message(MutationUnlockResponse {
                 correlation_id: req.correlation_id,
                 unlocked: false,
@@ -151,12 +152,12 @@ impl Command for MutationUnlockCommand {
             stored.session_unlocked = req.unlocked;
         }
         let action = if req.unlocked { "unlocked" } else { "locked" };
-        world.write_message(MutationAudit::message(
+        world.write_message(TraceAuditRequest::from((
             "MutationUnlockRequest",
             None,
             req.actor,
             format!("dev mutation session {action}"),
-        ));
+        )));
         world.write_message(MutationUnlockResponse {
             correlation_id: req.correlation_id,
             unlocked: req.unlocked,
@@ -187,12 +188,12 @@ impl Command for StageMutateCommand {
             None
         };
         if let Some(error) = rejection {
-            world.write_message(MutationAudit::message(
-                &req.component_name,
+            world.write_message(TraceAuditRequest::from((
+                req.component_name.as_str(),
                 Some(req.entity),
                 req.actor,
                 format!("rejected: {error}"),
-            ));
+            )));
             world.write_message(MutateComponentReply {
                 correlation_id: req.correlation_id,
                 result: Err(error),
@@ -201,12 +202,12 @@ impl Command for StageMutateCommand {
         }
         if let Err(error) = crate::mutate_value::PrevalidateMutateCommand(req.clone()).apply(world)
         {
-            world.write_message(MutationAudit::message(
-                &req.component_name,
+            world.write_message(TraceAuditRequest::from((
+                req.component_name.as_str(),
                 Some(req.entity),
                 req.actor,
                 format!("rejected mutation: {error}"),
-            ));
+            )));
             world.write_message(MutateComponentReply {
                 correlation_id: req.correlation_id,
                 result: Err(error),
@@ -291,23 +292,23 @@ fn finalize_mutations(world: &mut World) {
         };
         match &result {
             Ok(record) => {
-                world.write_message(MutationAudit::message(
-                    &record.component_name,
+                world.write_message(TraceAuditRequest::from((
+                    record.component_name.as_str(),
                     Some(record.entity),
                     record.actor,
                     format!(
                         "applied mutation {} (snapshot {}) on {}",
                         record.mutation_id, record.snapshot_id, record.short_name
                     ),
-                ));
+                )));
             }
             Err(error) => {
-                world.write_message(MutationAudit::message(
-                    &req.component_name,
+                world.write_message(TraceAuditRequest::from((
+                    req.component_name.as_str(),
                     Some(req.entity),
                     req.actor,
                     format!("rejected mutation: {error}"),
-                ));
+                )));
             }
         }
         world.write_message(MutateComponentReply {

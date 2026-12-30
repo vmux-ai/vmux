@@ -20,17 +20,6 @@ const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
         "EventAppRegistrar",
     ),
     ("crates/sdk/vmux_ecs/src/ui_state.rs", "StateAppRegistrar"),
-    (
-        "crates/sdk/vmux_inspect/src/snapshot/capture.rs",
-        "SnapshotEntityCapture",
-    ),
-    ("crates/sdk/vmux_inspect/src/world.rs", "ArchetypeScanner"),
-    ("crates/sdk/vmux_inspect/src/world.rs", "EntityReader"),
-    ("crates/sdk/vmux_inspect/src/world.rs", "WorldCatalogReader"),
-    (
-        "crates/sdk/vmux_inspect/src/world.rs",
-        "WorldIntrospectionReader",
-    ),
 ];
 
 #[test]

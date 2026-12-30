@@ -89,13 +89,12 @@ impl AtomicFile {
     pub fn next_temp_sequence() -> u64 {
         STAGE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     }
+}
 
-    pub fn backup_regular(
-        path: impl AsRef<Path>,
-        max_bytes: u64,
-        extension_prefix: &str,
-    ) -> io::Result<PathBuf> {
-        let path = path.as_ref();
+impl TryFrom<(&Path, u64, &str)> for AtomicFile {
+    type Error = io::Error;
+
+    fn try_from((path, max_bytes, extension_prefix): (&Path, u64, &str)) -> io::Result<Self> {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -103,7 +102,7 @@ impl AtomicFile {
         let backup = path.with_extension(format!("{extension_prefix}-{stamp}"));
         let raw = crate::BoundedFile::read_regular(path, max_bytes)?;
         Self::write(&backup, &raw)?;
-        Ok(backup)
+        Ok(Self(backup))
     }
 }
 

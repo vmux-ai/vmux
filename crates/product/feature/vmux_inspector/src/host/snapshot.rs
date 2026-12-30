@@ -125,7 +125,7 @@ fn submit_diff_jobs(
                 before: &before,
                 after: &after,
             };
-            SnapshotDiffOutcome(differ.compute())
+            SnapshotDiffOutcome(SnapshotDiff::from(differ))
         };
         if BlockingTaskSpawned::from((
             &*runtime,

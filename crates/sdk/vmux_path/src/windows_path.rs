@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use crate::platform::{ExecutableCandidates, IsExecutable};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowsPathKind {
     DriveAbsolute,
@@ -90,8 +92,10 @@ impl From<WindowsPath<'_>> for WindowsPathKind {
     }
 }
 
+#[cfg(test)]
 struct StrippedWindowsPath(String);
 
+#[cfg(test)]
 impl From<WindowsPath<'_>> for StrippedWindowsPath {
     fn from(path: WindowsPath<'_>) -> Self {
         if let Some(rest) = path.0.strip_prefix(r"\\?\UNC\") {
@@ -165,15 +169,17 @@ impl From<WindowsPath<'_>> for NormalizedWindowsPath {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WindowsPathValidator<'a>(&'a str);
+pub struct WindowsPathValidator<'a>(pub &'a str);
 
-impl<'a> WindowsPathValidator<'a> {
-    pub const fn new(raw: &'a str) -> Self {
-        Self(raw)
-    }
-
-    pub fn has_reserved_component(self) -> bool {
-        let stripped = StrippedWindowsPath::from(WindowsPath::new(self.0)).0;
+impl From<WindowsPathValidator<'_>> for bool {
+    fn from(validator: WindowsPathValidator<'_>) -> Self {
+        let stripped = if let Some(rest) = validator.0.strip_prefix(r"\\?\UNC\") {
+            format!(r"\\{rest}")
+        } else if let Some(rest) = validator.0.strip_prefix(r"\\?\") {
+            rest.to_string()
+        } else {
+            validator.0.to_string()
+        };
         let tail = match WindowsPathKind::from(WindowsPath::new(&stripped)) {
             WindowsPathKind::DriveAbsolute => stripped.get(3..).unwrap_or_default(),
             WindowsPathKind::DriveRelative => stripped.get(2..).unwrap_or_default(),
@@ -206,8 +212,11 @@ impl<'a> WindowsPathValidator<'a> {
         }
         false
     }
+}
 
-    pub fn from_file_url_path(decoded: &str) -> Option<String> {
+impl From<WindowsPathValidator<'_>> for Option<String> {
+    fn from(validator: WindowsPathValidator<'_>) -> Self {
+        let decoded = validator.0;
         if let Some(rest) = decoded.strip_prefix("//") {
             let candidate = format!(r"\\{}", rest.replace('/', r"\"));
             return WindowsPath::new(&candidate)
@@ -231,38 +240,40 @@ impl<'a> WindowsPathValidator<'a> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct WindowsPathExt<'a>(Option<&'a str>);
+pub struct WindowsPathExt<'a>(pub Option<&'a str>);
 
-impl<'a> WindowsPathExt<'a> {
+impl WindowsPathExt<'_> {
     const DEFAULT_EXTENSIONS: &'static [&'static str] = &[".COM", ".EXE", ".BAT", ".CMD"];
+}
 
-    pub const fn new(pathext: Option<&'a str>) -> Self {
-        Self(pathext)
-    }
-
-    pub fn matches_path(self, path: &Path) -> bool {
+impl From<(WindowsPathExt<'_>, &Path)> for IsExecutable {
+    fn from((pathext, path): (WindowsPathExt<'_>, &Path)) -> Self {
         let Some(ext) = path.extension().and_then(|value| value.to_str()) else {
-            return false;
+            return Self(false);
         };
         let dotted = format!(".{ext}");
-        Vec::from(self)
-            .into_iter()
-            .any(|candidate| candidate.eq_ignore_ascii_case(&dotted))
+        Self(
+            Vec::from(pathext)
+                .into_iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(&dotted)),
+        )
     }
+}
 
-    pub fn candidates(self, directory: &Path, command: &str) -> Vec<PathBuf> {
+impl From<(WindowsPathExt<'_>, &Path, &str)> for ExecutableCandidates {
+    fn from((pathext, directory, command): (WindowsPathExt<'_>, &Path, &str)) -> Self {
         let mut results = Vec::new();
         let direct = directory.join(command);
-        let has_known_ext = self.matches_path(&direct);
+        let has_known_ext = IsExecutable::from((pathext, direct.as_path())).0;
         if has_known_ext || command.contains('.') {
             results.push(direct);
         }
         if !has_known_ext {
-            for ext in Vec::from(self) {
+            for ext in Vec::from(pathext) {
                 results.push(directory.join(format!("{command}{ext}")));
             }
         }
-        results
+        Self(results)
     }
 }
 
@@ -293,18 +304,18 @@ pub struct WindowsHomeEnv<'a> {
     pub home: Option<&'a str>,
 }
 
-impl WindowsHomeEnv<'_> {
-    pub fn resolve(self) -> Option<PathBuf> {
-        if let Some(profile) = self.userprofile.filter(|value| !value.trim().is_empty()) {
+impl From<WindowsHomeEnv<'_>> for Option<PathBuf> {
+    fn from(env: WindowsHomeEnv<'_>) -> Self {
+        if let Some(profile) = env.userprofile.filter(|value| !value.trim().is_empty()) {
             return Some(PathBuf::from(profile));
         }
         if let (Some(drive), Some(path)) = (
-            self.homedrive.filter(|value| !value.trim().is_empty()),
-            self.homepath.filter(|value| !value.trim().is_empty()),
+            env.homedrive.filter(|value| !value.trim().is_empty()),
+            env.homepath.filter(|value| !value.trim().is_empty()),
         ) {
             return Some(PathBuf::from(format!("{drive}{path}")));
         }
-        self.home
+        env.home
             .filter(|value| !value.trim().is_empty())
             .map(PathBuf::from)
     }
@@ -397,7 +408,7 @@ mod tests {
             r"C:\Users\me\trailing ",
         ] {
             assert!(
-                WindowsPathValidator::new(invalid).has_reserved_component(),
+                bool::from(WindowsPathValidator(invalid)),
                 "expected reserved rejection for {invalid}"
             );
         }
@@ -408,7 +419,7 @@ mod tests {
             r"C:\Users\me\.vmux\settings.ron",
         ] {
             assert!(
-                !WindowsPathValidator::new(valid).has_reserved_component(),
+                !bool::from(WindowsPathValidator(valid)),
                 "expected valid path for {valid}"
             );
         }
@@ -417,27 +428,27 @@ mod tests {
     #[test]
     fn converts_file_urls_to_windows_drive_and_unc_paths() {
         assert_eq!(
-            WindowsPathValidator::from_file_url_path("/c:/Users/me/src/main.rs").as_deref(),
+            Option::<String>::from(WindowsPathValidator("/c:/Users/me/src/main.rs")).as_deref(),
             Some(r"C:\Users\me\src\main.rs")
         );
         assert_eq!(
-            WindowsPathValidator::from_file_url_path("//fileserver/share/a b.rs").as_deref(),
+            Option::<String>::from(WindowsPathValidator("//fileserver/share/a b.rs")).as_deref(),
             Some(r"\\fileserver\share\a b.rs")
         );
         assert_eq!(
-            WindowsPathValidator::from_file_url_path("/Users/me/a.rs"),
+            Option::<String>::from(WindowsPathValidator("/Users/me/a.rs")),
             None
         );
     }
 
     #[test]
     fn resolves_windows_pathext_candidates_and_home_env() {
-        let pathext = WindowsPathExt::new(Some(".EXE;.CMD;.BAT"));
-        assert!(pathext.matches_path(Path::new(r"C:\tools\git.exe")));
-        assert!(pathext.matches_path(Path::new(r"C:\tools\gh.CMD")));
-        assert!(!pathext.matches_path(Path::new(r"C:\tools\README.md")));
+        let pathext = WindowsPathExt(Some(".EXE;.CMD;.BAT"));
+        assert!(IsExecutable::from((pathext, Path::new(r"C:\tools\git.exe"))).0);
+        assert!(IsExecutable::from((pathext, Path::new(r"C:\tools\gh.CMD"))).0);
+        assert!(!IsExecutable::from((pathext, Path::new(r"C:\tools\README.md"))).0);
 
-        let candidates = pathext.candidates(Path::new(r"C:\tools"), "gh");
+        let candidates = ExecutableCandidates::from((pathext, Path::new(r"C:\tools"), "gh")).0;
         assert_eq!(
             candidates,
             vec![
@@ -446,37 +457,34 @@ mod tests {
                 PathBuf::from(r"C:\tools").join("gh.BAT"),
             ]
         );
-        let explicit = pathext.candidates(Path::new(r"C:\tools"), "gh.exe");
+        let explicit = ExecutableCandidates::from((pathext, Path::new(r"C:\tools"), "gh.exe")).0;
         assert_eq!(explicit, vec![PathBuf::from(r"C:\tools").join("gh.exe")]);
 
         assert_eq!(
-            WindowsHomeEnv {
+            Option::<PathBuf>::from(WindowsHomeEnv {
                 userprofile: Some(r"C:\Users\alice"),
                 homedrive: Some("D:"),
                 homepath: Some(r"\Ignored"),
                 home: Some("/ignored"),
-            }
-            .resolve(),
+            }),
             Some(PathBuf::from(r"C:\Users\alice"))
         );
         assert_eq!(
-            WindowsHomeEnv {
+            Option::<PathBuf>::from(WindowsHomeEnv {
                 userprofile: None,
                 homedrive: Some("C:"),
                 homepath: Some(r"\Users\bob"),
                 home: None,
-            }
-            .resolve(),
+            }),
             Some(PathBuf::from(r"C:\Users\bob"))
         );
         assert_eq!(
-            WindowsHomeEnv {
+            Option::<PathBuf>::from(WindowsHomeEnv {
                 userprofile: Some(""),
                 homedrive: None,
                 homepath: None,
                 home: Some(r"C:\Users\carol"),
-            }
-            .resolve(),
+            }),
             Some(PathBuf::from(r"C:\Users\carol"))
         );
     }

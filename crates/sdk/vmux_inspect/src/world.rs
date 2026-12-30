@@ -133,14 +133,13 @@ impl Command for ReadWorldPage {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
-        let (total_entities, archetype_count, observer_count, component_counts, mut matched) =
-            ArchetypeScanner {
-                world,
-                search: &search,
-                component_filter: component_filter.as_deref(),
-                plugin_owner: plugin_owner.as_deref(),
+        let Ok((total_entities, archetype_count, observer_count, component_counts, mut matched)) =
+            ArchetypeScan {
+                search: search.clone(),
+                component_filter,
+                plugin_owner,
             }
-            .scan();
+            .apply(world);
 
         matched.sort_by_cached_key(|&entity| {
             let name = world
@@ -151,27 +150,36 @@ impl Command for ReadWorldPage {
         });
         let total_matching = matched.len() as u64;
         let limit = self.query.effective_limit();
-        let entities = matched
+        let page_entities: Vec<Entity> = matched
             .into_iter()
             .skip(self.query.offset as usize)
             .take(limit)
-            .map(|entity| EntityReader(world).summarize(entity))
             .collect();
+        let mut entities = Vec::with_capacity(page_entities.len());
+        for entity in page_entities {
+            let Ok(summary) = EntitySummaryRead(entity).apply(world);
+            entities.push(summary);
+        }
 
-        let catalog = WorldCatalogReader {
-            world,
-            registry: registry.as_ref(),
-            redaction: &self.redaction,
-        };
-        let top_components = catalog.top_components(&component_counts);
-        let resources = catalog.resources(&search);
-        let schedules = WorldIntrospectionReader(world).schedules(&search);
-        let observers = WorldIntrospectionReader(world).observers(&search);
+        let component_type_count = component_counts.len() as u64;
+        let Ok(top_components) = TopComponentsRead {
+            counts: component_counts,
+            registry: registry.clone(),
+        }
+        .apply(world);
+        let Ok(resources) = ResourcesRead {
+            search: search.clone(),
+            registry,
+            redaction: self.redaction,
+        }
+        .apply(world);
+        let Ok(schedules) = SchedulesRead(search.clone()).apply(world);
+        let Ok(observers) = ObserversRead(search).apply(world);
         Ok(WorldPage {
             summary: WorldSummary {
                 entity_count: total_entities,
                 archetype_count,
-                component_type_count: component_counts.len() as u64,
+                component_type_count,
                 resource_count: resources.len() as u64,
                 schedule_count: schedules.len() as u32,
                 observer_count: observer_count.max(observers.len() as u32),
@@ -189,23 +197,22 @@ impl Command for ReadWorldPage {
     }
 }
 
-struct ArchetypeScanner<'a> {
-    world: &'a World,
-    search: &'a str,
-    component_filter: Option<&'a str>,
-    plugin_owner: Option<&'a str>,
+struct ArchetypeScan {
+    search: String,
+    component_filter: Option<String>,
+    plugin_owner: Option<String>,
 }
 
-impl ArchetypeScanner<'_> {
-    fn scan(&self) -> (u64, u64, u32, HashMap<ComponentId, u64>, Vec<Entity>) {
-        let resource_entities: HashSet<Entity> = self
-            .world
+impl Command for ArchetypeScan {
+    type Out = Result<(u64, u64, u32, HashMap<ComponentId, u64>, Vec<Entity>), Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let resource_entities: HashSet<Entity> = world
             .resource_entities()
             .iter()
             .map(|(_, entity)| entity)
             .collect();
-        let observer_id = self.world.components().component_id::<Observer>();
-        let entity_reader = EntityReader(self.world);
+        let observer_id = world.components().component_id::<Observer>();
 
         let mut component_counts: HashMap<ComponentId, u64> = HashMap::new();
         let mut total_entities: u64 = 0;
@@ -213,7 +220,7 @@ impl ArchetypeScanner<'_> {
         let mut matched_entities: Vec<Entity> = Vec::new();
         let mut observer_count: u32 = 0;
 
-        for archetype in self.world.archetypes().iter() {
+        for archetype in world.archetypes().iter() {
             if archetype.is_empty() {
                 continue;
             }
@@ -233,96 +240,86 @@ impl ArchetypeScanner<'_> {
             }
             total_entities += non_resource;
             archetype_count += 1;
-            for &comp_id in archetype.components() {
+            let components = archetype.components();
+            for &comp_id in components {
                 *component_counts.entry(comp_id).or_insert(0) += non_resource;
             }
-            if !self.matches_filters(archetype.components()) {
-                continue;
+            if let Some(needle) = self.component_filter.as_deref() {
+                let matched = components.iter().any(|&id| {
+                    world.components().get_info(id).is_some_and(|info| {
+                        let full = info.name().to_string();
+                        TypeName(&full).short().eq_ignore_ascii_case(needle)
+                            || full.eq_ignore_ascii_case(needle)
+                    })
+                });
+                if !matched {
+                    continue;
+                }
+            }
+            if let Some(owner) = self.plugin_owner.as_deref() {
+                let matched = components.iter().any(|&id| {
+                    world
+                        .components()
+                        .get_info(id)
+                        .is_some_and(|info| info.name().to_ascii_lowercase().contains(owner))
+                });
+                if !matched {
+                    continue;
+                }
             }
             for entry in archetype.entities() {
                 let entity = entry.id();
                 if resource_entities.contains(&entity) {
                     continue;
                 }
-                if self.search.is_empty() || entity_reader.matches_search(entity, self.search) {
+                if self.search.is_empty() {
+                    matched_entities.push(entity);
+                    continue;
+                }
+                let Ok(entity_ref) = world.get_entity(entity) else {
+                    continue;
+                };
+                let matches = entity.index().to_string().contains(&self.search)
+                    || entity.to_bits().to_string().contains(&self.search)
+                    || entity_ref.get::<Name>().is_some_and(|name| {
+                        name.as_str().to_ascii_lowercase().contains(&self.search)
+                    })
+                    || entity_ref.archetype().components().iter().any(|&comp_id| {
+                        world.components().get_info(comp_id).is_some_and(|info| {
+                            info.name().to_ascii_lowercase().contains(&self.search)
+                        })
+                    });
+                if matches {
                     matched_entities.push(entity);
                 }
             }
         }
-        (
+        Ok((
             total_entities,
             archetype_count,
             observer_count,
             component_counts,
             matched_entities,
-        )
-    }
-
-    fn matches_filters(&self, components: &[ComponentId]) -> bool {
-        if let Some(needle) = self.component_filter {
-            let matched = components.iter().any(|&id| {
-                self.world.components().get_info(id).is_some_and(|info| {
-                    let full = info.name().to_string();
-                    TypeName(&full).short().eq_ignore_ascii_case(needle)
-                        || full.eq_ignore_ascii_case(needle)
-                })
-            });
-            if !matched {
-                return false;
-            }
-        }
-        if let Some(owner) = self.plugin_owner {
-            let matched = components.iter().any(|&id| {
-                self.world
-                    .components()
-                    .get_info(id)
-                    .is_some_and(|info| info.name().to_ascii_lowercase().contains(owner))
-            });
-            if !matched {
-                return false;
-            }
-        }
-        true
+        ))
     }
 }
 
-struct EntityReader<'a>(&'a World);
+struct EntitySummaryRead(Entity);
 
-impl EntityReader<'_> {
-    fn matches_search(&self, entity: Entity, search: &str) -> bool {
-        let Ok(entity_ref) = self.0.get_entity(entity) else {
-            return false;
-        };
-        if entity.index().to_string().contains(search)
-            || entity.to_bits().to_string().contains(search)
-        {
-            return true;
-        }
-        if let Some(name) = entity_ref.get::<Name>()
-            && name.as_str().to_ascii_lowercase().contains(search)
-        {
-            return true;
-        }
-        for &comp_id in entity_ref.archetype().components() {
-            if let Some(info) = self.0.components().get_info(comp_id)
-                && info.name().to_ascii_lowercase().contains(search)
-            {
-                return true;
-            }
-        }
-        false
-    }
+impl Command for EntitySummaryRead {
+    type Out = Result<EntitySummaryRow, Infallible>;
 
-    fn summarize(&self, entity: Entity) -> EntitySummaryRow {
-        let Ok(entity_ref) = self.0.get_entity(entity) else {
-            return EntitySummaryRow {
+    fn apply(self, world: &mut World) -> Self::Out {
+        let entity = self.0;
+        let Ok(entity_ref) = world.get_entity(entity) else {
+            return Ok(EntitySummaryRow {
                 entity: entity.to_bits(),
                 name: format!("Entity({})", entity.index()),
                 component_count: 0,
                 components: Vec::new(),
                 parent: None,
                 child_count: 0,
-            };
+            });
         };
         let name = entity_ref
             .get::<Name>()
@@ -337,36 +334,37 @@ impl EntityReader<'_> {
             .unwrap_or(0);
         let mut components = Vec::new();
         for &comp_id in entity_ref.archetype().components() {
-            if let Some(info) = self.0.components().get_info(comp_id) {
+            if let Some(info) = world.components().get_info(comp_id) {
                 components.push(TypeName(&info.name()).short());
             }
         }
         let component_count = components.len() as u32;
         components.sort();
         components.dedup();
-        EntitySummaryRow {
+        Ok(EntitySummaryRow {
             entity: entity.to_bits(),
             name,
             component_count,
             components,
             parent,
             child_count,
-        }
+        })
     }
 }
 
-struct WorldCatalogReader<'a> {
-    world: &'a World,
-    registry: Option<&'a AppTypeRegistry>,
-    redaction: &'a RedactionConfig,
+struct TopComponentsRead {
+    counts: HashMap<ComponentId, u64>,
+    registry: Option<AppTypeRegistry>,
 }
 
-impl WorldCatalogReader<'_> {
-    fn top_components(&self, counts: &HashMap<ComponentId, u64>) -> Vec<ComponentCountRow> {
-        let guard = self.registry.map(|reg| reg.read());
-        let mut rows = Vec::with_capacity(counts.len());
-        for (&comp_id, &entity_count) in counts {
-            let Some(info) = self.world.components().get_info(comp_id) else {
+impl Command for TopComponentsRead {
+    type Out = Result<Vec<ComponentCountRow>, Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let guard = self.registry.as_ref().map(|reg| reg.read());
+        let mut rows = Vec::with_capacity(self.counts.len());
+        for (comp_id, entity_count) in self.counts {
+            let Some(info) = world.components().get_info(comp_id) else {
                 continue;
             };
             let full_name = info.name().to_string();
@@ -395,22 +393,32 @@ impl WorldCatalogReader<'_> {
                 .then_with(|| left.short_name.cmp(&right.short_name))
         });
         rows.truncate(48);
-        rows
+        Ok(rows)
     }
+}
 
-    fn resources(&self, search: &str) -> Vec<ResourceSummaryRow> {
-        let guard = self.registry.map(|reg| reg.read());
+struct ResourcesRead {
+    search: String,
+    registry: Option<AppTypeRegistry>,
+    redaction: RedactionConfig,
+}
+
+impl Command for ResourcesRead {
+    type Out = Result<Vec<ResourceSummaryRow>, Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let guard = self.registry.as_ref().map(|reg| reg.read());
         let mut rows = Vec::new();
-        for (comp_id, _entity) in self.world.resource_entities().iter() {
-            let Some(info) = self.world.components().get_info(comp_id) else {
+        for (comp_id, _entity) in world.resource_entities().iter() {
+            let Some(info) = world.components().get_info(comp_id) else {
                 continue;
             };
             let full_name = info.name().to_string();
-            if !search.is_empty() && !full_name.to_ascii_lowercase().contains(search) {
+            if !self.search.is_empty() && !full_name.to_ascii_lowercase().contains(&self.search) {
                 continue;
             }
             let redacted = bool::from(RedactedType {
-                config: self.redaction,
+                config: &self.redaction,
                 type_id: info.type_id(),
                 type_name: &full_name,
             });
@@ -429,16 +437,18 @@ impl WorldCatalogReader<'_> {
             });
         }
         rows.sort_by(|left, right| left.short_name.cmp(&right.short_name));
-        rows
+        Ok(rows)
     }
 }
 
-struct WorldIntrospectionReader<'a>(&'a World);
+struct SchedulesRead(String);
 
-impl WorldIntrospectionReader<'_> {
-    fn schedules(&self, search: &str) -> Vec<ScheduleSummaryRow> {
-        let Some(schedules) = self.0.get_resource::<Schedules>() else {
-            return Vec::new();
+impl Command for SchedulesRead {
+    type Out = Result<Vec<ScheduleSummaryRow>, Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Some(schedules) = world.get_resource::<Schedules>() else {
+            return Ok(Vec::new());
         };
         let mut rows = Vec::new();
         for (label, schedule) in schedules.iter() {
@@ -447,17 +457,17 @@ impl WorldIntrospectionReader<'_> {
             if let Ok(iter) = schedule.systems() {
                 for (_, system) in iter {
                     let name = TypeName(&system.name()).short();
-                    if search.is_empty()
-                        || label_str.to_ascii_lowercase().contains(search)
-                        || name.to_ascii_lowercase().contains(search)
+                    if self.0.is_empty()
+                        || label_str.to_ascii_lowercase().contains(&self.0)
+                        || name.to_ascii_lowercase().contains(&self.0)
                     {
                         systems.push(name);
                     }
                 }
             }
             let system_count = schedule.systems_len() as u32;
-            if !search.is_empty()
-                && !label_str.to_ascii_lowercase().contains(search)
+            if !self.0.is_empty()
+                && !label_str.to_ascii_lowercase().contains(&self.0)
                 && systems.is_empty()
             {
                 continue;
@@ -470,28 +480,34 @@ impl WorldIntrospectionReader<'_> {
             });
         }
         rows.sort_by(|left, right| left.label.cmp(&right.label));
-        rows
+        Ok(rows)
     }
+}
 
-    fn observers(&self, search: &str) -> Vec<ObserverSummaryRow> {
-        let Some(observer_id) = self.0.components().component_id::<Observer>() else {
-            return Vec::new();
+struct ObserversRead(String);
+
+impl Command for ObserversRead {
+    type Out = Result<Vec<ObserverSummaryRow>, Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Some(observer_id) = world.components().component_id::<Observer>() else {
+            return Ok(Vec::new());
         };
         let mut rows = Vec::new();
-        for archetype in self.0.archetypes().iter() {
+        for archetype in world.archetypes().iter() {
             if !archetype.contains(observer_id) {
                 continue;
             }
             for entry in archetype.entities() {
                 let entity = entry.id();
-                let Ok(entity_ref) = self.0.get_entity(entity) else {
+                let Ok(entity_ref) = world.get_entity(entity) else {
                     continue;
                 };
                 let Some(observer) = entity_ref.get::<Observer>() else {
                     continue;
                 };
                 let name = TypeName(&observer.system_name()).short();
-                if !search.is_empty() && !name.to_ascii_lowercase().contains(search) {
+                if !self.0.is_empty() && !name.to_ascii_lowercase().contains(&self.0) {
                     continue;
                 }
                 let watch_target = observer
@@ -512,6 +528,6 @@ impl WorldIntrospectionReader<'_> {
                 .then_with(|| left.entity.cmp(&right.entity))
         });
         rows.truncate(256);
-        rows
+        Ok(rows)
     }
 }

@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use vmux_api::inspect::SnapshotDiff;
 use vmux_api::protocol::{AgentQueryResult, ClientMessage};
 use vmux_inspect::{
     DiffPrepared, EntityResponse, GraphResponse, InspectProbeSet, ResourceResponse,
@@ -216,7 +217,7 @@ fn diff(
             .as_ref()
             .map_err(Clone::clone)
             .and_then(|(before, after)| {
-                let result = inspect_diff::SnapshotDiffer { before, after }.compute();
+                let result = SnapshotDiff::from(inspect_diff::SnapshotDiffer { before, after });
                 serde_json::to_string(&result).map_err(|error| error.to_string())
             });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(

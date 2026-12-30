@@ -76,7 +76,12 @@ impl TryFrom<(&Path, &InspectRemoteRequest)> for SocketQueryReply {
 
 #[cfg(test)]
 pub(crate) fn bind_private_for_test(path: &Path) -> io::Result<UnixListener> {
-    SecurePath::ensure_private_parent(path)?;
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        SecurePath::ensure_private_dir(parent)?;
+    }
     let _ = fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
     let _ = SecurePath::restrict_file(path);

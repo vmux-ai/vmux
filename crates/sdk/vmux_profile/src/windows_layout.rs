@@ -47,13 +47,12 @@ impl
             Option<&str>,
         ),
     ) -> Self {
-        let resolved_home = WindowsHomeEnv {
+        let resolved_home = Option::<PathBuf>::from(WindowsHomeEnv {
             userprofile,
             homedrive,
             homepath,
             home,
-        }
-        .resolve()
+        })
         .unwrap_or_else(|| PathBuf::from(r"C:\"));
         let resolved_local =
             PathBuf::from(WindowsDataBase(local_app_data, resolved_home.as_path()));
@@ -132,7 +131,7 @@ impl TryFrom<&RelocationSpec> for () {
         }
         for path in [&spec.source, &spec.target] {
             if let Some(raw) = path.to_str()
-                && WindowsPathValidator::new(raw).has_reserved_component()
+                && bool::from(WindowsPathValidator(raw))
             {
                 return Err(RelocationError::ReservedSegment(raw.to_string()));
             }

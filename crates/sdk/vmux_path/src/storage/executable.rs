@@ -17,14 +17,6 @@ impl Executable {
         env::var_os("PATH")
     }
 
-    pub fn prepend_path_env(dir: impl Into<PathBuf>) -> OsString {
-        let mut parts = vec![dir.into()];
-        if let Some(path) = Self::system_path_env() {
-            parts.extend(env::split_paths(&path));
-        }
-        env::join_paths(parts).unwrap_or_default()
-    }
-
     pub fn search_paths() -> Vec<PathBuf> {
         let mut paths = Vec::new();
         if let Some(path) = Self::system_path_env() {
@@ -118,13 +110,5 @@ mod tests {
         );
         #[cfg(unix)]
         assert!(Executable::at(&plain).is_none());
-    }
-
-    #[test]
-    fn prepend_path_env_places_managed_directory_first() {
-        let dir = PathBuf::from("/tmp/vmux-managed-bin");
-        let joined = Executable::prepend_path_env(&dir);
-        let mut split = env::split_paths(&joined);
-        assert_eq!(split.next(), Some(dir));
     }
 }

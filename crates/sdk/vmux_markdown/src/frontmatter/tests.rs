@@ -65,18 +65,21 @@ fn parses_typed_properties_and_malformed_yaml_safely() {
     let fallback = FrontmatterMetadata::parse(broken);
     assert!(fallback.properties.is_empty());
     assert_eq!(broken.get(fallback.body_offset..), Some("\nBody\n"));
-    assert_eq!(fallback.property_slot("title"), FrontmatterSlot::Uneditable);
+    assert_eq!(
+        FrontmatterSlot::from((&fallback, "title")),
+        FrontmatterSlot::Uneditable
+    );
 
     let flow = "---\n{title: Old, aliases: [Alias]}\n---\n\nBody\n";
     let flow_meta = FrontmatterMetadata::parse(flow);
     assert_eq!(flow_meta.title, "Old");
     assert_eq!(flow_meta.aliases, ["Alias"]);
     assert_eq!(
-        flow_meta.property_slot("title"),
+        FrontmatterSlot::from((&flow_meta, "title")),
         FrontmatterSlot::Uneditable
     );
     assert_eq!(
-        flow_meta.property_slot("aliases"),
+        FrontmatterSlot::from((&flow_meta, "aliases")),
         FrontmatterSlot::Uneditable
     );
 }
@@ -87,7 +90,7 @@ fn yaml_aliases_keep_subsequent_keys_aligned_and_disable_block_editing() {
     let metadata = FrontmatterMetadata::parse(text);
     assert!(!metadata.editable);
     assert_eq!(
-        metadata.property_slot("status"),
+        FrontmatterSlot::from((&metadata, "status")),
         FrontmatterSlot::Uneditable
     );
     let status = metadata

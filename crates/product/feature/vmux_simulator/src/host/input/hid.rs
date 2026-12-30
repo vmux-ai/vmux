@@ -19,8 +19,8 @@ pub(crate) struct HidRequest {
     pub(crate) coalescible: bool,
 }
 
-impl HidRequest {
-    pub(super) fn tap(point: (f32, f32)) -> Self {
+impl From<(f32, f32)> for HidRequest {
+    fn from(point: (f32, f32)) -> Self {
         let fallback = [
             "tap",
             "-x",
@@ -40,49 +40,38 @@ impl HidRequest {
             coalescible: false,
         }
     }
+}
 
-    pub(super) fn triple_tap(point: (f32, f32)) -> Self {
+impl From<((f32, f32), u8)> for HidRequest {
+    fn from((point, count): ((f32, f32), u8)) -> Self {
+        let count = usize::from(count.max(1));
         let step = format!("tap -x {:.0} -y {:.0}", point.0, point.1);
-        let fallback = [
-            "batch",
-            "--tap-style",
-            "physical",
-            "--step",
-            &step,
-            "--step",
-            &step,
-            "--step",
-            &step,
+        let mut fallback = vec![
+            "batch".to_owned(),
+            "--tap-style".to_owned(),
+            "physical".to_owned(),
         ];
-        let mut primitives = Vec::with_capacity(11);
-        for tap in 0..3 {
+        let mut primitives = Vec::with_capacity(count * 4);
+        for tap in 0..count {
+            fallback.push("--step".to_owned());
+            fallback.push(step.clone());
             primitives.push(HidPrimitive::from((HidKind::Down, point)));
             primitives.push(HidPrimitive::from(0.05));
             primitives.push(HidPrimitive::from((HidKind::Up, point)));
-            if tap < 2 {
+            if tap + 1 < count {
                 primitives.push(HidPrimitive::from(0.05));
             }
         }
         Self {
             primitives,
-            fallback: fallback.into_iter().map(str::to_owned).collect(),
+            fallback,
             coalescible: false,
         }
     }
+}
 
-    pub(super) fn down(point: (f32, f32)) -> Self {
-        Self::from((HidKind::Down, point, "--down", false))
-    }
-
-    pub(super) fn move_to(point: (f32, f32)) -> Self {
-        Self::from((HidKind::Down, point, "--down", true))
-    }
-
-    pub(super) fn up(point: (f32, f32)) -> Self {
-        Self::from((HidKind::Up, point, "--up", false))
-    }
-
-    pub(super) fn swipe(from: (f32, f32), to: (f32, f32), duration_ms: u32) -> Self {
+impl From<((f32, f32), (f32, f32), u32)> for HidRequest {
+    fn from((from, to, duration_ms): ((f32, f32), (f32, f32), u32)) -> Self {
         let fallback = [
             "swipe".into(),
             "--start-x".into(),
@@ -199,9 +188,9 @@ mod tests {
     #[test]
     fn live_touch_phases_match_the_broker_protocol() {
         let requests = [
-            HidRequest::down((120.0, 240.0)),
-            HidRequest::move_to((120.0, 180.0)),
-            HidRequest::up((120.0, 180.0)),
+            HidRequest::from((HidKind::Down, (120.0, 240.0), "--down", false)),
+            HidRequest::from((HidKind::Down, (120.0, 180.0), "--down", true)),
+            HidRequest::from((HidKind::Up, (120.0, 180.0), "--up", false)),
         ];
         let kinds: Vec<_> = requests
             .into_iter()
@@ -222,7 +211,7 @@ mod tests {
 
     #[test]
     fn a_tap_holds_before_release() {
-        let request = HidRequest::tap((120.0, 240.0));
+        let request = HidRequest::from((120.0, 240.0));
         let json = serde_json::to_value(WireRequest {
             primitives: request.primitives,
         })
@@ -237,7 +226,7 @@ mod tests {
 
     #[test]
     fn a_triple_tap_repeats_at_one_point() {
-        let request = HidRequest::triple_tap((120.0, 240.0));
+        let request = HidRequest::from(((120.0, 240.0), 3u8));
         let json = serde_json::to_value(WireRequest {
             primitives: request.primitives,
         })
@@ -266,7 +255,7 @@ mod tests {
 
     #[test]
     fn a_swipe_starts_and_ends_at_the_requested_points() {
-        let request = HidRequest::swipe((12.0, 34.0), (56.0, 78.0), 300);
+        let request = HidRequest::from(((12.0, 34.0), (56.0, 78.0), 300));
         let json = serde_json::to_value(WireRequest {
             primitives: request.primitives,
         })
@@ -288,26 +277,31 @@ mod tests {
     fn read_timeout_scales_with_primitive_delays_for_long_swipes() {
         let base = HID_BASE_READ_TIMEOUT;
         assert_eq!(
-            base.saturating_add(Duration::from(&HidRequest::down((10.0, 20.0)))),
+            base.saturating_add(Duration::from(&HidRequest::from((
+                HidKind::Down,
+                (10.0, 20.0),
+                "--down",
+                false,
+            )))),
             Duration::from_secs(2)
         );
-        let tap_timeout = base.saturating_add(Duration::from(&HidRequest::tap((10.0, 20.0))));
+        let tap_timeout = base.saturating_add(Duration::from(&HidRequest::from((10.0, 20.0))));
         assert!(tap_timeout >= Duration::from_millis(2_099));
         assert!(tap_timeout <= Duration::from_millis(2_101));
 
-        let long_swipe = base.saturating_add(Duration::from(&HidRequest::swipe(
+        let long_swipe = base.saturating_add(Duration::from(&HidRequest::from((
             (0.0, 0.0),
             (100.0, 100.0),
             5_000,
-        )));
+        ))));
         assert!(long_swipe >= Duration::from_millis(6_999));
         assert!(long_swipe <= Duration::from_millis(7_001));
 
-        let max_swipe = base.saturating_add(Duration::from(&HidRequest::swipe(
+        let max_swipe = base.saturating_add(Duration::from(&HidRequest::from((
             (0.0, 0.0),
             (100.0, 100.0),
             10_000,
-        )));
+        ))));
         assert!(max_swipe >= Duration::from_millis(11_999));
         assert!(max_swipe <= Duration::from_millis(12_001));
     }

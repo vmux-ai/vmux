@@ -88,38 +88,19 @@ pub struct RollbackMutationReply {
     pub result: Result<(), String>,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct MutationAudit<'a> {
-    pub(crate) type_name: &'a str,
-    pub(crate) entity: Option<u64>,
-    pub(crate) actor: MutationActor,
-}
-
-impl<'a> MutationAudit<'a> {
-    pub(crate) fn message(
-        type_name: &'a str,
-        entity: Option<u64>,
-        actor: MutationActor,
-        summary: String,
-    ) -> TraceAuditRequest {
-        Self {
-            type_name,
-            entity,
-            actor,
-        }
-        .request(summary)
-    }
-
-    pub(crate) fn request(self, summary: String) -> TraceAuditRequest {
-        let actor_label = match self.actor {
+impl From<(&str, Option<u64>, MutationActor, String)> for TraceAuditRequest {
+    fn from(
+        (type_name, entity, actor, summary): (&str, Option<u64>, MutationActor, String),
+    ) -> Self {
+        let actor_label = match actor {
             MutationActor::Human => "Human",
             MutationActor::Agent => "Agent",
         };
-        TraceAuditRequest(TraceRecordRequest {
+        Self(TraceRecordRequest {
             boundary: TraceBoundary::InspectorMutation,
-            type_name: self.type_name.to_string(),
+            type_name: type_name.to_string(),
             summary: format!("[{actor_label}] {summary}"),
-            entity: self.entity,
+            entity,
             correlation_id: None,
             producer: format!("Inspector({actor_label})"),
             consumer: "MutationProbePlugin".to_string(),

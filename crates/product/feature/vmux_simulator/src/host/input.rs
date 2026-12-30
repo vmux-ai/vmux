@@ -16,6 +16,7 @@ use bevy_ecs::prelude::*;
 pub(super) use clipboard::SimulatorClipboard;
 use clipboard::SimulatorClipboardInput;
 use control::SimulatorControlPlugin;
+use hid::HidKind;
 pub(crate) use hid::{HidBroker, HidPrimitive, HidRequest};
 use keyboard::AxeKeyboardStep;
 pub(super) use keyboard::SimulatorKeyboard;
@@ -127,19 +128,19 @@ fn touch(
         return;
     };
     let touch = &trigger.event().payload;
-    let Some(point) = TouchPoint(touch).normalize((points.0, points.1)) else {
+    let Some(point) = Option::from(TouchPoint(touch, (points.0, points.1))) else {
         return;
     };
     let mut requests = Vec::new();
     match touch.phase {
         SimulatorTouchPhase::Down => {
             if let Some(previous) = session.last {
-                requests.push(HidRequest::up(previous));
+                requests.push(HidRequest::from((HidKind::Up, previous, "--up", false)));
             }
             session.start = Some(point);
             session.last = Some(point);
             session.dragging = false;
-            requests.push(HidRequest::down(point));
+            requests.push(HidRequest::from((HidKind::Down, point, "--down", false)));
         }
         SimulatorTouchPhase::Move => {
             let Some(start) = session.start else {
@@ -151,7 +152,7 @@ fn touch(
             }
             session.last = Some(point);
             if session.dragging {
-                requests.push(HidRequest::move_to(point));
+                requests.push(HidRequest::from((HidKind::Down, point, "--down", true)));
             }
         }
         SimulatorTouchPhase::Up => {
@@ -162,13 +163,13 @@ fn touch(
                 session.focus = Some(point);
             }
             session.last = None;
-            requests.push(HidRequest::up(point));
+            requests.push(HidRequest::from((HidKind::Up, point, "--up", false)));
             session.dragging = false;
         }
         SimulatorTouchPhase::Cancel => {
             session.start = None;
             if let Some(last) = session.last.take() {
-                requests.push(HidRequest::up(last));
+                requests.push(HidRequest::from((HidKind::Up, last, "--up", false)));
             }
             session.last = None;
             session.dragging = false;
@@ -178,7 +179,7 @@ fn touch(
             session.last = None;
             session.focus = Some(point);
             session.dragging = false;
-            requests.push(HidRequest::tap(point));
+            requests.push(HidRequest::from(point));
         }
     }
     for request in requests {
@@ -188,18 +189,18 @@ fn touch(
     }
 }
 
-struct TouchPoint<'a>(&'a SimulatorTouch);
+struct TouchPoint<'a>(&'a SimulatorTouch, (f32, f32));
 
-impl TouchPoint<'_> {
-    fn normalize(&self, points: (f32, f32)) -> Option<(f32, f32)> {
+impl From<TouchPoint<'_>> for Option<(f32, f32)> {
+    fn from(TouchPoint(touch, points): TouchPoint<'_>) -> Self {
         if points.0 <= 0.0 || points.1 <= 0.0 {
             return None;
         }
         let max_x = (points.0 - 1.0).max(0.0);
         let max_y = (points.1 - 1.0).max(0.0);
         Some((
-            self.0.x.clamp(0.0, 1.0) * max_x,
-            self.0.y.clamp(0.0, 1.0) * max_y,
+            touch.x.clamp(0.0, 1.0) * max_x,
+            touch.y.clamp(0.0, 1.0) * max_y,
         ))
     }
 }
@@ -346,7 +347,7 @@ fn send_clipboard_requests(
         if request.input == SimulatorClipboardInput::SelectAll
             && let Some(point) = touch.focus
         {
-            if hid.sender.send(HidRequest::triple_tap(point)).is_err() {
+            if hid.sender.send(HidRequest::from((point, 3u8))).is_err() {
                 tracing::error!("simulator input worker stopped");
             }
             continue;
@@ -394,7 +395,7 @@ mod tests {
             y: 0.5,
         };
 
-        let point = TouchPoint(&touch).normalize(POINTS).expect("resolved");
+        let point = Option::<(f32, f32)>::from(TouchPoint(&touch, POINTS)).expect("resolved");
 
         assert!((point.0 - 200.5).abs() < 0.01, "got {point:?}");
         assert!((point.1 - 436.5).abs() < 0.01, "got {point:?}");
@@ -408,7 +409,7 @@ mod tests {
             y: 2.0,
         };
 
-        let point = TouchPoint(&touch).normalize(POINTS).expect("resolved");
+        let point = Option::<(f32, f32)>::from(TouchPoint(&touch, POINTS)).expect("resolved");
 
         assert_eq!(point.0, 0.0);
         assert!((point.1 - (POINTS.1 - 1.0)).abs() < 0.01, "got {point:?}");
@@ -422,6 +423,6 @@ mod tests {
             y: 0.5,
         };
 
-        assert!(TouchPoint(&touch).normalize((0.0, 0.0)).is_none());
+        assert!(Option::<(f32, f32)>::from(TouchPoint(&touch, (0.0, 0.0))).is_none());
     }
 }

@@ -3,9 +3,8 @@ use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy_reflect::serde::TypedReflectDeserializer;
 use serde::de::DeserializeSeed;
 
-use crate::mutate_value::{
-    MutationAudit, MutationPolicy, MutationRollbackEntry, RollbackMutationRequest,
-};
+use crate::mutate_value::{MutationPolicy, MutationRollbackEntry, RollbackMutationRequest};
+use crate::trace::TraceAuditRequest;
 
 pub(super) struct RollbackMutationCommand(pub(super) RollbackMutationRequest);
 
@@ -28,12 +27,12 @@ impl Command for RollbackMutationCommand {
             None
         };
         if let Some(error) = rejection {
-            world.write_message(MutationAudit::message(
+            world.write_message(TraceAuditRequest::from((
                 "RollbackMutationRequest",
                 None,
                 req.actor,
                 format!("rejected rollback {}: {error}", req.mutation_id),
-            ));
+            )));
             return Err(error);
         }
         let rollback_entry = {
@@ -45,22 +44,22 @@ impl Command for RollbackMutationCommand {
         };
         let Some((entry_entity, entry)) = rollback_entry else {
             let error = format!("mutation not found: {}", req.mutation_id);
-            world.write_message(MutationAudit::message(
+            world.write_message(TraceAuditRequest::from((
                 "RollbackMutationRequest",
                 None,
                 req.actor,
                 format!("rejected rollback: {error}"),
-            ));
+            )));
             return Err(error);
         };
         if entry.record.rolled_back {
             let error = format!("mutation {} was already rolled back", req.mutation_id);
-            world.write_message(MutationAudit::message(
-                &entry.record.component_name,
+            world.write_message(TraceAuditRequest::from((
+                entry.record.component_name.as_str(),
                 Some(entry.record.entity),
                 req.actor,
                 format!("rejected rollback: {error}"),
-            ));
+            )));
             return Err(error);
         }
         let registry = world
@@ -101,12 +100,12 @@ impl Command for RollbackMutationCommand {
         if let Some(mut stored) = world.get_mut::<MutationRollbackEntry>(entry_entity) {
             stored.record.rolled_back = true;
         }
-        world.write_message(MutationAudit::message(
-            &entry.record.component_name,
+        world.write_message(TraceAuditRequest::from((
+            entry.record.component_name.as_str(),
             Some(entry.record.entity),
             req.actor,
             format!("rolled back mutation {}", req.mutation_id),
-        ));
+        )));
         Ok(())
     }
 }

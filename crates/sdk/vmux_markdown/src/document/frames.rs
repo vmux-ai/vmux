@@ -65,22 +65,18 @@ pub(super) enum Frame {
 }
 
 impl Frame {
-    fn heading_level(level: HeadingLevel) -> u8 {
-        match level {
-            HeadingLevel::H1 => 1,
-            HeadingLevel::H2 => 2,
-            HeadingLevel::H3 => 3,
-            HeadingLevel::H4 => 4,
-            HeadingLevel::H5 => 5,
-            HeadingLevel::H6 => 6,
-        }
-    }
-
     pub(super) fn open_tag(tag: Tag<'_>, line: u32, start: usize, end: usize) -> Self {
         match tag {
             Tag::Paragraph => Self::Para(Vec::new()),
             Tag::Heading { level, .. } => Self::Heading {
-                level: Self::heading_level(level),
+                level: match level {
+                    HeadingLevel::H1 => 1,
+                    HeadingLevel::H2 => 2,
+                    HeadingLevel::H3 => 3,
+                    HeadingLevel::H4 => 4,
+                    HeadingLevel::H5 => 5,
+                    HeadingLevel::H6 => 6,
+                },
                 start,
                 inlines: Vec::new(),
             },
@@ -114,29 +110,27 @@ impl Frame {
                 dest_url,
                 id,
                 ..
-            } => LinkFrame {
+            } => Self::from(LinkFrame {
                 link_type,
                 dest_url: dest_url.to_string(),
                 ref_id: id.to_string(),
                 embed: false,
                 start,
                 end,
-            }
-            .build(),
+            }),
             Tag::Image {
                 link_type,
                 dest_url,
                 id,
                 ..
-            } => LinkFrame {
+            } => Self::from(LinkFrame {
                 link_type,
                 dest_url: dest_url.to_string(),
                 ref_id: id.to_string(),
                 embed: true,
                 start,
                 end,
-            }
-            .build(),
+            }),
             Tag::Table(aligns) => Self::Table {
                 aligns: aligns.into_iter().map(TableAlign::from).collect(),
                 header: Vec::new(),
@@ -160,33 +154,33 @@ struct LinkFrame {
     end: usize,
 }
 
-impl LinkFrame {
-    fn build(self) -> Frame {
-        if self.embed && !matches!(self.link_type, LinkType::WikiLink { .. }) {
-            return Frame::Image {
-                src: self.dest_url,
-                ref_id: self.ref_id,
+impl From<LinkFrame> for Frame {
+    fn from(frame: LinkFrame) -> Self {
+        if frame.embed && !matches!(frame.link_type, LinkType::WikiLink { .. }) {
+            return Self::Image {
+                src: frame.dest_url,
+                ref_id: frame.ref_id,
                 alt: String::new(),
-                start: self.start,
-                end: self.end,
-                last_child_end: self.start,
-                link_type: self.link_type,
+                start: frame.start,
+                end: frame.end,
+                last_child_end: frame.start,
+                link_type: frame.link_type,
             };
         }
-        let (syntax, has_pothole) = match self.link_type {
+        let (syntax, has_pothole) = match frame.link_type {
             LinkType::WikiLink { has_pothole } => (LinkSyntax::Wiki, has_pothole),
             _ => (LinkSyntax::Markdown, false),
         };
-        Frame::Link {
+        Self::Link {
             syntax,
-            link_type: self.link_type,
-            href: self.dest_url,
-            ref_id: self.ref_id,
-            embed: self.embed,
+            link_type: frame.link_type,
+            href: frame.dest_url,
+            ref_id: frame.ref_id,
+            embed: frame.embed,
             has_pothole,
-            start: self.start,
-            end: self.end,
-            last_child_end: self.start,
+            start: frame.start,
+            end: frame.end,
+            last_child_end: frame.start,
             inlines: Vec::new(),
         }
     }

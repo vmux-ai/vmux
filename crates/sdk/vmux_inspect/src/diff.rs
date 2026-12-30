@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use vmux_api::inspect::{
-    ComponentDiffRow, EntityDiffRow, EntitySummaryRow, ResourceDiffRow, SnapshotData, SnapshotDiff,
+    ComponentDiffRow, EntityDiffRow, ResourceDiffRow, SnapshotData, SnapshotDiff,
     SnapshotEntityEntry,
 };
 
@@ -13,31 +13,73 @@ pub struct SnapshotDiffer<'a> {
     pub after: &'a SnapshotData,
 }
 
-impl<'a> SnapshotDiffer<'a> {
-    pub fn compute(self) -> SnapshotDiff {
+impl From<SnapshotDiffer<'_>> for SnapshotDiff {
+    fn from(differ: SnapshotDiffer<'_>) -> Self {
         let mut added_entities = Vec::new();
         let mut removed_entities = Vec::new();
         let mut modified_entities = Vec::new();
-        let mut modified_resources = Vec::new();
         let mut truncated = false;
 
-        self.diff_entities(
-            &mut added_entities,
-            &mut removed_entities,
-            &mut modified_entities,
-            &mut truncated,
-        );
-        ResourceDiffer {
-            before: self.before,
-            after: self.after,
-        }
-        .collect(&mut modified_resources, &mut truncated);
+        let before_map: HashMap<&str, &SnapshotEntityEntry> = differ
+            .before
+            .entities
+            .iter()
+            .map(|entry| (entry.key.as_str(), entry))
+            .collect();
+        let after_map: HashMap<&str, &SnapshotEntityEntry> = differ
+            .after
+            .entities
+            .iter()
+            .map(|entry| (entry.key.as_str(), entry))
+            .collect();
 
-        SnapshotDiff {
-            before_id: self.before.id.clone(),
-            after_id: self.after.id.clone(),
-            before_trace_seq: self.before.trace_sequence,
-            after_trace_seq: self.after.trace_sequence,
+        for after_entity in &differ.after.entities {
+            if !before_map.contains_key(after_entity.key.as_str()) {
+                if added_entities.len() < MAX_DIFF_ROWS {
+                    added_entities.push(after_entity.summary.clone());
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+
+        for before_entity in &differ.before.entities {
+            let Some(after_entity) = after_map.get(before_entity.key.as_str()) else {
+                if removed_entities.len() < MAX_DIFF_ROWS {
+                    removed_entities.push(before_entity.summary.clone());
+                } else {
+                    truncated = true;
+                }
+                continue;
+            };
+            let components =
+                Vec::<ComponentDiffRow>::from(ComponentDiffer(before_entity, after_entity));
+            if !components.is_empty() {
+                if modified_entities.len() < MAX_DIFF_ROWS {
+                    modified_entities.push(EntityDiffRow {
+                        key: before_entity.key.clone(),
+                        entity: after_entity.entity,
+                        name: after_entity.name.clone(),
+                        components,
+                    });
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+
+        let (modified_resources, resources_truncated) =
+            <(Vec<ResourceDiffRow>, bool)>::from(ResourceDiffer {
+                before: differ.before,
+                after: differ.after,
+            });
+        truncated |= resources_truncated;
+
+        Self {
+            before_id: differ.before.id.clone(),
+            after_id: differ.after.id.clone(),
+            before_trace_seq: differ.before.trace_sequence,
+            after_trace_seq: differ.after.trace_sequence,
             added_entities,
             removed_entities,
             modified_entities,
@@ -45,83 +87,28 @@ impl<'a> SnapshotDiffer<'a> {
             truncated,
         }
     }
-
-    fn diff_entities(
-        self,
-        added: &mut Vec<EntitySummaryRow>,
-        removed: &mut Vec<EntitySummaryRow>,
-        modified: &mut Vec<EntityDiffRow>,
-        truncated: &mut bool,
-    ) {
-        let before_map: HashMap<&str, &SnapshotEntityEntry> = self
-            .before
-            .entities
-            .iter()
-            .map(|entry| (entry.key.as_str(), entry))
-            .collect();
-        let after_map: HashMap<&str, &SnapshotEntityEntry> = self
-            .after
-            .entities
-            .iter()
-            .map(|entry| (entry.key.as_str(), entry))
-            .collect();
-
-        for after_entity in &self.after.entities {
-            if !before_map.contains_key(after_entity.key.as_str()) {
-                if added.len() < MAX_DIFF_ROWS {
-                    added.push(after_entity.summary.clone());
-                } else {
-                    *truncated = true;
-                }
-            }
-        }
-
-        for before_entity in &self.before.entities {
-            let Some(after_entity) = after_map.get(before_entity.key.as_str()) else {
-                if removed.len() < MAX_DIFF_ROWS {
-                    removed.push(before_entity.summary.clone());
-                } else {
-                    *truncated = true;
-                }
-                continue;
-            };
-            let components = ComponentDiffer(before_entity, after_entity).collect();
-            if !components.is_empty() {
-                if modified.len() < MAX_DIFF_ROWS {
-                    modified.push(EntityDiffRow {
-                        key: before_entity.key.clone(),
-                        entity: after_entity.entity,
-                        name: after_entity.name.clone(),
-                        components,
-                    });
-                } else {
-                    *truncated = true;
-                }
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
 struct ComponentDiffer<'a>(&'a SnapshotEntityEntry, &'a SnapshotEntityEntry);
 
-impl ComponentDiffer<'_> {
-    fn collect(self) -> Vec<ComponentDiffRow> {
-        let before_map: HashMap<&str, &str> = self
+impl From<ComponentDiffer<'_>> for Vec<ComponentDiffRow> {
+    fn from(differ: ComponentDiffer<'_>) -> Self {
+        let before_map: HashMap<&str, &str> = differ
             .0
             .components
             .iter()
             .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
             .collect();
-        let after_map: HashMap<&str, &str> = self
+        let after_map: HashMap<&str, &str> = differ
             .1
             .components
             .iter()
             .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
             .collect();
 
-        let mut diffs = Vec::new();
-        for entry in &self.0.components {
+        let mut diffs = Self::new();
+        for entry in &differ.0.components {
             match after_map.get(entry.name.as_str()) {
                 Some(after_val) if *after_val == entry.value_json.as_str() => {}
                 Some(after_val) => diffs.push(ComponentDiffRow {
@@ -136,7 +123,7 @@ impl ComponentDiffer<'_> {
                 }),
             }
         }
-        for entry in &self.1.components {
+        for entry in &differ.1.components {
             if !before_map.contains_key(entry.name.as_str()) {
                 diffs.push(ComponentDiffRow {
                     name: entry.name.clone(),
@@ -155,22 +142,24 @@ struct ResourceDiffer<'a> {
     after: &'a SnapshotData,
 }
 
-impl ResourceDiffer<'_> {
-    fn collect(self, modified: &mut Vec<ResourceDiffRow>, truncated: &mut bool) {
-        let before_map: HashMap<&str, &str> = self
+impl From<ResourceDiffer<'_>> for (Vec<ResourceDiffRow>, bool) {
+    fn from(differ: ResourceDiffer<'_>) -> Self {
+        let mut modified = Vec::new();
+        let mut truncated = false;
+        let before_map: HashMap<&str, &str> = differ
             .before
             .resources
             .iter()
             .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
             .collect();
-        let after_map: HashMap<&str, &str> = self
+        let after_map: HashMap<&str, &str> = differ
             .after
             .resources
             .iter()
             .map(|entry| (entry.name.as_str(), entry.value_json.as_str()))
             .collect();
 
-        for entry in &self.before.resources {
+        for entry in &differ.before.resources {
             let change = match after_map.get(entry.name.as_str()) {
                 Some(after_val) if *after_val == entry.value_json.as_str() => None,
                 Some(after_val) => Some((
@@ -187,11 +176,11 @@ impl ResourceDiffer<'_> {
                         after_json,
                     });
                 } else {
-                    *truncated = true;
+                    truncated = true;
                 }
             }
         }
-        for entry in &self.after.resources {
+        for entry in &differ.after.resources {
             if !before_map.contains_key(entry.name.as_str()) {
                 if modified.len() < MAX_DIFF_ROWS {
                     modified.push(ResourceDiffRow {
@@ -200,9 +189,10 @@ impl ResourceDiffer<'_> {
                         after_json: Some(entry.value_json.clone()),
                     });
                 } else {
-                    *truncated = true;
+                    truncated = true;
                 }
             }
         }
+        (modified, truncated)
     }
 }
