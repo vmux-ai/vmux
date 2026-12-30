@@ -9,7 +9,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Error, Root};
-use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
+use crate::profile::{Account, Binding, Failure, FailureKind, Owner, Profile, SyncEnabled};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum IntakeStage {
@@ -76,17 +76,20 @@ fn create(
     for request in requests.read() {
         let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
-            Err(Failure::invalid_name())
+            Err(Failure::from(FailureKind::InvalidName))
         } else if operations.iter().any(|(op, owner)| {
             owner.parent() == request.root && op.0 == request.operation_id.to_string()
         }) {
-            Err(Failure::conflict())
+            Err(Failure::from(FailureKind::Conflict))
         } else {
             roots
                 .get_mut(request.root)
-                .map_err(|_| Failure::not_ready())
+                .map_err(|_| Failure::from(FailureKind::NotReady))
                 .and_then(|mut order| {
-                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    order.0 = order
+                        .0
+                        .checked_add(1)
+                        .ok_or(Failure::from(FailureKind::NotReady))?;
                     Ok(Order(order.0))
                 })
         };
@@ -130,17 +133,20 @@ fn rename(
     for request in requests.read() {
         let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
-            Err(Failure::invalid_name())
+            Err(Failure::from(FailureKind::InvalidName))
         } else if operations.iter().any(|(op, owner)| {
             owner.parent() == request.root && op.0 == request.operation_id.to_string()
         }) {
-            Err(Failure::conflict())
+            Err(Failure::from(FailureKind::Conflict))
         } else {
             roots
                 .get_mut(request.root)
-                .map_err(|_| Failure::not_ready())
+                .map_err(|_| Failure::from(FailureKind::NotReady))
                 .and_then(|mut order| {
-                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    order.0 = order
+                        .0
+                        .checked_add(1)
+                        .ok_or(Failure::from(FailureKind::NotReady))?;
                     Ok(Order(order.0))
                 })
         };
@@ -200,25 +206,28 @@ fn import_profile(
             failures.push(MutationCompleted::from((
                 request.root,
                 &id,
-                Failure::conflict(),
+                Failure::from(FailureKind::Conflict),
                 true,
             )));
             continue;
         }
         let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
-            Err(Failure::invalid_name())
+            Err(Failure::from(FailureKind::InvalidName))
         } else if operations
             .iter()
             .any(|(op, owner)| owner.parent() == request.root && op.0 == id.0)
         {
-            Err(Failure::conflict())
+            Err(Failure::from(FailureKind::Conflict))
         } else {
             roots
                 .get_mut(request.root)
-                .map_err(|_| Failure::not_ready())
+                .map_err(|_| Failure::from(FailureKind::NotReady))
                 .and_then(|mut order| {
-                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    order.0 = order
+                        .0
+                        .checked_add(1)
+                        .ok_or(Failure::from(FailureKind::NotReady))?;
                     Ok(Order(order.0))
                 })
         };
@@ -263,18 +272,21 @@ fn remote_rename(
         let id = Id(request.operation_id.to_string());
         let name = String::try_from(crate::profile::ProfileName(&request.name));
         let order = if request.operation_id.is_nil() {
-            Err(Failure::invalid_name())
+            Err(Failure::from(FailureKind::InvalidName))
         } else if operations
             .iter()
             .any(|(op, owner)| owner.parent() == request.root && op.0 == id.0)
         {
-            Err(Failure::conflict())
+            Err(Failure::from(FailureKind::Conflict))
         } else {
             roots
                 .get_mut(request.root)
-                .map_err(|_| Failure::not_ready())
+                .map_err(|_| Failure::from(FailureKind::NotReady))
                 .and_then(|mut order| {
-                    order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                    order.0 = order
+                        .0
+                        .checked_add(1)
+                        .ok_or(Failure::from(FailureKind::NotReady))?;
                     Ok(Order(order.0))
                 })
         };
@@ -334,24 +346,27 @@ fn link(
                         crate::BindingState::from(current).linked && current != &request.binding
                     })
                 {
-                    Err(Failure::account_mismatch())
+                    Err(Failure::from(FailureKind::AccountMismatch))
                 } else if request.operation_id.is_nil() {
-                    Err(Failure::invalid_name())
+                    Err(Failure::from(FailureKind::InvalidName))
                 } else if operations.iter().any(|(op, owner)| {
                     owner.parent() == request.root && op.0 == request.operation_id.to_string()
                 }) {
-                    Err(Failure::conflict())
+                    Err(Failure::from(FailureKind::Conflict))
                 } else {
                     roots
                         .get_mut(request.root)
-                        .map_err(|_| Failure::not_ready())
+                        .map_err(|_| Failure::from(FailureKind::NotReady))
                         .and_then(|mut order| {
-                            order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                            order.0 = order
+                                .0
+                                .checked_add(1)
+                                .ok_or(Failure::from(FailureKind::NotReady))?;
                             Ok(Order(order.0))
                         })
                 }
             }
-            _ => Err(Failure::account_mismatch()),
+            _ => Err(Failure::from(FailureKind::AccountMismatch)),
         };
         let order = match result {
             Ok(order) => order,
@@ -404,28 +419,31 @@ fn select_sync(
                 if id == request.account_id && rev == request.binding_revision =>
             {
                 if request.enabled && !available.contains(request.root) {
-                    Err(Failure::access_denied())
+                    Err(Failure::from(FailureKind::AccessDenied))
                 } else if request.enabled
                     && !binding.is_some_and(|b| crate::BindingState::from(b).linked)
                 {
-                    Err(Failure::not_linked())
+                    Err(Failure::from(FailureKind::NotLinked))
                 } else if request.operation_id.is_nil() {
-                    Err(Failure::invalid_name())
+                    Err(Failure::from(FailureKind::InvalidName))
                 } else if operations.iter().any(|(op, owner)| {
                     owner.parent() == request.root && op.0 == request.operation_id.to_string()
                 }) {
-                    Err(Failure::conflict())
+                    Err(Failure::from(FailureKind::Conflict))
                 } else {
                     roots
                         .get_mut(request.root)
-                        .map_err(|_| Failure::not_ready())
+                        .map_err(|_| Failure::from(FailureKind::NotReady))
                         .and_then(|mut order| {
-                            order.0 = order.0.checked_add(1).ok_or(Failure::not_ready())?;
+                            order.0 = order
+                                .0
+                                .checked_add(1)
+                                .ok_or(Failure::from(FailureKind::NotReady))?;
                             Ok(Order(order.0))
                         })
                 }
             }
-            _ => Err(Failure::account_mismatch()),
+            _ => Err(Failure::from(FailureKind::AccountMismatch)),
         };
         let order = match result {
             Ok(order) => order,

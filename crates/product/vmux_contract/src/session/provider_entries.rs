@@ -139,7 +139,7 @@ impl Entries<'_, '_> {
     }
 
     pub fn resolve(&self, kind: &str, sid: &str) -> Option<Record<'_>> {
-        EntrySelection(self).resolve(kind, sid)
+        Option::from(EntrySelection(self, kind, sid))
     }
 
     pub fn from_catalog(&self, catalog_id: &str) -> Option<Record<'_>> {
@@ -176,30 +176,28 @@ impl Entries<'_, '_> {
         cwd: &str,
         created_at: i64,
     ) -> Option<Record<'_>> {
-        ProviderAssociation {
-            entries: self,
-            family: AgentFamily::of(agent),
-        }
-        .find(resume, name, cwd, created_at)
+        let fam = AgentFamily::of(agent);
+        Option::from(ProviderAssociation(
+            self, fam, resume, name, cwd, created_at,
+        ))
     }
 }
 
-struct EntrySelection<'a, 'w, 's>(&'a Entries<'w, 's>);
+struct EntrySelection<'a, 'b, 'w, 's>(&'a Entries<'w, 's>, &'b str, &'b str);
 
-impl<'a> EntrySelection<'a, '_, '_> {
-    fn resolve(&self, kind: &str, sid: &str) -> Option<Record<'a>> {
-        let family = self
-            .0
+impl<'a> From<EntrySelection<'a, '_, '_, '_>> for Option<Record<'a>> {
+    fn from(EntrySelection(entries, kind, sid): EntrySelection<'a, '_, '_, '_>) -> Self {
+        let family = entries
             .get(kind, sid)
             .map(|r| AgentFamily::of(&r.agent.0))
             .or_else(|| kind.strip_prefix("acp:").map(AgentFamily::of))?;
-        let fallback = self.0.allows_fallback(&family);
+        let fallback = entries.allows_fallback(&family);
         let mut best = None;
-        for (entity, parent, entry_kind, id, agent, _, _, _, _, updated, ..) in &self.0.records {
+        for (entity, parent, entry_kind, id, agent, _, _, _, _, updated, ..) in &entries.records {
             if id.0 != sid || AgentFamily::of(&agent.0) != family {
                 continue;
             }
-            let Ok((_, origin, ..)) = self.0.sources.get(parent.parent()) else {
+            let Ok((_, origin, ..)) = entries.sources.get(parent.parent()) else {
                 continue;
             };
             if *origin == Origin::Native && !fallback {
@@ -215,24 +213,35 @@ impl<'a> EntrySelection<'a, '_, '_> {
                 best = Some((key, entity));
             }
         }
-        self.0.record(best?.1)
+        entries.record(best?.1)
     }
 }
 
-struct ProviderAssociation<'a, 'w, 's> {
-    entries: &'a Entries<'w, 's>,
-    family: AgentFamily,
-}
+struct ProviderAssociation<'a, 'b, 'w, 's>(
+    &'a Entries<'w, 's>,
+    AgentFamily,
+    &'b str,
+    &'b str,
+    &'b str,
+    i64,
+);
 
-impl<'a> ProviderAssociation<'a, '_, '_> {
-    fn find(&self, resume: &str, name: &str, cwd: &str, created_at: i64) -> Option<Record<'a>> {
+impl<'a> From<ProviderAssociation<'a, '_, '_, '_>> for Option<Record<'a>> {
+    fn from(
+        ProviderAssociation(entries, family, resume, name, cwd, created_at): ProviderAssociation<
+            'a,
+            '_,
+            '_,
+            '_,
+        >,
+    ) -> Self {
         let mut direct = None;
         let mut priority = None;
-        for (entity, parent, _, id, entry_agent, _, _, _, _, updated, ..) in &self.entries.records {
-            if id.0 != resume || AgentFamily::of(&entry_agent.0) != self.family {
+        for (entity, parent, _, id, entry_agent, _, _, _, _, updated, ..) in &entries.records {
+            if id.0 != resume || AgentFamily::of(&entry_agent.0) != family {
                 continue;
             }
-            let Ok((_, origin, ..)) = self.entries.sources.get(parent.parent()) else {
+            let Ok((_, origin, ..)) = entries.sources.get(parent.parent()) else {
                 continue;
             };
             let candidate = (*origin == Origin::Acp, updated.0, entity);
@@ -242,29 +251,29 @@ impl<'a> ProviderAssociation<'a, '_, '_> {
             }
         }
         if let Some(entity) = direct {
-            return self.entries.record(entity);
+            return entries.record(entity);
         }
         let mut fallback = None;
         let mut matches = 0;
-        for row in &self.entries.records {
-            let Ok((_, origin, ..)) = self.entries.sources.get(row.1.parent()) else {
+        for row in &entries.records {
+            let Ok((_, origin, ..)) = entries.sources.get(row.1.parent()) else {
                 continue;
             };
-            if *origin != Origin::Native || AgentFamily::of(&row.4.0) != self.family {
+            if *origin != Origin::Native || AgentFamily::of(&row.4.0) != family {
                 continue;
             }
             if row.3.0 == resume {
-                return self.entries.record(row.0);
+                return entries.record(row.0);
             }
             if row.7.0.to_string_lossy() != cwd || row.8.0 != created_at {
                 continue;
             }
             if row.5.as_str() == name || row.10.0 == name {
-                return self.entries.record(row.0);
+                return entries.record(row.0);
             }
             matches += 1;
             fallback = Some(row.0);
         }
-        (matches == 1).then(|| fallback.and_then(|entity| self.entries.record(entity)))?
+        (matches == 1).then(|| fallback.and_then(|entity| entries.record(entity)))?
     }
 }

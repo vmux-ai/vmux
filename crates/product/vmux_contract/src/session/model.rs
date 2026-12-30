@@ -106,45 +106,37 @@ pub struct LiveViewPolicy {
     pub browser: bool,
 }
 
-impl LiveViewPolicy {
-    pub const fn quiet() -> Self {
-        Self {
-            terminal: false,
-            editor: false,
-            browser: false,
-        }
-    }
-}
-
 pub struct LiveViewPolicyOps(pub LiveViewPolicy);
 
-impl LiveViewPolicyOps {
-    pub const fn toggle_row(self, index: usize) -> Option<LiveViewPolicy> {
+impl TryFrom<(LiveViewPolicyOps, usize)> for LiveViewPolicy {
+    type Error = ();
+
+    fn try_from((policy, index): (LiveViewPolicyOps, usize)) -> Result<Self, ()> {
         match index {
             0 => {
-                if self.0.terminal || self.0.editor || self.0.browser {
-                    Some(LiveViewPolicy::quiet())
+                if policy.0.terminal || policy.0.editor || policy.0.browser {
+                    Ok(Self::default())
                 } else {
-                    Some(LiveViewPolicy {
+                    Ok(Self {
                         terminal: true,
                         editor: true,
                         browser: true,
                     })
                 }
             }
-            1 => Some(LiveViewPolicy {
-                terminal: !self.0.terminal,
-                ..self.0
+            1 => Ok(Self {
+                terminal: !policy.0.terminal,
+                ..policy.0
             }),
-            2 => Some(LiveViewPolicy {
-                editor: !self.0.editor,
-                ..self.0
+            2 => Ok(Self {
+                editor: !policy.0.editor,
+                ..policy.0
             }),
-            3 => Some(LiveViewPolicy {
-                browser: !self.0.browser,
-                ..self.0
+            3 => Ok(Self {
+                browser: !policy.0.browser,
+                ..policy.0
             }),
-            _ => None,
+            _ => Err(()),
         }
     }
 }

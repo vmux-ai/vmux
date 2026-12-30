@@ -101,7 +101,7 @@ fn canceled_authentication_and_stale_context_cannot_link_or_select_profiles() {
     let local_id = fixture.account().1;
     assert_eq!(
         fixture.select(profile, true).result.unwrap_err(),
-        Failure::not_linked()
+        Failure::from(FailureKind::NotLinked)
     );
     fixture.connect();
     let old = fixture.phase(Phase::AwaitingApproval);
@@ -154,7 +154,7 @@ fn canceled_authentication_and_stale_context_cannot_link_or_select_profiles() {
     });
     assert_eq!(
         fixture.result(operation_id).result.unwrap_err(),
-        Failure::account_mismatch()
+        Failure::from(FailureKind::AccountMismatch)
     );
     let operation_id = Uuid::new_v4();
     fixture.app.world_mut().write_message(LinkRequest {
@@ -169,7 +169,7 @@ fn canceled_authentication_and_stale_context_cannot_link_or_select_profiles() {
     });
     assert_eq!(
         fixture.result(operation_id).result.unwrap_err(),
-        Failure::account_mismatch()
+        Failure::from(FailureKind::AccountMismatch)
     );
     assert_eq!(
         fixture
@@ -195,7 +195,7 @@ fn a_disabled_cloud_gate_refuses_sync_enable_without_rewriting_local_preferences
     let profile = fixture.profile("personal").0;
     assert_eq!(
         fixture.select(profile, true).result.unwrap_err(),
-        Failure::access_denied()
+        Failure::from(FailureKind::AccessDenied)
     );
     let entity = fixture.entity("personal");
     assert!(fixture.app.world().get::<SyncEnabled>(entity).is_none());
@@ -294,7 +294,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
     );
     assert_eq!(
         fixture.select(profile_id, true).result.unwrap_err(),
-        Failure::access_denied()
+        Failure::from(FailureKind::AccessDenied)
     );
     drop(fixture);
     let mut restored = Fixture::at(data.path());
@@ -400,7 +400,7 @@ fn failed_binding_and_sync_writes_preserve_committed_settings_and_allow_retry() 
     });
     assert_eq!(
         fixture.result(selection).result.unwrap_err(),
-        Failure::account_mismatch()
+        Failure::from(FailureKind::AccountMismatch)
     );
     assert!(fixture.app.world().get::<SyncEnabled>(entity).unwrap().0);
 }
@@ -466,7 +466,10 @@ fn concurrent_hosts_refuse_stale_writes_and_refresh_without_losing_the_draft() {
         .result
         .unwrap();
     let refused = second.rename(Uuid::new_v4(), profile, "Unaccepted");
-    assert_eq!(refused.result.unwrap_err(), Failure::conflict());
+    assert_eq!(
+        refused.result.unwrap_err(),
+        Failure::from(FailureKind::Conflict)
+    );
     second.ready();
     assert_eq!(second.profile("personal").1, "Accepted");
     second
@@ -572,7 +575,10 @@ fn exhausted_revisions_return_a_result_without_writing_a_new_name() {
         .unwrap()
         .0 = i64::MAX as u64;
     let rejected = fixture.rename(Uuid::new_v4(), before.0, "Rejected");
-    assert_eq!(rejected.result.unwrap_err(), Failure::not_ready());
+    assert_eq!(
+        rejected.result.unwrap_err(),
+        Failure::from(FailureKind::NotReady)
+    );
     assert_eq!(fixture.profile("personal").1, before.1);
     fixture
         .app

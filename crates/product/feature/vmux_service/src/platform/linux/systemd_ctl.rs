@@ -8,25 +8,33 @@ use vmux_profile::ServicePaths;
 use super::systemd_unit::{ServiceUnit, ServiceUnitSpec, SystemdUnitFile, SystemdUserDir};
 
 pub(super) struct SystemdAgent {
-    profile: String,
+    pub(super) profile: String,
 }
 
-impl SystemdAgent {
-    pub(super) fn current() -> Self {
-        Self::for_profile(ServicePaths::build_profile())
+impl Default for SystemdAgent {
+    fn default() -> Self {
+        Self::from(ServicePaths::build_profile())
     }
+}
 
-    pub(super) fn for_profile(profile: impl Into<String>) -> Self {
+impl From<&str> for SystemdAgent {
+    fn from(profile: &str) -> Self {
         Self {
-            profile: profile.into(),
+            profile: profile.to_string(),
         }
     }
+}
 
-    pub(super) fn install(&self, binary_path: &Path) -> io::Result<PathBuf> {
+pub(super) struct SystemdInstalled(pub(super) PathBuf);
+
+impl TryFrom<(&SystemdAgent, &Path)> for SystemdInstalled {
+    type Error = io::Error;
+
+    fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
         fs::create_dir_all(ServicePaths::dir())?;
         fs::create_dir_all(ServicePaths::log_dir())?;
         let spec = ServiceUnitSpec::for_profile(
-            &self.profile,
+            &agent.profile,
             binary_path,
             &ServicePaths::current().log(),
         );
@@ -43,11 +51,17 @@ impl SystemdAgent {
                 tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
             }
         }
-        Ok(unit_path)
+        Ok(Self(unit_path))
     }
+}
 
-    pub(super) fn uninstall(&self) -> io::Result<PathBuf> {
-        let unit_name = ServiceUnitSpec::unit_name_for_profile(&self.profile);
+pub(super) struct SystemdUninstalled(pub(super) PathBuf);
+
+impl TryFrom<&SystemdAgent> for SystemdUninstalled {
+    type Error = io::Error;
+
+    fn try_from(agent: &SystemdAgent) -> io::Result<Self> {
+        let unit_name = ServiceUnitSpec::unit_name_for_profile(&agent.profile);
         let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
         if unit_path.exists() {
             let disable_args = ["--user", "disable", "--now", &unit_name];
@@ -64,14 +78,21 @@ impl SystemdAgent {
                 tracing::warn!(args = ?reload_args, code = ?status.code(), "systemctl exited nonzero");
             }
         }
-        Ok(unit_path)
+        Ok(Self(unit_path))
     }
+}
 
-    pub(super) fn ensure_running(&self, binary_path: &Path) -> io::Result<()> {
+#[derive(Clone, Copy)]
+pub(super) struct SystemdRunning;
+
+impl TryFrom<(&SystemdAgent, &Path)> for SystemdRunning {
+    type Error = io::Error;
+
+    fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
         fs::create_dir_all(ServicePaths::dir())?;
         fs::create_dir_all(ServicePaths::log_dir())?;
         let spec = ServiceUnitSpec::for_profile(
-            &self.profile,
+            &agent.profile,
             binary_path,
             &ServicePaths::current().log(),
         );
@@ -91,11 +112,18 @@ impl SystemdAgent {
         if !status.success() {
             tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub(super) fn stop(&self) -> io::Result<()> {
-        let unit_name = ServiceUnitSpec::unit_name_for_profile(&self.profile);
+#[derive(Clone, Copy)]
+pub(super) struct SystemdStopped;
+
+impl TryFrom<&SystemdAgent> for SystemdStopped {
+    type Error = io::Error;
+
+    fn try_from(agent: &SystemdAgent) -> io::Result<Self> {
+        let unit_name = ServiceUnitSpec::unit_name_for_profile(&agent.profile);
         let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
         if unit_path.exists() {
             let args = ["--user", "stop", &unit_name];
@@ -104,6 +132,6 @@ impl SystemdAgent {
                 tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }

@@ -1,11 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vmux_contract::session::AgentFamily;
 use vmux_contract::session::history::{Boundary as HistoryBoundary, FileFacts};
 use vmux_path::ReadOnlyFile;
 
 use crate::host::external::state::{NativeReaders, SourceKind};
-use crate::host::external::{ConversationSource, SourcePaths, codex, conversation, vibe};
+use crate::host::external::{ConversationSource, SourcePaths, codex, conversation};
 use crate::storage::{OpenedFileMetadata, PipedChild};
 
 #[derive(Clone)]
@@ -23,19 +23,24 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
         let OpenedFileMetadata(file, metadata) = OpenedFileMetadata::try_from(job.path.as_path())?;
         let family = AgentFamily::of(job.source.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
-            Some(SourceKind::Codex) => codex::Reader::before_open(
-                &job.path,
+            Some(SourceKind::Codex) => Self::try_from(conversation::FilePagination {
+                path: &job.path,
                 file,
                 metadata,
-                job.boundary,
-                Some(&job.known),
-            ),
-            Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::new(
-                &job.path,
-            )
-            .before_open(file, metadata, job.boundary, Some(&job.known), |line| {
-                Vec::from(conversation::ChatLine(line))
+                boundary: job.boundary,
+                known: Some(&job.known),
+                decoder: |line: &str| Vec::from(codex::CodexLine(line)),
             }),
+            Some(SourceKind::Claude | SourceKind::Vibe) => {
+                Self::try_from(conversation::FilePagination {
+                    path: &job.path,
+                    file,
+                    metadata,
+                    boundary: job.boundary,
+                    known: Some(&job.known),
+                    decoder: |line: &str| Vec::from(conversation::ChatLine(line)),
+                })
+            }
             None => Err("unsupported history source".into()),
         }
     }
@@ -64,68 +69,90 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
         let tail = conversation::FileConversation::TAIL_BYTES;
         let read = match source {
             SourceKind::Codex => {
+                let sessions = job.paths.codex.join("sessions");
                 let path = match job.hint {
                     Some(path) => Some(path),
-                    None => codex::Reader::at(&job.paths.codex).locate_rollout(
-                        &job.source.sid,
-                        job.source.created_at,
-                        |path| ReadOnlyFile::try_from(path).map(|file| file.0),
-                    )?,
+                    None => Option::<PathBuf>::try_from(codex::RolloutLocator {
+                        sessions: &sessions,
+                        sid: &job.source.sid,
+                        created_at: job.source.created_at,
+                        open_file: |path: &Path| ReadOnlyFile::try_from(path).map(|file| file.0),
+                    })?,
                 };
                 let Some(path) = path else {
-                    return Ok(conversation::ReadResult::from(job.cursor));
+                    return Ok(Self::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;
-                codex::Reader::conversation_open(&path, file, metadata, job.cursor, known, tail)?
+                Self::try_from(conversation::FileReadOpen {
+                    path: &path,
+                    file,
+                    metadata,
+                    cursor: job.cursor,
+                    known,
+                    tail_bytes: tail,
+                    decoder: |line: &str| Vec::from(codex::CodexLine(line)),
+                })?
             }
             SourceKind::Claude => {
                 let claude_projects = job.paths.claude.join("projects");
                 let Some(path) =
-                    job.hint.or(conversation::SessionFiles(&claude_projects)
-                        .locate(&job.source.sid, false)?)
+                    job.hint
+                        .or(Option::<PathBuf>::try_from(conversation::SessionFiles {
+                            root: &claude_projects,
+                            sid: &job.source.sid,
+                            metadata: false,
+                        })?)
                 else {
-                    return Ok(conversation::ReadResult::from(job.cursor));
+                    return Ok(Self::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;
-                conversation::FileConversation::new(&path).read_open(
+                Self::try_from(conversation::FileReadOpen {
+                    path: &path,
                     file,
                     metadata,
-                    job.cursor,
+                    cursor: job.cursor,
                     known,
-                    tail,
-                    |line| Vec::from(conversation::ChatLine(line)),
-                )?
+                    tail_bytes: tail,
+                    decoder: |line: &str| Vec::from(conversation::ChatLine(line)),
+                })?
             }
             SourceKind::Vibe => {
                 let root = job
                     .vibe_session_root
                     .unwrap_or_else(|| job.paths.vibe.join("logs/session"));
                 if root.join("unified").join(&job.source.sid).is_dir() {
-                    return vibe::Reader::conversation(
-                        &root,
-                        &job.source.sid,
+                    return Self::try_from((
+                        root.as_path(),
+                        job.source.sid.as_str(),
                         &job.native,
-                        |program, args| PipedChild::try_from((program, args)).map(|child| child.0),
-                    );
+                        |program: &Path, args: &[&str]| {
+                            PipedChild::try_from((program, args)).map(|child| child.0)
+                        },
+                    ));
                 }
-                let Some(path) = job
-                    .hint
-                    .or(conversation::SessionFiles(&root).locate(&job.source.sid, true)?)
+                let Some(path) =
+                    job.hint
+                        .or(Option::<PathBuf>::try_from(conversation::SessionFiles {
+                            root: &root,
+                            sid: &job.source.sid,
+                            metadata: true,
+                        })?)
                 else {
-                    return Ok(conversation::ReadResult::from(job.cursor));
+                    return Ok(Self::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;
-                conversation::FileConversation::new(&path).read_open(
+                Self::try_from(conversation::FileReadOpen {
+                    path: &path,
                     file,
                     metadata,
-                    job.cursor,
+                    cursor: job.cursor,
                     known,
-                    tail,
-                    |line| Vec::from(conversation::ChatLine(line)),
-                )?
+                    tail_bytes: tail,
+                    decoder: |line: &str| Vec::from(conversation::ChatLine(line)),
+                })?
             }
         };
         Ok(read)

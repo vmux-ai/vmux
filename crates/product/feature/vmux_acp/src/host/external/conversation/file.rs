@@ -14,6 +14,7 @@ use crate::host::external::{BoundedLines, PROVIDER_LINE_LIMIT};
 use crate::platform::FileIdentity;
 
 pub(crate) struct FileConversation {
+    #[cfg(test)]
     path: PathBuf,
 }
 
@@ -21,82 +22,11 @@ impl FileConversation {
     pub(crate) const TAIL_BYTES: u64 = 16 * 1024 * 1024;
     pub(crate) const TAIL_MESSAGES: usize = 512;
 
+    #[cfg(test)]
     pub(crate) fn new(path: &Path) -> Self {
         Self {
             path: path.to_path_buf(),
         }
-    }
-
-    pub(crate) fn read_open(
-        &self,
-        file: File,
-        metadata: Metadata,
-        cursor: Option<u64>,
-        known: Option<&FileFacts>,
-        tail_bytes: u64,
-        decoder: impl FnMut(&str) -> Vec<Message>,
-    ) -> Result<ReadResult, String> {
-        let physical_length = metadata.len();
-        let identity = FileIdentity::try_from((self.path.as_path(), &metadata))?.0;
-        let mut file = FileCursor {
-            file,
-            length: physical_length,
-            position: 0,
-        };
-        let length = u64::try_from(&mut file)?;
-        let prefix = Vec::<u8>::try_from(&mut file)?;
-        let unchanged = known.is_none_or(|known| {
-            known.identity == identity
-                && physical_length >= known.length
-                && prefix.starts_with(&known.prefix)
-        });
-        let incremental = cursor.filter(|cursor| unchanged && *cursor <= length);
-        let tail = incremental.is_none();
-        let start = incremental.unwrap_or_else(|| length.saturating_sub(tail_bytes));
-        let end = if tail {
-            length
-        } else {
-            start.saturating_add(Self::TAIL_BYTES).min(length)
-        };
-        file.position = start;
-        let start_aligned = bool::try_from(&mut file)?;
-        file.position = end;
-        let end_aligned = bool::try_from(&mut file)?;
-        file.file
-            .seek(SeekFrom::Start(start))
-            .map_err(|error| error.to_string())?;
-        ReadResult::try_from(ForwardWindow {
-            path: self.path.clone(),
-            file: file.file,
-            physical_length,
-            length,
-            identity,
-            prefix,
-            start,
-            end,
-            start_aligned,
-            end_aligned,
-            tail,
-            decoder,
-        })
-    }
-
-    pub(crate) fn before_open(
-        &self,
-        file: File,
-        metadata: Metadata,
-        boundary: HistoryBoundary,
-        known: Option<&FileFacts>,
-        decoder: impl FnMut(&str) -> Vec<Message>,
-    ) -> Result<ReadResult, String> {
-        ReadResult::try_from(FilePagination {
-            path: &self.path,
-            file,
-            metadata,
-            boundary,
-            known,
-            decoder,
-        })
     }
 
     #[cfg(test)]
@@ -112,7 +42,15 @@ impl FileConversation {
             .open(&self.path)
             .map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
-        self.read_open(file, metadata, cursor, known, tail_bytes, decoder)
+        ReadResult::try_from(FileReadOpen {
+            path: &self.path,
+            file,
+            metadata,
+            cursor,
+            known,
+            tail_bytes,
+            decoder,
+        })
     }
 
     #[cfg(test)]
@@ -127,17 +65,86 @@ impl FileConversation {
             .open(&self.path)
             .map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
-        self.before_open(file, metadata, boundary, known, decoder)
+        ReadResult::try_from(FilePagination {
+            path: &self.path,
+            file,
+            metadata,
+            boundary,
+            known,
+            decoder,
+        })
     }
 }
 
-struct FilePagination<'a, D> {
-    path: &'a Path,
-    file: File,
-    metadata: Metadata,
-    boundary: HistoryBoundary,
-    known: Option<&'a FileFacts>,
-    decoder: D,
+pub(crate) struct FileReadOpen<'a, D> {
+    pub(crate) path: &'a Path,
+    pub(crate) file: File,
+    pub(crate) metadata: Metadata,
+    pub(crate) cursor: Option<u64>,
+    pub(crate) known: Option<&'a FileFacts>,
+    pub(crate) tail_bytes: u64,
+    pub(crate) decoder: D,
+}
+
+impl<D: FnMut(&str) -> Vec<Message>> TryFrom<FileReadOpen<'_, D>> for ReadResult {
+    type Error = String;
+
+    fn try_from(read: FileReadOpen<'_, D>) -> Result<Self, Self::Error> {
+        let physical_length = read.metadata.len();
+        let identity = FileIdentity::try_from((read.path, &read.metadata))?.0;
+        let mut file = FileCursor {
+            file: read.file,
+            length: physical_length,
+            position: 0,
+        };
+        let length = u64::try_from(&mut file)?;
+        let prefix = Vec::<u8>::try_from(&mut file)?;
+        let unchanged = read.known.is_none_or(|known| {
+            known.identity == identity
+                && physical_length >= known.length
+                && prefix.starts_with(&known.prefix)
+        });
+        let incremental = read.cursor.filter(|cursor| unchanged && *cursor <= length);
+        let tail = incremental.is_none();
+        let start = incremental.unwrap_or_else(|| length.saturating_sub(read.tail_bytes));
+        let end = if tail {
+            length
+        } else {
+            start
+                .saturating_add(FileConversation::TAIL_BYTES)
+                .min(length)
+        };
+        file.position = start;
+        let start_aligned = bool::try_from(&mut file)?;
+        file.position = end;
+        let end_aligned = bool::try_from(&mut file)?;
+        file.file
+            .seek(SeekFrom::Start(start))
+            .map_err(|error| error.to_string())?;
+        ReadResult::try_from(ForwardWindow {
+            path: read.path.to_path_buf(),
+            file: file.file,
+            physical_length,
+            length,
+            identity,
+            prefix,
+            start,
+            end,
+            start_aligned,
+            end_aligned,
+            tail,
+            decoder: read.decoder,
+        })
+    }
+}
+
+pub(crate) struct FilePagination<'a, D> {
+    pub(crate) path: &'a Path,
+    pub(crate) file: File,
+    pub(crate) metadata: Metadata,
+    pub(crate) boundary: HistoryBoundary,
+    pub(crate) known: Option<&'a FileFacts>,
+    pub(crate) decoder: D,
 }
 
 impl<D: FnMut(&str) -> Vec<Message>> TryFrom<FilePagination<'_, D>> for ReadResult {
@@ -203,7 +210,7 @@ impl<D: FnMut(&str) -> Vec<Message>> TryFrom<FilePagination<'_, D>> for ReadResu
         if before.is_some_and(|before| before >= page.boundary) {
             return Err("provider history pagination did not advance".into());
         }
-        let mut history = Received::messages(Vec::new(), true);
+        let mut history = Received::from((Vec::new(), true));
         let mut positions = Vec::with_capacity(records.len());
         for (position, message) in records {
             history.entries.push((None, message));
@@ -365,7 +372,7 @@ impl<D: FnMut(&str) -> Vec<Message>> TryFrom<ForwardWindow<D>> for ReadResult {
         } else {
             partial_start.unwrap_or(consumed)
         };
-        let mut history = Received::messages(Vec::new(), window.tail);
+        let mut history = Received::from((Vec::new(), window.tail));
         let before = if window.tail && (discarded || window.start > 0) {
             messages
                 .front()

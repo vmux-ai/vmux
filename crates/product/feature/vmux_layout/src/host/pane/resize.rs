@@ -142,13 +142,12 @@ fn publish_masks(
             .iter()
             .any(|(owner, node, visibility, keyboard, inline)| {
                 !owner.is_some_and(|owner| owner.0 != window)
-                    && vmux_contract::OverlayState::resolve(
+                    && vmux_contract::OverlayState::from((
                         node.map_or(Display::Flex, |node| node.display),
                         visibility.copied().unwrap_or_default(),
                         keyboard,
                         inline,
-                    )
-                    .owns_input()
+                    )) != vmux_contract::OverlayState::Closed
             });
         if !native.visible || !native.focused || overlay_owns {
             continue;

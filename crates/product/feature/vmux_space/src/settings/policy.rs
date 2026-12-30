@@ -171,8 +171,8 @@ fn activate_project(
         let Some(in_use) = overrides
             .projects
             .iter()
-            .find(|p| p.in_use() == request.path || p.path == request.path)
-            .map(|p| p.in_use().to_string())
+            .find(|p| p.as_ref() == request.path || p.path == request.path)
+            .map(|p| p.as_ref().to_string())
         else {
             continue;
         };
@@ -202,7 +202,25 @@ fn forget_project(
         let forgot = SpaceKey(request.space_id.clone())
             .find_key(&inner.spaces)
             .and_then(|key| inner.spaces.get_mut(&key))
-            .is_some_and(|overrides| overrides.forget_project(&request.path));
+            .is_some_and(|overrides| {
+                let Some(at) = overrides
+                    .projects
+                    .iter()
+                    .position(|p| p.as_ref() == request.path || p.path == request.path)
+                else {
+                    return false;
+                };
+                let removed = overrides.projects.remove(at);
+                if overrides
+                    .active_project
+                    .as_deref()
+                    .is_some_and(|a| a == removed.as_ref() || a == removed.path)
+                {
+                    overrides.active_project =
+                        overrides.projects.first().map(|p| p.as_ref().to_string());
+                }
+                true
+            });
         if forgot {
             changed = true;
         }
@@ -388,13 +406,13 @@ mod tests {
         }
 
         fn space_entity(&mut self, space_id: &str) -> Option<Entity> {
-            let target = SpaceKey(space_id.to_string()).normalized();
+            let target = String::from(&SpaceKey(space_id.to_string()));
             let world = self.app.world_mut();
             world
                 .query_filtered::<(Entity, &SpaceSettingKey), With<SpaceSetting>>()
                 .iter(world)
                 .find(|(_, key)| {
-                    key.0 == space_id || SpaceKey(key.0.clone()).normalized() == target
+                    key.0 == space_id || String::from(&SpaceKey(key.0.clone())) == target
                 })
                 .map(|(entity, _)| entity)
         }
@@ -428,13 +446,14 @@ mod tests {
                 let Some(label) = world.get::<KnownProjectLabel>(project_entity) else {
                     continue;
                 };
-                let project = SpaceProject::from_parts(
-                    id.0.clone(),
-                    path.0.clone(),
-                    checkout.clone(),
-                    label.0.clone(),
-                );
-                let in_use = project.in_use().to_string();
+                let project = SpaceProject {
+                    id: id.0.clone(),
+                    path: path.0.clone(),
+                    checkout: checkout.clone(),
+                    parent: None,
+                    label: label.0.clone(),
+                };
+                let in_use = project.as_ref().to_string();
                 items.push((order, in_use, project, checkout));
             }
             items.sort_by_key(|(order, _, _, _)| *order);
@@ -454,8 +473,12 @@ mod tests {
                         is_worktree: checkout.is_some(),
                         missing: !Path::new(&in_use).is_dir(),
                         path: in_use,
-                        identity: project.identity().to_string(),
-                        label: project.display_label().to_string(),
+                        identity: if project.id.is_empty() {
+                            project.path.clone()
+                        } else {
+                            project.id.clone()
+                        },
+                        label: <&str>::from(&project).to_string(),
                         display_path: project.path,
                         depth: 0,
                         branch: String::new(),
@@ -477,18 +500,19 @@ mod tests {
                 .map(|(id, path, checkout, label, order)| {
                     (
                         order.0,
-                        SpaceProject::from_parts(
-                            id.0.clone(),
-                            path.0.clone(),
-                            checkout.0.clone(),
-                            label.0.clone(),
-                        ),
+                        SpaceProject {
+                            id: id.0.clone(),
+                            path: path.0.clone(),
+                            checkout: checkout.0.clone(),
+                            parent: None,
+                            label: label.0.clone(),
+                        },
                     )
                 })
                 .collect();
             known.sort_by_key(|(order, _)| *order);
             for (_, project) in known {
-                let in_use = project.in_use().to_string();
+                let in_use = project.as_ref().to_string();
                 if rows.iter().any(|row| row.path == in_use) {
                     continue;
                 }
@@ -497,8 +521,12 @@ mod tests {
                     is_worktree: project.checkout.is_some(),
                     missing: !Path::new(&in_use).is_dir(),
                     path: in_use,
-                    identity: project.identity().to_string(),
-                    label: project.display_label().to_string(),
+                    identity: if project.id.is_empty() {
+                        project.path.clone()
+                    } else {
+                        project.id.clone()
+                    },
+                    label: <&str>::from(&project).to_string(),
                     display_path: project.path,
                     depth: 0,
                     branch: String::new(),
@@ -526,7 +554,7 @@ mod tests {
         let mut fixture = PolicyFixture::new();
         fixture.app.world_mut().write_message(RememberSpaceProject {
             space_id: "Work/Main".to_string(),
-            project: SpaceProject::checked_out("/repo/app", "/worktrees/a"),
+            project: SpaceProject::from(("/repo/app", "/worktrees/a")),
         });
         fixture.app.update();
 

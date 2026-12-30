@@ -58,7 +58,7 @@ fn complete(
                 .as_ref()
                 .is_ok_and(|receipt| Some(receipt.entity_id) != expected_profile_id)
             {
-                Some(Failure::invalid_store())
+                Some(Failure::from(FailureKind::InvalidStore))
             } else {
                 result.result.as_ref().err().cloned()
             };
@@ -150,7 +150,7 @@ fn account(
         server_account_id: binding.and_then(|binding| binding.account_id.clone()),
         pending: disconnecting,
         sync_pending: pending_sync.is_some(),
-        error: error.map(|error| match error.0.kind() {
+        error: error.map(|error| match error.0.kind {
             FailureKind::AccountMismatch => TeamAccountError::AccountMismatch,
             FailureKind::AccessDenied | FailureKind::NotAuthenticated => {
                 TeamAccountError::AccessDenied

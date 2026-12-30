@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_process::RuntimeHandle;
@@ -11,6 +11,7 @@ use self::broker::AgentBroker;
 use self::remote::AgentRemoteBridge;
 use self::runtime::AcpService;
 use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake};
+use crate::remote::Inbox;
 
 pub(crate) mod broker;
 mod catalog;
@@ -108,7 +109,13 @@ fn register(
             outbound,
         };
         protocols.0.push(ServiceProtocolHandle::from(agent.clone()));
-        let (driver, inbox) = AgentRemoteBridge::new(agent.sessions.clone(), wake.0.clone());
+        let (requests, receiver) = mpsc::unbounded_channel();
+        let driver = AgentRemoteBridge {
+            sessions: agent.sessions.clone(),
+            requests,
+            wake: wake.0.clone(),
+        };
+        let inbox = Inbox(receiver);
         remote.0 = Some(RemoteDriverHandle::from(driver));
         commands.entity(entity).insert((agent, runtime, inbox));
     }

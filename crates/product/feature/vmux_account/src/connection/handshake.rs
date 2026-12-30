@@ -15,7 +15,7 @@ use super::{
     TransportReady, Verified, Waiting,
 };
 use crate::wire::Request;
-use crate::{Account, Binding, Failure, LinkRequest, Location, Root};
+use crate::{Account, Binding, Failure, FailureKind, LinkRequest, Location, Root};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum HandshakeStage {
@@ -146,7 +146,7 @@ fn prepare(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
                 continue;
             }
         };
@@ -212,7 +212,7 @@ fn authorize(
         {
             commands
                 .entity(entity)
-                .insert(Rejected(Failure::invalid_store()));
+                .insert(Rejected(Failure::from(FailureKind::InvalidStore)));
             continue;
         }
         commands
@@ -253,7 +253,7 @@ fn poll(
         if now >= grant.expires {
             commands
                 .entity(entity)
-                .insert(Rejected(Failure::authorization_expired()));
+                .insert(Rejected(Failure::from(FailureKind::AuthorizationExpired)));
             continue;
         }
         if waiting || slowed {
@@ -294,7 +294,7 @@ fn register(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
                 continue;
             }
         };
@@ -377,7 +377,7 @@ fn verify(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
             }
         }
     }
@@ -432,7 +432,7 @@ fn bind(
         if account.0.is_nil() || !matches {
             commands
                 .entity(entity)
-                .insert(Rejected(Failure::account_mismatch()));
+                .insert(Rejected(Failure::from(FailureKind::AccountMismatch)));
             continue;
         }
         let operation_id = Uuid::new_v4();
@@ -460,7 +460,7 @@ fn reject(
     for (entity, owner, phase, rejected, reusing) in &rejected {
         if reusing
             && matches!(phase, Phase::Challenging | Phase::Verifying)
-            && rejected.0 == Failure::not_authenticated()
+            && rejected.0 == Failure::from(FailureKind::NotAuthenticated)
         {
             commands
                 .entity(entity)

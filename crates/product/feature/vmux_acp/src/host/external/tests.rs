@@ -49,7 +49,7 @@ use super::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRefreshRequested, ConversationRevision,
     ConversationSourceScope, FailedReadRequested, NativeReaders, Runtime, ScanRequested, ScanTask,
-    SourceKind, SourceWatch,
+    SourceBundle, SourceKind, SourceWatch,
 };
 use super::watch_state::{
     ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange, SourceChanges,
@@ -255,7 +255,10 @@ impl ImportFixture {
                 world.resource::<Messages<PageOpenRequest>>().len(),
             ));
         });
-        let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
+        let source = app
+            .world_mut()
+            .spawn(SourceBundle::from(SourceKind::Codex))
+            .id();
         let operation = app
             .world_mut()
             .spawn((
@@ -349,7 +352,7 @@ impl CatalogFixture {
     }
 
     fn receive(&mut self, kind: SourceKind, sessions: Vec<ProviderSession>) {
-        let source = self.app.world_mut().spawn(kind.bundle()).id();
+        let source = self.app.world_mut().spawn(SourceBundle::from(kind)).id();
         let operation = self
             .app
             .world_mut()

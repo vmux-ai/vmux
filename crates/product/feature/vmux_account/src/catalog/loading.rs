@@ -11,7 +11,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::mutations::{EnsureDirectory, Writing};
-use crate::profile::Failure;
+use crate::profile::{Failure, FailureKind};
 
 pub(super) struct LoadingPlugin;
 
@@ -79,7 +79,7 @@ fn receive(
             Err(error) => {
                 commands
                     .entity(root)
-                    .insert(Error(Failure::storage(error.clone())))
+                    .insert(Error(Failure::from((FailureKind::Storage, error.clone()))))
                     .remove::<Loading>();
                 commands.trigger(OperationCompleted {
                     entity: result.entity,
@@ -91,7 +91,7 @@ fn receive(
         if loaded.generation > 0 && loaded.records.is_empty() {
             commands
                 .entity(root)
-                .insert(Error(Failure::invalid_store()))
+                .insert(Error(Failure::from(FailureKind::InvalidStore)))
                 .remove::<Loading>();
             commands.entity(result.entity).despawn();
             continue;

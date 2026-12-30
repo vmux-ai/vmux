@@ -17,7 +17,7 @@ use vmux_ui::platform::Platform;
 pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Element) -> Element {
     let message = chat.snapshot.value.read().error.clone();
     let status = (chat.status)();
-    let kind = Failure(&message).kind();
+    let kind = FailureKind::from(&Failure(&message));
     let key_state = try_consume_context::<UiStateBinding<crate::onboarding::KeyEntryUiState>>()
         .map(|binding| binding.state.read().clone())
         .unwrap_or_default();
@@ -44,9 +44,9 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
         }
         let observed_failure = Failure(&observed_message);
         if observed_status == "errored"
-            && observed_failure.kind() == FailureKind::Other
+            && FailureKind::from(&observed_failure) == FailureKind::Other
             && !observed_failure.needs_credentials()
-            && observed_failure.provider_message().is_none()
+            && Option::<String>::from(&observed_failure).is_none()
         {
             dismiss_task.set(Some(spawn(async move {
                 Platform::sleep(5000).await;
@@ -124,8 +124,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
         },
         FailureKind::Other => rsx! {
             Notice {
-                message: Failure(&message)
-                    .provider_message()
+                message: Option::<String>::from(&Failure(&message))
                     .unwrap_or_else(|| translate("sessions-operation-failed")),
                 kind: NoticeKind::Error, floating: true,
                 on_dismiss: move |_| visible.set(false),
@@ -272,7 +271,9 @@ mod tests {
             assert!(!html.contains("thread_active_writer"));
             assert!(html.contains(&format!("role=\"{role}\"")), "{html}");
             assert!(html.contains(&translate(label)), "{html}");
-            if request != Some("retry") && Failure(message).kind() != FailureKind::Setup {
+            if request != Some("retry")
+                && FailureKind::from(&Failure(message)) != FailureKind::Setup
+            {
                 assert!(!html.contains(&translate("common-retry")));
             }
             let button = update

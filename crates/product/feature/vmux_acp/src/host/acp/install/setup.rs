@@ -295,7 +295,10 @@ fn start(
                         Name::new(format!("ACP install: {}", request.agent_id)),
                         key.clone(),
                         request.clone(),
-                        InstallState::preparing(),
+                        InstallState {
+                            pct: None,
+                            message: vmux_i18n::translate("agent-preparing"),
+                        },
                         AcpInstallJob {
                             package: None,
                             task: None,

@@ -30,10 +30,10 @@ pub enum ArchiveState {
     Archived(i64),
 }
 
-impl ArchiveState {
-    pub fn updated_at(self) -> i64 {
-        match self {
-            Self::Active(at) | Self::Archived(at) => at,
+impl From<ArchiveState> for i64 {
+    fn from(state: ArchiveState) -> Self {
+        match state {
+            ArchiveState::Active(at) | ArchiveState::Archived(at) => at,
         }
     }
 }
@@ -189,8 +189,8 @@ pub struct ConversationPreview {
     pub last_message: String,
 }
 
-impl ConversationPreview {
-    pub fn from(title: Option<&AgentConversationTitle>, messages: &[Message]) -> Self {
+impl From<(Option<&AgentConversationTitle>, &[Message])> for ConversationPreview {
+    fn from((title, messages): (Option<&AgentConversationTitle>, &[Message])) -> Self {
         let compact = |value: &str| {
             let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
             if normalized.chars().count() <= 160 {

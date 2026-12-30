@@ -228,9 +228,12 @@ fn sync_catalog(
                 let snapshot = Snapshot::from((&registrations, root));
                 let space = cfg.and_then(|s| SpaceKey(space_id.0.clone()).find_in(&s.spaces));
                 let active = space.and_then(SpaceOverrides::active_dir);
-                let known = active
-                    .zip(cfg)
-                    .and_then(|(d, s)| SpaceProject::find_in(&s.spaces, &s.projects, d));
+                let known = active.zip(cfg).and_then(|(d, s)| {
+                    s.projects
+                        .iter()
+                        .chain(s.spaces.values().flat_map(|space| &space.projects))
+                        .find(|p| p.path == d || p.as_ref() == d || p.id == d)
+                });
                 SpaceBaseProjects::from((space, snapshot, active, known)).0
             }
             None => Vec::new(),

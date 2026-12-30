@@ -17,7 +17,7 @@ use vmux_tool::InventoryChanged;
 
 use self::state::{
     ActivationDirty, ConversationRefreshRequested, ConversationRevision, NativeReaders, Runtime,
-    SourceKind, SourceWatch,
+    SourceBundle, SourceKind, SourceWatch,
 };
 pub(crate) use self::text::{
     BoundedLines, PROVIDER_LINE_LIMIT, PROVIDER_READ_LIMIT, PromptText, Timestamp,

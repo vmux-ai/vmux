@@ -266,7 +266,7 @@ fn remember(
                             &worktree.checkout_dir
                         }
                     });
-                SpaceProject::checked_out(&worktree.repo_root, checkout)
+                SpaceProject::from((&worktree.repo_root, checkout))
             }
             _ => {
                 let Some(root) = roots.0.get(dir).cloned() else {
@@ -280,7 +280,7 @@ fn remember(
                     continue;
                 };
                 match root {
-                    Some(root) => SpaceProject::checked_out(&root, dir),
+                    Some(root) => SpaceProject::from((&root, dir)),
                     None => SpaceProject::at(dir),
                 }
             }
@@ -351,7 +351,7 @@ fn finish_repo_root_resolutions(
             && let Some(space_id) = spaces.id(pending.space)
         {
             let project = match root {
-                Some(root) => SpaceProject::checked_out(&root, &pending.dir),
+                Some(root) => SpaceProject::from((&root, &pending.dir)),
                 None => SpaceProject::at(&pending.dir),
             };
             let record = SpaceProjectRecord { space_id, project };

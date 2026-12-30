@@ -43,7 +43,7 @@ impl TrustedDesktop {
         let Some(application) = application else {
             return policy;
         };
-        let desktop = BundleExecutable(application).resolve();
+        let desktop = BundleExecutable::from(application).0;
         if let Ok(requirement) = CodeRequirement::for_binary(&desktop) {
             policy.requirement = Some(requirement);
         }
@@ -51,28 +51,25 @@ impl TrustedDesktop {
     }
 }
 
-struct BundleExecutable<'a>(&'a Path);
+struct BundleExecutable(PathBuf);
 
-impl BundleExecutable<'_> {
-    fn resolve(&self) -> PathBuf {
-        let executable = BundleFileText::try_from(self.0.join("Contents/Info.plist").as_path())
+impl From<&Path> for BundleExecutable {
+    fn from(bundle: &Path) -> Self {
+        let executable = BundleFileText::try_from(bundle.join("Contents/Info.plist").as_path())
             .ok()
-            .and_then(|plist| Self::parse_plist_executable(&plist.0).map(str::to_owned))
+            .and_then(|plist| {
+                let after_key = plist.0.split_once("<key>CFBundleExecutable</key>")?.1;
+                let after_open = after_key.split_once("<string>")?.1;
+                let value = after_open.split_once("</string>")?.0.trim();
+                let valid = !value.is_empty()
+                    && !value.contains('/')
+                    && !value.contains('\\')
+                    && value != "."
+                    && value != "..";
+                valid.then(|| value.to_owned())
+            })
             .unwrap_or_else(|| "vmux_desktop".to_string());
-        self.0.join("Contents/MacOS").join(executable)
-    }
-
-    fn parse_plist_executable(plist: &str) -> Option<&str> {
-        let key_tag = "<key>CFBundleExecutable</key>";
-        let after_key = plist.split_once(key_tag)?.1;
-        let after_open = after_key.split_once("<string>")?.1;
-        let value = after_open.split_once("</string>")?.0.trim();
-        let valid = !value.is_empty()
-            && !value.contains('/')
-            && !value.contains('\\')
-            && value != "."
-            && value != "..";
-        valid.then_some(value)
+        Self(bundle.join("Contents/MacOS").join(executable))
     }
 }
 
@@ -88,18 +85,37 @@ pub(super) struct PendingClient(pub(super) Option<UnixStream>);
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+
     use super::BundleExecutable;
 
     #[test]
     fn parse_plist_executable_reads_custom_name_and_rejects_traversal() {
-        let xml = r#"<plist><dict><key>CFBundleExecutable</key><string>atlas_desktop</string></dict></plist>"#;
+        let root = env::temp_dir().join(format!("vmux-bundle-test-{}", uuid::Uuid::new_v4()));
+        let custom = root.join("custom.app");
+        fs::create_dir_all(custom.join("Contents")).unwrap();
+        fs::write(
+            custom.join("Contents/Info.plist"),
+            r#"<plist><dict><key>CFBundleExecutable</key><string>atlas_desktop</string></dict></plist>"#,
+        )
+        .unwrap();
         assert_eq!(
-            BundleExecutable::parse_plist_executable(xml),
-            Some("atlas_desktop")
+            BundleExecutable::from(custom.as_path()).0,
+            custom.join("Contents/MacOS/atlas_desktop")
         );
 
-        let traversal =
-            r#"<plist><dict><key>CFBundleExecutable</key><string>../evil</string></dict></plist>"#;
-        assert_eq!(BundleExecutable::parse_plist_executable(traversal), None);
+        let traversal = root.join("traversal.app");
+        fs::create_dir_all(traversal.join("Contents")).unwrap();
+        fs::write(
+            traversal.join("Contents/Info.plist"),
+            r#"<plist><dict><key>CFBundleExecutable</key><string>../evil</string></dict></plist>"#,
+        )
+        .unwrap();
+        assert_eq!(
+            BundleExecutable::from(traversal.as_path()).0,
+            traversal.join("Contents/MacOS/vmux_desktop")
+        );
+        let _ = fs::remove_dir_all(&root);
     }
 }

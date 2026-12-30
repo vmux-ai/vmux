@@ -14,7 +14,9 @@ use super::{
 use crate::acp::ListAcpSessions;
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
+use crate::service::task::{
+    Accepted, Joined, JoinedResult, Loan, Output, RemoteBlockingTask, RemoteNativeTask,
+};
 
 pub(super) struct SessionPlugin;
 
@@ -266,14 +268,14 @@ fn submit_home(
         }
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    Home::read,
-                ),
+                    || Home::try_from(()),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();

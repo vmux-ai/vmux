@@ -92,56 +92,12 @@ impl From<FailureKind> for Failure {
     }
 }
 
-impl Failure {
-    pub fn kind(&self) -> FailureKind {
-        self.kind
-    }
-
-    pub fn storage(detail: String) -> Self {
+impl From<(FailureKind, String)> for Failure {
+    fn from((kind, detail): (FailureKind, String)) -> Self {
         Self {
-            kind: FailureKind::Storage,
+            kind,
             detail: Some(detail),
         }
-    }
-
-    pub fn invalid_name() -> Self {
-        Self::from(FailureKind::InvalidName)
-    }
-
-    pub fn unknown_profile() -> Self {
-        Self::from(FailureKind::UnknownProfile)
-    }
-
-    pub fn not_ready() -> Self {
-        Self::from(FailureKind::NotReady)
-    }
-
-    pub fn conflict() -> Self {
-        Self::from(FailureKind::Conflict)
-    }
-
-    pub fn invalid_store() -> Self {
-        Self::from(FailureKind::InvalidStore)
-    }
-
-    pub fn account_mismatch() -> Self {
-        Self::from(FailureKind::AccountMismatch)
-    }
-
-    pub fn not_linked() -> Self {
-        Self::from(FailureKind::NotLinked)
-    }
-
-    pub fn not_authenticated() -> Self {
-        Self::from(FailureKind::NotAuthenticated)
-    }
-
-    pub fn authorization_expired() -> Self {
-        Self::from(FailureKind::AuthorizationExpired)
-    }
-
-    pub fn access_denied() -> Self {
-        Self::from(FailureKind::AccessDenied)
     }
 }
 

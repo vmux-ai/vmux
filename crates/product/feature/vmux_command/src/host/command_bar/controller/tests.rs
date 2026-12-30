@@ -232,7 +232,7 @@ fn hidden_prewarmed_modal_is_not_command_bar_open() {
         Has<KeyboardOwner>,
         Has<OverlayShownInline>,
     ), With<CommandBar>>();
-    let open = OverlayState::from_surfaces(query.iter(app.world())).owns_input();
+    let open = query.iter(app.world()).collect::<OverlayState>() != OverlayState::Closed;
     assert!(!open);
 }
 
@@ -929,13 +929,12 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         "KeyboardOwner must not return after prewarm"
     );
     assert!(
-        !OverlayState::resolve(
+        OverlayState::from((
             display_after_prewarm,
             Visibility::Hidden,
             has_kb_after_prewarm,
             false
-        )
-        .owns_input(),
+        )) == OverlayState::Closed,
         "is_command_bar_open must report false after dismiss + prewarm"
     );
     if let Some(open_id) = pending_open_id_after_prewarm {

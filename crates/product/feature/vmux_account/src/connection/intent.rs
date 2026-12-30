@@ -14,7 +14,9 @@ use super::{
 };
 #[cfg(feature = "cloud")]
 use crate::cloud::transport::NativePeer;
-use crate::{Account, Binding, Failure, LinkRequest, Location, MutationCompleted, Root, Set};
+use crate::{
+    Account, Binding, Failure, FailureKind, LinkRequest, Location, MutationCompleted, Root, Set,
+};
 
 pub(super) struct IntentPlugin;
 
@@ -106,7 +108,7 @@ fn connect(
         let Ok((server, location)) = roots.get(request.root) else {
             commands
                 .entity(request.root)
-                .insert(ConnectionError(Failure::access_denied()));
+                .insert(ConnectionError(Failure::from(FailureKind::AccessDenied)));
             continue;
         };
         for (entity, owner) in &connections {
@@ -214,7 +216,7 @@ fn complete(
                     if !bound {
                         commands
                             .entity(result.root)
-                            .insert(ConnectionError(Failure::account_mismatch()));
+                            .insert(ConnectionError(Failure::from(FailureKind::AccountMismatch)));
                         commands.entity(entity).despawn();
                         continue;
                     }

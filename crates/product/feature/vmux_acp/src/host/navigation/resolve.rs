@@ -169,7 +169,12 @@ fn prepare_workspaces(
         space_workspaces.iter().next(),
         global_startup_dir.iter().next(),
     );
-    let valid_tab = |dir: Option<&str>| WorkspaceCwd::from_tab(dir).ok().flatten().is_some();
+    let valid_tab = |dir: Option<&str>| {
+        WorkspaceCwd::try_from(dir)
+            .ok()
+            .and_then(Option::<PathBuf>::from)
+            .is_some()
+    };
     for (task_entity, task) in &tasks {
         let Some(Route::Session(_)) = Route::parse(&task.url) else {
             continue;
@@ -353,7 +358,7 @@ fn select_session_cwd(
                 };
                 current = parent.parent();
             };
-            match WorkspaceCwd::from_tab(tab_dir) {
+            match WorkspaceCwd::try_from(tab_dir).map(Option::<PathBuf>::from) {
                 Err(error) => Err(error.to_string()),
                 Ok(Some(path)) => Ok(path),
                 Ok(None) => {

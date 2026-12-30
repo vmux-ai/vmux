@@ -12,7 +12,7 @@ use super::{
 use crate::connection::{OpenRequest, PollReady, PollRequest, Rejected, SendRequest};
 use crate::sync::{ListRequest, UploadRequest};
 use crate::wire::Request;
-use crate::{Connection, Failure, Set};
+use crate::{Connection, Failure, FailureKind, Set};
 
 pub(super) struct DispatchPlugin;
 
@@ -52,9 +52,10 @@ fn open(
                 if certificate.authority != request.server.to_string() {
                     commands
                         .entity(request.entity)
-                        .insert(Rejected(Failure::storage(
+                        .insert(Rejected(Failure::from((
+                            FailureKind::Storage,
                             "local Account certificate scope changed".into(),
-                        )));
+                        ))));
                     continue;
                 }
                 Trust::Desktop {

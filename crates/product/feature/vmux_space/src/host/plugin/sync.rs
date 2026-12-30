@@ -150,7 +150,8 @@ fn spawn_synced_startup_tab(
         space: event.space,
         primary_window: event.window,
         name: None,
-        startup_dir: StartupDir::resolve(spaces, global_dir, &event.space_id, None)
+        startup_dir: StartupDir::try_from((spaces, global_dir, &event.space_id, None))
+            .ok()
             .map(|dir| dir.path),
         content,
         clear_pending_stack: true,
@@ -237,8 +238,9 @@ fn upsert(
         } else {
             let order = overrides.order.unwrap_or(next_order);
             next_order = next_order.max(order.saturating_add(1));
-            let dir =
-                StartupDir::resolve(&config.spaces, global_dir, space_id, None).map(|d| d.path);
+            let dir = StartupDir::try_from((&config.spaces, global_dir, space_id, None))
+                .ok()
+                .map(|d| d.path);
             commands
                 .spawn((
                     SpaceBundle::default(),

@@ -30,14 +30,20 @@ impl ReadResult {
     }
 }
 
-pub(crate) struct SessionFiles<'a>(pub(crate) &'a Path);
+pub(crate) struct SessionFiles<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) sid: &'a str,
+    pub(crate) metadata: bool,
+}
 
-impl SessionFiles<'_> {
-    pub(crate) fn locate(&self, sid: &str, metadata: bool) -> Result<Option<PathBuf>, String> {
-        if !bool::from(SessionFileId(sid)) {
+impl TryFrom<SessionFiles<'_>> for Option<PathBuf> {
+    type Error = String;
+
+    fn try_from(files: SessionFiles<'_>) -> Result<Self, Self::Error> {
+        if !bool::from(SessionFileId(files.sid)) {
             return Err("invalid session history identifier".into());
         }
-        let directories = match self.0.read_dir() {
+        let directories = match files.root.read_dir() {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
@@ -52,7 +58,7 @@ impl SessionFiles<'_> {
                 continue;
             }
             let directory = entry.path();
-            if metadata {
+            if files.metadata {
                 let meta = directory.join("meta.json");
                 if !meta
                     .symlink_metadata()
@@ -66,14 +72,14 @@ impl SessionFiles<'_> {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
-                if value.get("session_id").and_then(serde_json::Value::as_str) != Some(sid) {
+                if value.get("session_id").and_then(serde_json::Value::as_str) != Some(files.sid) {
                     continue;
                 }
             }
-            let file = directory.join(if metadata {
+            let file = directory.join(if files.metadata {
                 "messages.jsonl".into()
             } else {
-                format!("{sid}.jsonl")
+                format!("{}.jsonl", files.sid)
             });
             if file
                 .symlink_metadata()

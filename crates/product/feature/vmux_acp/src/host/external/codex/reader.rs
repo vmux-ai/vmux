@@ -1,17 +1,21 @@
 use std::collections::HashMap;
-use std::fs::{File, Metadata};
+#[cfg(test)]
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
-use vmux_contract::session::history::Received;
-use vmux_contract::session::history::{Boundary, FileFacts};
+use vmux_contract::session::history::{Boundary, FileFacts, Received};
 use vmux_contract::session::{ArchiveState, ProviderSession};
 use vmux_path::ReadOnlyFile;
 
+#[cfg(test)]
 use super::CodexLine;
 use super::archive::CodexArchiveReadJob;
-use super::rollout::{RolloutLocator, RolloutScanner, SessionIndex};
+#[cfg(test)]
+use super::rollout::RolloutLocator;
+use super::rollout::{RolloutScanner, SessionIndex};
+#[cfg(test)]
 use crate::host::external::conversation::{FileConversation, ReadResult};
 
 pub(crate) struct Reader {
@@ -21,9 +25,20 @@ pub(crate) struct Reader {
     hints: HashMap<String, i64>,
 }
 
+impl From<&Path> for Reader {
+    fn from(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            index: root.join("session_index.jsonl"),
+            sessions: root.join("sessions"),
+            hints: HashMap::new(),
+        }
+    }
+}
+
 impl From<(&Path, Vec<(String, i64)>)> for Reader {
     fn from((root, hints): (&Path, Vec<(String, i64)>)) -> Self {
-        let mut reader = Self::at(root);
+        let mut reader = Self::from(root);
         for (id, created_at) in hints {
             reader.hints.insert(id, created_at);
         }
@@ -39,14 +54,10 @@ impl TryFrom<&Reader> for Option<HashMap<String, ArchiveState>> {
     }
 }
 
+#[cfg(test)]
 impl Reader {
     pub(crate) fn at(root: &Path) -> Self {
-        Self {
-            root: root.to_path_buf(),
-            index: root.join("session_index.jsonl"),
-            sessions: root.join("sessions"),
-            hints: HashMap::new(),
-        }
+        Self::from(root)
     }
 
     pub(crate) fn locate_rollout(
@@ -63,32 +74,6 @@ impl Reader {
         })
     }
 
-    pub(crate) fn conversation_open(
-        path: &Path,
-        file: File,
-        metadata: Metadata,
-        cursor: Option<u64>,
-        known: Option<&FileFacts>,
-        tail_bytes: u64,
-    ) -> Result<ReadResult, String> {
-        FileConversation::new(path).read_open(file, metadata, cursor, known, tail_bytes, |line| {
-            Vec::from(CodexLine(line))
-        })
-    }
-
-    pub(crate) fn before_open(
-        path: &Path,
-        file: File,
-        metadata: Metadata,
-        boundary: Boundary,
-        known: Option<&FileFacts>,
-    ) -> Result<ReadResult, String> {
-        FileConversation::new(path).before_open(file, metadata, boundary, known, |line| {
-            Vec::from(CodexLine(line))
-        })
-    }
-
-    #[cfg(test)]
     pub(crate) fn conversation(
         &self,
         sid: &str,
@@ -102,7 +87,7 @@ impl Reader {
         else {
             return Ok(ReadResult {
                 path: None,
-                history: Received::messages(Vec::new(), cursor.is_none()),
+                history: Received::from((Vec::new(), cursor.is_none())),
                 watch_paths: Vec::new(),
                 cursor: cursor.unwrap_or_default(),
                 complete: true,
@@ -111,7 +96,6 @@ impl Reader {
         Self::conversation_file(&path, cursor, known, FileConversation::TAIL_BYTES)
     }
 
-    #[cfg(test)]
     pub(crate) fn conversation_file(
         path: &Path,
         cursor: Option<u64>,
@@ -122,7 +106,6 @@ impl Reader {
             .read(cursor, known, tail_bytes, |line| Vec::from(CodexLine(line)))
     }
 
-    #[cfg(test)]
     pub(crate) fn before(
         path: &Path,
         boundary: Boundary,

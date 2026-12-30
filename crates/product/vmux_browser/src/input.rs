@@ -446,7 +446,7 @@ fn log_command_bar_keyboard(
         With<WindowOverlay>,
     >,
 ) {
-    if !OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input() {
+    if overlay_surfaces.iter().collect::<OverlayState>() == OverlayState::Closed {
         return;
     }
     for event in events.read() {

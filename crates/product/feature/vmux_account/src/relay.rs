@@ -15,7 +15,7 @@ use crate::connection::{
 };
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::wire::{Request, Response};
-use crate::{Account, Binding, BindingState, Failure, Location, Root, Server};
+use crate::{Account, Binding, BindingState, Failure, FailureKind, Location, Root, Server};
 pub use vmux_contract::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -260,13 +260,13 @@ fn stored(
             Ok(None) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::not_authenticated()));
+                    .insert(Rejected(Failure::from(FailureKind::NotAuthenticated)));
                 continue;
             }
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
                 continue;
             }
         };
@@ -341,7 +341,7 @@ fn handshake(
                     Err(error) => {
                         commands
                             .entity(entity)
-                            .insert(Rejected(Failure::storage(error)));
+                            .insert(Rejected(Failure::from((FailureKind::Storage, error))));
                     }
                 }
             }
@@ -358,12 +358,12 @@ fn handshake(
             (_, Err(error)) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
             }
             _ => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::not_authenticated()));
+                    .insert(Rejected(Failure::from(FailureKind::NotAuthenticated)));
             }
         }
         commands.entity(entity).remove::<Reply>();
@@ -399,20 +399,20 @@ fn receive(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
                 continue;
             }
             _ => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::not_authenticated()));
+                    .insert(Rejected(Failure::from(FailureKind::NotAuthenticated)));
                 continue;
             }
         };
         let Some(compact) = Option::<String>::from(&assertion) else {
             commands
                 .entity(entity)
-                .insert(Rejected(Failure::not_authenticated()));
+                .insert(Rejected(Failure::from(FailureKind::NotAuthenticated)));
             continue;
         };
         let refresh_at = now
@@ -591,7 +591,7 @@ mod tests {
                 },
                 server,
                 Step::Assert,
-                Rejected(Failure::storage("boom".into())),
+                Rejected(Failure::from((FailureKind::Storage, "boom".into()))),
                 PollReady,
             ))
             .id();

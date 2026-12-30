@@ -23,7 +23,8 @@ pub(super) fn use_chat_status(
         let state = root.read();
         state.snapshot_ready
             && state.snapshot.status == "errored"
-            && vmux_session::Failure(&state.snapshot.error).in_use()
+            && crate::FailureKind::from(&vmux_session::Failure(&state.snapshot.error))
+                == crate::FailureKind::Busy
     });
     let setup_pending = use_memo(move || {
         let state = root.read();
@@ -40,7 +41,7 @@ pub(super) fn use_chat_status(
         status == "errored"
             && state.snapshot.setup_pending
             && !matches!(
-                vmux_session::Failure(&state.snapshot.error).kind(),
+                crate::FailureKind::from(&vmux_session::Failure(&state.snapshot.error)),
                 crate::FailureKind::Busy | crate::FailureKind::MissingHistory
             )
     });

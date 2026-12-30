@@ -82,8 +82,9 @@ fn spawn_startup_tab(
         .and_then(serde_json::Value::as_str);
     let global_url_str = global_url.iter().next().map_or("", |u| u.0.as_str());
     let startup_page = startup_pages.single().ok().map_or("", |page| page.url);
-    let startup_dir =
-        StartupDir::resolve(spaces, global_dir, &event.space_id, None).map(|dir| dir.path);
+    let startup_dir = StartupDir::try_from((spaces, global_dir, &event.space_id, None))
+        .ok()
+        .map(|dir| dir.path);
     let url =
         SpaceKey(event.space_id.clone()).resolve_startup_url(spaces, global_url_str, startup_page);
     let content = if url.is_empty() {

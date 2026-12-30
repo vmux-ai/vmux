@@ -15,7 +15,7 @@ use super::files::{FileFacts, Home};
 use super::{CollectPhase, DetailsIo, Media, MediaPhase, PreviewIo, SubmitPhase};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteBlockingTask};
 
 pub(super) struct PreviewPlugin;
 
@@ -55,7 +55,7 @@ fn submit_details(
         }
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: EntityTargetOps(*owner).entity(),
@@ -64,11 +64,11 @@ fn submit_details(
                     move || {
                         let mut facts = Vec::new();
                         for (index, path) in paths {
-                            facts.push((index, FileFacts::read(path)));
+                            facts.push((index, FileFacts::from(path)));
                         }
                         facts
                     },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -167,14 +167,14 @@ fn submit_thumbnails(
             let path = PathBuf::from(&entry.path);
             let native = commands
                 .spawn((
-                    Output::spawn_blocking(
+                    RemoteBlockingTask::from((
                         loan,
                         Accepted {
                             owner: EntityTargetOps(*owner).entity(),
                             uuid: uuid.clone(),
                         },
                         move || String::from(MediaThumbnailReader(&path)),
-                    ),
+                    )),
                     OperationTarget::new(entity),
                 ))
                 .id();

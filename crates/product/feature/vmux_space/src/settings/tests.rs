@@ -56,39 +56,39 @@ fn startup_dir_resolves_tab_then_space_then_global_with_worktree_fallback() {
     let missing_wt = tmp.path().join("missing-worktree");
     SpaceProjectRecord {
         space_id: "my/space".to_string(),
-        project: SpaceProject::checked_out(
+        project: SpaceProject::from((
             space_dir.to_string_lossy().into_owned(),
             missing_wt.to_string_lossy().into_owned(),
-        ),
+        )),
     }
     .remember_into(&mut config);
 
-    let from_tab = StartupDir::resolve(
+    let from_tab = StartupDir::try_from((
         &config.spaces,
         Some(global_dir.to_str().unwrap()),
         "my-space",
         Some(tab_dir.to_str().unwrap()),
-    )
+    ))
     .unwrap();
     assert_eq!(from_tab.source, DirSource::Tab);
     assert_eq!(from_tab.path, tab_dir);
 
-    let from_space = StartupDir::resolve(
+    let from_space = StartupDir::try_from((
         &config.spaces,
         Some(global_dir.to_str().unwrap()),
         "my-space",
         None,
-    )
+    ))
     .unwrap();
     assert_eq!(from_space.source, DirSource::Space);
     assert_eq!(from_space.path, space_dir);
 
-    let from_global = StartupDir::resolve(
+    let from_global = StartupDir::try_from((
         &config.spaces,
         Some(global_dir.to_str().unwrap()),
         "unknown-space",
         None,
-    )
+    ))
     .unwrap();
     assert_eq!(from_global.source, DirSource::Global);
     assert_eq!(from_global.path, global_dir);

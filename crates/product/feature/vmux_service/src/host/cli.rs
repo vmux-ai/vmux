@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io;
 use std::path::PathBuf;
 use std::thread;
@@ -129,8 +130,9 @@ fn route(
 
 fn status(requests: Populated<Entity, Added<PendingServiceStatus>>, mut commands: Commands) {
     for entity in &requests {
-        let (info, live) = StatusInfo::current();
-        print!("{}", info.render());
+        let info = StatusInfo::from(());
+        let live = info.uptime.is_some();
+        print!("{info}");
         commands
             .entity(entity)
             .insert(CliOutcome::from(Ok(if live { 0 } else { 1 })));
@@ -140,8 +142,9 @@ fn status(requests: Populated<Entity, Added<PendingServiceStatus>>, mut commands
 fn start(requests: Populated<Entity, Added<PendingServiceStart>>, mut commands: Commands) {
     for entity in &requests {
         let result = CliStartService::try_from((
-            ServiceStartWait::is_live as fn() -> bool,
-            ServiceStartWait::wait_for_default as fn() -> io::Result<()>,
+            (|| ServiceStartWait::from(()).0.is_some()) as fn() -> bool,
+            (|| ServiceStartWait::try_from(Duration::from_secs(5)).map(|_| ()))
+                as fn() -> io::Result<()>,
         ))
         .map(|code| code.0);
         commands.entity(entity).insert(CliOutcome::from(result));
@@ -150,28 +153,44 @@ fn start(requests: Populated<Entity, Added<PendingServiceStart>>, mut commands: 
 
 fn stop(requests: Populated<Entity, Added<PendingServiceStop>>, mut commands: Commands) {
     for entity in &requests {
-        let result = ServiceStop::current().map(|_| 0);
+        let result = ServiceStop::try_from(Duration::from_secs(5)).map(|_| 0);
         commands.entity(entity).insert(CliOutcome::from(result));
     }
 }
 
 #[derive(Clone, Copy)]
-struct ServiceStartWait(Duration);
+struct ServiceStartWait(Option<(u64, u32)>);
 
-impl ServiceStartWait {
-    fn is_live() -> bool {
-        StatusInfo::live().is_some()
+impl From<()> for ServiceStartWait {
+    fn from((): ()) -> Self {
+        let result = (|| {
+            let mut stream =
+                ConnectedLocalStream::try_from(ServicePaths::current().socket().as_path())?.0;
+            let _ = LocalReadTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
+            let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
+            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Status)?;
+            let mut reader = io::BufReader::new(&mut stream);
+            ServiceCodec::default().read_service_blocking(&mut reader)
+        })();
+        Self(match result {
+            Ok(Some(ServiceMessage::StatusResponse {
+                uptime_secs,
+                process_count,
+            })) => Some((uptime_secs, process_count)),
+            _ => None,
+        })
     }
+}
 
-    fn wait_for_default() -> io::Result<()> {
-        Self(Duration::from_secs(5)).wait()
-    }
+impl TryFrom<Duration> for ServiceStartWait {
+    type Error = io::Error;
 
-    fn wait(self) -> io::Result<()> {
-        let deadline = Instant::now() + self.0;
+    fn try_from(timeout: Duration) -> io::Result<Self> {
+        let deadline = Instant::now() + timeout;
         loop {
-            if Self::is_live() {
-                return Ok(());
+            let status = Self::from(());
+            if status.0.is_some() {
+                return Ok(status);
             }
             if Instant::now() >= deadline {
                 return Err(io::Error::new(
@@ -185,37 +204,36 @@ impl ServiceStartWait {
 }
 
 #[derive(Clone, Copy)]
-struct ServiceStop(Duration);
+struct ServiceStop;
 
-impl ServiceStop {
-    fn current() -> io::Result<()> {
-        Self(Duration::from_secs(5)).stop()
-    }
+impl TryFrom<Duration> for ServiceStop {
+    type Error = io::Error;
 
-    fn stop(self) -> io::Result<()> {
+    fn try_from(timeout: Duration) -> io::Result<Self> {
         let paths = ServicePaths::current();
         let _desktop = vmux_profile::DataLease::reserve_desktop()?;
         let _ = CliBeforeStop::try_from(())?;
         RuntimeShutdown::try_from((
             paths.socket().as_path(),
             paths.daemon_lock().as_path(),
-            self.0,
+            timeout,
         ))
-        .map(|_| ())
+        .map(|_| Self)
     }
 }
 
 fn restart(requests: Populated<Entity, Added<PendingServiceRestart>>, mut commands: Commands) {
     for entity in &requests {
         let stop = if SUPPORTS_SERVICE_CONTROL {
-            ServiceStop::current()
+            ServiceStop::try_from(Duration::from_secs(5)).map(|_| ())
         } else {
             Ok(())
         };
         let result = stop.and_then(|()| {
             CliStartService::try_from((
-                ServiceStartWait::is_live as fn() -> bool,
-                ServiceStartWait::wait_for_default as fn() -> io::Result<()>,
+                (|| ServiceStartWait::from(()).0.is_some()) as fn() -> bool,
+                (|| ServiceStartWait::try_from(Duration::from_secs(5)).map(|_| ()))
+                    as fn() -> io::Result<()>,
             ))
             .map(|code| code.0)
         });
@@ -288,71 +306,14 @@ struct StatusInfo {
     pub process_count: Option<u32>,
 }
 
-impl StatusInfo {
-    fn current() -> (Self, bool) {
-        let live = Self::live();
-        let info = Self {
-            profile: ServicePaths::build_profile().to_string(),
-            pid: Self::pid(),
-            uptime: live.map(|(seconds, _)| Duration::from_secs(seconds)),
-            socket: ServicePaths::current().socket(),
-            identity_short: Self::identity_short(),
-            process_count: live.map(|(_, count)| count),
-        };
-        (info, live.is_some())
-    }
-
-    fn render(&self) -> String {
-        let mut out = String::new();
-        out.push_str(&format!("profile     {}\n", self.profile));
-        out.push_str(&format!(
-            "pid         {}\n",
-            self.pid
-                .map(|p| p.to_string())
-                .unwrap_or_else(|| "-".into())
-        ));
-        out.push_str(&format!(
-            "uptime      {}\n",
-            self.uptime
-                .map(Self::format_uptime)
-                .unwrap_or_else(|| "-".into())
-        ));
-        out.push_str(&format!("socket      {}\n", self.socket.display()));
-        out.push_str(&format!(
-            "identity    {}\n",
-            self.identity_short.clone().unwrap_or_else(|| "-".into())
-        ));
-        out.push_str(&format!(
-            "processes   {}\n",
-            self.process_count
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "-".into())
-        ));
-        out
-    }
-
-    fn format_uptime(duration: Duration) -> String {
-        let seconds = duration.as_secs();
-        let (hours, remaining) = (seconds / 3600, seconds % 3600);
-        let (minutes, seconds) = (remaining / 60, remaining % 60);
-        if hours > 0 {
-            format!("{hours}h {minutes}m {seconds}s")
-        } else if minutes > 0 {
-            format!("{minutes}m {seconds}s")
-        } else {
-            format!("{seconds}s")
-        }
-    }
-
-    fn pid() -> Option<i32> {
-        ServiceFs(&ServicePaths::current().pid())
+impl From<()> for StatusInfo {
+    fn from((): ()) -> Self {
+        let live = ServiceStartWait::from(()).0;
+        let pid = ServiceFs(&ServicePaths::current().pid())
             .read_to_string()
             .ok()
-            .and_then(|value| value.trim().parse().ok())
-    }
-
-    fn identity_short() -> Option<String> {
-        ServiceFs(&ServicePaths::current().identity())
+            .and_then(|value| value.trim().parse().ok());
+        let identity_short = ServiceFs(&ServicePaths::current().identity())
             .read_to_string()
             .ok()
             .map(|value| {
@@ -362,25 +323,49 @@ impl StatusInfo {
                 }
                 let folded = (hash as u32) ^ ((hash >> 32) as u32);
                 format!("{folded:08x}")
-            })
+            });
+        Self {
+            profile: ServicePaths::build_profile().to_string(),
+            pid,
+            uptime: live.map(|(seconds, _)| Duration::from_secs(seconds)),
+            socket: ServicePaths::current().socket(),
+            identity_short,
+            process_count: live.map(|(_, count)| count),
+        }
     }
+}
 
-    fn live() -> Option<(u64, u32)> {
-        let result = (|| {
-            let mut stream =
-                ConnectedLocalStream::try_from(ServicePaths::current().socket().as_path())?.0;
-            let _ = LocalReadTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
-            let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_secs(2))))?;
-            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Status)?;
-            let mut reader = io::BufReader::new(&mut stream);
-            ServiceCodec::default().read_service_blocking(&mut reader)
-        })();
-        match result {
-            Ok(Some(ServiceMessage::StatusResponse {
-                uptime_secs,
-                process_count,
-            })) => Some((uptime_secs, process_count)),
-            _ => None,
+impl fmt::Display for StatusInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "profile     {}", self.profile)?;
+        match self.pid {
+            Some(pid) => writeln!(f, "pid         {pid}")?,
+            None => writeln!(f, "pid         -")?,
+        }
+        match self.uptime {
+            Some(duration) => {
+                let seconds = duration.as_secs();
+                let (hours, remaining) = (seconds / 3600, seconds % 3600);
+                let (minutes, seconds) = (remaining / 60, remaining % 60);
+                if hours > 0 {
+                    writeln!(f, "uptime      {hours}h {minutes}m {seconds}s")?;
+                } else if minutes > 0 {
+                    writeln!(f, "uptime      {minutes}m {seconds}s")?;
+                } else {
+                    writeln!(f, "uptime      {seconds}s")?;
+                }
+            }
+            None => writeln!(f, "uptime      -")?,
+        }
+        writeln!(f, "socket      {}", self.socket.display())?;
+        writeln!(
+            f,
+            "identity    {}",
+            self.identity_short.as_deref().unwrap_or("-")
+        )?;
+        match self.process_count {
+            Some(count) => writeln!(f, "processes   {count}"),
+            None => writeln!(f, "processes   -"),
         }
     }
 }
@@ -396,13 +381,22 @@ mod tests {
 
     #[test]
     fn format_uptime_formats_segments() {
-        assert_eq!(StatusInfo::format_uptime(Duration::from_secs(0)), "0s");
-        assert_eq!(StatusInfo::format_uptime(Duration::from_secs(45)), "45s");
-        assert_eq!(StatusInfo::format_uptime(Duration::from_secs(75)), "1m 15s");
-        assert_eq!(
-            StatusInfo::format_uptime(Duration::from_secs(3601)),
-            "1h 0m 1s"
-        );
+        for (secs, expected) in [
+            (0, "uptime      0s\n"),
+            (45, "uptime      45s\n"),
+            (75, "uptime      1m 15s\n"),
+            (3601, "uptime      1h 0m 1s\n"),
+        ] {
+            let info = StatusInfo {
+                profile: "dev".into(),
+                pid: None,
+                uptime: Some(Duration::from_secs(secs)),
+                socket: PathBuf::from("/tmp/vmux-dev.sock"),
+                identity_short: None,
+                process_count: None,
+            };
+            assert!(info.to_string().contains(expected));
+        }
     }
 
     #[test]
@@ -415,7 +409,7 @@ mod tests {
             identity_short: Some("abcd1234".into()),
             process_count: Some(2),
         };
-        let out = info.render();
+        let out = info.to_string();
         assert!(out.contains("profile     dev"));
         assert!(out.contains("pid         12345"));
         assert!(out.contains("uptime      1m 0s"));
@@ -434,7 +428,7 @@ mod tests {
             identity_short: None,
             process_count: None,
         };
-        let out = info.render();
+        let out = info.to_string();
         assert!(out.contains("pid         -"));
         assert!(out.contains("uptime      -"));
         assert!(out.contains("identity    -"));

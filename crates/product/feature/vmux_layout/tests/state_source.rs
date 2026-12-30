@@ -10,7 +10,7 @@ use bevy_window::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::UiStateProjection;
 use vmux_cef::prelude::*;
-use vmux_contract::UpdateState;
+use vmux_contract::{UpdateStage, UpdateState};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageIdentity, PageMetadata, UiStateWrite};
@@ -82,7 +82,7 @@ impl ProjectionPages {
         ))
         .init_non_send::<Browsers>();
         app.world_mut().spawn(LayoutSettings::default());
-        app.world_mut().spawn(UpdateState::idle());
+        app.world_mut().spawn(UpdateState::default());
         let focus = app
             .world_mut()
             .spawn(LocalActiveStackBundle::from(ActiveStack::default()))
@@ -493,7 +493,11 @@ impl UpdatePages {
 
 #[test]
 fn update_notice_replays_on_readiness_and_clears_when_update_finishes() {
-    let mut pages = UpdatePages::new(UpdateState::ready("v2".into()));
+    let mut pages = UpdatePages::new(UpdateState {
+        stage: UpdateStage::Ready,
+        version: "v2".into(),
+        ..Default::default()
+    });
     let page = pages.page();
     let ready = vec![(
         page,
@@ -505,7 +509,7 @@ fn update_notice_replays_on_readiness_and_clears_when_update_finishes() {
     assert!(pages.update().is_empty());
     pages.app.world_mut().entity_mut(page).insert(PageReady {});
     assert_eq!(pages.update(), ready);
-    pages.set(UpdateState::idle());
+    pages.set(UpdateState::default());
     assert_eq!(pages.update(), vec![(page, None)]);
     pages.app.world_mut().entity_mut(page).insert(PageReady {});
     assert!(pages.update().is_empty());
@@ -513,7 +517,7 @@ fn update_notice_replays_on_readiness_and_clears_when_update_finishes() {
 
 #[test]
 fn update_notice_restarts_after_layout_owner_is_reattached() {
-    let mut pages = UpdatePages::new(UpdateState::idle());
+    let mut pages = UpdatePages::new(UpdateState::default());
     let page = pages.page();
     assert_eq!(pages.update(), vec![(page, None)]);
     assert!(pages.update().is_empty());
@@ -527,7 +531,11 @@ fn update_notice_restarts_after_layout_owner_is_reattached() {
 
 #[test]
 fn update_notice_publications_stay_independent_when_window_focus_changes() {
-    let mut pages = UpdatePages::new(UpdateState::ready("v2".into()));
+    let mut pages = UpdatePages::new(UpdateState {
+        stage: UpdateStage::Ready,
+        version: "v2".into(),
+        ..Default::default()
+    });
     let first_window = pages
         .app
         .world_mut()
@@ -589,7 +597,12 @@ fn update_notice_publications_stay_independent_when_window_focus_changes() {
 
 #[test]
 fn update_notice_does_not_acknowledge_an_unavailable_browser() {
-    let mut pages = UpdatePages::new(UpdateState::downloading("v2".into(), 3, 10));
+    let mut pages = UpdatePages::new(UpdateState {
+        stage: UpdateStage::Downloading,
+        version: "v2".into(),
+        downloaded: 3,
+        total: 10,
+    });
     let page = pages.app.world_mut().spawn((LayoutCef, PageReady {})).id();
     assert!(pages.update().is_empty());
     pages
@@ -609,7 +622,11 @@ fn update_notice_does_not_acknowledge_an_unavailable_browser() {
         )]
     );
     assert!(pages.update().is_empty());
-    pages.set(UpdateState::installing("v2".into()));
+    pages.set(UpdateState {
+        stage: UpdateStage::Installing,
+        version: "v2".into(),
+        ..Default::default()
+    });
     assert_eq!(
         pages.update(),
         vec![(
@@ -630,7 +647,7 @@ fn dormant_stack_keeps_its_favicon_without_a_loading_indicator() {
     ))
     .init_non_send::<Browsers>();
     app.world_mut().spawn(LayoutSettings::default());
-    app.world_mut().spawn(UpdateState::idle());
+    app.world_mut().spawn(UpdateState::default());
     let layout = app.world_mut().spawn((LayoutCef, PageReady {})).id();
     app.world_mut()
         .non_send_mut::<Browsers>()
@@ -716,7 +733,7 @@ fn retiring_state_invalidates_layout_projection() {
     ));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
-    app.world_mut().spawn(UpdateState::idle());
+    app.world_mut().spawn(UpdateState::default());
     app.update();
     let revision = {
         let world = app.world_mut();
@@ -775,7 +792,7 @@ fn pending_workspace_selection_does_not_invalidate_unrelated_projections() {
     ));
     app.world_mut().spawn(LayoutSettings::default());
     app.world_mut().insert_non_send(Browsers::default());
-    app.world_mut().spawn(UpdateState::idle());
+    app.world_mut().spawn(UpdateState::default());
     app.update();
     let revision = {
         let world = app.world_mut();

@@ -381,8 +381,9 @@ fn update_effective_startup(
         {
             continue;
         }
-        let next =
-            StartupDir::resolve(configured_spaces, global_dir, &id.0, None).map(|dir| dir.path);
+        let next = StartupDir::try_from((configured_spaces, global_dir, &id.0, None))
+            .ok()
+            .map(|dir| dir.path);
         if effective_dir.0 != next {
             effective_dir.0 = next;
         }

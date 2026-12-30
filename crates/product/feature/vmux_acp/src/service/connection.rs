@@ -9,7 +9,7 @@ use vmux_api::protocol::{
 };
 
 use super::AgentContent;
-use super::broker::{ResolveCommand, ResolveQuery, ResolveTool};
+use super::broker::{DispatchCommand, ResolveCommand, ResolveQuery, ResolveTool};
 use super::forwarders::{
     AbortHandle, AttachSession, CatalogListTask, CatalogTasks, DetachSession, RebindWithReply,
     SessionForwarders, SessionLauncher, SpawnWithMcp, SubscribeCommands,
@@ -31,11 +31,13 @@ impl IntoFuture for ForwardRequest {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let message = match self
-                .service
-                .broker
-                .command(self.request_id, self.anchor, self.request)
-                .await
+            let message = match (DispatchCommand {
+                broker: self.service.broker,
+                request_id: self.request_id,
+                anchor: self.anchor,
+                request: self.request,
+            })
+            .await
             {
                 Ok(result) => ServiceMessage::AgentCommandResult {
                     request_id: self.request_id,

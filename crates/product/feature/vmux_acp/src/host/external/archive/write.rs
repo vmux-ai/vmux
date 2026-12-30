@@ -16,7 +16,7 @@ use vmux_job::{
 
 use super::RefreshRequested;
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
-use crate::host::external::{ExternalPhase, SourceKind, SourcePaths, codex};
+use crate::host::external::{ExternalPhase, SourceBundle, SourceKind, SourcePaths, codex};
 
 pub(super) struct ArchiveRetryDeadline;
 
@@ -109,7 +109,7 @@ fn accept_writes(
         let source_entity = match source {
             Some(source) => source,
             None => {
-                let entity = commands.spawn(SourceKind::Codex.bundle()).id();
+                let entity = commands.spawn(SourceBundle::from(SourceKind::Codex)).id();
                 source = Some(entity);
                 entity
             }

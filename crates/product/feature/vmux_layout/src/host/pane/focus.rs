@@ -289,13 +289,12 @@ fn sample_pointer(
         .iter()
         .any(|(owner, node, visibility, keyboard, inline)| {
             !owner.is_some_and(|owner| owner.0 != window_entity)
-                && OverlayState::resolve(
+                && OverlayState::from((
                     node.map_or(Display::Flex, |node| node.display),
                     visibility.copied().unwrap_or_default(),
                     keyboard,
                     inline,
-                )
-                .owns_input()
+                )) != OverlayState::Closed
         });
     if input.cancelled
         || !window.focused

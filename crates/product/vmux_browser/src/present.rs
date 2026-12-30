@@ -455,8 +455,11 @@ fn sync_command_bar(
         }
         return;
     };
-    let state = OverlayState::resolve(node.display, *visibility, has_kb, inline);
-    let (open, owns_input) = (state.is_shown(), !inline && state.owns_input());
+    let state = OverlayState::from((node.display, *visibility, has_kb, inline));
+    let (open, owns_input) = (
+        state == OverlayState::Shown,
+        !inline && state != OverlayState::Closed,
+    );
     let hidden = !inline && node.display != Display::None && *visibility == Visibility::Hidden;
     let (mut next_frame, mut next_scale, mut next_open) = (None, 1.0, None);
     if inline || (!open && !hidden) {
