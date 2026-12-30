@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::fs_jobs::ReadSymlinkMetadata;
-use crate::project_config::{DxProjectConfig, ProjectConfigLoader};
+use crate::project_config::{DxProjectConfig, HasProjectManifest, IsWorkspaceManifest};
 use crate::tailwind::TailwindPlan;
 
 const UI_FEATURES: &[&str] = &[
@@ -37,7 +37,7 @@ impl ProjectKind {
     pub fn detect(dir: &Path) -> Result<Self> {
         let start = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
         for ancestor in start.ancestors() {
-            if ProjectConfigLoader::has_manifest(ancestor) {
+            if HasProjectManifest::from(ancestor).0 {
                 let config = DxProjectConfig::load(ancestor)?;
                 if config.project.kind == crate::project_config::ProjectConfigKind::Workspace {
                     return Ok(Self::VmuxMonorepo {
@@ -81,10 +81,10 @@ impl ProjectKind {
     }
 
     pub fn is_external_root(dir: &Path) -> bool {
-        if ProjectConfigLoader::is_workspace_manifest(dir) {
+        if IsWorkspaceManifest::from(dir).0 {
             return false;
         }
-        ProjectConfigLoader::has_manifest(dir)
+        HasProjectManifest::from(dir).0
             || DetectedExternalApp::try_from(dir)
                 .ok()
                 .and_then(|detected| detected.0)

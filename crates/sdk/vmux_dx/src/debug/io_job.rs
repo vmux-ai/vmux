@@ -173,7 +173,7 @@ fn submit<J, V, P>(
         let witness = commands
             .spawn((Root(root), Owner(parent.parent()), CleanupWitness))
             .id();
-        let route = CleanupRoute::from_queue(&cleanup, witness, root, wake.0.clone());
+        let route = CleanupRoute::from((*cleanup, witness, root, wake.0.clone()));
         let cleanup_flight = CleanupFlight(route.flight.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());

@@ -7,12 +7,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
-use crate::package::bundle::{BundlePlan, BundlePlatform};
+use crate::package::bundle::{BundleExecution, BundlePlan, BundlePlatform};
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
 use crate::steps::{BundleStep, CliCompileStep, CliPackageStep, DesktopPackageStep, InternalStep};
 use crate::{Assigned, ExecutionSet, Settings, Stage, Started};
-use version_bump::VersionBumpPlan;
+use version_bump::VersionBumpExecution;
 use workflow as package;
 
 pub mod bundle;
@@ -59,7 +59,7 @@ fn bump_version(
             .map(PathBuf::from)
             .map_or_else(env::current_dir, Ok);
         let result = match root {
-            Ok(root) => VersionBumpPlan::execute_invocation(invocation, &root),
+            Ok(root) => VersionBumpExecution::try_from((invocation, root.as_path())).map(|_| ()),
             Err(error) => Err(error.into()),
         };
         let outcome = match result {
@@ -186,10 +186,10 @@ fn run_bundle(steps: Query<(&BundleStep, NativeStep), ReadyNativeStep>, mut runn
             let platform = step
                 .platform
                 .as_deref()
-                .map(BundlePlatform::parse)
+                .map(BundlePlatform::try_from)
                 .transpose()?;
-            let plan = BundlePlan::resolve(&checkout.root, platform, !step.debug)?;
-            plan.execute(checkout, env)
+            let plan = BundlePlan::try_from((checkout.root.as_path(), platform, !step.debug))?;
+            BundleExecution::try_from((&plan, checkout, env)).map(|_| ())
         }) {
             break;
         }

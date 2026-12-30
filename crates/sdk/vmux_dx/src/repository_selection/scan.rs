@@ -22,7 +22,7 @@ use super::{
 };
 use crate::Completed;
 use crate::debug::jobs::{Flight, Guard};
-use crate::project_config::ProjectConfigLoader;
+use crate::project_config::HasProjectManifest;
 use crate::repository::{Read, ReadOutput};
 
 pub(super) struct ScanPlugin;
@@ -426,7 +426,7 @@ fn discover(
                     candidates.push(parent.join("vmux"));
                 }
                 for client in candidates {
-                    if !ProjectConfigLoader::has_manifest(&client)
+                    if !HasProjectManifest::from(client.as_path()).0
                         || !client.join(".git").exists()
                         || !paths.insert(client.clone())
                     {

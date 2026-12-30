@@ -105,8 +105,10 @@ pub(super) struct Candidate {
 #[derive(Component)]
 pub(super) struct CandidateOwner(pub(super) Entity);
 
-impl Checks {
-    pub(super) fn settings(settings: &Settings) -> Result<Self, String> {
+impl TryFrom<&Settings> for Checks {
+    type Error = String;
+
+    fn try_from(settings: &Settings) -> Result<Self, String> {
         let base = settings
             .0
             .get("VMUX_CHECK_BASE")

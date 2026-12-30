@@ -12,8 +12,8 @@ pub(super) struct GitProbe<'a> {
     env: Environment,
 }
 
-impl<'a> GitProbe<'a> {
-    pub(super) fn new(root: &'a Path) -> Self {
+impl<'a> From<&'a Path> for GitProbe<'a> {
+    fn from(root: &'a Path) -> Self {
         let env = Environment::current();
         let cargo = env
             .get("CARGO_BIN")
@@ -21,9 +21,15 @@ impl<'a> GitProbe<'a> {
             .unwrap_or_else(|| OsString::from("cargo"));
         Self { root, cargo, env }
     }
+}
 
-    pub(super) fn cargo_tree(&self, args: &[&str]) -> Result<String> {
-        let mut command = self.env.command(&self.cargo, self.root);
+pub(super) struct CargoTreeOutput(pub(super) String);
+
+impl TryFrom<(&GitProbe<'_>, &[&str])> for CargoTreeOutput {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((probe, args): (&GitProbe<'_>, &[&str])) -> Result<Self> {
+        let mut command = probe.env.command(&probe.cargo, probe.root);
         command
             .args([
                 "tree",
@@ -37,35 +43,36 @@ impl<'a> GitProbe<'a> {
             ])
             .args(args);
         let output = Execution::new(command).output(None)?;
-        Ok(String::from_utf8(output.stdout)?)
+        Ok(Self(String::from_utf8(output.stdout)?))
     }
+}
 
-    pub(super) fn historical_blob(
-        &self,
-        base: &str,
-        file: &Path,
-        strict: bool,
-    ) -> Result<Option<Vec<u8>>> {
-        let mut command = self.env.command("git", self.root);
+pub(super) struct HistoricalBlob(pub(super) Option<Vec<u8>>);
+
+impl TryFrom<(&GitProbe<'_>, &str, &Path, bool)> for HistoricalBlob {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((probe, base, file, strict): (&GitProbe<'_>, &str, &Path, bool)) -> Result<Self> {
+        let mut command = probe.env.command("git", probe.root);
         command.args(["ls-tree", "-z", base, "--"]).arg(file);
         let output = Execution::new(command).output(None)?;
         if output.stdout.is_empty() {
-            return Ok(None);
+            return Ok(Self(None));
         }
         if !matches!(output.stdout.get(..6), Some(b"100644" | b"100755")) {
             if strict {
                 return Err("Historical CI manifest must be a regular Git blob".into());
             }
-            return Ok(None);
+            return Ok(Self(None));
         }
         let path = file.to_str().ok_or(if strict {
             "Invalid historical CI manifest path"
         } else {
             "Invalid historical CI input path"
         })?;
-        Ok(Some(
-            GitBlob::try_from((self, format!("{base}:{path}").as_str()))?.0,
-        ))
+        Ok(Self(Some(
+            GitBlob::try_from((probe, format!("{base}:{path}").as_str()))?.0,
+        )))
     }
 }
 

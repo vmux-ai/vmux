@@ -196,8 +196,10 @@ impl TryFrom<Vec<OsString>> for CiRun {
     }
 }
 
-impl CiRun {
-    pub fn execute(self) -> crate::Result<u8> {
+impl TryFrom<CiRun> for u8 {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(run: CiRun) -> crate::Result<Self> {
         let mut app = App::new();
         let wake = Arc::new(CliWake::current());
         app.insert_resource(Signals::install()?)
@@ -209,7 +211,7 @@ impl CiRun {
                 RegistryPlugin,
                 CiPlugin,
             ));
-        let entity = app.world_mut().spawn(self.0).id();
+        let entity = app.world_mut().spawn(run.0).id();
         loop {
             app.update();
             if let Some(result) = app.world_mut().entity_mut(entity).take::<CliOutcome>() {

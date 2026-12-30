@@ -7,7 +7,7 @@ use vmux_ecs::Order;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::Stage;
-use crate::ci::ci_scope::{ScopeFilesQuery, ScopedPackages};
+use crate::ci::ci_scope::ScopeFilesQuery;
 
 use model::{ChangedFiles, RenderedReport};
 pub use model::{
@@ -193,7 +193,7 @@ fn resolve_workspace(
                 }
             };
         let resolved = if changed.merge_base.is_none() && changed.files.is_empty() {
-            Ok(ScopedPackages {
+            Ok(CheckScope {
                 full_workspace: true,
                 base_ref: request.base_ref.clone(),
                 changed_files: Vec::new(),
@@ -201,7 +201,7 @@ fn resolve_workspace(
                 lint_packages: Vec::new(),
             })
         } else {
-            ScopedPackages::try_from(ScopeFilesQuery {
+            CheckScope::try_from(ScopeFilesQuery {
                 root: request.root.as_path(),
                 base_ref: request.base_ref.as_str(),
                 merge_base: changed.merge_base.as_deref(),
@@ -209,14 +209,8 @@ fn resolve_workspace(
             })
         };
         match resolved {
-            Ok(scoped) => {
-                commands.entity(entity).insert(CheckScope {
-                    full_workspace: scoped.full_workspace,
-                    base_ref: scoped.base_ref,
-                    changed_files: scoped.changed_files,
-                    test_packages: scoped.test_packages,
-                    lint_packages: scoped.lint_packages,
-                });
+            Ok(scope) => {
+                commands.entity(entity).insert(scope);
             }
             Err(error) => {
                 commands

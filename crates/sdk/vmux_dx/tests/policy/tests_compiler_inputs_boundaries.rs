@@ -1,4 +1,4 @@
-use super::compiler_inputs::CompilerInputs;
+use super::compiler_inputs::{CompilerInputs, InputOwner};
 use super::*;
 use quote::ToTokens;
 use std::fs;
@@ -115,12 +115,19 @@ fn compiler_inputs_preserve_native_fixture_serialization_without_admitting_shado
             }
         }
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let result = CompilerInputs::read(fixture.0.path());
+        let result = CompilerInputs::try_from(fixture.0.path());
         if change == "valid" {
-            assert!(result.unwrap().owner(&fixture.input("private")).is_some());
+            let inputs = result.unwrap();
+            assert!(
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_some()
+            );
         } else if let Ok(inputs) = result {
             assert!(
-                inputs.owner(&fixture.input("private")).is_none(),
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_none(),
                 "{change}"
             );
         }
@@ -164,14 +171,18 @@ fn compiler_inputs_bind_each_literal_target_to_its_last_actual_write() {
             fs::write(root.join("Cargo.toml"), manifest).unwrap();
         }
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
         assert_eq!(
-            inputs.owner(&fixture.input("private")).is_some(),
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_some(),
             change == "explicit_match",
             "{change}"
         );
         assert!(
-            inputs.owner(&fixture.input("unrelated")).is_some(),
+            InputOwner::from((&inputs, fixture.input("unrelated").as_path()))
+                .0
+                .is_some(),
             "untouched tuple {change}"
         );
     }
@@ -219,11 +230,20 @@ fn compiler_inputs_bind_manifest_ownership_to_the_returned_temporary() {
             );
         }
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let result = CompilerInputs::read(fixture.0.path());
+        let result = CompilerInputs::try_from(fixture.0.path());
         if change == "alias" {
-            assert!(result.unwrap().owner(&fixture.input("private")).is_some());
+            let inputs = result.unwrap();
+            assert!(
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_some()
+            );
         } else if let Ok(inputs) = result {
-            assert!(inputs.owner(&fixture.input("private")).is_none());
+            assert!(
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_none()
+            );
         }
     }
 }
@@ -271,15 +291,20 @@ fn compiler_inputs_count_only_enabled_and_executed_source_writes() {
             _ => unreachable!(),
         };
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let result = CompilerInputs::read(fixture.0.path());
+        let result = CompilerInputs::try_from(fixture.0.path());
         if matches!(change, "and_executed" | "or_executed") {
+            let inputs = result.unwrap();
             assert!(
-                result.unwrap().owner(&fixture.input("private")).is_some(),
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_some(),
                 "{change}"
             );
         } else if let Ok(inputs) = result {
             assert!(
-                inputs.owner(&fixture.input("private")).is_none(),
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_none(),
                 "{change}"
             );
         }
@@ -319,8 +344,13 @@ fn compiler_inputs_do_not_admit_calls_removed_by_cfg() {
             syn::parse_quote!(#[cfg(feature = "unproved")] #call)
         };
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
-        assert!(inputs.owner(&fixture.input("private")).is_none(), "{cfg}");
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
+        assert!(
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_none(),
+            "{cfg}"
+        );
     }
 }
 
@@ -334,10 +364,10 @@ fn compiler_inputs_find_ordinary_include_modules_inside_unexecuted_bodies() {
         "production_item",
     ] {
         let fixture = CompilerInputFixture::new();
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
         assert!(
-            CompilerInputs::read(fixture.0.path())
-                .unwrap()
-                .owner(&fixture.input("private"))
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
                 .is_some()
         );
         let source = fixture
@@ -385,7 +415,7 @@ fn compiler_inputs_find_ordinary_include_modules_inside_unexecuted_bodies() {
         };
         file.items.push(item);
         fs::write(source, file.to_token_stream().to_string()).unwrap();
-        let error = CompilerInputs::read(fixture.0.path())
+        let error = CompilerInputs::try_from(fixture.0.path())
             .err()
             .expect("ordinary module refusal");
         assert!(
@@ -404,10 +434,10 @@ fn compiler_inputs_do_not_credit_uncalled_local_function_writes() {
         .path()
         .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
     let original = fs::read_to_string(&source).unwrap();
+    let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
     assert!(
-        CompilerInputs::read(fixture.0.path())
-            .unwrap()
-            .owner(&fixture.input("private"))
+        InputOwner::from((&inputs, fixture.input("private").as_path()))
+            .0
             .is_some()
     );
     let replacement = original.replace(
@@ -416,8 +446,12 @@ fn compiler_inputs_do_not_credit_uncalled_local_function_writes() {
     );
     assert_ne!(replacement, original);
     fs::write(source, replacement).unwrap();
-    let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
-    assert!(inputs.owner(&fixture.input("private")).is_none());
+    let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
+    assert!(
+        InputOwner::from((&inputs, fixture.input("private").as_path()))
+            .0
+            .is_none()
+    );
 }
 
 #[test]
@@ -453,9 +487,11 @@ fn compiler_inputs_refuse_stale_manifest_evidence_after_an_intervening_fixture_c
             )
         };
         fs::write(source, replacement).unwrap();
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
         assert_eq!(
-            inputs.owner(&fixture.input("private")).is_some(),
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_some(),
             !matches!(
                 call,
                 "fixture.prepare();" | "before_loop" | "before_loop_scoped"
@@ -480,9 +516,19 @@ fn compiler_inputs_skip_disabled_literal_tuples_and_keep_enabled_siblings() {
         );
         assert_ne!(original, replacement);
         fs::write(source, replacement).unwrap();
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
-        assert!(inputs.owner(&fixture.input("private")).is_none(), "{cfg}");
-        assert!(inputs.owner(&fixture.input("unrelated")).is_some(), "{cfg}");
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
+        assert!(
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_none(),
+            "{cfg}"
+        );
+        assert!(
+            InputOwner::from((&inputs, fixture.input("unrelated").as_path()))
+                .0
+                .is_some(),
+            "{cfg}"
+        );
     }
 }
 
@@ -509,8 +555,13 @@ fn compiler_inputs_recognize_the_automatic_package_binary_and_explicit_overrides
             )
             .unwrap();
         }
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
-        assert_eq!(inputs.owner(&fixture.input("private")).is_some(), !explicit);
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
+        assert_eq!(
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_some(),
+            !explicit
+        );
     }
 }
 
@@ -533,9 +584,11 @@ fn compiler_inputs_allow_diagnostic_levels_without_compiler_redirection() {
         );
         assert_ne!(original, changed);
         fs::write(source, changed).unwrap();
-        let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
+        let inputs = CompilerInputs::try_from(fixture.0.path()).unwrap();
         assert_eq!(
-            inputs.owner(&fixture.input("private")).is_some(),
+            InputOwner::from((&inputs, fixture.input("private").as_path()))
+                .0
+                .is_some(),
             expected,
             "{key}: {value}"
         );
@@ -545,14 +598,14 @@ fn compiler_inputs_allow_diagnostic_levels_without_compiler_redirection() {
 #[test]
 fn compiler_inputs_keep_the_registered_production_corpus_connected_to_its_cargo_harness() {
     let root = Workspace::current();
-    let inputs = CompilerInputs::read(&root.0).unwrap();
+    let inputs = CompilerInputs::try_from(root.0.as_path()).unwrap();
     let files = fs::read_dir(root.0.join("crates/sdk/vmux_dx/lints/ui")).unwrap();
     let mut checked = 0;
     for file in files {
         let path = file.unwrap().path();
         if path.extension().is_some_and(|extension| extension == "rs") {
             assert!(
-                inputs.owner(&path).is_some(),
+                InputOwner::from((&inputs, path.as_path())).0.is_some(),
                 "uncompiled input {}",
                 path.display()
             );

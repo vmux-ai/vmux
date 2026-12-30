@@ -246,15 +246,19 @@ fn mark_current_worktree_matches_longest_enclosing_root() {
 #[test]
 fn live_progress_extracts_cargo_and_tool_status_lines() {
     assert_eq!(
-        AnsiText("   \x1b[1;32mCompiling\x1b[0m vmux_desktop v0.0.35 (/Users/example/vmux)")
-            .extract_status(),
+        Option::<String>::from(AnsiText(
+            "   \x1b[1;32mCompiling\x1b[0m vmux_desktop v0.0.35 (/Users/example/vmux)"
+        )),
         Some("Compiling vmux_desktop v0.0.35".into())
     );
     assert_eq!(
-        AnsiText("    Finished `dev` profile in 4.2s").extract_status(),
+        Option::<String>::from(AnsiText("    Finished `dev` profile in 4.2s")),
         Some("Finished `dev` profile in 4.2s".into())
     );
-    assert_eq!(AnsiText("warning: unused variable").extract_status(), None);
+    assert_eq!(
+        Option::<String>::from(AnsiText("warning: unused variable")),
+        None
+    );
 }
 
 #[test]

@@ -12,25 +12,29 @@ pub(super) enum Node {
     Sequence(Vec<Node>),
 }
 
-impl Node {
-    pub(super) fn name(&self) -> Result<&str, String> {
-        match self {
-            Self::Scalar { value, .. } => Ok(value),
+impl<'a> TryFrom<&'a Node> for &'a str {
+    type Error = String;
+
+    fn try_from(node: &'a Node) -> Result<Self, String> {
+        match node {
+            Node::Scalar { value, .. } => Ok(value),
             _ => Err("YAML mapping key must be scalar".into()),
         }
     }
 }
 
 #[derive(Default)]
-pub(super) struct Syntax {
+struct Syntax {
     stack: Vec<Node>,
     root: Option<Node>,
     documents: usize,
     error: Option<String>,
 }
 
-impl Syntax {
-    pub(super) fn parse(source: &str) -> Result<Node, String> {
+impl TryFrom<&str> for Node {
+    type Error = String;
+
+    fn try_from(source: &str) -> Result<Self, String> {
         if source.len() > 1024 * 1024 {
             return Err("CI workflow exceeds 1 MiB".into());
         }
@@ -44,7 +48,7 @@ impl Syntax {
                 return Err("Tagged or versioned YAML requires full validation".into());
             }
         }
-        let mut syntax = Self::default();
+        let mut syntax = Syntax::default();
         Parser::new(source.chars())
             .load(&mut syntax, true)
             .map_err(|error| error.to_string())?;
@@ -54,7 +58,7 @@ impl Syntax {
         if syntax.documents != 1 || !syntax.stack.is_empty() {
             return Err("One complete YAML document is required".into());
         }
-        let Some(root @ Node::Mapping(_)) = syntax.root else {
+        let Some(root @ Self::Mapping(_)) = syntax.root else {
             return Err("Workflow must be a YAML mapping".into());
         };
         Ok(root)

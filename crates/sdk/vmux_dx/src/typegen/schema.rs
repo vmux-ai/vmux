@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
+use syn::visit::Visit;
+
 use crate::typegen::emit::TypeScriptModule;
 use crate::typegen::extract::ContractExtractor;
 use crate::typegen::ty::TsType;
@@ -91,7 +93,10 @@ impl TryFrom<&syn::File> for ContractSchema {
 
     fn try_from(file: &syn::File) -> Result<Self, Self::Error> {
         let mut extractor = ContractExtractor::default();
-        extractor.extract_file(file)?;
+        extractor.visit_file(file);
+        if let Some(error) = extractor.error.take() {
+            return Err(error);
+        }
         Ok(extractor.schema)
     }
 }
@@ -106,12 +111,13 @@ impl TryFrom<&SourceBatch> for ContractSchema {
                 source: Some(unit.name.clone()),
                 message: format!("failed to parse source: {error}"),
             })?;
-            extractor
-                .extract_file(&file)
-                .map_err(|error| TypegenError {
+            extractor.visit_file(&file);
+            if let Some(error) = extractor.error.take() {
+                return Err(TypegenError {
                     source: Some(unit.name.clone()),
                     message: error.message,
-                })?;
+                });
+            }
         }
         Ok(extractor.schema)
     }

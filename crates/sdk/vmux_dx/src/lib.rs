@@ -275,7 +275,7 @@ impl bevy_app::Plugin for DxPlugin {
             .is_none()
         {
             app.world_mut()
-                .spawn((Name::new("Development mailbox"), Mailbox::new()));
+                .spawn((Name::new("Development mailbox"), Mailbox::default()));
         }
     }
 }
@@ -386,8 +386,8 @@ pub(crate) struct Mailbox {
 }
 
 #[cfg(feature = "development")]
-impl Mailbox {
-    fn new() -> Self {
+impl Default for Mailbox {
+    fn default() -> Self {
         let (sender, receiver) = mpsc::sync_channel(1);
         let (tool_path_tx, tool_path_rx) = mpsc::sync_channel(1);
         let (artifacts_tx, artifacts_rx) = mpsc::sync_channel(1);

@@ -126,16 +126,20 @@ impl TryFrom<(&Path, &str)> for VersionBumpPlan {
     }
 }
 
-impl VersionBumpPlan {
-    pub fn execute_invocation(invocation: &CliInvocation, root: &Path) -> Result<()> {
+pub struct VersionBumpExecution;
+
+impl TryFrom<(&CliInvocation, &Path)> for VersionBumpExecution {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((invocation, root): (&CliInvocation, &Path)) -> Result<Self> {
         let version = CliArgValue::from((invocation, "version"))
             .0
             .ok_or("Missing version; usage: vmux dx bump-version <semver> [--dry-run]")?;
         let dry_run = CliFlag::from((invocation, "dry-run")).0;
-        let plan = Self::try_from((root, version))?;
+        let plan = VersionBumpPlan::try_from((root, version))?;
         if plan.edits.is_empty() {
             println!("Workspace already at version {}.", plan.to);
-            return Ok(());
+            return Ok(Self);
         }
         if !dry_run {
             for edit in &plan.edits {
@@ -152,7 +156,7 @@ impl VersionBumpPlan {
         for edit in &plan.edits {
             println!("  {}", edit.relative.display());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

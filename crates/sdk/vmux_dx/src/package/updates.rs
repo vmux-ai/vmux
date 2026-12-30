@@ -60,15 +60,17 @@ pub(super) enum Step {
     Start,
 }
 
-pub struct AutoUpdateSession(Vec<OsString>);
+pub struct AutoUpdateSession(pub Option<u8>);
 
-impl AutoUpdateSession {
-    pub fn from_env() -> Self {
-        Self(env::args_os().skip(1).collect())
+impl Default for AutoUpdateSession {
+    fn default() -> Self {
+        Self::from(env::args_os().skip(1).collect::<Vec<_>>())
     }
+}
 
-    pub fn run(self) -> Option<u8> {
-        for argument in &self.0 {
+impl From<Vec<OsString>> for AutoUpdateSession {
+    fn from(args: Vec<OsString>) -> Self {
+        for argument in &args {
             if argument == "--" {
                 break;
             }
@@ -76,14 +78,14 @@ impl AutoUpdateSession {
                 argument.to_str(),
                 Some("-h" | "--help" | "-V" | "--version")
             ) {
-                return None;
+                return Self(None);
             }
         }
         let environment = Environment::current();
         if environment.get("VMUX_CLI_UPDATE_HANDOFF").is_some()
-            || self.0.first().is_some_and(|n| n == "update")
+            || args.first().is_some_and(|n| n == "update")
         {
-            return None;
+            return Self(None);
         }
         let mut app = App::new();
         app.insert_resource(ProcessEnvironment(environment))
@@ -93,14 +95,16 @@ impl AutoUpdateSession {
             app.update();
             if let Some(result) = app.world().get::<CliOutcome>(operation) {
                 if let Some(handoff) = app.world().get::<HandedOff>(operation) {
-                    return Some(handoff.0);
+                    return Self(Some(handoff.0));
                 }
                 if let Err(error) = &result.0 {
                     eprintln!("CLI update unavailable: {error}");
                 }
-                return crate::platform::SignalPending::from(())
-                    .0
-                    .map(|signal| (128 + signal) as u8);
+                return Self(
+                    crate::platform::SignalPending::from(())
+                        .0
+                        .map(|signal| (128 + signal) as u8),
+                );
             }
             thread::park_timeout(Duration::from_millis(100));
         }
@@ -317,12 +321,14 @@ pub(super) struct Running<T: Send + 'static> {
     receiver: Mutex<mpsc::Receiver<result::Result<T, Failure>>>,
 }
 
-impl<T: Send + 'static> Running<T> {
-    pub(super) fn spawn(
-        attempt: u64,
-        lease: Option<Arc<Guard>>,
-        work: impl FnOnce() -> Result<T> + Send + 'static,
-    ) -> (Self, Busy) {
+pub(super) struct SpawnedRunning<T: Send + 'static>(pub(super) (Running<T>, Busy));
+
+impl<T, F> From<(u64, Option<Arc<Guard>>, F)> for SpawnedRunning<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T> + Send + 'static,
+{
+    fn from((attempt, lease, work): (u64, Option<Arc<Guard>>, F)) -> Self {
         let wake = thread::current();
         let (sender, receiver) = mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -334,13 +340,13 @@ impl<T: Send + 'static> Running<T> {
             let _ = sender.send(result);
             wake.unpark();
         });
-        (
-            Self {
+        Self((
+            Running {
                 attempt,
                 receiver: Mutex::new(receiver),
             },
             Busy,
-        )
+        ))
     }
 }
 

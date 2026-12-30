@@ -38,23 +38,33 @@ impl TryFrom<ProjectConfigLoader<'_>> for DxProjectConfig {
     }
 }
 
-impl ProjectConfigLoader<'_> {
-    pub fn has_manifest(dir: &Path) -> bool {
-        ReadSymlinkMetadata::try_from(dir.join("vmux.toml"))
-            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
-    }
+pub struct HasProjectManifest(pub bool);
 
-    pub fn is_workspace_manifest(dir: &Path) -> bool {
+impl From<&Path> for HasProjectManifest {
+    fn from(dir: &Path) -> Self {
+        Self(
+            ReadSymlinkMetadata::try_from(dir.join("vmux.toml"))
+                .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink()),
+        )
+    }
+}
+
+pub struct IsWorkspaceManifest(pub bool);
+
+impl From<&Path> for IsWorkspaceManifest {
+    fn from(dir: &Path) -> Self {
         let path = dir.join("vmux.toml");
         if !ReadSymlinkMetadata::try_from(path.clone())
             .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
-            return false;
+            return Self(false);
         }
-        vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
-            .ok()
-            .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
-            .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace)
+        Self(
+            vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
+                .ok()
+                .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
+                .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace),
+        )
     }
 }
 
@@ -141,7 +151,8 @@ impl TryFrom<(CargoSynthesizer<'_>, &Path, &toml::Table)> for DxProjectConfig {
             .and_then(toml::Value::as_str)
             .map(str::to_owned);
         #[cfg(feature = "development")]
-        let tailwind = crate::tailwind::TailwindTarget::detect(synthesizer.0)
+        let tailwind = crate::tailwind::DetectedTailwindTarget::from(synthesizer.0)
+            .0
             .map(|target| {
                 vec![TailwindAssetConfig {
                     platform: None,

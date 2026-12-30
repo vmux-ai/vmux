@@ -51,31 +51,41 @@ pub(super) struct CompilerInputs {
     pub(super) attribute_base: PathBuf,
 }
 
-impl CompilerInputs {
-    pub(super) fn current() -> &'static Self {
-        CURRENT.get_or_init(|| {
+pub(super) struct CurrentCompilerInputs(pub(super) &'static CompilerInputs);
+
+impl Default for CurrentCompilerInputs {
+    fn default() -> Self {
+        Self(CURRENT.get_or_init(|| {
             let directory = env::current_dir().expect("source-audit directory");
             let root = directory
                 .ancestors()
                 .find(|path| path.join("Cargo.toml").is_file() && path.join("crates").is_dir())
                 .expect("source-audit workspace");
-            Self::read(root).expect("verified compiler inputs")
-        })
+            CompilerInputs::try_from(root).expect("verified compiler inputs")
+        }))
     }
+}
 
-    pub(super) fn owner(&self, path: &Path) -> Option<&str> {
+pub(super) struct InputOwner<'a>(pub(super) Option<&'a str>);
+
+impl<'a> From<(&'a CompilerInputs, &Path)> for InputOwner<'a> {
+    fn from((inputs, path): (&'a CompilerInputs, &Path)) -> Self {
         let path = if path.is_absolute() {
             path.to_path_buf()
         } else {
-            self.workspace.join(path)
+            inputs.workspace.join(path)
         };
         let Ok(path) = path.canonicalize() else {
-            return None;
+            return Self(None);
         };
-        self.files.get(&path).map(String::as_str)
+        Self(inputs.files.get(&path).map(String::as_str))
     }
+}
 
-    pub(super) fn read(root: &Path) -> Result<Self, String> {
+impl TryFrom<&Path> for CompilerInputs {
+    type Error = String;
+
+    fn try_from(root: &Path) -> Result<Self, String> {
         let mut paths = Vec::new();
         discovery::paths(&root.join("crates"), &mut paths)?;
         for directory in ["examples", "patches", "website", "scripts"] {

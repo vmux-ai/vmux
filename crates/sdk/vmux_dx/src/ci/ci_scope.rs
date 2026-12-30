@@ -3,13 +3,14 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
-use analyze::{DependencySet, MacosLintCheck, SelectedScope, VariantsApplied};
+use analyze::{MacosLintCheck, SelectedScope, VariantsApplied};
 use comparison::{Comparison, ComparisonFiles};
-use git::{CargoMetadataRecords, GitBlob, GitProbe};
+use git::{CargoMetadataRecords, GitBlob, GitProbe, HistoricalBlob};
 use package::Package;
-use selection::Selection;
+use selection::{EmittedScope, RustPackages, Selection};
 
 use crate::Result;
+use crate::ci::check::CheckScope;
 
 mod analyze;
 mod comparison;
@@ -18,36 +19,39 @@ mod package;
 mod rules;
 mod selection;
 
+#[cfg(test)]
 pub struct Scope {
     root: PathBuf,
-    #[cfg(test)]
     _temporary: Option<tempfile::TempDir>,
 }
 
-impl Scope {
-    pub(crate) fn policy(path: &Path) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct PolicyPath(pub(crate) bool);
+
+impl From<&Path> for PolicyPath {
+    fn from(path: &Path) -> Self {
         if path == Path::new("architecture.ron") {
-            return true;
+            return Self(true);
         }
         if path.file_name().is_none_or(|name| name != "ecs-policy.ron") {
-            return false;
+            return Self(false);
         }
         if path == Path::new("ecs-policy.ron") {
-            return true;
+            return Self(true);
         }
         let Some(directory) = path.parent() else {
-            return false;
+            return Self(false);
         };
         if directory
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
         {
-            return false;
+            return Self(false);
         }
         if matches!(directory.to_str(), Some("crates" | "website" | "scripts")) {
-            return true;
+            return Self(true);
         }
-        matches!(
+        Self(matches!(
             directory.parent().and_then(Path::to_str),
             Some(
                 "crates/app"
@@ -60,26 +64,25 @@ impl Scope {
                     | "patches"
                     | "examples"
             )
-        )
+        ))
     }
+}
 
-    pub fn new(root: PathBuf) -> Result<Self> {
-        Ok(Self {
-            root: root.canonicalize()?,
-            #[cfg(test)]
-            _temporary: None,
-        })
-    }
+pub(super) struct ScopeRun;
 
-    pub fn run(&self, args: &[OsString]) -> Result<()> {
+impl TryFrom<(PathBuf, &[OsString])> for ScopeRun {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, args): (PathBuf, &[OsString])) -> Result<Self> {
+        let root = root.canonicalize()?;
         let comparison = Comparison::try_from(args)?;
-        let mut workspace = Workspace::try_from(self.root.as_path())?;
-        let selection = match ComparisonFiles::try_from((&comparison, self.root.as_path()))?.0 {
+        let mut workspace = Workspace::try_from(root.as_path())?;
+        let selection = match ComparisonFiles::try_from((&comparison, root.as_path()))?.0 {
             Some((base, files)) => {
-                if files.iter().any(|file| rules::PathRule(file).global()) {
-                    workspace.full()
+                if files.iter().any(|file| bool::from(rules::PathRule(file))) {
+                    FullSelection::from(&workspace).0
                 } else {
-                    let probe = GitProbe::new(&self.root);
+                    let probe = GitProbe::from(root.as_path());
                     PreviousPackagesLoaded::try_from((
                         &mut workspace,
                         &probe,
@@ -87,9 +90,9 @@ impl Scope {
                         files.as_slice(),
                     ))?;
                     let mut selection = SelectedScope::try_from((&workspace, files.as_slice()))?.0;
-                    VariantsApplied::try_from((&workspace, self.root.as_path(), &mut selection))?;
+                    VariantsApplied::try_from((&workspace, root.as_path(), &mut selection))?;
                     MacosLintCheck::try_from((
-                        self.root.as_path(),
+                        root.as_path(),
                         base.as_str(),
                         files.as_slice(),
                         &mut selection,
@@ -97,10 +100,10 @@ impl Scope {
                     selection
                 }
             }
-            None => workspace.full(),
+            None => FullSelection::from(&workspace).0,
         };
-        selection.emit(&workspace);
-        Ok(())
+        let _ = EmittedScope::from((&selection, &workspace));
+        Ok(Self)
     }
 }
 
@@ -166,7 +169,7 @@ impl TryFrom<&Path> for Workspace {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
-        let probe = GitProbe::new(root);
+        let probe = GitProbe::from(root);
         let records = CargoMetadataRecords::try_from(&probe)?.0;
         Self::try_from((root, records.as_str()))
     }
@@ -193,53 +196,33 @@ impl TryFrom<(&mut Workspace, &GitProbe<'_>, &str, &[PathBuf])> for PreviousPack
         let root_manifest = GitBlob::try_from((probe, format!("{base}:Cargo.toml").as_str()))?.0;
         let root_toml: toml::Value = toml::from_str(&String::from_utf8(root_manifest)?)?;
         for manifest in manifests {
-            let Some(blob) = probe.historical_blob(base, manifest, true)? else {
+            let Some(blob) = HistoricalBlob::try_from((probe, base, manifest.as_path(), true))?.0
+            else {
                 continue;
             };
-            workspace.previous.push(Package::previous(
-                manifest,
-                &String::from_utf8(blob)?,
+            workspace.previous.push(Package::try_from((
+                manifest.as_path(),
+                String::from_utf8(blob)?.as_str(),
                 &root_toml,
-            )?);
+            ))?);
         }
         Ok(Self)
     }
 }
 
-impl Workspace {
-    #[cfg(test)]
-    fn load(root: &Path) -> Result<Self> {
-        Self::try_from(root)
-    }
+struct FullSelection(Selection);
 
-    #[cfg(test)]
-    fn parse(root: &Path, records: &str) -> Result<Self> {
-        Self::try_from((root, records))
-    }
-
-    #[cfg(test)]
-    fn previous(&mut self, root: &Path, base: &str, files: &[PathBuf]) -> Result<()> {
-        let probe = GitProbe::new(root);
-        PreviousPackagesLoaded::try_from((self, &probe, base, files))?;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    fn variants(&self, root: &Path, selection: &mut Selection) -> Result<()> {
-        VariantsApplied::try_from((self, root, selection))?;
-        Ok(())
-    }
-
-    fn full(&self) -> Selection {
+impl From<&Workspace> for FullSelection {
+    fn from(workspace: &Workspace) -> Self {
         let mut lint = BTreeSet::new();
-        for package in &self.packages {
+        for package in &workspace.packages {
             if !package.directory.starts_with("patches") {
                 lint.insert(package.name.clone());
             }
         }
-        Selection {
-            desktop_package: self.config.ci.desktop_package.clone(),
-            dx_package: self.config.workspace.dx_package.clone(),
+        Self(Selection {
+            desktop_package: workspace.config.ci.desktop_package.clone(),
+            dx_package: workspace.config.workspace.dx_package.clone(),
             packages: BTreeSet::new(),
             lint,
             workspace: true,
@@ -251,19 +234,43 @@ impl Workspace {
             tooling: true,
             macos_lint: true,
             inputs: BTreeMap::new(),
-        }
+        })
+    }
+}
+
+#[cfg(test)]
+impl Workspace {
+    fn load(root: &Path) -> Result<Self> {
+        Self::try_from(root)
     }
 
-    #[cfg(test)]
+    fn parse(root: &Path, records: &str) -> Result<Self> {
+        Self::try_from((root, records))
+    }
+
+    fn previous(&mut self, root: &Path, base: &str, files: &[PathBuf]) -> Result<()> {
+        let probe = GitProbe::from(root);
+        PreviousPackagesLoaded::try_from((self, &probe, base, files))?;
+        Ok(())
+    }
+
+    fn variants(&self, root: &Path, selection: &mut Selection) -> Result<()> {
+        VariantsApplied::try_from((self, root, selection))?;
+        Ok(())
+    }
+
+    fn full(&self) -> Selection {
+        FullSelection::from(self).0
+    }
+
     fn select(&self, files: &[PathBuf]) -> Result<Selection> {
         SelectedScope::try_from((self, files)).map(|value| value.0)
     }
 
     pub(super) fn dependencies(&self, names: BTreeSet<String>) -> BTreeSet<String> {
-        DependencySet::from((self, names)).0
+        analyze::DependencySet::from((self, names)).0
     }
 
-    #[cfg(test)]
     fn macos_lint(
         &self,
         root: &Path,
@@ -348,15 +355,6 @@ impl TryFrom<&Path> for JsonWorkspace {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ScopedPackages {
-    pub(crate) full_workspace: bool,
-    pub(crate) base_ref: String,
-    pub(crate) changed_files: Vec<String>,
-    pub(crate) test_packages: Vec<String>,
-    pub(crate) lint_packages: Vec<String>,
-}
-
 pub(crate) struct ScopeFilesQuery<'a> {
     pub(crate) root: &'a Path,
     pub(crate) base_ref: &'a str,
@@ -364,7 +362,7 @@ pub(crate) struct ScopeFilesQuery<'a> {
     pub(crate) files: &'a [PathBuf],
 }
 
-impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
+impl TryFrom<ScopeFilesQuery<'_>> for CheckScope {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(query: ScopeFilesQuery<'_>) -> Result<Self> {
@@ -387,7 +385,7 @@ impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
         if query
             .files
             .iter()
-            .any(|file| rules::PathRule(file).global())
+            .any(|file| bool::from(rules::PathRule(file)))
         {
             return Ok(Self {
                 full_workspace: true,
@@ -398,7 +396,7 @@ impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
             });
         }
         if let Some(merge_base) = query.merge_base {
-            let probe = GitProbe::new(&root);
+            let probe = GitProbe::from(root.as_path());
             let _ =
                 PreviousPackagesLoaded::try_from((&mut workspace, &probe, merge_base, query.files));
         }
@@ -423,7 +421,7 @@ impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
                 lint_packages: Vec::new(),
             });
         }
-        let mut test_set = selection.rust_packages();
+        let mut test_set = RustPackages::from(&selection).0;
         if let Some(dx_pkg) = selection.dx_package.as_ref()
             && selection.lint.contains(dx_pkg)
         {

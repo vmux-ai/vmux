@@ -1,22 +1,22 @@
 use std::path::{Component, Path};
 use std::str;
 
-use super::Scope;
+use super::PolicyPath;
 
 #[derive(Clone, Copy)]
 pub(super) struct PathRule<'a>(pub(super) &'a Path);
 
-impl PathRule<'_> {
-    pub(super) fn global(self) -> bool {
-        let (documentation, auxiliary_workflow, _) = <(bool, bool, bool)>::from(self);
-        if documentation || Scope::policy(self.0) || auxiliary_workflow {
+impl From<PathRule<'_>> for bool {
+    fn from(rule: PathRule<'_>) -> Self {
+        let (documentation, auxiliary_workflow, _) = <(bool, bool, bool)>::from(rule);
+        if documentation || PolicyPath::from(rule.0).0 || auxiliary_workflow {
             return false;
         }
-        if self.0.file_name().is_some_and(|name| name == "Cargo.lock") {
-            return !self.0.starts_with("website") && !self.0.starts_with("examples");
+        if rule.0.file_name().is_some_and(|name| name == "Cargo.lock") {
+            return !rule.0.starts_with("website") && !rule.0.starts_with("examples");
         }
         if matches!(
-            self.0.to_str(),
+            rule.0.to_str(),
             Some(
                 "Cargo.toml"
                     | "vmux.toml"
@@ -26,7 +26,7 @@ impl PathRule<'_> {
                     | ".gitattributes"
                     | ".env"
             )
-        ) || self
+        ) || rule
             .0
             .to_str()
             .is_some_and(|path| path.starts_with(".env."))
@@ -34,7 +34,7 @@ impl PathRule<'_> {
             return true;
         }
         for directory in [".cargo", ".github", "scripts", "cef", "packaging"] {
-            if self.0.starts_with(directory) {
+            if rule.0.starts_with(directory) {
                 return true;
             }
         }

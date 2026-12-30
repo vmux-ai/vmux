@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::{Native, NativeCommand};
+use super::{Native, NativeOutput, NativeRun};
 use crate::Result;
 use crate::fs_jobs::OpenAppend;
 use crate::project_config::DxProjectConfig;
@@ -184,17 +184,21 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, tag, values): (&Native, &str, &BTreeMap<String, String>)) -> Result<Self> {
-        let command = NativeCommand(native.clone());
-        let release: Value = serde_json::from_slice(&command.output(
-            "gh",
-            &[
-                OsStr::new("release"),
-                OsStr::new("view"),
-                OsStr::new(tag),
-                OsStr::new("--json"),
-                OsStr::new("isDraft,assets"),
-            ],
-        )?)?;
+        let release: Value = serde_json::from_slice(
+            &NativeOutput::try_from((
+                native,
+                OsStr::new("gh"),
+                [
+                    OsStr::new("release"),
+                    OsStr::new("view"),
+                    OsStr::new(tag),
+                    OsStr::new("--json"),
+                    OsStr::new("isDraft,assets"),
+                ]
+                .as_slice(),
+            ))?
+            .0,
+        )?;
         let assets = release
             .get("assets")
             .and_then(Value::as_array)
@@ -239,9 +243,10 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
             ("VMUX_CLI_SIGNATURE_NAME", "Empty CLI update signature"),
         ] {
             let pattern = &values[key];
-            command.run(
-                "gh",
-                &[
+            NativeRun::try_from((
+                native,
+                OsStr::new("gh"),
+                [
                     OsStr::new("release"),
                     OsStr::new("download"),
                     OsStr::new(tag),
@@ -249,8 +254,9 @@ impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
                     OsStr::new(pattern),
                     OsStr::new("--dir"),
                     temporary.path().as_os_str(),
-                ],
-            )?;
+                ]
+                .as_slice(),
+            ))?;
             let signature = BoundedFile::read_following_symlinks_to_string(
                 temporary.path().join(pattern),
                 MAX_RELEASE_FILE_BYTES,

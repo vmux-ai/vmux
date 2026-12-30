@@ -2,10 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 
-use super::git::GitProbe;
+use super::git::{CargoTreeOutput, GitProbe, HistoricalBlob};
 use super::rules;
-use super::selection::Selection;
-use super::{Scope, Workspace};
+use super::selection::{RustPackages, Selection};
+use super::{FullSelection, PolicyPath, Workspace};
 use crate::Result;
 
 pub(super) struct VariantsApplied;
@@ -17,7 +17,7 @@ impl TryFrom<(&Workspace, &Path, &mut Selection)> for VariantsApplied {
         if selection.workspace {
             return Ok(Self);
         }
-        let packages = selection.rust_packages();
+        let packages = RustPackages::from(&*selection).0;
         if !packages.is_empty() {
             let mut args = Vec::new();
             for package in &packages {
@@ -100,7 +100,8 @@ impl TryFrom<(&Workspace, &Path, &[&str])> for DependencySet {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((workspace, root, args): (&Workspace, &Path, &[&str])) -> Result<Self> {
-        let output = GitProbe::new(root).cargo_tree(args)?;
+        let probe = GitProbe::from(root);
+        let output = CargoTreeOutput::try_from((&probe, args))?.0;
         let mut names = BTreeSet::new();
         for line in output.lines() {
             let Some(name) = line.split_whitespace().next() else {
@@ -189,7 +190,7 @@ impl TryFrom<(&Workspace, &[PathBuf])> for SelectedScope {
             let consumer = file.starts_with("tests/sdk/core")
                 || file.starts_with("tests/sdk/host")
                 || file.starts_with("tests/sdk/pure");
-            if Scope::policy(file)
+            if PolicyPath::from(file.as_path()).0
                 || independent
                 || consumer
                 || matches!(
@@ -224,8 +225,8 @@ impl TryFrom<(&Workspace, &[PathBuf])> for SelectedScope {
             {
                 sdk = true;
             }
-            if rules::PathRule(file).global() {
-                return Ok(Self(workspace.full()));
+            if bool::from(rules::PathRule(file)) {
+                return Ok(Self(FullSelection::from(workspace).0));
             }
             let owner = workspace
                 .packages
@@ -264,7 +265,7 @@ impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
         for file in files {
             let (documentation, auxiliary_workflow, macos_path) =
                 <(bool, bool, bool)>::from(rules::PathRule(file));
-            if documentation || Scope::policy(file) || auxiliary_workflow {
+            if documentation || PolicyPath::from(file.as_path()).0 || auxiliary_workflow {
                 continue;
             }
             if macos_path {
@@ -280,7 +281,9 @@ impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
                     return Ok(Self);
                 }
             }
-            if let Some(previous) = GitProbe::new(root).historical_blob(base, file, false)?
+            let probe = GitProbe::from(root);
+            if let Some(previous) =
+                HistoricalBlob::try_from((&probe, base, file.as_path(), false))?.0
                 && bool::from(rules::SourceBytes(&previous))
             {
                 selection.macos_lint = true;
@@ -335,7 +338,7 @@ impl From<(&Workspace, BTreeSet<String>, &[PathBuf], bool, bool, bool)> for Buil
                 file.starts_with("crates/sdk/vmux_ecs")
                     && !file.starts_with("crates/sdk/vmux_ecs/src/cli")
                     && file != Path::new("crates/sdk/vmux_ecs/src/cli.rs")
-                    && !Scope::policy(file)
+                    && !PolicyPath::from(file.as_path()).0
             });
         let (mut packages, mut lint) = (BTreeSet::new(), BTreeSet::new());
         if policy && let Some(dx_pkg) = dx_pkg {

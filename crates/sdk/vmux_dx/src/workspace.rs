@@ -9,7 +9,7 @@ use vmux_feature::cli::CliArgumentManifest;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 
 pub use metadata::Executable;
-use metadata::MetadataFile;
+use metadata::{CargoDeclaration, LoadedFeatureManifest, MetadataFile};
 
 pub(crate) mod metadata;
 mod projection;
@@ -81,18 +81,19 @@ enum DiscoverStep {
     Select,
 }
 
-pub struct Host(Vec<OsString>);
+pub struct Host(pub bool);
 
-impl Host {
-    pub fn selected(arguments: Vec<OsString>) -> bool {
-        Self::selected_with(arguments, &[])
+impl From<Vec<OsString>> for Host {
+    fn from(arguments: Vec<OsString>) -> Self {
+        Self::from((arguments, [].as_slice()))
     }
+}
 
-    pub fn selected_with(arguments: Vec<OsString>, extra: &[FeatureManifest]) -> bool {
-        let host = Self(arguments);
+impl From<(Vec<OsString>, &[FeatureManifest])> for Host {
+    fn from((arguments, extra): (Vec<OsString>, &[FeatureManifest])) -> Self {
         let mut app = App::new();
         app.world_mut()
-            .spawn((Name::new("Workspace input"), Input(host.0)));
+            .spawn((Name::new("Workspace input"), Input(arguments)));
         app.insert_resource(Probe).add_plugins(WorkspacePlugin);
         app.world_mut()
             .spawn(crate::Feature::MANIFEST.manifest().clone());
@@ -100,11 +101,13 @@ impl Host {
             app.world_mut().spawn(manifest.clone());
         }
         app.update();
-        app.world()
-            .iter_entities()
-            .find_map(|entity| entity.get::<Admission>())
-            .expect("workspace admission")
-            .0
+        Self(
+            app.world()
+                .iter_entities()
+                .find_map(|entity| entity.get::<Admission>())
+                .expect("workspace admission")
+                .0,
+        )
     }
 }
 
@@ -232,7 +235,7 @@ fn inspect(directories: Query<(Entity, &Directory, &Order)>, mut commands: Comma
         }
         let cargo = directory.0.join("Cargo.toml");
         if cargo.is_file() {
-            match MetadataFile(cargo).cargo() {
+            match CargoDeclaration::try_from(&MetadataFile(cargo)).map(|value| value.0) {
                 Ok(Some(declaration)) => {
                     commands.entity(entity).insert(Configured);
                     if declaration.providers.len() > 16 {
@@ -408,8 +411,8 @@ fn resolve(
             ));
             return;
         }
-        let feature = match MetadataFile(path).feature() {
-            Ok(feature) => feature,
+        let feature = match LoadedFeatureManifest::try_from(&MetadataFile(path)) {
+            Ok(LoadedFeatureManifest(feature)) => feature,
             Err(error) => {
                 failure.0 = Some(error.to_string());
                 return;

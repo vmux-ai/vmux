@@ -6,14 +6,13 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
-use crate::environment::ProcessEnvironment;
-use crate::frontend_init::FrontendInitPlan;
-use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
+use crate::project_config::{DxConfiguredProject, DxProjectConfig, HasProjectManifest};
 use crate::repository::{Checkout, ConfiguredTarget};
 use crate::{
     Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, IncomingFilter, IncomingRow,
-    Result, Running, Settings, Stage, Started, Step, Validated, policy, scaffold::ScaffoldPlan,
-    serve::ServePlan, signals, storage::Storage, storage_runtime, tooling, workspace,
+    Result, Running, Settings, Stage, Started, Step, Validated, environment::ProcessEnvironment,
+    frontend_init::FrontendInitPlan, policy, scaffold::ScaffoldExecution, serve::ServePlan,
+    signals, storage::Storage, storage_runtime, tooling, workspace,
 };
 
 pub(crate) struct IntakePlugin;
@@ -206,14 +205,14 @@ fn resolve(
             commands.entity(row.entity).insert(CliOutcome::default());
             continue;
         }
-        let direct = match row.invocation.command.as_str() {
-            "dx.new" => Some(ScaffoldPlan::execute_invocation(row.invocation)),
+        if let Some(outcome) = match row.invocation.command.as_str() {
+            "dx.new" => Some(ScaffoldExecution::try_from(row.invocation).map(|_| ())),
             "dx.init" => Some(FrontendInitPlan::execute_invocation(row.invocation)),
             _ => None,
-        };
-        if let Some(outcome) = direct {
-            let result = outcome.map(|()| 0).map_err(|error| error.to_string());
-            commands.entity(row.entity).insert(CliOutcome(result));
+        } {
+            commands
+                .entity(row.entity)
+                .insert(CliOutcome(outcome.map(|()| 0).map_err(|e| e.to_string())));
             continue;
         }
         let resolved: Result<Checkout> = match provider {
@@ -281,7 +280,7 @@ fn load_settings(
         }
         let config = if row.dispatch.is_some() {
             Ok(DxProjectConfig::load(&row.checkout.root).unwrap_or_default())
-        } else if ProjectConfigLoader::has_manifest(&row.checkout.root) {
+        } else if HasProjectManifest::from(row.checkout.root.as_path()).0 {
             DxProjectConfig::load(&row.checkout.root)
         } else if let Some(configured) = configured.iter().next() {
             Ok(configured.0.clone())
@@ -498,7 +497,7 @@ fn accept(
                 Attempt(1),
                 Running,
                 OperationState::Running,
-                storage_runtime::Spec::new(storage_runtime::RequestKind::Validate),
+                storage_runtime::Spec::from(storage_runtime::RequestKind::Validate),
                 storage_runtime::Captured {
                     root: row.entity,
                     attempt: 1,

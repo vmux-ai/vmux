@@ -141,14 +141,14 @@ fn release(
 fn receive_cleanups(cleanup: Single<&CleanupQueue>, mut commands: Commands) {
     while let Some((entity, data)) = cleanup.receiver.try_recv() {
         if let Ok(mut witness) = commands.get_entity(entity) {
-            witness.insert(PendingReap::new(data));
+            witness.insert(PendingReap::from(data));
         } else {
             commands.spawn((
                 Root(data.retained.route.root),
                 Flight(data.retained.io.clone()),
                 CleanupFlight(data.retained.route.flight.clone()),
                 CleanupWitness,
-                PendingReap::new(data),
+                PendingReap::from(data),
             ));
         }
     }

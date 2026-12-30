@@ -112,13 +112,8 @@ pub struct CleanupRoute {
     pub(super) wake: Waker,
 }
 
-impl CleanupRoute {
-    pub(super) fn from_queue(
-        queue: &CleanupQueue,
-        entity: Entity,
-        root: Entity,
-        wake: Waker,
-    ) -> Self {
+impl From<(&CleanupQueue, Entity, Entity, Waker)> for CleanupRoute {
+    fn from((queue, entity, root, wake): (&CleanupQueue, Entity, Entity, Waker)) -> Self {
         Self {
             entity,
             root,
@@ -161,8 +156,8 @@ pub struct PendingReap {
     flight: Arc<AtomicBool>,
 }
 
-impl PendingReap {
-    pub fn new(data: CleanupData) -> Self {
+impl From<CleanupData> for PendingReap {
+    fn from(data: CleanupData) -> Self {
         Self {
             flight: data.retained.route.flight.clone(),
             data: Arc::new(Mutex::new(Some(data))),

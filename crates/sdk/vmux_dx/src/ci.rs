@@ -17,7 +17,7 @@ use crate::{Assigned, ExecutionSet, Lease, Started};
 #[cfg(all(feature = "ci", feature = "ci-syntax"))]
 use ci_changes::Changes;
 #[cfg(feature = "ci")]
-use ci_scope::Scope;
+use ci_scope::ScopeRun;
 
 #[cfg(feature = "ci")]
 pub mod architecture;
@@ -84,7 +84,7 @@ fn run_scope(steps: Query<(&ScopeStep, NativeStep), ReadyNativeStep>, mut runner
     for (step, target) in &steps {
         let args = step.0.clone();
         if runner.spawn(&target, "Select CI scope", move |checkout, _, _, _, _| {
-            Scope::new(checkout.root.clone())?.run(&args)
+            ScopeRun::try_from((checkout.root.clone(), args.as_slice())).map(|_| ())
         }) {
             break;
         }
@@ -104,7 +104,7 @@ fn run_native(
             move |checkout, _, _, _, _| {
                 #[cfg(feature = "ci-syntax")]
                 {
-                    Changes::new(checkout.root.clone())?.run(&args)
+                    Changes::try_from((checkout.root.clone(), args.as_slice())).map(|_| ())
                 }
                 #[cfg(not(feature = "ci-syntax"))]
                 {

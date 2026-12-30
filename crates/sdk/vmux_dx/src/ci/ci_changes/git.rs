@@ -25,19 +25,29 @@ impl TryFrom<PathBuf> for GitChanges {
     }
 }
 
-impl GitChanges {
-    pub(super) fn tree_entry(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
-        Ok(
-            GitCommandOutput::try_from((self, ["ls-tree", revision, "--", path].as_slice()))?
+pub(super) struct TreeEntry(pub(super) Vec<u8>);
+
+impl TryFrom<(&GitChanges, &str, &str)> for TreeEntry {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((git, revision, path): (&GitChanges, &str, &str)) -> Result<Self> {
+        Ok(Self(
+            GitCommandOutput::try_from((git, ["ls-tree", revision, "--", path].as_slice()))?
                 .0
                 .stdout,
-        )
+        ))
     }
+}
 
-    pub(super) fn show_text(&self, revision: &str, path: &str) -> Result<String> {
+pub(super) struct RevisionText(pub(super) String);
+
+impl TryFrom<(&GitChanges, &str, &str)> for RevisionText {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((git, revision, path): (&GitChanges, &str, &str)) -> Result<Self> {
         let spec = format!("{revision}:{path}");
-        let output = GitCommandOutput::try_from((self, ["show", spec.as_str()].as_slice()))?.0;
-        Ok(String::from_utf8(output.stdout)?)
+        let output = GitCommandOutput::try_from((git, ["show", spec.as_str()].as_slice()))?.0;
+        Ok(Self(String::from_utf8(output.stdout)?))
     }
 }
 

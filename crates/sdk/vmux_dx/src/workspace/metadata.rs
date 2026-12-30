@@ -12,22 +12,32 @@ use crate::temporary::Temporary;
 
 pub struct MetadataFile(pub PathBuf);
 
-impl MetadataFile {
-    pub fn cargo(&self) -> Result<Option<Declaration>> {
-        let value: toml::Value = toml::from_str(&String::try_from(self)?)?;
+pub struct CargoDeclaration(pub Option<Declaration>);
+
+impl TryFrom<&MetadataFile> for CargoDeclaration {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(file: &MetadataFile) -> Result<Self> {
+        let value: toml::Value = toml::from_str(&String::try_from(file)?)?;
         let Some(configuration) = value
             .get("workspace")
             .and_then(|value| value.get("metadata"))
             .and_then(|value| value.get("vmux"))
             .and_then(|value| value.get("dx"))
         else {
-            return Ok(None);
+            return Ok(Self(None));
         };
-        Ok(Some(configuration.clone().try_into()?))
+        Ok(Self(Some(configuration.clone().try_into()?)))
     }
+}
 
-    pub fn feature(&self) -> Result<FeatureManifest> {
-        Ok(FeatureManifest::try_parse(&String::try_from(self)?)?)
+pub struct LoadedFeatureManifest(pub FeatureManifest);
+
+impl TryFrom<&MetadataFile> for LoadedFeatureManifest {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(file: &MetadataFile) -> Result<Self> {
+        Ok(Self(FeatureManifest::try_parse(&String::try_from(file)?)?))
     }
 }
 
@@ -91,6 +101,6 @@ mod tests {
         let fifo = temp.path().join("Cargo.toml");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(MetadataFile(fifo).cargo().is_err());
+        assert!(CargoDeclaration::try_from(&MetadataFile(fifo)).is_err());
     }
 }

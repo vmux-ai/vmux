@@ -4,7 +4,7 @@ use syn::{Field, Fields, GenericParam, Generics, ItemEnum, ItemMod, ItemStruct};
 use crate::typegen::attrs::{
     CfgGuard, ContainerAttrs, EnumTagging, FieldAttrs, VariantAttrs, VariantsMeta,
 };
-use crate::typegen::case::CaseConvention;
+use crate::typegen::case::{CaseConvention, InferredEventId, RenamedIdent};
 use crate::typegen::schema::{
     ContractSchema, ContractType, FieldDef, StructShape, TypeBody, TypegenError, UiEventEntry,
     UiStateEntry,
@@ -15,16 +15,6 @@ use crate::typegen::ty::TsType;
 pub(crate) struct ContractExtractor {
     pub(crate) schema: ContractSchema,
     pub(crate) error: Option<TypegenError>,
-}
-
-impl ContractExtractor {
-    pub(crate) fn extract_file(&mut self, file: &syn::File) -> Result<(), TypegenError> {
-        self.visit_file(file);
-        if let Some(error) = self.error.take() {
-            return Err(error);
-        }
-        Ok(())
-    }
 }
 
 impl<'ast> Visit<'ast> for ContractExtractor {
@@ -88,7 +78,7 @@ impl TryFrom<&ItemStruct> for ExtractedItems {
 
     fn try_from(item: &ItemStruct) -> Result<Self, Self::Error> {
         let attrs = ContainerAttrs::try_from(item.attrs.as_slice())?;
-        if !attrs.should_extract() {
+        if !bool::from(&attrs) {
             return Ok(Self::default());
         }
         let name = item.ident.to_string();
@@ -108,7 +98,7 @@ impl TryFrom<&ItemStruct> for ExtractedItems {
         if let Some(event) = attrs.ui_event {
             let id = event
                 .explicit_id
-                .unwrap_or_else(|| CaseConvention::inferred_event_id(&name, event.version));
+                .unwrap_or_else(|| InferredEventId::from((name.as_str(), event.version)).0);
             extracted.ui_events.push(UiEventEntry {
                 id,
                 type_name: name.clone(),
@@ -118,7 +108,7 @@ impl TryFrom<&ItemStruct> for ExtractedItems {
         if let Some(state) = attrs.ui_state {
             let id = state
                 .explicit_id
-                .unwrap_or_else(|| CaseConvention::inferred_event_id(&name, state.version));
+                .unwrap_or_else(|| InferredEventId::from((name.as_str(), state.version)).0);
             extracted.ui_states.push(UiStateEntry {
                 id,
                 type_name: name,
@@ -134,7 +124,7 @@ impl TryFrom<&ItemEnum> for ExtractedItems {
 
     fn try_from(item: &ItemEnum) -> Result<Self, Self::Error> {
         let attrs = ContainerAttrs::try_from(item.attrs.as_slice())?;
-        if !attrs.should_extract() {
+        if !bool::from(&attrs) {
             return Ok(Self::default());
         }
         let name = item.ident.to_string();
@@ -154,7 +144,7 @@ impl TryFrom<&ItemEnum> for ExtractedItems {
         if let Some(event) = attrs.ui_event {
             let id = event
                 .explicit_id
-                .unwrap_or_else(|| CaseConvention::inferred_event_id(&name, event.version));
+                .unwrap_or_else(|| InferredEventId::from((name.as_str(), event.version)).0);
             extracted.ui_events.push(UiEventEntry {
                 id,
                 type_name: name.clone(),
@@ -211,7 +201,7 @@ impl TryFrom<VariantRequestInput<'_>> for ExtractedItems {
                 rename_all: None,
                 fields,
             })?;
-            let id = CaseConvention::inferred_event_id(&request_name, input.meta.version);
+            let id = InferredEventId::from((request_name.as_str(), input.meta.version)).0;
             extracted.types.push(ContractType {
                 name: request_name.clone(),
                 type_params: Vec::new(),
@@ -296,7 +286,7 @@ impl TryFrom<NamedFieldsInput<'_>> for StructShape {
             let name = match field_attrs.rename {
                 Some(renamed) => renamed,
                 None => match input.rename_all {
-                    Some(case) => case.apply(&raw_name),
+                    Some(case) => RenamedIdent::from((case, raw_name.as_str())).0,
                     None => raw_name.strip_prefix("r#").unwrap_or(&raw_name).to_string(),
                 },
             };
@@ -331,7 +321,7 @@ impl TryFrom<EnumBodyInput<'_>> for TypeBody {
             let wire_name = match &attrs.rename {
                 Some(renamed) => renamed.clone(),
                 None => match input.rename_all {
-                    Some(case) => case.apply(&raw_name),
+                    Some(case) => RenamedIdent::from((case, raw_name.as_str())).0,
                     None => raw_name,
                 },
             };

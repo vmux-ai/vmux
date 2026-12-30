@@ -137,14 +137,14 @@ impl bevy_app::Plugin for StorageRuntimePlugin {
 
 #[derive(Component, Clone)]
 pub(crate) struct Spec {
-    pub(super) kind: RequestKind,
-    pub(super) profile: Option<String>,
-    pub(super) apply: bool,
-    pub(super) allowed_targets: Option<Vec<PathBuf>>,
+    pub(crate) kind: RequestKind,
+    pub(crate) profile: Option<String>,
+    pub(crate) apply: bool,
+    pub(crate) allowed_targets: Option<Vec<PathBuf>>,
 }
 
-impl Spec {
-    pub(crate) fn new(kind: RequestKind) -> Self {
+impl From<RequestKind> for Spec {
+    fn from(kind: RequestKind) -> Self {
         Self {
             kind,
             profile: None,
@@ -152,27 +152,25 @@ impl Spec {
             allowed_targets: None,
         }
     }
+}
+
+#[cfg(test)]
+impl Spec {
+    pub(crate) fn new(kind: RequestKind) -> Self {
+        Self::from(kind)
+    }
 
     pub(crate) fn finish(profile: String) -> Self {
         Self {
-            kind: RequestKind::Finish,
             profile: Some(profile),
-            apply: false,
-            allowed_targets: None,
+            ..Self::from(RequestKind::Finish)
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn clean(apply: bool) -> Self {
-        Self::clean_targets(apply, None)
-    }
-
-    pub(crate) fn clean_targets(apply: bool, allowed_targets: Option<Vec<PathBuf>>) -> Self {
         Self {
-            kind: RequestKind::Clean,
-            profile: None,
             apply,
-            allowed_targets,
+            ..Self::from(RequestKind::Clean)
         }
     }
 }

@@ -229,12 +229,12 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
     let path = temporary.path().to_owned();
     let queue = CleanupQueue::default();
     let wake = Waker::noop().clone();
-    let route = CleanupRoute::from_queue(
+    let route = CleanupRoute::from((
         &queue,
         Entity::PLACEHOLDER,
         Entity::PLACEHOLDER,
         wake.clone(),
-    );
+    ));
     let environment = Environment::current();
     let process = SpawnProcess::new(
         &environment,
@@ -266,7 +266,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .receiver
         .try_recv()
         .expect("discarded process must request cleanup");
-    let request = PendingReap::new(data);
+    let request = PendingReap::from(data);
     let pool = BlockingPool::new("cleanup-fixture", 1, 1);
     let state = request.data.clone();
     let mut running = pool

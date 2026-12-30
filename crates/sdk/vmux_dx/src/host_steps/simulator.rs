@@ -2,31 +2,34 @@ use std::ffi::OsStr;
 
 use crate::Result;
 use crate::environment::Environment;
-use crate::native::{Native, NativeCommand};
+use crate::native::{Native, NativeOutput, NativeRun};
 use crate::repository::Checkout;
 
 pub(super) struct Simulator {
-    command: NativeCommand,
+    native: Native,
 }
 
 impl Simulator {
     pub(super) fn new(checkout: &Checkout, environment: Environment) -> Self {
         Self {
-            command: NativeCommand(Native::new(checkout, environment)),
+            native: Native::new(checkout, environment),
         }
     }
 
     pub(super) fn prepare(&self) -> Result<()> {
-        let payload = self.command.output(
-            "xcrun",
-            &[
+        let payload = NativeOutput::try_from((
+            &self.native,
+            OsStr::new("xcrun"),
+            [
                 OsStr::new("simctl"),
                 OsStr::new("list"),
                 OsStr::new("devices"),
                 OsStr::new("available"),
                 OsStr::new("-j"),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         let data: serde_json::Value = serde_json::from_slice(&payload)?;
         let runtimes = data
             .get("devices")
@@ -59,32 +62,39 @@ impl Simulator {
             }
         }
         let device = available.ok_or("No iPhone simulator is available; install one in Xcode")?;
-        self.command.run(
-            "xcrun",
-            &[
+        NativeRun::try_from((
+            &self.native,
+            OsStr::new("xcrun"),
+            [
                 OsStr::new("simctl"),
                 OsStr::new("boot"),
                 OsStr::new(&device),
-            ],
-        )?;
-        self.command.run(
-            "xcrun",
-            &[
+            ]
+            .as_slice(),
+        ))?;
+        NativeRun::try_from((
+            &self.native,
+            OsStr::new("xcrun"),
+            [
                 OsStr::new("simctl"),
                 OsStr::new("bootstatus"),
                 OsStr::new(&device),
                 OsStr::new("-b"),
-            ],
-        )?;
-        self.command.run(
-            "open",
-            &[
+            ]
+            .as_slice(),
+        ))?;
+        NativeRun::try_from((
+            &self.native,
+            OsStr::new("open"),
+            [
                 OsStr::new("-a"),
                 OsStr::new("Simulator"),
                 OsStr::new("--args"),
                 OsStr::new("-CurrentDeviceUDID"),
                 OsStr::new(&device),
-            ],
-        )
+            ]
+            .as_slice(),
+        ))
+        .map(|_| ())
     }
 }

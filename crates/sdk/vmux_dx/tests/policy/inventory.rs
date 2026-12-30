@@ -15,7 +15,7 @@ use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 use syn::{Expr, Item, Meta, Token, UseTree};
 
-use super::compiler_inputs::CompilerInputs;
+use super::compiler_inputs::{CurrentCompilerInputs, InputOwner};
 use super::{
     Declaration, Declarations, Imports, Inventory, Kind, Namespace, PluginConfigure, Usage,
     Workspace, format_path,
@@ -173,7 +173,9 @@ impl Inventory {
                 }
                 self.walk(root, &path);
             } else if path.extension().and_then(|name| name.to_str()) == Some("rs")
-                && CompilerInputs::current().owner(&path).is_none()
+                && InputOwner::from((CurrentCompilerInputs::default().0, path.as_path()))
+                    .0
+                    .is_none()
             {
                 let relative = path
                     .strip_prefix(root)

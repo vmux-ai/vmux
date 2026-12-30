@@ -1,10 +1,10 @@
 use std::env;
 use std::error::Error;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::super::release::WorkspaceRelease;
-use super::super::{Native, NativeCommand};
+use super::super::{Native, NativeCopy, NativePlist, NativeRun, NativeText};
 use super::IosTarget;
 use crate::Result;
 use crate::execution::Execution;
@@ -12,32 +12,38 @@ use crate::fs_jobs::ReadDir;
 use crate::product::ProductMetadata;
 use crate::temporary::Temporary;
 
-pub(crate) struct IosResources(pub(crate) Native);
+pub(crate) struct IosResources;
 
-impl IosResources {
-    pub(crate) fn apply(&self) -> Result<()> {
-        let product = self.0.product()?;
-        let app = IosTarget::from(&self.0).bundle;
+impl TryFrom<&Native> for IosResources {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let product = native.product()?;
+        let app = IosTarget::from(native).bundle;
         if !app.join("Info.plist").is_file() {
             return Err("iOS build produced no bundle Info.plist".into());
         }
-        let packaging = self.0.checkout.root.join("packaging/ios");
+        let packaging = native.checkout.root.join("packaging/ios");
         let stage = Temporary::create(&env::temp_dir(), "vmux-ios-assets")?;
         let catalog = stage.path().join("Assets.xcassets");
-        let command = NativeCommand(self.0.clone());
-        command.run(
-            "cp",
-            &[
+        let src_catalog = packaging.join("Assets.xcassets");
+        NativeRun::try_from((
+            native,
+            OsStr::new("cp"),
+            [
                 OsStr::new("-R"),
-                packaging.join("Assets.xcassets").as_os_str(),
+                src_catalog.as_os_str(),
                 catalog.as_os_str(),
-            ],
-        )?;
-        command.copy(
-            &PathBuf::from(product.value("VMUX_HOST_MOBILE_ICON")),
-            &catalog.join("AppIcon.appiconset/AppIcon-1024.png"),
-        )?;
-        let mut actool = self.0.command("xcrun");
+            ]
+            .as_slice(),
+        ))?;
+        NativeCopy::try_from((
+            Path::new(product.value("VMUX_HOST_MOBILE_ICON")),
+            catalog
+                .join("AppIcon.appiconset/AppIcon-1024.png")
+                .as_path(),
+        ))?;
+        let mut actool = native.command("xcrun");
         actool
             .arg("actool")
             .arg(&catalog)
@@ -57,7 +63,7 @@ impl IosResources {
             .arg(stage.path().join("partial.plist"))
             .args(["--output-format", "human-readable-text"]);
         Execution::new(actool).run()?;
-        let mut ibtool = self.0.command("xcrun");
+        let mut ibtool = native.command("xcrun");
         ibtool
             .arg("ibtool")
             .arg(product.value("VMUX_HOST_MOBILE_LAUNCH"))
@@ -72,24 +78,27 @@ impl IosResources {
                 "human-readable-text",
             ]);
         Execution::new(ibtool).run()?;
-        command.copy(&stage.path().join("Assets.car"), &app.join("Assets.car"))?;
+        NativeCopy::try_from((
+            stage.path().join("Assets.car").as_path(),
+            app.join("Assets.car").as_path(),
+        ))?;
         for entry in ReadDir::try_from(stage.path().to_path_buf())?.0 {
             let entry = entry?;
             let name = entry.file_name();
             let text = name.to_string_lossy();
             if text.starts_with("AppIcon") && text.ends_with(".png") && !text.ends_with("~ipad.png")
             {
-                command.copy(&entry.path(), &app.join(name))?;
+                NativeCopy::try_from((entry.path().as_path(), app.join(name).as_path()))?;
             }
         }
-        command.copy(
-            &PathBuf::from(product.value("VMUX_HOST_MOBILE_PRIVACY")),
-            &app.join("PrivacyInfo.xcprivacy"),
-        )?;
+        NativeCopy::try_from((
+            Path::new(product.value("VMUX_HOST_MOBILE_PRIVACY")),
+            app.join("PrivacyInfo.xcprivacy").as_path(),
+        ))?;
         let plist = app.join("Info.plist");
-        IosInfoPlist::try_from((&self.0, plist.as_path(), &product))?;
-        IosSdkMetadata::try_from((&self.0, plist.as_path()))?;
-        Ok(())
+        IosInfoPlist::try_from((native, plist.as_path(), &product))?;
+        IosSdkMetadata::try_from((native, plist.as_path()))?;
+        Ok(Self)
     }
 }
 
@@ -153,24 +162,34 @@ impl TryFrom<(&Native, &Path)> for IosSdkMetadata {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, plist): (&Native, &Path)) -> Result<Self> {
-        let command = NativeCommand(native.clone());
-        let sdk = command.text(
-            "xcrun",
-            &[
+        let sdk = NativeText::try_from((
+            native,
+            OsStr::new("xcrun"),
+            [
                 OsStr::new("--sdk"),
                 OsStr::new("iphoneos"),
                 OsStr::new("--show-sdk-version"),
-            ],
-        )?;
-        let sdk_build = command.text(
-            "xcrun",
-            &[
+            ]
+            .as_slice(),
+        ))?
+        .0;
+        let sdk_build = NativeText::try_from((
+            native,
+            OsStr::new("xcrun"),
+            [
                 OsStr::new("--sdk"),
                 OsStr::new("iphoneos"),
                 OsStr::new("--show-sdk-build-version"),
-            ],
-        )?;
-        let xcode = command.text("xcodebuild", &[OsStr::new("-version")])?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
+        let xcode = NativeText::try_from((
+            native,
+            OsStr::new("xcodebuild"),
+            [OsStr::new("-version")].as_slice(),
+        ))?
+        .0;
         let xcode_version = xcode
             .lines()
             .next()
@@ -184,7 +203,12 @@ impl TryFrom<(&Native, &Path)> for IosSdkMetadata {
             .last()
             .and_then(|line| line.split_whitespace().last())
             .ok_or("Missing Xcode build")?;
-        let system_build = command.text("sw_vers", &[OsStr::new("-buildVersion")])?;
+        let system_build = NativeText::try_from((
+            native,
+            OsStr::new("sw_vers"),
+            [OsStr::new("-buildVersion")].as_slice(),
+        ))?
+        .0;
         for (key, value) in [
             ("CFBundleIconName", "AppIcon".into()),
             ("MinimumOSVersion", "15.0".into()),
@@ -197,11 +221,10 @@ impl TryFrom<(&Native, &Path)> for IosSdkMetadata {
             ("DTXcodeBuild", xcode_build.into()),
             ("BuildMachineOSBuild", system_build.trim().into()),
         ] {
-            if command
-                .plist(plist, &format!("Set :{key} {value}"))
-                .is_err()
-            {
-                command.plist(plist, &format!("Add :{key} string {value}"))?;
+            let set_cmd = format!("Set :{key} {value}");
+            if NativePlist::try_from((native, plist, set_cmd.as_str())).is_err() {
+                let add_cmd = format!("Add :{key} string {value}");
+                NativePlist::try_from((native, plist, add_cmd.as_str()))?;
             }
         }
         Ok(Self)
@@ -248,7 +271,7 @@ impl IosVerifier {
             }
         }
         let plist = app.join("Info.plist");
-        let command = NativeCommand(self.0.clone());
+        let buddy = self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy");
         for (key, expected) in [
             ("CFBundleIdentifier", product.value("VMUX_HOST_MOBILE_ID")),
             ("CFBundleName", product.value("VMUX_HOST_NAME")),
@@ -260,14 +283,13 @@ impl IosVerifier {
             ("CFBundleIconName", "AppIcon"),
             ("ITSAppUsesNonExemptEncryption", "false"),
         ] {
-            let value = command.text(
-                self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
-                &[
-                    OsStr::new("-c"),
-                    OsStr::new(&format!("Print :{key}")),
-                    plist.as_os_str(),
-                ],
-            )?;
+            let print_cmd = format!("Print :{key}");
+            let value = NativeText::try_from((
+                &self.0,
+                buddy.as_os_str(),
+                [OsStr::new("-c"), OsStr::new(&print_cmd), plist.as_os_str()].as_slice(),
+            ))?
+            .0;
             if value.trim() != expected {
                 return Err(format!("Invalid iOS bundle property: {key}").into());
             }
@@ -283,14 +305,13 @@ impl IosVerifier {
             "DTXcodeBuild",
             "BuildMachineOSBuild",
         ] {
-            let value = command.text(
-                self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
-                &[
-                    OsStr::new("-c"),
-                    OsStr::new(&format!("Print :{key}")),
-                    plist.as_os_str(),
-                ],
-            )?;
+            let print_cmd = format!("Print :{key}");
+            let value = NativeText::try_from((
+                &self.0,
+                buddy.as_os_str(),
+                [OsStr::new("-c"), OsStr::new(&print_cmd), plist.as_os_str()].as_slice(),
+            ))?
+            .0;
             if value.trim().is_empty() {
                 return Err(format!("Missing iOS bundle metadata: {key}").into());
             }

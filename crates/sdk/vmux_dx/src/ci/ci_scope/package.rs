@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
@@ -9,8 +10,10 @@ pub(super) struct Package {
     pub(super) dependencies: BTreeSet<String>,
 }
 
-impl Package {
-    pub(super) fn previous(manifest: &Path, source: &str, workspace: &toml::Value) -> Result<Self> {
+impl TryFrom<(&Path, &str, &toml::Value)> for Package {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((manifest, source, workspace): (&Path, &str, &toml::Value)) -> Result<Self> {
         let document: toml::Value = toml::from_str(source)?;
         let name = document
             .get("package")

@@ -118,12 +118,14 @@ struct Purpose {
     entity: Option<Entity>,
 }
 
-impl Purpose {
-    fn new(kind: PurposeKind) -> Self {
+impl From<PurposeKind> for Purpose {
+    fn from(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
+}
 
-    fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+impl From<(PurposeKind, Entity)> for Purpose {
+    fn from((kind, entity): (PurposeKind, Entity)) -> Self {
         Self {
             kind,
             entity: Some(entity),

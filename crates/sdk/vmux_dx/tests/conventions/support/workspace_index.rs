@@ -14,7 +14,7 @@ use super::git::{
     resolve_merge_base,
 };
 use crate::Workspace;
-use crate::compiler_inputs::CompilerInputs;
+use crate::compiler_inputs::{CompilerInputs, CurrentCompilerInputs, InputOwner};
 
 static WORKSPACE_INDEX: OnceLock<WorkspaceIndex> = OnceLock::new();
 
@@ -276,7 +276,7 @@ impl WorkspaceIndex {
 }
 
 fn collect_rust_files(root: &Path) -> Vec<WorkspaceRustFile> {
-    let compiler_inputs = CompilerInputs::current();
+    let compiler_inputs = CurrentCompilerInputs::default().0;
     let mut files = Vec::new();
     for subdir in ["crates", "website"] {
         let dir = root.join(subdir);
@@ -334,7 +334,9 @@ fn walk_rs_dir(
         let is_production_source =
             is_in_crates && !excluded_prod_dir && name != "build.rs" && !is_test_path;
         let is_production_build_script = is_in_crates && !excluded_prod_dir && name == "build.rs";
-        let is_compiler_input = compiler_inputs.owner(&path).is_some();
+        let is_compiler_input = InputOwner::from((compiler_inputs, path.as_path()))
+            .0
+            .is_some();
         let excluded_audit_dir =
             has_any_component(rel_os, &["target", "benches", "examples", "lints"]);
         let is_audited_file_size =

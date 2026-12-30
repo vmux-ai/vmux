@@ -263,7 +263,7 @@ fn check(
                         attempt: 1,
                     },
                     OperationState::Running,
-                    crate::storage_runtime::Spec::new(crate::storage_runtime::RequestKind::Guard),
+                    crate::storage_runtime::Spec::from(crate::storage_runtime::RequestKind::Guard),
                     crate::storage_runtime::Captured {
                         root: entity,
                         attempt: 1,

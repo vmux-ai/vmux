@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ use std::path::{Path, PathBuf};
 use vmux_path::AtomicFile;
 
 use super::super::cef::CefManifest;
-use super::super::{Native, NativeCommand};
+use super::super::{Native, NativeChecksum, NativeRun, NativeText};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{OpenAppend, ReadDir};
@@ -32,21 +33,25 @@ with destination.open("wb") as output:
                     archive.addfile(info)
 "#;
 
-pub(super) struct CefDistribution(pub(super) Native);
+pub(super) struct CefDistributionInput<'a> {
+    pub(super) native: &'a Native,
+    pub(super) cef: &'a Path,
+    pub(super) dist: &'a Path,
+    pub(super) old_path: &'a OsStr,
+    pub(super) cef_commit: &'a str,
+    pub(super) chromium_version: &'a str,
+    pub(super) depot_commit: &'a str,
+    pub(super) expected: &'a str,
+}
 
-impl CefDistribution {
-    pub(super) fn package(
-        &self,
-        cef: &Path,
-        dist: &Path,
-        old_path: &OsStr,
-        cef_commit: &str,
-        chromium_version: &str,
-        depot_commit: &str,
-        expected: &str,
-    ) -> Result<()> {
+pub(super) struct CefDistribution;
+
+impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(input: CefDistributionInput<'_>) -> Result<Self> {
         let mut archives = Vec::new();
-        for entry in ReadDir::try_from(cef.join("binary_distrib"))?.0 {
+        for entry in ReadDir::try_from(input.cef.join("binary_distrib"))?.0 {
             let path = entry?.path();
             let Some(file_name) = path.file_name() else {
                 continue;
@@ -61,16 +66,17 @@ impl CefDistribution {
             .last()
             .ok_or("CEF produced no minimal distribution")?;
         let extracted = Temporary::create(&env::temp_dir(), "vmux-cef-distribution")?;
-        let command_runner = NativeCommand(self.0.clone());
-        command_runner.run(
-            "tar",
-            &[
+        NativeRun::try_from((
+            input.native,
+            OsStr::new("tar"),
+            [
                 OsStr::new("-xjf"),
                 archive.as_os_str(),
                 OsStr::new("-C"),
                 extracted.path().as_os_str(),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?;
         let mut framework = None;
         for entry in ReadDir::try_from(extracted.path().to_path_buf())?.0 {
             let candidate = entry?
@@ -82,41 +88,53 @@ impl CefDistribution {
             }
         }
         let framework = framework.ok_or("CEF distribution has no release framework")?;
-        let manifest = CefManifest(self.0.clone());
+        let manifest = CefManifest(input.native.clone());
         manifest.validate(&framework)?;
-        self.0.env_set("PATH", old_path);
+        input.native.env_set("PATH", input.old_path);
         let name = manifest.value("artifact_name")?;
-        let artifact = dist.join(&name);
-        let mut command = self.0.command("/usr/bin/python3");
+        let artifact = input.dist.join(&name);
+        let mut command = input.native.command("/usr/bin/python3");
         command
             .arg("-c")
             .arg(ARCHIVE_SCRIPT)
             .arg(&framework)
             .arg(&artifact);
         Execution::new(command).run()?;
-        let checksum = command_runner.checksum(&artifact)?;
-        if !expected.is_empty() && checksum != expected {
+        let checksum = NativeChecksum::try_from(artifact.as_path())?.0;
+        if !input.expected.is_empty() && checksum != input.expected {
             return Err("CEF archive checksum differs from the pinned artifact".into());
         }
         AtomicFile::write(
             artifact.with_extension("gz.sha256"),
             format!("{checksum}  {name}\n").as_bytes(),
         )?;
+        let repository_commit = NativeText::try_from((
+            input.native,
+            OsStr::new("git"),
+            [OsStr::new("rev-parse"), OsStr::new("HEAD")].as_slice(),
+        ))?
+        .0;
+        let xcode = NativeText::try_from((
+            input.native,
+            OsStr::new("xcodebuild"),
+            [OsStr::new("-version")].as_slice(),
+        ))?
+        .0;
         let metadata = serde_json::json!({
             "cef_version": manifest.value("cef_version")?,
-            "cef_commit": cef_commit,
-            "chromium_version": chromium_version,
-            "depot_tools_commit": depot_commit,
+            "cef_commit": input.cef_commit,
+            "chromium_version": input.chromium_version,
+            "depot_tools_commit": input.depot_commit,
             "patch_revision": manifest.value("patch_revision")?.parse::<u64>()?,
             "artifact_sha256": checksum,
-            "repository_commit": command_runner.text("git", &[OsStr::new("rev-parse"), OsStr::new("HEAD")])?.trim(),
-            "xcode": command_runner.text("xcodebuild", &[OsStr::new("-version")])?.replace('\n', " "),
+            "repository_commit": repository_commit.trim(),
+            "xcode": xcode.replace('\n', " "),
         });
         AtomicFile::write(
             artifact.with_extension("gz.metadata.json"),
             &serde_json::to_vec_pretty(&metadata)?,
         )?;
-        if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
+        if let Some(path) = input.native.env_get("GITHUB_OUTPUT") {
             let mut output = OpenAppend::try_from(PathBuf::from(path))?.0;
             writeln!(
                 output,
@@ -127,6 +145,6 @@ impl CefDistribution {
                 artifact.with_extension("gz.metadata.json").display()
             )?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
