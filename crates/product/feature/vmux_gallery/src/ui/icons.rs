@@ -163,7 +163,7 @@ pub(crate) fn IconLibrary(state: GalleryUiState) -> Element {
         if format!("AgentIcon::{name}")
             .to_ascii_lowercase()
             .contains(&query)
-            && let Some(icon) = AgentIcon::parse(name)
+            && let Ok(icon) = name.parse::<AgentIcon>()
         {
             agents.push((name, icon));
         }
@@ -295,7 +295,7 @@ mod tests {
             ron::from_str::<GitSymbol>(name).expect(name);
         }
         for &name in AgentIcon::VARIANT_NAMES {
-            assert!(AgentIcon::parse(name).is_some(), "AgentIcon::{name}");
+            assert!(name.parse::<AgentIcon>().is_ok(), "AgentIcon::{name}");
         }
     }
 }

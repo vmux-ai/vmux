@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::cn::cn;
 use crate::i18n::translate;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -150,7 +151,9 @@ pub fn Tabs(
                                             let target = nav_ids[target_idx].clone();
                                             let target_id = format!("vmux-tab-{scope_id}-{target}");
                                             on_activate.call(target);
-                                            crate::transport::HostBinding::focus_element(&target_id);
+                                            HostBinding::emit_effect(HostEffect::Focus {
+                                                element: target_id,
+                                            });
                                         }
                                     },
                                     if tab.dirty {

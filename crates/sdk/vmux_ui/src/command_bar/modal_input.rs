@@ -3,6 +3,7 @@ use crate::command_bar::input::CommandBarField;
 use crate::components::prompt_box::PromptBox;
 use crate::dom::DomSelection;
 use crate::hooks::send;
+use crate::ime::ImeInput;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
     CommandBarControl, CommandPaletteDraftRequest, CommandPaletteProjection, OpenId,
@@ -73,7 +74,7 @@ pub(super) fn PaletteModalBox(
                             }
                         },
                         oninput: move |event| {
-                            if let Some(value) = ime.input(event.value()) {
+                            if let Some(value) = ImeInput::from((ime, event.value())).0 {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
                                     query: vmux_api::UrlPresentation::new(&canonical_for_input)
@@ -84,7 +85,7 @@ pub(super) fn PaletteModalBox(
                         },
                         oncompositionstart: move |_| ime.start(),
                         oncompositionend: move |_| {
-                            if let Some(value) = ime.commit_input() {
+                            if let Some(value) = ImeInput::from(ime).0 {
                                 let _ = send(&CommandPaletteDraftRequest {
                                     open_id,
                                     query: vmux_api::UrlPresentation::new(&canonical_for_commit)

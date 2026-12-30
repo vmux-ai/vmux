@@ -1,6 +1,8 @@
 use std::fmt;
+use std::future::ready;
 
 use crate::primitives::Attributes;
+use crate::transport::{DismissWatch, HostBinding, HostEffect};
 use dioxus::core::Task;
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
@@ -10,7 +12,7 @@ pub use selector::{DropdownOption, DropdownSelector};
 pub use trigger::{DropdownToggleIndicator, DropdownTrigger};
 
 use crate::cn::cn;
-use crate::components::popup::{Dismissal, Surface};
+use crate::components::popup::{Dismissal, Surface, SurfaceRuntime};
 
 mod menu;
 mod selector;
@@ -192,20 +194,27 @@ pub fn DropdownPopup(
         }
         registered.set(Some(activation));
         let popup_id = owner.to_string();
-        let watch = crate::transport::HostBinding::watch_dropdown_dismiss(&popup_id, activation);
-        crate::transport::HostBinding::emit_effect(
-            crate::transport::HostEffect::ShowDropdownPopover {
-                element: popup_id.clone(),
-            },
-        );
+        let watch = HostBinding::with_current(|host| match &host.watch_dismiss {
+            Some(handler) => handler(DismissWatch::Dropdown {
+                popup: popup_id.clone(),
+                activation,
+            }),
+            None => Box::pin(ready(false)),
+        })
+        .unwrap_or_else(|_| Box::pin(ready(false)));
+        HostBinding::emit_effect(HostEffect::ShowDropdownPopover {
+            element: popup_id.clone(),
+        });
         let install_script = DropdownPopupOwner::POPUP_SCRIPT
-            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
+            .replace("__VMUX_POPUP_RUNTIME__", &String::from(SurfaceRuntime))
             .replace(
                 "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
                 DropdownPopupOwner::CONNECTION_WATCHER,
             )
             .replace("__VMUX_DROPDOWN_POPUP__", &popup_id);
-        crate::transport::HostBinding::run_script(install_script);
+        HostBinding::emit_effect(HostEffect::RunScript {
+            script: install_script,
+        });
         listener.set(Some(spawn(async move {
             if watch.await && *context.activation.peek() == activation {
                 context.dismiss.call(());
@@ -245,7 +254,7 @@ pub fn DropdownPopup(
             id: owner.to_string(),
             popover: if context.manual { "manual" } else { "auto" },
             "data-vmux-dropdown-popup": "",
-            "data-vmux-popup-kind": Surface::Dropdown.kind(),
+            "data-vmux-popup-kind": <&str>::from(Surface::Dropdown),
             "data-vmux-popup-activation": "{activation}",
             "data-vmux-popup-align": align_str,
             "data-vmux-popup-placement": placement_str,
@@ -269,13 +278,13 @@ fn DropdownKeyboardNavigation(root_id: String) -> Element {
             return;
         };
         let script = DropdownPopupOwner::KEYBOARD_SCRIPT
-            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
+            .replace("__VMUX_POPUP_RUNTIME__", &String::from(SurfaceRuntime))
             .replace(
                 "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
                 DropdownPopupOwner::CONNECTION_WATCHER,
             )
             .replace("__VMUX_DROPDOWN_ROOT__", &root_json);
-        crate::transport::HostBinding::run_script(script);
+        HostBinding::emit_effect(HostEffect::RunScript { script });
     }));
     rsx! {}
 }
@@ -283,7 +292,7 @@ fn DropdownKeyboardNavigation(root_id: String) -> Element {
 #[cfg(test)]
 mod tests {
     use super::{DropdownOpenMode, DropdownPopupOwner, DropdownSelector, DropdownTrigger};
-    use crate::components::popup::Surface;
+    use crate::components::popup::SurfaceRuntime;
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus::prelude::*;
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
@@ -294,7 +303,7 @@ mod tests {
 
     impl PlacementProbe {
         fn verify() {
-            let runtime = Surface::runtime();
+            let runtime = String::from(SurfaceRuntime);
             let keyboard = DropdownPopupOwner::KEYBOARD_SCRIPT
                 .replace("__VMUX_POPUP_RUNTIME__", &runtime)
                 .replace(

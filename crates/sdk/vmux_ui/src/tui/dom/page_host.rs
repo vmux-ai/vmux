@@ -73,13 +73,15 @@ impl From<u64> for TuiPageHost {
     }
 }
 
+impl From<&TuiPageHost> for bool {
+    fn from(host: &TuiPageHost) -> Self {
+        !host.state.borrow().outbound.is_empty()
+    }
+}
+
 impl TuiPageHost {
     pub fn set_navigation_revision(&self, revision: u64) {
         self.state.borrow_mut().navigation_revision = revision;
-    }
-
-    pub fn has_outbound(&self) -> bool {
-        !self.state.borrow().outbound.is_empty()
     }
 }
 

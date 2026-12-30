@@ -42,7 +42,7 @@ fn main() {
             println!("{}", GridLayout::for_grid(grid).plain_text(grid));
         }
     } else {
-        let _ = TuiRunner::new(TerminalOptions::default()).run(app);
+        let _ = TuiRunOutcome::try_from((TuiRunner::default(), app));
     }
 }
 

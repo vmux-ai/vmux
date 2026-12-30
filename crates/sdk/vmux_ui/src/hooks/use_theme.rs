@@ -2,7 +2,7 @@ use super::use_ui_state;
 use crate::i18n::Locale;
 use crate::surface::{Renderer, use_renderer};
 use crate::theme::ThemeUiState;
-use crate::transport::HostBinding;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::prelude::*;
 use unic_langid::CharacterDirection;
 
@@ -19,16 +19,20 @@ pub fn use_theme() -> Signal<String> {
         let is_html = renderer == Renderer::Html;
         if is_html && data.radius.is_finite() {
             let clamped = data.radius.max(0.0);
-            HostBinding::run_script(format!(
-                "document.documentElement.style.setProperty('--radius','{clamped}px');"
-            ));
+            HostBinding::emit_effect(HostEffect::RunScript {
+                script: format!(
+                    "document.documentElement.style.setProperty('--radius','{clamped}px');"
+                ),
+            });
         }
         if is_html {
             let scheme = <&str>::from(data.scheme);
             let preset = data.preset.as_str();
-            HostBinding::run_script(format!(
-                "document.documentElement.dataset.theme='{scheme}';document.documentElement.dataset.preset='{preset}';document.documentElement.style.colorScheme='{scheme}';"
-            ));
+            HostBinding::emit_effect(HostEffect::RunScript {
+                script: format!(
+                    "document.documentElement.dataset.theme='{scheme}';document.documentElement.dataset.preset='{preset}';document.documentElement.style.colorScheme='{scheme}';"
+                ),
+            });
         }
         let resolved = Locale::from(data.locale.as_str());
         if let Some(catalog) = data.catalog.as_deref() {
@@ -45,9 +49,11 @@ pub fn use_theme() -> Signal<String> {
                 serde_json::to_string(resolved.as_str()),
                 serde_json::to_string(direction),
             ) {
-                HostBinding::run_script(format!(
-                    "document.documentElement.lang={lang};document.documentElement.dir={dir};"
-                ));
+                HostBinding::emit_effect(HostEffect::RunScript {
+                    script: format!(
+                        "document.documentElement.lang={lang};document.documentElement.dir={dir};"
+                    ),
+                });
             }
         }
         locale.set(data.locale);

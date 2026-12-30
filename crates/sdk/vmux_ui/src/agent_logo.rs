@@ -20,6 +20,23 @@ pub struct Logo {
     svg: String,
 }
 
+impl TryFrom<&str> for &'static Logo {
+    type Error = ();
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
+        let path = source
+            .strip_prefix("https://cdn.agentclientprotocol.com/registry/")
+            .ok_or(())?;
+        let filename = path.rsplit('/').next().ok_or(())?;
+        let id = filename.strip_suffix(".svg").ok_or(())?;
+        CATALOG
+            .logos
+            .iter()
+            .find(|logo| logo.id == id || logo.aliases.iter().any(|alias| alias == id))
+            .ok_or(())
+    }
+}
+
 impl Logo {
     pub fn of(agent_id: &str) -> Option<&'static Self> {
         let id = agent_id.to_ascii_lowercase();
@@ -43,16 +60,6 @@ impl Logo {
             }
         }
         None
-    }
-
-    pub fn from_registry(source: &str) -> Option<&'static Self> {
-        let path = source.strip_prefix("https://cdn.agentclientprotocol.com/registry/")?;
-        let filename = path.rsplit('/').next()?;
-        let id = filename.strip_suffix(".svg")?;
-        CATALOG
-            .logos
-            .iter()
-            .find(|logo| logo.id == id || logo.aliases.iter().any(|alias| alias == id))
     }
 
     pub fn source(&self) -> String {

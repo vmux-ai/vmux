@@ -18,16 +18,17 @@ pub const PROMPT_MENU_ROW_IDLE: &str =
 pub const PROMPT_MENU_INDENT: &str = "pl-8";
 
 pub struct PromptMenuRow {
-    at_cursor: bool,
+    pub at_cursor: bool,
 }
 
 impl PromptMenuRow {
     const CURSOR: &'static str = "bg-foreground/[0.09] text-foreground";
+}
 
-    pub fn class(at_cursor: bool) -> String {
-        let row = Self { at_cursor };
+impl From<PromptMenuRow> for String {
+    fn from(row: PromptMenuRow) -> Self {
         match row.at_cursor {
-            true => cn([PROMPT_MENU_ROW, Self::CURSOR]),
+            true => cn([PROMPT_MENU_ROW, PromptMenuRow::CURSOR]),
             false => cn([PROMPT_MENU_ROW, PROMPT_MENU_ROW_IDLE]),
         }
     }

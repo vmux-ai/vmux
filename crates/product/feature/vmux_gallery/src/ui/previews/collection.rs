@@ -53,14 +53,27 @@ pub(crate) fn CollectionPreview(state: GalleryUiState) -> Element {
         })
         .collect();
     let columns = vec![
-        DataTableColumn::new("name", "Crate").sortable(),
-        DataTableColumn::new("license", "License")
-            .sortable()
-            .width("w-40 shrink-0"),
-        DataTableColumn::new("version", "Version")
-            .sortable()
-            .align(DataTableAlign::Right)
-            .width("w-24 shrink-0"),
+        DataTableColumn {
+            id: "name".into(),
+            label: "Crate".into(),
+            sortable: true,
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "license".into(),
+            label: "License".into(),
+            sortable: true,
+            width_class: "w-40 shrink-0".into(),
+            ..DataTableColumn::default()
+        },
+        DataTableColumn {
+            id: "version".into(),
+            label: "Version".into(),
+            sortable: true,
+            align: DataTableAlign::Right,
+            width_class: "w-24 shrink-0".into(),
+            ..DataTableColumn::default()
+        },
     ];
     let hidden_columns = if state.choice == "three" {
         vec!["license".to_string()]

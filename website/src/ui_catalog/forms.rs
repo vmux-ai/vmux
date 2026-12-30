@@ -100,8 +100,14 @@ fn DensityPicker() -> Element {
             value: density(),
             on_change: move |next| density.set(next),
             options: vec![
-                RadioOption::new("compact", "Compact").with_description("Higher information density"),
-                RadioOption::new("comfortable", "Comfortable").with_description("Balanced breathing room"),
+                RadioOption {
+                    description: Some("Higher information density".into()),
+                    ..RadioOption::new("compact", "Compact")
+                },
+                RadioOption {
+                    description: Some("Balanced breathing room".into()),
+                    ..RadioOption::new("comfortable", "Comfortable")
+                },
             ],
         }
     }
@@ -360,9 +366,19 @@ pub(super) fn FormsSections() -> Element {
                             value: density(),
                             on_change: move |next| density.set(next),
                             options: vec![
-                                RadioOption::new("compact", "Compact").with_description("Tighter spacing for dense dashboards"),
-                                RadioOption::new("comfortable", "Comfortable").with_description("Default macOS desktop rhythm"),
-                                RadioOption::new("spacious", "Spacious").with_description("Touch-friendly spacing").disabled(),
+                                RadioOption {
+                                    description: Some("Tighter spacing for dense dashboards".into()),
+                                    ..RadioOption::new("compact", "Compact")
+                                },
+                                RadioOption {
+                                    description: Some("Default macOS desktop rhythm".into()),
+                                    ..RadioOption::new("comfortable", "Comfortable")
+                                },
+                                RadioOption {
+                                    description: Some("Touch-friendly spacing".into()),
+                                    disabled: true,
+                                    ..RadioOption::new("spacious", "Spacious")
+                                },
                             ],
                         }
                     }

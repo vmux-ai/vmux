@@ -202,7 +202,9 @@ pub fn ProjectPicker(props: ProjectPickerProps) -> Element {
         }
     }
     let empty_class = cn([PROMPT_MENU_ROW, "text-muted-foreground"]);
-    let choose_another_row = PromptMenuRow::class(cursor == roots.len());
+    let choose_another_row = String::from(PromptMenuRow {
+        at_cursor: cursor == roots.len(),
+    });
     let choose_another_class = cn([
         choose_another_row.as_str(),
         "text-muted-foreground hover:text-foreground",
@@ -316,7 +318,7 @@ fn ProjectPickerRow(
     let path = project.path.clone();
     rsx! {
         button {
-            class: PromptMenuRow::class(at_cursor),
+            class: String::from(PromptMenuRow { at_cursor }),
             onmousedown: move |event| event.prevent_default(),
             onmouseenter: move |_| on_hover.call(()),
             onclick: move |_| on_pick.call(ProjectPick {
@@ -362,7 +364,7 @@ fn ProjectBranchRow(
         branch: branch.branch.clone(),
         checkout: branch.checkout.clone(),
     };
-    let row_class = PromptMenuRow::class(at_cursor);
+    let row_class = String::from(PromptMenuRow { at_cursor });
     rsx! {
         button {
             class: cn([

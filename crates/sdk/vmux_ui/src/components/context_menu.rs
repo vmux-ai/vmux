@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use crate::cn::cn;
-use crate::components::popup::{Dismissal, Surface};
+use crate::components::popup::{Dismissal, Surface, SurfaceRuntime, SurfaceStyle};
 use crate::navigation::{ListKeyNav, ListNavIntent};
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
@@ -168,7 +169,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
     let overlay_id = use_hook(|| format!("vmux-context-menu-{}", current_scope_id().0));
     let (x, y) = (state.position)();
     let animation = Surface::ENTER;
-    let motion_style = Surface::style();
+    let motion_style = String::from(SurfaceStyle);
     let open = (state.open)();
     Dismissal::use_listener(
         open,
@@ -207,15 +208,21 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             popover: "manual",
             class: "fixed inset-0 z-[1000] m-0 h-screen w-screen max-h-none max-w-none border-0 bg-transparent p-0 outline-none",
             style: motion_style,
-            "data-vmux-popup-kind": Surface::Context.kind(),
+            "data-vmux-popup-kind": <&str>::from(Surface::Context),
             "data-vmux-popup-x": "{x}",
             "data-vmux-popup-y": "{y}",
             "data-vmux-popup-activation": "{(state.activation)()}",
             tabindex: "-1",
             onmounted: move |_| {
-                crate::transport::HostBinding::run_script(Surface::runtime());
-                crate::transport::HostBinding::show_element_popover(&mount_id);
-                crate::transport::HostBinding::focus_element(&mount_id);
+                HostBinding::emit_effect(HostEffect::RunScript {
+                    script: String::from(SurfaceRuntime),
+                });
+                HostBinding::emit_effect(HostEffect::ShowPopover {
+                    element: mount_id.clone(),
+                });
+                HostBinding::emit_effect(HostEffect::Focus {
+                    element: mount_id.clone(),
+                });
             },
             onpointerdown: move |event| {
                 event.prevent_default();
@@ -356,7 +363,7 @@ pub fn FloatingContextMenu(
     };
     let panel_style = format!(
         "left:{left};top:{top};z-index:{panel_z};{}",
-        Surface::style()
+        String::from(SurfaceStyle)
     );
     let scrim_style = format!("z-index:{z_index};");
     let panel_class = cn([

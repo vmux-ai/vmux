@@ -1,5 +1,6 @@
 use crate::hooks::use_ui_state::use_ui_state;
 use crate::key_stroke::PressedKey;
+use crate::transport::HostBinding;
 use crate::transport::event_listener::send;
 use dioxus::prelude::*;
 use vmux_api::input::{KeyClaimsUiState, KeyContextRequest, KeyStroke};
@@ -15,9 +16,8 @@ pub fn use_key_claim(
     context: impl Fn() -> Vec<String> + 'static,
 ) -> KeyClaim {
     let claims = use_ui_state::<KeyClaimsUiState>().state;
-    let resolves = use_hook(|| {
-        crate::transport::HostBinding::with_current(|host| host.resolves_keys()).unwrap_or(false)
-    });
+    let resolves =
+        use_hook(|| HostBinding::with_current(|host| host.resolves_keys).unwrap_or(false));
 
     use_effect(move || {
         if !resolves {

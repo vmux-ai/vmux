@@ -4,8 +4,10 @@ pub struct BinIpcEnvelope(Vec<u8>);
 
 impl BinIpcEnvelope {
     pub const MAGIC: &'static [u8] = b"vmux-bin-ipc-v1\0";
+}
 
-    pub fn new(id: &str, payload: &[u8]) -> Self {
+impl From<(&str, &[u8])> for BinIpcEnvelope {
+    fn from((id, payload): (&str, &[u8])) -> Self {
         let id_bytes = id.as_bytes();
         let id_len = u32::try_from(id_bytes.len()).expect("bin ipc id too long");
         let mut encoded =
@@ -16,8 +18,10 @@ impl BinIpcEnvelope {
         encoded.extend_from_slice(payload);
         Self(encoded)
     }
+}
 
-    pub fn as_bytes(&self) -> &[u8] {
+impl AsRef<[u8]> for BinIpcEnvelope {
+    fn as_ref(&self) -> &[u8] {
         &self.0
     }
 }
@@ -68,8 +72,8 @@ mod tests {
         let id = "vmux_command::event::CommandBarRequest";
         let payload = [1, 2, 3, 4];
 
-        let envelope = BinIpcEnvelope::new(id, &payload);
-        let encoded = envelope.as_bytes();
+        let envelope = BinIpcEnvelope::from((id, payload.as_slice()));
+        let encoded = envelope.as_ref();
         let id_len_start = BinIpcEnvelope::MAGIC.len();
         let id_start = id_len_start + 4;
         let payload_start = id_start + id.len();
@@ -88,14 +92,14 @@ mod tests {
     #[test]
     fn decode_recovers_what_new_framed_and_rejects_anything_else() {
         let id = "vmux_command::event::CommandBarRequest";
-        let envelope = BinIpcEnvelope::new(id, &[1, 2, 3, 4]);
+        let envelope = BinIpcEnvelope::from((id, [1, 2, 3, 4].as_slice()));
 
-        let decoded = BinIpcEnvelope::try_from(envelope.as_bytes()).expect("envelope");
+        let decoded = BinIpcEnvelope::try_from(envelope.as_ref()).expect("envelope");
         let (decoded_id, payload) = <(String, Vec<u8>)>::from(decoded);
 
         assert_eq!(decoded_id, id);
         assert_eq!(payload, vec![1, 2, 3, 4]);
         assert!(BinIpcEnvelope::try_from([1, 2, 3].as_slice()).is_err());
-        assert!(BinIpcEnvelope::try_from(&envelope.as_bytes()[..8]).is_err());
+        assert!(BinIpcEnvelope::try_from(&envelope.as_ref()[..8]).is_err());
     }
 }

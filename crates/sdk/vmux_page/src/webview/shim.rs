@@ -1,5 +1,5 @@
 use crate::HistorySwipe;
-use vmux_ui::components::popup::Surface;
+use vmux_ui::components::popup::SurfaceRuntime;
 use vmux_ui::motion::Motion;
 
 pub(super) struct Shim(pub(super) &'static str);
@@ -11,7 +11,7 @@ impl From<Shim> for String {
                 "__VMUX_HISTORY_SWIPE__",
                 &HistorySwipe::script("postMessage('history:' + direction);"),
             )
-            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
+            .replace("__VMUX_POPUP_RUNTIME__", &String::from(SurfaceRuntime))
             .replace(
                 "__VMUX_MOTION_FEEDBACK_MS__",
                 &Motion::FEEDBACK_MS.to_string(),

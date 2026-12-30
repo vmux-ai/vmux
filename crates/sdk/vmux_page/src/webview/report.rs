@@ -276,8 +276,8 @@ mod tests {
     };
 
     fn emitted(id: &str) -> String {
-        let envelope = BinIpcEnvelope::new(id, &[]);
-        let payload = STANDARD.encode(envelope.as_bytes());
+        let envelope = BinIpcEnvelope::from((id, [].as_slice()));
+        let payload = STANDARD.encode(envelope.as_ref());
         format!("1:1:{payload}")
     }
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::layout::{VirtualLayout, VirtualListRow, VirtualRange};
+use super::layout::{VirtualItemHeight, VirtualLayout, VirtualListRow, VirtualRange};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExtractedVirtualRange {
@@ -24,7 +24,7 @@ impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
         let range = plan
             .layout
             .visible_range(plan.scroll_top, plan.viewport_height);
-        let count = plan.layout.item_count();
+        let count = plan.layout.item_count;
         if count == 0 {
             return Self {
                 range,
@@ -61,7 +61,7 @@ impl From<VirtualRangePlan<'_>> for ExtractedVirtualRange {
         }
         let sticky_push_offset = match (active_sticky, next_sticky) {
             (Some(active), Some(next)) => {
-                let active_height = plan.layout.item_height(active);
+                let active_height = VirtualItemHeight::from((plan.layout, active)).0;
                 let next_offset = plan.layout.item_offset(next);
                 (next_offset - top - active_height).min(0.0)
             }
@@ -96,7 +96,7 @@ impl VirtualRangePlan<'_> {
             rows.push(VirtualListRow {
                 index,
                 offset_top: self.layout.item_offset(index),
-                height: self.layout.item_height(index),
+                height: VirtualItemHeight::from((self.layout, index)).0,
                 is_sticky: extracted.active_sticky == Some(index),
                 is_pinned: self.pinned_indices.contains(&index),
             });

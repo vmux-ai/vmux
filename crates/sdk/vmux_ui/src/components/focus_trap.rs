@@ -2,7 +2,7 @@
 use crate::primitives::{Modal, View};
 #[cfg(feature = "tui")]
 use crate::surface::{Renderer, SurfaceBorder, SurfaceKeyCode, SurfaceKeyEvent, use_renderer};
-use crate::transport::HostBinding;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
@@ -56,7 +56,9 @@ pub fn FocusTrap(
             class: "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
             onmounted: move |_| {
                 if active {
-                    HostBinding::focus_element(&mount_focus_id);
+                    HostBinding::emit_effect(HostEffect::Focus {
+                        element: mount_focus_id.clone(),
+                    });
                 }
             },
             onkeydown: move |event: KeyboardEvent| {
@@ -76,7 +78,9 @@ pub fn FocusTrap(
                     "data-focus-trap-sentinel": "start",
                     class: "sr-only",
                     onfocus: move |_| {
-                        HostBinding::focus_element(&start_focus_id);
+                        HostBinding::emit_effect(HostEffect::Focus {
+                            element: start_focus_id.clone(),
+                        });
                     },
                 }
             }
@@ -88,7 +92,9 @@ pub fn FocusTrap(
                     "data-focus-trap-sentinel": "end",
                     class: "sr-only",
                     onfocus: move |_| {
-                        HostBinding::focus_element(&end_focus_id);
+                        HostBinding::emit_effect(HostEffect::Focus {
+                            element: end_focus_id.clone(),
+                        });
                     },
                 }
             }

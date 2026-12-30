@@ -37,7 +37,7 @@ impl From<(&VirtualLayout, f64, f64)> for VirtualRange {
         } else {
             0.0
         };
-        let total_height = layout.total_height();
+        let total_height = f64::from(layout);
         let max_top = (total_height - viewport).max(0.0);
         let top = if scroll_top.is_finite() && scroll_top > 0.0 {
             scroll_top.min(max_top)
@@ -51,11 +51,11 @@ impl From<(&VirtualLayout, f64, f64)> for VirtualRange {
                 ((bottom / layout.estimated_height).ceil() as usize).min(layout.item_count),
             )
         } else {
-            let start = layout.index_at_offset(top);
+            let start = VirtualIndex::from((layout, top)).0;
             let end = if bottom >= total_height {
                 layout.item_count
             } else {
-                let last = layout.index_at_offset(bottom);
+                let last = VirtualIndex::from((layout, bottom)).0;
                 if layout.item_offset(last) < bottom {
                     (last + 1).min(layout.item_count)
                 } else {
@@ -88,10 +88,16 @@ pub struct VirtualListRow {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct VirtualLayout {
-    item_count: usize,
+    pub item_count: usize,
     estimated_height: f64,
     overscan: usize,
     tree: Option<FenwickTree>,
+}
+
+impl From<(usize, f64, usize)> for VirtualLayout {
+    fn from((item_count, item_height, overscan): (usize, f64, usize)) -> Self {
+        Self::from((item_count, item_height, overscan, Vec::new()))
+    }
 }
 
 impl From<(usize, f64, usize, Vec<Option<f64>>)> for VirtualLayout {
@@ -115,50 +121,39 @@ impl From<(usize, f64, usize, Vec<Option<f64>>)> for VirtualLayout {
     }
 }
 
-impl VirtualLayout {
-    pub fn fixed(item_count: usize, item_height: f64, overscan: usize) -> Self {
-        Self::from((item_count, item_height, overscan, Vec::new()))
+impl From<&VirtualLayout> for f64 {
+    fn from(layout: &VirtualLayout) -> Self {
+        layout.item_offset(layout.item_count)
     }
+}
 
-    pub fn variable(
-        item_count: usize,
-        estimated_height: f64,
-        overscan: usize,
-        measured_heights: Vec<Option<f64>>,
-    ) -> Self {
-        Self::from((item_count, estimated_height, overscan, measured_heights))
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VirtualItemHeight(pub f64);
+
+impl From<(&VirtualLayout, usize)> for VirtualItemHeight {
+    fn from((layout, index): (&VirtualLayout, usize)) -> Self {
+        Self(
+            layout
+                .tree
+                .as_ref()
+                .and_then(|t| t.values.get(index).copied())
+                .unwrap_or(layout.estimated_height),
+        )
     }
+}
 
-    pub fn item_count(&self) -> usize {
-        self.item_count
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VirtualIndex(pub usize);
 
-    pub fn item_height(&self, index: usize) -> f64 {
-        self.tree
-            .as_ref()
-            .and_then(|t| t.values.get(index).copied())
-            .unwrap_or(self.estimated_height)
-    }
-
-    pub fn total_height(&self) -> f64 {
-        self.item_offset(self.item_count)
-    }
-
-    pub fn item_offset(&self, index: usize) -> f64 {
-        let clamped = index.min(self.item_count);
-        self.tree
-            .as_ref()
-            .map_or(clamped as f64 * self.estimated_height, |t| {
-                FenwickSize::from((t, clamped)).0
-            })
-    }
-
-    pub fn index_at_offset(&self, offset: f64) -> usize {
-        if self.item_count == 0 || !offset.is_finite() || offset <= 0.0 {
-            return 0;
+impl From<(&VirtualLayout, f64)> for VirtualIndex {
+    fn from((layout, offset): (&VirtualLayout, f64)) -> Self {
+        if layout.item_count == 0 || !offset.is_finite() || offset <= 0.0 {
+            return Self(0);
         }
-        let Some(tree) = &self.tree else {
-            return ((offset / self.estimated_height).floor() as usize).min(self.item_count - 1);
+        let Some(tree) = &layout.tree else {
+            return Self(
+                ((offset / layout.estimated_height).floor() as usize).min(layout.item_count - 1),
+            );
         };
         let len = tree.values.len();
         let (mut idx, mut acc, mut bit) = (0usize, 0.0_f64, len.next_power_of_two());
@@ -170,59 +165,83 @@ impl VirtualLayout {
             }
             bit >>= 1;
         }
-        idx.min(len.saturating_sub(1))
+        Self(idx.min(len.saturating_sub(1)))
     }
+}
 
-    pub fn visible_range(&self, scroll_top: f64, viewport_height: f64) -> VirtualRange {
-        VirtualRange::from((self, scroll_top, viewport_height))
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VirtualScrollDelta(pub f64);
 
-    pub fn measure_item(&mut self, index: usize, height: f64, scroll_top: f64) -> f64 {
-        let old = self.item_height(index);
-        if index >= self.item_count
+impl From<(&mut VirtualLayout, usize, f64, f64)> for VirtualScrollDelta {
+    fn from((layout, index, height, scroll_top): (&mut VirtualLayout, usize, f64, f64)) -> Self {
+        let old = VirtualItemHeight::from((&*layout, index)).0;
+        if index >= layout.item_count
             || !height.is_finite()
             || height < 1.0
             || (height - old).abs() < 0.5
         {
-            return 0.0;
+            return Self(0.0);
         }
-        let item_top = self.item_offset(index);
-        let (count, est) = (self.item_count, self.estimated_height);
-        let tree = self
+        let item_top = layout.item_offset(index);
+        let (count, est) = (layout.item_count, layout.estimated_height);
+        let tree = layout
             .tree
             .get_or_insert_with(|| FenwickTree::from((count, est)));
         *tree += (index, height);
         if scroll_top.is_finite() && scroll_top > item_top {
-            tree.values[index] - old
+            Self(tree.values[index] - old)
         } else {
-            0.0
+            Self(0.0)
         }
     }
+}
 
-    pub fn prepend_items(&mut self, count: usize, heights: &[Option<f64>]) -> f64 {
+impl From<(&mut VirtualLayout, usize, &[Option<f64>])> for VirtualScrollDelta {
+    fn from((layout, count, heights): (&mut VirtualLayout, usize, &[Option<f64>])) -> Self {
         if count == 0 {
-            return 0.0;
+            return Self(0.0);
         }
-        let (prev, est) = (self.item_count, self.estimated_height);
-        self.item_count = prev.saturating_add(count);
-        if self.tree.is_none() && FenwickTree::try_from((count, est, heights)).is_err() {
-            return count as f64 * est;
+        let (prev, est) = (layout.item_count, layout.estimated_height);
+        layout.item_count = prev.saturating_add(count);
+        if layout.tree.is_none() && FenwickTree::try_from((count, est, heights)).is_err() {
+            return Self(count as f64 * est);
         }
-        let tree = self
+        let tree = layout
             .tree
             .get_or_insert_with(|| FenwickTree::from((prev, est)));
         *tree = FenwickTree::from((count, est, heights, tree.values.as_slice()));
-        FenwickSize::from((&*tree, count)).0
+        Self(FenwickSize::from((&*tree, count)).0)
+    }
+}
+
+pub struct VirtualLayoutCount;
+
+impl From<(&mut VirtualLayout, usize)> for VirtualLayoutCount {
+    fn from((layout, count): (&mut VirtualLayout, usize)) -> Self {
+        if layout.item_count == count {
+            return Self;
+        }
+        layout.item_count = count;
+        if let Some(tree) = &mut layout.tree {
+            *tree =
+                FenwickTree::from((mem::take(&mut tree.values), count, layout.estimated_height));
+        }
+        Self
+    }
+}
+
+impl VirtualLayout {
+    pub fn item_offset(&self, index: usize) -> f64 {
+        let clamped = index.min(self.item_count);
+        self.tree
+            .as_ref()
+            .map_or(clamped as f64 * self.estimated_height, |t| {
+                FenwickSize::from((t, clamped)).0
+            })
     }
 
-    pub fn set_item_count(&mut self, count: usize) {
-        if self.item_count == count {
-            return;
-        }
-        self.item_count = count;
-        if let Some(tree) = &mut self.tree {
-            *tree = FenwickTree::from((mem::take(&mut tree.values), count, self.estimated_height));
-        }
+    pub fn visible_range(&self, scroll_top: f64, viewport_height: f64) -> VirtualRange {
+        VirtualRange::from((self, scroll_top, viewport_height))
     }
 }
 
@@ -234,26 +253,31 @@ pub struct VirtualScrollTarget {
     pub align: VirtualScrollAlign,
 }
 
-impl VirtualScrollTarget {
-    pub fn resolve(self, layout: &VirtualLayout) -> f64 {
-        if layout.item_count() == 0 {
-            return 0.0;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VirtualScrollOffset(pub f64);
+
+impl From<(VirtualScrollTarget, &VirtualLayout)> for VirtualScrollOffset {
+    fn from((target_spec, layout): (VirtualScrollTarget, &VirtualLayout)) -> Self {
+        if layout.item_count == 0 {
+            return Self(0.0);
         }
-        let target = self.index.min(layout.item_count().saturating_sub(1));
+        let target = target_spec.index.min(layout.item_count.saturating_sub(1));
         let item_top = layout.item_offset(target);
-        let item_height = layout.item_height(target);
-        let viewport = if self.viewport_height.is_finite() && self.viewport_height > 0.0 {
-            self.viewport_height
-        } else {
-            0.0
-        };
-        let current = if self.current_scroll_top.is_finite() && self.current_scroll_top > 0.0 {
-            self.current_scroll_top
-        } else {
-            0.0
-        };
-        let max_scroll = (layout.total_height() - viewport).max(0.0);
-        let raw = match self.align {
+        let item_height = VirtualItemHeight::from((layout, target)).0;
+        let viewport =
+            if target_spec.viewport_height.is_finite() && target_spec.viewport_height > 0.0 {
+                target_spec.viewport_height
+            } else {
+                0.0
+            };
+        let current =
+            if target_spec.current_scroll_top.is_finite() && target_spec.current_scroll_top > 0.0 {
+                target_spec.current_scroll_top
+            } else {
+                0.0
+            };
+        let max_scroll = (f64::from(layout) - viewport).max(0.0);
+        let raw = match target_spec.align {
             VirtualScrollAlign::Start => item_top,
             VirtualScrollAlign::Center => item_top - ((viewport - item_height) * 0.5),
             VirtualScrollAlign::End => item_top + item_height - viewport,
@@ -267,6 +291,6 @@ impl VirtualScrollTarget {
                 }
             }
         };
-        raw.clamp(0.0, max_scroll)
+        Self(raw.clamp(0.0, max_scroll))
     }
 }

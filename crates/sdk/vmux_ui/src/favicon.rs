@@ -1,6 +1,6 @@
 use std::net::Ipv4Addr;
 
-use crate::agent_icon::{AgentIcon, AgentIconVariant};
+use crate::agent_icon::{AgentIcon, AgentIconDataUri, AgentIconVariant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 pub use components::{Favicon, GlobeIcon};
@@ -198,7 +198,7 @@ impl TryFrom<(FaviconUrl<'_>, &str, &str)> for ResolvedFavicon {
             .unwrap_or_default();
         let trimmed = favicon_url.trim();
         if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
-            if let Some(logo) = Logo::from_registry(trimmed) {
+            if let Ok(logo) = <&'static Logo>::try_from(trimmed) {
                 return Ok(Self(logo.source()));
             }
             let lower = trimmed.to_ascii_lowercase();
@@ -272,18 +272,10 @@ impl FaviconSource {
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {
-        AgentIcon::from_id(agent_id)
-            .map(|icon| icon.data_uri(AgentIconVariant::Color))
+        AgentIcon::try_from(agent_id)
+            .ok()
+            .map(|icon| AgentIconDataUri::from((icon, AgentIconVariant::Color)).0)
             .or_else(|| Logo::of(agent_id).map(Logo::source))
-    }
-
-    pub fn registry(source: &str) -> Option<String> {
-        Logo::from_registry(source).map(Logo::source)
-    }
-
-    pub fn is_theme_icon(source: &str) -> bool {
-        source.starts_with("https://cdn.agentclientprotocol.com/registry/")
-            && source.ends_with(".svg")
     }
 
     pub fn vmux(url: &str) -> Option<String> {
@@ -328,8 +320,13 @@ mod components {
         let img_class = class.unwrap_or_else(|| DEFAULT_FAVICON_CLASS.to_string());
         let globe_class = globe_class.unwrap_or_else(|| DEFAULT_GLOBE_CLASS.to_string());
         let src = FaviconSource::resolve(&favicon_url, &url, &scheme);
-        let is_theme_icon = FaviconSource::is_theme_icon(&favicon_url)
-            || src.as_deref().is_some_and(FaviconSource::is_theme_icon);
+        let is_theme_icon = (favicon_url
+            .starts_with("https://cdn.agentclientprotocol.com/registry/")
+            && favicon_url.ends_with(".svg"))
+            || src.as_deref().is_some_and(|source| {
+                source.starts_with("https://cdn.agentclientprotocol.com/registry/")
+                    && source.ends_with(".svg")
+            });
         let img_class = if is_theme_icon {
             format!("{img_class} dark:invert")
         } else {
@@ -461,7 +458,7 @@ mod tests {
     fn agent_maps_vibe() {
         assert_eq!(
             FaviconSource::agent("mistral-vibe"),
-            Some(AgentIcon::Mistral.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Mistral, AgentIconVariant::Color)).0)
         );
     }
 
@@ -469,7 +466,7 @@ mod tests {
     fn agent_maps_claude() {
         assert_eq!(
             FaviconSource::agent("claude-acp"),
-            Some(AgentIcon::Claude.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Claude, AgentIconVariant::Color)).0)
         );
     }
 
@@ -477,7 +474,7 @@ mod tests {
     fn agent_maps_codex() {
         assert_eq!(
             FaviconSource::agent("codex-acp"),
-            Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Codex, AgentIconVariant::Color)).0)
         );
     }
 
@@ -592,7 +589,7 @@ mod tests {
     fn agent_maps_gemini() {
         assert_eq!(
             FaviconSource::agent("gemini"),
-            Some(AgentIcon::Gemini.data_uri(AgentIconVariant::Color))
+            Some(AgentIconDataUri::from((AgentIcon::Gemini, AgentIconVariant::Color)).0)
         );
     }
 

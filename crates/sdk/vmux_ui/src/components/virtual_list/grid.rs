@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-use super::layout::{VirtualLayout, VirtualRange};
+use super::layout::{VirtualItemHeight, VirtualLayout, VirtualRange};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GridVirtualRange {
@@ -54,8 +54,8 @@ pub fn VirtualGrid(
     let mut last_range = use_signal(|| None::<GridVirtualRange>);
 
     let grid = GridVirtualizer {
-        rows: VirtualLayout::fixed(row_count, row_height, row_overscan),
-        cols: VirtualLayout::fixed(col_count, col_width, col_overscan),
+        rows: VirtualLayout::from((row_count, row_height, row_overscan)),
+        cols: VirtualLayout::from((col_count, col_width, col_overscan)),
     };
     let active_height = {
         let value = measured_height();
@@ -90,7 +90,7 @@ pub fn VirtualGrid(
     let mut cells = Vec::with_capacity(row_len.saturating_mul(col_len));
     for row in range.rows.start..range.rows.end {
         let offset_top = grid.rows.item_offset(row);
-        let height = grid.rows.item_height(row);
+        let height = VirtualItemHeight::from((&grid.rows, row)).0;
         for col in range.cols.start..range.cols.end {
             cells.push(GridVirtualCell {
                 row,
@@ -98,7 +98,7 @@ pub fn VirtualGrid(
                 offset_top,
                 offset_left: grid.cols.item_offset(col),
                 height,
-                width: grid.cols.item_height(col),
+                width: VirtualItemHeight::from((&grid.cols, col)).0,
             });
         }
     }

@@ -8,7 +8,7 @@ use crate::components::popup::Dismissal;
 use crate::components::prompt_box::{PromptBox, PromptMenuRow, PromptPopup, PromptPopupPlacement};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
-use crate::ime::use_ime_guard;
+use crate::ime::{ImeInput, use_ime_guard};
 
 pub const PROMPT_INPUT_ID: &str = "vmux-prompt-input";
 
@@ -123,7 +123,7 @@ pub fn PromptComposer(
                         class: "max-w-56",
                         button {
                             r#type: "button",
-                            class: PromptMenuRow::class(false),
+                            class: String::from(PromptMenuRow { at_cursor: false }),
                             onmousedown: move |event| event.prevent_default(),
                             onclick: move |_| {
                                 add_menu_open.set(false);
@@ -134,7 +134,7 @@ pub fn PromptComposer(
                         }
                         button {
                             r#type: "button",
-                            class: PromptMenuRow::class(false),
+                            class: String::from(PromptMenuRow { at_cursor: false }),
                             onmousedown: move |event| event.prevent_default(),
                             onclick: move |_| {
                                 add_menu_open.set(false);
@@ -234,7 +234,7 @@ pub fn PromptComposer(
                                 if field_disabled {
                                     return;
                                 }
-                                if let Some(value) = ime.input(event.value()) {
+                                if let Some(value) = ImeInput::from((ime, event.value())).0 {
                                     on_input.call(value);
                                 }
                             },
@@ -250,7 +250,7 @@ pub fn PromptComposer(
                                 if field_disabled {
                                     return;
                                 }
-                                if let Some(value) = ime.commit_input() {
+                                if let Some(value) = ImeInput::from(ime).0 {
                                     on_input.call(value);
                                 }
                             },

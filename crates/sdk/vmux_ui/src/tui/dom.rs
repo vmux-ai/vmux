@@ -34,6 +34,12 @@ pub struct TuiDom {
 
 pub(crate) struct TuiDomMut<'a>(pub(crate) &'a mut TuiDom);
 
+impl From<&TuiDom> for Option<ElementId> {
+    fn from(dom: &TuiDom) -> Self {
+        dom.focused
+    }
+}
+
 impl TuiDom {
     pub fn mount_with_palette(
         component: TuiPageComponent,
@@ -65,10 +71,6 @@ impl TuiDom {
 
     pub fn host(&self) -> &Rc<TuiPageHost> {
         &self.host
-    }
-
-    pub fn focused(&self) -> Option<ElementId> {
-        self.focused
     }
 
     pub fn deliver_host_bytes(&self, id: &str, bytes: &[u8]) -> bool {

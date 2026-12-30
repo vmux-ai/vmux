@@ -20,28 +20,25 @@ impl Wake for ChannelWaker {
     }
 }
 
+#[derive(Default)]
 pub struct TuiRunner {
-    options: TerminalOptions,
-}
-
-impl Default for TuiRunner {
-    fn default() -> Self {
-        Self::new(TerminalOptions::default())
-    }
+    pub options: TerminalOptions,
 }
 
 impl TuiRunner {
     const ANIMATION_INTERVAL: Duration = Duration::from_millis(80);
     const IDLE_POLL_TIMEOUT: Duration = Duration::from_secs(1);
+}
 
-    pub fn new(options: TerminalOptions) -> Self {
-        Self { options }
-    }
+pub struct TuiRunOutcome(pub AppExit);
 
-    pub fn run(self, mut app: App) -> Result<AppExit, TerminalError> {
+impl TryFrom<(TuiRunner, App)> for TuiRunOutcome {
+    type Error = TerminalError;
+
+    fn try_from((runner, mut app): (TuiRunner, App)) -> Result<Self, Self::Error> {
         let (wake_tx, wake_rx) = mpsc::sync_channel::<()>(64);
         let waker = Waker::from(Arc::new(ChannelWaker(wake_tx)));
-        let driver = TerminalDriver::try_from((self.options, waker.clone()))?;
+        let driver = TerminalDriver::try_from((runner.options, waker.clone()))?;
 
         app.finish();
         app.cleanup();
@@ -52,7 +49,7 @@ impl TuiRunner {
             app.update();
             if let Some(exit) = app.should_exit() {
                 app.world_mut().remove_non_send::<TerminalDriver>();
-                return Ok(exit);
+                return Ok(Self(exit));
             }
             let animated = app
                 .world_mut()
@@ -60,9 +57,9 @@ impl TuiRunner {
                 .iter(app.world())
                 .any(|active| active.0);
             let wait = if animated {
-                Self::ANIMATION_INTERVAL
+                TuiRunner::ANIMATION_INTERVAL
             } else {
-                Self::IDLE_POLL_TIMEOUT
+                TuiRunner::IDLE_POLL_TIMEOUT
             };
             let _ = wake_rx.recv_timeout(wait);
             while wake_rx.try_recv().is_ok() {}

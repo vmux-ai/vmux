@@ -1,10 +1,10 @@
 use super::*;
-use crate::scroll::ScrollPreload;
+use crate::scroll::{PreloadDecision, PreloadThreshold, ScrollPreload};
 
 #[test]
 fn fixed_layout_windows_with_overscan_and_clamps_bounds() {
-    let layout = VirtualLayout::fixed(100, 40.0, 2);
-    assert_eq!(layout.total_height(), 4000.0);
+    let layout = VirtualLayout::from((100, 40.0, 2));
+    assert_eq!(f64::from(&layout), 4000.0);
 
     let top = layout.visible_range(0.0, 200.0);
     assert_eq!(top.start, 0);
@@ -27,9 +27,8 @@ fn fixed_layout_windows_with_overscan_and_clamps_bounds() {
 
 #[test]
 fn variable_layout_tracks_measured_heights_accurately() {
-    let layout =
-        VirtualLayout::variable(5, 40.0, 1, vec![Some(100.0), None, Some(80.0), None, None]);
-    assert_eq!(layout.total_height(), 300.0);
+    let layout = VirtualLayout::from((5, 40.0, 1, vec![Some(100.0), None, Some(80.0), None, None]));
+    assert_eq!(f64::from(&layout), 300.0);
     assert_eq!(layout.item_offset(1), 100.0);
     assert_eq!(layout.item_offset(2), 140.0);
     assert_eq!(layout.item_offset(3), 220.0);
@@ -46,7 +45,7 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
     let measured: Vec<Option<f64>> = (0..count)
         .map(|i| Some(24.0 + ((i * 37) % 91) as f64))
         .collect();
-    let mut layout = VirtualLayout::variable(count, 32.0, 3, measured.clone());
+    let mut layout = VirtualLayout::from((count, 32.0, 3, measured.clone()));
 
     let mut expected_prefix = Vec::with_capacity(count + 1);
     expected_prefix.push(0.0_f64);
@@ -55,7 +54,7 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
         expected_prefix.push(prev + h.unwrap());
     }
 
-    assert!((layout.total_height() - expected_prefix[count]).abs() < 1e-6);
+    assert!((f64::from(&layout) - expected_prefix[count]).abs() < 1e-6);
     for probe in [0, 1, 7, 128, 1024, 5432, 9999, 11_999, 12_000] {
         assert!(
             (layout.item_offset(probe) - expected_prefix[probe]).abs() < 1e-6,
@@ -65,13 +64,13 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
 
     for probe in [0, 1, 63, 500, 4321, 9876, 11_999] {
         let mid_offset = expected_prefix[probe] + 0.5;
-        assert_eq!(layout.index_at_offset(mid_offset), probe);
+        assert_eq!(VirtualIndex::from((&layout, mid_offset)).0, probe);
     }
 
-    let delta = layout.measure_item(500, 200.0, expected_prefix[500] + 100.0);
+    let delta = VirtualScrollDelta::from((&mut layout, 500, 200.0, expected_prefix[500] + 100.0)).0;
     let old_h = measured[500].unwrap();
     assert!((delta - (200.0 - old_h)).abs() < 1e-6);
-    assert!((layout.total_height() - (expected_prefix[count] + delta)).abs() < 1e-6);
+    assert!((f64::from(&layout) - (expected_prefix[count] + delta)).abs() < 1e-6);
     assert!((layout.item_offset(501) - (expected_prefix[501] + delta)).abs() < 1e-6);
 
     let range = layout.visible_range(expected_prefix[8000] + delta, 400.0);
@@ -81,51 +80,55 @@ fn fenwick_tree_handles_ten_thousand_variable_rows_accurately() {
 
 #[test]
 fn above_viewport_resize_returns_scroll_anchor_delta_and_below_returns_zero() {
-    let mut layout = VirtualLayout::fixed(50, 40.0, 2);
+    let mut layout = VirtualLayout::from((50, 40.0, 2));
 
-    let below_delta = layout.measure_item(10, 120.0, 200.0);
+    let below_delta = VirtualScrollDelta::from((&mut layout, 10, 120.0, 200.0)).0;
     assert_eq!(below_delta, 0.0);
-    assert_eq!(layout.item_height(10), 120.0);
+    assert_eq!(VirtualItemHeight::from((&layout, 10)).0, 120.0);
 
-    let at_top_delta = layout.measure_item(0, 90.0, 0.0);
+    let at_top_delta = VirtualScrollDelta::from((&mut layout, 0, 90.0, 0.0)).0;
     assert_eq!(at_top_delta, 0.0);
-    assert_eq!(layout.item_height(0), 90.0);
+    assert_eq!(VirtualItemHeight::from((&layout, 0)).0, 90.0);
 
-    let above_expand = layout.measure_item(2, 100.0, 300.0);
+    let above_expand = VirtualScrollDelta::from((&mut layout, 2, 100.0, 300.0)).0;
     assert_eq!(above_expand, 60.0);
 
-    let above_shrink = layout.measure_item(2, 30.0, 360.0);
+    let above_shrink = VirtualScrollDelta::from((&mut layout, 2, 30.0, 360.0)).0;
     assert_eq!(above_shrink, -70.0);
     assert_eq!(
-        (360.0 + above_shrink).clamp(0.0, (layout.total_height() - 200.0).max(0.0)),
+        (360.0 + above_shrink).clamp(0.0, (f64::from(&layout) - 200.0).max(0.0)),
         290.0
     );
 }
 
 #[test]
 fn top_prepend_shifts_measured_heights_and_returns_exact_scroll_anchor_delta() {
-    let mut layout = VirtualLayout::fixed(10, 40.0, 2);
-    assert_eq!(layout.measure_item(1, 100.0, 0.0), 0.0);
-    assert_eq!(layout.item_height(1), 100.0);
+    let mut layout = VirtualLayout::from((10, 40.0, 2));
+    assert_eq!(
+        VirtualScrollDelta::from((&mut layout, 1, 100.0, 0.0)).0,
+        0.0
+    );
+    assert_eq!(VirtualItemHeight::from((&layout, 1)).0, 100.0);
 
-    let delta = layout.prepend_items(3, &[Some(50.0), None, Some(70.0)]);
+    let delta =
+        VirtualScrollDelta::from((&mut layout, 3, [Some(50.0), None, Some(70.0)].as_slice())).0;
     assert_eq!(delta, 160.0);
-    assert_eq!(layout.item_count(), 13);
-    assert_eq!(layout.item_height(0), 50.0);
-    assert_eq!(layout.item_height(1), 40.0);
-    assert_eq!(layout.item_height(2), 70.0);
-    assert_eq!(layout.item_height(4), 100.0);
+    assert_eq!(layout.item_count, 13);
+    assert_eq!(VirtualItemHeight::from((&layout, 0)).0, 50.0);
+    assert_eq!(VirtualItemHeight::from((&layout, 1)).0, 40.0);
+    assert_eq!(VirtualItemHeight::from((&layout, 2)).0, 70.0);
+    assert_eq!(VirtualItemHeight::from((&layout, 4)).0, 100.0);
 
-    let mut fixed = VirtualLayout::fixed(5, 30.0, 1);
-    let fixed_delta = fixed.prepend_items(4, &[]);
+    let mut fixed = VirtualLayout::from((5, 30.0, 1));
+    let fixed_delta = VirtualScrollDelta::from((&mut fixed, 4, [].as_slice())).0;
     assert_eq!(fixed_delta, 120.0);
-    assert_eq!(fixed.item_count(), 9);
-    assert_eq!(fixed.total_height(), 270.0);
+    assert_eq!(fixed.item_count, 9);
+    assert_eq!(f64::from(&fixed), 270.0);
 }
 
 #[test]
 fn sticky_header_extraction_keeps_active_header_mounted_and_computes_push_offset() {
-    let layout = VirtualLayout::fixed(40, 40.0, 1);
+    let layout = VirtualLayout::from((40, 40.0, 1));
     let sticky = [0usize, 10, 25];
 
     let far_in_first = ExtractedVirtualRange::from(VirtualRangePlan {
@@ -163,7 +166,7 @@ fn sticky_header_extraction_keeps_active_header_mounted_and_computes_push_offset
 
 #[test]
 fn focus_pinning_keeps_indices_mounted_outside_overscan_and_deduplicates() {
-    let layout = VirtualLayout::fixed(100, 30.0, 1);
+    let layout = VirtualLayout::from((100, 30.0, 1));
     let (extracted, rows) = VirtualRangePlan {
         layout: &layout,
         scroll_top: 900.0,
@@ -191,91 +194,115 @@ fn focus_pinning_keeps_indices_mounted_outside_overscan_and_deduplicates() {
 
 #[test]
 fn empty_layout_returns_zero_range_and_zero_scroll_offset() {
-    let layout = VirtualLayout::fixed(0, 40.0, 3);
+    let layout = VirtualLayout::from((0, 40.0, 3));
     assert_eq!(layout.visible_range(50.0, 200.0), VirtualRange::default());
     assert_eq!(
-        VirtualScrollTarget {
-            index: 0,
-            current_scroll_top: 50.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Center,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 0,
+                current_scroll_top: 50.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Center,
+            },
+            &layout,
+        ))
+        .0,
         0.0
     );
 }
 
 #[test]
 fn scroll_offset_respects_all_alignments_including_auto_and_clamps() {
-    let layout = VirtualLayout::fixed(20, 50.0, 2);
+    let layout = VirtualLayout::from((20, 50.0, 2));
     assert_eq!(
-        VirtualScrollTarget {
-            index: 4,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Start,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Start,
+            },
+            &layout,
+        ))
+        .0,
         200.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 4,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Center,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Center,
+            },
+            &layout,
+        ))
+        .0,
         125.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 4,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::End,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::End,
+            },
+            &layout,
+        ))
+        .0,
         50.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 4,
-            current_scroll_top: 150.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Auto,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 4,
+                current_scroll_top: 150.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Auto,
+            },
+            &layout,
+        ))
+        .0,
         150.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 10,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Auto,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 10,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Auto,
+            },
+            &layout,
+        ))
+        .0,
         350.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 1,
-            current_scroll_top: 300.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Nearest,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 1,
+                current_scroll_top: 300.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Nearest,
+            },
+            &layout,
+        ))
+        .0,
         50.0
     );
     assert_eq!(
-        VirtualScrollTarget {
-            index: 19,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Start,
-        }
-        .resolve(&layout),
+        VirtualScrollOffset::from((
+            VirtualScrollTarget {
+                index: 19,
+                current_scroll_top: 0.0,
+                viewport_height: 200.0,
+                align: VirtualScrollAlign::Start,
+            },
+            &layout,
+        ))
+        .0,
         800.0
     );
 }
@@ -283,8 +310,8 @@ fn scroll_offset_respects_all_alignments_including_auto_and_clamps() {
 #[test]
 fn grid_virtualizer_computes_2d_ranges_cells_scroll_targets_and_resizes() {
     let mut grid = GridVirtualizer {
-        rows: VirtualLayout::fixed(100, 40.0, 1),
-        cols: VirtualLayout::fixed(50, 120.0, 1),
+        rows: VirtualLayout::from((100, 40.0, 1)),
+        cols: VirtualLayout::from((50, 120.0, 1)),
     };
     let range = GridVirtualRange {
         rows: grid.rows.visible_range(400.0, 200.0),
@@ -295,42 +322,57 @@ fn grid_virtualizer_computes_2d_ranges_cells_scroll_targets_and_resizes() {
     assert_eq!(range.cols.start, 4);
     assert_eq!(range.cols.end, 9);
 
-    let top = VirtualScrollTarget {
-        index: 20,
-        current_scroll_top: 0.0,
-        viewport_height: 200.0,
-        align: VirtualScrollAlign::Start,
-    }
-    .resolve(&grid.rows);
-    let left = VirtualScrollTarget {
-        index: 10,
-        current_scroll_top: 0.0,
-        viewport_height: 360.0,
-        align: VirtualScrollAlign::Start,
-    }
-    .resolve(&grid.cols);
+    let top = VirtualScrollOffset::from((
+        VirtualScrollTarget {
+            index: 20,
+            current_scroll_top: 0.0,
+            viewport_height: 200.0,
+            align: VirtualScrollAlign::Start,
+        },
+        &grid.rows,
+    ))
+    .0;
+    let left = VirtualScrollOffset::from((
+        VirtualScrollTarget {
+            index: 10,
+            current_scroll_top: 0.0,
+            viewport_height: 360.0,
+            align: VirtualScrollAlign::Start,
+        },
+        &grid.cols,
+    ))
+    .0;
     assert_eq!(top, 800.0);
     assert_eq!(left, 1200.0);
 
-    assert_eq!(grid.rows.measure_item(2, 80.0, 400.0), 40.0);
-    assert_eq!(grid.cols.measure_item(1, 200.0, 600.0), 80.0);
+    assert_eq!(
+        VirtualScrollDelta::from((&mut grid.rows, 2, 80.0, 400.0)).0,
+        40.0
+    );
+    assert_eq!(
+        VirtualScrollDelta::from((&mut grid.cols, 1, 200.0, 600.0)).0,
+        80.0
+    );
 }
 
 #[test]
 fn scroll_preload_enforces_threshold_and_has_more_and_loading_guards() {
-    let preload = ScrollPreload::new(2, 200);
-    assert_eq!(preload.threshold(150.0), 300.0);
-    assert_eq!(preload.threshold(50.0), 200.0);
+    let preload = ScrollPreload {
+        viewports: 2,
+        minimum: 200,
+    };
+    assert_eq!(PreloadThreshold::from((preload, 150.0)).0, 300.0);
+    assert_eq!(PreloadThreshold::from((preload, 50.0)).0, 200.0);
 
-    assert!(preload.should_load(1700.0, 200.0, 2200.0, true, false));
-    assert!(!preload.should_load(500.0, 200.0, 2200.0, true, false));
-    assert!(!preload.should_load(1700.0, 200.0, 2200.0, false, false));
-    assert!(!preload.should_load(1700.0, 200.0, 2200.0, true, true));
+    assert!(PreloadDecision::from((preload, 1700.0, 200.0, 2200.0, true, false)).0);
+    assert!(!PreloadDecision::from((preload, 500.0, 200.0, 2200.0, true, false)).0);
+    assert!(!PreloadDecision::from((preload, 1700.0, 200.0, 2200.0, false, false)).0);
+    assert!(!PreloadDecision::from((preload, 1700.0, 200.0, 2200.0, true, true)).0);
 
-    assert!(preload.should_load_start(150.0, 100.0, true, false));
-    assert!(!preload.should_load_start(400.0, 100.0, true, false));
-    assert!(!preload.should_load_start(50.0, 100.0, false, false));
-    assert!(!preload.should_load_start(50.0, 100.0, true, true));
+    assert!(PreloadDecision::from((preload, 150.0, 100.0, true, false)).0);
+    assert!(!PreloadDecision::from((preload, 400.0, 100.0, true, false)).0);
+    assert!(!PreloadDecision::from((preload, 50.0, 100.0, false, false)).0);
+    assert!(!PreloadDecision::from((preload, 50.0, 100.0, true, true)).0);
 }
 
 #[component]

@@ -401,29 +401,26 @@ fn narrow_addresses_hide_whole_directories_and_keep_the_filename() {
         widths.insert(crumb.entry.path.clone(), width);
     }
     assert_eq!(
-        PathVisibility {
+        usize::from(&PathVisibility {
             paths: &paths,
             available: 320.0,
             widths: &widths,
-        }
-        .start(),
+        }),
         0
     );
     assert_eq!(
-        PathVisibility {
+        usize::from(&PathVisibility {
             paths: &paths,
             available: 240.0,
             widths: &widths,
-        }
-        .start(),
+        }),
         2
     );
-    let start = PathVisibility {
+    let start = usize::from(&PathVisibility {
         paths: &paths,
         available: 120.0,
         widths: &widths,
-    }
-    .start();
+    });
     assert_eq!(
         paths[start..]
             .iter()

@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::components::a11y::{RovingOrientation, RovingTabindex};
+use crate::components::a11y::{RovingNext, RovingOrientation, RovingTabindex};
 use crate::components::kbd::Kbd;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -52,8 +52,7 @@ pub fn ActionMenu(
         {
             return Some(index);
         }
-        let mask: Vec<bool> = list.iter().map(|item| !item.disabled).collect();
-        RovingTabindex::first_enabled(&mask)
+        list.iter().position(|item| !item.disabled)
     };
     let current_active = resolve_active(&visible, active_index());
     let placeholder = if search_placeholder.is_empty() {
@@ -93,8 +92,12 @@ pub fn ActionMenu(
         }
         let mask: Vec<bool> = nav_items.iter().map(|item| !item.disabled).collect();
         let current = resolve_active(&nav_items, active_index());
-        let roving = RovingTabindex::new(RovingOrientation::Vertical, true, false);
-        if let Some(next) = roving.next_index(&mask, current, &key) {
+        let roving = RovingTabindex {
+            orientation: RovingOrientation::Vertical,
+            wrap: true,
+            rtl: false,
+        };
+        if let Some(next) = RovingNext::from((roving, mask.as_slice(), current, &key)).0 {
             event.prevent_default();
             event.stop_propagation();
             active_index.set(Some(next));
