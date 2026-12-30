@@ -5,12 +5,11 @@ use super::bars::{ByteSize, DurationFormat, FrameSpinner};
 use super::{Mascot, TerminalMode, TerminalModeOps};
 use crate::tui_theme::{Rgb, TextMeasure, Theme};
 
-#[derive(Clone, Copy)]
-pub(crate) struct ProgressRenderer(pub(crate) TerminalMode);
+pub(crate) struct ProgressRenderer(pub(crate) String);
 
-impl ProgressRenderer {
-    pub(crate) fn step_banner(self, completed: usize, total: usize, step_name: &str) -> String {
-        let theme = TerminalModeOps(self.0).theme();
+impl From<(TerminalMode, usize, usize, &str)> for ProgressRenderer {
+    fn from((mode, completed, total, step_name): (TerminalMode, usize, usize, &str)) -> Self {
+        let theme = TerminalModeOps(mode).theme();
         let badge = if total > 0 {
             let current = (completed + 1).min(total);
             theme.primary(&format!("[{current}/{total}]"))
@@ -18,28 +17,30 @@ impl ProgressRenderer {
             theme.primary("▸")
         };
         let quip: &str = Mascot::from(step_name).into();
-        format!(
+        Self(format!(
             "{}\n{}  {badge} {}  {}\n",
             theme.muted("│"),
             theme.muted("├"),
             theme.bold(step_name),
             theme.muted(quip)
-        )
+        ))
     }
+}
 
-    pub(crate) fn step_fail_line(self, step_name: &str, elapsed: Duration) -> String {
-        let theme = TerminalModeOps(self.0).theme();
+impl From<(TerminalMode, &str, Duration)> for ProgressRenderer {
+    fn from((mode, step_name, elapsed): (TerminalMode, &str, Duration)) -> Self {
+        let theme = TerminalModeOps(mode).theme();
         let red = theme.palette.red;
         let (node, styled_name) = if theme.color {
-            (
-                format!("\x1b[38;2;{};{};{}m✗\x1b[0m", red.0, red.1, red.2),
-                format!("\x1b[38;2;{};{};{}m{step_name}\x1b[0m", red.0, red.1, red.2),
-            )
+            (format!("{red}✗\x1b[0m"), format!("{red}{step_name}\x1b[0m"))
         } else {
             ("✗".to_owned(), step_name.to_owned())
         };
         let timer = theme.muted(&DurationFormat(elapsed).to_string());
-        format!("{}  {node} {styled_name}  {timer}\n", theme.muted("│"))
+        Self(format!(
+            "{}  {node} {styled_name}  {timer}\n",
+            theme.muted("│")
+        ))
     }
 }
 
@@ -168,7 +169,11 @@ impl<'a>
         let active_status = match active_label {
             None => theme.muted(fallback_status),
             Some(label) => {
-                let mut out = theme.gold(label);
+                let mut out = if theme.color {
+                    format!("{}{label}\x1b[0m", theme.palette.gold)
+                } else {
+                    label.to_owned()
+                };
                 if let Some(detail) = active_detail {
                     let banner = active_elapsed.is_some();
                     let sep = if include_elapsed && banner { " " } else { "  " };

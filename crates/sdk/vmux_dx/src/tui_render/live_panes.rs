@@ -22,7 +22,8 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
         }
         let (theme, p) = (r.theme, r.theme.palette);
         let style_state = |state: LiveStepState, text: &str| match state {
-            LiveStepState::Done => theme.green(text),
+            LiveStepState::Done if theme.color => format!("{}{text}\x1b[0m", p.green),
+            LiveStepState::Done => text.to_owned(),
             LiveStepState::Running => theme.primary(text),
             LiveStepState::Failed if theme.color => {
                 format!(
@@ -52,7 +53,7 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
             let step_num = start + offset + 1;
             let last = step_num == r.steps.len();
             let (glyph, label) = match state {
-                LiveStepState::Done => (theme.green("✓"), theme.muted(name)),
+                LiveStepState::Done => (style_state(*state, "✓"), theme.muted(name)),
                 LiveStepState::Running => (
                     theme.primary(FrameSpinner(r.frame).into()),
                     theme.bold(name),
@@ -148,10 +149,15 @@ impl From<LiveStatusBars<'_>> for String {
         let follow_label = if bars.follow_logs { "pause" } else { "follow" };
         let zoom_tag = if bars.zoomed { " · ZOOM" } else { "" };
         if bars.embedded_page {
+            let zoom_styled = if theme.color {
+                format!("{}{zoom_tag}\x1b[0m", p.gold)
+            } else {
+                zoom_tag.to_owned()
+            };
             let text = format!(
                 " {}{}  {}  {}  {}  {}  {}",
                 theme.muted(&elapsed),
-                theme.gold(zoom_tag),
+                zoom_styled,
                 theme.muted("^O collapse"),
                 theme.muted("z zoom"),
                 theme.muted("Tab pane"),
@@ -259,7 +265,11 @@ impl From<LogsPaneRenderer<'_>> for Vec<String> {
                         line.clone()
                     }
                 } else if line.contains("warning") {
-                    theme.gold(line)
+                    if theme.color {
+                        format!("{}{line}\x1b[0m", p.gold)
+                    } else {
+                        line.clone()
+                    }
                 } else if theme.color {
                     format!("\x1b[38;2;{};{};{}m{line}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
                 } else {

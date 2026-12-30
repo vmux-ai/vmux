@@ -23,25 +23,27 @@ pub(super) struct TerminalIo<'w, 's> {
 impl TerminalIo<'_, '_> {
     pub(super) fn write_stdout(&mut self, text: &str) {
         self.clear_transient();
-        FrameOutput::write_stdout(text);
+        let _ = FrameOutput::from((text, true));
     }
 
     pub(super) fn write_stderr(&mut self, text: &str) {
         self.clear_transient();
-        FrameOutput::write_stderr(text);
+        let _ = FrameOutput::from((text, false));
     }
 
     pub(super) fn draw_transient(&mut self, block: &str) {
         if self.writer.transient_lines > 0 && block == self.writer.last_transient {
             return;
         }
-        let lines = FrameOutput::write_transient(block, self.writer.transient_lines).max(1);
+        let lines = FrameOutput::from((block, self.writer.transient_lines, true))
+            .0
+            .max(1);
         (self.writer.transient_lines, self.writer.last_transient) = (lines, block.to_owned());
     }
 
     pub(super) fn clear_transient(&mut self) {
         if self.writer.transient_lines > 0 {
-            FrameOutput::clear_transient(self.writer.transient_lines);
+            let _ = FrameOutput::from((self.writer.transient_lines, true));
             (self.writer.transient_lines, self.writer.last_transient) = (0, String::new());
         }
     }
@@ -64,7 +66,7 @@ impl TerminalIo<'_, '_> {
         }
         self.deactivate();
         let (s, w) = (&mut self.session.0, self.wake.as_ref());
-        (s.guard, s.alt_screen) = (Some(RawTerminalGuard::new(alt_screen)?), alt_screen);
+        (s.guard, s.alt_screen) = (Some(RawTerminalGuard::try_from(alt_screen)?), alt_screen);
         s.poller_stop = w.map(|w| Self::spawn_loop(w.0.clone(), true));
         Ok(())
     }
@@ -75,7 +77,7 @@ impl TerminalIo<'_, '_> {
             stop.store(true, Ordering::Release);
         }
         if s.inline_lines > 0 {
-            FrameOutput::clear_inline(s.inline_lines);
+            let _ = FrameOutput::from((s.inline_lines, false));
         }
         (s.inline_lines, s.guard, s.reader) = (0, None, KeyReader::new());
         s.last_frame.clear();
@@ -83,14 +85,14 @@ impl TerminalIo<'_, '_> {
 
     pub(super) fn poll_keys(&mut self) -> io::Result<Vec<CockpitInput>> {
         match self.session.0.guard.is_some() {
-            true => self.session.0.reader.drain(),
+            true => Vec::try_from(&mut self.session.0.reader),
             false => Ok(Vec::new()),
         }
     }
 
     pub(super) fn flush_screen(&mut self, frame: &str) {
         if frame != self.session.0.last_frame {
-            FrameOutput::write_screen(frame);
+            let _ = FrameOutput::from(frame);
             self.session.0.last_frame = frame.to_owned();
         }
     }
@@ -98,7 +100,7 @@ impl TerminalIo<'_, '_> {
     pub(super) fn flush_inline(&mut self, card: &str) {
         let s = &mut self.session.0;
         if card != s.last_frame {
-            s.inline_lines = FrameOutput::write_inline(card, s.inline_lines);
+            s.inline_lines = FrameOutput::from((card, s.inline_lines, false)).0;
             s.last_frame = card.to_owned();
         }
     }

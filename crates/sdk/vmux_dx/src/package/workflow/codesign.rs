@@ -79,7 +79,10 @@ fn scan_signatures(
             let Some(values) = values else {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Directory, directory),
+                    Purpose {
+                        kind: PurposeKind::Directory,
+                        entity: Some(directory),
+                    },
                     ReadDirectory(path.0.clone()),
                 )));
                 continue;
@@ -217,7 +220,10 @@ fn inspect_signatures(
                 if parent.parent() == entity {
                     commands.spawn(CaptureRequest::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Inspect, file),
+                        Purpose {
+                            kind: PurposeKind::Inspect,
+                            entity: Some(file),
+                        },
                         checkout,
                         settings,
                         "file",
@@ -321,7 +327,10 @@ fn sign(
             Ok(arguments) => {
                 commands.spawn(CaptureRequest::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Signature, target),
+                    Purpose {
+                        kind: PurposeKind::Signature,
+                        entity: Some(target),
+                    },
                     checkout,
                     settings,
                     "codesign",

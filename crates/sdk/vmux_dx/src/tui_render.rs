@@ -322,6 +322,7 @@ impl From<(CockpitProfile, isize)> for CockpitProfile {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct CockpitProfileOps(pub(crate) CockpitProfile);
 
 impl CockpitProfileOps {

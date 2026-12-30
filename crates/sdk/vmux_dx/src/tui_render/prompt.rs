@@ -11,9 +11,9 @@ impl From<(TerminalMode, &str, Option<&str>)> for CardRenderer {
             .clamp(56, 86)
             .saturating_sub(6)
             .max(24);
-        for chunk in TextWrap(message).lines(wrap) {
+        for chunk in Vec::<String>::from(TextWrap(message, wrap)) {
             let styled = if theme.color {
-                format!("\x1b[38;2;{};{};{}m{chunk}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
+                format!("{}{chunk}\x1b[0m", p.fg)
             } else {
                 chunk
             };
@@ -21,13 +21,17 @@ impl From<(TerminalMode, &str, Option<&str>)> for CardRenderer {
         }
         if let Some(hint) = hint {
             lines.push(String::new());
-            for (index, chunk) in TextWrap(hint)
-                .lines(wrap.saturating_sub(6))
+            for (index, chunk) in Vec::<String>::from(TextWrap(hint, wrap.saturating_sub(6)))
                 .into_iter()
                 .enumerate()
             {
                 if index == 0 {
-                    lines.push(format!("{} {}", theme.gold("try"), theme.muted(&chunk)));
+                    let try_label = if theme.color {
+                        format!("{}try\x1b[0m", p.gold)
+                    } else {
+                        "try".to_owned()
+                    };
+                    lines.push(format!("{try_label} {}", theme.muted(&chunk)));
                 } else {
                     lines.push(format!("    {}", theme.muted(&chunk)));
                 }

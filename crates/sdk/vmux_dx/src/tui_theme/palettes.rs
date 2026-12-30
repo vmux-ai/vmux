@@ -176,9 +176,9 @@ impl From<ThemePreset> for Palette {
         Self {
             bg,
             fg,
-            muted: bg.lift(fg, 66),
-            header: bg.lift(fg, 7),
-            surface: bg.lift(fg, 18),
+            muted: Rgb::from((bg, fg, 66, 100)),
+            header: Rgb::from((bg, fg, 7, 100)),
+            surface: Rgb::from((bg, fg, 18, 100)),
             primary: rgb(colors[2]),
             accent: rgb(colors[3]),
             gold: rgb(colors[4]),

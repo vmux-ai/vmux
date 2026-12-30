@@ -82,8 +82,10 @@ pub(super) struct RawTerminalGuard {
     alt_screen: bool,
 }
 
-impl RawTerminalGuard {
-    pub(super) fn new(alt_screen: bool) -> io::Result<Self> {
+impl TryFrom<bool> for RawTerminalGuard {
+    type Error = io::Error;
+
+    fn try_from(alt_screen: bool) -> io::Result<Self> {
         let terminal = crate::platform::EnteredRawTerminal::try_from(()).map(|value| value.0)?;
         let mut stderr = io::stderr().lock();
         if alt_screen {
@@ -201,18 +203,13 @@ impl Iterator for KeyReader {
     }
 }
 
-impl KeyReader {
-    pub(crate) fn new() -> Self {
-        Self {
-            pending: Vec::new(),
-            pending_since: None,
-        }
-    }
+impl TryFrom<&mut KeyReader> for Vec<CockpitInput> {
+    type Error = io::Error;
 
-    pub(super) fn drain(&mut self) -> io::Result<Vec<CockpitInput>> {
+    fn try_from(reader: &mut KeyReader) -> io::Result<Self> {
         let clock = Clock::real();
-        let mut out = Vec::new();
-        out.extend(&mut *self);
+        let mut out = Self::new();
+        out.extend(&mut *reader);
         loop {
             let mut buffer = [0u8; 64];
             let Some(count) = crate::platform::StdinNonblockingRead::try_from(&mut buffer[..])
@@ -223,30 +220,40 @@ impl KeyReader {
             if count == 0 {
                 break;
             }
-            let remaining = 256usize.saturating_sub(self.pending.len());
-            self.pending
+            let remaining = 256usize.saturating_sub(reader.pending.len());
+            reader
+                .pending
                 .extend_from_slice(&buffer[..count.min(remaining)]);
-            self.pending_since = Some(clock.now());
-            out.extend(&mut *self);
+            reader.pending_since = Some(clock.now());
+            out.extend(&mut *reader);
         }
-        if !self.pending.is_empty()
-            && self.pending_since.is_some_and(|since| {
+        if !reader.pending.is_empty()
+            && reader.pending_since.is_some_and(|since| {
                 clock.now().saturating_duration_since(since) >= Duration::from_millis(25)
             })
         {
-            while !self.pending.is_empty() {
+            while !reader.pending.is_empty() {
                 let (consumed, decoded) =
-                    <(usize, Option<CockpitInput>)>::from(EscapeSequence(&self.pending));
-                self.pending.drain(..consumed);
+                    <(usize, Option<CockpitInput>)>::from(EscapeSequence(&reader.pending));
+                reader.pending.drain(..consumed);
                 if let Some(input) = decoded {
                     out.push(input);
                 }
             }
         }
-        if self.pending.is_empty() {
-            self.pending_since = None;
+        if reader.pending.is_empty() {
+            reader.pending_since = None;
         }
         Ok(out)
+    }
+}
+
+impl KeyReader {
+    pub(crate) fn new() -> Self {
+        Self {
+            pending: Vec::new(),
+            pending_since: None,
+        }
     }
 
     #[cfg(test)]
@@ -294,7 +301,7 @@ impl Drop for RawTerminalSession {
             stop.store(true, Ordering::Release);
         }
         if self.inline_lines > 0 {
-            FrameOutput::clear_inline(self.inline_lines);
+            let _ = FrameOutput::from((self.inline_lines, false));
             self.inline_lines = 0;
         }
         self.guard = None;
@@ -303,37 +310,57 @@ impl Drop for RawTerminalSession {
     }
 }
 
-pub(super) struct FrameOutput(String);
+pub(super) struct FrameOutput(pub(super) usize);
 
-impl FrameOutput {
-    pub(super) fn write_transient(block: &str, previous_lines: usize) -> usize {
-        let mut out = String::from("\x1b[?2026h");
-        if previous_lines == 0 {
-            out.push_str("\x1b[?25l");
+impl From<(&str, usize, bool)> for FrameOutput {
+    fn from((content, previous_lines, transient): (&str, usize, bool)) -> Self {
+        let mut out = if transient {
+            String::from("\x1b[?2026h")
         } else {
-            if previous_lines > 1 {
-                out.push_str(&format!("\x1b[{}A", previous_lines - 1));
-            }
-            out.push('\r');
-        }
+            let mut buf = String::with_capacity(content.len() + 64);
+            buf.push_str("\x1b[?2026h");
+            buf
+        };
         let mut count = 0usize;
-        for (index, line) in block.split('\n').enumerate() {
-            if index > 0 {
-                out.push('\n');
+        if transient {
+            if previous_lines == 0 {
+                out.push_str("\x1b[?25l");
+            } else {
+                if previous_lines > 1 {
+                    out.push_str(&format!("\x1b[{}A", previous_lines - 1));
+                }
+                out.push('\r');
             }
-            out.push_str(line);
-            out.push_str("\x1b[K");
-            count += 1;
+            for (index, line) in content.split('\n').enumerate() {
+                if index > 0 {
+                    out.push('\n');
+                }
+                out.push_str(line);
+                out.push_str("\x1b[K");
+                count += 1;
+            }
+        } else {
+            if previous_lines > 0 {
+                out.push_str(&format!("\r\x1b[{previous_lines}A"));
+            }
+            for line in content.lines() {
+                out.push('\r');
+                out.push_str(line);
+                out.push_str("\x1b[K\n");
+                count += 1;
+            }
         }
         if count < previous_lines {
             out.push_str("\x1b[J");
         }
         out.push_str("\x1b[?2026l");
-        Self::write_stderr(&out);
-        count
+        let _ = Self::from((out.as_str(), false));
+        Self(count)
     }
+}
 
-    pub(super) fn write_screen(frame: &str) {
+impl From<&str> for FrameOutput {
+    fn from(frame: &str) -> Self {
         let mut out = String::with_capacity(frame.len() + 64);
         out.push_str("\x1b[?2026h\x1b[H");
         for (index, line) in frame.split('\n').enumerate() {
@@ -344,55 +371,39 @@ impl FrameOutput {
             out.push_str("\x1b[K");
         }
         out.push_str("\x1b[J\x1b[?2026l");
-        Self::write_stderr(&out);
+        Self::from((out.as_str(), false))
     }
+}
 
-    pub(super) fn write_inline(card: &str, previous_lines: usize) -> usize {
-        let mut out = String::with_capacity(card.len() + 64);
-        out.push_str("\x1b[?2026h");
-        if previous_lines > 0 {
-            out.push_str(&format!("\r\x1b[{previous_lines}A"));
+impl From<(&str, bool)> for FrameOutput {
+    fn from((text, stdout_target): (&str, bool)) -> Self {
+        if stdout_target {
+            let mut stdout = io::stdout().lock();
+            let _ = stdout
+                .write_all(text.as_bytes())
+                .and_then(|()| stdout.flush());
+        } else {
+            let mut stderr = io::stderr().lock();
+            let _ = stderr.write_all(text.as_bytes());
+            let _ = stderr.flush();
         }
-        let mut count = 0usize;
-        for line in card.lines() {
-            out.push('\r');
-            out.push_str(line);
-            out.push_str("\x1b[K\n");
-            count += 1;
-        }
-        if count < previous_lines {
-            out.push_str("\x1b[J");
-        }
-        out.push_str("\x1b[?2026l");
-        Self::write_stderr(&out);
-        count
+        Self(0)
     }
+}
 
-    pub(super) fn write_stdout(text: &str) {
-        let mut stdout = io::stdout().lock();
-        let _ = stdout
-            .write_all(text.as_bytes())
-            .and_then(|()| stdout.flush());
-    }
-
-    pub(super) fn write_stderr(text: &str) {
-        let frame = Self(text.to_owned());
-        let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(frame.0.as_bytes());
-        let _ = stderr.flush();
-    }
-
-    pub(super) fn clear_transient(lines: usize) {
-        let mut out = String::new();
-        if lines > 1 {
-            out.push_str(&format!("\x1b[{}A", lines - 1));
-        }
-        out.push_str("\r\x1b[J\x1b[?25h");
-        Self::write_stderr(&out);
-    }
-
-    pub(super) fn clear_inline(lines: usize) {
-        Self::write_stderr(&format!("\r\x1b[{lines}A\x1b[J"));
+impl From<(usize, bool)> for FrameOutput {
+    fn from((lines, transient): (usize, bool)) -> Self {
+        let out = if transient {
+            let mut buf = String::new();
+            if lines > 1 {
+                buf.push_str(&format!("\x1b[{}A", lines - 1));
+            }
+            buf.push_str("\r\x1b[J\x1b[?25h");
+            buf
+        } else {
+            format!("\r\x1b[{lines}A\x1b[J")
+        };
+        Self::from((out.as_str(), false))
     }
 }
 

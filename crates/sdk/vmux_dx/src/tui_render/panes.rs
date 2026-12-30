@@ -60,8 +60,10 @@ impl From<SideSheetPane<'_>> for Vec<String> {
         let end = (start + max_wt).min(pane.worktrees.len());
         for (index, (display, wt)) in pane.worktrees.iter().enumerate().take(end).skip(start) {
             let selected = index == pane.worktree_index;
-            let dot = if wt.dirty {
-                theme.gold("●")
+            let dot = if wt.dirty && theme.color {
+                format!("{}●\x1b[0m", p.gold)
+            } else if wt.dirty {
+                "●".to_owned()
             } else if selected {
                 theme.primary("●")
             } else {
@@ -75,10 +77,7 @@ impl From<SideSheetPane<'_>> for Vec<String> {
             let name = if selected {
                 theme.bold(display)
             } else if theme.color {
-                format!(
-                    "\x1b[38;2;{};{};{}m{display}\x1b[0m",
-                    p.fg.0, p.fg.1, p.fg.2
-                )
+                format!("{}{display}\x1b[0m", p.fg)
             } else {
                 (*display).to_owned()
             };
@@ -188,8 +187,10 @@ impl From<SpacesPane<'_>> for Vec<String> {
             } else {
                 " ".into()
             };
-            let dot = if wt.dirty {
-                theme.gold("●")
+            let dot = if wt.dirty && theme.color {
+                format!("{}●\x1b[0m", p.gold)
+            } else if wt.dirty {
+                "●".to_owned()
             } else if selected {
                 theme.primary("●")
             } else {
@@ -203,10 +204,7 @@ impl From<SpacesPane<'_>> for Vec<String> {
             let name = if selected {
                 theme.bold(display)
             } else if theme.color {
-                format!(
-                    "\x1b[38;2;{};{};{}m{display}\x1b[0m",
-                    p.fg.0, p.fg.1, p.fg.2
-                )
+                format!("{}{display}\x1b[0m", p.fg)
             } else {
                 (*display).to_owned()
             };
@@ -379,9 +377,15 @@ impl From<InspectorPane<'_>> for Vec<String> {
         ];
         if let Some((display, wt)) = selected_wt {
             let status = if wt.dirty {
-                theme.gold("modified")
+                if theme.color {
+                    format!("{}modified\x1b[0m", p.gold)
+                } else {
+                    "modified".to_owned()
+                }
+            } else if theme.color {
+                format!("{}clean\x1b[0m", p.green)
             } else {
-                theme.green("clean")
+                "clean".to_owned()
             };
             rows.push(format!(
                 "  {}  {}  {status}",

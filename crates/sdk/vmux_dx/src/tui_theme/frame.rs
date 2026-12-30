@@ -1,4 +1,4 @@
-use super::{TextMeasure, Theme};
+use super::{Rgb, TextMeasure, Theme};
 
 #[derive(Clone, Copy)]
 pub(crate) struct SplitLayout {
@@ -35,7 +35,7 @@ impl From<ThemeFrame<'_>> for Vec<String> {
         let edge_color = if frame.highlighted_edge {
             p.gold
         } else {
-            p.bg.lift(p.fg, 20)
+            Rgb::from((p.bg, p.fg, 20, 100))
         };
         let edge = if frame.theme.color {
             format!(
@@ -90,7 +90,7 @@ impl From<ThemePaneBox<'_>> for Vec<String> {
         let border = if pane.focused {
             p.primary
         } else {
-            p.bg.lift(p.fg, 24)
+            Rgb::from((p.bg, p.fg, 24, 100))
         };
         let style_border = |text: &str| {
             if pane.theme.color {

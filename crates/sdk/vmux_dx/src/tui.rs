@@ -214,8 +214,8 @@ pub(crate) struct Notice {
     pub text: String,
 }
 
-impl Notice {
-    pub(crate) fn stdout(root: Option<Entity>, text: impl Into<String>) -> Self {
+impl<S: Into<String>> From<(Option<Entity>, S)> for Notice {
+    fn from((root, text): (Option<Entity>, S)) -> Self {
         Self {
             root,
             tone: NoticeTone::Stdout,
@@ -261,11 +261,11 @@ impl HudSession {
         header_shown: bool,
     ) -> Self {
         let meta = HudCommandMeta::from((invocation, has_dispatch));
-        let branch = CliArgValue::from((invocation, "branch"))
+        let branch = CliArgValue::from((meta.invocation, "branch"))
             .0
-            .or_else(|| CliArgValue::from((invocation, "name")).0)
+            .or_else(|| CliArgValue::from((meta.invocation, "name")).0)
             .map(str::to_owned);
-        let profile = CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((meta.invocation, "build-profile"))
             .0
             .map(str::to_owned);
         Self {

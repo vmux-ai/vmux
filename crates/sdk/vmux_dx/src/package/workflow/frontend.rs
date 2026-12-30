@@ -254,7 +254,10 @@ fn scan_directories(
             let Some(data) = data else {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Directory, directory),
+                    Purpose {
+                        kind: PurposeKind::Directory,
+                        entity: Some(directory),
+                    },
                     ReadDirectory(path.0.clone()),
                 )));
                 continue;
@@ -296,7 +299,10 @@ fn hash_web(
             if owner.0 == entity {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Hash, file),
+                    Purpose {
+                        kind: PurposeKind::Hash,
+                        entity: Some(file),
+                    },
                     Hash(path.0.clone()),
                 )));
             }

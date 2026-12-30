@@ -56,8 +56,8 @@ pub struct Group {
     guard: GroupGuard,
 }
 
-impl Group {
-    pub(crate) fn new(pid: u32, slot: Option<usize>) -> Self {
+impl From<(u32, Option<usize>)> for Group {
+    fn from((pid, slot): (u32, Option<usize>)) -> Self {
         Self {
             guard: GroupGuard {
                 pid,
@@ -66,7 +66,9 @@ impl Group {
             },
         }
     }
+}
 
+impl Group {
     pub(crate) fn wait(
         &mut self,
         child: &mut Child,

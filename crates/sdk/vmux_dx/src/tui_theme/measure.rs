@@ -38,7 +38,11 @@ impl fmt::Display for TextMeasure<'_> {
                 }
                 continue;
             }
-            let w = TextTitle::char_width(ch);
+            let w = if ch.is_control() {
+                0
+            } else {
+                UnicodeWidthChar::width(ch).unwrap_or(0)
+            };
             if width + w > limit {
                 f.write_char('…')?;
                 if saw_ansi {
@@ -67,7 +71,11 @@ impl TextMeasure<'_> {
                 }
                 continue;
             }
-            width += TextTitle::char_width(ch);
+            width += if ch.is_control() {
+                0
+            } else {
+                UnicodeWidthChar::width(ch).unwrap_or(0)
+            };
         }
         width
     }
@@ -76,23 +84,19 @@ impl TextMeasure<'_> {
 #[derive(Clone, Copy)]
 pub(crate) struct TextTitle<'a>(pub(crate) &'a str);
 
-impl TextTitle<'_> {
-    pub(crate) fn char_width(ch: char) -> usize {
-        if ch.is_control() {
-            return 0;
-        }
-        UnicodeWidthChar::width(ch).unwrap_or(0)
-    }
-
-    pub(crate) fn fit_title(self, max_width: usize) -> String {
+impl fmt::Display for TextTitle<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Some(max_width) = f.precision() else {
+            return f.write_str(self.0);
+        };
         if max_width == 0 {
-            return String::new();
+            return Ok(());
         }
         if TextMeasure(self.0).display_width() <= max_width {
-            return self.0.to_owned();
+            return f.write_str(self.0);
         }
         if !self.0.contains('/') {
-            return format!("{:.max_width$}", TextMeasure(self.0));
+            return write!(f, "{:.max_width$}", TextMeasure(self.0));
         }
         let segments: Vec<&str> = self.0.split('/').filter(|seg| !seg.is_empty()).collect();
         if !segments.is_empty() {
@@ -110,11 +114,11 @@ impl TextTitle<'_> {
             }
             if !kept.is_empty() {
                 kept.reverse();
-                return format!("…/{}", kept.join("/"));
+                return write!(f, "…/{}", kept.join("/"));
             }
         }
         if max_width <= 1 {
-            return "…".to_owned();
+            return f.write_char('…');
         }
         let mut plain = String::with_capacity(self.0.len());
         let mut chars = self.0.chars().peekable();
@@ -134,7 +138,11 @@ impl TextTitle<'_> {
         let mut kept = Vec::new();
         let mut width = 0usize;
         for ch in plain.chars().rev() {
-            let w = Self::char_width(ch);
+            let w = if ch.is_control() {
+                0
+            } else {
+                UnicodeWidthChar::width(ch).unwrap_or(0)
+            };
             if width + w > limit {
                 break;
             }
@@ -142,11 +150,10 @@ impl TextTitle<'_> {
             width += w;
         }
         kept.reverse();
-        let mut out = String::with_capacity(kept.len() + 3);
-        out.push('…');
+        f.write_char('…')?;
         for ch in kept {
-            out.push(ch);
+            f.write_char(ch)?;
         }
-        out
+        Ok(())
     }
 }

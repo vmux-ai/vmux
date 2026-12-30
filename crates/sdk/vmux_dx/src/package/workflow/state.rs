@@ -216,13 +216,6 @@ impl Purpose {
     pub(super) fn new(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
-
-    pub(super) fn targeted(kind: PurposeKind, entity: Entity) -> Self {
-        Self {
-            kind,
-            entity: Some(entity),
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -155,7 +155,12 @@ fn render_prompt(
         }
         let theme = TerminalModeOps(**mode).theme();
         let p = theme.palette;
-        let gauge = BarRenderer(**mode).storage_gauge(prompt.free_bytes, prompt.cache_bytes, 16);
+        let gauge = String::from(BarRenderer {
+            mode: **mode,
+            free_bytes: prompt.free_bytes,
+            cache_bytes: prompt.cache_bytes,
+            width: 16,
+        });
         let apply_btn = if selection.0 {
             if theme.color {
                 format!(
@@ -194,10 +199,15 @@ fn render_prompt(
             ),
             format!(
                 "   {gauge}  {} free · {} caches",
-                theme.green(&format!(
-                    "{:.1} GiB",
-                    f64::from(ByteSize(prompt.free_bytes))
-                )),
+                if theme.color {
+                    format!(
+                        "{}{:.1} GiB\x1b[0m",
+                        p.green,
+                        f64::from(ByteSize(prompt.free_bytes))
+                    )
+                } else {
+                    format!("{:.1} GiB", f64::from(ByteSize(prompt.free_bytes)))
+                },
                 theme.muted(&format!(
                     "{:.1} GiB",
                     f64::from(ByteSize(prompt.cache_bytes))
@@ -353,7 +363,11 @@ impl From<CockpitBars<'_>> for [String; 2] {
             }
         }
         let zoom = if bars.zoomed {
-            format!("  {}", theme.gold("zoom"))
+            if theme.color {
+                format!("  {}zoom\x1b[0m", p.gold)
+            } else {
+                "  zoom".to_owned()
+            }
         } else {
             String::new()
         };
@@ -431,7 +445,11 @@ impl From<CockpitBars<'_>> for String {
                 text_fg("h/l pane · o next · z zoom · s sidebar · n/p tab · 1-3 jump · esc cancel")
             )
         } else if let Some(notice) = bars.status_notice {
-            format!("{} {}", theme.gold("!"), theme.gold(notice))
+            if theme.color {
+                format!("{}!\x1b[0m {}{notice}\x1b[0m", p.gold, p.gold)
+            } else {
+                format!("! {notice}")
+            }
         } else {
             format!(
                 "{} {}  {} {}  {} {}  {} {}  {} {}  {} {}",

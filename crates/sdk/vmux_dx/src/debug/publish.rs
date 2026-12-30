@@ -411,11 +411,11 @@ fn done(
         let previous_phase = *phase;
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let root = captured.get(entity).ok().map(|value| value.root);
-        commands.write_message(crate::tui::Notice::stdout(
+        commands.write_message(crate::tui::Notice::from((
             root,
             format!("Debug build ready: {}", debug.display()),
-        ));
-        commands.write_message(crate::tui::Notice::stdout(root, "Run: vmux run"));
+        )));
+        commands.write_message(crate::tui::Notice::from((root, "Run: vmux run")));
         let Ok(target) = targets.get(entity) else {
             commands
                 .entity(entity)

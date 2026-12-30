@@ -177,7 +177,7 @@ fn compact_cockpit_renders_focused_pane_and_wraps_long_diagnostic_tokens() {
             .contains("Spaces")
     );
     let long_path = "/very/long/workspace/path/that/exceeds/card/width/final_filename.rs";
-    let wrapped = super::TextWrap(long_path).lines(20);
+    let wrapped = Vec::<String>::from(super::TextWrap(long_path, 20));
     assert!(wrapped.len() > 1);
     assert_eq!(wrapped.concat(), long_path);
 }
