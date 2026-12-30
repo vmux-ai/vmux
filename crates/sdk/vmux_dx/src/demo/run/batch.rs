@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use crate::demo::storage::mcp::DemoMcp;
 
 use super::session::DemoSession;
 use super::spec::{BookmarkSeed, ScenarioCatalog, ScreenshotSpec};
-use super::stage::StageLayout;
+use super::stage::StagePaneLookup;
 
 pub(crate) type DemoExtensionSeed = (
     &'static str,
@@ -92,10 +93,12 @@ type BatchGroupKey = (
     Vec<(String, String)>,
 );
 
-impl ScreenshotBatch {
-    pub(crate) fn group_all(shots: &[ScreenshotSpec]) -> Vec<Self> {
+pub(crate) struct ScreenshotBatchInput<'a>(pub(crate) &'a [ScreenshotSpec]);
+
+impl From<ScreenshotBatchInput<'_>> for Vec<ScreenshotBatch> {
+    fn from(ScreenshotBatchInput(shots): ScreenshotBatchInput<'_>) -> Self {
         let mut index_by_key: BTreeMap<BatchGroupKey, usize> = BTreeMap::new();
-        let mut batches: Vec<Self> = Vec::new();
+        let mut batches: Vec<ScreenshotBatch> = Vec::new();
         for shot in shots {
             let exclusive = shot._kind == "simulator";
             let isolated = !shot.pre_urls.is_empty()
@@ -131,7 +134,7 @@ impl ScreenshotBatch {
                 batches[idx].shots.push(shot.clone());
             } else {
                 let idx = batches.len();
-                batches.push(Self {
+                batches.push(ScreenshotBatch {
                     id: shot.slug.clone(),
                     exclusive,
                     shots: vec![shot.clone()],
@@ -143,11 +146,14 @@ impl ScreenshotBatch {
     }
 }
 
-pub(crate) struct ScreenshotValidator<'a>(pub &'a ScreenshotSpec);
+pub(crate) struct ScreenshotValidator<'a, 'b>(
+    pub &'a ScreenshotSpec,
+    pub &'b mut BTreeSet<&'a str>,
+);
 
-impl<'a> ScreenshotValidator<'a> {
-    pub(crate) fn validate(self, seen_shots: &mut BTreeSet<&'a str>, errors: &mut Vec<String>) {
-        let shot = self.0;
+impl From<ScreenshotValidator<'_, '_>> for Vec<String> {
+    fn from(ScreenshotValidator(shot, seen_shots): ScreenshotValidator<'_, '_>) -> Self {
+        let mut errors = Vec::new();
         if shot.slug.trim().is_empty() || !seen_shots.insert(shot.slug.as_str()) {
             errors.push(format!("screenshot '{}' is empty or duplicate", shot.slug));
         }
@@ -182,6 +188,7 @@ impl<'a> ScreenshotValidator<'a> {
                 ));
             }
         }
+        errors
     }
 }
 
@@ -189,19 +196,22 @@ pub(crate) struct DemoSessionConnector<'a> {
     pub catalog: &'a ScenarioCatalog,
     pub cli_bin: &'a Path,
     pub env_map: &'a BTreeMap<String, String>,
+    pub max_attempts: u32,
 }
 
-impl DemoSessionConnector<'_> {
-    pub(crate) fn connect_until_ready(self, max_attempts: u32) -> Result<DemoSession> {
+impl TryFrom<DemoSessionConnector<'_>> for DemoSession {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(connector: DemoSessionConnector<'_>) -> Result<Self> {
         let mut last_error = String::from("desktop MCP did not respond before timeout");
-        for _ in 0..max_attempts.max(1) {
+        for _ in 0..connector.max_attempts.max(1) {
             match DemoMcp::try_from((
-                self.cli_bin,
-                self.catalog.defaults.profile.as_str(),
-                self.env_map,
+                connector.cli_bin,
+                connector.catalog.defaults.profile.as_str(),
+                connector.env_map,
             )) {
                 Ok(DemoMcp(wire)) => {
-                    let mut session = DemoSession::new(wire);
+                    let mut session = Self::new(wire);
                     if let Some(snap) = session.wait_settled(4.0)
                         && snap
                             .pointer("/focused/stack")
@@ -226,21 +236,31 @@ impl DemoSessionConnector<'_> {
 pub(crate) struct SplitLayoutStager<'a> {
     pub session: &'a mut DemoSession,
     pub url: &'a str,
+    pub kind: &'a str,
+    pub direction: Option<&'a str>,
+    pub weights: &'a [f64],
 }
 
-impl SplitLayoutStager<'_> {
-    pub(crate) fn split_beside(self, kind: &str, direction: Option<&str>, weights: &[f64]) {
-        let Ok((false, txt)) = self.session.call("read_layout", json!({})) else {
-            return;
+impl From<SplitLayoutStager<'_>> for bool {
+    fn from(stager: SplitLayoutStager<'_>) -> Self {
+        let SplitLayoutStager {
+            session,
+            url,
+            kind,
+            direction,
+            weights,
+        } = stager;
+        let Ok((false, txt)) = session.call("read_layout", json!({})) else {
+            return false;
         };
         let Ok(snap) = serde_json::from_str::<Value>(&txt) else {
-            return;
+            return false;
         };
         let Some(pane_id) = snap.pointer("/focused/pane").and_then(Value::as_str) else {
-            return;
+            return false;
         };
         let Some(mut tabs) = snap.get("tabs").and_then(Value::as_array).cloned() else {
-            return;
+            return false;
         };
         let idx = tabs
             .iter()
@@ -249,12 +269,13 @@ impl SplitLayoutStager<'_> {
         let Some(mut anchor) = tabs
             .get(idx)
             .and_then(|tab| tab.get("root"))
-            .and_then(|root| StageLayout(root).find_pane(pane_id))
+            .and_then(|root| Option::<Value>::from(StagePaneLookup(root, pane_id)))
         else {
-            return;
+            return false;
         };
         anchor["is_zoomed"] = json!(false);
-        let rhs = json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": self.url, "kind": kind }] });
+        let rhs =
+            json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
         let split_dir = if direction == Some("column") {
             "column"
         } else {
@@ -266,43 +287,47 @@ impl SplitLayoutStager<'_> {
             vec![1.0, 1.0]
         };
         tabs[idx]["root"] = json!({ "kind": "split", "direction": split_dir, "flex_weights": flex_weights, "children": [anchor, rhs] });
-        let _ = self.session.call(
+        let _ = session.call(
             "update_layout",
             json!({ "tabs": tabs, "focused": snap["focused"] }),
         );
         if kind == "editor" {
             thread::sleep(Duration::from_millis(800));
-            if let Ok((false, next_txt)) = self.session.call("read_layout", json!({}))
+            if let Ok((false, next_txt)) = session.call("read_layout", json!({}))
                 && let Ok(mut next_snap) = serde_json::from_str::<Value>(&next_txt)
                 && let Some(next_tabs) = next_snap.get_mut("tabs").and_then(Value::as_array_mut)
                 && let Some(tab) = next_tabs.get_mut(idx)
                 && let Some(root) = tab.get_mut("root")
             {
                 root["flex_weights"] = json!([0.96, 1.04]);
-                let _ = self.session.call(
+                let _ = session.call(
                     "update_layout",
                     json!({ "tabs": next_tabs, "focused": next_snap["focused"] }),
                 );
             }
         }
+        true
     }
 }
 
 pub(crate) struct ScreenshotBookmarkSeeder<'a> {
     pub session: &'a mut DemoSession,
     pub folders: &'a [String],
+    pub items: &'a [BookmarkSeed],
 }
 
-impl ScreenshotBookmarkSeeder<'_> {
-    pub(crate) fn seed(self, items: &[BookmarkSeed]) {
-        let folders = self.folders;
+impl From<ScreenshotBookmarkSeeder<'_>> for usize {
+    fn from(seeder: ScreenshotBookmarkSeeder<'_>) -> Self {
+        let ScreenshotBookmarkSeeder {
+            session,
+            folders,
+            items,
+        } = seeder;
         let mut folder_ids = BTreeMap::<String, String>::new();
         let mut ordered_ids = Vec::new();
         for spec in folders {
             if !spec.contains('/') {
-                let _ = self
-                    .session
-                    .call("bookmark_folder_create", json!({ "name": spec }));
+                let _ = session.call("bookmark_folder_create", json!({ "name": spec }));
             }
         }
         if !folders.is_empty() {
@@ -310,7 +335,7 @@ impl ScreenshotBookmarkSeeder<'_> {
                 thread::sleep(Duration::from_millis(350));
                 folder_ids.clear();
                 ordered_ids.clear();
-                if let Ok((false, txt)) = self.session.call("bookmark_list", json!({}))
+                if let Ok((false, txt)) = session.call("bookmark_list", json!({}))
                     && let Ok(val) = serde_json::from_str::<Value>(&txt)
                     && let Some(roots) = val.get("roots").and_then(Value::as_array)
                 {
@@ -346,7 +371,7 @@ impl ScreenshotBookmarkSeeder<'_> {
                         if let Some((parent_path, child_name)) = spec.rsplit_once('/')
                             && let Some(parent_uuid) = folder_ids.get(parent_path).cloned()
                         {
-                            let _ = self.session.call(
+                            let _ = session.call(
                                 "bookmark_folder_create",
                                 json!({ "name": child_name, "parent": parent_uuid }),
                             );
@@ -362,9 +387,7 @@ impl ScreenshotBookmarkSeeder<'_> {
         let mut fallback_idx = 0usize;
         for bm in items {
             if bm.pinned {
-                let _ = self
-                    .session
-                    .call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
+                let _ = session.call("bookmark_pin", json!({ "url": bm.url, "title": bm.title }));
             } else {
                 let mut args = json!({ "url": bm.url, "title": bm.title });
                 let target_folder = bm
@@ -383,9 +406,10 @@ impl ScreenshotBookmarkSeeder<'_> {
                 if let Some(fid) = target_folder {
                     args["folder"] = json!(fid);
                 }
-                let _ = self.session.call("bookmark_add", args);
+                let _ = session.call("bookmark_add", args);
             }
         }
+        items.len()
     }
 }
 
@@ -442,7 +466,7 @@ mod tests {
             history,
         ];
 
-        let batches = ScreenshotBatch::group_all(&shots);
+        let batches = Vec::<ScreenshotBatch>::from(ScreenshotBatchInput(&shots));
         let grouped: Vec<(bool, Vec<&str>)> = batches
             .iter()
             .map(|batch| {

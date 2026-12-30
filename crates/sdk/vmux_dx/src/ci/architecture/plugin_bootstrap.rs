@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -21,8 +22,10 @@ pub struct PluginBootstrapScanner<'a> {
     scope: PathScope,
 }
 
-impl<'a> PluginBootstrapScanner<'a> {
-    pub fn from_rule(root: &'a Path, layers: &'a LayerSpec, rule: &'a RuleSpec) -> Result<Self> {
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a RuleSpec)> for PluginBootstrapScanner<'a> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, layers, rule): (&'a Path, &'a LayerSpec, &'a RuleSpec)) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
             rule.crate_globs.as_slice(),
@@ -31,16 +34,18 @@ impl<'a> PluginBootstrapScanner<'a> {
         ))?;
         Ok(Self { root, scope })
     }
+}
 
-    pub fn scan(&self) -> BTreeMap<String, usize> {
+impl From<&PluginBootstrapScanner<'_>> for BTreeMap<String, usize> {
+    fn from(scanner: &PluginBootstrapScanner<'_>) -> Self {
         let files = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
-            dir: self.root,
+            dir: scanner.root,
             skip_build_rs: true,
         });
         let mut sites = BTreeMap::new();
         for path in files {
-            let rel_str = String::from(RelativePath(self.root, &path));
-            if !bool::from(PathScopeMatch(&self.scope, &rel_str)) {
+            let rel_str = String::from(RelativePath(scanner.root, &path));
+            if !bool::from(PathScopeMatch(&scanner.scope, &rel_str)) {
                 continue;
             }
             let Ok(source) =

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::Result as DxResult;
 
 pub use super::scope::LayerMatcher;
-pub(super) use super::scope::PathScope;
+pub(super) use super::scope::{CompiledGlobs, PathScope};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -169,7 +169,7 @@ impl FromStr for ArchitectureSpec {
                 spec.baselines_dir
             ));
         }
-        LayerMatcher::new(&spec.layers).map_err(|error| error.to_string())?;
+        LayerMatcher::try_from(&spec.layers).map_err(|error| error.to_string())?;
         let mut seen_ids = BTreeSet::new();
         for rule in &spec.rules {
             ValidatedRule::try_from((rule, &mut seen_ids)).map_err(|error| error.to_string())?;
@@ -246,8 +246,8 @@ impl<'a> TryFrom<(&'a RuleSpec, &mut BTreeSet<&'a str>)> for ValidatedRule {
 
     fn try_from((rule, seen_ids): (&'a RuleSpec, &mut BTreeSet<&'a str>)) -> DxResult<Self> {
         ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -274,8 +274,8 @@ impl<'a> TryFrom<(&'a ForbidDepsRule, &mut BTreeSet<&'a str>)> for ValidatedRule
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.from_globs)?;
-        LayerMatcher::compile_globs(&rule.deny_globs)?;
+        CompiledGlobs::try_from(rule.from_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.deny_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -299,8 +299,8 @@ impl<'a> TryFrom<(&'a ForbidCfgFeaturesRule, &mut BTreeSet<&'a str>)> for Valida
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -320,8 +320,8 @@ impl<'a> TryFrom<(&'a ForbidBuildScriptCfgsRule, &mut BTreeSet<&'a str>)> for Va
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -344,8 +344,8 @@ impl<'a> TryFrom<(&'a CrossCrateSystemSetsRule, &mut BTreeSet<&'a str>)> for Val
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -371,8 +371,8 @@ impl<'a> TryFrom<(&'a EntityRelationshipRule, &mut BTreeSet<&'a str>)> for Valid
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -391,8 +391,8 @@ impl<'a> TryFrom<(&'a ResourceHygieneRule, &mut BTreeSet<&'a str>)> for Validate
             )
             .into());
         }
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }
@@ -404,8 +404,8 @@ impl<'a> TryFrom<(&'a ForbidInventoryRule, &mut BTreeSet<&'a str>)> for Validate
         (rule, seen_ids): (&'a ForbidInventoryRule, &mut BTreeSet<&'a str>),
     ) -> DxResult<Self> {
         ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
-        LayerMatcher::compile_globs(&rule.crate_globs)?;
-        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        CompiledGlobs::try_from(rule.crate_globs.as_slice())?;
+        CompiledGlobs::try_from(rule.exclude_globs.as_slice())?;
         Ok(Self)
     }
 }

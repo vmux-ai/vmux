@@ -14,6 +14,7 @@ pub use self::preset::{
     DEFAULT_PROFILE, DEFAULT_SETTLE_MS, DEFAULT_STAGED_SETTLE_MS, ImageFormat, MAX_PADDING,
     MAX_SETTLE_MS, ScreenshotCatalog, ScreenshotPreset, StageArrangement, StagePage,
 };
+use self::session::{ConversationStageWire, LayoutStageRetry, ScreenshotSession};
 pub use self::stage::{STAGED_TAB_NAME, StagedLayout};
 
 mod preset;
@@ -378,22 +379,18 @@ impl ScreenshotBatchCapture<'_> {
             .any(|shot| !shot.stage_pages.is_empty() || shot.conversation.is_some());
         let profile = shots.first().and_then(|shot| shot.profile.as_deref());
         let mut session = if needs_staging {
-            Some(session::ScreenshotSession::connect(profile)?)
+            Some(ScreenshotSession::try_from(profile)?)
         } else {
             None
         };
         let available_agents = session
             .as_ref()
-            .map(session::ScreenshotSession::available_acp_agents)
+            .map(Vec::<String>::from)
             .unwrap_or_default();
         let batch_seed = shots
             .iter()
             .find_map(|shot| shot.seed)
-            .or_else(|| {
-                session
-                    .as_ref()
-                    .map(session::ScreenshotSession::default_seed)
-            })
+            .or_else(|| session.as_ref().map(u64::from))
             .unwrap_or(1);
         let mut frames = Vec::with_capacity(shots.len());
         for (index, shot) in shots.iter().enumerate() {
@@ -405,7 +402,11 @@ impl ScreenshotBatchCapture<'_> {
                         batch_seed,
                         index,
                     )?;
-                    let sid = mcp.stage_conversation(conversation, &chosen)?;
+                    let sid = String::try_from(ConversationStageWire {
+                        stage: conversation,
+                        session: mcp,
+                        agent: &chosen,
+                    })?;
                     let active_profile = shot.profile.as_deref().unwrap_or(DEFAULT_PROFILE);
                     eprintln!(
                         "vmux dx screenshot: preset '{}' captured from session {} (agent={}, profile={})",
@@ -413,7 +414,12 @@ impl ScreenshotBatchCapture<'_> {
                     );
                     thread::sleep(Duration::from_millis(shot.settle_ms));
                 } else if !shot.stage_pages.is_empty() {
-                    if !mcp.stage(&shot.staged_layout(), 6_000)? {
+                    let layout = shot.staged_layout();
+                    if !bool::try_from(LayoutStageRetry {
+                        session: mcp,
+                        layout: &layout,
+                        timeout_ms: 6_000,
+                    })? {
                         eprintln!(
                             "vmux dx screenshot: timed out waiting for {} to finish loading; capturing anyway",
                             shot.output.display()
@@ -425,7 +431,7 @@ impl ScreenshotBatchCapture<'_> {
             frames.push(CapturedScreenshot::try_from(shot)?.0);
         }
         if let Some(mut mcp) = session {
-            mcp.restore()?;
+            <()>::try_from(&mut mcp)?;
         }
         Ok(frames)
     }

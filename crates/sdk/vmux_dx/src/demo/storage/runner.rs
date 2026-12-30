@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::media::{EncodeJob, MediaStore};
+use super::media::{DemosRonSync, EncodeJob};
 use super::process::{IsolatedVmBoot, ProcessControl};
 use super::publish::{DemoEnvConfig, PublishStore, R2EnvDefaults};
 use super::seed::{AgentHomeSeeder, WorkspaceSeeder};
@@ -17,10 +17,11 @@ use crate::Result;
 use crate::demo::run::DemoOptions;
 use crate::demo::run::batch::DemoSessionConnector;
 use crate::demo::run::quality::RawSegment;
+use crate::demo::run::session::DemoSession;
 use crate::demo::run::spec::{
     CatalogSettingsRon, DemoSpec, ManifestSummary, ScenarioCatalog, ValidatedCatalog,
 };
-use crate::demo::run::stage::{DemoPaths, LayoutBuilder};
+use crate::demo::run::stage::{DemoEnvMap, LayoutBuilder, ResolvedDemoPath};
 use crate::demo::run::stale::{StaleAuditor, WatchedFilesHasher};
 use crate::demo::run::steps::DemoRecorder;
 use crate::demo::run::sync::RecordedDemo;
@@ -35,9 +36,8 @@ impl DemoRunner {
         options: &DemoOptions,
         env_config: &DemoEnvConfig,
     ) -> Result<()> {
-        let paths = DemoPaths(&self.0);
-        let spec_path = paths.resolve(&options.spec);
-        let demos_ron_path = paths.resolve(&options.demos_ron);
+        let spec_path = PathBuf::from(ResolvedDemoPath(&self.0, &options.spec));
+        let demos_ron_path = PathBuf::from(ResolvedDemoPath(&self.0, &options.demos_ron));
         let catalog = Self::load_and_validate(&spec_path, &demos_ron_path)?;
         println!(
             "Validated {} demos & {} screenshots from {}.",
@@ -61,7 +61,7 @@ impl DemoRunner {
         let ui_hash = hashes.remove("").unwrap_or_default();
         let fps = StaleAuditor(&catalog).fingerprints(&ui_hash, &hashes);
         if let Some(manifest_path) = options.publish_manifest.as_deref() {
-            let resolved = paths.resolve(manifest_path);
+            let resolved = PathBuf::from(ResolvedDemoPath(&self.0, manifest_path));
             let creds = R2EnvDefaults {
                 bucket: &catalog.defaults.r2_bucket,
                 media_base_url: &catalog.defaults.media_base_url,
@@ -70,7 +70,7 @@ impl DemoRunner {
             return PublishStore::new(&demos_ron_path).publish_manifest(&resolved, &creds, &fps);
         }
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
-            let resolved = paths.resolve(manifest_path);
+            let resolved = PathBuf::from(ResolvedDemoPath(&self.0, manifest_path));
             let mut entries: Vec<RecordedDemo> =
                 BoundedFile::read_decoded_str(&resolved, 4 * 1024 * 1024, |raw| {
                     serde_json::from_str(raw)
@@ -80,7 +80,10 @@ impl DemoRunner {
                     entry.ui_fingerprint = fps.get(&entry.slug).cloned();
                 }
             }
-            MediaStore::new(&demos_ron_path).sync_demos_ron(&entries)?;
+            <()>::try_from(DemosRonSync {
+                path: &demos_ron_path,
+                manifest: &entries,
+            })?;
             println!(
                 "Synced {} entries into {}",
                 entries.len(),
@@ -139,8 +142,7 @@ impl TryFrom<(&WatchHasher, &ScenarioCatalog, &DemoOptions, &DemoEnvConfig)> for
             &DemoEnvConfig,
         ),
     ) -> Result<Self> {
-        let demos_ron_path = DemoPaths(&hasher.0).resolve(&options.demos_ron);
-        let warn_only = options.warn_only;
+        let demos_ron_path = PathBuf::from(ResolvedDemoPath(&hasher.0, &options.demos_ron));
         let manifest = if demos_ron_path.is_file() {
             ManifestSummary::parse_ron(&BoundedFile::read_regular_to_string(
                 demos_ron_path,
@@ -175,7 +177,7 @@ impl TryFrom<(&WatchHasher, &ScenarioCatalog, &DemoOptions, &DemoEnvConfig)> for
         {
             let _ = f.write_all(report.format_markdown().as_bytes());
         }
-        if !report.stale.is_empty() && !warn_only {
+        if !report.stale.is_empty() && !options.warn_only {
             return Err(format!(
                 "{} demo(s) are stale after UI/scenario changes: {}. Run `vmux dx demo --only-stale` on macOS.",
                 report.stale.len(),
@@ -246,43 +248,33 @@ impl BundleStager {
         web_dist: Option<&Path>,
         demo_app: &Path,
     ) -> Result<()> {
-        let paths = DemoPaths(&self.0);
         let src_app = app_bundle
-            .map(|path| paths.resolve(path))
+            .map(|path| PathBuf::from(ResolvedDemoPath(&self.0, path)))
             .unwrap_or_else(|| self.0.join("target/debug/Vmux Dev.app"));
         let dist_dir = web_dist
-            .map(|path| paths.resolve(path))
+            .map(|path| PathBuf::from(ResolvedDemoPath(&self.0, path)))
             .unwrap_or_else(|| self.0.join("crates/sdk/vmux_ui/dist"));
         let index_css = dist_dir.join("assets/index.css");
-        let css_text =
-            BoundedFile::read_regular_to_string(&index_css, 8 * 1024 * 1024).map_err(|error| {
-                format!(
-                    "missing compiled web bundle {}: {error}",
-                    index_css.display()
-                )
-            })?;
+        let css_text = BoundedFile::read_regular_to_string(&index_css, 8 * 1024 * 1024)
+            .map_err(|e| format!("missing compiled web bundle {}: {e}", index_css.display()))?;
         if css_text.len() <= 100_000 || !css_text.contains("vmux-side-sheet-left") {
             return Err("index.css failed bundle integrity assertion".into());
         }
         let _ = fs::remove_dir_all(demo_app);
-        if !Command::new("cp")
+        let cloned = Command::new("cp")
             .args(["-c", "-R"])
-            .arg(&src_app)
-            .arg(demo_app)
-            .status()?
-            .success()
-        {
+            .args([&src_app, &demo_app.to_path_buf()])
+            .status()?;
+        if !cloned.success() {
             return Err(format!("failed to clone {}", src_app.display()).into());
         }
         let shared = demo_app.join("Contents/Resources/webview-apps/_shared");
         fs::create_dir_all(&shared)?;
-        if !Command::new("cp")
-            .arg("-R")
-            .arg(format!("{}/.", dist_dir.display()))
+        let synced = Command::new("cp")
+            .args(["-R", &format!("{}/.", dist_dir.display())])
             .arg(&shared)
-            .status()?
-            .success()
-        {
+            .status()?;
+        if !synced.success() {
             return Err("failed to sync webview dist bundle".into());
         }
         Ok(())
@@ -371,8 +363,12 @@ impl RawDemoCapture {
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
         ConfigSeeder(data_dir.clone()).seed(catalog, Some(demo), env_config)?;
-        let mut env_map =
-            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &self.wallpaper, env_config);
+        let mut env_map = BTreeMap::from(DemoEnvMap(
+            &data_dir,
+            &catalog.defaults.profile,
+            &self.wallpaper,
+            env_config,
+        ));
         let cli_bin = self
             .demo_app
             .join("Contents/MacOS")
@@ -446,20 +442,20 @@ impl
         ),
     ) -> Result<Self> {
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-run-{}", demo.slug));
-        let data_dir = data_dir.as_path();
         let macos_dir = cfg.demo_app.join("Contents/MacOS");
         let cli_bin = macos_dir.join(&catalog.defaults.cli_binary);
         let app_bin = macos_dir.join(&catalog.defaults.desktop_binary);
         let docker_sock = if demo.boot_vm {
             let sock = IsolatedVmBoot::try_from((
                 cli_bin.as_path(),
-                data_dir,
+                data_dir.as_path(),
                 cfg.root.as_path(),
                 &*env_map,
                 env_config.home_dir.as_deref(),
             ))?
-            .0;
-            let sock = sock.display().to_string();
+            .0
+            .display()
+            .to_string();
             env_map.insert("DOCKER_HOST".into(), format!("unix://{sock}"));
             sock
         } else {
@@ -482,39 +478,41 @@ impl
             docker_sock: &docker_sock,
         };
         let app_cwd = demo.seed_git_repo.then_some(builder.workspace.as_path());
-        let control = ProcessControl::new(&cfg.demo_app, data_dir);
+        let control = ProcessControl::new(&cfg.demo_app, &data_dir);
         let app = ProcessControl::spawn_app_in(&app_bin, env_map, app_cwd)?;
         let app_pid = app.id();
         let mut samples: Vec<ProcessSample> = Vec::new();
-        let outcome = DemoSessionConnector {
+        let outcome = DemoSession::try_from(DemoSessionConnector {
             catalog,
             cli_bin: &cli_bin,
             env_map,
-        }
-        .connect_until_ready(96)
+            max_attempts: 96,
+        })
         .and_then(|mut session| {
             let mut sampler = |phase| {
                 samples.extend(
                     SampledProcesses::from((
                         app_pid,
                         cfg.demo_app.as_path(),
-                        data_dir,
+                        data_dir.as_path(),
                         catalog.defaults.desktop_binary.as_str(),
                         phase,
                     ))
                     .0,
                 );
             };
-            DemoRecorder {
+            <(Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)>::try_from(DemoRecorder {
                 session: &mut session,
                 builder: &builder,
                 internal_scheme: &catalog.defaults.internal_scheme,
-            }
-            .record(demo, &cfg.raw_dir, &mut sampler)
+                demo,
+                raw_dir: &cfg.raw_dir,
+                sampler: &mut sampler,
+            })
         });
         control.stop_app(app);
         thread::sleep(Duration::from_millis(200));
-        let leaked_pids = MatchingPids::from((cfg.demo_app.as_path(), data_dir)).0;
+        let leaked_pids = MatchingPids::from((cfg.demo_app.as_path(), data_dir.as_path())).0;
         Ok(Self(outcome?, samples, leaked_pids))
     }
 }

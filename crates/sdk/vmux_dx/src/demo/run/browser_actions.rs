@@ -89,23 +89,25 @@ pub(crate) struct DemoBrowserActions<'a> {
     pub step: &'a StepSpec,
 }
 
-impl DemoBrowserActions<'_> {
-    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
-        match self.step.action.as_str() {
+impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((actions, hold): (DemoBrowserActions<'_>, Duration)) -> Result<Self> {
+        let DemoBrowserActions { session, step } = actions;
+        match step.action.as_str() {
             "browser_fill" => {
-                let value = self
-                    .step
+                let value = step
                     .value
                     .as_deref()
                     .filter(|v| !v.trim().is_empty())
                     .ok_or("browser_fill step requires non-empty value")?;
                 let mut target_ref = None;
                 for _ in 0..30 {
-                    if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
+                    if let Ok((false, txt)) = session.call("browser_snapshot", json!({}))
                         && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                         && let Some(found) = Option::<u64>::from(SnapshotNodePicker {
                             snap: &snap,
-                            match_text: self.step.match_text.as_deref(),
+                            match_text: step.match_text.as_deref(),
                             role: None,
                         })
                     {
@@ -116,40 +118,39 @@ impl DemoBrowserActions<'_> {
                 }
                 let node_ref =
                     target_ref.ok_or("browser_fill could not find an input in snapshot")?;
-                let (err, txt) = self.session.call(
+                let (err, txt) = session.call(
                     "browser_fill",
-                    json!({ "ref": node_ref, "value": value, "submit": self.step.submit }),
+                    json!({ "ref": node_ref, "value": value, "submit": step.submit }),
                 )?;
                 if err {
                     return Err(format!("browser_fill failed: {txt}").into());
                 }
-                let _ = self.session.wait_settled(10.0);
+                let _ = session.wait_settled(10.0);
                 thread::sleep(hold);
-                Ok(SegmentKind::Action)
+                Ok(Self::Action)
             }
             "browser_click" => {
-                let match_text = self
-                    .step
+                let match_text = step
                     .match_text
                     .as_deref()
                     .filter(|v| !v.trim().is_empty())
                     .ok_or("browser_click step requires non-empty match_text")?;
                 let mut target_ref = None;
                 for _ in 0..32 {
-                    if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
+                    if let Ok((false, txt)) = session.call("browser_snapshot", json!({}))
                         && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                         && let Some((found, in_viewport)) =
                             Option::<(u64, bool)>::from(SnapshotNodePicker {
                                 snap: &snap,
                                 match_text: Some(match_text),
-                                role: self.step.role.as_deref(),
+                                role: step.role.as_deref(),
                             })
                     {
                         if in_viewport {
                             target_ref = Some(found);
                             break;
                         }
-                        let _ = self.session.call("browser_scroll", json!({ "delta": 380 }));
+                        let _ = session.call("browser_scroll", json!({ "delta": 380 }));
                     }
                     thread::sleep(Duration::from_millis(450));
                 }
@@ -158,28 +159,20 @@ impl DemoBrowserActions<'_> {
                         "browser_click could not find element matching '{match_text}' in snapshot"
                     )
                 })?;
-                let (err, txt) = self
-                    .session
-                    .call("browser_click", json!({ "ref": node_ref }))?;
+                let (err, txt) = session.call("browser_click", json!({ "ref": node_ref }))?;
                 if err {
                     return Err(format!("browser_click failed: {txt}").into());
                 }
                 thread::sleep(Duration::from_millis(900));
-                let _ = self.session.wait_settled(14.0);
-                let _ = DemoPageActions {
-                    session: self.session,
-                }
-                .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 10.0);
+                let _ = session.wait_settled(14.0);
+                let _ =
+                    DemoPageActions { session }.wait_pane_painted((0.20, 0.14, 0.98, 0.95), 10.0);
                 thread::sleep(hold);
-                Ok(SegmentKind::Action)
+                Ok(Self::Action)
             }
-            "browser_scroll" | "browser_key" => SegmentKind::try_from((
-                DemoKeyAction {
-                    session: self.session,
-                    step: self.step,
-                },
-                hold,
-            )),
+            "browser_scroll" | "browser_key" => {
+                Self::try_from((DemoKeyAction { session, step }, hold))
+            }
             other => Err(format!("unknown browser step action '{other}'").into()),
         }
     }
@@ -225,15 +218,11 @@ impl TryFrom<(DemoKeyAction<'_>, Duration)> for SegmentKind {
     }
 }
 
-pub(crate) struct BrowserStepValidator<'a> {
-    pub step: &'a StepSpec,
-    pub slug: &'a str,
-}
+pub(crate) struct BrowserStepValidator<'a>(pub &'a StepSpec, pub &'a str, pub usize);
 
-impl BrowserStepValidator<'_> {
-    pub(crate) fn validate(self, step_num: usize, errors: &mut Vec<String>) {
-        let step = self.step;
-        let slug = self.slug;
+impl From<BrowserStepValidator<'_>> for Vec<String> {
+    fn from(BrowserStepValidator(step, slug, step_num): BrowserStepValidator<'_>) -> Self {
+        let mut errors = Vec::new();
         match step.action.as_str() {
             "browser_fill" if step.value.as_deref().is_none_or(|v| v.trim().is_empty()) => {
                 errors.push(format!(
@@ -260,18 +249,19 @@ impl BrowserStepValidator<'_> {
             }
             _ => {}
         }
+        errors
     }
 }
 
-pub(crate) struct DemoScenarioRules<'a> {
-    pub demo: &'a DemoSpec,
-    pub urls: &'a [&'a str],
-}
+pub(crate) struct DemoScenarioRules<'a>(
+    pub &'a DemoSpec,
+    pub &'a [&'a str],
+    pub &'a BTreeSet<&'a str>,
+);
 
-impl DemoScenarioRules<'_> {
-    pub(crate) fn validate(self, actions: &BTreeSet<&str>, errors: &mut Vec<String>) {
-        let demo = self.demo;
-        let urls = self.urls;
+impl From<DemoScenarioRules<'_>> for Vec<String> {
+    fn from(DemoScenarioRules(demo, urls, actions): DemoScenarioRules<'_>) -> Self {
+        let mut errors = Vec::new();
         let slug = demo.slug.as_str();
         if slug == "containers"
             && (!demo.boot_vm || !urls.iter().any(|u| u.contains("127.0.0.1:8080")))
@@ -300,6 +290,7 @@ impl DemoScenarioRules<'_> {
                 "[{slug}] seeds arbitrary bookmarks; keep default app:// pins clean"
             ));
         }
+        errors
     }
 }
 

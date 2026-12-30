@@ -11,10 +11,11 @@ use super::seed::{DataDirSeeder, WorkspaceSeeder};
 use crate::Result;
 use crate::demo::run::batch::SplitLayoutStager;
 use crate::demo::run::browser_actions::DemoBrowserActions;
-use crate::demo::run::qa::{DemoExpectVerifier, LogAudit, PngDiff};
+use crate::demo::run::qa::{DemoExpectVerifier, LogAudit, PngDiffReport};
+use crate::demo::run::quality::SegmentKind;
 use crate::demo::run::session::{DemoPageActions, DemoSession, SinglePaneNav};
 use crate::demo::run::spec::{ScenarioCatalog, ScreenshotSpec, StepSpec};
-use crate::demo::run::stage::DemoPaths;
+use crate::demo::run::stage::ResolvedDemoPath;
 use crate::demo::run::steps::DemoTerminalRunner;
 
 pub(super) struct ScreenshotDataDir(pub(super) PathBuf);
@@ -104,15 +105,19 @@ impl ScreenshotFrameSink {
         label: &str,
         max_visual_diff: Option<f32>,
     ) -> Result<()> {
-        let paths = DemoPaths(&self.root);
         let (bytes, surface) =
             DemoPageActions { session }.wait_pane_painted_frame((0.22, 0.14, 0.98, 0.94), 10.0)?;
         surface.verify_aspect_ratio(label)?;
-        let out_path = paths.resolve(Path::new(output));
+        let out_path = PathBuf::from(ResolvedDemoPath(&self.root, Path::new(output)));
         if let Ok(existing_bytes) =
             vmux_path::BoundedFile::read_regular(&out_path, 32 * 1024 * 1024)
         {
-            PngDiff::report_against_bytes(&existing_bytes, &surface, max_visual_diff, label)?;
+            <()>::try_from(PngDiffReport {
+                existing_bytes: &existing_bytes,
+                candidate: &surface,
+                max_diff_ratio: max_visual_diff,
+                label,
+            })?;
         }
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
@@ -159,11 +164,10 @@ impl ScreenshotStepRunner {
                 let _ = session.wait_settled(12.0);
                 if let Some(cmd) = step.terminal_command.as_deref() {
                     let resolved_cmd = resolve(cmd);
-                    DemoTerminalRunner {
+                    <()>::try_from(DemoTerminalRunner {
                         session,
                         command: &resolved_cmd,
-                    }
-                    .run()?;
+                    })?;
                 }
                 thread::sleep(hold);
             }
@@ -173,28 +177,31 @@ impl ScreenshotStepRunner {
                     .as_deref()
                     .ok_or("split_beside step requires url")?;
                 let kind = step.kind.as_deref().unwrap_or("editor");
-                SplitLayoutStager { session, url }.split_beside(
+                let _ = bool::from(SplitLayoutStager {
+                    session,
+                    url,
                     kind,
-                    step.direction.as_deref(),
-                    &step.weights,
-                );
+                    direction: step.direction.as_deref(),
+                    weights: &step.weights,
+                });
                 let _ = session.wait_settled(10.0);
                 if let Some(cmd) = step.terminal_command.as_deref() {
                     let resolved_cmd = resolve(cmd);
-                    DemoTerminalRunner {
+                    <()>::try_from(DemoTerminalRunner {
                         session,
                         command: &resolved_cmd,
-                    }
-                    .run()?;
+                    })?;
                 }
                 thread::sleep(hold);
             }
             _ => {
-                DemoBrowserActions {
-                    session,
-                    step: &step,
-                }
-                .run(hold)?;
+                SegmentKind::try_from((
+                    DemoBrowserActions {
+                        session,
+                        step: &step,
+                    },
+                    hold,
+                ))?;
             }
         }
         let step_label = step
@@ -203,7 +210,11 @@ impl ScreenshotStepRunner {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{}:{}", self.slug, step.action));
         if let Some(expect) = &step.expect {
-            DemoExpectVerifier { session, expect }.verify(&step_label)?;
+            <()>::try_from(DemoExpectVerifier {
+                session,
+                expect,
+                label: &step_label,
+            })?;
         }
         if let Some(output) = step.capture_output.as_deref() {
             let limit = step.expect.as_ref().and_then(|e| e.max_visual_diff);
@@ -251,6 +262,6 @@ impl ScreenshotLogAudit {
     pub(super) fn audit_since(&self, offset: usize, label: &str) -> Result<()> {
         let combined = self.read_logs();
         let slice = combined.get(offset..).unwrap_or(combined.as_str());
-        LogAudit(slice).verify_clean(label)
+        <()>::try_from(LogAudit(slice, label))
     }
 }

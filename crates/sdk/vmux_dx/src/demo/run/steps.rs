@@ -76,11 +76,10 @@ impl TryFrom<DemoSplitRunner<'_>> for () {
                     &runner.builder.workspace.display().to_string(),
                 )
                 .replace("{docker_sock}", runner.builder.docker_sock);
-            DemoTerminalRunner {
+            <()>::try_from(DemoTerminalRunner {
                 session: runner.session,
                 command: &formatted,
-            }
-            .run()?;
+            })?;
             thread::sleep(Duration::from_millis(500));
         }
         Ok(())
@@ -248,11 +247,13 @@ impl TryFrom<(DemoStepExecutor<'_>, &DemoSpec, &StepSpec)> for SegmentKind {
                 Ok(Self::Action)
             }
             "browser_fill" | "browser_click" | "browser_scroll" | "browser_key" => {
-                DemoBrowserActions {
-                    session: executor.session,
-                    step,
-                }
-                .run(hold)
+                Self::try_from((
+                    DemoBrowserActions {
+                        session: executor.session,
+                        step,
+                    },
+                    hold,
+                ))
             }
             "verify_state" => {
                 let _ = executor.session.wait_settled(10.0);
@@ -316,30 +317,35 @@ pub(crate) struct DemoRecorder<'a> {
     pub session: &'a mut DemoSession,
     pub builder: &'a LayoutBuilder<'a>,
     pub internal_scheme: &'a str,
+    pub demo: &'a DemoSpec,
+    pub raw_dir: &'a Path,
+    pub sampler: &'a mut dyn FnMut(SamplePhase),
 }
 
-impl DemoRecorder<'_> {
-    pub(crate) fn record(
-        &mut self,
-        demo: &DemoSpec,
-        raw_dir: &Path,
-        sampler: &mut dyn FnMut(SamplePhase),
-    ) -> Result<(Vec<f64>, Vec<RawSegment>, Vec<StepLatency>)> {
-        if self.session.wait_settled(24.0).is_none() {
+impl TryFrom<DemoRecorder<'_>> for (Vec<f64>, Vec<RawSegment>, Vec<StepLatency>) {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(recorder: DemoRecorder<'_>) -> Result<Self> {
+        let DemoRecorder {
+            session,
+            builder,
+            internal_scheme,
+            demo,
+            raw_dir,
+            sampler,
+        } = recorder;
+        if session.wait_settled(24.0).is_none() {
             return Err(format!("[{}] desktop never became ready", demo.slug).into());
         }
-        let _ = self.session.take_settle_samples();
+        let _ = session.take_settle_samples();
         SpaceRenamer {
-            session: self.session,
+            session,
             name: demo.space_name.as_deref(),
         }
         .rename_active();
-        DemoPageActions {
-            session: self.session,
-        }
-        .seed_bookmarks(&demo.bookmarks);
+        DemoPageActions { session }.seed_bookmarks(&demo.bookmarks);
         SamplePhase::Setup.sleep_sampled(Duration::from_secs(1), sampler);
-        let (rerr, rtxt) = self.session.call(
+        let (rerr, rtxt) = session.call(
             "record_start",
             json!({ "max_secs": 240, "show_cursor": false }),
         )?;
@@ -358,9 +364,9 @@ impl DemoRecorder<'_> {
         for step in &demo.steps {
             let seg_start = elapsed();
             let (recorded_start, kind) = <(f64, SegmentKind)>::try_from(RecordedStep {
-                session: self.session,
-                builder: self.builder,
-                internal_scheme: self.internal_scheme,
+                session,
+                builder,
+                internal_scheme,
                 demo,
                 step,
                 seg_start,
@@ -372,7 +378,7 @@ impl DemoRecorder<'_> {
             latencies.push(StepLatency {
                 action: step.action.clone(),
                 duration_ms: ((seg_end - seg_start).max(0.0) * 1000.0).round() as u64,
-                settle_ms: self.session.take_settle_samples(),
+                settle_ms: session.take_settle_samples(),
             });
             segments.push(RawSegment {
                 start_sec: recorded_start,
@@ -381,7 +387,7 @@ impl DemoRecorder<'_> {
             });
         }
         SamplePhase::Idle.sleep_sampled(Duration::from_millis(1500), sampler);
-        let (serr, stxt) = self.session.call(
+        let (serr, stxt) = session.call(
             "record_stop",
             json!({ "dir": raw_dir.display().to_string(), "name": demo.slug }),
         )?;
@@ -461,7 +467,11 @@ impl TryFrom<RecordedStep<'_>> for (f64, SegmentKind) {
         });
         if let Some(expect) = &step.expect {
             let label = format!("{}:{}", demo.slug, step.action);
-            DemoExpectVerifier { session, expect }.verify(&label)?;
+            <()>::try_from(DemoExpectVerifier {
+                session,
+                expect,
+                label: &label,
+            })?;
         }
         Ok((recorded_start, kind))
     }

@@ -11,15 +11,23 @@ use super::session::DemoSession;
 pub(crate) struct DemoExpectVerifier<'a> {
     pub session: &'a mut DemoSession,
     pub expect: &'a StepExpect,
+    pub label: &'a str,
 }
 
-impl DemoExpectVerifier<'_> {
-    pub(crate) fn verify(&mut self, label: &str) -> Result<()> {
-        let layout_txt = self.session.call_checked("read_layout", json!({}))?;
+impl TryFrom<DemoExpectVerifier<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(verifier: DemoExpectVerifier<'_>) -> Result<Self> {
+        let DemoExpectVerifier {
+            session,
+            expect,
+            label,
+        } = verifier;
+        let layout_txt = session.call_checked("read_layout", json!({}))?;
         let snap: Value = serde_json::from_str(&layout_txt)?;
-        self.expect.verify_layout(&snap, label)?;
-        if self.expect.needs_snapshot() {
-            let (is_err, dom_txt) = self.session.call("browser_snapshot", json!({}))?;
+        expect.verify_layout(&snap, label)?;
+        if expect.needs_snapshot() {
+            let (is_err, dom_txt) = session.call("browser_snapshot", json!({}))?;
             if is_err && dom_txt.contains("no browser page to snapshot") {
                 eprintln!(
                     "  [note] [{label}] skipping browser_snapshot check on native vmux_page surface"
@@ -29,7 +37,7 @@ impl DemoExpectVerifier<'_> {
                 return Err(format!("demo MCP tool 'browser_snapshot' failed: {preview}").into());
             } else {
                 let dom_snap: Value = serde_json::from_str(&dom_txt)?;
-                self.expect.verify_snapshot(&dom_snap, label)?;
+                expect.verify_snapshot(&dom_snap, label)?;
             }
         }
         Ok(())
@@ -46,11 +54,24 @@ pub(crate) struct SnapshotExpect {
     pub roles_present: Vec<String>,
 }
 
-impl SnapshotExpect {
-    pub(crate) fn verify(&self, snap: &Value, label: &str) -> Result<()> {
-        if self.dom_contains.is_empty()
-            && self.dom_absent.is_empty()
-            && self.roles_present.is_empty()
+pub(crate) struct SnapshotExpectCheck<'a> {
+    pub expect: &'a SnapshotExpect,
+    pub snap: &'a Value,
+    pub label: &'a str,
+}
+
+impl TryFrom<SnapshotExpectCheck<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(check: SnapshotExpectCheck<'_>) -> Result<Self> {
+        let SnapshotExpectCheck {
+            expect,
+            snap,
+            label,
+        } = check;
+        if expect.dom_contains.is_empty()
+            && expect.dom_absent.is_empty()
+            && expect.roles_present.is_empty()
         {
             return Ok(());
         }
@@ -76,7 +97,7 @@ impl SnapshotExpect {
                 }
             }
         }
-        for needle in &self.dom_contains {
+        for needle in &expect.dom_contains {
             let low = needle.to_ascii_lowercase();
             if !texts.iter().any(|text| text.contains(&low)) {
                 return Err(format!(
@@ -85,7 +106,7 @@ impl SnapshotExpect {
                 .into());
             }
         }
-        for forbidden in &self.dom_absent {
+        for forbidden in &expect.dom_absent {
             let low = forbidden.to_ascii_lowercase();
             if texts.iter().any(|text| text.contains(&low)) {
                 return Err(format!(
@@ -94,7 +115,7 @@ impl SnapshotExpect {
                 .into());
             }
         }
-        for wanted in &self.roles_present {
+        for wanted in &expect.roles_present {
             let low = wanted.to_ascii_lowercase();
             if !roles.iter().any(|role| role == &low) {
                 return Err(format!(
@@ -107,10 +128,12 @@ impl SnapshotExpect {
     }
 }
 
-pub(crate) struct LogAudit<'a>(pub &'a str);
+pub(crate) struct LogAudit<'a>(pub &'a str, pub &'a str);
 
-impl LogAudit<'_> {
-    pub(crate) fn verify_clean(&self, label: &str) -> Result<()> {
+impl TryFrom<LogAudit<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(LogAudit(text, label): LogAudit<'_>) -> Result<Self> {
         const ERROR_SIGNATURES: &[&str] = &[
             "panicked at ",
             "Uncaught ",
@@ -119,7 +142,7 @@ impl LogAudit<'_> {
             "API KEY REQUIRED",
         ];
         let mut offenders = Vec::new();
-        for (idx, line) in self.0.lines().enumerate() {
+        for (idx, line) in text.lines().enumerate() {
             if ERROR_SIGNATURES.iter().any(|sig| line.contains(sig)) {
                 let preview: String = line.chars().take(160).collect();
                 offenders.push(format!("L{}: {preview}", idx + 1));
@@ -193,13 +216,23 @@ impl TryFrom<PngDiff<'_>> for f32 {
     }
 }
 
-impl PngDiff<'_> {
-    pub(crate) fn report_against_bytes(
-        existing_bytes: &[u8],
-        candidate: &PngSurface,
-        max_diff_ratio: Option<f32>,
-        label: &str,
-    ) -> Result<()> {
+pub(crate) struct PngDiffReport<'a> {
+    pub existing_bytes: &'a [u8],
+    pub candidate: &'a PngSurface,
+    pub max_diff_ratio: Option<f32>,
+    pub label: &'a str,
+}
+
+impl TryFrom<PngDiffReport<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(report: PngDiffReport<'_>) -> Result<Self> {
+        let PngDiffReport {
+            existing_bytes,
+            candidate,
+            max_diff_ratio,
+            label,
+        } = report;
         let Ok(baseline) = PngSurface::try_from(existing_bytes) else {
             return Ok(());
         };
@@ -244,37 +277,54 @@ mod tests {
             dom_absent: vec!["api key required".into(), "panic".into()],
             roles_present: vec!["tablist".into(), "button".into()],
         };
-        assert!(ok_expect.verify(&snap, "ui").is_ok());
+        assert!(
+            <()>::try_from(SnapshotExpectCheck {
+                expect: &ok_expect,
+                snap: &snap,
+                label: "ui",
+            })
+            .is_ok()
+        );
 
         let bad_absent = SnapshotExpect {
             dom_absent: vec!["open dialog".into()],
             ..Default::default()
         };
-        assert!(bad_absent.verify(&snap, "ui").is_err());
+        assert!(
+            <()>::try_from(SnapshotExpectCheck {
+                expect: &bad_absent,
+                snap: &snap,
+                label: "ui",
+            })
+            .is_err()
+        );
 
         let bad_role = SnapshotExpect {
             roles_present: vec!["dialog".into()],
             ..Default::default()
         };
-        assert!(bad_role.verify(&snap, "ui").is_err());
+        assert!(
+            <()>::try_from(SnapshotExpectCheck {
+                expect: &bad_role,
+                snap: &snap,
+                label: "ui",
+            })
+            .is_err()
+        );
     }
 
     #[test]
     fn log_audit_flags_runtime_panics_and_console_errors() {
+        assert!(<()>::try_from(LogAudit("INFO startup complete\nDEBUG ready", "clean")).is_ok());
         assert!(
-            LogAudit("INFO startup complete\nDEBUG ready")
-                .verify_clean("clean")
-                .is_ok()
+            <()>::try_from(LogAudit(
+                "INFO boot\nUncaught TypeError: cannot read x",
+                "js"
+            ))
+            .is_err()
         );
         assert!(
-            LogAudit("INFO boot\nUncaught TypeError: cannot read x")
-                .verify_clean("js")
-                .is_err()
-        );
-        assert!(
-            LogAudit("thread 'main' panicked at src/lib.rs:42")
-                .verify_clean("rust")
-                .is_err()
+            <()>::try_from(LogAudit("thread 'main' panicked at src/lib.rs:42", "rust")).is_err()
         );
     }
 

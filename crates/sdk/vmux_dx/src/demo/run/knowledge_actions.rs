@@ -93,11 +93,11 @@ impl TryFrom<(DemoKnowledgeActions<'_>, Duration)> for SegmentKind {
     }
 }
 
-pub(crate) struct KnowledgeStepValidator<'a>(pub &'a StepSpec);
+pub(crate) struct KnowledgeStepValidator<'a>(pub &'a StepSpec, pub &'a str, pub usize);
 
-impl KnowledgeStepValidator<'_> {
-    pub(crate) fn validate(self, slug: &str, step_num: usize, errors: &mut Vec<String>) {
-        let step = self.0;
+impl From<KnowledgeStepValidator<'_>> for Vec<String> {
+    fn from(KnowledgeStepValidator(step, slug, step_num): KnowledgeStepValidator<'_>) -> Self {
+        let mut errors = Vec::new();
         match step.action.as_str() {
             "write_knowledge" => {
                 if step.title.as_deref().is_none_or(|v| v.trim().is_empty()) {
@@ -125,6 +125,7 @@ impl KnowledgeStepValidator<'_> {
             }
             _ => {}
         }
+        errors
     }
 }
 
@@ -134,22 +135,20 @@ mod tests {
 
     #[test]
     fn knowledge_step_validator_checks_required_fields() {
-        let mut errors = Vec::new();
         let bad_write = StepSpec {
             action: "write_knowledge".into(),
             ..Default::default()
         };
-        KnowledgeStepValidator(&bad_write).validate("demo", 1, &mut errors);
+        let errors = Vec::<String>::from(KnowledgeStepValidator(&bad_write, "demo", 1));
         assert_eq!(errors.len(), 2);
 
-        errors.clear();
         let good_patch = StepSpec {
             action: "patch_knowledge".into(),
             path: Some("projects/kyoto.md".into()),
             value: Some("- Verified opening hours".into()),
             ..Default::default()
         };
-        KnowledgeStepValidator(&good_patch).validate("demo", 2, &mut errors);
+        let errors = Vec::<String>::from(KnowledgeStepValidator(&good_patch, "demo", 2));
         assert!(errors.is_empty());
     }
 }

@@ -59,11 +59,3 @@ impl TryFrom<(&Path, &str, &BTreeMap<String, String>)> for DemoMcp {
         }
     }
 }
-
-impl DemoMcp {
-    pub(crate) fn disconnect(wire: McpWire) {
-        let mut session = Self(wire);
-        let _ = session.0.0.kill();
-        let _ = session.0.0.wait();
-    }
-}

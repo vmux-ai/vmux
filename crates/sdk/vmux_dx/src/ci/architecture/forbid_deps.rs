@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
 
-use super::scope::LayerMatch;
+use super::scope::{CompiledGlobs, LayerMatch};
 use super::spec::{ForbidDepsRule, LayerMatcher, LayerSpec};
 use super::walk::{RelativePath, WorkspaceWalker};
 
@@ -12,19 +13,27 @@ pub struct ForbidDepsScanner<'a> {
     matcher: LayerMatcher,
 }
 
-impl<'a> ForbidDepsScanner<'a> {
-    pub fn new(root: &'a Path, layers: &'a LayerSpec) -> Result<Self> {
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec)> for ForbidDepsScanner<'a> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, layers): (&'a Path, &'a LayerSpec)) -> Result<Self> {
         Ok(Self {
             root,
-            matcher: LayerMatcher::new(layers)?,
+            matcher: LayerMatcher::try_from(layers)?,
         })
     }
+}
 
-    pub fn scan(&self, rule: &ForbidDepsRule) -> Result<BTreeSet<String>> {
+pub struct ForbidDepsScan<'a>(pub &'a ForbidDepsScanner<'a>, pub &'a ForbidDepsRule);
+
+impl TryFrom<ForbidDepsScan<'_>> for BTreeSet<String> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(ForbidDepsScan(scanner, rule): ForbidDepsScan<'_>) -> Result<Self> {
         let mut parsed = Vec::new();
         let mut crate_manifests = BTreeMap::new();
-        for manifest_path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(self.root)) {
-            let rel = String::from(RelativePath(self.root, &manifest_path));
+        for manifest_path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(scanner.root)) {
+            let rel = String::from(RelativePath(scanner.root, &manifest_path));
             let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
                 &manifest_path,
                 16 * 1024 * 1024,
@@ -46,8 +55,8 @@ impl<'a> ForbidDepsScanner<'a> {
             crate_manifests.insert(crate_name.clone(), rel.clone());
             parsed.push((rel, crate_name, table));
         }
-        let from_globs = LayerMatcher::compile_globs(&rule.from_globs)?;
-        let deny_globs = LayerMatcher::compile_globs(&rule.deny_globs)?;
+        let from_globs = CompiledGlobs::try_from(rule.from_globs.as_slice())?.0;
+        let deny_globs = CompiledGlobs::try_from(rule.deny_globs.as_slice())?.0;
         let mut violations = BTreeSet::new();
         for (rel, crate_name, table) in &parsed {
             if let Some(expected_crate) = &rule.from_crate
@@ -61,7 +70,7 @@ impl<'a> ForbidDepsScanner<'a> {
                 continue;
             }
             if let Some(layer) = rule.from_layer
-                && !bool::from(LayerMatch::Single(&self.matcher, rel, layer))
+                && !bool::from(LayerMatch::Single(&scanner.matcher, rel, layer))
             {
                 continue;
             }
@@ -78,7 +87,7 @@ impl<'a> ForbidDepsScanner<'a> {
                     .any(|entry| entry == &dep_pkg || entry == &dep_key)
                     || crate_manifests.get(&dep_pkg).is_some_and(|dep_manifest| {
                         rule.deny_layers.iter().any(|layer| {
-                            bool::from(LayerMatch::Single(&self.matcher, dep_manifest, *layer))
+                            bool::from(LayerMatch::Single(&scanner.matcher, dep_manifest, *layer))
                         }) || (!rule.deny_globs.is_empty() && deny_globs.is_match(dep_manifest))
                     });
                 if denied {

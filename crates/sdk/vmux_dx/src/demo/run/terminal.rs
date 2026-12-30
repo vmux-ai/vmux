@@ -14,12 +14,14 @@ pub(crate) struct DemoTerminalRunner<'a> {
     pub command: &'a str,
 }
 
-impl DemoTerminalRunner<'_> {
-    pub(crate) fn run(&mut self) -> Result<()> {
-        let command = self.command;
+impl TryFrom<DemoTerminalRunner<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(runner: DemoTerminalRunner<'_>) -> Result<Self> {
+        let DemoTerminalRunner { session, command } = runner;
         let mut found_term: Option<(Value, Option<String>, Value)> = None;
         for _ in 0..16 {
-            if let Ok((false, txt)) = self.session.call("read_layout", json!({}))
+            if let Ok((false, txt)) = session.call("read_layout", json!({}))
                 && let Ok(snap) = serde_json::from_str::<Value>(&txt)
                 && let Some(tabs) = snap.get("tabs").and_then(Value::as_array)
             {
@@ -51,13 +53,13 @@ impl DemoTerminalRunner<'_> {
             )
         {
             let focused = json!({ "pane": pid_str, "stack": sid_str });
-            let _ = self.session.call(
+            let _ = session.call(
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": focused }),
             );
         }
         let _ = String::from(TerminalLineRunner {
-            runner: self,
+            session,
             pid: pid.as_deref(),
             command: "",
             baseline: "",
@@ -67,23 +69,23 @@ impl DemoTerminalRunner<'_> {
             Some(id) => json!({ "terminal": id, "text": clear_text, "enter": true }),
             None => json!({ "text": clear_text, "enter": true }),
         };
-        let _ = self.session.call("terminal_send", clear_args);
+        let _ = session.call("terminal_send", clear_args);
         thread::sleep(Duration::from_millis(350));
         let baseline = String::from(TerminalLineRunner {
-            runner: self,
+            session,
             pid: pid.as_deref(),
             command: "",
             baseline: "",
         });
         <()>::try_from(TerminalLineRunner {
-            runner: self,
+            session,
             pid: pid.as_deref(),
             command,
             baseline: &baseline,
         })?;
         if pid.is_none() {
             thread::sleep(Duration::from_millis(1600));
-            let _ = self.session.call(
+            let _ = session.call(
                 "update_layout",
                 json!({ "tabs": snap["tabs"], "focused": saved_focused }),
             );
@@ -92,25 +94,22 @@ impl DemoTerminalRunner<'_> {
     }
 }
 
-struct TerminalLineRunner<'a, 'b> {
-    runner: &'a mut DemoTerminalRunner<'b>,
+struct TerminalLineRunner<'a> {
+    session: &'a mut DemoSession,
     pid: Option<&'a str>,
     command: &'a str,
     baseline: &'a str,
 }
 
-impl From<TerminalLineRunner<'_, '_>> for String {
-    fn from(req: TerminalLineRunner<'_, '_>) -> Self {
+impl From<TerminalLineRunner<'_>> for String {
+    fn from(req: TerminalLineRunner<'_>) -> Self {
         let Some(id) = req.pid else {
             thread::sleep(Duration::from_millis(1200));
             return String::new();
         };
         let mut text = String::new();
         for _ in 0..16 {
-            if let Ok((false, out)) = req
-                .runner
-                .session
-                .call("read_terminal", json!({ "terminal": id }))
+            if let Ok((false, out)) = req.session.call("read_terminal", json!({ "terminal": id }))
                 && !out.trim().is_empty()
             {
                 text = out;
@@ -123,10 +122,10 @@ impl From<TerminalLineRunner<'_, '_>> for String {
     }
 }
 
-impl TryFrom<TerminalLineRunner<'_, '_>> for () {
+impl TryFrom<TerminalLineRunner<'_>> for () {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from(req: TerminalLineRunner<'_, '_>) -> Result<Self> {
+    fn try_from(req: TerminalLineRunner<'_>) -> Result<Self> {
         let mut baseline = req.baseline.to_owned();
         let lines: Vec<&str> = req
             .command
@@ -139,7 +138,7 @@ impl TryFrom<TerminalLineRunner<'_, '_>> for () {
                 Some(id) => json!({ "terminal": id, "text": line, "enter": true }),
                 None => json!({ "text": line, "enter": true }),
             };
-            let (serr, stxt) = req.runner.session.call("terminal_send", args)?;
+            let (serr, stxt) = req.session.call("terminal_send", args)?;
             if serr {
                 return Err(format!("terminal_send failed: {stxt}").into());
             }
@@ -147,10 +146,8 @@ impl TryFrom<TerminalLineRunner<'_, '_>> for () {
                 let baseline_trimmed = baseline.trim();
                 let (mut prev, mut stable) = (String::new(), 0u8);
                 for _ in 0..30 {
-                    if let Ok((false, out)) = req
-                        .runner
-                        .session
-                        .call("read_terminal", json!({ "terminal": id }))
+                    if let Ok((false, out)) =
+                        req.session.call("read_terminal", json!({ "terminal": id }))
                         && out.trim() != baseline_trimmed
                         && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
                     {
@@ -164,7 +161,7 @@ impl TryFrom<TerminalLineRunner<'_, '_>> for () {
                 }
                 if idx + 1 < lines.len() {
                     baseline = String::from(TerminalLineRunner {
-                        runner: req.runner,
+                        session: req.session,
                         pid: Some(id),
                         command: "",
                         baseline: "",

@@ -24,22 +24,24 @@ pub(crate) struct EncodeJob {
     pub telemetry: Option<DemoTelemetry>,
 }
 
-impl EncodeJob {
-    pub(crate) fn render_and_audit(&self, out_dir: &Path) -> Result<RecordedDemo> {
-        let slug = &self.slug;
-        let raw_dur = f64::try_from(MediaTool("ffprobe", &[], Some(&self.raw_mp4)))?;
-        let plan = PacingPlan::build(&self.segments, raw_dur, self.target_duration_sec);
+impl TryFrom<(&EncodeJob, &Path)> for RecordedDemo {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((job, out_dir): (&EncodeJob, &Path)) -> Result<Self> {
+        let slug = &job.slug;
+        let raw_dur = f64::try_from(MediaTool("ffprobe", &[], Some(&job.raw_mp4)))?;
+        let plan = PacingPlan::build(&job.segments, raw_dur, job.target_duration_sec);
         let out_mp4 = out_dir.join(format!("{slug}.mp4"));
         let out_poster = out_dir.join(format!("{slug}.jpg"));
         let out_audit = out_dir.join(format!("audit_{slug}.png"));
-        let filter = plan.ffmpeg_filter_complex(self.max_width);
+        let filter = plan.ffmpeg_filter_complex(job.max_width);
 
         <()>::try_from(MediaTool(
             "ffmpeg",
             &[
                 "-y",
                 "-i",
-                self.raw_mp4.to_str().unwrap_or_default(),
+                job.raw_mp4.to_str().unwrap_or_default(),
                 "-filter_complex",
                 &filter,
                 "-map",
@@ -70,7 +72,7 @@ impl EncodeJob {
 
         let final_dur =
             (f64::try_from(MediaTool("ffprobe", &[], Some(&out_mp4)))? * 10.0).round() / 10.0;
-        let scaled_marks = ChapterMarkScaler(&plan).scale(&self.marks, final_dur);
+        let scaled_marks = ChapterMarkScaler(&plan).scale(&job.marks, final_dur);
 
         let last_mark = scaled_marks.last().copied().unwrap_or(0.0);
         let poster_ss = (last_mark + ((final_dur - last_mark) * 0.72).max(1.5))
@@ -105,7 +107,7 @@ impl EncodeJob {
 
         let mp4_sha = String::try_from(MediaTool("sha256", &[], Some(&out_mp4)))?;
         let poster_sha = String::try_from(MediaTool("sha256", &[], Some(&out_poster)))?;
-        Ok(RecordedDemo {
+        Ok(Self {
             slug: slug.to_owned(),
             raw_duration_sec: (raw_dur * 10.0).round() / 10.0,
             duration_sec: final_dur,
@@ -121,27 +123,30 @@ impl EncodeJob {
                 poster_sha.get(..8).unwrap_or(&poster_sha)
             ),
             audit_path: out_audit.display().to_string(),
-            agent_id: self.agent_id.clone(),
-            agent_label: self.agent_label.clone(),
+            agent_id: job.agent_id.clone(),
+            agent_label: job.agent_label.clone(),
             ui_fingerprint: None,
-            telemetry: self.telemetry.clone(),
+            telemetry: job.telemetry.clone(),
         })
     }
 }
 
-pub(crate) struct MediaStore(PathBuf);
+pub(crate) struct DemoWallpaperLookup<'a> {
+    pub store_dir: &'a Path,
+    pub explicit: Option<&'a Path>,
+    pub default_wallpaper: Option<&'a Path>,
+}
 
-impl MediaStore {
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
+impl TryFrom<DemoWallpaperLookup<'_>> for PathBuf {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn resolve_demo_wallpaper(
-        &self,
-        explicit: Option<&Path>,
-        default_wallpaper: Option<&Path>,
-    ) -> Result<PathBuf> {
-        let ensure_image = |source: &Path| -> Result<PathBuf> {
+    fn try_from(lookup: DemoWallpaperLookup<'_>) -> Result<Self> {
+        let DemoWallpaperLookup {
+            store_dir,
+            explicit,
+            default_wallpaper,
+        } = lookup;
+        let ensure_image = |source: &Path| -> Result<Self> {
             let is_video = source
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -151,8 +156,8 @@ impl MediaStore {
             if !is_video {
                 return Ok(source.to_path_buf());
             }
-            fs::create_dir_all(&self.0)?;
-            let out_path = self.0.join("os_wallpaper.png");
+            fs::create_dir_all(store_dir)?;
+            let out_path = store_dir.join("os_wallpaper.png");
             let src = source.to_string_lossy();
             let dst = out_path.to_string_lossy();
             <()>::try_from(MediaTool(
@@ -179,7 +184,7 @@ impl MediaStore {
                 if let Some(wallpaper) = OsWallpaperPath::from(()).0 {
                     return ensure_image(&wallpaper);
                 }
-                let fallback = self.0.join("frosted_wallpaper_light.png");
+                let fallback = store_dir.join("frosted_wallpaper_light.png");
                 write_frosted(&fallback)?;
                 return Ok(fallback);
             }
@@ -193,16 +198,22 @@ impl MediaStore {
         {
             return ensure_image(default_path);
         }
-        let fallback = self.0.join("frosted_wallpaper_light.png");
+        let fallback = store_dir.join("frosted_wallpaper_light.png");
         write_frosted(&fallback)?;
         Ok(fallback)
     }
+}
 
-    pub(crate) fn ensure_dark_wallpaper(&self) -> Result<()> {
-        if fs::metadata(&self.0).is_ok_and(|meta| meta.len() > 10_000) {
+pub(crate) struct DarkWallpaperFile<'a>(pub &'a Path);
+
+impl TryFrom<DarkWallpaperFile<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(DarkWallpaperFile(path): DarkWallpaperFile<'_>) -> Result<Self> {
+        if fs::metadata(path).is_ok_and(|meta| meta.len() > 10_000) {
             return Ok(());
         }
-        if let Some(parent) = self.0.parent() {
+        if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
         let png = Vec::<u8>::try_from(WallpaperSpec {
@@ -210,14 +221,23 @@ impl MediaStore {
             height: 1000,
             dark: true,
         })?;
-        vmux_path::AtomicFile::write_with_mode(&self.0, &png, 0o644)?;
+        vmux_path::AtomicFile::write_with_mode(path, &png, 0o644)?;
         Ok(())
     }
+}
 
-    pub(crate) fn sync_demos_ron(&self, manifest: &[RecordedDemo]) -> Result<()> {
-        let source = vmux_path::BoundedFile::read_regular_to_string(&self.0, 4 * 1024 * 1024)?;
+pub(crate) struct DemosRonSync<'a> {
+    pub path: &'a Path,
+    pub manifest: &'a [RecordedDemo],
+}
+
+impl TryFrom<DemosRonSync<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(DemosRonSync { path, manifest }: DemosRonSync<'_>) -> Result<Self> {
+        let source = vmux_path::BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024)?;
         let updated = RecordedDemo::sync_demos_ron_text(&source, manifest);
-        vmux_path::AtomicFile::write_with_mode(&self.0, updated.as_bytes(), 0o644)?;
+        vmux_path::AtomicFile::write_with_mode(path, updated.as_bytes(), 0o644)?;
         Ok(())
     }
 }

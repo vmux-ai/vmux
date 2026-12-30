@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 #[cfg(any(feature = "ci-syntax", test))]
@@ -27,11 +28,13 @@ pub struct ForbidCfgFeaturesScanner<'a> {
     rule: &'a ForbidCfgFeaturesRule,
 }
 
-impl<'a> ForbidCfgFeaturesScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a ForbidCfgFeaturesRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a ForbidCfgFeaturesRule)>
+    for ForbidCfgFeaturesScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a ForbidCfgFeaturesRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -41,13 +44,17 @@ impl<'a> ForbidCfgFeaturesScanner<'a> {
         ))?;
         Ok(Self { root, scope, rule })
     }
+}
 
-    pub fn scan(&self) -> Result<BTreeMap<String, usize>> {
+impl TryFrom<&ForbidCfgFeaturesScanner<'_>> for BTreeMap<String, usize> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(scanner: &ForbidCfgFeaturesScanner<'_>) -> Result<Self> {
         let mut counts = BTreeMap::new();
-        if self.rule.checks_manifests() {
-            for path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(self.root)) {
-                let rel = String::from(RelativePath(self.root, &path));
-                if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+        if scanner.rule.checks_manifests() {
+            for path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(scanner.root)) {
+                let rel = String::from(RelativePath(scanner.root, &path));
+                if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                     continue;
                 }
                 let Ok(content) = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -57,23 +64,23 @@ impl<'a> ForbidCfgFeaturesScanner<'a> {
                     continue;
                 };
                 if bool::from(ManifestFeatureChecker {
-                    forbid_features: &self.rule.forbid_features,
+                    forbid_features: &scanner.rule.forbid_features,
                     content: &content,
                 }) {
                     counts.insert(rel, 1);
                 }
             }
         }
-        if self.rule.checks_sources() {
+        if scanner.rule.checks_sources() {
             #[cfg(any(feature = "ci-syntax", test))]
             {
                 let sources = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
-                    dir: self.root,
+                    dir: scanner.root,
                     skip_build_rs: false,
                 });
                 for path in sources {
-                    let rel = String::from(RelativePath(self.root, &path));
-                    if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+                    let rel = String::from(RelativePath(scanner.root, &path));
+                    if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                         continue;
                     }
                     let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -86,7 +93,7 @@ impl<'a> ForbidCfgFeaturesScanner<'a> {
                         continue;
                     };
                     let mut visitor = FeatureCfgVisitor {
-                        forbid_features: &self.rule.forbid_features,
+                        forbid_features: &scanner.rule.forbid_features,
                         count: 0,
                     };
                     visitor.visit_file(&file);

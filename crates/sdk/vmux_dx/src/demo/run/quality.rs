@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use crate::Result;
 
-use super::qa::SnapshotExpect;
+use super::qa::{SnapshotExpect, SnapshotExpectCheck};
 
 #[derive(Clone, Debug, Default, Deserialize)]
 pub(crate) struct StepExpect {
@@ -40,12 +40,16 @@ impl StepExpect {
     }
 
     pub(crate) fn verify_snapshot(&self, snap: &Value, label: &str) -> Result<()> {
-        SnapshotExpect {
+        let expect = SnapshotExpect {
             dom_contains: self.dom_contains.clone(),
             dom_absent: self.dom_absent.clone(),
             roles_present: self.roles_present.clone(),
-        }
-        .verify(snap, label)
+        };
+        <()>::try_from(SnapshotExpectCheck {
+            expect: &expect,
+            snap,
+            label,
+        })
     }
 
     pub(crate) fn verify_layout(&self, snap: &Value, label: &str) -> Result<()> {

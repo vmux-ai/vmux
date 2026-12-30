@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 #[cfg(any(feature = "ci-syntax", test))]
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 #[cfg(any(feature = "ci-syntax", test))]
@@ -85,11 +86,13 @@ pub struct ForbidInventoryScanner<'a> {
     rule: &'a ForbidInventoryRule,
 }
 
-impl<'a> ForbidInventoryScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a ForbidInventoryRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a ForbidInventoryRule)>
+    for ForbidInventoryScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a ForbidInventoryRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -99,13 +102,17 @@ impl<'a> ForbidInventoryScanner<'a> {
         ))?;
         Ok(Self { root, scope, rule })
     }
+}
 
-    pub fn scan(&self) -> Result<BTreeMap<String, usize>> {
+impl TryFrom<&ForbidInventoryScanner<'_>> for BTreeMap<String, usize> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(scanner: &ForbidInventoryScanner<'_>) -> Result<Self> {
         let mut counts = BTreeMap::new();
-        if self.rule.checks_manifests() {
-            for path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(self.root)) {
-                let rel = String::from(RelativePath(self.root, &path));
-                if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+        if scanner.rule.checks_manifests() {
+            for path in Vec::<PathBuf>::from(WorkspaceWalker::Manifests(scanner.root)) {
+                let rel = String::from(RelativePath(scanner.root, &path));
+                if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                     continue;
                 }
                 let Ok(content) = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -119,16 +126,16 @@ impl<'a> ForbidInventoryScanner<'a> {
                 }
             }
         }
-        if self.rule.checks_sources() {
+        if scanner.rule.checks_sources() {
             #[cfg(any(feature = "ci-syntax", test))]
             {
                 let sources = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
-                    dir: self.root,
+                    dir: scanner.root,
                     skip_build_rs: false,
                 });
                 for path in sources {
-                    let rel = String::from(RelativePath(self.root, &path));
-                    if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+                    let rel = String::from(RelativePath(scanner.root, &path));
+                    if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                         continue;
                     }
                     let Ok(source) = vmux_path::BoundedFile::read_following_symlinks_to_string(
