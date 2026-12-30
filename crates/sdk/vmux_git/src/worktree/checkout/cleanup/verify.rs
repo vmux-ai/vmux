@@ -1,3 +1,5 @@
+use std::iter;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::worktree::WorktreeCommand;
@@ -85,7 +87,7 @@ fn registration(
                 let mut path = None;
                 let mut branch = None;
                 let mut matching = false;
-                for field in output.split('\0').chain(std::iter::once("")) {
+                for field in output.split('\0').chain(iter::once("")) {
                     if field.is_empty() {
                         if path.as_deref() == Some(destination.0.as_path())
                             && branch == Some(expected.0.as_str())
@@ -95,7 +97,7 @@ fn registration(
                         path = None;
                         branch = None;
                     } else if let Some(value) = field.strip_prefix("worktree ") {
-                        path = Some(std::path::PathBuf::from(value));
+                        path = Some(PathBuf::from(value));
                     } else if let Some(value) = field.strip_prefix("branch refs/heads/") {
                         branch = Some(value);
                     }

@@ -1,3 +1,5 @@
+use std::marker::PhantomData;
+
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::component::ComponentId;
 use bevy_ecs::prelude::*;
@@ -195,14 +197,14 @@ impl PagePlugin {
 
     fn track_dependency<C: Component>(app: &mut App) {
         if !app.is_plugin_added::<PageDependencyPlugin<C>>() {
-            app.add_plugins(PageDependencyPlugin::<C>(std::marker::PhantomData));
+            app.add_plugins(PageDependencyPlugin::<C>(PhantomData));
         }
     }
 
     fn track_reactive_dependency<C: Component>(app: &mut App) {
         Self::track_dependency::<C>(app);
         if !app.world().contains_resource::<ReactivePageDependency<C>>() {
-            app.insert_resource(ReactivePageDependency::<C>(std::marker::PhantomData));
+            app.insert_resource(ReactivePageDependency::<C>(PhantomData));
         }
     }
 

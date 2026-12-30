@@ -1,9 +1,10 @@
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::MutexGuard;
+use std::process::{Command, Output};
+use std::sync::{Mutex, MutexGuard};
 
 #[cfg(test)]
-static COMPILER_QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static COMPILER_QUEUE: Mutex<()> = Mutex::new(());
 
 #[cfg(test)]
 struct Fixture {
@@ -21,15 +22,15 @@ impl Fixture {
         };
         let directory = tempfile::tempdir().unwrap();
         let library = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        std::fs::create_dir(directory.path().join("src")).unwrap();
-        std::fs::create_dir(directory.path().join("examples")).unwrap();
-        std::fs::write(directory.path().join("src/lib.rs"), "").unwrap();
-        std::fs::copy(
+        fs::create_dir(directory.path().join("src")).unwrap();
+        fs::create_dir(directory.path().join("examples")).unwrap();
+        fs::write(directory.path().join("src/lib.rs"), "").unwrap();
+        fs::copy(
             library.join("Cargo.toml"),
             directory.path().join("Cargo.toml"),
         )
         .unwrap();
-        std::fs::copy(
+        fs::copy(
             library.join("Cargo.lock"),
             directory.path().join("Cargo.lock"),
         )
@@ -42,7 +43,7 @@ impl Fixture {
     }
 
     fn check(&self, name: &str, source: &str, expected: &[&str], code: &str) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -72,7 +73,7 @@ impl Fixture {
     }
 
     fn check_ownership(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -102,7 +103,7 @@ impl Fixture {
     }
 
     fn check_driver_io(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -132,7 +133,7 @@ impl Fixture {
     }
 
     fn check_pure_data(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -162,7 +163,7 @@ impl Fixture {
     }
 
     fn check_pure_data_default(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -189,7 +190,7 @@ impl Fixture {
     }
 
     fn check_free_fn(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -219,7 +220,7 @@ impl Fixture {
     }
 
     fn check_free_fn_default(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -246,7 +247,7 @@ impl Fixture {
     }
 
     fn check_ownership_default(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -273,7 +274,7 @@ impl Fixture {
     }
 
     fn check_conversion_impl(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -303,7 +304,7 @@ impl Fixture {
     }
 
     fn check_conversion_impl_default(&self, name: &str, source: &str, expected: &[&str]) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -330,7 +331,7 @@ impl Fixture {
     }
 
     fn check_default(&self, name: &str, source: &str, expected: &[&str], code: &str) {
-        std::fs::write(
+        fs::write(
             self.directory
                 .path()
                 .join("examples")
@@ -362,9 +363,9 @@ impl Fixture {
     fn write_src(&self, relative: &str, contents: &str) {
         let path = self.directory.path().join("src").join(relative);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
+            fs::create_dir_all(parent).unwrap();
         }
-        std::fs::write(path, contents).unwrap();
+        fs::write(path, contents).unwrap();
     }
 
     fn check_lib(&self, name: &str, code: &str, rustflags: &str, expected: &[&str]) {
@@ -385,7 +386,7 @@ impl Fixture {
         self.verify(name, output, expected, code);
     }
 
-    fn verify(&self, name: &str, output: std::process::Output, expected: &[&str], code: &str) {
+    fn verify(&self, name: &str, output: Output, expected: &[&str], code: &str) {
         let stdout = String::from_utf8(output.stdout).unwrap();
         let stderr = String::from_utf8(output.stderr).unwrap();
         let (mut diagnostics, unexpected) = self.diagnostics(name, &stdout, code);
@@ -519,15 +520,15 @@ fn runtime_inputs_follow_resolved_systems_and_system_param_methods() {
 fn compiler_scope_includes_owned_consumer_packages_and_preserves_external_packages() {
     let fixture = Fixture::new();
     let manifest = fixture.directory.path().join("Cargo.toml");
-    let package = std::fs::read_to_string(&manifest).unwrap();
-    std::fs::write(&manifest, package.replace("vmux_lints", "consumer")).unwrap();
+    let package = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, package.replace("vmux_lints", "consumer")).unwrap();
     fixture.check(
         "external_consumer",
         include_str!("../ui/plugin_names.rs"),
         &[],
         "vmux_plugin_name",
     );
-    std::fs::create_dir(fixture.directory.path().join("crates")).unwrap();
+    fs::create_dir(fixture.directory.path().join("crates")).unwrap();
     fixture.check(
         "owned_consumer",
         include_str!("../ui/plugin_names.rs"),
@@ -1018,8 +1019,8 @@ fn retired_dedicated_io_crates_enforce_driver_io_isolation() {
     ] {
         let fixture = Fixture::new();
         let manifest = fixture.directory.path().join("Cargo.toml");
-        let content = std::fs::read_to_string(&manifest).unwrap();
-        std::fs::write(&manifest, content.replace("vmux_lints", package)).unwrap();
+        let content = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, content.replace("vmux_lints", package)).unwrap();
         fixture.check_driver_io(
             "driver_isolation",
             include_str!("../ui/driver_isolation.rs"),

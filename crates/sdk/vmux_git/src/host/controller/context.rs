@@ -3,6 +3,7 @@ use std::path::Path;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
@@ -41,7 +42,7 @@ impl Plugin for ContextPlugin {
                 Update,
                 (
                     start_repository_probes,
-                    bevy_ecs::schedule::ApplyDeferred,
+                    ApplyDeferred,
                     poll_repository_probes,
                     deliver_repository_probes,
                 )

@@ -1,19 +1,19 @@
+use std::fs;
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
+use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
+
 use crate::environment::ProcessEnvironment;
 use crate::frontend_init::FrontendInitPlan;
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
 use crate::repository::{Checkout, ConfiguredTarget};
-use crate::scaffold::ScaffoldPlan;
-use crate::serve::ServePlan;
-use crate::storage::Storage;
 use crate::{
     Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, IncomingFilter, IncomingRow,
-    Result, Running, Settings, Stage, Started, Step, Validated, policy, signals, storage_runtime,
-    tooling, workspace,
+    Result, Running, Settings, Stage, Started, Step, Validated, policy, scaffold::ScaffoldPlan,
+    serve::ServePlan, signals, storage::Storage, storage_runtime, tooling, workspace,
 };
-use bevy_app::{App, Update};
-use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
 pub(crate) struct IntakePlugin;
 
@@ -220,7 +220,7 @@ fn resolve(
                     .map_err(|_| "Workspace provider cache path is outside repository root")?;
                 for component in relative.components() {
                     path.push(component);
-                    if std::fs::symlink_metadata(&path)
+                    if fs::symlink_metadata(&path)
                         .is_ok_and(|metadata| metadata.file_type().is_symlink())
                     {
                         return Err("Workspace provider cache cannot use symlinks".into());
@@ -229,7 +229,7 @@ fn resolve(
                 let parent = target
                     .parent()
                     .ok_or("Workspace provider cache path has no parent directory")?;
-                std::fs::create_dir_all(parent)?;
+                fs::create_dir_all(parent)?;
                 Ok(Checkout {
                     root: provider.root.clone(),
                     target,
@@ -312,10 +312,10 @@ fn configure_target(
         let platform = if website_serve {
             Some("web")
         } else {
-            vmux_ecs::cli::CliArgValue::from((invocation, "platform")).0
+            CliArgValue::from((invocation, "platform")).0
         };
         if (invocation.command == "dx.internal")
-            && vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 == Some("cli-release")
+            && CliArgValue::from((invocation, "task")).0 == Some("cli-release")
         {
             environment.remove("CARGO_BUILD_TARGET");
             environment.set(
@@ -402,13 +402,13 @@ fn configure_settings(
         let profile = if website_serve {
             Some("dev")
         } else if invocation.command == "dx.serve" {
-            Some(if vmux_ecs::cli::CliFlag::from((invocation, "release")).0 {
+            Some(if CliFlag::from((invocation, "release")).0 {
                 "release"
             } else {
                 "dev"
             })
         } else if invocation.command == "dx.bundle" {
-            Some(if vmux_ecs::cli::CliFlag::from((invocation, "debug")).0 {
+            Some(if CliFlag::from((invocation, "debug")).0 {
                 "dev"
             } else {
                 "release"
@@ -418,12 +418,12 @@ fn configure_settings(
         {
             Some("release")
         } else {
-            vmux_ecs::cli::CliArgValue::from((invocation, "build-profile")).0
+            CliArgValue::from((invocation, "build-profile")).0
         };
         let platform = if website_serve {
             Some("web")
         } else {
-            vmux_ecs::cli::CliArgValue::from((invocation, "platform")).0
+            CliArgValue::from((invocation, "platform")).0
         };
         if let Some(profile) = profile {
             environment.set("VMUX_BUILD_PROFILE", profile);
@@ -433,10 +433,10 @@ fn configure_settings(
         if let Some(platform) = platform {
             environment.set("VMUX_DX_PLATFORM", platform);
         }
-        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
             environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
         }
-        if let Some(profile) = vmux_ecs::cli::CliArgOsValue::from((invocation, "profile")).0 {
+        if let Some(profile) = CliArgOsValue::from((invocation, "profile")).0 {
             environment.set("VMUX_PROFILE", profile);
         } else if !environment.present("VMUX_PROFILE") {
             environment.set("VMUX_PROFILE", "personal");

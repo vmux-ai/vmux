@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -133,7 +134,7 @@ fn apply_save(
         };
         let mut config = match (outcome, failed) {
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
-                Some(bytes) => match std::str::from_utf8(bytes)
+                Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
@@ -267,7 +268,7 @@ fn apply_delete(
         };
         let mut config = match (outcome, failed) {
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
-                Some(bytes) => match std::str::from_utf8(bytes)
+                Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                 {
@@ -399,7 +400,7 @@ fn apply_trust(
         };
         let mut store = match (outcome, failed) {
             (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
-                Some(bytes) => match std::str::from_utf8(bytes)
+                Some(bytes) => match str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| TrustStore::parse(text).map_err(|error| error.to_string()))
                 {

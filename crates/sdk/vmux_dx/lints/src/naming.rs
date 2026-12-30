@@ -1,3 +1,5 @@
+use std::env;
+
 use rustc_errors::DiagDecorator;
 use rustc_hir::def_id::DefId;
 use rustc_lint::LateContext;
@@ -35,7 +37,7 @@ impl crate::VmuxExportedSystem<'_> {
                 return Some(format!("remove `{redundant}`"));
             }
         }
-        let package = std::env::var("CARGO_PKG_NAME")
+        let package = env::var("CARGO_PKG_NAME")
             .unwrap_or_else(|_| cx.tcx.crate_name(function.krate).to_string());
         let path = cx.tcx.def_path_str(function);
         let mut contexts = Vec::new();

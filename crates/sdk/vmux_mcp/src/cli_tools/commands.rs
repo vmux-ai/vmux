@@ -13,7 +13,7 @@ use crate::dotfiles::{
     DisableDotfilePackage, DisabledDotfilePackage, ImportAvailableDotfiles, ImportDotfiles,
     ImportedAvailableDotfiles, ImportedDotfiles,
 };
-use vmux_tool::storage::ReadSpec;
+use vmux_tool::storage::{PendingFileRead, ReadSpec, WriteSpec};
 use vmux_tool::{
     ImportBrewfile, ImportNpmManifest, ImportedBrewfile, ImportedNpmManifest, OperationFailed,
     Store, ToolStoreTarget,
@@ -103,8 +103,8 @@ fn complete_imports(
         (
             Or<(With<WaitingNpm>, With<WaitingBrewfile>)>,
             Without<ReadSpec>,
-            Without<vmux_tool::storage::WriteSpec>,
-            Without<vmux_tool::storage::PendingFileRead>,
+            Without<WriteSpec>,
+            Without<PendingFileRead>,
         ),
     >,
     mut commands: Commands,

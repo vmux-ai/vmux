@@ -1,3 +1,5 @@
+use std::process;
+use std::str;
 use std::sync::Arc;
 
 use crate::worktree::WorktreeCommand;
@@ -150,14 +152,14 @@ fn reference_results(
             ));
             continue;
         }
-        let own_pid = std::process::id();
+        let own_pid = process::id();
         let own_fd = FileDescriptorId::from(directory._directory.as_ref()).0;
         let mut pid = None;
         let mut descriptor = None;
         let mut referenced = false;
         let mut observed_guard = false;
         for field in output.stdout.split(|byte| *byte == 0) {
-            let field = match std::str::from_utf8(field) {
+            let field = match str::from_utf8(field) {
                 Ok(field) => field.trim_start_matches('\n'),
                 Err(_) => {
                     referenced = true;

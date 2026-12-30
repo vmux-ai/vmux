@@ -1,4 +1,6 @@
+use std::fs;
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationBundle;
@@ -22,7 +24,7 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let config = directory.path().join("config");
         let home = directory.path().join("home");
-        std::fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&home).unwrap();
         let store = Store::new(config, home);
         store
             .paths
@@ -46,9 +48,9 @@ impl Fixture {
 
     pub(super) fn package(&self, name: &str) -> PathBuf {
         let root = self.store.paths.dotfiles_dir().join(name);
-        std::fs::create_dir_all(root.join(".config")).unwrap();
-        std::fs::write(root.join(".zshrc"), b"shell").unwrap();
-        std::fs::write(root.join(".config/editor"), b"editor").unwrap();
+        fs::create_dir_all(root.join(".config")).unwrap();
+        fs::write(root.join(".zshrc"), b"shell").unwrap();
+        fs::write(root.join(".config/editor"), b"editor").unwrap();
         root
     }
 
@@ -83,7 +85,7 @@ impl Fixture {
                 Instant::now() < deadline,
                 "dotfile observation did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }

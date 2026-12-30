@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 use rustc_hir::def::Res;
 use rustc_hir::intravisit::{self, Visitor};
@@ -30,7 +31,7 @@ impl<'tcx> Assignments<'tcx> {
         }
         if let Some(body) = cx.tcx.hir_maybe_body_owned_by(binding.owner.def_id) {
             assignments.visit_body(body);
-            assignments.values = std::mem::take(&mut assignments.observed);
+            assignments.values = mem::take(&mut assignments.observed);
         }
         assignments
     }

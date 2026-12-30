@@ -1,3 +1,4 @@
+use std::iter;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -107,7 +108,7 @@ fn registrations(
                 let mut path = None;
                 let mut branch = None;
                 let mut prunable = false;
-                for field in stdout.split('\0').chain(std::iter::once("")) {
+                for field in stdout.split('\0').chain(iter::once("")) {
                     if field.is_empty() {
                         if let Some(path) = path.take() {
                             let mut row = commands.spawn((

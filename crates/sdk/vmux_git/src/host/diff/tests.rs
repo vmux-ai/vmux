@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemState;
 use vmux_ecs::UiEvent;
 
 use crate::event::{
@@ -10,6 +11,7 @@ use crate::event::{
 };
 use crate::host::job::{DiffJob, DiffScope};
 use crate::host::repository::{BranchFilesCatalog, DiffSource};
+use crate::host::state::GitState;
 use crate::state::{PageControllerState, RepositoryUiState};
 
 use super::branch_files::GitBranchFilesQuery;
@@ -76,7 +78,7 @@ impl BranchReads {
                     url: crate::DEFAULT_ROUTE_PREFIX.to_string(),
                     ..Default::default()
                 },
-                crate::host::state::GitState {
+                GitState {
                     snapshot: crate::state::PageSnapshot {
                         workspace: "/repo".to_string(),
                         repository: Some(crate::event::RepositorySnapshot::loading(&request)),
@@ -142,7 +144,7 @@ impl BranchReads {
         document: Option<DiffSource>,
     ) -> bool {
         let page = self.page;
-        let mut state = bevy_ecs::system::SystemState::<(
+        let mut state = SystemState::<(
             Query<&mut BranchDiffCursor>,
             Query<&mut BranchDiffPriority>,
             Query<(Entity, &BranchDiffContinuationOf)>,
@@ -170,7 +172,7 @@ impl BranchReads {
     fn take_next_job(&mut self) -> DiffJob {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
-        let mut state = bevy_ecs::system::SystemState::<(
+        let mut state = SystemState::<(
             Query<&mut BranchDiffCursor>,
             Query<&mut BranchDiffPriority>,
             Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
@@ -197,7 +199,7 @@ impl BranchReads {
     fn seek_job(&mut self, path: &[u8]) -> Option<DiffJob> {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
-        let mut state = bevy_ecs::system::SystemState::<(
+        let mut state = SystemState::<(
             Query<&mut BranchDiffCursor>,
             Query<&mut BranchDiffPriority>,
             Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,

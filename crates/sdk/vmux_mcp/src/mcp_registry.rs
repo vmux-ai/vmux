@@ -77,8 +77,11 @@ enum LayerKind {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::fs;
+    use std::thread;
     use std::time::{Duration, Instant};
 
+    use vmux_tool::io::ObservationIoPlugin;
     use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
     use super::*;
@@ -101,19 +104,19 @@ mod tests {
             let primary = dir.path().join("repo");
             let worktree = primary.join(".worktrees/feature");
             let git_worktree = primary.join(".git/worktrees/feature");
-            std::fs::create_dir_all(&git_worktree).unwrap();
-            std::fs::create_dir_all(&worktree).unwrap();
-            std::fs::write(
+            fs::create_dir_all(&git_worktree).unwrap();
+            fs::create_dir_all(&worktree).unwrap();
+            fs::write(
                 worktree.join(".git"),
                 format!("gitdir: {}\n", git_worktree.display()),
             )
             .unwrap();
-            std::fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
+            fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
             let mut app = App::new();
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_job::JobsPlugin,
-                vmux_tool::io::ObservationIoPlugin,
+                ObservationIoPlugin,
                 McpRegistryPlugin,
             ));
             Self {
@@ -134,7 +137,7 @@ mod tests {
                     return value;
                 }
                 assert!(Instant::now() < deadline, "MCP registry task did not drain");
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
         }
     }

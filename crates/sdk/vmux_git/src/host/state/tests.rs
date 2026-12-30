@@ -1,6 +1,10 @@
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 
+use bevy_ecs::system::SystemState;
+
+use super::super::diff::{GitBranchFilesQuery, GitDiffQuery};
 use super::*;
 use crate::event::{DiffKind, DiffLine};
 use crate::host::job_runner::GitJob;
@@ -51,12 +55,11 @@ impl CachedPages {
         path: &Path,
     ) -> Option<(
         CachedGitPage,
-        Option<super::super::diff::GitDiffQuery>,
-        Option<super::super::diff::GitBranchFilesQuery>,
+        Option<GitDiffQuery>,
+        Option<GitBranchFilesQuery>,
     )> {
         self.0.world_mut().flush();
-        let mut context =
-            bevy_ecs::system::SystemState::<Query<RetainedPageData>>::new(self.0.world_mut());
+        let mut context = SystemState::<Query<RetainedPageData>>::new(self.0.world_mut());
         let mut entries = context.get_mut(self.0.world_mut()).unwrap();
         RetainedPages(&mut entries)
             .restore(&path.to_string_lossy())
@@ -68,7 +71,7 @@ impl CachedPages {
 fn removed_git_page_is_restored_by_repository_alias() {
     let repo = test_repo::init();
     let child = repo.path().join("client");
-    std::fs::create_dir(&child).unwrap();
+    fs::create_dir(&child).unwrap();
     let mut pages = CachedPages::new();
     let mut state = CachedPages::state(repo.path());
     state.snapshot.repository.as_mut().unwrap().path = child.to_string_lossy().into_owned();
@@ -157,8 +160,8 @@ fn retained_page_drops_transient_work_and_incomplete_queries() {
                 commit_pending: "pending".into(),
                 ..Default::default()
             },
-            super::super::diff::GitDiffQuery::for_test(7),
-            super::super::diff::GitBranchFilesQuery::for_test(11),
+            GitDiffQuery::for_test(7),
+            GitBranchFilesQuery::for_test(11),
         ))
         .id();
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
@@ -217,7 +220,7 @@ fn retained_page_rejects_a_retargeted_symlink() {
     let mut state = CachedPages::state(&alias);
     state.snapshot.workspace = alias.to_string_lossy().into_owned();
     pages.park(state, PageControllerState::default());
-    std::fs::remove_file(&alias).unwrap();
+    fs::remove_file(&alias).unwrap();
     symlink(second.path(), &alias).unwrap();
     assert!(pages.restore(&alias).is_none());
 }

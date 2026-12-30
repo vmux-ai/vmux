@@ -89,10 +89,12 @@ fn wake(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use vmux_ecs::time::TimePlugin;
     use vmux_ecs::{OperationState, PageOpenRequest};
     use vmux_tool::state::Provider;
     use vmux_tool::{ExternalToolOperation, OperationFailed, OperationSpec, ToolStoreTarget};
+
+    use super::*;
 
     #[test]
     fn unclaimed_external_operation_is_refused_without_a_worker() {
@@ -100,7 +102,7 @@ mod tests {
         let store = Store::new(directory.path(), directory.path());
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::McpRegistryPlugin,
@@ -144,7 +146,7 @@ mod tests {
     fn native_tool_task_stages_form_a_valid_production_schedule() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::McpRegistryPlugin,

@@ -1,9 +1,15 @@
-use super::*;
-use crate::dotfiles::{DisableDotfilePackage, DisabledDotfilePackage};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::fs;
+use std::mem;
+use std::os::unix::fs::symlink;
+use std::thread;
 use std::time::{Duration, Instant};
+
 use vmux_ecs::OperationState;
+
+use super::*;
+use crate::dotfiles::{DisableDotfilePackage, DisabledDotfilePackage};
 
 #[test]
 fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
@@ -16,9 +22,9 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
         .paths
         .write_manifest(&ToolsManifest::default())
         .unwrap();
-    std::fs::create_dir_all(store.paths.home()).unwrap();
+    fs::create_dir_all(store.paths.home()).unwrap();
     let source = store.paths.home().join(".adopt-qa");
-    std::fs::write(&source, b"original").unwrap();
+    fs::write(&source, b"original").unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -43,13 +49,13 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
     while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "CLI adoption did not drain");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     assert!(source.symlink_metadata().unwrap().file_type().is_symlink());
-    assert_eq!(std::fs::read(&source).unwrap(), b"original");
+    assert_eq!(fs::read(&source).unwrap(), b"original");
     assert_eq!(
-        std::fs::read(store.paths.dotfiles_dir().join("shell/.adopt-qa")).unwrap(),
+        fs::read(store.paths.dotfiles_dir().join("shell/.adopt-qa")).unwrap(),
         b"original"
     );
     assert_eq!(
@@ -70,11 +76,11 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("npm", "preserved", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "preserved", true);
     store.paths.write_manifest(&manifest).unwrap();
     let package = store.paths.dotfiles_dir().join("shell");
-    std::fs::create_dir_all(&package).unwrap();
-    std::fs::write(package.join(".zshrc"), b"shell").unwrap();
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join(".zshrc"), b"shell").unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -96,7 +102,7 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
     while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "available import did not drain");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
@@ -113,11 +119,11 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("npm", "preserved", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "preserved", true);
     store.paths.write_manifest(&manifest).unwrap();
     let input = directory.path().join("input");
-    std::fs::create_dir_all(input.join("shell")).unwrap();
-    std::fs::write(input.join("shell/.zshrc"), b"shell").unwrap();
+    fs::create_dir_all(input.join("shell")).unwrap();
+    fs::write(input.join("shell/.zshrc"), b"shell").unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -143,14 +149,14 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
                 Instant::now() < deadline,
                 "physical CLI import did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(
             app.world().get::<CliOutcome>(request).unwrap().0.is_err(),
             duplicate
         );
         assert_eq!(
-            std::fs::read(store.paths.dotfiles_dir().join("shell/.zshrc")).unwrap(),
+            fs::read(store.paths.dotfiles_dir().join("shell/.zshrc")).unwrap(),
             b"shell"
         );
         let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
@@ -169,11 +175,11 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
     store.paths.write_manifest(&manifest).unwrap();
     let source = store.paths.dotfiles_dir().join("shell/.zshrc");
-    std::fs::create_dir_all(source.parent().unwrap()).unwrap();
-    std::fs::write(&source, b"shell").unwrap();
+    fs::create_dir_all(source.parent().unwrap()).unwrap();
+    fs::write(&source, b"shell").unwrap();
     let target = store.paths.home().join(".zshrc");
     let mut app = App::new();
     app.add_plugins((
@@ -197,11 +203,11 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
         while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "{command} did not drain");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
         if command == "tool.apply" {
-            assert_eq!(std::fs::read(&target).unwrap(), b"shell");
+            assert_eq!(fs::read(&target).unwrap(), b"shell");
             assert_eq!(
                 vmux_path::PathIdentity::resolve(&target),
                 vmux_path::PathIdentity::resolve(&source)
@@ -229,13 +235,13 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
         directory.path().join("home"),
     );
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("missing", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("missing", true);
     store.paths.write_manifest(&manifest).unwrap();
     let package = store.paths.dotfiles_dir().join("shell");
-    std::fs::create_dir_all(&package).unwrap();
-    std::fs::write(package.join(".zshrc"), b"shell").unwrap();
-    let before = std::fs::read(store.paths.manifest_path()).unwrap();
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join(".zshrc"), b"shell").unwrap();
+    let before = fs::read(store.paths.manifest_path()).unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -257,10 +263,10 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
     while app.world().get::<CliOutcome>(request).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "CLI status did not complete");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
-    assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
+    assert_eq!(fs::read(store.paths.manifest_path()).unwrap(), before);
     assert!(store.execution.lease().is_some());
     assert!(
         app.world_mut()
@@ -284,8 +290,8 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
             .write_manifest(&ToolsManifest::default())
             .unwrap();
         let package = store.paths.dotfiles_dir().join("shell");
-        std::fs::create_dir_all(&package).unwrap();
-        std::fs::write(package.join(".zshrc"), b"shell").unwrap();
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join(".zshrc"), b"shell").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -310,7 +316,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
                 Instant::now() < deadline,
                 "CLI status did not accept its source"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         if interruption == "cancel" {
             app.world_mut()
@@ -328,7 +334,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
                 Instant::now() < deadline,
                 "cancelled CLI status did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert!(
             app.world().get::<CliOutcome>(request).unwrap().0.is_err(),
@@ -343,7 +349,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
     let directory = tempfile::tempdir().unwrap();
     let store = Store::new(directory.path(), directory.path());
     let mut original = ToolsManifest::default();
-    original = std::mem::take(&mut original).with_package("npm", "preserved", true);
+    original = mem::take(&mut original).with_package("npm", "preserved", true);
     store.paths.write_manifest(&original).unwrap();
     let mut app = App::new();
     app.add_plugins((
@@ -364,7 +370,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
             r#"{"dependencies":{"eslint":"1"}}"#,
         ),
     ] {
-        std::fs::write(&path, contents).unwrap();
+        fs::write(&path, contents).unwrap();
         let entity = app
             .world_mut()
             .spawn((
@@ -379,7 +385,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
         while app.world().get::<CliOutcome>(entity).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "CLI import did not complete");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(app.world().get::<CliOutcome>(entity).unwrap().0, Ok(0));
         app.world_mut().despawn(entity);
@@ -388,7 +394,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
     assert_eq!(saved.packages["npm"], ["eslint", "preserved"]);
     assert_eq!(saved.packages["homebrew-formula"], ["ripgrep"]);
     assert_eq!(
-        std::fs::read_to_string(store.paths.brewfile_path()).unwrap(),
+        fs::read_to_string(store.paths.brewfile_path()).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# keep\nbrew \"ripgrep\", link: false\n"
     );
     assert!(!store.execution.is_busy());
@@ -402,12 +408,12 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         directory.path().join("home"),
     );
     let root = store.paths.dotfiles_dir().join("shell");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::create_dir_all(store.paths.home()).unwrap();
-    std::fs::write(root.join(".zshrc"), b"shell").unwrap();
-    std::os::unix::fs::symlink(root.join(".zshrc"), store.paths.home().join(".zshrc")).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(store.paths.home()).unwrap();
+    fs::write(root.join(".zshrc"), b"shell").unwrap();
+    symlink(root.join(".zshrc"), store.paths.home().join(".zshrc")).unwrap();
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
     store.paths.write_manifest(&manifest).unwrap();
     let mut app = App::new();
     app.add_plugins((
@@ -433,7 +439,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
             Instant::now() < deadline,
             "status did not accept its store read"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let disable = app
         .world_mut()
@@ -454,7 +460,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
         );
         app.update();
         assert!(Instant::now() < deadline, "shared status read deadlocked");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(status).unwrap().0, Ok(0));
     while app.world().get::<DisabledDotfilePackage>(disable).is_none() {
@@ -463,7 +469,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
             Instant::now() < deadline,
             "status did not release its lease"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(
         store
@@ -499,18 +505,18 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 directory.path().join("home"),
             );
             let root = store.paths.dotfiles_dir().join("shell");
-            std::fs::create_dir_all(&root).unwrap();
-            std::fs::create_dir_all(store.paths.home()).unwrap();
-            std::fs::write(root.join(".zshrc"), b"shell").unwrap();
+            fs::create_dir_all(&root).unwrap();
+            fs::create_dir_all(store.paths.home()).unwrap();
+            fs::write(root.join(".zshrc"), b"shell").unwrap();
             let original = store.paths.home().join(".adopt-original");
-            std::fs::write(&original, b"original").unwrap();
+            fs::write(&original, b"original").unwrap();
             let input = directory.path().join("input");
-            std::fs::create_dir_all(input.join("incoming")).unwrap();
-            std::fs::write(input.join("incoming/.profile"), b"incoming").unwrap();
+            fs::create_dir_all(input.join("incoming")).unwrap();
+            fs::write(input.join("incoming/.profile"), b"incoming").unwrap();
             let mut manifest = ToolsManifest::default();
-            manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+            manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
             store.paths.write_manifest(&manifest).unwrap();
-            let before = std::fs::read(store.paths.manifest_path()).unwrap();
+            let before = fs::read(store.paths.manifest_path()).unwrap();
             let blocker = store.execution.lease().unwrap();
             let mut app = App::new();
             app.add_plugins((
@@ -557,10 +563,10 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                     Instant::now() < deadline,
                     "canceled CLI request did not drain"
                 );
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
             assert!(app.world().get::<CliOutcome>(request).unwrap().0.is_err());
-            assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
+            assert_eq!(fs::read(store.paths.manifest_path()).unwrap(), before);
             assert!(
                 store
                     .paths
@@ -569,7 +575,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                     .symlink_metadata()
                     .is_err()
             );
-            assert_eq!(std::fs::read(&original).unwrap(), b"original");
+            assert_eq!(fs::read(&original).unwrap(), b"original");
             assert!(!store.paths.dotfiles_dir().join("incoming").exists());
             assert!(store.execution.lease().is_some());
         }
@@ -584,8 +590,8 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
             directory.path().join("config"),
             directory.path().join("home"),
         );
-        std::fs::create_dir_all(store.paths.root()).unwrap();
-        std::fs::write(store.paths.manifest_path(), b"not a valid TOML document").unwrap();
+        fs::create_dir_all(store.paths.root()).unwrap();
+        fs::write(store.paths.manifest_path(), b"not a valid TOML document").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -612,7 +618,7 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
         while app.world().get::<CliOutcome>(request).is_none() {
             app.update();
             assert!(Instant::now() < deadline, "status failure did not return");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert!(app.world().get::<CliOutcome>(request).unwrap().0.is_err());
         assert!(store.execution.lease().is_some());
@@ -626,9 +632,9 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         directory.path().join("config"),
         directory.path().join("home"),
     );
-    std::fs::create_dir_all(store.paths.dotfiles_dir().join("shell")).unwrap();
+    fs::create_dir_all(store.paths.dotfiles_dir().join("shell")).unwrap();
     for index in 0..4097 {
-        std::fs::write(
+        fs::write(
             store.paths.dotfiles_dir().join(format!("entry-{index}")),
             b"ordinary",
         )
@@ -662,11 +668,11 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
             Instant::now() < deadline,
             "large-directory status did not complete"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(request).unwrap().0, Ok(0));
     assert!(store.execution.lease().is_some());
-    let before = std::fs::read(store.paths.manifest_path()).unwrap();
+    let before = fs::read(store.paths.manifest_path()).unwrap();
     let import = app
         .world_mut()
         .spawn((
@@ -681,10 +687,10 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
     while app.world().get::<CliOutcome>(import).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "oversized import did not refuse");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(app.world().get::<CliOutcome>(import).unwrap().0.is_err());
-    assert_eq!(std::fs::read(store.paths.manifest_path()).unwrap(), before);
+    assert_eq!(fs::read(store.paths.manifest_path()).unwrap(), before);
     assert!(store.execution.lease().is_some());
 }
 
@@ -725,7 +731,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
         directory.path().join("home"),
     );
     let repo = directory.path().join("repo");
-    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    fs::create_dir_all(repo.join(".git")).unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -754,11 +760,11 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     while app.world().get::<CliOutcome>(add).is_none() {
         app.update();
         assert!(Instant::now() < deadline, "tool.mcp.add did not complete");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(add).unwrap().0, Ok(0));
     let global = crate::ConfigFile::parse(
-        &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+        &fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();
     assert!(global.servers.contains_key("linear-vmx"));
@@ -783,12 +789,11 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
             Instant::now() < deadline,
             "tool.mcp.disable did not complete"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(disable).unwrap().0, Ok(0));
     let project =
-        crate::ConfigFile::parse(&std::fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap())
-            .unwrap();
+        crate::ConfigFile::parse(&fs::read_to_string(repo.join(".vmux/mcp.ron")).unwrap()).unwrap();
     assert_eq!(
         project.servers.get("linear-vmx"),
         Some(&crate::ServerOverride::Disable)
@@ -811,11 +816,11 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
             Instant::now() < deadline,
             "tool.mcp.remove did not complete"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(app.world().get::<CliOutcome>(remove).unwrap().0, Ok(0));
     let global = crate::ConfigFile::parse(
-        &std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+        &fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
     )
     .unwrap();
     assert!(!global.servers.contains_key("linear-vmx"));

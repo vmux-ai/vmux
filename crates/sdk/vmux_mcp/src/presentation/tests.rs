@@ -1,11 +1,20 @@
-use super::*;
+use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
+
 use vmux_ecs::PageOpenRequest;
+use vmux_ecs::time::TimePlugin;
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::catalog::Received;
+use vmux_tool::observation::{Handler, PackageProvider};
 use vmux_tool::state::{
-    Category, ImportRequest, Item, Provider, ProviderMetadata, Status, ToolsSnapshot,
+    Category, ImportRequest, Item, McpRegisterRequest, Provider, ProviderMetadata, Status,
+    ToolsSnapshot,
 };
+use vmux_tool::tool_inventory::Scan;
 use vmux_tool::{Store, ToolsManifest};
+
+use super::*;
 
 #[derive(Component)]
 struct Captured(ToolsUiState);
@@ -47,7 +56,7 @@ impl Fixture {
             .spawn(vmux_tool::ProviderId(Provider::new("npm")));
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
             crate::McpRegistryPlugin,
@@ -69,8 +78,8 @@ impl Fixture {
             vmux_tool::NpmProvider,
             vmux_tool::ProviderId(Provider::new("npm")),
             vmux_tool::ProviderBinding::new::<crate::Feature>(2),
-            vmux_tool::observation::Handler,
-            vmux_tool::observation::PackageProvider,
+            Handler,
+            PackageProvider,
         ));
         let mut providers = Vec::new();
         for (id, title, brewfile) in [("npm", "NPM", false), ("homebrew", "Homebrew", true)] {
@@ -152,7 +161,7 @@ impl Fixture {
 
     pub(crate) fn import(&mut self, page: Entity, name: &str) {
         let path = self.directory.path().join(format!("{name}.json"));
-        std::fs::write(&path, format!("{{\"dependencies\":{{\"{name}\":\"1\"}}}}")).unwrap();
+        fs::write(&path, format!("{{\"dependencies\":{{\"{name}\":\"1\"}}}}")).unwrap();
         self.app.world_mut().trigger(UiEvent {
             page,
             payload: ImportRequest {
@@ -180,7 +189,7 @@ impl Fixture {
                 Instant::now() < deadline,
                 "accepted Tool operation did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -314,7 +323,7 @@ fn recreating_a_page_refuses_old_delivery_while_accepted_background_work_finishe
 fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projection() {
     let mut fixture = Fixture::new();
     let page = fixture.page("vmux://tools/npm");
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
     let lease = fixture.store.execution.lease().unwrap();
     fixture.import(page, "refused");
     fixture.app.update();
@@ -331,7 +340,7 @@ fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projectio
     fixture.drain();
     drop(lease);
     assert_eq!(
-        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(!replacement.paths.manifest_path().exists());
@@ -343,7 +352,7 @@ fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projectio
 fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
     let mut fixture = Fixture::new();
     let page = fixture.page("vmux://tools/npm");
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
     fixture.import(page, "refused");
     fixture.app.update();
     assert!(
@@ -366,7 +375,7 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
         .insert(replacement.clone());
     fixture.drain();
     assert_eq!(
-        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(!replacement.paths.manifest_path().exists());
@@ -388,11 +397,11 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_feature::manifest::FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
-        vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
+        FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
+        FeaturePlugin::new(crate::Feature::MANIFEST),
         vmux_tool::ToolRuntimePlugin,
         crate::McpRegistryPlugin,
         crate::host::ToolHostPlugin,
@@ -434,7 +443,7 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     app.update();
     let scan = app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_tool::tool_inventory::Scan>>()
+        .query_filtered::<Entity, With<Scan>>()
         .single(app.world())
         .unwrap();
     app.world_mut().trigger(UiPageReady { page });
@@ -451,14 +460,14 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
             Instant::now() < deadline,
             "initial tool scan did not finish"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     app.world_mut().trigger(UiPageReady { page });
     app.update();
     assert!(!app.world().get::<Registry>(registry).unwrap().dirty);
     assert!(
         app.world_mut()
-            .query_filtered::<Entity, With<vmux_tool::tool_inventory::Scan>>()
+            .query_filtered::<Entity, With<Scan>>()
             .iter(app.world())
             .next()
             .is_none()
@@ -497,7 +506,7 @@ fn mcp_draft_updates_project_into_ui_state_and_clear_on_register() {
 
     fixture.app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_tool::state::McpRegisterRequest {
+        payload: McpRegisterRequest {
             id: "my-mcp".into(),
             transport: "stdio".into(),
             target: "npx".into(),

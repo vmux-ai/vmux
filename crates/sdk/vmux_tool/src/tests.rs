@@ -1,3 +1,10 @@
+use std::fs;
+use std::mem;
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread;
+use std::time::{Duration, Instant};
+
 use bevy_app::App;
 use bevy_ecs::prelude::Entity;
 use vmux_ecs::{AsyncTask, OperationState, TaskOutcome};
@@ -61,7 +68,7 @@ impl TaskFixture {
         }
     }
 
-    fn import(&mut self, path: &std::path::Path, canceled: bool) -> Entity {
+    fn import(&mut self, path: &Path, canceled: bool) -> Entity {
         let provider = self
             .app
             .world_mut()
@@ -85,29 +92,23 @@ impl TaskFixture {
         entity
     }
 
-    fn writing(
-        &mut self,
-    ) -> (
-        Entity,
-        std::sync::mpsc::SyncSender<()>,
-        std::sync::mpsc::Receiver<()>,
-    ) {
+    fn writing(&mut self) -> (Entity, SyncSender<()>, Receiver<()>) {
         let store = self.app.world().get::<Store>(self.store).unwrap().clone();
         let lease = store.execution.lease().unwrap();
         let path = store.paths.manifest_path();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
         let mut manifest = ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package("npm", "first", true);
+        manifest = mem::take(&mut manifest).with_package("npm", "first", true);
         let bytes = String::try_from(&manifest).unwrap();
-        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
-        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
         let task = self.pool.spawn(async move {
             let _lease = lease;
             started_tx.send(()).map_err(|error| error.to_string())?;
             release_rx
-                .recv_timeout(std::time::Duration::from_secs(5))
+                .recv_timeout(Duration::from_secs(5))
                 .map_err(|error| error.to_string())?;
-            std::fs::write(path, bytes).map_err(|error| error.to_string())?;
+            fs::write(path, bytes).map_err(|error| error.to_string())?;
             Err::<ImportedNpmManifest, _>("canceled writer finished".to_string())
         });
         let entity = self
@@ -127,14 +128,14 @@ impl TaskFixture {
     }
 
     fn finish(&mut self, entity: Entity) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
             if self.app.world().get::<OperationSucceeded>(entity).is_some() {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -143,7 +144,7 @@ impl TaskFixture {
 fn canceled_requests_never_start_adapter_writes() {
     let mut fixture = TaskFixture::new();
     let path = fixture._directory.path().join("package.json");
-    std::fs::write(&path, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
+    fs::write(&path, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
     let entity = fixture.import(&path, true);
     fixture.settle();
     let store = fixture.app.world().get::<Store>(fixture.store).unwrap();
@@ -159,11 +160,9 @@ fn canceled_requests_never_start_adapter_writes() {
 fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
     let mut fixture = TaskFixture::new();
     let path = fixture._directory.path().join("package.json");
-    std::fs::write(&path, r#"{"dependencies":{"second":"^1"}}"#).unwrap();
+    fs::write(&path, r#"{"dependencies":{"second":"^1"}}"#).unwrap();
     let (first, release, started) = fixture.writing();
-    started
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
+    started.recv_timeout(Duration::from_secs(2)).unwrap();
     fixture
         .app
         .world_mut()
@@ -205,7 +204,7 @@ fn canceled_blocking_writers_keep_the_store_lease_until_they_finish() {
 fn helper_imports_complete_without_operation_state() {
     let mut fixture = TaskFixture::new();
     let path = fixture._directory.path().join("package.json");
-    std::fs::write(&path, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
+    fs::write(&path, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -291,10 +290,10 @@ fn manifest_roundtrip_normalizes_packages() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
-    manifest = std::mem::take(&mut manifest).with_package("npm", "eslint", true);
-    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "eslint", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
     String::try_from(&manifest)
         .and_then(|source| {
             vmux_path::AtomicFile::write(&path, source.as_bytes())
@@ -312,7 +311,7 @@ fn manifest_omits_empty_sections() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("npm", "typescript", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "typescript", true);
 
     String::try_from(&manifest)
         .and_then(|source| {
@@ -321,7 +320,7 @@ fn manifest_omits_empty_sections() {
         })
         .unwrap();
 
-    let source = std::fs::read_to_string(path).unwrap();
+    let source = fs::read_to_string(path).unwrap();
     assert!(source.contains("packages:"));
     assert!(!source.contains("mcp"));
     assert!(!source.contains("dotfiles:"));
@@ -331,7 +330,7 @@ fn manifest_omits_empty_sections() {
 fn unsupported_manifest_versions_are_rejected() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
-    std::fs::write(&path, "(version: 2)\n").unwrap();
+    fs::write(&path, "(version: 2)\n").unwrap();
     assert_eq!(
         ToolsManifest::read(&path).unwrap_err(),
         ToolsManifestError::UnsupportedVersion(2)
@@ -343,8 +342,8 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     let temp = tempfile::tempdir().unwrap();
     let config_dir = temp.path().join("config");
     let tools_dir = config_dir.join("tools");
-    std::fs::create_dir_all(&tools_dir).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&tools_dir).unwrap();
+    fs::write(
         tools_dir.join("tools.toml"),
         "version = 1\n\
          [packages]\n\
@@ -370,12 +369,12 @@ fn legacy_tools_toml_migrates_packages_dotfiles_and_mcp_idempotently() {
     assert!(!tools_dir.join("tools.toml").exists());
     assert!(tools_dir.join("tools.toml.migrated").is_file());
 
-    let mcp = std::fs::read_to_string(config_dir.join("mcp.ron")).unwrap();
+    let mcp = fs::read_to_string(config_dir.join("mcp.ron")).unwrap();
     assert!(mcp.contains("\"context7\""));
     assert!(mcp.contains("\"filesystem\""));
 
     let mut updated = manifest.clone();
-    updated = std::mem::take(&mut updated).with_package("npm", "eslint", true);
+    updated = mem::take(&mut updated).with_package("npm", "eslint", true);
     String::try_from(&updated)
         .and_then(|source| {
             vmux_path::AtomicFile::write(config_dir.join("tools.ron"), source.as_bytes())
@@ -391,15 +390,15 @@ fn corrupt_legacy_tools_toml_falls_back_to_defaults_without_deleting_legacy_file
     let temp = tempfile::tempdir().unwrap();
     let config_dir = temp.path().join("config");
     let tools_dir = config_dir.join("tools");
-    std::fs::create_dir_all(&tools_dir).unwrap();
+    fs::create_dir_all(&tools_dir).unwrap();
     let legacy = tools_dir.join("tools.toml");
-    std::fs::write(&legacy, "version = [broken toml").unwrap();
+    fs::write(&legacy, "version = [broken toml").unwrap();
 
     let manifest = ToolsManifest::read(&config_dir.join("tools.ron")).unwrap();
     assert_eq!(manifest, ToolsManifest::default());
     assert!(!config_dir.join("tools.ron").exists());
     assert_eq!(
-        std::fs::read_to_string(&legacy).unwrap(),
+        fs::read_to_string(&legacy).unwrap(),
         "version = [broken toml"
     );
 }
@@ -439,7 +438,7 @@ fn npm_import_combines_runtime_development_and_optional_dependencies() {
 fn npm_provider_routes_request_and_updates_the_target_store() {
     let temp = tempfile::tempdir().unwrap();
     let package_json = temp.path().join("package.json");
-    std::fs::write(&package_json, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
+    fs::write(&package_json, r#"{"dependencies":{"typescript":"^5"}}"#).unwrap();
     let store = Store::new(temp.path(), temp.path());
     let mut app = App::new();
     app.add_plugins((
@@ -469,13 +468,13 @@ fn npm_provider_routes_request_and_updates_the_target_store() {
         ))
         .id();
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
         app.update();
         if app.world().get::<OperationSucceeded>(operation).is_some() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
 
     let output = app
@@ -512,15 +511,15 @@ fn package_imports_merge_without_removing_existing_desired_state() {
     let brewfile = temp.path().join("Brewfile");
     let package_json = temp.path().join("package.json");
     let mut manifest = ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("npm", "existing", true);
+    manifest = mem::take(&mut manifest).with_package("npm", "existing", true);
     String::try_from(&manifest)
         .and_then(|source| {
             vmux_path::AtomicFile::write(&manifest_path, source.as_bytes())
                 .map_err(|error| error.to_string())
         })
         .unwrap();
-    std::fs::write(&brewfile, "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n").unwrap();
-    std::fs::write(&package_json, r#"{"devDependencies":{"eslint":"1"}}"#).unwrap();
+    fs::write(&brewfile, "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n").unwrap();
+    fs::write(&package_json, r#"{"devDependencies":{"eslint":"1"}}"#).unwrap();
 
     let mut app = App::new();
     app.add_plugins((
@@ -539,18 +538,15 @@ fn package_imports_merge_without_removing_existing_desired_state() {
             ToolStoreTarget::new(source),
         ))
         .id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while app.world().get::<OperationFinished>(brew).is_none() {
         app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Brewfile import did not drain"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(Instant::now() < deadline, "Brewfile import did not drain");
+        thread::sleep(Duration::from_millis(2));
     }
     assert!(app.world().get::<OperationFailed>(brew).is_none());
     assert_eq!(
-        std::fs::read_to_string(store.paths.brewfile_path()).unwrap(),
+        fs::read_to_string(store.paths.brewfile_path()).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# retained\nbrew \"ripgrep\", link: false\ncask \"ghostty\"\n"
     );
 
@@ -562,14 +558,11 @@ fn package_imports_merge_without_removing_existing_desired_state() {
             ToolStoreTarget::new(source),
         ))
         .id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while app.world().get::<OperationFinished>(npm).is_none() {
         app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "NPM import did not drain"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(Instant::now() < deadline, "NPM import did not drain");
+        thread::sleep(Duration::from_millis(2));
     }
     assert!(app.world().get::<OperationFailed>(npm).is_none());
     let loaded = ToolsManifest::read(&manifest_path).unwrap();

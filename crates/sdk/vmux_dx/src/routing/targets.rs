@@ -11,7 +11,7 @@ use crate::{cargo, debug, project_config::DxProjectConfig, workspace};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliOutcome};
 
 pub(super) struct TargetsPlugin;
 
@@ -147,10 +147,10 @@ fn plan_desktop_dev(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -184,7 +184,7 @@ fn plan_desktop_dev(
             {
                 args.extend(["--bin".into(), bin.into()]);
             }
-            if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+            if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
             if let Some(forwarded) = invocation.arguments.get("forward") {
@@ -221,10 +221,10 @@ fn plan_desktop_package(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -249,7 +249,7 @@ fn plan_desktop_package(
                 "-p".into(),
                 config.targets.desktop_package(&config.project.name).into(),
             ];
-            if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+            if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
             commands.queue(PushRequest::from((
@@ -293,10 +293,10 @@ fn plan_desktop_package(
 
 fn plan_mobile_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -333,10 +333,10 @@ fn plan_mobile(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -404,10 +404,10 @@ fn plan_mobile(
 
 fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -460,7 +460,7 @@ fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
 
 fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none()
@@ -479,10 +479,10 @@ fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
 
 fn finish_build_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none() && ((invocation.command == "dx.build") || auto_build)) {

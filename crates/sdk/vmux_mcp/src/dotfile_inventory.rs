@@ -8,7 +8,8 @@ use vmux_job::BlockingTaskFailed;
 
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
 use vmux_tool::observation::{
-    Accepted, Finished, Observation, ObserveProviderRequest, ObservedTool,
+    Accepted, Discovered as ObservedDiscovered, Dotfile, Finished, Id, Observation,
+    ObserveProviderRequest, ObservedTool, Status as ObservedStatus,
 };
 use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
@@ -183,7 +184,7 @@ fn packages(
             let package = commands
                 .spawn((
                     Name::new(name.clone()),
-                    vmux_tool::observation::Id(name.clone()),
+                    Id(name.clone()),
                     Package,
                     PackageRoot(root.clone()),
                     EntryCount::default(),
@@ -365,10 +366,7 @@ fn links(
         commands
             .entity(entity)
             .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>()
-            .insert((
-                vmux_tool::observation::Status(status),
-                OperationState::Succeeded,
-            ));
+            .insert((ObservedStatus(status), OperationState::Succeeded));
     }
 }
 
@@ -377,7 +375,7 @@ fn publish_packages(
         (
             Entity,
             &Name,
-            &vmux_tool::observation::Id,
+            &Id,
             &ChildOf,
             Has<Discovered>,
             Option<&PackageError>,
@@ -385,7 +383,7 @@ fn publish_packages(
         (With<Package>, Without<PackageReady>),
     >,
     directories: Query<(&Directory, Has<DirectoryDone>)>,
-    links: Query<(&ChildOf, Option<&vmux_tool::observation::Status>), With<Link>>,
+    links: Query<(&ChildOf, Option<&ObservedStatus>), With<Link>>,
     observations: Query<(&ChildOf, &OperationState), With<Observation>>,
     manifests: Query<&Manifest>,
     mut commands: Commands,
@@ -468,13 +466,11 @@ fn publish_packages(
                 status,
                 operations,
             ),
-            vmux_tool::observation::Dotfile,
+            Dotfile,
             PackageReady,
         ));
         if discovered {
-            commands
-                .entity(entity)
-                .insert(vmux_tool::observation::Discovered);
+            commands.entity(entity).insert(ObservedDiscovered);
         }
     }
 }
@@ -497,6 +493,20 @@ fn publish(
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::fs;
+    use std::mem;
+    use std::os::unix::fs::symlink;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use vmux_tool::catalog::{Catalog, Item as CatalogItem, ItemData};
+    use vmux_tool::observation::Handler;
+    use vmux_tool::state::{Item as StateItem, Provider, ToolsSnapshot};
+    use vmux_tool::tool_inventory::{RefreshRequest, Registry, Sequence};
+    use vmux_tool::{ToolRuntimePlugin, ToolsManifest};
+
+    use crate::dotfiles::DotfileToolPlugin;
+
     use super::*;
 
     #[test]
@@ -505,78 +515,65 @@ mod tests {
         let home = directory.path().join("home");
         let store = Store::new(directory.path().join("config"), home.clone());
         let package = store.paths.dotfiles_dir().join("shell");
-        std::fs::create_dir_all(package.join("config")).unwrap();
-        std::fs::create_dir_all(home.join("config")).unwrap();
-        std::fs::write(package.join(".shellrc"), "linked").unwrap();
-        std::fs::write(package.join("config/settings"), "source").unwrap();
-        std::fs::write(package.join("missing"), "missing").unwrap();
-        std::fs::write(home.join("config/settings"), "keep this file").unwrap();
-        std::os::unix::fs::symlink(package.join(".shellrc"), home.join(".shellrc")).unwrap();
-        let mut original = vmux_tool::ToolsManifest::default();
-        original = std::mem::take(&mut original).with_dotfile_package("missing-declared", true);
+        fs::create_dir_all(package.join("config")).unwrap();
+        fs::create_dir_all(home.join("config")).unwrap();
+        fs::write(package.join(".shellrc"), "linked").unwrap();
+        fs::write(package.join("config/settings"), "source").unwrap();
+        fs::write(package.join("missing"), "missing").unwrap();
+        fs::write(home.join("config/settings"), "keep this file").unwrap();
+        symlink(package.join(".shellrc"), home.join(".shellrc")).unwrap();
+        let mut original = ToolsManifest::default();
+        original = mem::take(&mut original).with_dotfile_package("missing-declared", true);
         store.paths.write_manifest(&original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
-            vmux_tool::ToolRuntimePlugin,
-            crate::dotfiles::DotfileToolPlugin,
+            ToolRuntimePlugin,
+            DotfileToolPlugin,
         ));
         let registry = app
             .world_mut()
             .spawn((
-                vmux_tool::tool_inventory::Registry::default(),
-                vmux_tool::catalog::Catalog::default(),
+                Registry::default(),
+                Catalog::default(),
                 store.clone(),
-                vmux_tool::ToolsManifest::default(),
-                vmux_tool::tool_inventory::Sequence::default(),
+                ToolsManifest::default(),
+                Sequence::default(),
             ))
             .id();
-        app.world_mut().spawn((
-            ProviderId(vmux_tool::state::Provider::new("dotfiles")),
-            vmux_tool::observation::Handler,
-        ));
         app.world_mut()
-            .trigger(vmux_tool::tool_inventory::RefreshRequest {
-                entity: registry,
-                refresh_catalogs: false,
-            });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !app
-            .world()
-            .get::<vmux_tool::catalog::Catalog>(registry)
-            .unwrap()
-            .loaded
-        {
+            .spawn((ProviderId(Provider::new("dotfiles")), Handler));
+        app.world_mut().trigger(RefreshRequest {
+            entity: registry,
+            refresh_catalogs: false,
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !app.world().get::<Catalog>(registry).unwrap().loaded {
             app.update();
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "dotfile observation did not drain"
             );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         let mut query = app
             .world_mut()
-            .query_filtered::<vmux_tool::catalog::ItemData, With<vmux_tool::catalog::Item>>();
-        let collected: Vec<(u32, vmux_tool::state::Item)> = query
+            .query_filtered::<ItemData, With<CatalogItem>>();
+        let collected: Vec<(u32, StateItem)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        vmux_tool::state::Item::from((
-                            p, id, name, version, icon, detail, status, ops, managed,
-                        )),
+                        StateItem::from((p, id, name, version, icon, detail, status, ops, managed)),
                     )
                 },
             )
             .collect();
-        let catalog = app
-            .world()
-            .get::<vmux_tool::catalog::Catalog>(registry)
-            .unwrap();
-        let snapshot = vmux_tool::state::ToolsSnapshot::from((catalog, collected.as_slice()));
+        let catalog = app.world().get::<Catalog>(registry).unwrap();
+        let snapshot = ToolsSnapshot::from((catalog, collected.as_slice()));
         let items = &snapshot.categories[0].items;
         let shell = items.iter().find(|item| item.id == "shell").unwrap();
         assert_eq!(shell.status, Status::Conflict);
@@ -595,15 +592,15 @@ mod tests {
             Status::Missing
         );
         assert_eq!(
-            std::fs::read_to_string(home.join("config/settings")).unwrap(),
+            fs::read_to_string(home.join("config/settings")).unwrap(),
             "keep this file"
         );
         assert!(!home.join("missing").exists());
         assert_eq!(
-            std::fs::read_link(home.join(".shellrc")).unwrap(),
+            fs::read_link(home.join(".shellrc")).unwrap(),
             package.join(".shellrc")
         );
-        let saved = vmux_tool::ToolsManifest::read(&store.paths.manifest_path()).unwrap();
+        let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
         assert_eq!(saved.dotfiles.packages, ["missing-declared", "shell"]);
         assert!(store.execution.lease().is_some());
     }

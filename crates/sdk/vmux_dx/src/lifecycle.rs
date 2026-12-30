@@ -207,7 +207,7 @@ fn collect(
 
 #[derive(Component)]
 #[component(immutable)]
-struct Receipt(std::result::Result<(), Failure>);
+struct Receipt(Result<(), Failure>);
 
 fn apply(
     receipts: Query<(

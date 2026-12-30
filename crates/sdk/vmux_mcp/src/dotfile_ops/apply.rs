@@ -1,3 +1,5 @@
+use std::mem;
+use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -16,7 +18,9 @@ use crate::dotfiles::DotfileLinkState;
 use vmux_tool::io::{
     LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
 };
-use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
+use vmux_tool::storage::{
+    ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
+};
 use vmux_tool::{OperationFailed, OperationFinished};
 
 pub(super) struct ApplyPlugin;
@@ -73,7 +77,7 @@ fn retry_cleanup(
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
         let waker = (wake.as_deref()).map_or_else(
-            || std::task::Waker::noop().clone(),
+            || Waker::noop().clone(),
             |wake: &vmux_ecs::JobWake| wake.0.clone(),
         );
         commands
@@ -385,7 +389,7 @@ fn save(
         }
         let mut desired = before.0.clone();
         for name in &names.0 {
-            desired = std::mem::take(&mut desired).with_dotfile_package(name, enable);
+            desired = mem::take(&mut desired).with_dotfile_package(name, enable);
         }
         commands.entity(entity).insert((
             Saving,
@@ -404,9 +408,7 @@ fn saved(
 ) {
     for (entity, result, receipt) in &work {
         commands.entity(entity).remove::<(Saving, WriteOutcome)>();
-        if receipt
-            .is_some_and(|receipt| vmux_tool::storage::ManifestReceiptOps(receipt).published())
-        {
+        if receipt.is_some_and(|receipt| ManifestReceiptOps(receipt).published()) {
             commands.entity(entity).insert(ConfigPublished);
         }
         match &result.0 {

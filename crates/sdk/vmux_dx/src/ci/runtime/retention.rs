@@ -4,7 +4,7 @@ use super::{
 };
 use crate::Settings;
 use crate::ci::runtime::io::fs::{Print, Written};
-use crate::ci::runtime::io::process::{Captured, CapturedText};
+use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -172,7 +172,7 @@ fn start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                crate::ci::runtime::io::process::Capture::process(
+                Capture::process(
                     &context.root,
                     &settings.0,
                     "gh",
@@ -324,12 +324,7 @@ fn collect(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::process(
-                &context.root,
-                &settings.0,
-                "gh",
-                &["api", &endpoint],
-            ),
+            Capture::process(&context.root, &settings.0, "gh", &["api", &endpoint]),
             ListSlot,
         )));
     }
@@ -440,7 +435,7 @@ fn delete(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::process(
+            Capture::process(
                 &context.root,
                 &settings.0,
                 "gh",
@@ -481,8 +476,11 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::fs;
+
     use serde_json::json;
+
+    use crate::ci::runtime::tests::Fixture;
 
     #[test]
     fn retention_preserves_latest_generation_per_ref_and_unknown_cache_types() {
@@ -524,7 +522,7 @@ mod tests {
         assert!(ids.contains(&4));
         assert!(!fixture.root().join("deleted").exists());
         fixture.run("cache-prune", &["--apply"]).unwrap();
-        let deleted = std::fs::read_to_string(fixture.root().join("deleted")).unwrap();
+        let deleted = fs::read_to_string(fixture.root().join("deleted")).unwrap();
         assert_eq!(
             deleted.lines().collect::<Vec<_>>(),
             [
@@ -624,10 +622,10 @@ esac
         );
         fixture.run("cache-prune", &["--apply"]).unwrap();
         assert_eq!(
-            std::fs::read_to_string(fixture.root().join("deleted")).unwrap(),
+            fs::read_to_string(fixture.root().join("deleted")).unwrap(),
             "api --method DELETE repos/fixture/repository/actions/caches/1\napi --method DELETE repos/fixture/repository/actions/caches/2\n"
         );
-        std::fs::remove_file(fixture.root().join("deleted")).unwrap();
+        fs::remove_file(fixture.root().join("deleted")).unwrap();
         for response in [
             json!({"total_count": 4, "actions_caches": &rows[2..]}),
             json!({"total_count": 3, "actions_caches": &rows[..1]}),
@@ -660,7 +658,7 @@ esac
         );
         fixture.run("cache-prune", &["--apply"]).unwrap();
         assert_eq!(
-            std::fs::read_to_string(fixture.root().join("deleted")).unwrap(),
+            fs::read_to_string(fixture.root().join("deleted")).unwrap(),
             "api --method DELETE repos/fixture/repository/actions/caches/1\n"
         );
         fixture.write("refuse", "");
@@ -702,7 +700,7 @@ esac
         );
         fixture.run("cache-prune", &["--apply"]).unwrap();
         assert_eq!(
-            std::fs::read_to_string(fixture.root().join("deleted")).unwrap(),
+            fs::read_to_string(fixture.root().join("deleted")).unwrap(),
             "api --method DELETE repos/fixture/repository/actions/caches/1\n"
         );
     }

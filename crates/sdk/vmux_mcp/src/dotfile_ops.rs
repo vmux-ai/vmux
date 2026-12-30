@@ -1,3 +1,4 @@
+use std::env;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -148,7 +149,7 @@ struct NativePaths {
 
 impl NativePaths {
     fn capture(store: &Store) -> Result<Self, String> {
-        let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+        let cwd = env::current_dir().map_err(|error| error.to_string())?;
         let packages = if store.paths.dotfiles_dir().is_absolute() {
             store.paths.dotfiles_dir()
         } else {

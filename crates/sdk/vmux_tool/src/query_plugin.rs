@@ -3,6 +3,7 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
+use serde::de::DeserializeOwned;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, ClientMessage};
 use vmux_transport::ServiceRequest;
 
@@ -20,7 +21,7 @@ impl<T> Default for ToolQueryPlugin<T> {
 
 impl<T> Plugin for ToolQueryPlugin<T>
 where
-    T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
+    T: vmux_api::AgentRequestContract + DeserializeOwned + Send + Sync,
 {
     fn is_unique(&self) -> bool {
         false
@@ -41,7 +42,7 @@ fn route_queries<T>(
     mut routed: MessageWriter<QueryMessage<T>>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) where
-    T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
+    T: vmux_api::AgentRequestContract + DeserializeOwned + Send + Sync,
 {
     for request in queries.read() {
         match AgentPayload::<Option<T>>::try_from(&request.query) {

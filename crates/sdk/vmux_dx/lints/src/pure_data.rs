@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::env;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
@@ -33,10 +34,10 @@ impl PureData {
     }
 
     pub(super) fn is_active_crate(cx: &LateContext<'_>) -> bool {
-        let package = std::env::var("CARGO_PKG_NAME")
+        let package = env::var("CARGO_PKG_NAME")
             .unwrap_or_else(|_| cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned());
         let local_crate = cx.tcx.crate_name(LOCAL_CRATE);
-        let cargo_crate = std::env::var("CARGO_CRATE_NAME").unwrap_or_default();
+        let cargo_crate = env::var("CARGO_CRATE_NAME").unwrap_or_default();
         !cx.tcx.sess.opts.test
             && !Ownership::is_exempt_package(&package)
             && !local_crate.as_str().starts_with("build_script_")

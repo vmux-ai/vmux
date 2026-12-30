@@ -1,5 +1,9 @@
 #[cfg(feature = "ui")]
+use std::cmp::Reverse;
+#[cfg(feature = "ui")]
 use std::collections::HashSet;
+#[cfg(feature = "ui")]
+use std::path::PathBuf;
 #[cfg(feature = "ui")]
 use std::sync::Arc;
 #[cfg(feature = "ui")]
@@ -125,7 +129,7 @@ fn request(
             })));
         return;
     }
-    let path = std::path::PathBuf::from(identity.source.path.clone());
+    let path = PathBuf::from(identity.source.path.clone());
     let Some(task) = runtime
         .interactive
         .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
@@ -252,7 +256,7 @@ fn join(
             continue;
         }
         let source = discovery.source.clone();
-        let repository = Repository::at(std::path::PathBuf::from(source.path.clone()));
+        let repository = Repository::at(PathBuf::from(source.path.clone()));
         let started = Instant::now();
         let is_worktree = discovery.is_worktree;
         let Some(task) = runtime
@@ -347,7 +351,7 @@ fn distribute(
             }))
         };
         if output.0.is_ok() {
-            let requested = std::path::PathBuf::from(PathIdentity::lexical(&job.path));
+            let requested = PathBuf::from(PathIdentity::lexical(&job.path));
             if refreshed_aliases.insert(requested.clone()) {
                 for (alias_entity, alias) in &aliases {
                     if alias.requested == requested {
@@ -371,7 +375,7 @@ fn distribute(
             .insert((
                 output,
                 PageRepositorySource {
-                    requested: std::path::PathBuf::from(PathIdentity::lexical(&job.path)),
+                    requested: PathBuf::from(PathIdentity::lexical(&job.path)),
                     request: identity.source.clone(),
                     root: read.source.clone(),
                 },
@@ -448,7 +452,7 @@ fn evict(
             retained.push((alias.touched, entity, alias.requested.clone()));
         }
     }
-    retained.sort_by_key(|(touched, _, _)| std::cmp::Reverse(*touched));
+    retained.sort_by_key(|(touched, _, _)| Reverse(*touched));
     let mut requested = Vec::new();
     for (_, entity, path) in retained {
         if requested.contains(&path) || requested.len() >= RepositoryAlias::CAPACITY {

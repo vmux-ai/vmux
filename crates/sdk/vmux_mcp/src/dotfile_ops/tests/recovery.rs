@@ -1,7 +1,16 @@
+use std::collections::BTreeMap;
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::mem;
+use std::os::unix::fs::symlink;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
+use vmux_job::blocking::BlockingPool;
 
 use super::super::*;
 use super::Fixture;
@@ -10,7 +19,7 @@ use crate::dotfiles::{
     DiscoveredDotfilePackages, DotfilePlan, LinkDotfilePackage, LinkedDotfilePackage,
     PlanDotfilePackage,
 };
-use vmux_tool::io::CleanupPath;
+use vmux_tool::io::{CleanupPath, PathReceiptOps};
 use vmux_tool::{OperationFailed, Store, ToolStoreTarget};
 
 #[test]
@@ -19,9 +28,9 @@ fn dotfile_changes_preserve_brewfile_bytes() {
     fixture.package("shell");
     let brewfile = fixture.store.paths.brewfile_path();
     let expected = b"# keep exact bytes\nbrew \"ripgrep\", link: false";
-    std::fs::write(&brewfile, expected).unwrap();
+    fs::write(&brewfile, expected).unwrap();
     let mut manifest = vmux_tool::ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_package("homebrew-formula", "ripgrep", true);
+    manifest = mem::take(&mut manifest).with_package("homebrew-formula", "ripgrep", true);
     fixture.store.paths.write_manifest(&manifest).unwrap();
     let link = fixture
         .app
@@ -40,7 +49,7 @@ fn dotfile_changes_preserve_brewfile_bytes() {
             .get::<LinkedDotfilePackage>(link)
             .is_some()
     );
-    assert_eq!(std::fs::read(&brewfile).unwrap(), expected);
+    assert_eq!(fs::read(&brewfile).unwrap(), expected);
     let disable = fixture
         .app
         .world_mut()
@@ -58,7 +67,7 @@ fn dotfile_changes_preserve_brewfile_bytes() {
             .get::<DisabledDotfilePackage>(disable)
             .is_some()
     );
-    assert_eq!(std::fs::read(&brewfile).unwrap(), expected);
+    assert_eq!(fs::read(&brewfile).unwrap(), expected);
     assert!(
         vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
             .unwrap()
@@ -71,14 +80,14 @@ fn dotfile_changes_preserve_brewfile_bytes() {
 #[test]
 fn disable_clears_a_package_replaced_by_an_ordinary_file() {
     let mut fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.store.paths.dotfiles_dir()).unwrap();
-    std::fs::write(
+    fs::create_dir_all(fixture.store.paths.dotfiles_dir()).unwrap();
+    fs::write(
         fixture.store.paths.dotfiles_dir().join("shell"),
         b"foreign root",
     )
     .unwrap();
     let mut manifest = vmux_tool::ToolsManifest::default();
-    manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
+    manifest = mem::take(&mut manifest).with_dotfile_package("shell", true);
     fixture.store.paths.write_manifest(&manifest).unwrap();
     let disable = fixture
         .app
@@ -98,7 +107,7 @@ fn disable_clears_a_package_replaced_by_an_ordinary_file() {
             .is_some()
     );
     assert_eq!(
-        std::fs::read(fixture.store.paths.dotfiles_dir().join("shell")).unwrap(),
+        fs::read(fixture.store.paths.dotfiles_dir().join("shell")).unwrap(),
         b"foreign root"
     );
     assert!(
@@ -113,15 +122,15 @@ fn disable_clears_a_package_replaced_by_an_ordinary_file() {
 
 #[test]
 fn relative_store_paths_share_one_absolute_native_context() {
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = env::current_dir().unwrap();
     let directory = tempfile::tempdir_in(&cwd).unwrap();
     let relative = directory.path().strip_prefix(&cwd).unwrap();
     let store = Store::new(relative.join("config"), relative.join("home"));
     let root = directory.path().join("config/tools/dotfiles/shell");
     let home = directory.path().join("home");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(root.join(".zshrc"), b"shell").unwrap();
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(root.join(".zshrc"), b"shell").unwrap();
     store
         .paths
         .write_manifest(&vmux_tool::ToolsManifest::default())
@@ -146,9 +155,9 @@ fn relative_store_paths_share_one_absolute_native_context() {
         app.update();
         assert!(app.world().get::<OperationFailed>(request).is_none());
         assert!(Instant::now() < deadline, "relative link did not complete");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
-    assert_eq!(std::fs::read(home.join(".zshrc")).unwrap(), b"shell");
+    assert_eq!(fs::read(home.join(".zshrc")).unwrap(), b"shell");
     assert_eq!(
         vmux_path::PathIdentity::resolve(home.join(".zshrc")),
         vmux_path::PathIdentity::resolve(root.join(".zshrc"))
@@ -169,7 +178,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
         let mut fixture = Fixture::new();
         let root = fixture.package("shell");
         let target = fixture.store.paths.home().join(".zshrc");
-        std::os::unix::fs::symlink(root.join(".zshrc"), &target).unwrap();
+        symlink(root.join(".zshrc"), &target).unwrap();
         let replacement = target.clone();
         fixture
             .app
@@ -178,9 +187,9 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
                     .get(trigger.event_target())
                     .is_ok_and(|source| source.0.file_name().is_some_and(|name| name == "editor"))
                 {
-                    std::fs::remove_file(&replacement).unwrap();
+                    fs::remove_file(&replacement).unwrap();
                     if foreign {
-                        std::fs::write(&replacement, b"foreign replacement").unwrap();
+                        fs::write(&replacement, b"foreign replacement").unwrap();
                     }
                 }
             });
@@ -196,7 +205,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
         fixture.finish(link);
         if foreign {
             assert!(fixture.app.world().get::<OperationFailed>(link).is_some());
-            assert_eq!(std::fs::read(&target).unwrap(), b"foreign replacement");
+            assert_eq!(fs::read(&target).unwrap(), b"foreign replacement");
             assert!(
                 vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
                     .unwrap()
@@ -221,7 +230,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
                     .get::<LinkedDotfilePackage>(link)
                     .is_some()
             );
-            assert_eq!(std::fs::read(&target).unwrap(), b"shell");
+            assert_eq!(fs::read(&target).unwrap(), b"shell");
             assert!(
                 vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
                     .unwrap()
@@ -251,8 +260,8 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
     let manifest_path = fixture.store.paths.manifest_path();
     let manifest = manifest_path.clone();
     fixture.app.add_observer(move |_: On<Add<Saving>>| {
-        std::fs::remove_file(&manifest).unwrap();
-        std::fs::create_dir(&manifest).unwrap();
+        fs::remove_file(&manifest).unwrap();
+        fs::create_dir(&manifest).unwrap();
     });
     let disable = fixture
         .app
@@ -295,18 +304,18 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
         ))
         .id();
     fixture.finish(link);
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
     let manifest = fixture.store.paths.manifest_path();
     let target = fixture.store.paths.home().join(".zshrc");
     let store = fixture.store.clone();
-    let waiter = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let waiter = Arc::new(Mutex::new(None));
     let queued = waiter.clone();
     fixture
         .app
         .add_observer(move |_: On<Add<Saving>>, mut commands: Commands| {
-            std::fs::remove_file(&manifest).unwrap();
-            std::fs::create_dir(&manifest).unwrap();
-            std::fs::write(&target, b"rollback obstruction").unwrap();
+            fs::remove_file(&manifest).unwrap();
+            fs::create_dir(&manifest).unwrap();
+            fs::write(&target, b"rollback obstruction").unwrap();
             let request = commands
                 .spawn((
                     OperationBundle::try_new("test.dotfile.retry.waiter").unwrap(),
@@ -337,14 +346,14 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
             Instant::now() < deadline,
             "rollback did not report its obstruction"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let queued = waiter.lock().unwrap().unwrap();
     assert!(fixture.app.world().get::<DotfilePlan>(queued).is_none());
     assert!(fixture.store.execution.lease().is_none());
-    std::fs::remove_file(fixture.store.paths.home().join(".zshrc")).unwrap();
-    std::fs::remove_dir(fixture.store.paths.manifest_path()).unwrap();
-    std::fs::write(fixture.store.paths.manifest_path(), before).unwrap();
+    fs::remove_file(fixture.store.paths.home().join(".zshrc")).unwrap();
+    fs::remove_dir(fixture.store.paths.manifest_path()).unwrap();
+    fs::write(fixture.store.paths.manifest_path(), before).unwrap();
     fixture.finish(disable);
     fixture.finish(queued);
     let plan = fixture.app.world().get::<DotfilePlan>(queued).unwrap();
@@ -389,18 +398,18 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
             ))
             .id();
         fixture.finish(link);
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let sentinel = fixture.store.paths.home().join("unrelated");
-        std::fs::write(&sentinel, b"foreign content").unwrap();
+        fs::write(&sentinel, b"foreign content").unwrap();
         fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-            vmux_job::blocking::BlockingPool::new("cleanup-pressure", 1, 8),
-            vmux_job::blocking::BlockingPool::new("unused", 0, 0),
-            vmux_job::blocking::BlockingPool::new("unused", 0, 0),
+            BlockingPool::new("cleanup-pressure", 1, 8),
+            BlockingPool::new("unused", 0, 0),
+            BlockingPool::new("unused", 0, 0),
         ));
-        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
-        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
-        let receiver = std::sync::Mutex::new(Some(release_rx));
-        let held = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (release_tx, release_rx) = mpsc::sync_channel(1);
+        let receiver = Mutex::new(Some(release_rx));
+        let held = Arc::new(Mutex::new(None));
         let captured = held.clone();
         fixture.app.add_observer(
             move |_: On<Add<CleanupPath>>, runtime: Res<vmux_job::BlockingRuntime>| {
@@ -425,10 +434,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
                 fixture.store.clone(),
                 CliInvocation {
                     command: "tool.unlink".into(),
-                    arguments: std::collections::BTreeMap::from([(
-                        "package".into(),
-                        vec![std::ffi::OsString::from("shell")],
-                    )]),
+                    arguments: BTreeMap::from([("package".into(), vec![OsString::from("shell")])]),
                 },
             ))
             .id();
@@ -440,13 +446,13 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
                 .world_mut()
                 .query_filtered::<(Entity, &ForwardReceipt), With<CleaningPaths>>()
                 .iter(fixture.app.world())
-                .find(|(_, receipt)| vmux_tool::io::PathReceiptOps(&receipt.0).pending())
+                .find(|(_, receipt)| PathReceiptOps(&receipt.0).pending())
                 .map(|(entity, _)| entity);
             if let Some(file) = found {
                 break file;
             }
             assert!(Instant::now() < deadline, "native cleanup was not queued");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         };
         started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         fixture
@@ -469,10 +475,10 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         release_tx.send(()).unwrap();
         fixture.finish(disable);
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before
         );
-        assert_eq!(std::fs::read(&sentinel).unwrap(), b"foreign content");
+        assert_eq!(fs::read(&sentinel).unwrap(), b"foreign content");
         for path in [".zshrc", ".config/editor"] {
             assert_eq!(
                 vmux_path::PathIdentity::resolve(fixture.store.paths.home().join(path)),
@@ -483,7 +489,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
             fixture.store.paths.home().to_path_buf(),
             fixture.store.paths.home().join(".config"),
         ] {
-            for entry in std::fs::read_dir(path).unwrap() {
+            for entry in fs::read_dir(path).unwrap() {
                 assert!(
                     !entry
                         .unwrap()
@@ -525,8 +531,8 @@ fn published_configuration_failure_does_not_block_link_restoration() {
     fixture
         .app
         .add_observer(move |_: On<Add<ConfigPublished>>| {
-            std::fs::remove_file(&manifest).unwrap();
-            std::fs::create_dir(&manifest).unwrap();
+            fs::remove_file(&manifest).unwrap();
+            fs::create_dir(&manifest).unwrap();
         });
     let disable = fixture
         .app
@@ -562,7 +568,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
             Instant::now() < deadline,
             "configuration failure blocked link restoration"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(fixture.store.paths.manifest_path().is_dir());
     assert!(fixture.store.execution.lease().is_none());
@@ -572,7 +578,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
             vmux_path::PathIdentity::resolve(root.join(path))
         );
     }
-    std::fs::remove_dir(fixture.store.paths.manifest_path()).unwrap();
+    fs::remove_dir(fixture.store.paths.manifest_path()).unwrap();
     fixture.finish(disable);
     assert_eq!(
         vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap(),
@@ -586,8 +592,8 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
     for occupied in [false, true] {
         let mut fixture = Fixture::new();
         if occupied {
-            std::fs::create_dir_all(fixture.store.paths.root()).unwrap();
-            std::fs::write(fixture.store.paths.dotfiles_dir(), b"foreign catalog").unwrap();
+            fs::create_dir_all(fixture.store.paths.root()).unwrap();
+            fs::write(fixture.store.paths.dotfiles_dir(), b"foreign catalog").unwrap();
         }
         let request = fixture
             .app
@@ -615,7 +621,7 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
                     .is_none()
             );
             assert_eq!(
-                std::fs::read(fixture.store.paths.dotfiles_dir()).unwrap(),
+                fs::read(fixture.store.paths.dotfiles_dir()).unwrap(),
                 b"foreign catalog"
             );
         } else {
@@ -640,7 +646,7 @@ fn discovery_materializes_only_valid_native_package_directories() {
     fixture.package("shell");
     fixture.package("editor");
     fixture.package(".hidden");
-    std::fs::write(
+    fs::write(
         fixture.store.paths.dotfiles_dir().join("ordinary-file"),
         b"file",
     )
