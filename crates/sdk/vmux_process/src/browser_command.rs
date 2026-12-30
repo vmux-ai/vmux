@@ -4,16 +4,12 @@ pub struct BrowserCommand(String);
 
 impl BrowserCommand {
     pub fn for_launch(binary: &Path, source: &str, anchor: vmux_api::ProcessId) -> Self {
+        let binary = binary.to_string_lossy().replace('\'', "'\\''");
+        let source = source.replace('\'', "'\\''");
+        let anchor = anchor.to_string().replace('\'', "'\\''");
         Self(format!(
-            "{} open --source {} --anchor {} %s",
-            Self::quote(&binary.to_string_lossy()),
-            Self::quote(source),
-            Self::quote(&anchor.to_string())
+            "'{binary}' open --source '{source}' --anchor '{anchor}' %s"
         ))
-    }
-
-    fn quote(value: &str) -> String {
-        format!("'{}'", value.replace('\'', "'\\''"))
     }
 }
 

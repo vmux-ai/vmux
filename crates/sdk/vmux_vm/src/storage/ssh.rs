@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use vmux_path::{BoundedFile, SecurePath};
@@ -8,6 +8,8 @@ use crate::client::Preparation;
 use crate::http::UnixHttp;
 use crate::storage::root::Root;
 use crate::{Settings, SettingsPaths};
+
+const SSHD_CONFIG: &[u8] = b"Port 22\nListenAddress 192.168.127.2\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAuthorizedKeysFile /run/vmux-authorized-keys\nAllowUsers root\n";
 
 pub(crate) struct SshConfig {
     directory: PathBuf,
@@ -37,7 +39,23 @@ impl SshConfig {
             }
             SecurePath::restrict_file(&key)?;
         }
-        if !Self::derive(&key, &derived, preparation)? {
+        for attempt in 0..2 {
+            if key.exists() {
+                let status = preparation.run(
+                    Command::new("ssh-keygen")
+                        .args(["-y", "-P", "", "-f"])
+                        .arg(&key)
+                        .stdin(Stdio::null())
+                        .stdout(derived.reopen()?)
+                        .stderr(Stdio::null()),
+                )?;
+                if status.success() {
+                    break;
+                }
+            }
+            if attempt == 1 {
+                return Err(io::Error::other("derive engine SSH public key"));
+            }
             let staging = tempfile::tempdir_in(&self.directory)?;
             let staged_key = staging.path().join("ssh-key");
             let status = preparation.run(
@@ -61,43 +79,18 @@ impl SshConfig {
             preparation.check()?;
             std::fs::rename(staged_key, &key)?;
             derived.as_file().set_len(0)?;
-            if !Self::derive(&key, &derived, preparation)? {
-                return Err(io::Error::other("derive engine SSH public key"));
-            }
         }
         preparation.check()?;
         derived.as_file().sync_all()?;
         derived.persist(&public).map_err(io::Error::other)?;
         preparation.check()?;
-        let root = Root::open_dir(&self.directory)?;
-        root.directory("root/.ssh", 0o700)?;
-        root.write(
-            "root/.ssh/authorized_keys",
-            &BoundedFile::read_regular(&public, 64 * 1024)?,
-            0o600,
-        )?;
+        let root = Root::try_from(self.directory.as_path())?;
+        Root::try_from((&root, "root/.ssh", 0o700))?;
+        let keys = BoundedFile::read_regular(&public, 64 * 1024)?;
+        Root::try_from((&root, "root/.ssh/authorized_keys", keys.as_slice(), 0o600))?;
         SecurePath::restrict_file(&key)?;
-        root.write("etc/ssh/sshd_config", b"Port 22\nListenAddress 192.168.127.2\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAuthorizedKeysFile /run/vmux-authorized-keys\nAllowUsers root\n", 0o600)?;
+        Root::try_from((&root, "etc/ssh/sshd_config", SSHD_CONFIG, 0o600))?;
         Ok(())
-    }
-
-    fn derive(
-        key: &Path,
-        output: &tempfile::NamedTempFile,
-        preparation: &Preparation<'_>,
-    ) -> io::Result<bool> {
-        if !key.exists() {
-            return Ok(false);
-        }
-        let status = preparation.run(
-            Command::new("ssh-keygen")
-                .args(["-y", "-P", "", "-f"])
-                .arg(key)
-                .stdin(Stdio::null())
-                .stdout(output.reopen()?)
-                .stderr(Stdio::null()),
-        )?;
-        Ok(status.success())
     }
 
     pub(crate) fn forward(&self) -> io::Result<()> {

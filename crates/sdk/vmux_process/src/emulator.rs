@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
@@ -13,8 +15,8 @@ use crate::grid::{
     TerminalRow,
 };
 use crate::pty::PtyInputWriter;
-use crate::run_marker::{RunMarker, RunMarkerScanner};
-use crate::shell_events::{ShellEvent, ShellEvents};
+use crate::run_marker::RunMarkerScanner;
+use crate::shell_events::ShellEvents;
 use crate::viewport::Update;
 
 mod render;
@@ -63,7 +65,9 @@ struct DrainGridEvents;
 impl From<&mut TerminalEmulator> for DrainGridEvents {
     fn from(emulator: &mut TerminalEmulator) -> Self {
         for reply in emulator.grid.pending_replies.drain(..) {
-            emulator.pty_writer.write_raw(&reply);
+            if let Ok(mut writer) = emulator.pty_writer.writer.lock() {
+                let _ = writer.write_all(&reply);
+            }
         }
         for title in emulator.grid.pending_titles.drain(..) {
             let _ = emulator.update_tx.send(Update::Title(title));
@@ -88,7 +92,7 @@ impl From<&mut TerminalEmulator> for DrainGridEvents {
 }
 
 #[derive(Clone, Copy)]
-struct FeedEmulator;
+pub(crate) struct FeedEmulator;
 
 impl From<(&mut TerminalEmulator, &[u8])> for FeedEmulator {
     fn from((emulator, data): (&mut TerminalEmulator, &[u8])) -> Self {
@@ -112,8 +116,8 @@ pub(crate) struct TerminalEmulator {
     clock: Clock,
     pty_writer: PtyInputWriter,
     update_tx: broadcast::Sender<Update>,
-    shell_events: ShellEvents,
-    run_marker: RunMarkerScanner,
+    pub(crate) shell_events: ShellEvents,
+    pub(crate) run_marker: RunMarkerScanner,
 }
 
 impl From<(u16, u16, usize, PtyInputWriter, broadcast::Sender<Update>)> for TerminalEmulator {
@@ -158,28 +162,13 @@ impl TerminalEmulator {
         pty_writer: PtyInputWriter,
         update_tx: broadcast::Sender<Update>,
     ) -> Self {
-        Self::with_history_limit(
+        Self::from((
             cols,
             rows,
             Self::DEFAULT_HISTORY_LIMIT,
             pty_writer,
             update_tx,
-        )
-    }
-
-    pub(crate) fn with_history_limit(
-        cols: u16,
-        rows: u16,
-        history_limit: usize,
-        pty_writer: PtyInputWriter,
-        update_tx: broadcast::Sender<Update>,
-    ) -> Self {
-        Self::from((cols, rows, history_limit, pty_writer, update_tx))
-    }
-
-    pub(crate) fn advance(&mut self, data: &[u8]) -> (Vec<ShellEvent>, Vec<RunMarker>) {
-        let _ = FeedEmulator::from((&mut *self, data));
-        (self.shell_events.feed(data), self.run_marker.feed(data))
+        ))
     }
 
     #[cfg(any(test, debug_assertions))]
@@ -299,7 +288,7 @@ mod tests {
     fn history_limit_controls_scrollback_capacity() {
         let (tx, _) = broadcast::channel(8);
         let writer = PtyInputWriter::new(Box::new(io::sink()));
-        let mut emu = TerminalEmulator::with_history_limit(20, 4, 5, writer, tx);
+        let mut emu = TerminalEmulator::from((20, 4, 5, writer, tx));
         for i in 0..30 {
             emu.advance_term_only(format!("line-{i}\r\n").as_bytes());
         }

@@ -9,7 +9,7 @@ use super::{
     Exited, KeepAfterExit, ProcessCommandStatus, ProcessDirectory, ProcessExit, ProcessInput,
     ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessUpdates,
 };
-use crate::emulator::{ProcessEmulator, TerminalEmulator};
+use crate::emulator::{FeedEmulator, ProcessEmulator, TerminalEmulator};
 use crate::platform::PtyReaderDrained;
 use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
@@ -113,18 +113,24 @@ impl
             if raw_output.0.receiver_count() > 0 {
                 let _ = raw_output.0.send(data.clone());
             }
-            let (events, markers) = emulator.advance(&data);
+            let _ = FeedEmulator::from((&mut *emulator, data.as_slice()));
+            let events = emulator.shell_events.feed(&data);
+            let markers = emulator.run_marker.feed(&data);
             for event in events {
                 match event {
                     ShellEvent::Directory(cwd) => directory.0 = cwd,
                     ShellEvent::CommandStart => {
-                        input.0.notify_command_start();
+                        if let Ok(mut shell_input) = input.0.shell_input.lock() {
+                            shell_input.started();
+                        }
                         let _ = updates
                             .0
                             .send(Update::CommandLifecycle(CommandLifecycle::Started));
                     }
                     ShellEvent::CommandEnd(exit_code) => {
-                        input.0.notify_command_end();
+                        if let Ok(mut shell_input) = input.0.shell_input.lock() {
+                            shell_input.finished();
+                        }
                         command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
                         command_status.last_exit = exit_code;
                         let _ = updates
@@ -168,10 +174,7 @@ impl ProcessPoll<'_, '_> {
         };
         let pty = process.pty.0.get();
         let emulator = process.emulator.0.get();
-        let DrainOutcome {
-            got_data,
-            pty_closed,
-        } = DrainOutcome::from((
+        let outcome = DrainOutcome::from((
             &mut self.meta,
             entity,
             (process.input, process.updates),
@@ -179,6 +182,7 @@ impl ProcessPoll<'_, '_> {
             &mut *emulator,
             &mut *process.exit,
         ));
+        let (got_data, pty_closed) = (outcome.got_data, outcome.pty_closed);
         let in_copy_mode = process.copy_mode.state.is_some();
         if got_data {
             if !in_copy_mode {
@@ -197,23 +201,24 @@ impl ProcessPoll<'_, '_> {
             process.exit.code = Some(status.exit_code() as i32);
         }
         let flush = pty_closed || process.exit.code.is_some();
-        let output_delay = self
-            .viewports
-            .get_mut(entity)
-            .ok()
-            .and_then(|mut viewport| {
-                ViewportFrame::maybe_sync(
-                    &mut viewport,
-                    (process.size.rows, flush, got_data),
-                    &process.input.0,
-                    emulator,
-                    &mut process.selection,
-                    process.copy_mode,
-                    &process.updates.0,
-                )
-            });
-        Mode::from((emulator.mode(), in_copy_mode))
-            .broadcast(&mut process.terminal_mode, &process.updates.0);
+        let pace = (process.size.rows, flush, got_data);
+        let output_delay = self.viewports.get_mut(entity).ok().and_then(|mut vp| {
+            ViewportFrame::try_from((
+                &mut *vp,
+                pace,
+                &process.input.0,
+                &*emulator,
+                &mut *process.selection,
+                process.copy_mode,
+                &process.updates.0,
+            ))
+            .err()
+        });
+        let mode = Mode::from((emulator.mode(), in_copy_mode));
+        if process.terminal_mode.0 != Some(mode) {
+            process.terminal_mode.0 = Some(mode);
+            let _ = process.updates.0.send(Update::Mode(mode));
+        }
         let exit_delay =
             Self::maybe_report_exit(&mut process.exit, pty_closed, pty, process.updates);
         let exited = pty_closed && process.exit.code.is_some();
@@ -222,12 +227,9 @@ impl ProcessPoll<'_, '_> {
         } else if !pty.pty_rx.is_empty() {
             Some(Duration::ZERO)
         } else {
-            let pty_reap_delay =
+            let reap =
                 (pty_closed && process.exit.code.is_none()).then_some(Self::PTY_EXIT_REAP_INTERVAL);
-            [output_delay, exit_delay, pty_reap_delay]
-                .into_iter()
-                .flatten()
-                .min()
+            [output_delay, exit_delay, reap].into_iter().flatten().min()
         };
         Some((exited, next_wake))
     }

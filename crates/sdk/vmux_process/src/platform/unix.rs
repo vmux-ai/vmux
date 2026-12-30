@@ -3,7 +3,7 @@ use std::ffi::{CString, OsString};
 use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::{
     Arc,
@@ -26,7 +26,7 @@ use super::{
     SpawnedPtyReader,
 };
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
-use crate::signal::{Liveness, ProcessSignalError, Signal, SignalDelivery, SignalKind};
+use crate::signal::{Liveness, ProcessSignalError, SignalDelivery, SignalKind};
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
@@ -46,11 +46,11 @@ struct UnixPtyReaderLoop {
     send_delay: Duration,
 }
 
-impl UnixPtyReaderLoop {
-    fn run(mut self) {
+impl From<UnixPtyReaderLoop> for DrainedPtyReader {
+    fn from(mut reader_loop: UnixPtyReaderLoop) -> Self {
         let mut buf = [0u8; 4096];
-        let reader_fd = self.poll_fd.as_raw_fd();
-        let stop_fd = self.stop_rx.as_raw_fd();
+        let reader_fd = reader_loop.poll_fd.as_raw_fd();
+        let stop_fd = reader_loop.stop_rx.as_raw_fd();
         loop {
             let mut poll_fds = [
                 libc::pollfd {
@@ -76,82 +76,35 @@ impl UnixPtyReaderLoop {
             {
                 break;
             }
-            self.in_flight.store(true, Ordering::Release);
-            match self.reader.read(&mut buf) {
+            reader_loop.in_flight.store(true, Ordering::Release);
+            match reader_loop.reader.read(&mut buf) {
                 Ok(0) => {
-                    self.in_flight.store(false, Ordering::Release);
+                    reader_loop.in_flight.store(false, Ordering::Release);
                     break;
                 }
                 Ok(n) => {
-                    if !self.send_delay.is_zero() {
-                        thread::sleep(self.send_delay);
+                    if !reader_loop.send_delay.is_zero() {
+                        thread::sleep(reader_loop.send_delay);
                     }
-                    let sent = self.pty_tx.send(buf[..n].to_vec()).is_ok();
-                    self.in_flight.store(false, Ordering::Release);
+                    let sent = reader_loop.pty_tx.send(buf[..n].to_vec()).is_ok();
+                    reader_loop.in_flight.store(false, Ordering::Release);
                     if !sent {
                         break;
                     }
-                    let _ = self.wake_tx.send(());
+                    let _ = reader_loop.wake_tx.send(());
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                    self.in_flight.store(false, Ordering::Release);
+                    reader_loop.in_flight.store(false, Ordering::Release);
                 }
                 Err(_) => {
-                    self.in_flight.store(false, Ordering::Release);
+                    reader_loop.in_flight.store(false, Ordering::Release);
                     break;
                 }
             }
         }
-        drop(self.stop_rx);
-        let _ = self.wake_tx.send(());
-    }
-}
-
-struct ExecutableLookup<'a> {
-    command: &'a str,
-    cwd: &'a str,
-    env: &'a [(String, String)],
-}
-
-impl ExecutableLookup<'_> {
-    fn is_executable(path: &Path) -> bool {
-        if path.is_dir() {
-            return false;
-        }
-        let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
-            return false;
-        };
-        unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
-    }
-
-    fn resolve(&self) -> Result<PathBuf, String> {
-        let command_path = Path::new(self.command);
-        if command_path.is_absolute() || self.command.contains('/') {
-            let candidate = if command_path.is_absolute() {
-                command_path.to_path_buf()
-            } else {
-                Path::new(self.cwd).join(command_path)
-            };
-            return Self::is_executable(&candidate)
-                .then_some(candidate)
-                .ok_or_else(|| format!("unable to execute command: {}", self.command));
-        }
-
-        let path = self
-            .env
-            .iter()
-            .rev()
-            .find(|(name, _)| name == "PATH")
-            .map(|(_, value)| OsString::from(value))
-            .or_else(Executable::system_path_env)
-            .ok_or_else(|| format!("unable to resolve command without PATH: {}", self.command))?;
-        for path_entry in env::split_paths(&path) {
-            let candidate = Path::new(self.cwd).join(path_entry).join(command_path);
-            if Self::is_executable(&candidate) {
-                return Ok(candidate);
-            }
-        }
-        Err(format!("unable to resolve executable: {}", self.command))
+        drop(reader_loop.stop_rx);
+        let _ = reader_loop.wake_tx.send(());
+        Self(())
     }
 }
 
@@ -188,7 +141,6 @@ impl TryFrom<(u32, bool, SignalKind)> for SentProcessSignal {
         }
         let target = if process_group { -raw_pid } else { raw_pid };
         let code = match signal {
-            SignalKind::Interrupt => libc::SIGINT,
             SignalKind::Terminate => libc::SIGTERM,
             SignalKind::Kill => libc::SIGKILL,
         };
@@ -206,7 +158,7 @@ impl TryFrom<(u32, bool, SignalKind)> for SentProcessSignal {
 
 impl From<u32> for ProcessGroupKilled {
     fn from(pid: u32) -> Self {
-        let _ = Signal::kill_group(pid);
+        let _ = SentProcessSignal::try_from((pid, true, SignalKind::Kill));
         Self(())
     }
 }
@@ -251,7 +203,7 @@ impl TryFrom<PtyReaderSpawnRequest<'_>> for SpawnedPtyReader {
         let wake_tx = request.wake_tx;
         let send_delay = request.send_delay;
         let handle = request.runtime.spawn_blocking(move || {
-            UnixPtyReaderLoop {
+            let _ = DrainedPtyReader::from(UnixPtyReaderLoop {
                 reader,
                 poll_fd,
                 stop_rx,
@@ -259,8 +211,7 @@ impl TryFrom<PtyReaderSpawnRequest<'_>> for SpawnedPtyReader {
                 wake_tx,
                 in_flight: thread_in_flight,
                 send_delay,
-            }
-            .run();
+            });
         });
         Ok(Self((
             UnixPtyReaderState {
@@ -307,12 +258,47 @@ impl TryFrom<&PtyCommandRequest<'_>> for PtyCommandBase {
             cmd.args(request.args);
             return Ok(Self(cmd));
         }
-        let executable = ExecutableLookup {
-            command: request.command,
-            cwd: request.cwd,
-            env: request.env,
-        }
-        .resolve()?;
+        let command_path = Path::new(request.command);
+        let executable = if command_path.is_absolute() || request.command.contains('/') {
+            let candidate = if command_path.is_absolute() {
+                command_path.to_path_buf()
+            } else {
+                Path::new(request.cwd).join(command_path)
+            };
+            let is_executable = !candidate.is_dir()
+                && CString::new(candidate.as_os_str().as_bytes())
+                    .is_ok_and(|raw| unsafe { libc::access(raw.as_ptr(), libc::X_OK) == 0 });
+            if !is_executable {
+                return Err(format!("unable to execute command: {}", request.command));
+            }
+            candidate
+        } else {
+            let path = request
+                .env
+                .iter()
+                .rev()
+                .find(|(name, _)| name == "PATH")
+                .map(|(_, value)| OsString::from(value))
+                .or_else(Executable::system_path_env)
+                .ok_or_else(|| {
+                    format!(
+                        "unable to resolve command without PATH: {}",
+                        request.command
+                    )
+                })?;
+            let mut resolved = None;
+            for path_entry in env::split_paths(&path) {
+                let candidate = Path::new(request.cwd).join(path_entry).join(command_path);
+                if !candidate.is_dir()
+                    && CString::new(candidate.as_os_str().as_bytes())
+                        .is_ok_and(|raw| unsafe { libc::access(raw.as_ptr(), libc::X_OK) == 0 })
+                {
+                    resolved = Some(candidate);
+                    break;
+                }
+            }
+            resolved.ok_or_else(|| format!("unable to resolve executable: {}", request.command))?
+        };
         let original_home = request
             .env
             .iter()
@@ -430,7 +416,7 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
             drop(reader);
             drop(pair.master);
             if let Some(id) = child.process_id() {
-                let _ = Signal::kill_group(id);
+                let _ = SentProcessSignal::try_from((id, true, SignalKind::Kill));
             }
             let _ = child.kill();
             let _ = child.wait();

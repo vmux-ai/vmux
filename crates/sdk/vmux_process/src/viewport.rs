@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
@@ -46,17 +47,6 @@ impl From<(TerminalModes, bool)> for Mode {
 }
 
 impl Mode {
-    pub(crate) fn broadcast(
-        self,
-        state: &mut ProcessTerminalMode,
-        updates: &broadcast::Sender<Update>,
-    ) {
-        if state.0 != Some(self) {
-            state.0 = Some(self);
-            let _ = updates.send(Update::Mode(self));
-        }
-    }
-
     pub(crate) fn sgr_mouse_wheel_bytes(up: bool, col: u16, row: u16, modifiers: u8) -> Vec<u8> {
         let cb = if up { 64u32 } else { 65 }
             + u32::from(modifiers & MOD_SHIFT != 0) * 4
@@ -129,7 +119,7 @@ impl From<&TerminalEmulator> for Snapshot {
 #[derive(Component, Default)]
 pub(crate) struct ProcessTerminalMode(pub(crate) Option<Mode>);
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct ViewportPace {
     heavy: bool,
     sent_at: Option<Instant>,
@@ -138,33 +128,41 @@ pub(crate) struct ViewportPace {
 
 impl ViewportPace {
     pub(crate) const HEAVY_OUTPUT_FRAME_INTERVAL: Duration = Duration::from_millis(100);
+}
 
-    pub(crate) fn admits(&mut self, now: Instant, flush: bool, keystroke: bool) -> bool {
-        let escapes = keystroke && Self::interval_passed(self.keystroke_at, now);
-        if keystroke {
-            self.keystroke_at = Some(now);
-        }
-        flush || escapes || !self.heavy || Self::interval_passed(self.sent_at, now)
-    }
+impl TryFrom<(&mut ViewportPace, Instant, bool, bool)> for ViewportPace {
+    type Error = Option<Duration>;
 
-    pub(crate) fn sent(&mut self, now: Instant, changed_rows: usize, rows: u16) {
-        self.sent_at = Some(now);
-        self.heavy = changed_rows.saturating_mul(2) >= rows as usize;
-    }
-
-    pub(crate) fn retry_delay(&self, now: Instant) -> Option<Duration> {
-        if !self.heavy {
-            return None;
-        }
-        let elapsed = now.saturating_duration_since(self.sent_at?);
-        (elapsed < Self::HEAVY_OUTPUT_FRAME_INTERVAL)
-            .then(|| Self::HEAVY_OUTPUT_FRAME_INTERVAL - elapsed)
-    }
-
-    fn interval_passed(since: Option<Instant>, now: Instant) -> bool {
-        since.is_none_or(|since| {
+    fn try_from(
+        (pace, now, flush, keystroke): (&mut ViewportPace, Instant, bool, bool),
+    ) -> Result<Self, Self::Error> {
+        let keystroke_elapsed = pace.keystroke_at.is_none_or(|since| {
             now.saturating_duration_since(since) >= Self::HEAVY_OUTPUT_FRAME_INTERVAL
-        })
+        });
+        let sent_elapsed = pace.sent_at.is_none_or(|since| {
+            now.saturating_duration_since(since) >= Self::HEAVY_OUTPUT_FRAME_INTERVAL
+        });
+        let escapes = keystroke && keystroke_elapsed;
+        if keystroke {
+            pace.keystroke_at = Some(now);
+        }
+        if flush || escapes || !pace.heavy || sent_elapsed {
+            return Ok(*pace);
+        }
+        let delay = pace.sent_at.and_then(|since| {
+            let elapsed = now.saturating_duration_since(since);
+            (elapsed < Self::HEAVY_OUTPUT_FRAME_INTERVAL)
+                .then(|| Self::HEAVY_OUTPUT_FRAME_INTERVAL - elapsed)
+        });
+        Err(delay)
+    }
+}
+
+impl From<(ViewportPace, Instant, usize, u16)> for ViewportPace {
+    fn from((mut pace, now, changed_rows, rows): (ViewportPace, Instant, usize, u16)) -> Self {
+        pace.sent_at = Some(now);
+        pace.heavy = changed_rows.saturating_mul(2) >= rows as usize;
+        pace
     }
 }
 
@@ -181,7 +179,7 @@ pub(crate) struct ProcessViewport {
     last_selection: Option<TermSelectionRange>,
     last_viewport_copy_mode: Option<bool>,
     pub(crate) output_dirty: bool,
-    pace: ViewportPace,
+    pub(crate) pace: ViewportPace,
 }
 
 impl Default for ProcessViewport {
@@ -228,31 +226,50 @@ impl From<(&TerminalEmulator, &ProcessCopyMode)> for ViewportFrame {
     }
 }
 
-impl ViewportFrame {
-    pub(crate) fn maybe_sync(
-        viewport: &mut ProcessViewport,
-        pace_input: (u16, bool, bool),
-        pty_writer: &PtyInputWriter,
-        emulator: &TerminalEmulator,
-        selection: &mut ProcessSelection,
-        copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<Update>,
-    ) -> Option<Duration> {
+impl
+    TryFrom<(
+        &mut ProcessViewport,
+        (u16, bool, bool),
+        &PtyInputWriter,
+        &TerminalEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &broadcast::Sender<Update>,
+    )> for ViewportFrame
+{
+    type Error = Duration;
+
+    fn try_from(
+        (viewport, (rows, flush, got_data), pty_writer, emulator, selection, copy_mode, updates): (
+            &mut ProcessViewport,
+            (u16, bool, bool),
+            &PtyInputWriter,
+            &TerminalEmulator,
+            &mut ProcessSelection,
+            &ProcessCopyMode,
+            &broadcast::Sender<Update>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let frame = Self::from((emulator, copy_mode));
         if !viewport.output_dirty {
-            return None;
+            return Ok(frame);
         }
-        let (rows, flush, got_data) = pace_input;
         let now = Instant::now();
-        let keystroke = pty_writer.take_keystroke(got_data);
-        if !viewport.pace.admits(now, flush, keystroke) {
-            return viewport.pace.retry_delay(now);
+        let keystroke = got_data && pty_writer.input_pending.swap(false, Ordering::AcqRel);
+        if let Err(delay) = ViewportPace::try_from((&mut viewport.pace, now, flush, keystroke)) {
+            return match delay {
+                Some(delay) => Err(delay),
+                None => Ok(frame),
+            };
         }
         let changed_rows = Self::apply(viewport, emulator, selection, copy_mode, updates);
         viewport.output_dirty = false;
-        viewport.pace.sent(now, changed_rows, rows);
-        None
+        viewport.pace = ViewportPace::from((viewport.pace, now, changed_rows, rows));
+        Ok(frame)
     }
+}
 
+impl ViewportFrame {
     pub(crate) fn apply(
         viewport: &mut ProcessViewport,
         emulator: &TerminalEmulator,
@@ -260,68 +277,55 @@ impl ViewportFrame {
         copy_mode: &ProcessCopyMode,
         updates: &broadcast::Sender<Update>,
     ) -> usize {
-        Self::from((emulator, copy_mode)).sync(viewport, emulator, selection, copy_mode, updates)
-    }
-
-    pub(crate) fn sync(
-        self,
-        viewport: &mut ProcessViewport,
-        emulator: &TerminalEmulator,
-        selection: &mut ProcessSelection,
-        copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<Update>,
-    ) -> usize {
-        if self.passthrough != viewport.last_passthrough {
+        let frame = Self::from((emulator, copy_mode));
+        if frame.passthrough != viewport.last_passthrough {
             viewport.line_hashes.clear();
             viewport.win_hashes.clear();
             viewport.last_win = None;
-            viewport.last_passthrough = self.passthrough;
+            viewport.last_passthrough = frame.passthrough;
         }
-        if self.passthrough {
-            ScreenViewport {
-                num_cols: self.num_cols,
-                num_lines: self.num_lines,
-                offset: self.offset,
-            }
-            .sync(viewport, emulator, selection, copy_mode, updates)
+        if frame.passthrough {
+            ScreenViewport::from((frame, viewport, emulator, selection, copy_mode, updates)).0
         } else {
-            DocumentViewport {
-                num_cols: self.num_cols,
-                screen: self.num_lines,
-                total_rows: self.total_rows,
-            }
-            .sync(viewport, emulator, selection, updates)
+            DocumentViewport::from((frame, viewport, emulator, &*selection, updates)).0
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct ScreenViewport {
-    num_cols: usize,
-    num_lines: usize,
-    offset: i32,
-}
+struct ScreenViewport(usize);
 
-impl ScreenViewport {
-    fn sync(
-        self,
-        viewport: &mut ProcessViewport,
-        emulator: &TerminalEmulator,
-        selection: &mut ProcessSelection,
-        copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<Update>,
-    ) -> usize {
+impl
+    From<(
+        ViewportFrame,
+        &mut ProcessViewport,
+        &TerminalEmulator,
+        &mut ProcessSelection,
+        &ProcessCopyMode,
+        &broadcast::Sender<Update>,
+    )> for ScreenViewport
+{
+    fn from(
+        (frame, viewport, emulator, selection, copy_mode, updates): (
+            ViewportFrame,
+            &mut ProcessViewport,
+            &TerminalEmulator,
+            &mut ProcessSelection,
+            &ProcessCopyMode,
+            &broadcast::Sender<Update>,
+        ),
+    ) -> Self {
         let mode = emulator.mode();
-        let full = viewport.line_hashes.len() != self.num_lines;
+        let full = viewport.line_hashes.len() != frame.num_lines;
         if full {
-            viewport.line_hashes.resize(self.num_lines, 0);
+            viewport.line_hashes.resize(frame.num_lines, 0);
         }
         let mut changed_lines = Vec::new();
-        for row_idx in 0..self.num_lines {
-            let hash = emulator.row_hash(row_idx, self.offset);
+        for row_idx in 0..frame.num_lines {
+            let hash = emulator.row_hash(row_idx, frame.offset);
             if full || hash != viewport.line_hashes[row_idx] {
                 viewport.line_hashes[row_idx] = hash;
-                changed_lines.push((row_idx as u32, emulator.row_line(row_idx, self.offset)));
+                changed_lines.push((row_idx as u32, emulator.row_line(row_idx, frame.offset)));
             }
         }
         let in_copy_mode = copy_mode.state.is_some();
@@ -330,7 +334,7 @@ impl ScreenViewport {
         let copy_cursor = copy_mode.state.as_ref().map(|state| state.cursor);
         let cursor_pos = copy_cursor.unwrap_or_else(|| emulator.cursor_point());
         let cursor_key = (cursor_pos.0, u32::from(cursor_pos.1));
-        let cursor_visible = copy_cursor.is_some() || (self.offset == 0 && mode.cursor_visible);
+        let cursor_visible = copy_cursor.is_some() || (frame.offset == 0 && mode.cursor_visible);
         if changed_lines.is_empty()
             && !full
             && viewport.last_cursor == Some(cursor_key)
@@ -338,7 +342,7 @@ impl ScreenViewport {
             && selection.0 == viewport.last_selection
             && viewport.last_viewport_copy_mode == Some(in_copy_mode)
         {
-            return 0;
+            return Self(0);
         }
 
         let changed_rows = changed_lines.len();
@@ -346,32 +350,7 @@ impl ScreenViewport {
         viewport.last_cursor_visible = Some(cursor_visible);
         viewport.last_selection = selection.0;
         viewport.last_viewport_copy_mode = Some(in_copy_mode);
-        let patch = TermViewportPatch {
-            changed_lines,
-            cursor: TermCursor {
-                col: cursor_pos.0,
-                row: u32::from(cursor_pos.1),
-                shape: CursorShape::Block,
-                visible: cursor_visible,
-                ch: Self::cursor_char(emulator, copy_cursor),
-            },
-            cols: self.num_cols as u16,
-            rows: self.num_lines as u16,
-            selection: selection.0,
-            copy_mode: in_copy_mode,
-            full,
-            first_row: 0,
-            total_rows: self.num_lines as u32,
-            alt: mode.alt_screen,
-            mouse: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
-            evicted_total: 0,
-        };
-        let _ = updates.send(Update::Viewport(patch));
-        changed_rows
-    }
-
-    fn cursor_char(emulator: &TerminalEmulator, copy_cursor: Option<(u16, u16)>) -> String {
-        if let Some((col, row)) = copy_cursor {
+        let cursor_ch = if let Some((col, row)) = copy_cursor {
             emulator.cell_char(col, row).unwrap_or(' ').to_string()
         } else {
             let (col, row) = emulator.cursor_point();
@@ -380,27 +359,55 @@ impl ScreenViewport {
                 .and_then(|line| line.cells.get(usize::from(col)))
                 .map_or(' ', |cell| cell.ch)
                 .to_string()
-        }
+        };
+        let patch = TermViewportPatch {
+            changed_lines,
+            cursor: TermCursor {
+                col: cursor_pos.0,
+                row: u32::from(cursor_pos.1),
+                shape: CursorShape::Block,
+                visible: cursor_visible,
+                ch: cursor_ch,
+            },
+            cols: frame.num_cols as u16,
+            rows: frame.num_lines as u16,
+            selection: selection.0,
+            copy_mode: in_copy_mode,
+            full,
+            first_row: 0,
+            total_rows: frame.num_lines as u32,
+            alt: mode.alt_screen,
+            mouse: mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion,
+            evicted_total: 0,
+        };
+        let _ = updates.send(Update::Viewport(patch));
+        Self(changed_rows)
     }
 }
 
 #[derive(Clone, Copy)]
-struct DocumentViewport {
-    num_cols: usize,
-    screen: usize,
-    total_rows: u32,
-}
+struct DocumentViewport(usize);
 
-impl DocumentViewport {
-    fn sync(
-        self,
-        viewport: &mut ProcessViewport,
-        emulator: &TerminalEmulator,
-        selection: &ProcessSelection,
-        updates: &broadcast::Sender<Update>,
-    ) -> usize {
-        let history = self.total_rows.saturating_sub(self.screen as u32);
-        let visible = self.screen as u16;
+impl
+    From<(
+        ViewportFrame,
+        &mut ProcessViewport,
+        &TerminalEmulator,
+        &ProcessSelection,
+        &broadcast::Sender<Update>,
+    )> for DocumentViewport
+{
+    fn from(
+        (frame, viewport, emulator, selection, updates): (
+            ViewportFrame,
+            &mut ProcessViewport,
+            &TerminalEmulator,
+            &ProcessSelection,
+            &broadcast::Sender<Update>,
+        ),
+    ) -> Self {
+        let history = frame.total_rows.saturating_sub(frame.num_lines as u32);
+        let visible = frame.num_lines as u16;
         let overscan = if viewport.following {
             0
         } else {
@@ -409,10 +416,10 @@ impl DocumentViewport {
         let view_top = if viewport.following {
             history
         } else {
-            ScrollWindow::new(self.total_rows, viewport.view_top, visible).top()
+            ScrollWindow::new(frame.total_rows, viewport.view_top, visible).top()
         };
         let first_row = view_top.saturating_sub(overscan);
-        let end_row = (view_top + u32::from(visible) + overscan).min(self.total_rows);
+        let end_row = (view_top + u32::from(visible) + overscan).min(frame.total_rows);
         let offset = history as i32;
 
         let mut changed_lines = Vec::new();
@@ -438,7 +445,7 @@ impl DocumentViewport {
             && cursor_doc_row < end_row
             && emulator.modes.cursor_visible;
         let cursor_key = (cursor_col, cursor_doc_row);
-        let win = (first_row, self.total_rows);
+        let win = (first_row, frame.total_rows);
         if changed_lines.is_empty()
             && !full
             && viewport.last_cursor == Some(cursor_key)
@@ -446,7 +453,7 @@ impl DocumentViewport {
             && selection.0 == viewport.last_selection
             && viewport.last_win == Some(win)
         {
-            return 0;
+            return Self(0);
         }
 
         let changed_rows = changed_lines.len();
@@ -464,18 +471,18 @@ impl DocumentViewport {
                 visible: cursor_visible,
                 ch: cursor_char,
             },
-            cols: self.num_cols as u16,
+            cols: frame.num_cols as u16,
             rows: visible,
             selection: selection.0,
             copy_mode: false,
             full,
             first_row,
-            total_rows: self.total_rows,
+            total_rows: frame.total_rows,
             alt: false,
             mouse: false,
             evicted_total: 0,
         };
         let _ = updates.send(Update::Viewport(patch));
-        changed_rows
+        Self(changed_rows)
     }
 }
