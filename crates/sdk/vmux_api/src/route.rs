@@ -101,10 +101,6 @@ impl VmuxRoute {
         self.is_host("sessions")
     }
 
-    pub fn is_terminal(&self) -> bool {
-        self.is_host("terminal")
-    }
-
     pub fn agent_id(&self) -> Option<&str> {
         if !self.is_agent() {
             return None;
@@ -132,33 +128,22 @@ impl VmuxRoute {
     }
 
     pub fn in_subtree(&self, root: &Self) -> bool {
-        self.has_prefix(root) || self.canonicalized().has_prefix(&root.canonicalized())
-    }
-
-    fn has_prefix(&self, root: &Self) -> bool {
-        if self.host() != root.host() {
-            return false;
-        }
-        let root_path = root.path().trim_end_matches('/');
-        let path = self.path().trim_end_matches('/');
-        path == root_path
-            || path
-                .strip_prefix(root_path)
-                .is_some_and(|suffix| suffix.starts_with('/'))
+        let has_prefix = |value: &Self, base: &Self| -> bool {
+            if value.host() != base.host() {
+                return false;
+            }
+            let root_path = base.path().trim_end_matches('/');
+            let path = value.path().trim_end_matches('/');
+            path == root_path
+                || path
+                    .strip_prefix(root_path)
+                    .is_some_and(|suffix| suffix.starts_with('/'))
+        };
+        has_prefix(self, root) || has_prefix(&self.canonicalized(), &root.canonicalized())
     }
 
     pub fn canonicalized(&self) -> Self {
         Self::from(CanonicalRoute(&self.0))
-    }
-
-    fn normalize(mut url: url::Url) -> Self {
-        if let Some(host) = url.host_str().map(str::to_ascii_lowercase) {
-            let _ = url.set_host(Some(&host));
-        }
-        if url.path().is_empty() {
-            url.set_path("/");
-        }
-        Self(url)
     }
 }
 
@@ -230,7 +215,7 @@ impl TryFrom<&str> for VmuxRoute {
     type Error = InvalidVmuxRoute;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
-        let url = url::Url::parse(value.trim()).map_err(|_| InvalidVmuxRoute::InvalidUrl)?;
+        let mut url = url::Url::parse(value.trim()).map_err(|_| InvalidVmuxRoute::InvalidUrl)?;
         if url.scheme() != "vmux" {
             return Err(InvalidVmuxRoute::WrongScheme);
         }
@@ -243,7 +228,13 @@ impl TryFrom<&str> for VmuxRoute {
         if url.port().is_some() {
             return Err(InvalidVmuxRoute::Port);
         }
-        Ok(Self::normalize(url))
+        if let Some(host) = url.host_str().map(str::to_ascii_lowercase) {
+            let _ = url.set_host(Some(&host));
+        }
+        if url.path().is_empty() {
+            url.set_path("/");
+        }
+        Ok(Self(url))
     }
 }
 

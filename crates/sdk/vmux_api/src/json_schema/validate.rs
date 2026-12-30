@@ -6,24 +6,30 @@ use super::{JsonSchema, JsonSchemaError as E, JsonSchemaType};
 
 const MAX_SCHEMA_DEPTH: usize = 64;
 
-pub(super) struct JsonSchemaDefinitionCheck<'a> {
+pub(super) struct DefinitionValidation<'a, 'b> {
     pub(super) root: &'a JsonSchema,
+    pub(super) schema: &'a JsonSchema,
+    pub(super) active_refs: &'b mut Vec<&'a str>,
+    pub(super) depth: usize,
 }
 
-impl<'a> JsonSchemaDefinitionCheck<'a> {
-    pub(super) fn check(
-        &self,
-        schema: &'a JsonSchema,
-        active_refs: &mut Vec<&'a str>,
-        depth: usize,
-    ) -> Result<(), E> {
+impl TryFrom<DefinitionValidation<'_, '_>> for () {
+    type Error = E;
+
+    fn try_from(input: DefinitionValidation<'_, '_>) -> Result<Self, Self::Error> {
+        let DefinitionValidation {
+            root,
+            schema,
+            active_refs,
+            depth,
+        } = input;
         if depth > MAX_SCHEMA_DEPTH {
             return Err(E::MaxDepthExceeded);
         }
-        if schema.schema_type == Some(JsonSchemaType::Array) && schema.items.is_none() {
+        if schema.schema_type.0 == Some(JsonSchemaType::Array) && schema.items.0.is_none() {
             return Err(E::ArrayItemsRequired);
         }
-        if schema.schema_type.is_none()
+        if schema.schema_type.0.is_none()
             && schema.one_of.is_empty()
             && schema.any_of.is_empty()
             && schema.properties.is_empty()
@@ -35,32 +41,69 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
         {
             return Err(E::EmptySchema);
         }
-        self.check_ref_chain(schema, active_refs, depth)?;
+        Self::try_from(RefChainValidation {
+            root,
+            schema,
+            active_refs: &mut *active_refs,
+            depth,
+        })?;
         for property in schema.properties.values() {
-            self.check(property, &mut Vec::new(), depth + 1)?;
+            Self::try_from(DefinitionValidation {
+                root,
+                schema: property,
+                active_refs: &mut Vec::new(),
+                depth: depth + 1,
+            })?;
         }
-        if ptr::eq(schema, self.root) {
+        if ptr::eq(schema, root) {
             for (name, definition) in &schema.definitions {
-                self.check(definition, &mut vec![name.as_str()], depth + 1)?;
+                Self::try_from(DefinitionValidation {
+                    root,
+                    schema: definition,
+                    active_refs: &mut vec![name.as_str()],
+                    depth: depth + 1,
+                })?;
             }
         } else if !schema.definitions.is_empty() {
             return Err(E::NestedDefinitionsUnsupported);
         }
-        if let Some(items) = &schema.items {
-            self.check(items, &mut Vec::new(), depth + 1)?;
+        if let Some(items) = &schema.items.0 {
+            Self::try_from(DefinitionValidation {
+                root,
+                schema: items,
+                active_refs: &mut Vec::new(),
+                depth: depth + 1,
+            })?;
         }
         for branch in schema.one_of.iter().chain(&schema.any_of) {
-            self.check(branch, active_refs, depth + 1)?;
+            Self::try_from(DefinitionValidation {
+                root,
+                schema: branch,
+                active_refs: &mut *active_refs,
+                depth: depth + 1,
+            })?;
         }
         Ok(())
     }
+}
 
-    fn check_ref_chain(
-        &self,
-        schema: &'a JsonSchema,
-        active_refs: &mut Vec<&'a str>,
-        depth: usize,
-    ) -> Result<(), E> {
+struct RefChainValidation<'a, 'b> {
+    root: &'a JsonSchema,
+    schema: &'a JsonSchema,
+    active_refs: &'b mut Vec<&'a str>,
+    depth: usize,
+}
+
+impl TryFrom<RefChainValidation<'_, '_>> for () {
+    type Error = E;
+
+    fn try_from(input: RefChainValidation<'_, '_>) -> Result<Self, Self::Error> {
+        let RefChainValidation {
+            root,
+            schema,
+            active_refs,
+            depth,
+        } = input;
         if depth > MAX_SCHEMA_DEPTH {
             return Err(E::MaxDepthExceeded);
         }
@@ -73,36 +116,52 @@ impl<'a> JsonSchemaDefinitionCheck<'a> {
         if active_refs.contains(&name) {
             return Err(E::CyclicReference(reference.to_string()));
         }
-        let target = self
-            .root
+        let target = root
             .definitions
             .get(name)
             .ok_or_else(|| E::UnknownReference(reference.to_string()))?;
         active_refs.push(name);
-        let mut result = self.check_ref_chain(target, active_refs, depth + 1);
+        let mut result = Self::try_from(RefChainValidation {
+            root,
+            schema: target,
+            active_refs: &mut *active_refs,
+            depth: depth + 1,
+        });
         for branch in target.one_of.iter().chain(&target.any_of) {
             if result.is_err() {
                 break;
             }
-            result = self.check_ref_chain(branch, active_refs, depth + 1);
+            result = Self::try_from(RefChainValidation {
+                root,
+                schema: branch,
+                active_refs: &mut *active_refs,
+                depth: depth + 1,
+            });
         }
         active_refs.pop();
         result
     }
 }
 
-pub(super) struct JsonSchemaValueCheck<'a> {
+pub(super) struct ValueValidation<'a, 'b> {
     pub(super) root: &'a JsonSchema,
+    pub(super) schema: &'a JsonSchema,
+    pub(super) value: &'a Value,
+    pub(super) active_refs: &'b mut Vec<&'a str>,
+    pub(super) depth: usize,
 }
 
-impl<'a> JsonSchemaValueCheck<'a> {
-    pub(super) fn check(
-        &self,
-        schema: &'a JsonSchema,
-        value: &Value,
-        active_refs: &mut Vec<&'a str>,
-        depth: usize,
-    ) -> Result<(), E> {
+impl TryFrom<ValueValidation<'_, '_>> for () {
+    type Error = E;
+
+    fn try_from(input: ValueValidation<'_, '_>) -> Result<Self, Self::Error> {
+        let ValueValidation {
+            root,
+            schema,
+            value,
+            active_refs,
+            depth,
+        } = input;
         if depth > MAX_SCHEMA_DEPTH {
             return Err(E::MaxValidationDepthExceeded);
         }
@@ -113,56 +172,98 @@ impl<'a> JsonSchemaValueCheck<'a> {
             if active_refs.contains(&name) {
                 return Err(E::CyclicReference(reference.to_string()));
             }
-            let target = self
-                .root
+            let target = root
                 .definitions
                 .get(name)
                 .ok_or_else(|| E::UnknownReference(reference.to_string()))?;
             active_refs.push(name);
-            let result = self.check(target, value, active_refs, depth + 1);
+            let result = Self::try_from(ValueValidation {
+                root,
+                schema: target,
+                value,
+                active_refs: &mut *active_refs,
+                depth: depth + 1,
+            });
             active_refs.pop();
             result?;
         }
-        JsonSchemaScalarCheck(schema).validate(value)?;
+        Self::try_from(ScalarValidation { schema, value })?;
         if let Some(values) = value.as_array() {
-            JsonSchemaContainerCheck { root: self.root }.validate_array(schema, values, depth)?;
+            Self::try_from(ArrayValidation {
+                root,
+                schema,
+                values,
+                depth,
+            })?;
         }
         if let Some(object) = value.as_object() {
-            JsonSchemaContainerCheck { root: self.root }.validate_object(schema, object, depth)?;
+            Self::try_from(ObjectValidation {
+                root,
+                schema,
+                object,
+                depth,
+            })?;
         }
         if !schema.one_of.is_empty() {
-            let matches = schema
-                .one_of
-                .iter()
-                .filter(|b| self.check(b, value, active_refs, depth + 1).is_ok())
-                .count();
+            let mut matches = 0usize;
+            for branch in &schema.one_of {
+                if Self::try_from(ValueValidation {
+                    root,
+                    schema: branch,
+                    value,
+                    active_refs: &mut *active_refs,
+                    depth: depth + 1,
+                })
+                .is_ok()
+                {
+                    matches += 1;
+                }
+            }
             if matches != 1 {
                 return Err(E::OneOfMismatch);
             }
         }
-        if !schema.any_of.is_empty()
-            && !schema
-                .any_of
-                .iter()
-                .any(|b| self.check(b, value, active_refs, depth + 1).is_ok())
-        {
-            return Err(E::AnyOfMismatch);
+        if !schema.any_of.is_empty() {
+            let mut matched = false;
+            for branch in &schema.any_of {
+                if Self::try_from(ValueValidation {
+                    root,
+                    schema: branch,
+                    value,
+                    active_refs: &mut *active_refs,
+                    depth: depth + 1,
+                })
+                .is_ok()
+                {
+                    matched = true;
+                    break;
+                }
+            }
+            if !matched {
+                return Err(E::AnyOfMismatch);
+            }
         }
         Ok(())
     }
 }
 
-struct JsonSchemaContainerCheck<'a> {
+struct ArrayValidation<'a> {
     root: &'a JsonSchema,
+    schema: &'a JsonSchema,
+    values: &'a [Value],
+    depth: usize,
 }
 
-impl<'a> JsonSchemaContainerCheck<'a> {
-    fn validate_array(
-        &self,
-        schema: &'a JsonSchema,
-        values: &[Value],
-        depth: usize,
-    ) -> Result<(), E> {
+impl TryFrom<ArrayValidation<'_>> for () {
+    type Error = E;
+
+    fn try_from(input: ArrayValidation<'_>) -> Result<Self, Self::Error> {
+        let ArrayValidation {
+            root,
+            schema,
+            values,
+            depth,
+        } = input;
         if let Some(minimum) = schema.min_items
             && (values.len() as u64) < minimum
         {
@@ -173,32 +274,48 @@ impl<'a> JsonSchemaContainerCheck<'a> {
         {
             return Err(E::MaxItems(maximum));
         }
-        if let Some(items) = &schema.items {
-            let checker = JsonSchemaValueCheck { root: self.root };
+        if let Some(items) = &schema.items.0 {
             for (index, value) in values.iter().enumerate() {
-                checker
-                    .check(items, value, &mut Vec::new(), depth + 1)
-                    .map_err(|error| E::InvalidItem {
-                        index,
-                        detail: error.to_string(),
-                    })?;
+                Self::try_from(ValueValidation {
+                    root,
+                    schema: items,
+                    value,
+                    active_refs: &mut Vec::new(),
+                    depth: depth + 1,
+                })
+                .map_err(|error| E::InvalidItem {
+                    index,
+                    detail: error.to_string(),
+                })?;
             }
         }
         Ok(())
     }
+}
 
-    fn validate_object(
-        &self,
-        schema: &'a JsonSchema,
-        object: &Map<String, Value>,
-        depth: usize,
-    ) -> Result<(), E> {
+struct ObjectValidation<'a> {
+    root: &'a JsonSchema,
+    schema: &'a JsonSchema,
+    object: &'a Map<String, Value>,
+    depth: usize,
+}
+
+impl TryFrom<ObjectValidation<'_>> for () {
+    type Error = E;
+
+    fn try_from(input: ObjectValidation<'_>) -> Result<Self, Self::Error> {
+        let ObjectValidation {
+            root,
+            schema,
+            object,
+            depth,
+        } = input;
         for required in &schema.required {
             if !object.contains_key(required) {
                 return Err(E::MissingRequired(required.clone()));
             }
         }
-        let enforces_object_shape = schema.schema_type == Some(JsonSchemaType::Object)
+        let enforces_object_shape = schema.schema_type.0 == Some(JsonSchemaType::Object)
             || !schema.properties.is_empty()
             || !schema.required.is_empty();
         if enforces_object_shape && !schema.additional_properties {
@@ -208,28 +325,49 @@ impl<'a> JsonSchemaContainerCheck<'a> {
                 }
             }
         }
-        let checker = JsonSchemaValueCheck { root: self.root };
         for (name, property) in &schema.properties {
             if let Some(value) = object.get(name) {
-                checker
-                    .check(property, value, &mut Vec::new(), depth + 1)
-                    .map_err(|error| E::InvalidProperty {
-                        name: name.clone(),
-                        detail: error.to_string(),
-                    })?;
+                Self::try_from(ValueValidation {
+                    root,
+                    schema: property,
+                    value,
+                    active_refs: &mut Vec::new(),
+                    depth: depth + 1,
+                })
+                .map_err(|error| E::InvalidProperty {
+                    name: name.clone(),
+                    detail: error.to_string(),
+                })?;
             }
         }
         Ok(())
     }
 }
 
-struct JsonSchemaScalarCheck<'a>(&'a JsonSchema);
+struct ScalarValidation<'a> {
+    schema: &'a JsonSchema,
+    value: &'a Value,
+}
 
-impl JsonSchemaScalarCheck<'_> {
-    fn validate(&self, value: &Value) -> Result<(), E> {
-        let schema = self.0;
-        if let Some(schema_type) = schema.schema_type.filter(|t| !t.accepts(value)) {
-            return Err(E::TypeMismatch(schema_type.json_name().to_string()));
+impl TryFrom<ScalarValidation<'_>> for () {
+    type Error = E;
+
+    fn try_from(input: ScalarValidation<'_>) -> Result<Self, Self::Error> {
+        let ScalarValidation { schema, value } = input;
+        if let Some(schema_type) = schema.schema_type.0 {
+            let matches = match schema_type {
+                JsonSchemaType::Object => value.is_object(),
+                JsonSchemaType::String => value.is_string(),
+                JsonSchemaType::Integer => value.as_i64().is_some() || value.as_u64().is_some(),
+                JsonSchemaType::Number => value.is_number(),
+                JsonSchemaType::Boolean => value.is_boolean(),
+                JsonSchemaType::Array => value.is_array(),
+            };
+            if !matches {
+                return Err(E::TypeMismatch(
+                    <&'static str>::from(schema_type).to_string(),
+                ));
+            }
         }
         if let Some(constant) = schema
             .constant
@@ -285,27 +423,30 @@ impl JsonSchemaScalarCheck<'_> {
 
 #[cfg(test)]
 mod object_shape_tests {
+    use super::super::Present;
     use super::*;
     use serde_json::json;
     use std::collections::BTreeMap;
 
     #[test]
     fn allows_objects_under_one_of_ref_and_untyped_schemas() {
+        let string_schema = JsonSchema {
+            schema_type: Present(Some(JsonSchemaType::String)),
+            ..JsonSchema::default()
+        };
         let mut branch_a = JsonSchema::object();
         branch_a
             .properties
-            .insert("uuid".to_string(), JsonSchema::string());
+            .insert("uuid".to_string(), string_schema.clone());
         branch_a.required.push("uuid".to_string());
 
         let mut branch_b = JsonSchema::object();
-        branch_b
-            .properties
-            .insert("url".to_string(), JsonSchema::string());
+        branch_b.properties.insert("url".to_string(), string_schema);
         branch_b.required.push("url".to_string());
 
         let one_of_schema = JsonSchema {
             one_of: vec![branch_a.clone(), branch_b],
-            ..JsonSchema::new(None)
+            ..JsonSchema::default()
         };
         assert!(
             one_of_schema
@@ -328,14 +469,14 @@ mod object_shape_tests {
         let ref_schema = JsonSchema {
             reference: Some("#/$defs/Item".to_string()),
             definitions: defs,
-            ..JsonSchema::new(None)
+            ..JsonSchema::default()
         };
         assert!(ref_schema.validate_value(&json!({"uuid": "abc"})).is_ok());
         assert!(ref_schema.validate_value(&json!({"bad": 1})).is_err());
 
         let untyped = JsonSchema {
             description: Some("any".to_string()),
-            ..JsonSchema::new(None)
+            ..JsonSchema::default()
         };
         assert!(untyped.validate_value(&json!({"kind": "builtin"})).is_ok());
     }

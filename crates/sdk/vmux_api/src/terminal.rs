@@ -1,3 +1,4 @@
+use std::ops::Deref;
 use std::str::FromStr;
 
 #[vmux_api::contract(Copy, Default, Eq, Hash)]
@@ -18,9 +19,11 @@ impl From<[u8; 3]> for RgbColor {
 #[vmux_api::contract(Copy, Eq, Hash)]
 pub struct AnsiPalette([RgbColor; 16]);
 
-impl AnsiPalette {
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = &RgbColor> {
-        self.0.iter()
+impl Deref for AnsiPalette {
+    type Target = [RgbColor; 16];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 

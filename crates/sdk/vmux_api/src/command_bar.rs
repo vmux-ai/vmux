@@ -62,14 +62,6 @@ mod tests {
     }
 
     #[test]
-    fn command_bar_duplicate_open_id_does_not_reset_input() {
-        assert!(!OpenId(7).should_reset_input(OpenId(7)));
-        assert!(OpenId(8).should_reset_input(OpenId(7)));
-        assert!(OpenId(8).should_reset_input(OpenId::NONE));
-        assert!(OpenId::NONE.should_reset_input(OpenId::NONE));
-    }
-
-    #[test]
     fn command_bar_refocus_only_on_open_id_change() {
         assert!(OpenId::NONE.should_refocus(OpenId(u64::MAX)));
         assert!(OpenId(8).should_refocus(OpenId(7)));

@@ -8,7 +8,7 @@ pub enum MediaKind {
 
 impl MediaKind {
     pub fn from_path(path: &str) -> Option<Self> {
-        Some(match Self::extension(path).as_str() {
+        Some(match String::from(PathExtension(path)).as_str() {
             "png" | "jpg" | "jpeg" | "gif" | "webp" | "avif" | "bmp" | "ico" | "svg" => Self::Image,
             "mp4" | "m4v" | "mov" | "webm" | "ogv" => Self::Video,
             "mp3" | "m4a" | "aac" | "wav" | "flac" | "ogg" | "opus" => Self::Audio,
@@ -18,7 +18,7 @@ impl MediaKind {
     }
 
     pub fn mime(path: &str) -> Option<&'static str> {
-        Some(match Self::extension(path).as_str() {
+        Some(match String::from(PathExtension(path)).as_str() {
             "png" => "image/png",
             "jpg" | "jpeg" => "image/jpeg",
             "gif" => "image/gif",
@@ -51,7 +51,7 @@ impl MediaKind {
         if let Some(mime) = Self::mime(path) {
             return mime;
         }
-        match Self::extension(path).as_str() {
+        match String::from(PathExtension(path)).as_str() {
             "tif" | "tiff" => "image/tiff",
             "heic" | "heif" => "image/heic",
             "json" => "application/json",
@@ -69,14 +69,21 @@ impl MediaKind {
     }
 
     pub fn requires_native_video(path: &str) -> bool {
-        matches!(Self::extension(path).as_str(), "mp4" | "m4v" | "mov")
+        matches!(
+            String::from(PathExtension(path)).as_str(),
+            "mp4" | "m4v" | "mov"
+        )
     }
+}
 
-    fn extension(path: &str) -> String {
-        let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+struct PathExtension<'a>(&'a str);
+
+impl From<PathExtension<'_>> for String {
+    fn from(input: PathExtension<'_>) -> Self {
+        let name = input.0.rsplit(['/', '\\']).next().unwrap_or(input.0);
         match name.rsplit_once('.') {
             Some((_, extension)) if !extension.is_empty() => extension.to_ascii_lowercase(),
-            _ => String::new(),
+            _ => Self::new(),
         }
     }
 }

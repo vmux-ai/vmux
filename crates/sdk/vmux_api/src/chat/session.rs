@@ -174,36 +174,29 @@ impl SlashCommand {
         }
     }
 
-    pub const fn description_key(self) -> &'static str {
-        match self {
-            Self::Upload => "slash-command-upload-description",
-            Self::Resume => "slash-command-resume-description",
-            Self::Mcp => "connectors-command-description",
-            Self::Model => "slash-command-model-description",
-        }
-    }
-
-    pub const fn delegated(self) -> bool {
-        matches!(self, Self::Resume | Self::Mcp)
-    }
-
     pub fn entries(
         include_model: bool,
         mut translate: impl FnMut(&str) -> String,
     ) -> Vec<SlashCommandEntry> {
         let mut entries = Vec::with_capacity(Self::DEFAULTS.len() + usize::from(include_model));
         for &command in Self::DEFAULTS {
+            let description_key = match command {
+                Self::Upload => "slash-command-upload-description",
+                Self::Resume => "slash-command-resume-description",
+                Self::Mcp => "connectors-command-description",
+                Self::Model => "slash-command-model-description",
+            };
             entries.push(SlashCommandEntry {
                 command,
-                description: translate(command.description_key()),
-                delegated: command.delegated(),
+                description: translate(description_key),
+                delegated: matches!(command, Self::Resume | Self::Mcp),
             });
         }
         if include_model {
             entries.push(SlashCommandEntry {
                 command: Self::Model,
-                description: translate(Self::Model.description_key()),
-                delegated: Self::Model.delegated(),
+                description: translate("slash-command-model-description"),
+                delegated: false,
             });
         }
         entries
