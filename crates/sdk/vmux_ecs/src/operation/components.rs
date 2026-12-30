@@ -131,7 +131,7 @@ impl OperationRetry {
     }
 
     pub const fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.policy = self.policy.with_max_attempts(max_attempts);
+        self.policy.max_attempts = Some(max_attempts);
         self
     }
 }

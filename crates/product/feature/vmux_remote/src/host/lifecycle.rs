@@ -422,14 +422,16 @@ fn apply_queried_pairing(
                 if !devices.iter().any(|(_, owner, _)| owner.parent() == entity) {
                     visibility.0 = Some(now + PairingVisibility::DURATION);
                     if let Some(clock) = clock.as_deref() {
+                        let mut poll =
+                            Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
+                        poll.last_fired = Some(now);
+                        poll.trailing_due = Some(clock.deadline(Duration::from_secs(1)));
                         commands.entity(entity).insert((
                             Deadline::<PairingExpiryDeadline>::after(
                                 clock,
                                 PairingVisibility::DURATION,
                             ),
-                            Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
-                                .with_last_fired(now)
-                                .with_trailing_due(clock.deadline(Duration::from_secs(1))),
+                            poll,
                         ));
                     }
                 }

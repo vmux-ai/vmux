@@ -26,7 +26,13 @@ fn fuzzy_matcher_scores_exact_prefix_boundary_and_subsequence_in_deterministic_o
         .iter()
         .filter_map(|candidate| Some((matcher.match_text(candidate)?.score, *candidate)))
         .collect();
-    scored.sort_by(|left, right| FuzzyMatcher::compare(*left, *right));
+    scored.sort_by(|left, right| {
+        right
+            .0
+            .cmp(&left.0)
+            .then(left.1.len().cmp(&right.1.len()))
+            .then(left.1.cmp(right.1))
+    });
     let ordered: Vec<&str> = scored.into_iter().map(|(_, path)| path).collect();
     assert_eq!(
         ordered,
@@ -45,9 +51,13 @@ fn fuzzy_matcher_returns_accurate_highlight_indices_and_score_parity() {
     let matcher = FuzzyMatcher::new("cmd bar");
     let path = "crates/vmux_command/src/command_bar.rs";
     let indexed = IndexedPath::new(path.to_string(), false);
-    let fast_score = matcher
-        .score_folded(indexed.folded(), indexed.mask())
-        .expect("fast path matches");
+    let folded = indexed
+        .folded
+        .as_deref()
+        .unwrap_or(indexed.relative.as_str());
+    let fast_score = FuzzyMatch::try_from((&matcher, folded, indexed.mask()))
+        .expect("fast path matches")
+        .score;
     let full = matcher.match_text(path).expect("full path matches");
     assert_eq!(full.score, fast_score);
 
@@ -85,7 +95,13 @@ fn fuzzy_matcher_prefilter_never_rejects_unicode_or_ascii_matches() {
         let matcher = FuzzyMatcher::new(query);
         for path in paths {
             let indexed = IndexedPath::new(path.to_string(), false);
-            let fast = matcher.score_folded(indexed.folded(), indexed.mask());
+            let folded = indexed
+                .folded
+                .as_deref()
+                .unwrap_or(indexed.relative.as_str());
+            let fast = FuzzyMatch::try_from((&matcher, folded, indexed.mask()))
+                .ok()
+                .map(|hit| hit.score);
             let full = matcher.match_text(path).map(|hit| hit.score);
             assert_eq!(
                 fast, full,
@@ -148,8 +164,7 @@ fn workspace_file_index_respects_gitignore_hidden_max_entries_and_cancellation()
     assert!(!capped.canceled);
 
     let cancel = AtomicBool::new(true);
-    let canceled =
-        WorkspaceFileIndex::scan_cancellable(dir.path(), FileWalkConfig::default(), Some(&cancel));
+    let canceled = WorkspaceFileIndex::from((dir.path(), FileWalkConfig::default(), Some(&cancel)));
     assert!(canceled.paths.is_empty());
     assert!(canceled.partial);
     assert!(canceled.canceled);
@@ -179,7 +194,7 @@ fn content_search_matches_literal_regex_whole_word_utf16_and_skips_binary_and_ig
         },
     )
     .unwrap();
-    let result = search.run(&cancel);
+    let result = ContentSearchResult::from((&search, &cancel));
     assert!(!result.capped);
     assert!(!result.canceled);
     assert_eq!(result.files.len(), 1);
@@ -226,7 +241,7 @@ fn content_search_honors_cancellation_and_rejects_empty_or_invalid_queries() {
     )
     .unwrap();
     let pre_canceled = AtomicBool::new(true);
-    let canceled = search.run(&pre_canceled);
+    let canceled = ContentSearchResult::from((&search, &pre_canceled));
     assert!(canceled.canceled);
     assert!(canceled.files.is_empty());
 
@@ -280,7 +295,7 @@ fn content_search_enforces_per_file_and_global_match_caps() {
         },
     )
     .unwrap();
-    let result = search.run(&cancel);
+    let result = ContentSearchResult::from((&search, &cancel));
     let total_hits: usize = result.files.iter().map(|file| file.matches.len()).sum();
     assert_eq!(total_hits, 3);
     assert!(result.files.iter().any(|file| file.capped));

@@ -16,6 +16,8 @@ impl Fixture {
     fn new(requested: bool) -> Self {
         let mut app = App::new();
         app.add_plugins((TimePlugin, vmux_flag::RuntimePlugin, RemotePlugin));
+        let mut poll = Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
+        poll.last_fired = Some(Instant::now());
         let runtime = app
             .world_mut()
             .spawn((
@@ -27,8 +29,7 @@ impl Fixture {
                     operation_generation: 1,
                     reconcile_on_startup: false,
                 },
-                Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
-                    .with_last_fired(Instant::now()),
+                poll,
                 ObservedAvailability(false),
                 PairingVisibility(Some(Instant::now() - Duration::from_millis(1))),
             ))
@@ -251,6 +252,8 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
     let clock = Clock::fake(0);
     let start = clock.now();
     fixture.app.insert_resource(clock.clone());
+    let mut poll = Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
+    poll.last_fired = Some(start);
     fixture.app.world_mut().entity_mut(fixture.runtime).insert((
         RemoteState {
             enabled: true,
@@ -259,8 +262,7 @@ fn pairing_poll_rearms_on_early_wake_and_expires_on_fake_clock() {
             operation_generation: 1,
             reconcile_on_startup: false,
         },
-        Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
-            .with_last_fired(start),
+        poll,
         RemotePairingInfo {
             pairing_url: "https://relay.example/pair".into(),
             pairing_deep_link: "vmux://pair".into(),

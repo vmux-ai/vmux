@@ -292,7 +292,7 @@ fn dispatch(
             {
                 snapshot.projects.insert(
                     current.0.clone(),
-                    Record::capture(name, directory, repository, revision),
+                    Record::from((name, directory, repository, revision)),
                 );
             }
             if item.hidden && (!proposal_data.save || *current != *id) {
@@ -315,7 +315,7 @@ fn dispatch(
             };
             snapshot.projects.insert(
                 id.0.clone(),
-                Record::capture(name, directory, repository, revision),
+                Record::from((name, directory, repository, revision)),
             );
         }
         if proposal_data.remove && proposal_data.directory.is_some() {
@@ -329,7 +329,10 @@ fn dispatch(
                 snapshot.hidden.insert(alias.0.0.clone());
             }
         }
-        io.write(snapshot.write_request(prepared.ticket.clone()));
+        io.write(WriteTaskRequest {
+            ticket: prepared.ticket.clone(),
+            snapshot,
+        });
         commands
             .entity(owner)
             .insert(Persisting(prepared.ticket.clone()));

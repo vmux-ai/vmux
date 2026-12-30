@@ -13,7 +13,7 @@ pub use calendar::{
 };
 pub use clock::{Clock, ClockHandle};
 pub use deadline::{
-    BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
+    BackoffDelay, BackoffPolicy, Deadline, DeadlinePlugin, DeadlineReached, DeadlineScheduler,
     DeadlineSchedulerHandle, DeadlineSet, Debounce, RetryBackoff,
 };
 pub use rate_limit::{

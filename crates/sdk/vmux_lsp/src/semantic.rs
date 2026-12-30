@@ -113,8 +113,10 @@ impl SemanticKind {
         Self::Lifetime,
         Self::Parameter,
     ];
+}
 
-    pub fn scope(self) -> &'static str {
+impl AsRef<str> for SemanticKind {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Type => "entity.name.type",
             Self::Function => "entity.name.function",

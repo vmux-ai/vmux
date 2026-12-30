@@ -11,7 +11,7 @@ use vmux_project::contract::{
     ProjectCreateRequest, ProjectDeleteRequest, ProjectEntry, ProjectImportRequest, ProjectUiState,
     ProjectView,
 };
-use vmux_project::{ProjectId, ProjectRoute};
+use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
@@ -198,7 +198,8 @@ impl ProjectImport<'_> {
         if !selected.join(".git").exists() {
             return Err(vmux_i18n::translate("project-import-not-repository"));
         }
-        let url = ProjectRoute::attach("vmux", self.0, &selected)
+        let url = AttachedProjectRoute::try_from(("vmux", self.0, selected.as_path()))
+            .map(|route| route.0)
             .map_err(ProjectRegistrations::localize_error)?;
         ProjectRoute(&url)
             .route_path(self.0)

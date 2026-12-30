@@ -7,6 +7,8 @@ pub use registration::{
     RegistrationData, RegistrationFilter, Repository, Root, RootReady, StoreSet, Ticket, UrlLookup,
     WriteCompleted, WriteResult, WriteTaskRequest,
 };
+#[cfg(feature = "filesystem")]
+pub use route::AttachedProjectRoute;
 pub use route::ProjectRoute;
 pub use snapshot::{Record, Snapshot};
 pub use vmux_ecs::Revision;

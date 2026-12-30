@@ -39,102 +39,79 @@ impl<K: Eq + Hash + Send + Sync + 'static> Plugin for RateLimitPlugin<K> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateLimitPolicy {
-    burst: u32,
-    refill_per_interval: u32,
-    interval: Duration,
-    max_entries: usize,
+    pub burst: u32,
+    pub refill_per_interval: u32,
+    pub interval: Duration,
+    pub max_entries: usize,
 }
 
 impl RateLimitPolicy {
     pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
 
-    pub const fn new(burst: u32, refill_per_interval: u32, interval: Duration) -> Self {
+    pub const fn per_second(burst: u32, per_second: u32) -> Self {
         Self {
             burst,
-            refill_per_interval,
-            interval,
+            refill_per_interval: per_second,
+            interval: Duration::from_secs(1),
             max_entries: Self::DEFAULT_MAX_ENTRIES,
         }
-    }
-
-    pub const fn per_second(burst: u32, per_second: u32) -> Self {
-        Self::new(burst, per_second, Duration::from_secs(1))
-    }
-
-    pub const fn per_minute(burst: u32, per_minute: u32) -> Self {
-        Self::new(burst, per_minute, Duration::from_secs(60))
-    }
-
-    pub const fn with_max_entries(mut self, max_entries: usize) -> Self {
-        self.max_entries = max_entries;
-        self
-    }
-
-    pub const fn burst(&self) -> u32 {
-        self.burst
-    }
-
-    pub const fn refill_per_interval(&self) -> u32 {
-        self.refill_per_interval
-    }
-
-    pub const fn interval(&self) -> Duration {
-        self.interval
-    }
-
-    pub const fn max_entries(&self) -> usize {
-        self.max_entries
-    }
-
-    fn fast_decision(&self, cost: u32) -> Option<RateLimitDecision> {
-        if cost == 0 || self.max_entries == 0 {
-            return Some(RateLimitDecision::allowed());
-        }
-        if cost > self.burst {
-            return Some(RateLimitDecision::limited(Duration::MAX));
-        }
-        if self.interval.is_zero() && self.refill_per_interval > 0 {
-            return Some(RateLimitDecision::allowed());
-        }
-        None
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateLimitDecision {
-    allowed: bool,
-    retry_after: Duration,
+    pub allowed: bool,
+    pub retry_after: Duration,
 }
 
-impl RateLimitDecision {
-    pub const fn allowed() -> Self {
+impl Default for RateLimitDecision {
+    fn default() -> Self {
         Self {
             allowed: true,
             retry_after: Duration::ZERO,
         }
     }
+}
 
-    pub const fn limited(retry_after: Duration) -> Self {
+impl From<Duration> for RateLimitDecision {
+    fn from(retry_after: Duration) -> Self {
         Self {
             allowed: false,
             retry_after,
         }
     }
+}
 
-    pub const fn is_allowed(self) -> bool {
-        self.allowed
-    }
-
+impl RateLimitDecision {
     pub const fn is_limited(self) -> bool {
         !self.allowed
     }
+}
 
-    pub const fn retry_after(self) -> Option<Duration> {
-        if self.allowed {
-            None
-        } else {
-            Some(self.retry_after)
+impl From<(Bucket, u32, RateLimitPolicy)> for RateLimitDecision {
+    fn from((bucket, cost, policy): (Bucket, u32, RateLimitPolicy)) -> Self {
+        if bucket.tokens >= cost {
+            return Self::default();
         }
+        if cost > policy.burst || policy.refill_per_interval == 0 {
+            return Self::from(Duration::MAX);
+        }
+        let interval_nanos = policy.interval.as_nanos();
+        if interval_nanos == 0 {
+            return Self::from(Duration::ZERO);
+        }
+        let deficit = u128::from(cost - bucket.tokens);
+        let needed_units = deficit
+            .saturating_mul(interval_nanos)
+            .saturating_sub(bucket.remainder);
+        let wait_nanos = needed_units.div_ceil(u128::from(policy.refill_per_interval));
+        let secs = wait_nanos / 1_000_000_000;
+        let retry_after = if secs > u128::from(u64::MAX) {
+            Duration::MAX
+        } else {
+            Duration::new(secs as u64, (wait_nanos % 1_000_000_000) as u32)
+        };
+        Self::from(retry_after)
     }
 }
 
@@ -206,7 +183,9 @@ impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant)>
     fn from((limiter, now): (&mut RateLimiter<K>, Instant)) -> Self {
         if !limiter.buckets.is_empty() {
             let policy = limiter.policy;
-            limiter.buckets.retain(|_, b| !b.is_idle(now, policy));
+            limiter
+                .buckets
+                .retain(|_, b| Bucket::from((*b, now, policy)).tokens < policy.burst);
         }
         Self
     }
@@ -216,19 +195,21 @@ impl<K: Eq + Hash + Send + Sync + 'static> From<(&RateLimiter<K>, Instant, &K, u
     for RateLimitDecision
 {
     fn from((limiter, now, key, cost): (&RateLimiter<K>, Instant, &K, u32)) -> Self {
-        if let Some(decision) = limiter.policy.fast_decision(cost) {
-            return decision;
+        let policy = limiter.policy;
+        if cost == 0 || policy.max_entries == 0 {
+            return Self::default();
+        }
+        if cost > policy.burst {
+            return Self::from(Duration::MAX);
+        }
+        if policy.interval.is_zero() && policy.refill_per_interval > 0 {
+            return Self::default();
         }
         let Some(bucket) = limiter.buckets.get(key) else {
-            return Self::allowed();
+            return Self::default();
         };
-        let mut snapshot = *bucket;
-        snapshot.refill(now, limiter.policy);
-        if snapshot.tokens >= cost {
-            Self::allowed()
-        } else {
-            Self::limited(snapshot.retry_after(cost, limiter.policy))
-        }
+        let snapshot = Bucket::from((*bucket, now, policy));
+        Self::from((snapshot, cost, policy))
     }
 }
 
@@ -245,21 +226,29 @@ impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant, K
 {
     fn from((limiter, now, key, cost): (&mut RateLimiter<K>, Instant, K, u32)) -> Self {
         let policy = limiter.policy;
-        if let Some(decision) = policy.fast_decision(cost) {
-            return decision;
+        if cost == 0 || policy.max_entries == 0 {
+            return Self::default();
+        }
+        if cost > policy.burst {
+            return Self::from(Duration::MAX);
+        }
+        if policy.interval.is_zero() && policy.refill_per_interval > 0 {
+            return Self::default();
         }
         if let Some(bucket) = limiter.buckets.get_mut(&key) {
-            bucket.refill(now, policy);
+            *bucket = Bucket::from((*bucket, now, policy));
             if bucket.tokens >= cost {
                 bucket.tokens -= cost;
-                return Self::allowed();
+                return Self::default();
             }
-            return Self::limited(bucket.retry_after(cost, policy));
+            return Self::from((*bucket, cost, policy));
         }
         if limiter.buckets.len() >= policy.max_entries {
-            limiter.buckets.retain(|_, b| !b.is_idle(now, policy));
+            limiter
+                .buckets
+                .retain(|_, b| Bucket::from((*b, now, policy)).tokens < policy.burst);
             if limiter.buckets.len() >= policy.max_entries {
-                return Self::allowed();
+                return Self::default();
             }
         }
         let tokens = policy.burst - cost;
@@ -271,7 +260,7 @@ impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant, K
                 remainder: 0,
             },
         );
-        Self::allowed()
+        Self::default()
     }
 }
 
@@ -293,83 +282,50 @@ struct Bucket {
     remainder: u128,
 }
 
-impl Bucket {
-    fn refill(&mut self, now: Instant, policy: RateLimitPolicy) {
-        if self.tokens >= policy.burst {
-            self.tokens = policy.burst;
-            self.remainder = 0;
-            if now > self.last_refill {
-                self.last_refill = now;
+impl From<(Bucket, Instant, RateLimitPolicy)> for Bucket {
+    fn from((mut bucket, now, policy): (Bucket, Instant, RateLimitPolicy)) -> Self {
+        if bucket.tokens >= policy.burst {
+            bucket.tokens = policy.burst;
+            bucket.remainder = 0;
+            if now > bucket.last_refill {
+                bucket.last_refill = now;
             }
-            return;
+            return bucket;
         }
         if policy.refill_per_interval == 0 {
-            if now > self.last_refill {
-                self.last_refill = now;
+            if now > bucket.last_refill {
+                bucket.last_refill = now;
             }
-            return;
+            return bucket;
         }
         let interval_nanos = policy.interval.as_nanos();
         if interval_nanos == 0 {
-            self.tokens = policy.burst;
-            self.remainder = 0;
-            if now > self.last_refill {
-                self.last_refill = now;
+            bucket.tokens = policy.burst;
+            bucket.remainder = 0;
+            if now > bucket.last_refill {
+                bucket.last_refill = now;
             }
-            return;
+            return bucket;
         }
-        let elapsed_nanos = now.saturating_duration_since(self.last_refill).as_nanos();
+        let elapsed_nanos = now.saturating_duration_since(bucket.last_refill).as_nanos();
         if elapsed_nanos == 0 {
-            return;
+            return bucket;
         }
         let rate = u128::from(policy.refill_per_interval);
-        let total = self
+        let total = bucket
             .remainder
             .saturating_add(elapsed_nanos.saturating_mul(rate));
         let gained = total / interval_nanos;
-        let missing = u128::from(policy.burst - self.tokens);
+        let missing = u128::from(policy.burst - bucket.tokens);
         if gained >= missing {
-            self.tokens = policy.burst;
-            self.remainder = 0;
+            bucket.tokens = policy.burst;
+            bucket.remainder = 0;
         } else {
-            self.tokens += gained as u32;
-            self.remainder = total % interval_nanos;
+            bucket.tokens += gained as u32;
+            bucket.remainder = total % interval_nanos;
         }
-        self.last_refill = now;
-    }
-
-    fn retry_after(&self, cost: u32, policy: RateLimitPolicy) -> Duration {
-        if self.tokens >= cost {
-            return Duration::ZERO;
-        }
-        if cost > policy.burst || policy.refill_per_interval == 0 {
-            return Duration::MAX;
-        }
-        let interval_nanos = policy.interval.as_nanos();
-        if interval_nanos == 0 {
-            return Duration::ZERO;
-        }
-        let deficit = u128::from(cost - self.tokens);
-        let needed_units = deficit
-            .saturating_mul(interval_nanos)
-            .saturating_sub(self.remainder);
-        let wait_nanos = needed_units.div_ceil(u128::from(policy.refill_per_interval));
-        Self::duration_from_nanos_saturating(wait_nanos)
-    }
-
-    fn is_idle(&self, now: Instant, policy: RateLimitPolicy) -> bool {
-        let mut current = *self;
-        current.refill(now, policy);
-        current.tokens >= policy.burst
-    }
-
-    fn duration_from_nanos_saturating(nanos: u128) -> Duration {
-        let secs = nanos / 1_000_000_000;
-        if secs > u128::from(u64::MAX) {
-            return Duration::MAX;
-        }
-        let subsec_nanos = (nanos % 1_000_000_000) as u32;
-        Duration::new(secs as u64, subsec_nanos)
+        bucket.last_refill = now;
+        bucket
     }
 }
 
@@ -387,11 +343,11 @@ fn prune<K: Eq + Hash + Send + Sync + 'static>(
         if limiter
             .buckets
             .values()
-            .any(|bucket| bucket.is_idle(current, policy))
+            .any(|bucket| Bucket::from((*bucket, current, policy)).tokens >= policy.burst)
         {
             limiter
                 .buckets
-                .retain(|_, bucket| !bucket.is_idle(current, policy));
+                .retain(|_, bucket| Bucket::from((*bucket, current, policy)).tokens < policy.burst);
         }
     }
 }
@@ -423,7 +379,7 @@ mod tests {
             .run_system_once(
                 move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<K>>| {
                     let Ok(mut limiter) = limiters.get_mut(entity) else {
-                        return RateLimitDecision::allowed();
+                        return RateLimitDecision::default();
                     };
                     RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap()))
                 },
@@ -442,7 +398,7 @@ mod tests {
             .run_system_once(
                 move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<K>>| {
                     let Ok(mut limiter) = limiters.get_mut(entity) else {
-                        return RateLimitDecision::allowed();
+                        return RateLimitDecision::default();
                     };
                     RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap(), cost))
                 },
@@ -458,7 +414,7 @@ mod tests {
         app.world_mut()
             .run_system_once(move |clock: Res<Clock>, limiters: Query<&RateLimiter<K>>| {
                 let Ok(limiter) = limiters.get(entity) else {
-                    return RateLimitDecision::allowed();
+                    return RateLimitDecision::default();
                 };
                 RateLimitDecision::from((limiter, clock.now(), &key))
             })
@@ -479,14 +435,11 @@ mod tests {
     fn burst_exhaustion_and_deterministic_fractional_refill() {
         let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(2, 3));
 
-        assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::allowed());
-        assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::allowed());
+        assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::default());
+        assert_eq!(check(&mut app, entity, "a"), RateLimitDecision::default());
         let limited = check(&mut app, entity, "a");
         assert!(limited.is_limited());
-        assert_eq!(
-            limited.retry_after(),
-            Some(Duration::from_nanos(333_333_334))
-        );
+        assert_eq!(limited.retry_after, Duration::from_nanos(333_333_334));
 
         for _ in 0..3 {
             clock.advance(Duration::from_millis(100));
@@ -494,77 +447,85 @@ mod tests {
         }
         clock.advance(Duration::from_nanos(33_333_333));
         let almost = check(&mut app, entity, "a");
-        assert_eq!(almost.retry_after(), Some(Duration::from_nanos(1)));
+        assert!(almost.is_limited());
+        assert_eq!(almost.retry_after, Duration::from_nanos(1));
 
         clock.advance(Duration::from_nanos(1));
-        assert!(peek(&mut app, entity, "a").is_allowed());
-        assert!(check(&mut app, entity, "a").is_allowed());
+        assert!(peek(&mut app, entity, "a").allowed);
+        assert!(check(&mut app, entity, "a").allowed);
         assert!(check(&mut app, entity, "a").is_limited());
 
         clock.advance(Duration::from_nanos(333_333_333));
-        assert!(check(&mut app, entity, "a").is_allowed());
+        assert!(check(&mut app, entity, "a").allowed);
         clock.advance(Duration::from_nanos(333_333_333));
-        assert!(check(&mut app, entity, "a").is_allowed());
+        assert!(check(&mut app, entity, "a").allowed);
     }
 
     #[test]
     fn retry_after_reports_exact_remaining_wait_until_next_token() {
-        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_minute(1, 60));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy {
+            burst: 1,
+            refill_per_interval: 60,
+            interval: Duration::from_secs(60),
+            max_entries: RateLimitPolicy::DEFAULT_MAX_ENTRIES,
+        });
 
-        assert!(check(&mut app, entity, "client").is_allowed());
+        assert!(check(&mut app, entity, "client").allowed);
         assert_eq!(
-            check(&mut app, entity, "client").retry_after(),
-            Some(Duration::from_secs(1))
+            check(&mut app, entity, "client"),
+            RateLimitDecision::from(Duration::from_secs(1))
         );
 
         clock.advance(Duration::from_millis(250));
         assert_eq!(
-            peek(&mut app, entity, "client").retry_after(),
-            Some(Duration::from_millis(750))
+            peek(&mut app, entity, "client"),
+            RateLimitDecision::from(Duration::from_millis(750))
         );
         clock.advance(Duration::from_millis(749));
         assert_eq!(
-            check(&mut app, entity, "client").retry_after(),
-            Some(Duration::from_millis(1))
+            check(&mut app, entity, "client"),
+            RateLimitDecision::from(Duration::from_millis(1))
         );
         clock.advance(Duration::from_millis(1));
-        assert!(check(&mut app, entity, "client").is_allowed());
+        assert!(check(&mut app, entity, "client").allowed);
     }
 
     #[test]
     fn independent_keys_do_not_interfere() {
         let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(1, 1));
 
-        assert!(check(&mut app, entity, "alpha").is_allowed());
+        assert!(check(&mut app, entity, "alpha").allowed);
         assert!(check(&mut app, entity, "alpha").is_limited());
-        assert!(check(&mut app, entity, "beta").is_allowed());
+        assert!(check(&mut app, entity, "beta").allowed);
         assert!(check(&mut app, entity, "beta").is_limited());
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
         clock.advance(Duration::from_secs(1));
-        assert!(check(&mut app, entity, "alpha").is_allowed());
-        assert!(peek(&mut app, entity, "beta").is_allowed());
+        assert!(check(&mut app, entity, "alpha").allowed);
+        assert!(peek(&mut app, entity, "beta").allowed);
     }
 
     #[test]
     fn max_entries_evicts_idle_buckets_first_then_fails_open() {
-        let (mut app, clock, entity) =
-            setup::<&'static str>(RateLimitPolicy::per_second(2, 2).with_max_entries(2));
+        let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy {
+            max_entries: 2,
+            ..RateLimitPolicy::per_second(2, 2)
+        });
 
-        assert!(check(&mut app, entity, "k1").is_allowed());
-        assert!(check(&mut app, entity, "k2").is_allowed());
+        assert!(check(&mut app, entity, "k1").allowed);
+        assert!(check(&mut app, entity, "k2").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
-        assert!(check(&mut app, entity, "k3").is_allowed());
+        assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
-        assert!(check(&mut app, entity, "k3").is_allowed());
-        assert!(check(&mut app, entity, "k3").is_allowed());
+        assert!(check(&mut app, entity, "k3").allowed);
+        assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 2);
 
         clock.advance(Duration::from_millis(500));
-        assert!(check(&mut app, entity, "k3").is_allowed());
+        assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 1);
-        assert!(check(&mut app, entity, "k3").is_allowed());
+        assert!(check(&mut app, entity, "k3").allowed);
         assert!(check(&mut app, entity, "k3").is_limited());
 
         app.world_mut()
@@ -572,13 +533,16 @@ mod tests {
                 if let Ok(mut limiter) = limiters.get_mut(entity) {
                     let _ = RateLimitPolicyApplied::from((
                         &mut *limiter,
-                        RateLimitPolicy::per_second(2, 2).with_max_entries(0),
+                        RateLimitPolicy {
+                            max_entries: 0,
+                            ..RateLimitPolicy::per_second(2, 2)
+                        },
                     ));
                 }
             })
             .unwrap();
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);
-        assert!(check(&mut app, entity, "k3").is_allowed());
+        assert!(check(&mut app, entity, "k3").allowed);
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);
     }
 
@@ -588,34 +552,34 @@ mod tests {
 
         assert_eq!(
             check_cost(&mut app, entity, "job", 6),
-            RateLimitDecision::limited(Duration::MAX)
+            RateLimitDecision::from(Duration::MAX)
         );
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);
 
-        assert!(check_cost(&mut app, entity, "job", 3).is_allowed());
+        assert!(check_cost(&mut app, entity, "job", 3).allowed);
         let refused = check_cost(&mut app, entity, "job", 4);
-        assert_eq!(refused, RateLimitDecision::limited(Duration::from_secs(1)));
+        assert_eq!(refused, RateLimitDecision::from(Duration::from_secs(1)));
 
-        assert!(check_cost(&mut app, entity, "job", 2).is_allowed());
-        assert!(check_cost(&mut app, entity, "job", 0).is_allowed());
+        assert!(check_cost(&mut app, entity, "job", 2).allowed);
+        assert!(check_cost(&mut app, entity, "job", 0).allowed);
         assert_eq!(
             check_cost(&mut app, entity, "job", 1),
-            RateLimitDecision::limited(Duration::from_millis(500))
+            RateLimitDecision::from(Duration::from_millis(500))
         );
 
         clock.advance(Duration::from_secs(1));
-        assert!(check_cost(&mut app, entity, "job", 2).is_allowed());
+        assert!(check_cost(&mut app, entity, "job", 2).allowed);
     }
 
     #[test]
     fn zero_refill_enforces_fixed_burst_without_idle_eviction() {
         let (mut app, clock, entity) = setup::<&'static str>(RateLimitPolicy::per_second(2, 0));
 
-        assert!(check(&mut app, entity, "key").is_allowed());
-        assert!(check(&mut app, entity, "key").is_allowed());
+        assert!(check(&mut app, entity, "key").allowed);
+        assert!(check(&mut app, entity, "key").allowed);
         assert_eq!(
             check(&mut app, entity, "key"),
-            RateLimitDecision::limited(Duration::MAX)
+            RateLimitDecision::from(Duration::MAX)
         );
 
         clock.advance(Duration::from_secs(3600));
@@ -631,7 +595,7 @@ mod tests {
         assert_eq!(tracked::<&'static str>(&mut app, entity), 1);
         assert_eq!(
             check(&mut app, entity, "key"),
-            RateLimitDecision::limited(Duration::MAX)
+            RateLimitDecision::from(Duration::MAX)
         );
 
         app.world_mut()
@@ -642,7 +606,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);
-        assert!(check(&mut app, entity, "key").is_allowed());
+        assert!(check(&mut app, entity, "key").allowed);
     }
 
     #[test]
@@ -662,9 +626,9 @@ mod tests {
             )))
             .id();
 
-        assert!(check(&mut app, entity, "first".to_string()).is_allowed());
-        assert!(check(&mut app, entity, "second".to_string()).is_allowed());
-        assert!(check(&mut app, entity, "second".to_string()).is_allowed());
+        assert!(check(&mut app, entity, "first".to_string()).allowed);
+        assert!(check(&mut app, entity, "second".to_string()).allowed);
+        assert!(check(&mut app, entity, "second".to_string()).allowed);
         assert_eq!(tracked::<String>(&mut app, entity), 2);
 
         app.update();

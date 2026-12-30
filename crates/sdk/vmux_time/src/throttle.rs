@@ -31,114 +31,96 @@ impl ThrottlePolicy {
             trailing: false,
         }
     }
+}
 
-    pub const fn trailing_only(interval: Duration) -> Self {
-        Self {
-            interval,
-            leading: false,
-            trailing: true,
-        }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ThrottleDecision {
+    pub fire_now: bool,
+    pub trailing_at: Option<Instant>,
+}
+
+impl ThrottleDecision {
+    pub const fn should_fire(self) -> bool {
+        self.fire_now
     }
+}
 
-    pub const fn with_leading(mut self, leading: bool) -> Self {
-        self.leading = leading;
-        self
-    }
-
-    pub const fn with_trailing(mut self, trailing: bool) -> Self {
-        self.trailing = trailing;
-        self
-    }
-
-    pub(crate) fn add_duration(now: Instant, duration: Duration) -> Instant {
-        now.checked_add(duration)
-            .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
-            .unwrap_or(now)
-    }
-
-    pub fn evaluate(
-        self,
-        now: Instant,
-        last_fired: &mut Option<Instant>,
-        trailing_due: &mut Option<Instant>,
-    ) -> ThrottleDecision {
-        if self.interval.is_zero() {
-            if self.leading || self.trailing {
+impl
+    From<(
+        ThrottlePolicy,
+        Instant,
+        &mut Option<Instant>,
+        &mut Option<Instant>,
+    )> for ThrottleDecision
+{
+    fn from(
+        (policy, now, last_fired, trailing_due): (
+            ThrottlePolicy,
+            Instant,
+            &mut Option<Instant>,
+            &mut Option<Instant>,
+        ),
+    ) -> Self {
+        if policy.interval.is_zero() {
+            if policy.leading || policy.trailing {
                 *last_fired = Some(now);
                 *trailing_due = None;
-                return ThrottleDecision::fire_now();
+                return Self {
+                    fire_now: true,
+                    trailing_at: None,
+                };
             }
-            return ThrottleDecision::suppressed();
+            return Self {
+                fire_now: false,
+                trailing_at: None,
+            };
         }
         let in_cooldown =
-            last_fired.filter(|last| now.saturating_duration_since(*last) < self.interval);
+            last_fired.filter(|last| now.saturating_duration_since(*last) < policy.interval);
         if let Some(last) = in_cooldown {
-            if self.trailing {
-                let target = Self::add_duration(last, self.interval);
+            if policy.trailing {
+                let target = last
+                    .checked_add(policy.interval)
+                    .or_else(|| last.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                    .unwrap_or(last);
                 let due = match *trailing_due {
                     Some(existing) => existing.min(target),
                     None => target,
                 };
                 *trailing_due = Some(due);
-                return ThrottleDecision::scheduled(due);
+                return Self {
+                    fire_now: false,
+                    trailing_at: Some(due),
+                };
             }
-            return ThrottleDecision::suppressed();
+            return Self {
+                fire_now: false,
+                trailing_at: None,
+            };
         }
-        if self.leading {
+        if policy.leading {
             *last_fired = Some(now);
             *trailing_due = None;
-            ThrottleDecision::fire_now()
-        } else if self.trailing {
-            let due = *trailing_due.get_or_insert_with(|| Self::add_duration(now, self.interval));
-            ThrottleDecision::scheduled(due)
+            Self {
+                fire_now: true,
+                trailing_at: None,
+            }
+        } else if policy.trailing {
+            let due = *trailing_due.get_or_insert_with(|| {
+                now.checked_add(policy.interval)
+                    .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                    .unwrap_or(now)
+            });
+            Self {
+                fire_now: false,
+                trailing_at: Some(due),
+            }
         } else {
-            ThrottleDecision::suppressed()
+            Self {
+                fire_now: false,
+                trailing_at: None,
+            }
         }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ThrottleDecision {
-    fire_now: bool,
-    trailing_at: Option<Instant>,
-}
-
-impl ThrottleDecision {
-    pub const fn fire_now() -> Self {
-        Self {
-            fire_now: true,
-            trailing_at: None,
-        }
-    }
-
-    pub const fn scheduled(at: Instant) -> Self {
-        Self {
-            fire_now: false,
-            trailing_at: Some(at),
-        }
-    }
-
-    pub const fn suppressed() -> Self {
-        Self {
-            fire_now: false,
-            trailing_at: None,
-        }
-    }
-
-    pub const fn should_fire(self) -> bool {
-        self.fire_now
-    }
-
-    pub const fn is_scheduled(self) -> bool {
-        self.trailing_at.is_some()
-    }
-
-    pub const fn is_suppressed(self) -> bool {
-        !self.fire_now && self.trailing_at.is_none()
-    }
-
-    pub const fn trailing_at(self) -> Option<Instant> {
-        self.trailing_at
     }
 }
 
@@ -169,36 +151,14 @@ impl<T: Send + Sync + 'static> PartialEq for Throttle<T> {
 
 impl<T: Send + Sync + 'static> Eq for Throttle<T> {}
 
-impl<T: Send + Sync + 'static> Throttle<T> {
-    pub fn new(policy: ThrottlePolicy) -> Self {
+impl<T: Send + Sync + 'static> From<ThrottlePolicy> for Throttle<T> {
+    fn from(policy: ThrottlePolicy) -> Self {
         Self {
             policy,
             last_fired: None,
             trailing_due: None,
             marker: PhantomData,
         }
-    }
-
-    pub fn interval(interval: Duration) -> Self {
-        Self::new(ThrottlePolicy::new(interval))
-    }
-
-    pub fn leading(interval: Duration) -> Self {
-        Self::new(ThrottlePolicy::leading_only(interval))
-    }
-
-    pub fn trailing(interval: Duration) -> Self {
-        Self::new(ThrottlePolicy::trailing_only(interval))
-    }
-
-    pub fn with_last_fired(mut self, at: Instant) -> Self {
-        self.last_fired = Some(at);
-        self
-    }
-
-    pub fn with_trailing_due(mut self, at: Instant) -> Self {
-        self.trailing_due = Some(at);
-        self
     }
 }
 
@@ -223,12 +183,12 @@ impl<T: Send + Sync + 'static>
         if let Ok(mut state) = throttles.get_mut(entity) {
             state.policy = policy;
             let (mut last, mut trailing) = (state.last_fired, state.trailing_due);
-            let decision = policy.evaluate(now, &mut last, &mut trailing);
+            let decision = Self::from((policy, now, &mut last, &mut trailing));
             (state.last_fired, state.trailing_due) = (last, trailing);
             return decision;
         }
-        let mut state = Throttle::<T>::new(policy);
-        let decision = policy.evaluate(now, &mut state.last_fired, &mut state.trailing_due);
+        let mut state = Throttle::<T>::from(policy);
+        let decision = Self::from((policy, now, &mut state.last_fired, &mut state.trailing_due));
         commands.entity(entity).try_insert(state);
         decision
     }
@@ -255,13 +215,16 @@ impl<T: Send + Sync + 'static>
             Instant,
         ),
     ) -> Self {
-        let due = policy
-            .trailing
-            .then(|| ThrottlePolicy::add_duration(now, policy.interval));
+        let due = policy.trailing.then(|| {
+            now.checked_add(policy.interval)
+                .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                .unwrap_or(now)
+        });
         if let Ok(mut state) = throttles.get_mut(entity) {
             (state.policy, state.last_fired, state.trailing_due) = (policy, Some(now), due);
         } else {
-            let mut state = Throttle::<T>::new(policy).with_last_fired(now);
+            let mut state = Throttle::<T>::from(policy);
+            state.last_fired = Some(now);
             state.trailing_due = due;
             commands.entity(entity).try_insert(state);
         }
@@ -358,13 +321,13 @@ mod tests {
 
         let d1 = run_throttle(&mut app, entity, policy);
         assert!(d1.should_fire());
-        assert_eq!(d1.trailing_at(), None);
+        assert_eq!(d1.trailing_at, None);
         app.update();
 
         clock.advance(Duration::from_millis(30));
         let d2 = run_throttle(&mut app, entity, policy);
-        assert!(d2.is_scheduled());
-        assert_eq!(d2.trailing_at(), Some(origin + Duration::from_millis(100)));
+        assert!(d2.trailing_at.is_some());
+        assert_eq!(d2.trailing_at, Some(origin + Duration::from_millis(100)));
 
         clock.advance(Duration::from_millis(40));
         let d3 = run_throttle(&mut app, entity, policy);
@@ -400,7 +363,7 @@ mod tests {
 
         clock.advance(Duration::from_millis(20));
         let d4 = run_throttle(&mut app, entity, policy);
-        assert_eq!(d4.trailing_at(), Some(origin + Duration::from_millis(200)));
+        assert_eq!(d4.trailing_at, Some(origin + Duration::from_millis(200)));
         app.update();
 
         clock.advance(Duration::from_millis(80));
@@ -426,7 +389,7 @@ mod tests {
 
         clock.advance(Duration::from_millis(50));
         let d2 = run_throttle(&mut app, entity, policy);
-        assert!(d2.is_suppressed());
+        assert!(!d2.fire_now && d2.trailing_at.is_none());
         assert_eq!(
             app.world()
                 .iter_entities()
@@ -447,16 +410,20 @@ mod tests {
     fn throttle_trailing_only_schedules_first_burst_without_leading_edge() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
-        let policy = ThrottlePolicy::trailing_only(Duration::from_millis(100));
+        let policy = ThrottlePolicy {
+            interval: Duration::from_millis(100),
+            leading: false,
+            trailing: true,
+        };
 
         let d1 = run_throttle(&mut app, entity, policy);
-        assert!(d1.is_scheduled());
-        assert_eq!(d1.trailing_at(), Some(origin + Duration::from_millis(100)));
+        assert!(d1.trailing_at.is_some());
+        assert_eq!(d1.trailing_at, Some(origin + Duration::from_millis(100)));
         app.update();
 
         clock.advance(Duration::from_millis(50));
         let d2 = run_throttle(&mut app, entity, policy);
-        assert_eq!(d2.trailing_at(), Some(origin + Duration::from_millis(100)));
+        assert_eq!(d2.trailing_at, Some(origin + Duration::from_millis(100)));
 
         clock.advance(Duration::from_millis(50));
         app.update();
@@ -475,20 +442,20 @@ mod tests {
 
         for step in 0..4 {
             let now = clock.now();
-            let candidate = ThrottlePolicy::add_duration(now, window);
+            let candidate = now + window;
             let first = app
                 .world()
                 .get::<Debounce<Tag>>(entity)
                 .and_then(|d| d.first_at)
                 .unwrap_or(now);
-            let due = candidate.min(ThrottlePolicy::add_duration(first, max_wait));
+            let due = candidate.min(first + max_wait);
             if let Some(mut state) = app.world_mut().get_mut::<Debounce<Tag>>(entity) {
                 (state.window, state.max_wait, state.first_at, state.due_at) =
                     (window, Some(max_wait), Some(first), Some(due));
             } else {
-                app.world_mut()
-                    .entity_mut(entity)
-                    .insert(Debounce::<Tag>::after(&clock, window).with_max_wait(max_wait));
+                let mut debounce = Debounce::<Tag>::after(&clock, window);
+                debounce.max_wait = Some(max_wait);
+                app.world_mut().entity_mut(entity).insert(debounce);
             }
             let expected =
                 (origin + Duration::from_millis(step * 300) + window).min(origin + max_wait);
@@ -513,13 +480,14 @@ mod tests {
     fn retry_backs_off_caps_and_resets() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
-        let policy =
-            BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
-                .with_max_attempts(3);
+        let policy = BackoffPolicy {
+            max_attempts: Some(3),
+            ..BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
+        };
 
         app.world_mut()
             .entity_mut(entity)
-            .insert(RetryBackoff::<Tag>::scheduled(policy, &clock));
+            .insert(RetryBackoff::<Tag>::from((policy, &clock)));
         assert_eq!(
             app.world()
                 .get::<RetryBackoff<Tag>>(entity)
@@ -535,7 +503,7 @@ mod tests {
             .world_mut()
             .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        *retry = retry.with_failure(&clock);
+        *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(300)));
         clock.advance(Duration::from_millis(200));
         app.update();
@@ -545,7 +513,7 @@ mod tests {
             .world_mut()
             .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        *retry = retry.with_failure(&clock);
+        *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(550)));
         clock.advance(Duration::from_millis(250));
         app.update();
@@ -555,14 +523,16 @@ mod tests {
             .world_mut()
             .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        *retry = retry.with_failure(&clock);
+        *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, None);
 
         let mut retry = app
             .world_mut()
             .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        *retry = retry.reset_state().with_failure(&clock);
+        retry.attempts = 0;
+        retry.next_retry = None;
+        *retry = RetryBackoff::from((*retry, &clock));
         assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(650)));
     }
 }

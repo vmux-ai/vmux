@@ -92,11 +92,13 @@ fn retry_requested(
     }
     let failure = OperationError::from_message(&event.error, "Operation failed");
     if let Some(mut retry) = retry {
-        let tracker = match backoff {
-            Some(existing) => *existing,
-            None => RetryBackoff::<RetryDeadline>::new(retry.policy),
-        }
-        .with_failure(&clock);
+        let tracker = RetryBackoff::<RetryDeadline>::from((
+            match backoff {
+                Some(existing) => *existing,
+                None => RetryBackoff::<RetryDeadline>::from(retry.policy),
+            },
+            &*clock,
+        ));
         if tracker.next_retry.is_some() {
             retry.attempts = tracker.attempts;
             *state = OperationState::Pending;

@@ -259,7 +259,11 @@ fn on_dirty<S: Send + Sync + 'static>(
             if retry.next_retry.is_some() {
                 continue;
             }
-            if retry.policy.exhausted(retry.attempts) {
+            if retry
+                .policy
+                .max_attempts
+                .is_some_and(|n| retry.attempts >= n)
+            {
                 commands
                     .entity(entity)
                     .remove::<RetryBackoff<(RetryTag, S)>>();
@@ -350,8 +354,8 @@ fn arm_dirty<S: Send + Sync + 'static>(
         if state.phase != Phase::Ready || state.saving.is_some() {
             continue;
         }
-        if retry.is_some_and(|retry| {
-            retry.next_retry.is_some() || retry.policy.exhausted(retry.attempts)
+        if retry.is_some_and(|r| {
+            r.next_retry.is_some() || r.policy.max_attempts.is_some_and(|n| r.attempts >= n)
         }) {
             continue;
         }
@@ -490,14 +494,10 @@ fn on_result<S: Send + Sync + 'static>(
                 Deadline<(PeriodicTag, S)>,
             )>();
             if let Some(mut retry) = retry {
-                *retry = retry.with_failure(&clock);
+                *retry = RetryBackoff::from((*retry, &*clock));
             } else {
-                commands
-                    .entity(entity)
-                    .insert(RetryBackoff::<(RetryTag, S)>::scheduled(
-                        policy.retry,
-                        &clock,
-                    ));
+                let next = RetryBackoff::<(RetryTag, S)>::from((policy.retry, &*clock));
+                commands.entity(entity).insert(next);
             }
         }
     }

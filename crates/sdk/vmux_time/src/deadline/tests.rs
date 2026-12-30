@@ -173,13 +173,9 @@ fn debounce_with_max_wait_caps_due_at_ceiling() {
         .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
-    let entity = app
-        .world_mut()
-        .spawn(
-            Debounce::<Alpha>::after(&clock, Duration::from_millis(500))
-                .with_max_wait(Duration::from_millis(300)),
-        )
-        .id();
+    let mut debounce = Debounce::<Alpha>::after(&clock, Duration::from_millis(500));
+    debounce.max_wait = Some(Duration::from_millis(300));
+    let entity = app.world_mut().spawn(debounce).id();
     assert_eq!(
         app.world().get::<Debounce<Alpha>>(entity).unwrap().due_at,
         Some(origin + Duration::from_millis(300))
@@ -203,11 +199,13 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
         .add_plugins((TimePlugin, DeadlinePlugin::<Alpha>::default()))
         .add_observer(record_alpha);
 
-    let policy = BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
-        .with_max_attempts(3);
+    let policy = BackoffPolicy {
+        max_attempts: Some(3),
+        ..BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
+    };
     let entity = app
         .world_mut()
-        .spawn(RetryBackoff::<Alpha>::scheduled(policy, &clock))
+        .spawn(RetryBackoff::<Alpha>::from((policy, &clock)))
         .id();
 
     assert_eq!(
@@ -237,7 +235,7 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
             .world_mut()
             .get_mut::<RetryBackoff<Alpha>>(entity)
             .unwrap();
-        *retry = retry.with_failure(&clock);
+        *retry = RetryBackoff::from((*retry, &clock));
         retry.next_retry
     };
     assert_eq!(second, Some(clock.now() + Duration::from_millis(200)));
@@ -250,7 +248,7 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
             .world_mut()
             .get_mut::<RetryBackoff<Alpha>>(entity)
             .unwrap();
-        *retry = retry.with_failure(&clock);
+        *retry = RetryBackoff::from((*retry, &clock));
         retry.next_retry
     };
     assert_eq!(third, Some(clock.now() + Duration::from_millis(250)));
@@ -262,12 +260,23 @@ fn retry_backoff_doubles_caps_and_respects_max_attempts() {
         .world_mut()
         .get_mut::<RetryBackoff<Alpha>>(entity)
         .unwrap();
-    assert!(retry.policy.exhausted(retry.attempts));
-    *retry = retry.with_failure(&clock);
+    assert!(
+        retry
+            .policy
+            .max_attempts
+            .is_some_and(|limit| retry.attempts >= limit)
+    );
+    *retry = RetryBackoff::from((*retry, &clock));
     assert_eq!(retry.next_retry, None);
-    *retry = retry.reset_state();
+    retry.attempts = 0;
+    retry.next_retry = None;
     assert_eq!(retry.attempts, 0);
-    assert!(!retry.policy.exhausted(retry.attempts));
+    assert!(
+        !retry
+            .policy
+            .max_attempts
+            .is_some_and(|limit| retry.attempts >= limit)
+    );
 }
 
 #[test]
@@ -285,18 +294,19 @@ fn backoff_policy_next_delay_reset_and_deterministic_jitter() {
         Some(Duration::from_secs(1))
     );
 
-    let jittered =
-        BackoffPolicy::exponential(Duration::from_millis(1_000), Duration::from_millis(4_000))
-            .with_jitter_bps(2_500);
-    let a = jittered.delay_for_seeded(1, 42);
-    let b = jittered.delay_for_seeded(1, 42);
-    let c = jittered.delay_for_seeded(1, 99);
+    let jittered = BackoffPolicy {
+        jitter_bps: 2_500,
+        ..BackoffPolicy::exponential(Duration::from_millis(1_000), Duration::from_millis(4_000))
+    };
+    let a = BackoffDelay::from((jittered, 1, 42)).0;
+    let b = BackoffDelay::from((jittered, 1, 42)).0;
+    let c = BackoffDelay::from((jittered, 1, 99)).0;
     assert_eq!(a, b);
     assert_ne!(a, c);
     for seed in 0..32_u64 {
-        let d0 = jittered.delay_for_seeded(0, seed);
+        let d0 = BackoffDelay::from((jittered, 0, seed)).0;
         assert!(d0 >= Duration::from_millis(750) && d0 <= Duration::from_millis(1_250));
-        let capped = jittered.delay_for_seeded(5, seed);
+        let capped = BackoffDelay::from((jittered, 5, seed)).0;
         assert!(capped >= Duration::from_millis(3_000) && capped <= Duration::from_millis(4_000));
     }
 }

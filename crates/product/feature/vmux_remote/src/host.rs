@@ -133,6 +133,8 @@ fn spawn_runtime(
         .unwrap_or_default();
     let enabled = persisted == Some(true);
     let reconcile_on_startup = persisted.is_some();
+    let mut poll = Throttle::<AuthorizationPollDeadline>::from(AUTHORIZATION_POLL_POLICY);
+    poll.last_fired = Some(now);
     let entity = commands
         .spawn((
             Name::new("Remote runtime"),
@@ -147,8 +149,7 @@ fn spawn_runtime(
                 operation_generation: 0,
                 reconcile_on_startup,
             },
-            Throttle::<AuthorizationPollDeadline>::new(AUTHORIZATION_POLL_POLICY)
-                .with_last_fired(now),
+            poll,
             observe::ServiceObservation::default(),
             PairingVisibility::default(),
             ObservedAvailability(false),
