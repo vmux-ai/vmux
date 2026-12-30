@@ -22,7 +22,7 @@ impl<T: Input> Plugin for ToolInputPlugin<T> {
     }
 
     fn build(&self, app: &mut App) {
-        let registration = InputRegistration::of::<T>();
+        let registration = InputRegistration::from(self.0);
         let already_registered = app
             .world_mut()
             .query::<&RegisteredToolInput>()

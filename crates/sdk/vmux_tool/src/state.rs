@@ -45,15 +45,15 @@ pub enum Status {
 }
 
 #[cfg(feature = "host")]
-impl Status {
-    pub(crate) fn display_order(self) -> u8 {
-        match self {
-            Self::Outdated => 0,
-            Self::Installed => 1,
-            Self::Conflict => 2,
-            Self::Failed => 3,
-            Self::Missing => 4,
-            Self::Available => 5,
+impl From<Status> for u8 {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Outdated => 0,
+            Status::Installed => 1,
+            Status::Conflict => 2,
+            Status::Failed => 3,
+            Status::Missing => 4,
+            Status::Available => 5,
         }
     }
 }
@@ -71,18 +71,18 @@ pub enum OperationKind {
     Import,
 }
 
-impl OperationKind {
-    pub fn operation_kind(self) -> &'static str {
-        match self {
-            Self::Install => "tool.install",
-            Self::Update => "tool.update",
-            Self::Uninstall => "tool.uninstall",
-            Self::Forget => "tool.forget",
-            Self::Adopt => "tool.adopt",
-            Self::Link => "tool.link",
-            Self::Unlink => "tool.unlink",
-            Self::Apply => "tool.apply",
-            Self::Import => "tool.import",
+impl From<OperationKind> for &'static str {
+    fn from(kind: OperationKind) -> Self {
+        match kind {
+            OperationKind::Install => "tool.install",
+            OperationKind::Update => "tool.update",
+            OperationKind::Uninstall => "tool.uninstall",
+            OperationKind::Forget => "tool.forget",
+            OperationKind::Adopt => "tool.adopt",
+            OperationKind::Link => "tool.link",
+            OperationKind::Unlink => "tool.unlink",
+            OperationKind::Apply => "tool.apply",
+            OperationKind::Import => "tool.import",
         }
     }
 }
@@ -119,38 +119,12 @@ pub struct ToolsSnapshot {
 }
 
 #[cfg(all(feature = "host", not(target_os = "ios")))]
-impl ToolsSnapshot {
-    pub(crate) fn append_error(&mut self, error: &str) {
-        if !self.error.is_empty() {
-            self.error.push('\n');
-        }
-        self.error.push_str(error);
-    }
-
-    pub(crate) fn recount(&mut self) {
+impl From<(Self, &crate::ToolsManifest)> for ToolsSnapshot {
+    fn from((mut snapshot, committed): (Self, &crate::ToolsManifest)) -> Self {
         let mut installed = 0;
         let mut updates = 0;
         let mut conflicts = 0;
-        for category in &self.categories {
-            for item in &category.items {
-                match item.status {
-                    Status::Installed => installed += 1,
-                    Status::Outdated => {
-                        installed += 1;
-                        updates += 1;
-                    }
-                    Status::Conflict => conflicts += 1,
-                    _ => {}
-                }
-            }
-        }
-        self.installed = installed;
-        self.updates = updates;
-        self.conflicts = conflicts;
-    }
-
-    pub(crate) fn apply_management(&mut self, committed: &crate::ToolsManifest) {
-        for category in &mut self.categories {
+        for category in &mut snapshot.categories {
             for item in &mut category.items {
                 match item.provider.id() {
                     "dotfiles" => {
@@ -184,8 +158,21 @@ impl ToolsSnapshot {
                         }
                     }
                 }
+                match item.status {
+                    Status::Installed => installed += 1,
+                    Status::Outdated => {
+                        installed += 1;
+                        updates += 1;
+                    }
+                    Status::Conflict => conflicts += 1,
+                    _ => {}
+                }
             }
         }
+        snapshot.installed = installed;
+        snapshot.updates = updates;
+        snapshot.conflicts = conflicts;
+        snapshot
     }
 }
 

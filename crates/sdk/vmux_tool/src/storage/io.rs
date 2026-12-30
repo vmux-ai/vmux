@@ -1,10 +1,11 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::*;
 
 use super::local_fs::LocalFs;
-use super::write::{ManifestReceipt, ManifestReceiptOps};
+use super::write::ManifestReceipt;
 use crate::Store;
 
 #[derive(Component, Clone)]
@@ -13,8 +14,8 @@ pub(super) struct Paths {
     pub(super) root: PathBuf,
 }
 
-impl Paths {
-    pub(super) fn from_store(store: &Store) -> Self {
+impl From<&Store> for Paths {
+    fn from(store: &Store) -> Self {
         Self {
             config_dir: store.paths.config_dir().to_path_buf(),
             root: store.paths.root(),
@@ -22,32 +23,24 @@ impl Paths {
     }
 }
 
-pub(super) struct StorageIo<'a> {
-    config_dir: &'a Path,
-    root: &'a Path,
-}
+impl TryFrom<&Paths> for ManifestBytes {
+    type Error = String;
 
-impl<'a> From<&'a Paths> for StorageIo<'a> {
-    fn from(paths: &'a Paths) -> Self {
-        Self {
-            config_dir: &paths.config_dir,
-            root: &paths.root,
-        }
-    }
-}
-
-impl StorageIo<'_> {
-    pub(super) fn read_manifest(&self) -> Result<ManifestBytes, String> {
-        match LocalFs(&self.config_dir.join("tools.ron")).read_to_string() {
-            Ok(source) => Ok(ManifestBytes(Some(source))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ManifestBytes(None)),
+    fn try_from(paths: &Paths) -> Result<Self, Self::Error> {
+        match LocalFs(&paths.config_dir.join("tools.ron")).read_to_string() {
+            Ok(source) => Ok(Self(Some(source))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
         }
     }
+}
 
-    pub(super) fn read_brewfile(&self) -> Result<Brewfile, String> {
-        let path = self.root.join("Brewfile");
-        Ok(Brewfile {
+impl TryFrom<&Paths> for Brewfile {
+    type Error = String;
+
+    fn try_from(paths: &Paths) -> Result<Self, Self::Error> {
+        let path = paths.root.join("Brewfile");
+        Ok(Self {
             exists: path.exists(),
             is_file: path.is_file(),
             source: LocalFs(&path)
@@ -55,28 +48,34 @@ impl StorageIo<'_> {
                 .map_err(|error| error.to_string()),
         })
     }
+}
 
-    pub(super) fn write_manifest(
-        &self,
-        source: String,
-        receipt: ManifestReceipt,
-    ) -> Result<ManifestWritten, String> {
+impl TryFrom<(&Paths, String, ManifestReceipt)> for ManifestWritten {
+    type Error = String;
+
+    fn try_from(
+        (paths, source, receipt): (&Paths, String, ManifestReceipt),
+    ) -> Result<Self, String> {
         let publication = vmux_path::AtomicFile::write_observed(
-            self.config_dir.join("tools.ron"),
+            paths.config_dir.join("tools.ron"),
             source.as_bytes(),
         );
         if publication.published {
-            ManifestReceiptOps(&receipt).record();
+            receipt.0.store(true, Ordering::Release);
         }
         publication
             .result
-            .map(|_| ManifestWritten)
+            .map(|_| Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    pub(super) fn write_brewfile(&self, source: String) -> Result<BrewfileWritten, String> {
-        vmux_path::AtomicFile::write(self.root.join("Brewfile"), source.as_bytes())
-            .map(|_| BrewfileWritten)
+impl TryFrom<(&Paths, String)> for BrewfileWritten {
+    type Error = String;
+
+    fn try_from((paths, source): (&Paths, String)) -> Result<Self, Self::Error> {
+        vmux_path::AtomicFile::write(paths.root.join("Brewfile"), source.as_bytes())
+            .map(|_| Self)
             .map_err(|error| error.to_string())
     }
 }

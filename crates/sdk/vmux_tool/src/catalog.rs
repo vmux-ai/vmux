@@ -179,7 +179,7 @@ impl From<(&Catalog, &str, &str, &[(u32, StateItem)])> for ToolsView {
                     continue;
                 }
                 entries.push((
-                    (item.status.display_order(), !item.managed, lower, *order),
+                    (u8::from(item.status), !item.managed, lower, *order),
                     item.clone(),
                 ));
             }

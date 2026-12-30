@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
@@ -136,7 +138,10 @@ fn load(
                 desired: manifest.clone(),
             },
             Err(error) => {
-                snapshot.0.append_error(error);
+                if !snapshot.0.error.is_empty() {
+                    snapshot.0.error.push('\n');
+                }
+                snapshot.0.error.push_str(error);
                 Manifest {
                     original: None,
                     desired: target
@@ -313,8 +318,7 @@ fn commit(
             }
             committed.clone_from(&manifest.desired);
         }
-        snapshot.0.apply_management(&committed);
-        snapshot.0.recount();
+        snapshot.0 = ToolsSnapshot::from((mem::take(&mut snapshot.0), &*committed));
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),
@@ -371,14 +375,16 @@ fn finish_commits(
         match &result.0 {
             Ok(()) => committed.clone_from(&manifest.desired),
             Err(error) => {
-                snapshot.0.append_error(&format!("Tools: {error}"));
+                if !snapshot.0.error.is_empty() {
+                    snapshot.0.error.push('\n');
+                }
+                snapshot.0.error.push_str(&format!("Tools: {error}"));
                 if let Some(original) = &manifest.original {
                     committed.clone_from(original);
                 }
             }
         }
-        snapshot.0.apply_management(&committed);
-        snapshot.0.recount();
+        snapshot.0 = ToolsSnapshot::from((mem::take(&mut snapshot.0), &*committed));
         commands.trigger(Received {
             entity: target.entity(),
             snapshot: snapshot.0.clone(),

@@ -57,10 +57,10 @@ struct ToolchainPlan<'a> {
     venv: bool,
 }
 
-impl ToolchainPlan<'_> {
-    fn command(&self) -> (String, Vec<String>, Vec<(String, String)>) {
-        let purl = self.purl;
-        let package = self.package;
+impl From<ToolchainPlan<'_>> for (String, Vec<String>, Vec<(String, String)>) {
+    fn from(plan: ToolchainPlan<'_>) -> Self {
+        let purl = plan.purl;
+        let package = plan.package;
         let version = purl.version.as_deref().unwrap_or("latest");
         let name = match &purl.namespace {
             Some(namespace) => format!("{namespace}/{}", purl.name),
@@ -110,7 +110,7 @@ impl ToolchainPlan<'_> {
                 };
                 ("go".into(), vec!["install".into(), target])
             }
-            "pypi" if !self.venv => (
+            "pypi" if !plan.venv => (
                 "python3".into(),
                 vec![
                     "-m".into(),
@@ -160,14 +160,14 @@ fn toolchain(
             continue;
         }
         let package = staging.path.join("package");
-        let (program, arguments, environment) = ToolchainPlan {
+        let (program, arguments, environment) = (ToolchainPlan {
             purl: &source.purl,
             package: &package,
             venv,
-        }
-        .command();
+        })
+        .into();
         commands.entity(entity).insert((
-            Progress::for_source(source, InstallPhase::Downloading, None, &program),
+            Progress::from((source, InstallPhase::Downloading, None, program.as_str())),
             Executing,
             Execute {
                 program,
@@ -272,7 +272,7 @@ fn downloaded(
         match (outcome, failed) {
             (Some(DownloadOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert((
-                    Progress::for_source(source, InstallPhase::Extracting, None, "extracting"),
+                    Progress::from((source, InstallPhase::Extracting, None, "extracting")),
                     Extracting,
                     Extract {
                         staging: staging.clone(),
@@ -431,7 +431,7 @@ fn executable(
             ));
         }
         commands.entity(entity).insert((
-            Progress::for_source(source, InstallPhase::Linking, None, "linking"),
+            Progress::from((source, InstallPhase::Linking, None, "linking")),
             Receipt {
                 name: source.name.clone(),
                 version: source.purl.version.clone(),
@@ -453,23 +453,23 @@ mod tests {
         let pkg = Path::new("/tmp/pkg");
 
         let gopls = Purl::parse("pkg:golang/golang.org/x/tools@v0.16.2#gopls").unwrap();
-        let (prog, args, env) = ToolchainPlan {
+        let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &gopls,
             package: pkg,
             venv: false,
-        }
-        .command();
+        })
+        .into();
         assert_eq!(prog, "go");
         assert_eq!(args, vec!["install", "golang.org/x/tools/gopls@v0.16.2"]);
         assert_eq!(env, vec![("GOBIN".into(), "/tmp/pkg/bin".into())]);
 
         let taplo = Purl::parse("pkg:cargo/taplo-cli@0.9.3?features=lsp&locked=true").unwrap();
-        let (prog, args, env) = ToolchainPlan {
+        let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &taplo,
             package: pkg,
             venv: false,
-        }
-        .command();
+        })
+        .into();
         assert_eq!(prog, "cargo");
         assert_eq!(
             args,
@@ -489,12 +489,12 @@ mod tests {
         assert!(env.is_empty());
 
         let npm = Purl::parse("pkg:npm/%40tailwindcss/language-server@0.0.27").unwrap();
-        let (prog, args, env) = ToolchainPlan {
+        let (prog, args, env): (String, Vec<String>, Vec<(String, String)>) = (ToolchainPlan {
             purl: &npm,
             package: pkg,
             venv: false,
-        }
-        .command();
+        })
+        .into();
         assert_eq!(prog, "npm");
         assert_eq!(
             args,

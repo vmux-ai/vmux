@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,6 +17,9 @@ use vmux_job::{
 };
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
+use crate::platform::{
+    DirectoryLocation, ExclusiveRenameAt, OpenedEntry, SameFile, SymlinkedAt, UnlinkedAt,
+};
 
 mod directory;
 mod paths;
@@ -83,7 +87,7 @@ impl Receipt {
             std::mem::take(&mut *queue)
         };
         while let Some(directory) = pending.pop() {
-            if let Err(error) = directory.cleanup() {
+            if let Err(error) = <()>::try_from(&directory) {
                 pending.push(directory);
                 self.private
                     .lock()
@@ -95,50 +99,59 @@ impl Receipt {
         Ok(())
     }
     fn cleanup_directory(&mut self, directory: &OwnedDirectory) -> io::Result<()> {
-        let current = match directory.parent.entry(&directory.name) {
-            Ok(current) => current,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        if !NativeDirectory::same(&current, &directory.directory.file)? {
+        let current =
+            match OpenedEntry::try_from((&*directory.parent.file, directory.name.as_os_str())) {
+                Ok(current) => current.0,
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error),
+            };
+        if !SameFile::try_from((&current, &*directory.directory.file))?.0 {
             return Ok(());
         }
-        let slot = NativeDirectory::private(
+        let slot = OwnedDirectory::try_from((
             directory.parent.clone(),
             &mut self.unverified,
             &self.private,
-        )?;
-        let holder = std::ffi::OsString::from("entry");
-        directory
-            .parent
-            .move_exclusive(&directory.name, &slot.directory, &holder)?;
+        ))?;
+        let holder = OsString::from("entry");
+        ExclusiveRenameAt::try_from((
+            &*directory.parent.file,
+            directory.name.as_os_str(),
+            &*slot.directory.file,
+            holder.as_os_str(),
+        ))?;
         let entry = DisplacedEntry {
             parent: directory.parent.clone(),
             name: directory.name.clone(),
             slot,
             holder,
         };
-        let moved = match entry.slot.directory.entry(&entry.holder) {
-            Ok(moved) => moved,
-            Err(error) => {
-                self.displaced.push(entry);
-                return Err(error);
-            }
-        };
-        let same = NativeDirectory::same(&moved, &directory.directory.file);
+        let moved =
+            match OpenedEntry::try_from((&*entry.slot.directory.file, entry.holder.as_os_str())) {
+                Ok(moved) => moved.0,
+                Err(error) => {
+                    self.displaced.push(entry);
+                    return Err(error);
+                }
+            };
+        let same = SameFile::try_from((&moved, &*directory.directory.file)).map(|same| same.0);
         if matches!(same, Ok(true)) {
-            match entry.slot.directory.remove(&entry.holder, true) {
-                Ok(()) => return Ok(()),
+            match UnlinkedAt::try_from((
+                &*entry.slot.directory.file,
+                entry.holder.as_os_str(),
+                true,
+            )) {
+                Ok(_) => return Ok(()),
                 Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
                 Err(error) => {
-                    if entry.restore().is_err() {
+                    if <()>::try_from(&entry).is_err() {
                         self.displaced.push(entry);
                     }
                     return Err(error);
                 }
             }
         }
-        if let Err(error) = entry.restore() {
+        if let Err(error) = <()>::try_from(&entry) {
             self.displaced.push(entry);
             return Err(error);
         }
@@ -205,7 +218,7 @@ impl PathReceiptOps<'_> {
             .push(entry);
     }
 
-    fn private(self, parent: Arc<NativeDirectory>) -> io::Result<OwnedDirectory> {
+    fn private(self, parent: NativeDirectory) -> io::Result<OwnedDirectory> {
         let mut receipt = self
             .0
             .0
@@ -216,19 +229,19 @@ impl PathReceiptOps<'_> {
             private,
             ..
         } = &mut *receipt;
-        NativeDirectory::private(parent, unverified, private)
+        OwnedDirectory::try_from((parent, unverified, &*private))
     }
 
     fn reconcile(self) -> Result<(), String> {
         let mut receipt = self.0.0.lock().map_err(|error| error.to_string())?;
         while let Some(directory) = receipt.unverified.pop() {
-            if let Err(error) = directory.released() {
+            if let Err(error) = <()>::try_from(&directory) {
                 receipt.unverified.push(directory);
                 return Err(error.to_string());
             }
         }
         while let Some(entry) = receipt.displaced.pop() {
-            if let Err(error) = entry.restore() {
+            if let Err(error) = <()>::try_from(&entry) {
                 receipt.displaced.push(entry);
                 return Err(error.to_string());
             }
@@ -334,29 +347,25 @@ fn submit_create(
             entity,
             Lane::Short,
             move |cancel: CancelToken| {
-                let result = (|| {
+                LinkPathOutcome((|| {
                     if cancel.is_canceled() {
                         return Err("link creation canceled".into());
                     }
                     let source = if job.boundary.is_some() && !job.source_may_be_missing {
-                        job.source
-                            .canonicalize()
-                            .map_err(|error| error.to_string())?
+                        job.source.canonicalize().map_err(|e| e.to_string())?
                     } else {
                         job.source
                     };
-                    let pair = LinkPaths::new(source, job.target, job.boundary)?;
-                    let parent = pair
-                        .parent(true, &job.receipt, &cancel)
-                        .map_err(|error| error.to_string())?;
-                    let name = pair.name()?;
-                    match parent.entry(&name) {
+                    let pair = LinkPaths::try_from((source, job.target, job.boundary))?;
+                    let parent = NativeDirectory::try_from((&pair, true, &job.receipt, &cancel))
+                        .map_err(|e| e.to_string())?;
+                    let dir = &*parent.file;
+                    let name = OsString::try_from(&pair)?;
+                    let entry_name = name.as_os_str();
+                    match OpenedEntry::try_from((dir, entry_name)) {
                         Ok(entry) => {
-                            if entry
-                                .metadata()
-                                .map_err(|error| error.to_string())?
-                                .file_type()
-                                .is_symlink()
+                            let meta = entry.0.metadata().map_err(|e| e.to_string())?;
+                            if meta.file_type().is_symlink()
                                 && bool::try_from(LinkMatch {
                                     directory: &parent,
                                     name: &name,
@@ -371,24 +380,26 @@ fn submit_create(
                                 pair.target.display()
                             ));
                         }
-                        Err(error) if error.kind() == ErrorKind::NotFound => {}
-                        Err(error) => return Err(error.to_string()),
+                        Err(e) if e.kind() == ErrorKind::NotFound => {}
+                        Err(e) => return Err(e.to_string()),
                     }
                     if cancel.is_canceled() {
                         return Err("link creation canceled".into());
                     }
-                    let location = parent.location().map_err(|error| error.to_string())?;
+                    let location = DirectoryLocation::try_from(dir)
+                        .map_err(|e| e.to_string())?
+                        .0;
                     let relative = PathBuf::from(RelativeLink {
                         from: &location,
                         to: &pair.source,
                     });
-                    match parent.link(&relative, &name) {
-                        Ok(()) => {
+                    match SymlinkedAt::try_from((dir, relative.as_path(), entry_name)) {
+                        Ok(_) => {
                             PathReceiptOps(&job.receipt).record();
                             Ok(PathChanged(true))
                         }
-                        Err(error)
-                            if error.kind() == ErrorKind::AlreadyExists
+                        Err(e)
+                            if e.kind() == ErrorKind::AlreadyExists
                                 && bool::try_from(LinkMatch {
                                     directory: &parent,
                                     name: &name,
@@ -398,10 +409,9 @@ fn submit_create(
                         {
                             Ok(PathChanged(false))
                         }
-                        Err(error) => Err(error.to_string()),
+                        Err(e) => Err(e.to_string()),
                     }
-                })();
-                LinkPathOutcome(result)
+                })())
             },
         ))
         .0
@@ -452,17 +462,18 @@ fn submit_remove(
                     if cancel.is_canceled() {
                         return Err("link removal canceled".into());
                     }
-                    let pair = LinkPaths::new(job.source, job.target, job.boundary)?;
-                    let parent = match pair.parent(false, &job.receipt, &cancel) {
-                        Ok(parent) => parent,
-                        Err(error) if error.kind() == ErrorKind::NotFound => {
-                            return Ok(PathChanged(false));
-                        }
-                        Err(error) => return Err(error.to_string()),
-                    };
-                    let name = pair.name()?;
-                    let original = match parent.entry(&name) {
-                        Ok(entry) => entry,
+                    let pair = LinkPaths::try_from((job.source, job.target, job.boundary))?;
+                    let parent =
+                        match NativeDirectory::try_from((&pair, false, &job.receipt, &cancel)) {
+                            Ok(parent) => parent,
+                            Err(error) if error.kind() == ErrorKind::NotFound => {
+                                return Ok(PathChanged(false));
+                            }
+                            Err(error) => return Err(error.to_string()),
+                        };
+                    let name = OsString::try_from(&pair)?;
+                    let original = match OpenedEntry::try_from((&*parent.file, name.as_os_str())) {
+                        Ok(entry) => entry.0,
                         Err(error) if error.kind() == ErrorKind::NotFound => {
                             return Ok(PathChanged(false));
                         }
@@ -482,14 +493,7 @@ fn submit_remove(
                     {
                         return Ok(PathChanged(false));
                     }
-                    DisplacedEntry::remove_verified(
-                        &job.receipt,
-                        &pair,
-                        parent,
-                        name,
-                        original,
-                        &cancel,
-                    )
+                    PathChanged::try_from((&job.receipt, &pair, parent, name, original, &cancel))
                 })();
                 UnlinkPathOutcome(result)
             },

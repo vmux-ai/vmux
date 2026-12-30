@@ -276,16 +276,27 @@ impl
 
 type PendingUpdate = (Entity, i32, Option<(String, String)>);
 
-struct PendingDocuments<'a>(&'a mut [(Entity, PathBuf, Entity, i32, String, String)]);
+struct PendingDocuments(Option<PendingUpdate>);
 
-impl PendingDocuments<'_> {
-    fn apply(
-        &mut self,
-        request: &OpenDocument,
-        transport: &Transport,
-        uri: &str,
-    ) -> Result<Option<PendingUpdate>, &'static str> {
-        for (server, candidate, entity, version, language, text) in self.0.iter_mut() {
+impl
+    TryFrom<(
+        &mut [(Entity, PathBuf, Entity, i32, String, String)],
+        &OpenDocument,
+        &Transport,
+        &str,
+    )> for PendingDocuments
+{
+    type Error = &'static str;
+
+    fn try_from(
+        (pending, request, transport, uri): (
+            &mut [(Entity, PathBuf, Entity, i32, String, String)],
+            &OpenDocument,
+            &Transport,
+            &str,
+        ),
+    ) -> Result<Self, &'static str> {
+        for (server, candidate, entity, version, language, text) in pending.iter_mut() {
             if *server != request.server || *candidate != request.path {
                 continue;
             }
@@ -302,9 +313,9 @@ impl PendingDocuments<'_> {
                 text.clone_from(&request.text);
                 updated = Some((language.clone(), text.clone()));
             }
-            return Ok(Some((*entity, *version, updated)));
+            return Ok(Self(Some((*entity, *version, updated))));
         }
-        Ok(None)
+        Ok(Self(None))
     }
 }
 
@@ -349,8 +360,13 @@ fn open(
                 ));
             continue;
         };
-        let target = match PendingDocuments(&mut pending).apply(request, transport, &uri) {
-            Ok(Some((entity, version, updated))) => {
+        let target = match PendingDocuments::try_from((
+            pending.as_mut_slice(),
+            request,
+            transport,
+            uri.as_str(),
+        )) {
+            Ok(PendingDocuments(Some((entity, version, updated)))) => {
                 if let Some((language, text)) = updated {
                     commands
                         .entity(entity)
@@ -358,7 +374,7 @@ fn open(
                 }
                 Some((entity, version))
             }
-            Ok(None) => match ExistingOpenDocument::try_from((
+            Ok(PendingDocuments(None)) => match ExistingOpenDocument::try_from((
                 &mut documents,
                 &mut commands,
                 request,

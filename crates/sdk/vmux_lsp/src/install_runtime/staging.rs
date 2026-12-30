@@ -188,7 +188,7 @@ fn begin(
         let mut owner = commands.entity(entity);
         owner.insert((
             Lease(request.store.root.clone()),
-            Progress::for_source(&source, InstallPhase::Resolving, None, "selecting source"),
+            Progress::from((&source, InstallPhase::Resolving, None, "selecting source")),
         ));
         if source.purl.kind == "github" {
             let Some(asset) = PlatformTarget::current().select(&source.assets).cloned() else {
@@ -453,7 +453,7 @@ fn release(
             ));
             continue;
         };
-        let artifact = match asset.artifact() {
+        let artifact = match crate::download::RemoteArtifact::try_from(asset) {
             Ok(artifact) => artifact,
             Err(error) => {
                 commands
@@ -476,7 +476,12 @@ fn release(
         }
         let (progress, updates) = crossbeam_channel::bounded(16);
         commands.entity(entity).insert((
-            Progress::for_source(source, InstallPhase::Downloading, Some(0), &artifact.url),
+            Progress::from((
+                source,
+                InstallPhase::Downloading,
+                Some(0),
+                artifact.url.as_str(),
+            )),
             Downloading(updates),
             Download {
                 artifact,

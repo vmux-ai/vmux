@@ -1,7 +1,8 @@
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
@@ -10,55 +11,63 @@ use super::{PathChanged, PathReceipt, PathReceiptOps};
 use crate::platform::OpenedDirectory;
 use crate::platform::{
     DirectoryLocation, ExclusiveRenameAt, OpenedChildDirectory, OpenedEntry, PrivateSubdirCreated,
-    SameFile, SymlinkedAt, UnlinkedAt,
+    SameFile, UnlinkedAt,
 };
 
+#[derive(Clone)]
 pub(super) struct NativeDirectory {
-    pub(super) file: File,
+    pub(super) file: Arc<File>,
 }
 
 pub(super) struct OwnedDirectory {
-    pub(super) parent: Arc<NativeDirectory>,
+    pub(super) parent: NativeDirectory,
     pub(super) name: OsString,
-    pub(super) directory: Arc<NativeDirectory>,
+    pub(super) directory: NativeDirectory,
     pub(super) private: bool,
     pub(super) cleanup: Weak<Mutex<Vec<PrivateCleanup>>>,
 }
 
 pub(super) struct PrivateCleanup {
-    pub(super) parent: Arc<NativeDirectory>,
+    pub(super) parent: NativeDirectory,
     pub(super) name: OsString,
-    pub(super) directory: Arc<NativeDirectory>,
+    pub(super) directory: NativeDirectory,
 }
 
-impl PrivateCleanup {
-    pub(super) fn cleanup(&self) -> io::Result<()> {
-        let current = match self.parent.entry(&self.name) {
-            Ok(current) => current,
+impl TryFrom<&PrivateCleanup> for () {
+    type Error = io::Error;
+
+    fn try_from(cleanup: &PrivateCleanup) -> io::Result<Self> {
+        let current = match OpenedEntry::try_from((&*cleanup.parent.file, cleanup.name.as_os_str()))
+        {
+            Ok(current) => current.0,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
         };
-        if !NativeDirectory::same(&current, &self.directory.file)? {
+        if !SameFile::try_from((&current, &*cleanup.directory.file))?.0 {
             return Err(io::Error::other(
                 "private native directory ownership changed",
             ));
         }
-        self.parent.remove(&self.name, true)
+        UnlinkedAt::try_from((&*cleanup.parent.file, cleanup.name.as_os_str(), true)).map(|_| ())
     }
 }
 
 pub(super) struct UnverifiedDirectory {
-    pub(super) parent: Arc<NativeDirectory>,
+    pub(super) parent: NativeDirectory,
     pub(super) name: OsString,
 }
 
-impl UnverifiedDirectory {
-    pub(super) fn released(&self) -> io::Result<()> {
-        match self.parent.entry(&self.name) {
+impl TryFrom<&UnverifiedDirectory> for () {
+    type Error = io::Error;
+
+    fn try_from(directory: &UnverifiedDirectory) -> io::Result<Self> {
+        match OpenedEntry::try_from((&*directory.parent.file, directory.name.as_os_str())) {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
             Ok(_) => {
-                let path = self.parent.location()?.join(&self.name);
+                let path = DirectoryLocation::try_from(&*directory.parent.file)?
+                    .0
+                    .join(&directory.name);
                 Err(io::Error::other(format!(
                     "unverified native directory retained at {}; explicit artifact disposition is required",
                     path.display()
@@ -86,50 +95,76 @@ impl Drop for OwnedDirectory {
 }
 
 pub(super) struct DisplacedEntry {
-    pub(super) parent: Arc<NativeDirectory>,
+    pub(super) parent: NativeDirectory,
     pub(super) name: OsString,
     pub(super) slot: OwnedDirectory,
     pub(super) holder: OsString,
 }
 
-impl DisplacedEntry {
-    pub(super) fn restore(&self) -> io::Result<()> {
-        self.slot
-            .directory
-            .move_exclusive(&self.holder, &self.parent, &self.name)
-    }
+impl TryFrom<&DisplacedEntry> for () {
+    type Error = io::Error;
 
-    pub(super) fn remove_verified(
-        receipt: &PathReceipt,
-        pair: &LinkPaths,
-        parent: Arc<NativeDirectory>,
-        name: OsString,
-        original: File,
-        cancel: &vmux_job::CancelToken,
-    ) -> Result<PathChanged, String> {
+    fn try_from(entry: &DisplacedEntry) -> io::Result<Self> {
+        ExclusiveRenameAt::try_from((
+            &*entry.slot.directory.file,
+            entry.holder.as_os_str(),
+            &*entry.parent.file,
+            entry.name.as_os_str(),
+        ))
+        .map(|_| ())
+    }
+}
+
+impl
+    TryFrom<(
+        &PathReceipt,
+        &LinkPaths,
+        NativeDirectory,
+        OsString,
+        File,
+        &vmux_job::CancelToken,
+    )> for PathChanged
+{
+    type Error = String;
+
+    fn try_from(
+        (receipt, pair, parent, name, original, cancel): (
+            &PathReceipt,
+            &LinkPaths,
+            NativeDirectory,
+            OsString,
+            File,
+            &vmux_job::CancelToken,
+        ),
+    ) -> Result<Self, Self::Error> {
         let slot = PathReceiptOps(receipt)
             .private(parent.clone())
             .map_err(|error| error.to_string())?;
         let holder = OsString::from("entry");
-        match parent.move_exclusive(&name, &slot.directory, &holder) {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(PathChanged(false)),
+        match ExclusiveRenameAt::try_from((
+            &*parent.file,
+            name.as_os_str(),
+            &*slot.directory.file,
+            holder.as_os_str(),
+        )) {
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self(false)),
             Err(error) => return Err(error.to_string()),
         }
-        let entry = Self {
+        let entry = DisplacedEntry {
             parent: parent.clone(),
             name,
             slot,
             holder,
         };
         let owned = (|| -> Result<bool, String> {
-            let moved = entry
-                .slot
-                .directory
-                .entry(&entry.holder)
-                .map_err(|error| error.to_string())?;
-            let same =
-                NativeDirectory::same(&original, &moved).map_err(|error| error.to_string())?;
+            let moved =
+                OpenedEntry::try_from((&*entry.slot.directory.file, entry.holder.as_os_str()))
+                    .map_err(|error| error.to_string())?
+                    .0;
+            let same = SameFile::try_from((&original, &moved))
+                .map_err(|error| error.to_string())?
+                .0;
             Ok(same
                 && bool::try_from(LinkMatch {
                     directory: &entry.slot.directory,
@@ -139,10 +174,14 @@ impl DisplacedEntry {
                 })?)
         })();
         if matches!(owned, Ok(true)) && !cancel.is_canceled() {
-            match entry.slot.directory.remove(&entry.holder, false) {
-                Ok(()) => {
+            match UnlinkedAt::try_from((
+                &*entry.slot.directory.file,
+                entry.holder.as_os_str(),
+                false,
+            )) {
+                Ok(_) => {
                     PathReceiptOps(receipt).record();
-                    return Ok(PathChanged(true));
+                    return Ok(Self(true));
                 }
                 Err(error) => {
                     PathReceiptOps(receipt).displaced(entry);
@@ -150,11 +189,9 @@ impl DisplacedEntry {
                 }
             }
         }
-        if let Err(error) = entry.restore() {
-            let retained = entry
-                .slot
-                .directory
-                .location()
+        if let Err(error) = <()>::try_from(&entry) {
+            let retained = DirectoryLocation::try_from(&*entry.slot.directory.file)
+                .map(|location| location.0)
                 .unwrap_or_else(|_| pair.target.clone());
             PathReceiptOps(receipt).displaced(entry);
             return Err(format!(
@@ -166,7 +203,7 @@ impl DisplacedEntry {
         if cancel.is_canceled() {
             return Err("link removal canceled".into());
         }
-        Ok(PathChanged(false))
+        Ok(Self(false))
     }
 }
 
@@ -175,31 +212,32 @@ impl TryFrom<(&NativeDirectory, &OsStr, bool)> for NativeDirectory {
 
     fn try_from((parent, name, scoped): (&NativeDirectory, &OsStr, bool)) -> io::Result<Self> {
         Ok(Self {
-            file: OpenedChildDirectory::try_from((&parent.file, name, scoped))?.0,
+            file: Arc::new(OpenedChildDirectory::try_from((&*parent.file, name, scoped))?.0),
         })
     }
 }
 
-impl NativeDirectory {
-    #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
-    pub(super) fn open(path: &Path) -> io::Result<Arc<Self>> {
-        Ok(Arc::new(Self {
-            file: OpenedDirectory::try_from(path)?.0,
-        }))
-    }
+type PrivateQueue = Arc<Mutex<Vec<PrivateCleanup>>>;
 
-    pub(super) fn entry(&self, name: &OsStr) -> io::Result<File> {
-        OpenedEntry::try_from((&self.file, name)).map(|entry| entry.0)
-    }
+impl
+    TryFrom<(
+        NativeDirectory,
+        &mut Vec<UnverifiedDirectory>,
+        &PrivateQueue,
+    )> for OwnedDirectory
+{
+    type Error = io::Error;
 
-    pub(super) fn private(
-        parent: Arc<Self>,
-        unverified: &mut Vec<UnverifiedDirectory>,
-        private: &Arc<Mutex<Vec<PrivateCleanup>>>,
-    ) -> io::Result<OwnedDirectory> {
+    fn try_from(
+        (parent, unverified, private): (
+            NativeDirectory,
+            &mut Vec<UnverifiedDirectory>,
+            &PrivateQueue,
+        ),
+    ) -> io::Result<Self> {
         for _ in 0..8 {
             let name = OsString::from(format!(".vmux-link-{}", uuid::Uuid::new_v4().simple()));
-            match PrivateSubdirCreated::try_from((&parent.file, name.as_os_str())) {
+            match PrivateSubdirCreated::try_from((&*parent.file, name.as_os_str())) {
                 Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
@@ -208,9 +246,9 @@ impl NativeDirectory {
                 parent: parent.clone(),
                 name: name.clone(),
             });
-            let directory = Arc::new(Self::try_from((&*parent, name.as_os_str(), true))?);
+            let directory = NativeDirectory::try_from((&parent, name.as_os_str(), true))?;
             unverified.pop();
-            return Ok(OwnedDirectory {
+            return Ok(Self {
                 parent,
                 name,
                 directory,
@@ -222,29 +260,13 @@ impl NativeDirectory {
             "native link staging collisions exceeded limit",
         ))
     }
+}
 
-    pub(super) fn move_exclusive(
-        &self,
-        name: &OsStr,
-        target: &Self,
-        destination: &OsStr,
-    ) -> io::Result<()> {
-        ExclusiveRenameAt::try_from((&self.file, name, &target.file, destination)).map(|_| ())
-    }
-
-    pub(super) fn remove(&self, name: &OsStr, directory: bool) -> io::Result<()> {
-        UnlinkedAt::try_from((&self.file, name, directory)).map(|_| ())
-    }
-
-    pub(super) fn location(&self) -> io::Result<PathBuf> {
-        DirectoryLocation::try_from(&self.file).map(|location| location.0)
-    }
-
-    pub(super) fn same(left: &File, right: &File) -> io::Result<bool> {
-        SameFile::try_from((left, right)).map(|same| same.0)
-    }
-
-    pub(super) fn link(&self, source: &Path, name: &OsStr) -> io::Result<()> {
-        SymlinkedAt::try_from((&self.file, source, name)).map(|_| ())
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+impl NativeDirectory {
+    pub(super) fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            file: Arc::new(OpenedDirectory::try_from(path)?.0),
+        })
     }
 }

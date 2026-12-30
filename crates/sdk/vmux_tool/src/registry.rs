@@ -1,4 +1,5 @@
 use std::fmt;
+use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::name::Name;
@@ -79,8 +80,8 @@ pub struct InputRegistration {
     pub(crate) parse: fn(Entity, &Name, &JsonArguments, &mut Commands),
 }
 
-impl InputRegistration {
-    pub const fn of<T: Input>() -> Self {
+impl<T: Input> From<PhantomData<fn() -> T>> for InputRegistration {
+    fn from(_: PhantomData<fn() -> T>) -> Self {
         Self {
             name: T::NAME,
             parse: |request, name, arguments, commands| match serde_json::from_value::<T>(

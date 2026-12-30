@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 
-use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths, StorageIo};
+use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestBytes, Paths};
 use super::migration::{MigrationOutcome, PendingMigration};
 use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, Store, StoreLease, ToolsManifest,
@@ -112,7 +112,7 @@ fn begin(
         commands
             .entity(entity)
             .remove::<(ReadOutcome, Failure)>()
-            .insert((Active, Reading, Acquire, Paths::from_store(store)));
+            .insert((Active, Reading, Acquire, Paths::from(store)));
     }
 }
 
@@ -196,9 +196,9 @@ fn read(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            StorageIo::from(&paths).read_manifest()
-        }));
+        commands.entity(entity).insert(IoTask::spawn(
+            async move { ManifestBytes::try_from(&paths) },
+        ));
     }
 }
 
@@ -217,7 +217,9 @@ fn decode(
         let result = match (bytes, failure) {
             (_, Some(failure)) => Err(failure.to_string()),
             (Some(bytes), _) => match &bytes.0 {
-                Some(bytes) => ToolsManifest::parse(bytes).map_err(|error| error.to_string()),
+                Some(bytes) => {
+                    ToolsManifest::try_from(bytes.as_str()).map_err(|error| error.to_string())
+                }
                 None => Ok(ToolsManifest::default()),
             },
             _ => continue,
@@ -237,7 +239,8 @@ fn decode(
                     ));
                     continue;
                 }
-                let manifest = manifest.normalized();
+                let mut manifest = manifest;
+                let () = (&mut manifest).into();
                 commands
                     .entity(entity)
                     .insert((Manifest(manifest), ReadBrewfile));
@@ -255,9 +258,9 @@ fn brewfile(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            StorageIo::from(&paths).read_brewfile()
-        }));
+        commands
+            .entity(entity)
+            .insert(IoTask::spawn(async move { Brewfile::try_from(&paths) }));
     }
 }
 
@@ -280,7 +283,7 @@ fn reconcile(
                     continue;
                 }
             };
-            let imported = crate::BrewfileImport::parse(source);
+            let imported = crate::BrewfileImport::from(source.as_str());
             for (provider, packages) in [
                 ("homebrew-formula", imported.formulae),
                 ("homebrew-cask", imported.casks),
@@ -291,7 +294,7 @@ fn reconcile(
                     manifest.0.packages.insert(provider.to_string(), packages);
                 }
             }
-            manifest.0 = std::mem::take(&mut manifest.0).normalized();
+            let () = (&mut manifest.0).into();
             commands.entity(entity).insert(Done);
         } else {
             commands.entity(entity).insert(WriteBrewfile);
@@ -354,7 +357,7 @@ fn write(
             });
             let paths = paths.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                StorageIo::from(&paths).write_brewfile(source)
+                BrewfileWritten::try_from((&paths, source))
             }));
         }
     }

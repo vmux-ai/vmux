@@ -133,18 +133,18 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 ProfileDirectories(paths),
             ))
             .id();
-        let mut catalog = Catalog::new();
+        let mut catalog = Catalog::default();
         catalog.ready = true;
         catalog.revision = 1;
         let catalog = app
             .world_mut()
             .spawn((
                 catalog,
-                CatalogSource::new(
-                    PackageLayout::from(&packages).catalog_path,
-                    Some(profile),
-                    None,
-                ),
+                CatalogSource {
+                    cache: PackageLayout::from(&packages).catalog_path,
+                    profile: Some(profile),
+                    authorization: None,
+                },
             ))
             .id();
         app.world_mut().spawn((

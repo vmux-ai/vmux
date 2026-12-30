@@ -7,7 +7,9 @@ use vmux_job::CancelToken;
 
 use super::directory::{NativeDirectory, OwnedDirectory};
 use super::{PathReceipt, PathReceiptOps};
-use crate::platform::{LinkTargetAt, OpenedDirectory, ScopedSourcePath};
+use crate::platform::{
+    DirectoryLocation, ExclusiveRenameAt, LinkTargetAt, OpenedDirectory, ScopedSourcePath,
+};
 
 pub(super) struct LinkPaths {
     pub(super) source: PathBuf,
@@ -15,12 +17,12 @@ pub(super) struct LinkPaths {
     boundary: Option<PathBuf>,
 }
 
-impl LinkPaths {
-    pub(super) fn new(
-        source: PathBuf,
-        target: PathBuf,
-        boundary: Option<PathBuf>,
-    ) -> Result<Self, String> {
+impl TryFrom<(PathBuf, PathBuf, Option<PathBuf>)> for LinkPaths {
+    type Error = String;
+
+    fn try_from(
+        (source, target, boundary): (PathBuf, PathBuf, Option<PathBuf>),
+    ) -> Result<Self, Self::Error> {
         if !source.is_absolute() || !target.is_absolute() {
             return Err("link paths must be absolute".into());
         }
@@ -35,32 +37,38 @@ impl LinkPaths {
             boundary,
         })
     }
+}
 
-    pub(super) fn name(&self) -> Result<OsString, String> {
-        self.target
+impl TryFrom<&LinkPaths> for OsString {
+    type Error = String;
+
+    fn try_from(paths: &LinkPaths) -> Result<Self, Self::Error> {
+        paths
+            .target
             .file_name()
             .map(OsStr::to_os_string)
             .ok_or_else(|| "link target has no filename".into())
     }
+}
 
-    pub(super) fn parent(
-        &self,
-        create: bool,
-        receipt: &PathReceipt,
-        cancel: &CancelToken,
-    ) -> io::Result<Arc<NativeDirectory>> {
-        let parent = self
+impl TryFrom<(&LinkPaths, bool, &PathReceipt, &CancelToken)> for NativeDirectory {
+    type Error = io::Error;
+
+    fn try_from(
+        (paths, create, receipt, cancel): (&LinkPaths, bool, &PathReceipt, &CancelToken),
+    ) -> io::Result<Self> {
+        let parent = paths
             .target
             .parent()
             .ok_or_else(|| io::Error::other("link target has no parent"))?;
-        let root = self.boundary.as_deref().unwrap_or(Path::new("/"));
+        let root = paths.boundary.as_deref().unwrap_or(Path::new("/"));
         let relative = parent
             .strip_prefix(root)
             .map_err(|_| io::Error::other("link target is outside the copied data root"))?;
-        let mut directory = Arc::new(NativeDirectory {
-            file: OpenedDirectory::try_from(root)?.0,
-        });
-        let scoped = self.boundary.is_some();
+        let mut directory = Self {
+            file: Arc::new(OpenedDirectory::try_from(root)?.0),
+        };
+        let scoped = paths.boundary.is_some();
         for (depth, part) in relative.components().enumerate() {
             if depth >= 128 {
                 return Err(io::Error::other("link parent depth exceeds128"));
@@ -71,12 +79,17 @@ impl LinkPaths {
                 }
                 return Err(io::Error::other("link parent escapes its root"));
             };
-            directory = match NativeDirectory::try_from((&*directory, name, scoped)) {
-                Ok(child) => Arc::new(child),
+            directory = match Self::try_from((&directory, name, scoped)) {
+                Ok(child) => child,
                 Err(error) if error.kind() == ErrorKind::NotFound && create => {
                     let mut staged = PathReceiptOps(receipt).private(directory.clone())?;
-                    match staged.parent.move_exclusive(&staged.name, &directory, name) {
-                        Ok(()) => {
+                    match ExclusiveRenameAt::try_from((
+                        &*staged.parent.file,
+                        staged.name.as_os_str(),
+                        &*directory.file,
+                        name,
+                    )) {
+                        Ok(_) => {
                             staged.private = false;
                             let child = staged.directory.clone();
                             let owned = OwnedDirectory {
@@ -90,7 +103,7 @@ impl LinkPaths {
                             child
                         }
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                            Arc::new(NativeDirectory::try_from((&*directory, name, scoped))?)
+                            Self::try_from((&directory, name, scoped))?
                         }
                         Err(error) => return Err(error),
                     }
@@ -116,7 +129,7 @@ impl TryFrom<LinkMatch<'_>> for bool {
     type Error = String;
 
     fn try_from(check: LinkMatch<'_>) -> Result<Self, Self::Error> {
-        let link = match LinkTargetAt::try_from((&check.directory.file, check.name)) {
+        let link = match LinkTargetAt::try_from((&*check.directory.file, check.name)) {
             Ok(link) => link.0,
             Err(error) if error.kind() == ErrorKind::InvalidInput => return Ok(false),
             Err(error) => return Err(error.to_string()),
@@ -124,10 +137,9 @@ impl TryFrom<LinkMatch<'_>> for bool {
         let resolved = if link.is_absolute() {
             link
         } else {
-            check
-                .original_parent
-                .location()
+            DirectoryLocation::try_from(&*check.original_parent.file)
                 .map_err(|error| error.to_string())?
+                .0
                 .join(link)
         };
         Ok(vmux_path::PathIdentity::resolve(resolved)

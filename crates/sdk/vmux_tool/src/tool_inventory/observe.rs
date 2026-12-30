@@ -182,9 +182,13 @@ fn reconcile(
             continue;
         };
         if let Some(error) = &finished.error {
+            if !snapshot.0.error.is_empty() {
+                snapshot.0.error.push('\n');
+            }
             snapshot
                 .0
-                .append_error(&format!("{}: {error}", provider.id.id()));
+                .error
+                .push_str(&format!("{}: {error}", provider.id.id()));
             commands.entity(entity).insert(Observed);
             continue;
         }
@@ -363,7 +367,10 @@ fn publish(
         });
         if let Some(diagnostics) = diagnostics {
             for error in &diagnostics.0 {
-                snapshot.0.append_error(error);
+                if !snapshot.0.error.is_empty() {
+                    snapshot.0.error.push('\n');
+                }
+                snapshot.0.error.push_str(error);
             }
         }
         snapshot.0.categories.push(category.0.clone());
