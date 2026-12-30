@@ -8,9 +8,10 @@ use super::{
     EditorCodeActionRequest, EditorCompletionRequest, EditorDeclarationRequest,
     EditorDefinitionRequest, EditorFormatDocumentRequest, EditorFormatSelectionRequest,
     EditorHoverRequest, EditorImplementationRequest, EditorReferencesRequest, EditorRenameRequest,
-    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, WikiCompletionRequest,
+    EditorTypeDefinitionRequest, FileRenamePrompt, IdentifierSpan, LspChangeElapsed, LspPosition,
+    WikiCompletionRequest, WordStartCol,
 };
-use crate::host::editor::{EditReadOnly, EditReadOnlyItem};
+use crate::host::editor::EditReadOnly;
 use crate::host::markdown::ParsedNote;
 use crate::lsp::manager::{BuiltLspRequest, LspLine, LspRequestInput, LspSynced, ReqKind};
 
@@ -48,7 +49,7 @@ fn hover(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, char_col, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -57,10 +58,10 @@ fn hover(
         unsent,
         lookup: &lookup,
         method: "textDocument/hover",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Hover {
-            line,
-            col: char_col as u32,
+            line: pos.line,
+            col: pos.char_col as u32,
         },
         buffers: None,
     })
@@ -84,7 +85,7 @@ fn definition(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -93,7 +94,7 @@ fn definition(
         unsent,
         lookup: &lookup,
         method: "textDocument/definition",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Definition,
         buffers: None,
     })
@@ -117,7 +118,7 @@ fn references(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -127,7 +128,7 @@ fn references(
         lookup: &lookup,
         method: "textDocument/references",
         extra: serde_json::json!({
-            "position": { "line": line, "character": utf16_col },
+            "position": { "line": pos.line, "character": pos.utf16_col },
             "context": { "includeDeclaration": true },
         }),
         kind: ReqKind::References,
@@ -149,8 +150,14 @@ fn rename(
     let Ok(edit) = views.get(entity) else {
         return;
     };
-    let (line, _, char_col, line_text) = edit.caret_lsp_position();
-    let current = EditReadOnlyItem::word_at(&line_text, char_col);
+    let pos = LspPosition::from(&edit);
+    let IdentifierSpan(start, end) = IdentifierSpan::from((pos.line_text.as_str(), pos.char_col));
+    let current: String = pos
+        .line_text
+        .chars()
+        .skip(start)
+        .take(end - start)
+        .collect();
     if current.is_empty()
         || !browsers
             .as_deref()
@@ -160,8 +167,8 @@ fn rename(
     }
     let prompt = FileRenamePrompt {
         open: true,
-        line,
-        col: char_col as u32,
+        line: pos.line,
+        col: pos.char_col as u32,
         current: current.clone(),
         draft: current,
     };
@@ -185,7 +192,7 @@ fn completion(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, char_col, line_text) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -194,10 +201,10 @@ fn completion(
         unsent,
         lookup: &lookup,
         method: "textDocument/completion",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Completion {
-            line,
-            replace_from_col: EditReadOnlyItem::word_start_col(&line_text, char_col),
+            line: pos.line,
+            replace_from_col: WordStartCol::from((pos.line_text.as_str(), pos.char_col)).0,
         },
         buffers: None,
     })
@@ -221,7 +228,7 @@ fn declaration(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -230,7 +237,7 @@ fn declaration(
         unsent,
         lookup: &lookup,
         method: "textDocument/declaration",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Definition,
         buffers: None,
     })
@@ -254,7 +261,7 @@ fn type_definition(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -263,7 +270,7 @@ fn type_definition(
         unsent,
         lookup: &lookup,
         method: "textDocument/typeDefinition",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Definition,
         buffers: None,
     })
@@ -287,7 +294,7 @@ fn implementation(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.caret_lsp_position();
+    let pos = LspPosition::from(&edit);
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -296,7 +303,7 @@ fn implementation(
         unsent,
         lookup: &lookup,
         method: "textDocument/implementation",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Definition,
         buffers: None,
     })
@@ -452,9 +459,18 @@ fn apply_knowledge_completion(
     mut commands: Commands,
 ) {
     let response = trigger.event();
-    commands.trigger(crate::host::panel::CompletionResult::from_knowledge(
+    let mut items = Vec::with_capacity(response.entries.len());
+    for (title, relative) in &response.entries {
+        items.push(vmux_contract::event::CompletionItem {
+            label: title.clone(),
+            insert_text: format!("{title}]]"),
+            detail: relative.clone(),
+            kind: "knowledge".to_string(),
+        });
+    }
+    commands.trigger(crate::host::panel::CompletionResult::new(
         trigger.event_target(),
-        response.entries.clone(),
+        items,
         response.replace_from_col,
         response.line,
     ));

@@ -8,6 +8,8 @@ use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
 use crate::edit::search::Search;
 use crate::edit::undo::{HistoryRedo, HistoryTimeStep, HistoryUndo};
+use crate::host::editing::CaretToggled;
+use crate::host::editing::document::{CaretsCollapsed, OccurrencesSelected, VerticalCaretAdded};
 use crate::keymap::{KeyInput, Mods, vim};
 
 struct Fixture {
@@ -57,7 +59,7 @@ impl Fixture {
         let mut c = c_fixture.core();
         c.set_caret(at[0]);
         for &offset in &at[1..] {
-            c.toggle_caret(offset);
+            let _ = CaretToggled::from((&mut c, offset));
         }
         assert_eq!(c.caret_count(), at.len(), "fixture placed every caret");
         c_fixture
@@ -588,9 +590,15 @@ impl EditCoreItem<'_, '_> {
             | EditCommand::FoldToggleRecursive
             | EditCommand::FoldAll
             | EditCommand::UnfoldAll => {}
-            EditCommand::SelectAllOccurrences => self.select_all_occurrences(),
-            EditCommand::CollapseCarets => self.collapse_carets(),
-            EditCommand::AddCaretVertically(direction) => self.add_caret_vertically(direction),
+            EditCommand::SelectAllOccurrences => {
+                let _ = OccurrencesSelected::from(&mut *self);
+            }
+            EditCommand::CollapseCarets => {
+                let _ = CaretsCollapsed::from(&mut *self);
+            }
+            EditCommand::AddCaretVertically(direction) => {
+                let _ = VerticalCaretAdded::from((&mut *self, direction));
+            }
         }
 
         EditOutcome {

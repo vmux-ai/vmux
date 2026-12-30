@@ -258,7 +258,7 @@ fn scroll(
     }
     edit.core.viewport.top_row = vp.top_row;
     if crate::host::viewport::ScrolledCursorMoved::from((&*vp, &mut edit)).0 {
-        commands.trigger(CursorRenderRequest::new(entity));
+        commands.trigger(CursorRenderRequest::from(entity));
     }
     commands.trigger(ViewportRenderRequest::new(entity));
 }
@@ -320,7 +320,7 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Commands) {
@@ -344,7 +344,7 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Commands) {
@@ -368,7 +368,7 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn toggle_recursive(
@@ -396,7 +396,7 @@ fn toggle_recursive(
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: Commands) {
@@ -420,7 +420,7 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut commands: Commands) {
@@ -444,5 +444,5 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }

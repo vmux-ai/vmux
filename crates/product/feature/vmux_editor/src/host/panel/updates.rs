@@ -2,7 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget};
 
-use super::{CompletionResult, CompletionSource, FilePanel, FilePanelSource, ReferencesResult};
+use super::{
+    CompletionProjected, CompletionResult, CompletionSource, FilePanel, FilePanelSource,
+    ReferencesResult,
+};
 use crate::edit::buffer::TextBuffer;
 use crate::edit::document::Carets;
 use crate::host::editor::{EditReadOnly, Editor, FileView};
@@ -34,7 +37,8 @@ fn receive_completion(
         replace_from_col: event.replace_from_col,
         line: event.line,
     };
-    let content = source.content(&edit);
+    let mut content = None;
+    let _ = CompletionProjected::from((&source, &edit, &mut content));
     panel.origin = event.origin;
     panel.source = FilePanelSource::Completion;
     panel.completion = Some(source);
@@ -100,7 +104,8 @@ fn refresh_changed(
         let Some(source) = panel.completion.as_ref() else {
             continue;
         };
-        let content = source.content(&edit);
+        let mut content = None;
+        let _ = CompletionProjected::from((source, &edit, &mut content));
         let last_index = match content.as_ref() {
             Some(FilePanelContent::References { items }) => items.len().saturating_sub(1) as u32,
             Some(FilePanelContent::Completion { items, .. }) => {

@@ -169,60 +169,87 @@ impl From<Entity> for EditorCodeActionRequest {
     }
 }
 
-impl EditReadOnlyItem<'_, '_> {
-    fn from_char_col(line: u32, line_text: String, char_col: usize) -> (u32, u32, usize, String) {
+struct LspPosition {
+    line: u32,
+    utf16_col: u32,
+    char_col: usize,
+    line_text: String,
+}
+
+impl From<(u32, String, usize)> for LspPosition {
+    fn from((line, line_text, char_col): (u32, String, usize)) -> Self {
         let char_col = char_col.min(line_text.chars().count());
         let text = LspLine::new(line_text);
-        (line, text.utf16_col(char_col as u32), char_col, text.into())
+        let utf16_col = text.utf16_col(char_col as u32);
+        Self {
+            line,
+            utf16_col,
+            char_col,
+            line_text: text.into(),
+        }
     }
+}
 
-    fn word_start_col(line_text: &str, char_col: usize) -> u32 {
+impl From<(&EditReadOnlyItem<'_, '_>, u32, usize)> for LspPosition {
+    fn from((edit, line, char_col): (&EditReadOnlyItem<'_, '_>, u32, usize)) -> Self {
+        let line = line.min(LineCount::from(&edit.core.buffer.rope).0.saturating_sub(1) as u32);
+        let line_text = LineSlice::from((&edit.core.buffer.rope, line as usize))
+            .0
+            .into_iter()
+            .filter(|character| *character != '\n' && *character != '\r')
+            .collect();
+        Self::from((line, line_text, char_col))
+    }
+}
+
+impl From<(&EditReadOnlyItem<'_, '_>, u32, u32)> for LspPosition {
+    fn from((edit, line, cell): (&EditReadOnlyItem<'_, '_>, u32, u32)) -> Self {
+        let line = line.min(LineCount::from(&edit.core.buffer.rope).0.saturating_sub(1) as u32);
+        let line_text: String = LineSlice::from((&edit.core.buffer.rope, line as usize))
+            .0
+            .into_iter()
+            .filter(|character| *character != '\n' && *character != '\r')
+            .collect();
+        let char_col = DisplayCells::from(line_text.as_str()).char_at(cell);
+        Self::from((line, line_text, char_col))
+    }
+}
+
+impl From<&EditReadOnlyItem<'_, '_>> for LspPosition {
+    fn from(edit: &EditReadOnlyItem<'_, '_>) -> Self {
+        let head = edit.core.primary().head;
+        let crate::host::edit::buffer::BufferCoords(line, char_col) =
+            crate::host::edit::buffer::BufferCoords::from((edit.core.buffer, head));
+        Self::from((edit, line as u32, char_col))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct WordStartCol(u32);
+
+impl From<(&str, usize)> for WordStartCol {
+    fn from((line_text, char_col): (&str, usize)) -> Self {
         let chars: Vec<char> = line_text.chars().collect();
         let mut start = char_col.min(chars.len());
         while start > 0 && (chars[start - 1].is_alphanumeric() || chars[start - 1] == '_') {
             start -= 1;
         }
-        start as u32
+        Self(start as u32)
     }
+}
 
-    fn word_at(line_text: &str, char_col: usize) -> String {
+#[derive(Clone, Copy)]
+struct IdentifierSpan(usize, usize);
+
+impl From<(&str, usize)> for IdentifierSpan {
+    fn from((line_text, char_col): (&str, usize)) -> Self {
         let chars: Vec<char> = line_text.chars().collect();
-        let start = Self::word_start_col(line_text, char_col) as usize;
+        let start = WordStartCol::from((line_text, char_col)).0 as usize;
         let mut end = char_col.min(chars.len());
         while end < chars.len() && (chars[end].is_alphanumeric() || chars[end] == '_') {
             end += 1;
         }
-        chars[start..end].iter().collect()
-    }
-
-    fn caret_lsp_position(&self) -> (u32, u32, usize, String) {
-        let head = self.core.primary().head;
-        let (line, char_col) = {
-            let crate::host::edit::buffer::BufferCoords(line, col) =
-                crate::host::edit::buffer::BufferCoords::from((self.core.buffer, head));
-            (line, col)
-        };
-        self.lsp_position_at_char(line as u32, char_col)
-    }
-
-    fn lsp_position_at_cell(&self, line: u32, cell: u32) -> (u32, u32, usize, String) {
-        let line = line.min(LineCount::from(&self.core.buffer.rope).0.saturating_sub(1) as u32);
-        let line_text = self.line_text(line);
-        let char_col = DisplayCells::from(line_text.as_str()).char_at(cell);
-        Self::from_char_col(line, line_text, char_col)
-    }
-
-    fn lsp_position_at_char(&self, line: u32, char_col: usize) -> (u32, u32, usize, String) {
-        let line = line.min(LineCount::from(&self.core.buffer.rope).0.saturating_sub(1) as u32);
-        Self::from_char_col(line, self.line_text(line), char_col)
-    }
-
-    fn line_text(&self, line: u32) -> String {
-        LineSlice::from((&self.core.buffer.rope, line as usize))
-            .0
-            .into_iter()
-            .filter(|character| *character != '\n' && *character != '\r')
-            .collect()
+        Self(start, end)
     }
 }
 
@@ -312,10 +339,14 @@ mod tests {
     #[test]
     fn rename_prefill_is_the_identifier_around_the_caret() {
         let text = "let some_name = 1;";
+        let slice = |col: usize| -> String {
+            let IdentifierSpan(start, end) = IdentifierSpan::from((text, col));
+            text.chars().skip(start).take(end - start).collect()
+        };
 
-        assert_eq!(EditReadOnlyItem::word_at(text, 8), "some_name");
-        assert_eq!(EditReadOnlyItem::word_at(text, 4), "some_name");
-        assert_eq!(EditReadOnlyItem::word_at(text, 13), "some_name");
-        assert_eq!(EditReadOnlyItem::word_at(text, 14), "");
+        assert_eq!(slice(8), "some_name");
+        assert_eq!(slice(4), "some_name");
+        assert_eq!(slice(13), "some_name");
+        assert_eq!(slice(14), "");
     }
 }

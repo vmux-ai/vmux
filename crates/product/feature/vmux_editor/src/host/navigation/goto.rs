@@ -187,7 +187,7 @@ fn resume(
             .entity(request.entity)
             .insert(Dirty::<crate::host::explorer::OutlineRows>::new());
     }
-    commands.trigger(crate::host::status::DocumentRenderRequest::new(
+    commands.trigger(crate::host::status::DocumentRenderRequest::from(
         request.entity,
     ));
 }
@@ -337,7 +337,7 @@ fn apply(
             }
             edit.core.viewport.top_row = viewport.top_row;
             commands.trigger(ViewportRenderRequest::new(goto.entity));
-            commands.trigger(CursorRenderRequest::new(goto.entity));
+            commands.trigger(CursorRenderRequest::from(goto.entity));
             continue;
         }
         commands.trigger(FileNavigateRequest::new(goto.entity, goto.path.clone(), 0));
@@ -391,7 +391,7 @@ fn apply_pending(
             }];
         }
         commands.trigger(ViewportRenderRequest::new(entity));
-        commands.trigger(CursorRenderRequest::new(entity));
+        commands.trigger(CursorRenderRequest::from(entity));
         commands.entity(entity).remove::<PendingGoto>();
     }
 }

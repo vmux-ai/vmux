@@ -41,6 +41,8 @@ pub(crate) mod input;
 #[cfg(test)]
 mod tests;
 
+pub(crate) struct CaretToggled;
+
 pub(super) struct EditorPlugin;
 
 impl Plugin for EditorPlugin {
@@ -289,7 +291,7 @@ fn reapply_keymap_on_change(
             edit.core.set_mode(next.initial_mode());
         }
         if viewport.is_some() {
-            commands.trigger(CursorRenderRequest::new(entity));
+            commands.trigger(CursorRenderRequest::from(entity));
         }
     }
 }
@@ -469,7 +471,7 @@ fn file_find_request(
             },
         ));
     }
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn file_pointer(
@@ -488,12 +490,12 @@ fn file_pointer(
     let col = edit.core.char_at_cell(p.line as usize, p.col);
     let at = BufferOffset::from((&edit.core.buffer, BufferCoords(p.line as usize, col))).0;
     if p.add {
-        edit.core.toggle_caret(at);
+        let _ = CaretToggled::from((&mut edit.core, at));
     } else if p.extend {
         let anchor = edit.core.primary().anchor;
         edit.core.carets.selections = vec![Selection { anchor, head: at }];
     } else {
-        edit.core.collapse_carets();
+        let _ = document::CaretsCollapsed::from(&mut edit.core);
         edit.core.set_caret(at);
     }
     if let Some(mode) = match (keymap.0, p.extend, edit.core.mode.value) {
@@ -506,7 +508,7 @@ fn file_pointer(
     if ParsedNote::supports(&edit.core.buffer.path) {
         commands.entity(entity).remove::<NoteSent>();
     }
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn document_key(

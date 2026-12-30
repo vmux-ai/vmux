@@ -12,10 +12,10 @@ use vmux_lsp::Lookup;
 use super::{
     EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,
     EditorFormatSelectionRequest, EditorImplementationRequest, EditorRenameRequest,
-    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed,
+    EditorTypeDefinitionRequest, FileRenamePrompt, LspChangeElapsed, LspPosition, WordStartCol,
 };
 use crate::event::*;
-use crate::host::editor::{EditReadOnly, EditReadOnlyItem, FileView};
+use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::markdown::ParsedNote;
 use crate::lsp::manager::{
     BuiltLspRequest, CapturedBuffers, LspRequestInput, LspSynced, OpenDocParent, ReqKind,
@@ -72,7 +72,7 @@ fn request_hover(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, char_col, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let pos = LspPosition::from((&edit, request.line, request.col));
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -81,10 +81,10 @@ fn request_hover(
         unsent,
         lookup: &lookup,
         method: "textDocument/hover",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Hover {
-            line,
-            col: char_col as u32,
+            line: pos.line,
+            col: pos.char_col as u32,
         },
         buffers: None,
     })
@@ -116,7 +116,7 @@ fn request_definition(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let pos = LspPosition::from((&edit, request.line, request.col));
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -125,7 +125,7 @@ fn request_definition(
         unsent,
         lookup: &lookup,
         method: "textDocument/definition",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Definition,
         buffers: None,
     })
@@ -277,9 +277,7 @@ fn request_rename(
     let Some(root) = lookup.key(core.server).map(|key| key.root.clone()) else {
         return;
     };
-    let (line, utf16_col, _, _) = row
-        .editor
-        .lsp_position_at_char(request.line, request.col as usize);
+    let pos = LspPosition::from((&row.editor, request.line, request.col as usize));
     let buffers = CapturedBuffers::from((core.server, &views, &documents)).0;
     if let Some(pending) = BuiltLspRequest::from(LspRequestInput {
         entity,
@@ -290,7 +288,7 @@ fn request_rename(
         lookup: &lookup,
         method: "textDocument/rename",
         extra: serde_json::json!({
-            "position": { "line": line, "character": utf16_col },
+            "position": { "line": pos.line, "character": pos.utf16_col },
             "newName": &request.new_name,
         }),
         kind: ReqKind::Rename { root },
@@ -343,7 +341,7 @@ fn request_references(
     let Ok((edit, synced, unsent)) = views.get(entity) else {
         return;
     };
-    let (line, utf16_col, _, _) = edit.lsp_position_at_cell(request.line, request.col);
+    let pos = LspPosition::from((&edit, request.line, request.col));
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -353,7 +351,7 @@ fn request_references(
         lookup: &lookup,
         method: "textDocument/references",
         extra: serde_json::json!({
-            "position": { "line": line, "character": utf16_col },
+            "position": { "line": pos.line, "character": pos.utf16_col },
             "context": { "includeDeclaration": true },
         }),
         kind: ReqKind::References,
@@ -399,8 +397,7 @@ fn request_completion(
         });
         return;
     }
-    let (line, utf16_col, char_col, line_text) =
-        edit.lsp_position_at_cell(request.line, request.col);
+    let pos = LspPosition::from((&edit, request.line, request.col));
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
@@ -409,10 +406,10 @@ fn request_completion(
         unsent,
         lookup: &lookup,
         method: "textDocument/completion",
-        extra: serde_json::json!({ "position": { "line": line, "character": utf16_col } }),
+        extra: serde_json::json!({ "position": { "line": pos.line, "character": pos.utf16_col } }),
         kind: ReqKind::Completion {
-            line,
-            replace_from_col: EditReadOnlyItem::word_start_col(&line_text, char_col),
+            line: pos.line,
+            replace_from_col: WordStartCol::from((pos.line_text.as_str(), pos.char_col)).0,
         },
         buffers: None,
     })

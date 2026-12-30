@@ -146,7 +146,7 @@ fn putting_in_normal_mode_lands_on_the_last_pasted_character() {
     c.mode.value = EditMode::Normal;
     c.registers
         .slots
-        .insert(Registers::UNNAMED, RegisterValue::charwise("XY"));
+        .insert(Registers::UNNAMED, RegisterValue::from("XY"));
     c.set_caret(0);
     c.apply(Fixture::put(false));
 
@@ -223,7 +223,7 @@ fn backspace_restores_what_this_caret_overtyped() {
 fn collapsing_keeps_the_caret_placed_last_even_when_it_sorts_first() {
     let mut c_fixture = Fixture::multi_caret("abcdef\n", &[4, 1]);
     let mut c = c_fixture.core();
-    c.collapse_carets();
+    let _ = CaretsCollapsed::from(&mut c);
     assert_eq!(Fixture::heads(&c), vec![1]);
 }
 
@@ -268,9 +268,9 @@ fn adding_a_caret_past_the_last_row_adds_nothing() {
 fn untoggling_an_earlier_caret_does_not_move_which_one_is_active() {
     let mut c_fixture = Fixture::multi_caret("abcdef\n", &[1, 5, 3]);
     let mut c = c_fixture.core();
-    c.toggle_caret(1);
+    let _ = CaretToggled::from((&mut c, 1));
     assert_eq!(Fixture::heads(&c), vec![3, 5]);
-    c.collapse_carets();
+    let _ = CaretsCollapsed::from(&mut c);
     assert_eq!(
         Fixture::heads(&c),
         vec![3],
@@ -322,7 +322,7 @@ fn a_caret_that_runs_into_another_is_merged_away() {
 fn toggling_an_existing_caret_takes_it_away() {
     let mut c_fixture = Fixture::multi_caret("abcdef\n", &[1, 3]);
     let mut c = c_fixture.core();
-    c.toggle_caret(3);
+    let _ = CaretToggled::from((&mut c, 3));
     assert_eq!(c.caret_count(), 1);
     assert_eq!(Fixture::heads(&c), vec![1]);
 }
@@ -332,7 +332,7 @@ fn the_last_caret_cannot_be_removed() {
     let mut c_fixture = Fixture::new("abc\n");
     let mut c = c_fixture.core();
     c.set_caret(1);
-    c.toggle_caret(1);
+    let _ = CaretToggled::from((&mut c, 1));
     assert_eq!(c.caret_count(), 1, "a buffer with no caret has no meaning");
 }
 
@@ -340,7 +340,7 @@ fn the_last_caret_cannot_be_removed() {
 fn collapsing_leaves_the_caret_the_user_last_placed() {
     let mut c_fixture = Fixture::multi_caret("aa\nbb\ncc\n", &[0, 3, 6]);
     let mut c = c_fixture.core();
-    c.collapse_carets();
+    let _ = CaretsCollapsed::from(&mut c);
     assert_eq!(c.caret_count(), 1);
 }
 

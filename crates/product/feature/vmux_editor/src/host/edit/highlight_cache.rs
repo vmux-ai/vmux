@@ -24,10 +24,16 @@ pub struct HighlightCache {
 
 impl HighlightCache {
     pub fn new(path: &Path) -> Self {
-        Self::new_with_scheme(path, true)
+        Self::from((path, true))
     }
 
-    pub fn new_with_scheme(path: &Path, dark: bool) -> Self {
+    pub fn plain(path: &Path) -> Self {
+        PlainHighlightCache::from((path, true)).0
+    }
+}
+
+impl From<(&Path, bool)> for HighlightCache {
+    fn from((path, dark): (&Path, bool)) -> Self {
         let syntax = Highlighter::syntax(path);
         let language = if path
             .extension()
@@ -49,16 +55,16 @@ impl HighlightCache {
             plain: false,
         }
     }
+}
 
-    pub fn plain(path: &Path) -> Self {
-        Self::plain_with_scheme(path, true)
-    }
+pub(crate) struct PlainHighlightCache(pub(crate) HighlightCache);
 
-    pub fn plain_with_scheme(path: &Path, dark: bool) -> Self {
-        Self {
+impl From<(&Path, bool)> for PlainHighlightCache {
+    fn from((path, dark): (&Path, bool)) -> Self {
+        Self(HighlightCache {
             plain: true,
-            ..Self::new_with_scheme(path, dark)
-        }
+            ..HighlightCache::from((path, dark))
+        })
     }
 }
 
@@ -272,8 +278,8 @@ mod tests {
 
     #[test]
     fn switching_color_scheme_recolors_cached_lines_without_shared_globals() {
-        let mut dark = HighlightCache::new_with_scheme(Path::new("a.rs"), true);
-        let mut light = HighlightCache::new_with_scheme(Path::new("a.rs"), false);
+        let mut dark = HighlightCache::from((Path::new("a.rs"), true));
+        let mut light = HighlightCache::from((Path::new("a.rs"), false));
         let r = Rope::from("fn main() {}\n");
         let dark_before = HighlightedLines::from((&mut dark, &r, 0, 1)).0;
         let light_before = HighlightedLines::from((&mut light, &r, 0, 1)).0;

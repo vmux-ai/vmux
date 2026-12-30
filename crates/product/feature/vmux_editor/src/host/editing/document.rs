@@ -8,7 +8,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 pub(crate) use commands::{
-    AddCaretRequest, CompletionInsertRequest, ReshapeRequest, SelectOccurrencesRequest,
+    AddCaretRequest, CaretsCollapsed, CompletionInsertRequest, ObjectSelected, OccurrencesSelected,
+    ReshapeRequest, SelectOccurrencesRequest, VerticalCaretAdded,
 };
 pub(super) use commands::{
     BeginBlockInsertRequest, ChangeRequest, CollapseCaretsRequest, CommittedTextRequest,
@@ -25,7 +26,9 @@ pub(super) use text::{
     InsertTabRequest, JoinLinesRequest, OpenLineRequest, OvertypeTextRequest, PutRequest,
     ReplaceCharRequest,
 };
-pub(crate) use text::{InsertTextRequest, OperatorRequest, ReplaceTextRequest};
+pub(crate) use text::{
+    InsertTextRequest, LineOpened, LinesJoined, OperatorRequest, ReplaceTextRequest,
+};
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_git::RepoInfoCache;
 
@@ -193,7 +196,7 @@ where
                 core.registers.clipboard_shadow.clone_from(&text);
                 core.registers
                     .slots
-                    .insert(Registers::UNNAMED, RegisterValue::charwise(text));
+                    .insert(Registers::UNNAMED, RegisterValue::from(text));
             }
             let accepted_text = self.accepted_text.as_deref();
             if let Some(text) = accepted_text

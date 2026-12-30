@@ -252,6 +252,12 @@ fn on_replace_char(trigger: On<ReplaceCharRequest>, mut commands: Commands) {
     });
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct LinesJoined(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct LineOpened(pub(crate) bool);
+
 fn on_join_lines(trigger: On<JoinLinesRequest>, mut commands: Commands) {
     let event = trigger.event();
     let (count, spaces) = (event.count, event.spaces);
@@ -260,7 +266,9 @@ fn on_join_lines(trigger: On<JoinLinesRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.join_lines(count, spaces),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (LinesJoined::from((core, count, spaces)).0, None)
+        },
     });
 }
 
@@ -272,6 +280,6 @@ fn on_open_line(trigger: On<OpenLineRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.open_line(above),
+        op: move |core: &mut EditCoreItem<'_, '_>| (LineOpened::from((core, above)).0, None),
     });
 }

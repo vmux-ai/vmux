@@ -198,7 +198,7 @@ fn project(
         binding.revision = revision;
         binding.initialized = true;
         commands.trigger(ViewportRenderRequest::new(entity));
-        commands.trigger(CursorRenderRequest::new(entity));
+        commands.trigger(CursorRenderRequest::from(entity));
     }
 }
 

@@ -16,20 +16,12 @@ impl RemoteAppPaths {
         Self { root }
     }
 
-    pub fn data_dir(&self) -> PathBuf {
-        self.root.clone()
-    }
-
     pub fn log_dir(&self) -> PathBuf {
         self.root.join("logs")
     }
 
     pub fn pairing_file(&self) -> PathBuf {
         self.root.join("pairing.ron")
-    }
-
-    pub fn legacy_pairing_file(&self) -> PathBuf {
-        self.root.join("pairing.json")
     }
 
     pub fn panic_log(&self) -> PathBuf {
@@ -46,15 +38,11 @@ mod tests {
     #[test]
     fn remote_app_paths_nest_under_data_dir() {
         let paths = RemoteAppPaths::at(PathBuf::from("/tmp/Vmux Remote"));
-        assert_eq!(paths.data_dir(), PathBuf::from("/tmp/Vmux Remote"));
+        assert_eq!(paths.root, PathBuf::from("/tmp/Vmux Remote"));
         assert_eq!(paths.log_dir(), PathBuf::from("/tmp/Vmux Remote/logs"));
         assert_eq!(
             paths.pairing_file(),
             PathBuf::from("/tmp/Vmux Remote/pairing.ron")
-        );
-        assert_eq!(
-            paths.legacy_pairing_file(),
-            PathBuf::from("/tmp/Vmux Remote/pairing.json")
         );
         assert_eq!(
             paths.panic_log(),
@@ -66,7 +54,7 @@ mod tests {
     #[test]
     fn current_uses_product_remote_data_name_under_application_support() {
         if let Some(paths) = RemoteAppPaths::current() {
-            assert!(paths.data_dir().ends_with(
+            assert!(paths.root.ends_with(
                 PathBuf::from("Library/Application Support").join(Product::remote_data_name())
             ));
         }
