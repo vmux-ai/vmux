@@ -1,12 +1,13 @@
 use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::Child;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
@@ -51,8 +52,21 @@ impl Plugin for SimulatorMediaJobsPlugin {
 
 #[derive(Component, Clone)]
 pub(super) struct PendingStopRecording {
-    pub(super) handle: Arc<Mutex<Option<Child>>>,
+    pub(super) handle: Arc<AsyncChannel<Child>>,
     pub(super) verify_output: Option<PathBuf>,
+}
+
+impl From<(Option<Child>, Option<PathBuf>)> for PendingStopRecording {
+    fn from((child, verify_output): (Option<Child>, Option<PathBuf>)) -> Self {
+        let (sender, receiver) = ChannelSender::bounded(1);
+        if let Some(child) = child {
+            let _ = sender.send(child);
+        }
+        Self {
+            handle: Arc::new(receiver),
+            verify_output,
+        }
+    }
 }
 
 #[derive(Component, Clone)]
@@ -125,8 +139,7 @@ fn submit_stop_recording(
             Lane::Process,
             move |_| {
                 let result = (|| -> Result<(), String> {
-                    let Some(mut child) = job.handle.lock().ok().and_then(|mut guard| guard.take())
-                    else {
+                    let Some(mut child) = job.handle.try_recv() else {
                         return if job.verify_output.is_some() {
                             Err("simulator recording handle already closed".to_string())
                         } else {

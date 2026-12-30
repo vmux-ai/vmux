@@ -7,6 +7,5 @@ crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownPlugin
 crates/sdk/vmux_flag/src/clock.rs|ClockPlugin
 crates/sdk/vmux_sdk/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_time/src/lib.rs|TimePlugin
-crates/sdk/vmux_tool/src/storage/file.rs|FileReadPlugin
 crates/sdk/vmux_ui/src/tui/render/effects.rs|TuiEffectsPlugin
 crates/sdk/vmux_ui/src/widgets/kanban.rs|KanbanPlugin

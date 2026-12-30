@@ -6,7 +6,9 @@ use vmux_api::mcp::{
     McpServerEntry, McpServerOperation, McpServerPending, McpServerResult, McpServerStatus,
     McpServersUiState,
 };
-use vmux_ecs::{EntityTarget, OperationRetained, OperationTarget, UiIpcReady, UiStateWrite};
+use vmux_ecs::{
+    Active, EntityTarget, OperationRetained, OperationTarget, UiIpcReady, UiStateWrite,
+};
 use vmux_feature::manifest::FeatureManifest;
 
 use super::snapshot::{SnapshotContext, SnapshotSet};
@@ -76,8 +78,7 @@ fn retire(
         ),
         (
             With<McpConnectionOperation>,
-            Without<auth::Active>,
-            Without<remove::Active>,
+            Without<Active>,
             Without<PendingMcpOperation>,
         ),
     >,

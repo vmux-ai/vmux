@@ -1,6 +1,4 @@
 #[cfg(feature = "host")]
-use std::mem;
-#[cfg(feature = "host")]
 use std::sync::atomic::Ordering;
 
 #[cfg(feature = "host")]
@@ -105,18 +103,12 @@ fn receive_wheel(
     clock: Option<Res<Clock>>,
     mut inputs: MessageWriter<NativeWheelInput>,
 ) {
-    let (lost, pending) = {
-        let mut pending = inbox
-            .queue
-            .pending
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let lost = inbox.queue.lost.swap(false, Ordering::SeqCst);
-        if lost {
-            pending.clear();
-        }
-        (lost, mem::take(&mut *pending))
-    };
+    let mut pending = inbox.queue.receiver.drain();
+    let lost = inbox.queue.lost.swap(false, Ordering::SeqCst);
+    if lost {
+        pending.clear();
+        let _ = inbox.queue.receiver.drain();
+    }
     if lost {
         let at = clock
             .as_deref()

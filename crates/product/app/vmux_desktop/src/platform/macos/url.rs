@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
+use std::rc::Rc;
+use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -73,15 +75,15 @@ fn drain(handler: Option<NonSend<MacOsUrlHandler>>, mut opened: MessageWriter<Ex
 }
 
 struct UrlBuffer {
-    queue: Arc<Mutex<VecDeque<String>>>,
-    proxy: Arc<Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    queue: Rc<RefCell<VecDeque<String>>>,
+    proxy: Rc<RefCell<Option<Arc<dyn Fn() + Send + Sync>>>>,
 }
 
 impl Default for UrlBuffer {
     fn default() -> Self {
         Self {
-            queue: Arc::new(Mutex::new(VecDeque::new())),
-            proxy: Arc::new(Mutex::new(None)),
+            queue: Rc::new(RefCell::new(VecDeque::new())),
+            proxy: Rc::new(RefCell::new(None)),
         }
     }
 }
@@ -89,8 +91,8 @@ impl Default for UrlBuffer {
 impl Clone for UrlBuffer {
     fn clone(&self) -> Self {
         Self {
-            queue: Arc::clone(&self.queue),
-            proxy: Arc::clone(&self.proxy),
+            queue: Rc::clone(&self.queue),
+            proxy: Rc::clone(&self.proxy),
         }
     }
 }
@@ -98,7 +100,8 @@ impl Clone for UrlBuffer {
 impl Extend<String> for UrlBuffer {
     fn extend<T: IntoIterator<Item = String>>(&mut self, iter: T) {
         let mut pushed = false;
-        if let Ok(mut queue) = self.queue.lock() {
+        {
+            let mut queue = self.queue.borrow_mut();
             for url in iter {
                 if url.is_empty() {
                     continue;
@@ -110,7 +113,7 @@ impl Extend<String> for UrlBuffer {
                 pushed = true;
             }
         }
-        if pushed && let Some(wake) = self.proxy.lock().ok().and_then(|guard| guard.clone()) {
+        if pushed && let Some(wake) = self.proxy.borrow().clone() {
             wake();
         }
     }
@@ -121,14 +124,8 @@ impl Extend<Arc<dyn Fn() + Send + Sync>> for UrlBuffer {
         let Some(wake) = iter.into_iter().last() else {
             return;
         };
-        if let Ok(mut guard) = self.proxy.lock() {
-            *guard = Some(Arc::clone(&wake));
-        }
-        let has_pending = self
-            .queue
-            .lock()
-            .ok()
-            .is_some_and(|queue| !queue.is_empty());
+        *self.proxy.borrow_mut() = Some(Arc::clone(&wake));
+        let has_pending = !self.queue.borrow().is_empty();
         if has_pending {
             wake();
         }
@@ -137,10 +134,7 @@ impl Extend<Arc<dyn Fn() + Send + Sync>> for UrlBuffer {
 
 impl From<&UrlBuffer> for Vec<String> {
     fn from(buffer: &UrlBuffer) -> Self {
-        let Ok(mut queue) = buffer.queue.lock() else {
-            return Self::new();
-        };
-        queue.drain(..).collect()
+        buffer.queue.borrow_mut().drain(..).collect()
     }
 }
 

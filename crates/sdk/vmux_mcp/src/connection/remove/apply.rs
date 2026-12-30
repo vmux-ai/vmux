@@ -1,12 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, OperationCompleted, TaskError};
+use vmux_ecs::{Active, IoTask, OperationCompleted, TaskError};
 
 use super::super::auth::{Credentials, Source};
 use super::super::{McpCatalogServer, McpCompletion};
 use super::{
-    Active, ActiveIdle, Credential, CredentialLease, CredentialRemoved, CredentialRestored,
-    Failure, Manifest, Phase, PhaseState, Stage,
+    ActiveIdle, Credential, CredentialLease, CredentialRemoved, CredentialRestored, Failure,
+    Manifest, Phase, PhaseState, Stage,
 };
 use crate::mcp_config::{McpConfigStore, McpConfigWritten};
 use vmux_tool::state::Provider;

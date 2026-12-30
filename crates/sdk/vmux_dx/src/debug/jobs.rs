@@ -2,8 +2,8 @@ use std::fs::Metadata;
 use std::path::PathBuf;
 use std::process::{Child, Output};
 use std::str;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::task::Waker;
 use std::thread;
 use std::time::Duration;
@@ -152,27 +152,25 @@ impl Drop for CleanupData {
 
 #[derive(Component)]
 pub struct PendingReap {
-    pub(super) data: Arc<Mutex<Option<CleanupData>>>,
+    pub(super) data: Arc<AsyncChannel<CleanupData>>,
     flight: Arc<AtomicBool>,
 }
 
 impl From<CleanupData> for PendingReap {
     fn from(data: CleanupData) -> Self {
+        let flight = data.retained.route.flight.clone();
+        let (sender, receiver) = ChannelSender::bounded(1);
+        let _ = sender.send(data);
         Self {
-            flight: data.retained.route.flight.clone(),
-            data: Arc::new(Mutex::new(Some(data))),
+            flight,
+            data: Arc::new(receiver),
         }
     }
 }
 
 impl Drop for PendingReap {
     fn drop(&mut self) {
-        let data = self
-            .data
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        drop(data);
+        drop(self.data.try_recv());
         while !self.flight.load(Ordering::Acquire) {
             thread::park_timeout(Duration::from_millis(10));
         }

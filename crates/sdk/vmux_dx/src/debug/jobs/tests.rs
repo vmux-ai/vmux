@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::task::{Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -284,11 +284,10 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .expect("discarded process must request cleanup");
     let request = PendingReap::from(data);
     let pool = BlockingPool::new("cleanup-fixture", 1, 1);
-    let state = request.data.clone();
+    let state = Arc::clone(&request.data);
     let mut running = pool
         .try_spawn(None, move || {
-            let data = state.lock().unwrap().take();
-            drop(data);
+            drop(state.try_recv());
         })
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

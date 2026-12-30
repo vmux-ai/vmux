@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
@@ -161,13 +163,9 @@ fn reap(
     mut commands: Commands,
 ) {
     for (entity, request) in &pending {
-        let state = request.data.clone();
+        let state = Arc::clone(&request.data);
         if let Ok(task) = runtime.try_spawn(Lane::Process, Some(wake.0.clone()), move || {
-            let data = state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .take();
-            drop(data);
+            drop(state.try_recv());
         }) {
             commands.entity(entity).insert(Reaping(task));
         }

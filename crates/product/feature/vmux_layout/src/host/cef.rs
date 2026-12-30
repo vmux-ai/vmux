@@ -6,6 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
+use vmux_api::annotation::AnnotationUiState;
 use vmux_cef::core::prelude::WebviewCefStateEvent;
 use vmux_cef::prelude::*;
 use vmux_contract::Url;
@@ -29,7 +30,7 @@ pub struct LayoutCefBundle {
     pub ui_state: crate::LayoutUiStateUpdates,
     pub reload_revision: ReloadRevision,
     pub dismiss_revision: crate::overlay::LayoutOverlayDismissRevision,
-    pub annotation_ui_state: vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
+    pub annotation_ui_state: vmux_ecs::UiState<AnnotationUiState>,
     pub overlay_slots: vmux_page::LayoutOverlaySlots,
     pub node: Node,
     pub transform: Transform,
@@ -82,10 +83,7 @@ impl Plugin for LayoutCefPlugin {
             .register_required_components::<LayoutCef, crate::LayoutUiStateUpdates>()
             .register_required_components::<LayoutCef, ReloadRevision>()
             .register_required_components::<LayoutCef, crate::overlay::LayoutOverlayDismissRevision>()
-            .register_required_components::<
-                LayoutCef,
-                vmux_ecs::UiState<vmux_api::annotation::AnnotationUiState>,
-            >()
+            .register_required_components::<LayoutCef, vmux_ecs::UiState<AnnotationUiState>>()
             .register_required_components::<LayoutCef, vmux_page::LayoutOverlaySlots>()
             .configure_sets(
             Update,

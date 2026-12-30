@@ -1,10 +1,11 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
+use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake, TaskError};
 
 use crate::{Store, ToolsManifest};
-pub use file::{FileReadOutcome, PendingFileRead};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
 pub(crate) use local_fs::IoFs;
 pub use local_fs::LocalFs;
@@ -13,7 +14,6 @@ pub use write::{
     BrewfileTemplate, ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
 };
 
-mod file;
 mod io;
 mod legacy;
 mod local_fs;
@@ -34,8 +34,7 @@ impl Plugin for StoragePlugin {
             IoTaskPlugin::<io::Brewfile>::default(),
             IoTaskPlugin::<io::ManifestWritten>::default(),
             IoTaskPlugin::<io::BrewfileWritten>::default(),
-            IoTaskPlugin::<file::FileBytes>::default(),
-            file::FileReadPlugin,
+            IoTaskPlugin::<FileBytes>::default(),
             migration::MigrationPlugin,
             read::ReadPlugin,
             write::WritePlugin,
@@ -45,10 +44,25 @@ impl Plugin for StoragePlugin {
             Update,
             (read::ReadSet, write::WriteSet).after(crate::ToolTaskSet::Start),
         )
-        .add_systems(Update, admit.before(read::ReadSet).before(write::WriteSet))
+        .add_systems(
+            Update,
+            (
+                admit.before(read::ReadSet).before(write::WriteSet),
+                read_file,
+            ),
+        )
         .add_systems(PostUpdate, wake);
     }
 }
+
+#[derive(Component)]
+pub struct PendingFileRead(pub PathBuf);
+
+#[derive(Component)]
+pub struct FileReadOutcome(pub Result<String, String>);
+
+#[derive(Component)]
+struct FileBytes(String);
 
 #[derive(Component, Clone)]
 pub struct StoreLease {
@@ -75,7 +89,7 @@ struct Idle {
     _brewfile: Without<IoTask<io::Brewfile>>,
     _manifest_written: Without<IoTask<io::ManifestWritten>>,
     _brewfile_written: Without<IoTask<io::BrewfileWritten>>,
-    _file_bytes: Without<IoTask<file::FileBytes>>,
+    _file_bytes: Without<IoTask<FileBytes>>,
 }
 
 #[derive(Component)]
@@ -152,5 +166,40 @@ fn wake(
         && let Some(wake) = wake
     {
         wake.0.wake_by_ref();
+    }
+}
+
+fn read_file(
+    requests: Query<
+        (
+            Entity,
+            &PendingFileRead,
+            Option<&FileBytes>,
+            Option<&TaskError<FileBytes>>,
+        ),
+        Without<IoTask<FileBytes>>,
+    >,
+    mut commands: Commands,
+) {
+    for (entity, request, bytes, error) in &requests {
+        if let Some(bytes) = bytes {
+            commands
+                .entity(entity)
+                .insert(FileReadOutcome(Ok(bytes.0.clone())))
+                .remove::<(PendingFileRead, FileBytes)>();
+        } else if let Some(error) = error {
+            commands
+                .entity(entity)
+                .insert(FileReadOutcome(Err(error.to_string())))
+                .remove::<(PendingFileRead, TaskError<FileBytes>)>();
+        } else {
+            let path = request.0.clone();
+            commands.entity(entity).insert(IoTask::spawn(async move {
+                LocalFs(&path)
+                    .read_bounded_regular_to_string(LocalFs::MAX_CONFIG_READ_BYTES)
+                    .map(FileBytes)
+                    .map_err(|error| error.to_string())
+            }));
+        }
     }
 }
