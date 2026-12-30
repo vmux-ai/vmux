@@ -5,14 +5,17 @@ use std::io::{self, Read};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use tokio::task;
-use vmux_job::process::Reaper;
 use vmux_profile::ServicePaths;
 
-use super::pipe_codec::WindowsNamedPipe;
+use super::super::{
+    ConnectedLocalStream, DetachedServiceChild, EnteredRawStdin, LockedAuthorizationFile,
+    NonblockingLockFlags, RawStdinRead, ServiceLogsExecuted, SocketProbe, StdinIsTty,
+};
+use super::pipe_codec::{WINDOWS_NAMED_PIPE_PREFIX, WindowsNamedPipe};
 use super::startup_spec::{
     CREATE_NO_WINDOW, DETACHED_CREATION_FLAGS, WindowsRunKeyEntry, WindowsStartupSpec,
 };
@@ -93,8 +96,10 @@ impl Drop for RawStdinGuard {
 
 struct WideNullString(Vec<u16>);
 
-impl WideNullString {
-    fn from_str(value: &str) -> io::Result<Self> {
+impl TryFrom<&str> for WideNullString {
+    type Error = io::Error;
+
+    fn try_from(value: &str) -> io::Result<Self> {
         if value.contains('\0') {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -105,17 +110,13 @@ impl WideNullString {
         units.push(0);
         Ok(Self(units))
     }
-
-    fn as_ptr(&self) -> *const u16 {
-        self.0.as_ptr()
-    }
 }
 
 pub(super) struct Win32Process(pub(super) i32);
 
-impl Win32Process {
-    pub(super) fn is_alive(&self) -> bool {
-        let Ok(pid) = u32::try_from(self.0) else {
+impl From<Win32Process> for bool {
+    fn from(process: Win32Process) -> Self {
+        let Ok(pid) = u32::try_from(process.0) else {
             return false;
         };
         if pid == 0 {
@@ -130,15 +131,19 @@ impl Win32Process {
         let ok = unsafe { GetExitCodeProcess(guard.0, &mut exit_code) };
         ok != 0 && exit_code == STILL_ACTIVE
     }
+}
 
-    pub(super) fn terminate(&self) -> io::Result<()> {
-        if self.0 <= 1 {
+impl TryFrom<Win32Process> for () {
+    type Error = io::Error;
+
+    fn try_from(process: Win32Process) -> io::Result<Self> {
+        if process.0 <= 1 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "refusing to signal non-process pid",
             ));
         }
-        let pid = self.0 as u32;
+        let pid = process.0 as u32;
         let raw = unsafe {
             OpenProcess(
                 PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -169,8 +174,12 @@ impl Win32Process {
         }
         Err(error)
     }
+}
 
-    pub(super) fn spawn_detached(binary: &Path) -> io::Result<Child> {
+impl TryFrom<&Path> for DetachedServiceChild {
+    type Error = io::Error;
+
+    fn try_from(binary: &Path) -> io::Result<Self> {
         let log_dir = ServicePaths::log_dir();
         let _ = fs::create_dir_all(&log_dir);
         let stderr = match File::create(ServicePaths::current().log()) {
@@ -180,7 +189,7 @@ impl Win32Process {
                 Stdio::null()
             }
         };
-        let resolved = WindowsStartupSpec::resolve_binary(binary, Path::is_file);
+        let resolved = WindowsStartupSpec::from(("", binary, Path::is_file)).binary;
         let mut command = Command::new(resolved);
         command
             .stdin(Stdio::null())
@@ -188,51 +197,78 @@ impl Win32Process {
             .stderr(stderr)
             .creation_flags(DETACHED_CREATION_FLAGS)
             .spawn()
+            .map(Self)
     }
 }
 
-pub(super) struct Win32NamedPipe(WindowsNamedPipe);
+struct Win32NamedPipe(WindowsNamedPipe);
 
-impl Win32NamedPipe {
-    pub(super) fn from_path(path: &Path) -> io::Result<Self> {
-        WindowsNamedPipe::from_socket_or_pipe(path, ServicePaths::build_profile())
+impl TryFrom<&Path> for Win32NamedPipe {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        WindowsNamedPipe::try_from((path, ServicePaths::build_profile()))
             .map(Self)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
     }
+}
 
-    pub(super) fn is_socket(path: &Path) -> io::Result<Option<bool>> {
-        if WindowsNamedPipe::is_pipe_path(&path.to_string_lossy()) {
-            let pipe = Self::from_path(path)?;
-            let wide = WideNullString::from_str(pipe.0.as_str())?;
-            if unsafe { WaitNamedPipeW(wide.as_ptr(), 0) } != 0 {
-                return Ok(Some(true));
+impl TryFrom<&Win32NamedPipe> for File {
+    type Error = io::Error;
+
+    fn try_from(pipe: &Win32NamedPipe) -> io::Result<Self> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe.0.0.as_str())
+    }
+}
+
+impl TryFrom<&Path> for SocketProbe {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        if path
+            .to_string_lossy()
+            .starts_with(WINDOWS_NAMED_PIPE_PREFIX)
+        {
+            let pipe = Win32NamedPipe::try_from(path)?;
+            let wide = WideNullString::try_from(pipe.0.0.as_str())?;
+            if unsafe { WaitNamedPipeW(wide.0.as_ptr(), 0) } != 0 {
+                return Ok(Self(Some(true)));
             }
             let error = io::Error::last_os_error();
             return match error.raw_os_error() {
-                Some(ERROR_FILE_NOT_FOUND) => Ok(None),
-                Some(ERROR_SEM_TIMEOUT) => Ok(Some(true)),
+                Some(ERROR_FILE_NOT_FOUND) => Ok(Self(None)),
+                Some(ERROR_SEM_TIMEOUT) => Ok(Self(Some(true))),
                 _ => Err(error),
             };
         }
         match fs::symlink_metadata(path) {
-            Ok(_) => Ok(Some(true)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Ok(_) => Ok(Self(Some(true))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error),
         }
     }
+}
 
-    pub(super) fn connect(&self) -> io::Result<File> {
-        OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(self.0.as_str())
+impl TryFrom<&Path> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        File::try_from(&Win32NamedPipe::try_from(path)?).map(Self)
     }
+}
 
-    pub(super) fn connect_timeout(&self, timeout: Duration) -> io::Result<File> {
-        let wide = WideNullString::from_str(self.0.as_str())?;
+impl TryFrom<(&Path, Duration)> for ConnectedLocalStream {
+    type Error = io::Error;
+
+    fn try_from((path, timeout): (&Path, Duration)) -> io::Result<Self> {
+        let pipe = Win32NamedPipe::try_from(path)?;
+        let wide = WideNullString::try_from(pipe.0.0.as_str())?;
         let millis = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1);
         let wait_ms = millis.clamp(1, u32::MAX - 1);
-        if unsafe { WaitNamedPipeW(wide.as_ptr(), wait_ms) } == 0 {
+        if unsafe { WaitNamedPipeW(wide.0.as_ptr(), wait_ms) } == 0 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() == Some(ERROR_SEM_TIMEOUT) {
                 return Err(io::Error::new(
@@ -242,35 +278,26 @@ impl Win32NamedPipe {
             }
             return Err(error);
         }
-        self.connect()
+        File::try_from(&pipe).map(Self)
     }
 }
 
-pub(super) struct Win32FileLock {
-    path: PathBuf,
-}
-
-impl Win32FileLock {
-    pub(super) fn new(path: &Path) -> Self {
-        Self {
-            path: path.to_path_buf(),
-        }
-    }
-
-    pub(super) fn apply_flags(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for NonblockingLockFlags {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        Self(())
     }
+}
 
-    pub(super) fn acquire(&self) -> io::Result<AuthFileLock> {
-        if let Some(parent) = self.path.parent() {
+impl TryFrom<&Path> for LockedAuthorizationFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let parent = self.path.parent().unwrap_or_else(|| Path::new("."));
-        let name = self
-            .path
-            .file_name()
-            .and_then(OsStr::to_str)
-            .unwrap_or("auth");
+        let parent = path.parent().unwrap_or_else(|| Path::new("."));
+        let name = path.file_name().and_then(OsStr::to_str).unwrap_or("auth");
         let lock_path = parent.join(format!(".{name}.lock"));
         let lock_file = OpenOptions::new()
             .create(true)
@@ -287,14 +314,12 @@ impl Win32FileLock {
             ));
         }
         lock_file.lock()?;
-        Ok(AuthFileLock(lock_file))
+        Ok(Self(AuthFileLock(lock_file)))
     }
 }
 
-pub(super) struct Win32Console(isize);
-
-impl Win32Console {
-    pub(super) fn is_tty() -> bool {
+impl From<()> for StdinIsTty {
+    fn from((): ()) -> Self {
         let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
         if stdin.is_null()
@@ -302,15 +327,19 @@ impl Win32Console {
             || (stdin as isize) == INVALID_HANDLE_VALUE
             || (stdout as isize) == INVALID_HANDLE_VALUE
         {
-            return false;
+            return Self(false);
         }
         let (mut in_mode, mut out_mode) = (0u32, 0u32);
-        unsafe {
+        Self(unsafe {
             GetConsoleMode(stdin, &mut in_mode) != 0 && GetConsoleMode(stdout, &mut out_mode) != 0
-        }
+        })
     }
+}
 
-    pub(super) fn enter_raw() -> Result<RawStdinGuard, String> {
+impl TryFrom<()> for EnteredRawStdin {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
         let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         if stdin.is_null() || (stdin as isize) == INVALID_HANDLE_VALUE {
             return Err("cannot acquire Windows console stdin handle".to_string());
@@ -330,67 +359,67 @@ impl Win32Console {
                 io::Error::last_os_error()
             ));
         }
-        Ok(RawStdinGuard {
-            handle: Self(stdin as isize).0,
+        Ok(Self(RawStdinGuard {
+            handle: stdin as isize,
             original_mode,
-        })
+        }))
     }
+}
 
-    pub(super) async fn read_raw(_guard: &RawStdinGuard) -> Option<Vec<u8>> {
-        task::spawn_blocking(|| {
-            let mut buf = [0u8; 256];
-            match io::stdin().read(&mut buf) {
-                Ok(n) if n > 0 => Some(buf[..n].to_vec()),
-                _ => None,
-            }
-        })
-        .await
-        .ok()
-        .flatten()
+impl<'a> From<&'a RawStdinGuard> for RawStdinRead<'a> {
+    fn from(_guard: &'a RawStdinGuard) -> Self {
+        Self(Box::pin(async move {
+            task::spawn_blocking(|| {
+                let mut buf = [0u8; 256];
+                match io::stdin().read(&mut buf) {
+                    Ok(n) if n > 0 => Some(buf[..n].to_vec()),
+                    _ => None,
+                }
+            })
+            .await
+            .ok()
+            .flatten()
+        }))
     }
 }
 
 pub(super) struct WindowsStartupAgent {
-    profile: String,
+    pub(super) profile: String,
 }
 
-impl WindowsStartupAgent {
-    pub(super) fn current() -> Self {
-        Self::for_profile(ServicePaths::build_profile())
-    }
+impl TryFrom<&WindowsRunKeyEntry> for () {
+    type Error = io::Error;
 
-    pub(super) fn for_profile(profile: impl Into<String>) -> Self {
-        Self {
-            profile: profile.into(),
+    fn try_from(entry: &WindowsRunKeyEntry) -> io::Result<Self> {
+        let args = Vec::<String>::from(entry);
+        let status = Command::new("reg.exe")
+            .args(&args)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()?;
+        if !status.success() {
+            tracing::warn!(?args, code = ?status.code(), "reg.exe exited nonzero");
         }
-    }
-
-    pub(super) fn install(&self, binary_path: &Path) -> io::Result<PathBuf> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
-        let resolved = WindowsStartupSpec::resolve_binary(binary_path, Path::is_file);
-        let spec = WindowsStartupSpec::for_profile(&self.profile, &resolved);
-        let entry = WindowsRunKeyEntry::try_from(&spec)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        Self::run_reg(&entry.reg_add_args())?;
-        Ok(WindowsRunKeyEntry::display_target_for(&entry.value_name))
-    }
-
-    pub(super) fn uninstall(&self) -> io::Result<PathBuf> {
-        let value_name = WindowsStartupSpec::value_name_for_profile(&self.profile);
-        let args = WindowsRunKeyEntry::reg_delete_args_for(&value_name)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let _ = Self::run_reg(&args);
-        Ok(WindowsRunKeyEntry::display_target_for(&value_name))
-    }
-
-    pub(super) fn ensure_running(&self, binary_path: &Path) -> io::Result<()> {
-        let _ = self.install(binary_path)?;
-        Reaper::start(Win32Process::spawn_detached(binary_path)?)?;
         Ok(())
     }
+}
 
-    pub(super) fn exec_logs(log_path: &Path, follow: bool) -> io::Result<i32> {
+impl TryFrom<WindowsStartupSpec> for PathBuf {
+    type Error = io::Error;
+
+    fn try_from(spec: WindowsStartupSpec) -> io::Result<Self> {
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let entry = WindowsRunKeyEntry::try_from(&spec)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        <()>::try_from(&entry)?;
+        Ok(Self::from(&entry))
+    }
+}
+
+impl TryFrom<(&Path, bool)> for ServiceLogsExecuted {
+    type Error = io::Error;
+
+    fn try_from((log_path, follow): (&Path, bool)) -> io::Result<Self> {
         let escaped = log_path.to_string_lossy().replace('\'', "''");
         let command = if follow {
             format!("Get-Content -LiteralPath '{escaped}' -Tail 40 -Wait")
@@ -400,17 +429,6 @@ impl WindowsStartupAgent {
         let status = Command::new("powershell.exe")
             .args(["-NoProfile", "-Command", &command])
             .status()?;
-        Ok(status.code().unwrap_or(1))
-    }
-
-    fn run_reg(args: &[String]) -> io::Result<()> {
-        let status = Command::new("reg.exe")
-            .args(args)
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()?;
-        if !status.success() {
-            tracing::warn!(?args, code = ?status.code(), "reg.exe exited nonzero");
-        }
-        Ok(())
+        Ok(Self(status.code().unwrap_or(1)))
     }
 }

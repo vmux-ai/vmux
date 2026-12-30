@@ -16,7 +16,73 @@ pub(super) struct ChildHandle {
 
 impl Drop for ChildHandle {
     fn drop(&mut self) {
-        ProcessGroup::reap_handle(self);
+        let _ = bool::from(self);
+    }
+}
+
+impl From<&mut ChildHandle> for bool {
+    fn from(handle: &mut ChildHandle) -> Self {
+        if handle.reaped && handle.group_cleaned {
+            return true;
+        }
+        let Some(child) = handle.child.as_ref() else {
+            return false;
+        };
+        if handle.reaped {
+            ProcessGroup::kill_pid(child.id());
+            handle.group_cleaned = true;
+            return true;
+        }
+        if ExitStatus::try_from(&mut *handle).is_ok() {
+            handle.reaped = true;
+            handle.group_cleaned = true;
+            return true;
+        }
+        false
+    }
+}
+
+impl TryFrom<&mut ChildHandle> for ExitStatus {
+    type Error = io::Error;
+
+    fn try_from(handle: &mut ChildHandle) -> io::Result<Self> {
+        let child = handle
+            .child
+            .as_mut()
+            .ok_or_else(|| io::Error::other("owned child taken"))?;
+        let group = ProcessGroup::of(child.id()).ok();
+        let kill_group = || {
+            if let Some(group) = &group {
+                let _ = group.kill();
+            }
+        };
+        if let Some(status) = child.try_wait()? {
+            kill_group();
+            handle.reaped = true;
+            handle.group_cleaned = true;
+            return Ok(status);
+        }
+        if !handle.grace.is_zero() {
+            if let Some(group) = &group {
+                let _ = unsafe { libc::kill(-group.0, libc::SIGTERM) };
+            }
+            let deadline = Deadline::after(handle.grace.min(Duration::from_secs(3600)));
+            while !deadline.reached() {
+                if let Some(status) = child.try_wait()? {
+                    kill_group();
+                    handle.reaped = true;
+                    handle.group_cleaned = true;
+                    return Ok(status);
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        kill_group();
+        let _ = child.kill();
+        let status = child.wait()?;
+        handle.reaped = true;
+        handle.group_cleaned = true;
+        Ok(status)
     }
 }
 
@@ -41,63 +107,8 @@ impl ProcessGroup {
         }
     }
 
-    pub fn terminate(&self) -> io::Result<()> {
-        self.signal(libc::SIGTERM)
-    }
-
     pub fn kill(&self) -> io::Result<()> {
-        self.signal(libc::SIGKILL)
-    }
-
-    pub(super) fn reap_handle(handle: &mut ChildHandle) {
-        if handle.reaped && handle.group_cleaned {
-            return;
-        }
-        let Some(child) = handle.child.as_mut() else {
-            return;
-        };
-        if handle.reaped {
-            Self::kill_pid(child.id());
-            handle.group_cleaned = true;
-            return;
-        }
-        if Self::terminate_then_kill(child, handle.grace).is_ok() {
-            handle.reaped = true;
-            handle.group_cleaned = true;
-        }
-    }
-
-    pub fn terminate_then_kill(child: &mut Child, grace: Duration) -> io::Result<ExitStatus> {
-        let group = Self::of(child.id()).ok();
-        let kill_group = || {
-            if let Some(group) = &group {
-                let _ = group.kill();
-            }
-        };
-        if let Some(status) = child.try_wait()? {
-            kill_group();
-            return Ok(status);
-        }
-        if !grace.is_zero() {
-            if let Some(group) = &group {
-                let _ = group.terminate();
-            }
-            let deadline = Deadline::after(grace.min(Duration::from_secs(3600)));
-            while !deadline.reached() {
-                if let Some(status) = child.try_wait()? {
-                    kill_group();
-                    return Ok(status);
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-        kill_group();
-        let _ = child.kill();
-        child.wait()
-    }
-
-    fn signal(&self, signal: i32) -> io::Result<()> {
-        if unsafe { libc::kill(-self.0, signal) } == 0 {
+        if unsafe { libc::kill(-self.0, libc::SIGKILL) } == 0 {
             return Ok(());
         }
         let error = io::Error::last_os_error();

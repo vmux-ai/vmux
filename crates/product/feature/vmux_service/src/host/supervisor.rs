@@ -22,26 +22,8 @@ impl RunningDaemon {
         Self(pid)
     }
 
-    fn wait_for_exit(&self, deadline: Instant) -> bool {
-        while Instant::now() < deadline {
-            if !self.is_alive() {
-                return true;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-        !self.is_alive()
-    }
-
     pub(super) fn is_alive(&self) -> bool {
         ProcessAlive::from(self.0).0
-    }
-
-    fn terminate(&self) -> io::Result<()> {
-        ProcessTerminated::try_from(self.0).map(|_| ())
-    }
-
-    fn kill(&self) -> io::Result<()> {
-        ProcessKilled::try_from(self.0).map(|_| ())
     }
 
     pub(crate) fn replace<F>(&self, send_shutdown: F) -> ReplaceOutcome
@@ -51,21 +33,30 @@ impl RunningDaemon {
         if !self.is_alive() {
             return ReplaceOutcome::AlreadyDead;
         }
+        let wait_for_exit = |deadline: Instant| {
+            while Instant::now() < deadline {
+                if !self.is_alive() {
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            !self.is_alive()
+        };
 
-        if send_shutdown().is_ok() && self.wait_for_exit(Instant::now() + Self::SHUTDOWN_GRACE) {
+        if send_shutdown().is_ok() && wait_for_exit(Instant::now() + Self::SHUTDOWN_GRACE) {
             tracing::info!(pid = self.0, "old daemon exited via Shutdown handshake");
             return ReplaceOutcome::GracefulShutdown;
         }
 
         tracing::warn!(pid = self.0, "Shutdown timed out, escalating to SIGTERM");
-        let _ = self.terminate();
-        if self.wait_for_exit(Instant::now() + Self::SIGTERM_GRACE) {
+        let _ = ProcessTerminated::try_from(self.0);
+        if wait_for_exit(Instant::now() + Self::SIGTERM_GRACE) {
             return ReplaceOutcome::SigtermExit;
         }
 
         tracing::warn!(pid = self.0, "SIGTERM timed out, escalating to SIGKILL");
-        let _ = self.kill();
-        let _ = self.wait_for_exit(Instant::now() + Duration::from_millis(500));
+        let _ = ProcessKilled::try_from(self.0);
+        let _ = wait_for_exit(Instant::now() + Duration::from_millis(500));
         ReplaceOutcome::SigkillExit
     }
 }
@@ -90,7 +81,7 @@ mod tests {
     fn rejects_non_process_pids() {
         for pid in [-1, 0, 1] {
             assert!(!RunningDaemon::new(pid).is_alive());
-            assert!(RunningDaemon::new(pid).terminate().is_err());
+            assert!(ProcessTerminated::try_from(pid).is_err());
             assert_eq!(
                 RunningDaemon::new(pid).replace(|| Ok(())),
                 ReplaceOutcome::AlreadyDead

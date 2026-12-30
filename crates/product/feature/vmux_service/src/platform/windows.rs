@@ -1,9 +1,9 @@
 #[cfg(target_os = "windows")]
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 #[cfg(target_os = "windows")]
 use std::io;
 #[cfg(target_os = "windows")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "windows")]
 use std::time::Duration;
 
@@ -15,11 +15,9 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 #[cfg(target_os = "windows")]
 use super::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
-    CliStartService, CliUninstallService, ConnectedLocalStream, DefaultManagedAgent,
-    DetachedServiceChild, DetachedSpawnPrepared, EffectiveUid, EnteredRawStdin,
-    LegacyAgentBootedOut, LocalReadTimeout, LocalWriteTimeout, LockedAuthorizationFile,
-    ManagedAgentBootedOut, NonblockingLockFlags, ProcessAlive, ProcessKilled, ProcessTerminated,
-    RawStdinRead, ServiceLogsExecuted, ServiceRegistered, SocketProbe, StdinIsTty,
+    CliStartService, CliUninstallService, DefaultManagedAgent, DetachedServiceChild,
+    DetachedSpawnPrepared, EffectiveUid, LegacyAgentBootedOut, LocalReadTimeout, LocalWriteTimeout,
+    ManagedAgentBootedOut, ProcessAlive, ProcessKilled, ProcessTerminated, ServiceRegistered,
 };
 #[cfg(all(target_os = "windows", test))]
 use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
@@ -28,9 +26,11 @@ use crate::DaemonBinary;
 #[cfg(target_os = "windows")]
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
 #[cfg(target_os = "windows")]
+use startup_spec::{WindowsRunKeyEntry, WindowsStartupSpec};
+#[cfg(target_os = "windows")]
 pub(crate) use win32::{AuthFileLock, RawStdinGuard};
 #[cfg(target_os = "windows")]
-use win32::{Win32Console, Win32FileLock, Win32NamedPipe, Win32Process, WindowsStartupAgent};
+use win32::{Win32Process, WindowsStartupAgent};
 
 mod pipe_codec;
 mod startup_spec;
@@ -45,43 +45,6 @@ pub(crate) type LocalStream = File;
 
 #[cfg(target_os = "windows")]
 pub(crate) struct ManagedAgent(Option<WindowsStartupAgent>);
-
-#[cfg(target_os = "windows")]
-impl TryFrom<&Path> for SocketProbe {
-    type Error = io::Error;
-
-    fn try_from(path: &Path) -> io::Result<Self> {
-        Win32NamedPipe::is_socket(path).map(Self)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl From<&mut OpenOptions> for NonblockingLockFlags {
-    fn from(options: &mut OpenOptions) -> Self {
-        Win32FileLock::apply_flags(options);
-        Self(())
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl TryFrom<&Path> for ConnectedLocalStream {
-    type Error = io::Error;
-
-    fn try_from(path: &Path) -> io::Result<Self> {
-        Win32NamedPipe::from_path(path)?.connect().map(Self)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl TryFrom<(&Path, Duration)> for ConnectedLocalStream {
-    type Error = io::Error;
-
-    fn try_from((path, timeout): (&Path, Duration)) -> io::Result<Self> {
-        Win32NamedPipe::from_path(path)?
-            .connect_timeout(timeout)
-            .map(Self)
-    }
-}
 
 #[cfg(target_os = "windows")]
 impl TryFrom<(&LocalStream, Option<Duration>)> for LocalReadTimeout {
@@ -102,24 +65,6 @@ impl TryFrom<(&LocalStream, Option<Duration>)> for LocalWriteTimeout {
 }
 
 #[cfg(target_os = "windows")]
-impl TryFrom<&Path> for LockedAuthorizationFile {
-    type Error = io::Error;
-
-    fn try_from(path: &Path) -> io::Result<Self> {
-        Win32FileLock::new(path).acquire().map(Self)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl TryFrom<&Path> for DetachedServiceChild {
-    type Error = io::Error;
-
-    fn try_from(binary: &Path) -> io::Result<Self> {
-        Win32Process::spawn_detached(binary).map(Self)
-    }
-}
-
-#[cfg(target_os = "windows")]
 impl From<()> for EffectiveUid {
     fn from((): ()) -> Self {
         Self(0)
@@ -129,7 +74,7 @@ impl From<()> for EffectiveUid {
 #[cfg(target_os = "windows")]
 impl From<i32> for ProcessAlive {
     fn from(pid: i32) -> Self {
-        Self(Win32Process(pid).is_alive())
+        Self(bool::from(Win32Process(pid)))
     }
 }
 
@@ -138,7 +83,7 @@ impl TryFrom<i32> for ProcessTerminated {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        Win32Process(pid).terminate()?;
+        <()>::try_from(Win32Process(pid))?;
         Ok(Self(()))
     }
 }
@@ -148,31 +93,8 @@ impl TryFrom<i32> for ProcessKilled {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        Win32Process(pid).terminate()?;
+        <()>::try_from(Win32Process(pid))?;
         Ok(Self(()))
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl From<()> for StdinIsTty {
-    fn from((): ()) -> Self {
-        Self(Win32Console::is_tty())
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl TryFrom<()> for EnteredRawStdin {
-    type Error = String;
-
-    fn try_from((): ()) -> Result<Self, String> {
-        Win32Console::enter_raw().map(Self)
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl<'a> From<&'a RawStdinGuard> for RawStdinRead<'a> {
-    fn from(guard: &'a RawStdinGuard) -> Self {
-        Self(Box::pin(Win32Console::read_raw(guard)))
     }
 }
 
@@ -182,9 +104,9 @@ impl From<()> for DefaultManagedAgent {
         if ServicePaths::build_profile() == "release"
             && !SessionEnvironment::requires_inherited_service_environment()
         {
-            Self(ManagedAgent(Some(WindowsStartupAgent::for_profile(
-                "release",
-            ))))
+            Self(ManagedAgent(Some(WindowsStartupAgent {
+                profile: "release".to_string(),
+            })))
         } else {
             Self(ManagedAgent(None))
         }
@@ -203,7 +125,12 @@ impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
     type Error = io::Error;
 
     fn try_from(agent: &ManagedAgent) -> io::Result<Self> {
-        Ok(Self(agent.0.is_some()))
+        Ok(Self(
+            agent
+                .0
+                .as_ref()
+                .is_some_and(|entry| !entry.profile.is_empty()),
+        ))
     }
 }
 
@@ -221,9 +148,18 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         for step in backend.registration_steps() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
-                WindowsStartupAgent::for_profile(ServicePaths::build_profile())
-                    .ensure_running(&binary.0)
-                    .map_err(RegistrationError::from)?;
+                let spec = WindowsStartupSpec::from((
+                    ServicePaths::build_profile(),
+                    binary.0.as_path(),
+                    Path::is_file,
+                ));
+                let _ = PathBuf::try_from(spec).map_err(RegistrationError::from)?;
+                Reaper::start(
+                    DetachedServiceChild::try_from(binary.0.as_path())
+                        .map_err(RegistrationError::from)?
+                        .0,
+                )
+                .map_err(RegistrationError::from)?;
             }
         }
         Ok(Self(()))
@@ -234,15 +170,6 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
 impl From<&str> for LegacyAgentBootedOut {
     fn from(_label: &str) -> Self {
         Self(())
-    }
-}
-
-#[cfg(target_os = "windows")]
-impl TryFrom<(&Path, bool)> for ServiceLogsExecuted {
-    type Error = io::Error;
-
-    fn try_from((log_path, follow): (&Path, bool)) -> io::Result<Self> {
-        WindowsStartupAgent::exec_logs(log_path, follow).map(Self)
     }
 }
 
@@ -266,11 +193,15 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
         let binary = DaemonBinary::current()?;
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
-        if detached {
-            Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
-        } else {
-            WindowsStartupAgent::current().ensure_running(&binary.0)?;
+        if !detached {
+            let spec = WindowsStartupSpec::from((
+                ServicePaths::build_profile(),
+                binary.0.as_path(),
+                Path::is_file,
+            ));
+            let _ = PathBuf::try_from(spec)?;
         }
+        Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         wait_live()?;
         Ok(Self(0))
     }
@@ -282,7 +213,12 @@ impl TryFrom<()> for CliInstallService {
 
     fn try_from((): ()) -> io::Result<Self> {
         let binary = DaemonBinary::current()?;
-        let target = WindowsStartupAgent::current().install(&binary.0)?;
+        let spec = WindowsStartupSpec::from((
+            ServicePaths::build_profile(),
+            binary.0.as_path(),
+            Path::is_file,
+        ));
+        let target = PathBuf::try_from(spec)?;
         println!("installed: {}", target.display());
         Ok(Self(0))
     }
@@ -293,7 +229,12 @@ impl TryFrom<()> for CliUninstallService {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let target = WindowsStartupAgent::current().uninstall()?;
+        let value_name =
+            WindowsStartupSpec::from((ServicePaths::build_profile(), Path::new(""))).value_name;
+        let entry = WindowsRunKeyEntry::try_from(value_name.as_str())
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+        let _ = <()>::try_from(&entry);
+        let target = PathBuf::from(&entry);
         println!("uninstalled: {}", target.display());
         Ok(Self(0))
     }
@@ -339,14 +280,14 @@ impl From<u32> for TestProcessIdentity {
 #[cfg(all(target_os = "windows", test))]
 impl From<(u32, &Option<String>)> for TestProcessAlive {
     fn from((pid, _identity): (u32, &Option<String>)) -> Self {
-        Self(Win32Process(pid as i32).is_alive())
+        Self(bool::from(Win32Process(pid as i32)))
     }
 }
 
 #[cfg(all(target_os = "windows", test))]
 impl From<u32> for TestProcessStateLabel {
     fn from(pid: u32) -> Self {
-        if Win32Process(pid as i32).is_alive() {
+        if bool::from(Win32Process(pid as i32)) {
             Self("alive".to_string())
         } else {
             Self("gone".to_string())

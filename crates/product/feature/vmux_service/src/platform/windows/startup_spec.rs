@@ -43,97 +43,51 @@ pub(super) struct WindowsStartupSpec {
     pub(super) profile: String,
 }
 
-impl WindowsStartupSpec {
-    pub(super) fn for_profile(profile: &str, binary: &Path) -> Self {
+impl From<(&str, &Path)> for WindowsStartupSpec {
+    fn from((profile, binary): (&str, &Path)) -> Self {
+        let value_name = match profile {
+            "release" => Product::service_name().to_string(),
+            "local" => format!("{} ({GIT_HASH})", Product::service_name()),
+            other => format!("{} ({other})", Product::service_name()),
+        };
         Self {
-            value_name: Self::value_name_for_profile(profile),
+            value_name,
             binary: binary.to_path_buf(),
             args: Vec::new(),
             profile: profile.to_string(),
         }
     }
+}
 
-    pub(super) fn value_name_for_profile(profile: &str) -> String {
-        match profile {
-            "release" => Product::service_name().to_string(),
-            "local" => format!("{} ({GIT_HASH})", Product::service_name()),
-            other => format!("{} ({other})", Product::service_name()),
-        }
-    }
-
-    pub(super) fn binary_candidates(exe_dir: &Path) -> [PathBuf; 2] {
-        [
-            exe_dir.join(format!("{}.exe", Product::service_name())),
-            exe_dir.join("vmux_service.exe"),
-        ]
-    }
-
-    pub(super) fn resolve_binary(binary: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
-        if exists(binary) {
-            return binary.to_path_buf();
-        }
-        let with_exe = PathBuf::from(format!("{}.exe", binary.to_string_lossy()));
-        if exists(&with_exe) {
-            return with_exe;
-        }
-        if let Some(dir) = binary.parent() {
-            for candidate in Self::binary_candidates(dir) {
-                if exists(&candidate) {
-                    return candidate;
-                }
-            }
-        }
-        binary.to_path_buf()
-    }
-
-    fn validate_value_name(name: &str) -> Result<(), StartupSpecError> {
-        if name.is_empty()
-            || name.len() > 255
-            || name
-                .chars()
-                .any(|ch| ch.is_control() || matches!(ch, '\\' | '/'))
-        {
-            return Err(StartupSpecError::InvalidValueName);
-        }
-        Ok(())
-    }
-
-    fn quote_command_arg(value: &str) -> Result<String, StartupSpecError> {
-        if value.chars().any(char::is_control) {
-            return Err(StartupSpecError::ControlCharacter);
-        }
-        let needs_quotes =
-            value.is_empty() || value.chars().any(|ch| matches!(ch, ' ' | '\t' | '"'));
-        if !needs_quotes {
-            return Ok(value.to_string());
-        }
-        let mut out = String::with_capacity(value.len() + 2);
-        out.push('"');
-        let mut backslashes = 0usize;
-        for ch in value.chars() {
-            match ch {
-                '\\' => backslashes += 1,
-                '"' => {
-                    for _ in 0..(backslashes * 2 + 1) {
-                        out.push('\\');
+impl<F> From<(&str, &Path, F)> for WindowsStartupSpec
+where
+    F: Fn(&Path) -> bool,
+{
+    fn from((profile, binary, exists): (&str, &Path, F)) -> Self {
+        let resolved = if exists(binary) {
+            binary.to_path_buf()
+        } else {
+            let with_exe = PathBuf::from(format!("{}.exe", binary.to_string_lossy()));
+            if exists(&with_exe) {
+                with_exe
+            } else {
+                let mut found = None;
+                if let Some(dir) = binary.parent() {
+                    let candidates = [
+                        dir.join(format!("{}.exe", Product::service_name())),
+                        dir.join("vmux_service.exe"),
+                    ];
+                    for candidate in candidates {
+                        if exists(&candidate) {
+                            found = Some(candidate);
+                            break;
+                        }
                     }
-                    out.push('"');
-                    backslashes = 0;
                 }
-                other => {
-                    for _ in 0..backslashes {
-                        out.push('\\');
-                    }
-                    backslashes = 0;
-                    out.push(other);
-                }
+                found.unwrap_or_else(|| binary.to_path_buf())
             }
-        }
-        for _ in 0..(backslashes * 2) {
-            out.push('\\');
-        }
-        out.push('"');
-        Ok(out)
+        };
+        Self::from((profile, resolved.as_path()))
     }
 }
 
@@ -144,34 +98,23 @@ pub(super) struct WindowsRunKeyEntry {
     pub(super) command_line: String,
 }
 
-impl WindowsRunKeyEntry {
-    pub(super) fn reg_add_args(&self) -> Vec<String> {
-        vec![
-            "add".to_string(),
-            self.key_path.clone(),
-            "/v".to_string(),
-            self.value_name.clone(),
-            "/t".to_string(),
-            "REG_SZ".to_string(),
-            "/d".to_string(),
-            self.command_line.clone(),
-            "/f".to_string(),
-        ]
-    }
+impl TryFrom<&str> for WindowsRunKeyEntry {
+    type Error = StartupSpecError;
 
-    pub(super) fn reg_delete_args_for(value_name: &str) -> Result<Vec<String>, StartupSpecError> {
-        WindowsStartupSpec::validate_value_name(value_name)?;
-        Ok(vec![
-            "delete".to_string(),
-            RUN_REGISTRY_KEY.to_string(),
-            "/v".to_string(),
-            value_name.to_string(),
-            "/f".to_string(),
-        ])
-    }
-
-    pub(super) fn display_target_for(value_name: &str) -> PathBuf {
-        PathBuf::from(format!(r"{RUN_REGISTRY_KEY}\{value_name}"))
+    fn try_from(value_name: &str) -> Result<Self, Self::Error> {
+        if value_name.is_empty()
+            || value_name.len() > 255
+            || value_name
+                .chars()
+                .any(|ch| ch.is_control() || matches!(ch, '\\' | '/'))
+        {
+            return Err(StartupSpecError::InvalidValueName);
+        }
+        Ok(Self {
+            key_path: RUN_REGISTRY_KEY.to_string(),
+            value_name: value_name.to_string(),
+            command_line: String::new(),
+        })
     }
 }
 
@@ -179,7 +122,7 @@ impl TryFrom<&WindowsStartupSpec> for WindowsRunKeyEntry {
     type Error = StartupSpecError;
 
     fn try_from(spec: &WindowsStartupSpec) -> Result<Self, Self::Error> {
-        WindowsStartupSpec::validate_value_name(&spec.value_name)?;
+        let mut entry = Self::try_from(spec.value_name.as_str())?;
         if spec.binary.as_os_str().is_empty() {
             return Err(StartupSpecError::EmptyBinaryPath);
         }
@@ -190,16 +133,81 @@ impl TryFrom<&WindowsStartupSpec> for WindowsRunKeyEntry {
         if !WindowsPath::new(&binary_str).is_windows_absolute() {
             return Err(StartupSpecError::RelativeBinaryPath);
         }
+        let quote = |value: &str| -> Result<String, StartupSpecError> {
+            if value.chars().any(char::is_control) {
+                return Err(StartupSpecError::ControlCharacter);
+            }
+            let needs_quotes =
+                value.is_empty() || value.chars().any(|ch| matches!(ch, ' ' | '\t' | '"'));
+            if !needs_quotes {
+                return Ok(value.to_string());
+            }
+            let mut out = String::with_capacity(value.len() + 2);
+            out.push('"');
+            let mut backslashes = 0usize;
+            for ch in value.chars() {
+                match ch {
+                    '\\' => backslashes += 1,
+                    '"' => {
+                        for _ in 0..(backslashes * 2 + 1) {
+                            out.push('\\');
+                        }
+                        out.push('"');
+                        backslashes = 0;
+                    }
+                    other => {
+                        for _ in 0..backslashes {
+                            out.push('\\');
+                        }
+                        backslashes = 0;
+                        out.push(other);
+                    }
+                }
+            }
+            for _ in 0..(backslashes * 2) {
+                out.push('\\');
+            }
+            out.push('"');
+            Ok(out)
+        };
         let mut parts = Vec::with_capacity(1 + spec.args.len());
-        parts.push(WindowsStartupSpec::quote_command_arg(&binary_str)?);
+        parts.push(quote(&binary_str)?);
         for arg in &spec.args {
-            parts.push(WindowsStartupSpec::quote_command_arg(arg)?);
+            parts.push(quote(arg)?);
         }
-        Ok(Self {
-            key_path: RUN_REGISTRY_KEY.to_string(),
-            value_name: spec.value_name.clone(),
-            command_line: parts.join(" "),
-        })
+        entry.command_line = parts.join(" ");
+        Ok(entry)
+    }
+}
+
+impl From<&WindowsRunKeyEntry> for Vec<String> {
+    fn from(entry: &WindowsRunKeyEntry) -> Self {
+        if entry.command_line.is_empty() {
+            return vec![
+                "delete".to_string(),
+                entry.key_path.clone(),
+                "/v".to_string(),
+                entry.value_name.clone(),
+                "/f".to_string(),
+            ];
+        }
+        vec![
+            "add".to_string(),
+            entry.key_path.clone(),
+            "/v".to_string(),
+            entry.value_name.clone(),
+            "/t".to_string(),
+            "REG_SZ".to_string(),
+            "/d".to_string(),
+            entry.command_line.clone(),
+            "/f".to_string(),
+        ]
+    }
+}
+
+impl From<&WindowsRunKeyEntry> for PathBuf {
+    fn from(entry: &WindowsRunKeyEntry) -> Self {
+        Self::from(format!(r"{}\{}", entry.key_path, entry.value_name))
     }
 }
 
@@ -218,21 +226,21 @@ mod tests {
     #[test]
     fn value_names_and_run_key_entry_match_profiles_and_quote_paths() {
         assert_eq!(
-            WindowsStartupSpec::value_name_for_profile("release"),
+            WindowsStartupSpec::from(("release", Path::new(""))).value_name,
             Product::service_name()
         );
         assert_eq!(
-            WindowsStartupSpec::value_name_for_profile("dev"),
+            WindowsStartupSpec::from(("dev", Path::new(""))).value_name,
             format!("{} (dev)", Product::service_name())
         );
-        let local_name = WindowsStartupSpec::value_name_for_profile("local");
+        let local_name = WindowsStartupSpec::from(("local", Path::new(""))).value_name;
         assert!(local_name.starts_with(Product::service_name()));
         assert_ne!(local_name, format!("{} (local)", Product::service_name()));
 
-        let mut spec = WindowsStartupSpec::for_profile(
+        let mut spec = WindowsStartupSpec::from((
             "release",
             Path::new(r"C:\Program Files\Vmux\Vmux Service.exe"),
-        );
+        ));
         spec.args = vec![
             "--profile".to_string(),
             "my \"dev\" dir\\".to_string(),
@@ -246,7 +254,7 @@ mod tests {
             r#""C:\Program Files\Vmux\Vmux Service.exe" --profile "my \"dev\" dir\\" """#
         );
 
-        let add_args = entry.reg_add_args();
+        let add_args = Vec::<String>::from(&entry);
         assert_eq!(
             add_args,
             vec![
@@ -261,8 +269,9 @@ mod tests {
                 "/f",
             ]
         );
+        let delete_entry = WindowsRunKeyEntry::try_from(entry.value_name.as_str()).unwrap();
         assert_eq!(
-            WindowsRunKeyEntry::reg_delete_args_for(&entry.value_name).unwrap(),
+            Vec::<String>::from(&delete_entry),
             vec![
                 "delete",
                 RUN_REGISTRY_KEY,
@@ -272,7 +281,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            WindowsRunKeyEntry::display_target_for(&entry.value_name),
+            PathBuf::from(&entry),
             PathBuf::from(format!(r"{RUN_REGISTRY_KEY}\{}", Product::service_name()))
         );
     }
@@ -280,21 +289,19 @@ mod tests {
     #[test]
     fn resolves_windows_service_binary_candidates_with_exe_suffix() {
         let dir = Path::new(r"C:\Program Files\Vmux");
-        let candidates = WindowsStartupSpec::binary_candidates(dir);
-        assert_eq!(
-            candidates[0],
-            dir.join(format!("{}.exe", Product::service_name()))
-        );
-        assert_eq!(candidates[1], dir.join("vmux_service.exe"));
-
         let missing_ext = dir.join("vmux_service");
         let resolved_direct =
-            WindowsStartupSpec::resolve_binary(&missing_ext, |p| p == dir.join("vmux_service.exe"));
+            WindowsStartupSpec::from(("release", missing_ext.as_path(), |p: &Path| {
+                p == dir.join("vmux_service.exe")
+            }))
+            .binary;
         assert_eq!(resolved_direct, dir.join("vmux_service.exe"));
 
-        let resolved_named = WindowsStartupSpec::resolve_binary(&missing_ext, |p| {
-            p == dir.join(format!("{}.exe", Product::service_name()))
-        });
+        let resolved_named =
+            WindowsStartupSpec::from(("release", missing_ext.as_path(), |p: &Path| {
+                p == dir.join(format!("{}.exe", Product::service_name()))
+            }))
+            .binary;
         assert_eq!(
             resolved_named,
             dir.join(format!("{}.exe", Product::service_name()))
@@ -303,7 +310,7 @@ mod tests {
 
     #[test]
     fn rejects_relative_empty_and_control_char_startup_specs() {
-        let base = WindowsStartupSpec::for_profile("dev", Path::new(r"C:\Vmux\vmux_service.exe"));
+        let base = WindowsStartupSpec::from(("dev", Path::new(r"C:\Vmux\vmux_service.exe")));
 
         let mut bad = base.clone();
         bad.value_name = r"bad\name".to_string();
@@ -334,7 +341,7 @@ mod tests {
         );
 
         assert_eq!(
-            WindowsRunKeyEntry::reg_delete_args_for(""),
+            WindowsRunKeyEntry::try_from(""),
             Err(StartupSpecError::InvalidValueName)
         );
     }
