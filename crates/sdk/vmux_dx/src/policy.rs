@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 #[cfg(test)]
 use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use crate::Result;
 
@@ -54,9 +56,7 @@ impl Policy {
                 .to_str()
                 .ok_or(label)?;
         }
-        Self::parse(
-            values[0], values[1], values[2], values[3], values[4], values[5],
-        )
+        Self::try_from(values)
     }
 
     pub fn check(&self, free: u64) -> Result<()> {
@@ -72,7 +72,10 @@ impl Policy {
     ) -> Vec<(PathBuf, Metadata)> {
         let mut selected = Vec::new();
         for (path, metadata) in entries {
-            if Self::is_runtime_library(path) {
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "dylib" || extension == "so")
+            {
                 continue;
             }
             selected.push((path.clone(), metadata.clone()));
@@ -93,13 +96,15 @@ impl Policy {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
-            let Some((stem, hash)) = Self::hashed_artifact(name) else {
+            let Ok(HashedArtifact(stem, hash)) = HashedArtifact::try_from(name) else {
                 continue;
             };
             let Ok(modified) = metadata.modified() else {
                 continue;
             };
-            let protected = Self::is_runtime_library(path);
+            let protected = path
+                .extension()
+                .is_some_and(|extension| extension == "dylib" || extension == "so");
             let hashes = by_stem.entry(stem.to_owned()).or_insert_with(BTreeMap::new);
             let entry = hashes
                 .entry(hash.to_owned())
@@ -148,30 +153,10 @@ impl Policy {
         (selected, remaining)
     }
 
-    fn is_runtime_library(path: &Path) -> bool {
-        path.extension()
-            .is_some_and(|extension| extension == "dylib" || extension == "so")
-    }
-
     pub(crate) fn is_hashed_artifact(path: &Path) -> bool {
         path.file_name()
             .and_then(|name| name.to_str())
-            .and_then(Self::hashed_artifact)
-            .is_some()
-    }
-
-    fn hashed_artifact(name: &str) -> Option<(&str, &str)> {
-        let base = name.split('.').next()?;
-        let (stem, hash) = base.rsplit_once('-')?;
-        if stem.is_empty()
-            || hash.len() != 16
-            || !hash
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return None;
-        }
-        Some((stem, hash))
+            .is_some_and(|name| HashedArtifact::try_from(name).is_ok())
     }
 
     #[cfg(test)]
@@ -183,23 +168,27 @@ impl Policy {
         let incremental =
             env::var("VMUX_BUILD_STORAGE_INCREMENTAL_GIB").unwrap_or_else(|_| "8".into());
         let deps = env::var("VMUX_BUILD_STORAGE_DEPS_GIB").unwrap_or_else(|_| "16".into());
-        Self::parse(&minimum, &warning, &cache, &keep, &incremental, &deps)
+        Self::try_from([
+            minimum.as_str(),
+            warning.as_str(),
+            cache.as_str(),
+            keep.as_str(),
+            incremental.as_str(),
+            deps.as_str(),
+        ])
     }
+}
 
-    fn parse(
-        minimum: &str,
-        warning: &str,
-        cache: &str,
-        keep: &str,
-        incremental: &str,
-        deps: &str,
-    ) -> Result<Self> {
-        let minimum = Self::bytes(minimum)?;
-        let warning = Self::bytes(warning)?;
-        let cache_limit = Self::bytes(cache)?;
-        let incremental_limit = Self::bytes(incremental)?;
-        let deps_limit = Self::bytes(deps)?;
-        let local_keep = keep.parse()?;
+impl TryFrom<[&str; 6]> for Policy {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(values: [&str; 6]) -> Result<Self> {
+        let minimum = ByteThreshold::try_from(values[0])?.0;
+        let warning = ByteThreshold::try_from(values[1])?.0;
+        let cache_limit = ByteThreshold::try_from(values[2])?.0;
+        let local_keep = values[3].parse()?;
+        let incremental_limit = ByteThreshold::try_from(values[4])?.0;
+        let deps_limit = ByteThreshold::try_from(values[5])?.0;
         if local_keep < 1 || warning < minimum {
             return Err("Keep at least one local app and set warning >= minimum".into());
         }
@@ -212,14 +201,40 @@ impl Policy {
             local_keep,
         })
     }
+}
 
-    fn bytes(value: &str) -> Result<u64> {
+struct HashedArtifact<'a>(&'a str, &'a str);
+
+impl<'a> TryFrom<&'a str> for HashedArtifact<'a> {
+    type Error = ();
+
+    fn try_from(name: &'a str) -> result::Result<Self, ()> {
+        let base = name.split('.').next().ok_or(())?;
+        let (stem, hash) = base.rsplit_once('-').ok_or(())?;
+        if stem.is_empty()
+            || hash.len() != 16
+            || !hash
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(());
+        }
+        Ok(Self(stem, hash))
+    }
+}
+
+struct ByteThreshold(u64);
+
+impl TryFrom<&str> for ByteThreshold {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(value: &str) -> Result<Self> {
         let value: f64 = value.parse()?;
         let bytes = value * GIB as f64;
         if !value.is_finite() || value < 0.0 || bytes >= u64::MAX as f64 {
             return Err("Storage thresholds must be finite nonnegative numbers".into());
         }
-        Ok(bytes as u64)
+        Ok(Self(bytes as u64))
     }
 }
 
@@ -236,17 +251,19 @@ mod tests {
             ["20", "50", "50", "0"],
             ["inf", "inf", "50", "3"],
         ] {
-            assert!(Policy::parse(values[0], values[1], values[2], values[3], "8", "16").is_err());
+            assert!(
+                Policy::try_from([values[0], values[1], values[2], values[3], "8", "16"]).is_err()
+            );
         }
         for invalid in ["-1", "NaN", "inf", "invalid"] {
-            assert!(Policy::parse("20", "50", "50", "3", invalid, "16").is_err());
-            assert!(Policy::parse("20", "50", "50", "3", "8", invalid).is_err());
+            assert!(Policy::try_from(["20", "50", "50", "3", invalid, "16"]).is_err());
+            assert!(Policy::try_from(["20", "50", "50", "3", "8", invalid]).is_err());
         }
     }
 
     #[test]
     fn warning_threshold_does_not_refuse_a_build() {
-        let policy = Policy::parse("20", "50", "50", "3", "8", "16").unwrap();
+        let policy = Policy::try_from(["20", "50", "50", "3", "8", "16"]).unwrap();
         assert!(policy.check(10 * super::GIB).is_err());
         assert!(policy.check(30 * super::GIB).is_ok());
     }
