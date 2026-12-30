@@ -9,19 +9,19 @@ use std::time::{Duration, Instant};
 use vmux_job::process::Reaper;
 #[cfg(test)]
 use vmux_process::Signal;
-use vmux_profile::{ServicePaths, SessionEnvironment};
+use vmux_profile::{Product, ServicePaths, SessionEnvironment};
 use vmux_transport::DeviceId;
 
 use super::sm_app_service::AppService;
 use super::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
     CliStartService, CliUninstallService, DefaultManagedAgent, DetachedServiceChild,
-    DetachedSpawnPrepared, LegacyAgentBootedOut, ManagedAgentBootedOut, ServiceRegistered,
+    DetachedSpawnPrepared, ManagedAgentBootedOut, ServiceRegistered,
 };
 #[cfg(test)]
 use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
-use crate::cleanup::{CleanupLegacyFn, LegacyRegistrations};
+use crate::cleanup::LegacyRegistrations;
 use crate::host::PlistXmlFn;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
@@ -239,9 +239,23 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
         for step in backend.as_ref() {
             let step_result = match step {
                 RegistrationStep::CleanupLegacy => {
-                    match LegacyRegistrations::try_from(())
-                        .and_then(|registrations| CleanupLegacyFn::from(registrations)())
-                    {
+                    match LegacyRegistrations::try_from(()).and_then(|registrations| {
+                        let prefix = Product::service_id();
+                        let dotted = format!("{prefix}.");
+                        for path in registrations.as_ref() {
+                            if let Some(name) = path.file_name().and_then(|name| name.to_str())
+                                && let Some(stem) = name.strip_suffix(".plist")
+                                && (stem == prefix || stem.starts_with(&dotted))
+                            {
+                                let target = format!("gui/{}/{stem}", unsafe { libc::getuid() });
+                                let _ = LaunchctlStatus::try_from(LaunchctlArgs(&[
+                                    OsStr::new("bootout"),
+                                    OsStr::new(&target),
+                                ]));
+                            }
+                        }
+                        usize::try_from(registrations)
+                    }) {
                         Ok(0) => {}
                         Ok(n) => tracing::info!(removed = n, "removed legacy launchd plists"),
                         Err(e) => {
@@ -281,15 +295,6 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
             step_result?;
         }
         Ok(Self(()))
-    }
-}
-
-impl From<&str> for LegacyAgentBootedOut {
-    fn from(label: &str) -> Self {
-        let target = format!("gui/{}/{label}", unsafe { libc::getuid() });
-        let _ =
-            LaunchctlStatus::try_from(LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]));
-        Self(())
     }
 }
 

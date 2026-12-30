@@ -143,8 +143,6 @@ pub(crate) struct DetachedSpawnPrepared(pub(crate) ());
 
 pub(crate) struct ServiceRegistered(pub(crate) ());
 
-pub(crate) struct LegacyAgentBootedOut(pub(crate) ());
-
 pub(crate) struct ServiceLogsExecuted(pub(crate) i32);
 
 pub(crate) struct CliBeforeStop(pub(crate) ());

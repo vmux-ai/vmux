@@ -12,7 +12,7 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 use super::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
     CliStartService, CliUninstallService, DefaultManagedAgent, DetachedServiceChild,
-    DetachedSpawnPrepared, LegacyAgentBootedOut, ManagedAgentBootedOut, ServiceRegistered,
+    DetachedSpawnPrepared, ManagedAgentBootedOut, ServiceRegistered,
 };
 #[cfg(all(target_os = "linux", test))]
 use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
@@ -88,13 +88,6 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
             }
         }
         Ok(Self(()))
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl From<&str> for LegacyAgentBootedOut {
-    fn from(_label: &str) -> Self {
-        Self(())
     }
 }
 

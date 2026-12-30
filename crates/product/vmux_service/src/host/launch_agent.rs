@@ -64,7 +64,7 @@ impl TryFrom<&LaunchAgent> for PathBuf {
     }
 }
 
-pub(crate) type PlistXmlFn<'a> = Box<dyn FnOnce(&Path, &Path) -> String + 'a>;
+pub type PlistXmlFn<'a> = Box<dyn FnOnce(&Path, &Path) -> String + 'a>;
 
 impl<'a> From<&'a LaunchAgent> for PlistXmlFn<'a> {
     fn from(agent: &'a LaunchAgent) -> Self {

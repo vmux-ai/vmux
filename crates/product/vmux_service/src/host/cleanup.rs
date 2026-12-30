@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use vmux_path::UserHome;
 use vmux_profile::Product;
 
-use crate::platform::LegacyAgentBootedOut;
 use crate::storage::service::ServiceFs;
 
 #[derive(Debug)]
@@ -65,25 +64,5 @@ impl TryFrom<LegacyRegistrations> for usize {
             }
         }
         Ok(count)
-    }
-}
-
-pub(crate) type CleanupLegacyFn = Box<dyn FnOnce() -> io::Result<usize>>;
-
-impl From<LegacyRegistrations> for CleanupLegacyFn {
-    fn from(registrations: LegacyRegistrations) -> Self {
-        Box::new(move || {
-            let prefix = Product::service_id();
-            let dotted = format!("{prefix}.");
-            for path in &registrations.0 {
-                if let Some(name) = path.file_name().and_then(|name| name.to_str())
-                    && let Some(stem) = name.strip_suffix(".plist")
-                    && (stem == prefix || stem.starts_with(&dotted))
-                {
-                    let _ = LegacyAgentBootedOut::from(stem);
-                }
-            }
-            usize::try_from(registrations)
-        })
     }
 }
