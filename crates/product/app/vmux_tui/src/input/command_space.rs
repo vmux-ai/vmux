@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::MessageWriter;
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
@@ -27,7 +29,7 @@ impl TuiModals<'_, '_> {
             TuiPromptCommand::NewSpace { name, dir } => {
                 if let Some(raw_dir) = dir {
                     let active_dir = projection.active_project_dir(&boot.cwd);
-                    let resolved = PromptPathResolver(&active_dir).expand(&raw_dir);
+                    let resolved = PathBuf::from(PromptPathResolver(&active_dir, &raw_dir));
                     if !resolved.is_dir() {
                         return Err(format!("Directory not found: {}", resolved.display()));
                     }

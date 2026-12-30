@@ -8,7 +8,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use vmux_ecs::cli::CliInvocation;
 use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
 #[cfg(feature = "runtime")]
-use vmux_tui::{Rgb, Theme};
+use vmux_tui::{Rgb, Theme, ThemePreset, ThemeStore};
 
 use super::catalog::CliCatalog;
 
@@ -100,7 +100,7 @@ impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
     ) -> Result<Self, Self::Error> {
         #[cfg(feature = "runtime")]
         let palette = {
-            let p = Theme::new(vmux_tui::ThemeStore::load(), false).palette();
+            let p = Theme::new(ThemePreset::from(ThemeStore::default()), false).palette();
             [p.accent, p.primary, p.cyan, p.green, p.red].map(|c: Rgb| (c.0, c.1, c.2))
         };
         #[cfg(not(feature = "runtime"))]

@@ -4,7 +4,7 @@ use bevy_ecs::prelude::Component;
 use vmux_api::protocol::CopyModeKey;
 
 use super::{CsiInput, RawKeyInput};
-use crate::framework::TuiKeyCode;
+use crate::framework::{TuiKeyCode, TuiKeyEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TuiCopyModePending {
@@ -174,7 +174,8 @@ impl TryFrom<(&mut TuiCopyModePrompt, &[u8])> for DecodedCopyToken {
     type Error = ();
 
     fn try_from((prompt, bytes): (&mut TuiCopyModePrompt, &[u8])) -> Result<Self, Self::Error> {
-        let (event, consumed) = RawKeyInput(bytes).parse().ok_or(())?;
+        let (event, consumed) =
+            Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes)).ok_or(())?;
         let (key, close) = match event.code {
             TuiKeyCode::Esc => (None, true),
             TuiKeyCode::Enter => {
@@ -222,7 +223,7 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
     type Error = ();
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        if let Some((cp, mods, consumed)) = CsiInput(bytes).parse_csi_u() {
+        if let Some((cp, mods, consumed)) = Option::<(u32, u32, usize)>::from(CsiInput(bytes)) {
             let ctrl = (mods & 4) != 0;
             let alt = (mods & 2) != 0;
             let super_key = (mods & 8) != 0;
@@ -274,7 +275,8 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
             [byte, ..] if *byte < 0x80 => (CopyToken::Char(*byte as char), 1),
             [] => return Err(()),
             _ => {
-                let (event, consumed) = RawKeyInput(bytes).parse().ok_or(())?;
+                let (event, consumed) =
+                    Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes)).ok_or(())?;
                 (CopyToken::Char(event.ch.ok_or(())?), consumed)
             }
         };

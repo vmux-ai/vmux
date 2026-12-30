@@ -102,8 +102,8 @@ pub(super) struct TuiCellMetrics {
     pub baseline: i32,
 }
 
-impl TuiCellMetrics {
-    pub(super) fn for_scale(atlas: &TuiGlyphAtlas, scale_factor: f32) -> Self {
+impl From<(&TuiGlyphAtlas, f32)> for TuiCellMetrics {
+    fn from((atlas, scale_factor): (&TuiGlyphAtlas, f32)) -> Self {
         Self::from((&atlas.font, scale_factor))
     }
 }

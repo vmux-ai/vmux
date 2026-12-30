@@ -276,7 +276,6 @@ impl TuiModals<'_, '_> {
     ) -> Result<(), String> {
         let ui = projection.layout_ui().unwrap_or_default();
         let active_dir = projection.active_project_dir(&boot.cwd);
-        let resolver = PromptPathResolver(&active_dir);
         let webview = projection.layout_entity();
         match cmd {
             TuiPromptCommand::ProjectAdd { path } => {
@@ -286,7 +285,7 @@ impl TuiModals<'_, '_> {
                     .iter()
                     .find(|p| p.label.eq_ignore_ascii_case(&path) || p.path == path)
                     .map(|p| PathBuf::from(&p.display_path))
-                    .unwrap_or_else(|| resolver.expand(&path));
+                    .unwrap_or_else(|| PathBuf::from(PromptPathResolver(&active_dir, &path)));
                 if !target_path.is_dir() {
                     return Err(format!("Directory not found: {}", target_path.display()));
                 }
@@ -323,7 +322,7 @@ impl TuiModals<'_, '_> {
                 }
             }
             TuiPromptCommand::ChangeDir { path } => {
-                let target = resolver.expand(&path);
+                let target = PathBuf::from(PromptPathResolver(&active_dir, &path));
                 if !target.is_dir() {
                     return Err(format!("Directory not found: {}", target.display()));
                 }

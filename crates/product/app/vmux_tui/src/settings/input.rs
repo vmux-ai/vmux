@@ -45,7 +45,7 @@ impl From<SettingsKeyPress<'_>> for (usize, bool, Option<SettingsMutation>) {
             }
             _ => {}
         }
-        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+        let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
             return (len, false, None);

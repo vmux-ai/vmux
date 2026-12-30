@@ -1,103 +1,110 @@
 use super::contract::{EditorMode, EditorTuiUiState};
 use super::editor::EditorFileLoader;
 
-pub(super) struct EditorKeyHandler<'a>(pub(super) &'a mut EditorTuiUiState);
+pub(super) struct EditorKeyHandler<'a>(
+    pub(super) &'a mut EditorTuiUiState,
+    pub(super) &'a str,
+    pub(super) bool,
+);
 
-impl EditorKeyHandler<'_> {
-    pub(super) fn apply(mut self, key: &str, ctrl: bool) -> bool {
+impl From<EditorKeyHandler<'_>> for bool {
+    fn from(EditorKeyHandler(state, key, ctrl): EditorKeyHandler<'_>) -> Self {
         if ctrl {
             match key {
                 "c" => return true,
-                "s" => EditorFileLoader(self.0).save(),
+                "s" => <()>::from(EditorFileLoader(state, None)),
                 "b" => {
-                    self.0.sidebar_open = !self.0.sidebar_open;
-                    self.0.focus_sidebar &= self.0.sidebar_open;
+                    state.sidebar_open = !state.sidebar_open;
+                    state.focus_sidebar &= state.sidebar_open;
                 }
                 _ => {}
             }
             return false;
         }
-        match self.0.mode {
-            EditorMode::Normal => self.handle_normal(key),
+        match state.mode {
             EditorMode::Insert => {
-                let () = EditorInsertKey(self.0, key).into();
-                false
+                let () = EditorInsertKey(state, key).into();
+                return false;
             }
             EditorMode::Search => {
-                let () = EditorSearchKey(self.0, key).into();
-                false
+                let () = EditorSearchKey(state, key).into();
+                return false;
             }
+            EditorMode::Normal => {}
         }
-    }
-
-    fn handle_normal(&mut self, key: &str) -> bool {
         if key == "q" {
             return true;
         }
-        if key == "Tab" && self.0.sidebar_open {
-            self.0.focus_sidebar = !self.0.focus_sidebar;
+        if key == "Tab" && state.sidebar_open {
+            state.focus_sidebar = !state.focus_sidebar;
             return false;
         }
-        if self.0.focus_sidebar {
+        if state.focus_sidebar {
             match key {
-                "j" | "Down" if self.0.selected_file + 1 < self.0.files.len() => {
-                    self.0.selected_file += 1;
+                "j" | "Down" if state.selected_file + 1 < state.files.len() => {
+                    state.selected_file += 1;
                 }
                 "k" | "Up" => {
-                    self.0.selected_file = self.0.selected_file.saturating_sub(1);
+                    state.selected_file = state.selected_file.saturating_sub(1);
                 }
                 "Enter" => {
-                    if let Some(file) = self.0.files.get(self.0.selected_file).cloned() {
-                        EditorFileLoader(self.0).load(&file);
-                        self.0.focus_sidebar = false;
+                    if let Some(file) = state.files.get(state.selected_file).cloned() {
+                        () = <()>::from(EditorFileLoader(state, Some(&file)));
+                        state.focus_sidebar = false;
                     }
                 }
                 _ => {}
             }
             return false;
         }
-        let max_line = self.0.lines.len().saturating_sub(1);
+        let max_line = state.lines.len().saturating_sub(1);
         match key {
             "j" | "Down" => {
-                self.0.cursor_line = (self.0.cursor_line + 1).min(max_line);
-                let () = EditorColClamped(self.0).into();
+                state.cursor_line = (state.cursor_line + 1).min(max_line);
+                let () = EditorColClamped(state).into();
             }
             "k" | "Up" => {
-                self.0.cursor_line = self.0.cursor_line.saturating_sub(1);
-                let () = EditorColClamped(self.0).into();
+                state.cursor_line = state.cursor_line.saturating_sub(1);
+                let () = EditorColClamped(state).into();
             }
-            "h" | "Left" => self.0.cursor_col = self.0.cursor_col.saturating_sub(1),
+            "h" | "Left" => state.cursor_col = state.cursor_col.saturating_sub(1),
             "l" | "Right" => {
-                let len = EditorLineChars::from(&*self.0).0;
-                self.0.cursor_col = (self.0.cursor_col + 1).min(len);
+                let len = state
+                    .lines
+                    .get(state.cursor_line)
+                    .map_or(0, |line| line.chars().count());
+                state.cursor_col = (state.cursor_col + 1).min(len);
             }
-            "i" => self.0.mode = EditorMode::Insert,
+            "i" => state.mode = EditorMode::Insert,
             "a" => {
-                let len = EditorLineChars::from(&*self.0).0;
-                self.0.cursor_col = (self.0.cursor_col + 1).min(len);
-                self.0.mode = EditorMode::Insert;
+                let len = state
+                    .lines
+                    .get(state.cursor_line)
+                    .map_or(0, |line| line.chars().count());
+                state.cursor_col = (state.cursor_col + 1).min(len);
+                state.mode = EditorMode::Insert;
             }
             "o" => {
-                let insert_at = (self.0.cursor_line + 1).min(self.0.lines.len());
-                self.0.lines.insert(insert_at, String::new());
-                self.0.cursor_line = insert_at;
-                self.0.cursor_col = 0;
-                self.0.dirty = true;
-                self.0.mode = EditorMode::Insert;
+                let insert_at = (state.cursor_line + 1).min(state.lines.len());
+                state.lines.insert(insert_at, String::new());
+                state.cursor_line = insert_at;
+                state.cursor_col = 0;
+                state.dirty = true;
+                state.mode = EditorMode::Insert;
             }
-            "d" if self.0.lines.len() > 1 => {
-                self.0.lines.remove(self.0.cursor_line);
-                self.0.cursor_line = self.0.cursor_line.min(self.0.lines.len() - 1);
-                let () = EditorColClamped(self.0).into();
-                self.0.dirty = true;
+            "d" if state.lines.len() > 1 => {
+                state.lines.remove(state.cursor_line);
+                state.cursor_line = state.cursor_line.min(state.lines.len() - 1);
+                let () = EditorColClamped(state).into();
+                state.dirty = true;
             }
             "/" => {
-                self.0.search_query.clear();
-                self.0.mode = EditorMode::Search;
+                state.search_query.clear();
+                state.mode = EditorMode::Search;
             }
             _ => {}
         }
-        let () = EditorScrollSynced(self.0).into();
+        let () = EditorScrollSynced(state).into();
         false
     }
 }
@@ -115,24 +122,15 @@ impl From<(&str, usize)> for EditorCharByteIndex {
     }
 }
 
-struct EditorLineChars(usize);
-
-impl From<&EditorTuiUiState> for EditorLineChars {
-    fn from(state: &EditorTuiUiState) -> Self {
-        Self(
-            state
-                .lines
-                .get(state.cursor_line)
-                .map_or(0, |line| line.chars().count()),
-        )
-    }
-}
-
 struct EditorColClamped<'a>(&'a mut EditorTuiUiState);
 
 impl From<EditorColClamped<'_>> for () {
     fn from(EditorColClamped(state): EditorColClamped<'_>) -> Self {
-        state.cursor_col = state.cursor_col.min(EditorLineChars::from(&*state).0);
+        let len = state
+            .lines
+            .get(state.cursor_line)
+            .map_or(0, |line| line.chars().count());
+        state.cursor_col = state.cursor_col.min(len);
     }
 }
 
@@ -175,7 +173,10 @@ impl From<EditorInsertKey<'_>> for () {
                 } else if state.cursor_line > 0 {
                     let tail = state.lines.remove(state.cursor_line);
                     state.cursor_line -= 1;
-                    state.cursor_col = EditorLineChars::from(&*state).0;
+                    state.cursor_col = state
+                        .lines
+                        .get(state.cursor_line)
+                        .map_or(0, |line| line.chars().count());
                     state.lines[state.cursor_line].push_str(&tail);
                     state.dirty = true;
                 }

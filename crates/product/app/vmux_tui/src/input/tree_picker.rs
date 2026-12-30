@@ -5,6 +5,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_layout::pane::{DismissDisplayPanesRequest, SelectPaneIndexRequest};
 use vmux_layout::tab::{JumpToNodeRequest, RenameTabRequest};
 
+use crate::framework::TuiKeyEvent;
 use crate::input::{CsiInput, RawKeyInput};
 use crate::session::{FindWindowModal, RenameTabModal, TreePickerModal, TuiDisplay};
 use crate::world::{
@@ -19,7 +20,7 @@ impl TryFrom<ModalKeyInput<'_>> for (u8, usize) {
     type Error = ();
 
     fn try_from(input: ModalKeyInput<'_>) -> Result<Self, Self::Error> {
-        if let Some(decoded) = CsiInput(input.0).modal_byte() {
+        if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(input.0)) {
             return Ok(decoded);
         }
         if let Some(len) = CsiInput(input.0).csi_len() {
@@ -233,7 +234,9 @@ impl From<(&[u8], &mut FindWindowModal, &[FindWindowEntry])> for FindWindowStep 
             _ => {}
         }
         let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
-            if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+            if let Some((event, consumed)) =
+                Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes))
+            {
                 if let Some(ch) = event.ch {
                     modal.query.push(ch);
                     modal.selected = 0;
@@ -298,7 +301,9 @@ struct RenameTabStep {
 impl From<(&[u8], &mut String)> for RenameTabStep {
     fn from((bytes, draft): (&[u8], &mut String)) -> Self {
         let Ok((byte, consumed)) = <(u8, usize)>::try_from(ModalKeyInput(bytes)) else {
-            if let Some((event, consumed)) = RawKeyInput(bytes).parse() {
+            if let Some((event, consumed)) =
+                Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(bytes))
+            {
                 if let Some(ch) = event.ch {
                     draft.push(ch);
                 }
@@ -351,7 +356,7 @@ pub(crate) struct PowerModalInput<'w, 's> {
 impl PowerModalInput<'_, '_> {
     pub(crate) fn handle(&mut self, bytes: &[u8], display: &mut TuiDisplay) -> Option<usize> {
         if self.power.active_display_panes().is_some() {
-            let (byte, consumed) = match CsiInput(bytes).modal_byte() {
+            let (byte, consumed) = match Option::<(u8, usize)>::from(CsiInput(bytes)) {
                 Some(decoded) => decoded,
                 None => match CsiInput(bytes).csi_len() {
                     Some(len) => (0, len),

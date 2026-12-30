@@ -13,6 +13,7 @@ pub(super) struct NavigatorListing<'a> {
     pub(super) filter: &'a str,
     pub(super) entries: &'a [DirRow],
     pub(super) selected: usize,
+    pub(super) current_dir: &'a Path,
 }
 
 impl<'a> From<&'a FileNavigator> for NavigatorListing<'a> {
@@ -21,6 +22,7 @@ impl<'a> From<&'a FileNavigator> for NavigatorListing<'a> {
             filter: &nav.filter,
             entries: &nav.entries,
             selected: nav.selected,
+            current_dir: &nav.current_dir,
         }
     }
 }
@@ -44,14 +46,16 @@ impl<'a> NavigatorListing<'a> {
         let idx = *visible.get(self.selected)?;
         self.entries.get(idx)
     }
+}
 
-    pub(super) fn target_dir(self, current_dir: &Path) -> PathBuf {
-        if let Some((_, path, is_dir)) = self.selected_entry()
+impl From<NavigatorListing<'_>> for PathBuf {
+    fn from(listing: NavigatorListing<'_>) -> Self {
+        if let Some((_, path, is_dir)) = listing.selected_entry()
             && *is_dir
         {
             return path.clone();
         }
-        current_dir.to_path_buf()
+        listing.current_dir.to_path_buf()
     }
 }
 
@@ -131,8 +135,8 @@ pub(super) struct NavigatorPreview {
     pub(super) is_dir: bool,
 }
 
-impl NavigatorPreview {
-    pub(super) fn load(entry: Option<&DirRow>, show_hidden: bool) -> Self {
+impl From<(Option<&DirRow>, bool)> for NavigatorPreview {
+    fn from((entry, show_hidden): (Option<&DirRow>, bool)) -> Self {
         let Some((_, path, is_dir)) = entry else {
             return Self {
                 lines: vec!["(empty directory)".to_owned()],
@@ -177,13 +181,8 @@ pub(super) struct NavigatorSnapshot {
     pub(super) preview: NavigatorPreview,
 }
 
-impl NavigatorSnapshot {
-    pub(super) fn load(
-        dir: &Path,
-        show_hidden: bool,
-        filter: &str,
-        select_name: Option<&str>,
-    ) -> Self {
+impl From<(&Path, bool, &str, Option<&str>)> for NavigatorSnapshot {
+    fn from((dir, show_hidden, filter, select_name): (&Path, bool, &str, Option<&str>)) -> Self {
         let entries = DirListing::from((dir, show_hidden)).0;
         let parent_entries = dir
             .parent()
@@ -193,6 +192,7 @@ impl NavigatorSnapshot {
             filter,
             entries: &entries,
             selected: 0,
+            current_dir: dir,
         }
         .visible_indices();
         let selected = select_name
@@ -206,9 +206,10 @@ impl NavigatorSnapshot {
             filter,
             entries: &entries,
             selected,
+            current_dir: dir,
         }
         .selected_entry();
-        let preview = NavigatorPreview::load(entry, show_hidden);
+        let preview = NavigatorPreview::from((entry, show_hidden));
         Self {
             entries,
             parent_entries,

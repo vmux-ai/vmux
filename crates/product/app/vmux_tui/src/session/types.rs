@@ -68,23 +68,28 @@ pub(crate) struct PaneDragTarget {
     pub next_grow: f32,
 }
 
-impl PaneDragTarget {
-    pub(crate) fn resized_weights(self, col: u16, row: u16) -> (f32, f32) {
-        let pos = match self.axis {
+impl From<(PaneDragTarget, u16, u16)> for PaneWeightResize {
+    fn from((target, col, row): (PaneDragTarget, u16, u16)) -> Self {
+        let pos = match target.axis {
             SplitAxis::Vertical => col,
             SplitAxis::Horizontal => row,
         };
-        let delta = i32::from(pos) - i32::from(self.start_pos);
-        let pair_total = (self.previous_grow + self.next_grow).max(0.1);
-        let span = f32::from(self.avail_span.max(1));
-        let delta_weight = delta as f32 / span * self.total_weight;
-        let min_grow = (f32::from(self.min_cells) / span * self.total_weight)
+        let delta = i32::from(pos) - i32::from(target.start_pos);
+        let pair_total = (target.previous_grow + target.next_grow).max(0.1);
+        let span = f32::from(target.avail_span.max(1));
+        let delta_weight = delta as f32 / span * target.total_weight;
+        let min_grow = (f32::from(target.min_cells) / span * target.total_weight)
             .min(pair_total * 0.5)
             .max(0.05);
         let max_grow = (pair_total - min_grow).max(min_grow);
-        let previous_grow = (self.previous_grow + delta_weight).clamp(min_grow, max_grow);
+        let previous_grow = (target.previous_grow + delta_weight).clamp(min_grow, max_grow);
         let next_grow = (pair_total - previous_grow).max(0.05);
-        (previous_grow, next_grow)
+        Self {
+            previous: target.previous,
+            next: target.next,
+            previous_grow,
+            next_grow,
+        }
     }
 }
 

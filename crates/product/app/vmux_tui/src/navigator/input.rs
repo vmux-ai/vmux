@@ -18,7 +18,7 @@ impl From<(PathBuf, NavigatorMode)> for FileNavigator {
         } else {
             HomeDir::from(()).0
         };
-        let snap = NavigatorSnapshot::load(&dir, false, "", None);
+        let snap = NavigatorSnapshot::from((dir.as_path(), false, "", None));
         Self {
             mode,
             current_dir: dir,
@@ -82,7 +82,7 @@ impl From<&mut NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
     fn from(input: &mut NavigatorKeyInput<'_>) -> Self {
         let bytes = input.0;
         let nav = &mut *input.1;
-        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+        let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
             return (len, None);
