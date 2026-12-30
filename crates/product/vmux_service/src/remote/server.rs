@@ -8,7 +8,7 @@ use tokio::sync::{mpsc, watch};
 use vmux_api::remote::{Live, LiveDecisionSet, Observation as RemoteObservation, RemotePhase};
 use vmux_contract::service::Remote;
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
-use vmux_ecs::{Revision, TokioTask};
+use vmux_ecs::{AsyncTaskHandle, AsyncTaskOutcome, Revision};
 use vmux_flag::flag::Decision;
 use vmux_transport::DeviceId;
 use vmux_transport::{Executor, Register, Wake};
@@ -137,7 +137,7 @@ fn retire(
     mut tasks: Populated<
         (
             Entity,
-            &mut TokioTask,
+            &mut AsyncTaskHandle,
             &ChildOf,
             Option<&DialCredential>,
             Has<Stopping>,
@@ -174,9 +174,9 @@ fn retire(
         let finished = match wake {
             Some(wake) => {
                 let waker = Waker::from(Arc::new(DialerWaker(wake.0.clone())));
-                task.poll_outcome(&waker).is_some()
+                AsyncTaskOutcome::try_from((&mut *task, &waker)).is_ok()
             }
-            None => task.is_finished(),
+            None => task.0.as_ref().is_none_or(|handle| handle.is_finished()),
         };
         if finished
             && !sessions
@@ -350,7 +350,10 @@ fn dial(
 }
 
 fn dispatch(
-    requests: Populated<(Entity, &ChildOf, &DialCredential, &DialLiveness), Without<TokioTask>>,
+    requests: Populated<
+        (Entity, &ChildOf, &DialCredential, &DialLiveness),
+        Without<AsyncTaskHandle>,
+    >,
     runtimes: Query<(
         &Executor,
         &RemoteAuthorizations,
@@ -397,7 +400,7 @@ fn dispatch(
             .await;
             let _ = sessions.wake.send(());
         });
-        commands.entity(entity).insert(TokioTask::new(task));
+        commands.entity(entity).insert(AsyncTaskHandle::from(task));
     }
 }
 

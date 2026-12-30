@@ -348,7 +348,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
     let task = fixture
         .app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn_process(None, move || {
             started.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(5)).unwrap();

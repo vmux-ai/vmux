@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::package_path::Sha256Digest;
@@ -16,7 +16,7 @@ pub(super) struct CatalogArchivePlugin;
 
 impl Plugin for CatalogArchivePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<DecodeArchiveOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<DecodeArchiveOutcome>::default())
             .add_systems(Update, submit_decode.in_set(JobSet::Submit));
     }
 }
@@ -37,10 +37,10 @@ fn submit_decode(
         (Entity, &DecodeArchive, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DecodeArchiveOutcome>>,
+            Without<WorkerTaskRunning<DecodeArchiveOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -50,7 +50,7 @@ fn submit_decode(
         }
         let bytes = request.bytes.clone();
         let sha256 = request.sha256.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

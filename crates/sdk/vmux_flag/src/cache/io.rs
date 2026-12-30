@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::{
     BoundedFile, CreatedNewFile, DirectoryEntries, EntryRenamed, FileLock, FileRemoved,
@@ -25,10 +25,10 @@ pub(super) struct CacheIoPlugin;
 impl bevy_app::Plugin for CacheIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<OpenOutcome>::default(),
-            BlockingTaskPlugin::<WriteOutcome>::default(),
-            BlockingTaskPlugin::<ConfirmOutcome>::default(),
-            BlockingTaskPlugin::<CleanupOutcome>::default(),
+            WorkerTaskPlugin::<OpenOutcome>::default(),
+            WorkerTaskPlugin::<WriteOutcome>::default(),
+            WorkerTaskPlugin::<ConfirmOutcome>::default(),
+            WorkerTaskPlugin::<CleanupOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -105,11 +105,11 @@ fn submit_open(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<OpenOutcome>>,
+            Without<WorkerTaskRunning<OpenOutcome>>,
             Without<OpenOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -123,7 +123,7 @@ fn submit_open(
             continue;
         }
         let path = job.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -231,11 +231,11 @@ fn submit_write(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<WriteOutcome>>,
+            Without<WorkerTaskRunning<WriteOutcome>>,
             Without<WriteOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -249,7 +249,7 @@ fn submit_write(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -348,11 +348,11 @@ fn submit_confirm(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ConfirmOutcome>>,
+            Without<WorkerTaskRunning<ConfirmOutcome>>,
             Without<ConfirmOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -366,7 +366,7 @@ fn submit_confirm(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -423,11 +423,11 @@ fn submit_cleanup(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<CleanupOutcome>>,
+            Without<WorkerTaskRunning<CleanupOutcome>>,
             Without<CleanupOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -441,7 +441,7 @@ fn submit_cleanup(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

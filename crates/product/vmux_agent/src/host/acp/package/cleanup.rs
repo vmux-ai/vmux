@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use vmux_os::installer::temporary::TemporaryExclusive;
 
@@ -120,13 +120,13 @@ fn closed(
             Entity,
             &StagingFor,
             Option<&CloseStagingOutcome>,
-            Option<&BlockingTaskFailed<CloseStagingOutcome>>,
+            Option<&WorkerTaskFailed<CloseStagingOutcome>>,
         ),
         (
             With<ClosingStaging>,
             Or<(
                 With<CloseStagingOutcome>,
-                With<BlockingTaskFailed<CloseStagingOutcome>>,
+                With<WorkerTaskFailed<CloseStagingOutcome>>,
             )>,
         ),
     >,
@@ -145,7 +145,7 @@ fn closed(
                     .remove::<(
                         ClosingStaging,
                         CloseStagingOutcome,
-                        BlockingTaskFailed<CloseStagingOutcome>,
+                        WorkerTaskFailed<CloseStagingOutcome>,
                     )>()
                     .insert((
                         CleanupFailure,
@@ -170,7 +170,7 @@ fn closed(
                     .remove::<(
                         ClosingStaging,
                         CloseStagingOutcome,
-                        BlockingTaskFailed<CloseStagingOutcome>,
+                        WorkerTaskFailed<CloseStagingOutcome>,
                     )>()
                     .insert((
                         CleanupFailure,

@@ -146,7 +146,7 @@ impl CliEntrypoint {
     }
 
     fn run(self) -> AppExit {
-        vmux_ecs::TokioRuntime::new().handle.block_on(async {
+        vmux_ecs::AsyncRuntime::new().handle.block_on(async {
             let mut app = App::new();
             let runtime = app
                 .world_mut()

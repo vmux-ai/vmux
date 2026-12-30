@@ -16,8 +16,8 @@ use std::env;
 use std::process;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
-    TokioRuntime,
+    AsyncRuntime, EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget,
+    PageMetadata,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -165,7 +165,7 @@ fn connect_hid(
         ),
         (With<Attempt>, Without<Busy>, Without<Failure>),
     >,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

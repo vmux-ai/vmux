@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet, TaskError};
+use vmux_ecs::{AsyncIoTask, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet, TaskError};
 
 use crate::DbSet;
 use crate::model::{
@@ -160,7 +160,7 @@ fn start_transaction(
         commands
             .entity(entity)
             .remove::<PendingTransaction>()
-            .insert(IoTask::<Outcome, DbError>::spawn(async move {
+            .insert(AsyncIoTask::<Outcome, DbError>::spawn(async move {
                 Outcome::try_from(SqliteTransaction { target, statements })
             }));
     }
@@ -200,7 +200,7 @@ fn start_backup(
         let target = SqliteTarget::from(location);
         let destination = work.destination.clone();
         commands.entity(entity).remove::<PendingBackup>().insert(
-            IoTask::<Outcome, DbError>::spawn(async move {
+            AsyncIoTask::<Outcome, DbError>::spawn(async move {
                 Outcome::try_from(SqliteBackup {
                     target,
                     destination,
@@ -272,9 +272,9 @@ fn begin_shutdown(dbs: Query<(Entity, &Location)>, mut commands: Commands) {
                     tag: "wal_checkpoint".to_string(),
                     kind: OperationKind::Checkpoint,
                 },
-                IoTask::<Outcome, DbError>::spawn(
-                    async move { SqliteConnection(target).checkpoint() },
-                ),
+                AsyncIoTask::<Outcome, DbError>::spawn(async move {
+                    SqliteConnection(target).checkpoint()
+                }),
             ));
         }
     }

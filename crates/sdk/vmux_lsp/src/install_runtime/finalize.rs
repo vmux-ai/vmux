@@ -12,7 +12,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::lsp::InstallPhase;
 use vmux_ecs::{OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Activating, CleanupFailed, CleanupFor, Completed, ConfigurationPending, Downloading,
@@ -82,7 +82,7 @@ fn receipt(
             Entity,
             &'static ExecutableFor,
             Option<&'static MakeExecutableOutcome>,
-            Option<&'static BlockingTaskFailed<MakeExecutableOutcome>>,
+            Option<&'static WorkerTaskFailed<MakeExecutableOutcome>>,
         ),
     >,
     mut commands: Commands,
@@ -139,14 +139,14 @@ fn receipted(
             &'static Source,
             &'static TemporaryDirectory,
             Option<&'static WriteReceiptOutcome>,
-            Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
+            Option<&'static WorkerTaskFailed<WriteReceiptOutcome>>,
             &'static OperationState,
         ),
         (
             With<Writing>,
             Or<(
                 With<WriteReceiptOutcome>,
-                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+                With<WorkerTaskFailed<WriteReceiptOutcome>>,
             )>,
         ),
     >,
@@ -156,7 +156,7 @@ fn receipted(
         commands.entity(entity).remove::<(
             Writing,
             WriteReceiptOutcome,
-            BlockingTaskFailed<WriteReceiptOutcome>,
+            WorkerTaskFailed<WriteReceiptOutcome>,
         )>();
         if *state != OperationState::Running {
             continue;
@@ -262,7 +262,7 @@ fn linked(
             Entity,
             &'static LinkFor,
             Option<&'static LinkOutcome>,
-            Option<&'static BlockingTaskFailed<LinkOutcome>>,
+            Option<&'static WorkerTaskFailed<LinkOutcome>>,
         ),
     >,
     mut commands: Commands,
@@ -441,7 +441,7 @@ fn closed(
             Entity,
             &'static CleanupFor,
             Option<&'static CloseTemporaryOutcome>,
-            Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
+            Option<&'static WorkerTaskFailed<CloseTemporaryOutcome>>,
             Has<CleanupFailed>,
         ),
     >,
@@ -474,7 +474,7 @@ fn closed(
                     .entity(entity)
                     .remove::<(
                         CloseTemporaryOutcome,
-                        BlockingTaskFailed<CloseTemporaryOutcome>,
+                        WorkerTaskFailed<CloseTemporaryOutcome>,
                     )>()
                     .insert(CleanupFailed);
                 commands
@@ -486,7 +486,7 @@ fn closed(
                     .entity(entity)
                     .remove::<(
                         CloseTemporaryOutcome,
-                        BlockingTaskFailed<CloseTemporaryOutcome>,
+                        WorkerTaskFailed<CloseTemporaryOutcome>,
                     )>()
                     .insert(CleanupFailed);
                 commands.entity(owner.0).try_insert(Completed(Err(format!(

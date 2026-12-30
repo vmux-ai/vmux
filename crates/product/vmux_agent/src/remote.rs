@@ -9,8 +9,8 @@ use vmux_api::protocol::{
 };
 use vmux_contract::session::SessionId;
 use vmux_ecs::{
-    EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
-    OperationTarget, TokioTask, TokioTaskOutcome, Uuid,
+    AsyncTaskHandle, AsyncTaskOutcome, EntityTarget, OperationBundle, OperationCompleted,
+    OperationRetained, OperationState, OperationTarget, Uuid,
 };
 use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
 
@@ -349,7 +349,7 @@ fn stop(
         commands.spawn((
             Name::new("Remote drain acknowledgment"),
             RemoteDrain(Some(sender)),
-            TokioTask::new(task),
+            AsyncTaskHandle::from(task),
             ShutdownPending,
             Loan {
                 executor: executor.0.clone(),
@@ -377,7 +377,7 @@ fn acknowledge(
 fn drain(
     loans: Query<&Loan>,
     mut tasks: Query<
-        (Entity, &mut TokioTask, Option<&Joined>),
+        (Entity, &mut AsyncTaskHandle, Option<&Joined>),
         Or<(With<Accepted>, With<RemoteDrain>)>,
     >,
     replies: Query<Entity, With<Reply>>,
@@ -387,14 +387,16 @@ fn drain(
         return;
     };
     for (_, task, joined) in &tasks {
-        if joined.is_none() {
-            task.abort();
+        if joined.is_none()
+            && let Some(handle) = &task.0
+        {
+            handle.abort();
         }
     }
     loan.executor.block_on(async {
         for (entity, mut task, joined) in &mut tasks {
             if joined.is_none() {
-                let _ = task.join().await;
+                let _ = (&mut *task).await;
             }
             commands.entity(entity).despawn();
         }
@@ -405,16 +407,16 @@ fn drain(
 }
 
 fn collect(
-    mut tasks: Populated<(Entity, &mut TokioTask, &CompletionWake), Without<Joined>>,
+    mut tasks: Populated<(Entity, &mut AsyncTaskHandle, &CompletionWake), Without<Joined>>,
     mut commands: Commands,
 ) {
     for (entity, mut task, notify) in &mut tasks {
-        let Some(outcome) = task.poll_outcome(&notify.0) else {
+        let Ok(outcome) = AsyncTaskOutcome::try_from((&mut *task, &notify.0)) else {
             continue;
         };
         let result = match outcome {
-            TokioTaskOutcome::Completed => Ok(()),
-            TokioTaskOutcome::Canceled | TokioTaskOutcome::Panicked => Err(outcome.to_string()),
+            AsyncTaskOutcome::Completed => Ok(()),
+            AsyncTaskOutcome::Canceled | AsyncTaskOutcome::Panicked => Err(outcome.to_string()),
         };
         commands.entity(entity).insert(Joined(result));
         notify.0.wake_by_ref();

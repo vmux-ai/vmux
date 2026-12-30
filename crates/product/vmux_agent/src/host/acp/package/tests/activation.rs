@@ -3,7 +3,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vmux_job::blocking::BlockingPool;
+use vmux_job::worker::WorkerPool;
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_tool::io::ObservationIoPlugin;
 
@@ -244,17 +244,17 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     let previous = fixture.directory.path().join("packages/agent");
     fs::create_dir_all(&previous).unwrap();
     fs::write(previous.join("old"), b"previous package").unwrap();
-    fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-        BlockingPool::new("cleanup-short", 1, 32),
-        BlockingPool::new("cleanup-long", 1, 8),
-        BlockingPool::new("cleanup-process", 2, 16),
+    fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
+        WorkerPool::new("cleanup-short", 1, 32),
+        WorkerPool::new("cleanup-long", 1, 8),
+        WorkerPool::new("cleanup-process", 2, 16),
     ));
     let (entered, started) = mpsc::channel();
     let (release, wait) = mpsc::channel();
     let blocker = fixture
         .app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn_long(None, move || {
             entered.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -312,7 +312,7 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     let probe = fixture
         .app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn(None, move || fs::write(output, b"available").unwrap())
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -349,17 +349,17 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             .unwrap();
     });
     let mut fixture = Fixture::binary(format!("http://{address}/agent"));
-    fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-        BlockingPool::new("failure-short", 1, 32),
-        BlockingPool::new("failure-long", 1, 8),
-        BlockingPool::new("failure-process", 2, 16),
+    fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
+        WorkerPool::new("failure-short", 1, 32),
+        WorkerPool::new("failure-long", 1, 8),
+        WorkerPool::new("failure-process", 2, 16),
     ));
     let (entered, started) = mpsc::channel();
     let (release, wait) = mpsc::channel();
     let blocker = fixture
         .app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn_long(None, move || {
             entered.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -460,16 +460,16 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         PackageActivationPlugin,
         PackagePreparationPlugin,
     ))
-    .insert_resource(vmux_job::BlockingRuntime::new(
-        BlockingPool::new("creation-short", 1, 8),
-        BlockingPool::new("creation-long", 1, 8),
-        BlockingPool::new("creation-process", 1, 8),
+    .insert_resource(vmux_job::WorkerRuntime::new(
+        WorkerPool::new("creation-short", 1, 8),
+        WorkerPool::new("creation-long", 1, 8),
+        WorkerPool::new("creation-process", 1, 8),
     ));
     let (short_release, short_wait) = mpsc::channel();
     let (short_started, short_entered) = mpsc::channel();
     let short = app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn(None, move || {
             short_started.send(()).unwrap();
             short_wait.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -480,7 +480,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let (long_started, long_entered) = mpsc::channel();
     let long = app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn_long(None, move || {
             long_started.send(()).unwrap();
             long_wait.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -502,7 +502,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let (finished, finished_wait) = mpsc::channel();
     let barrier = app
         .world()
-        .resource::<vmux_job::BlockingRuntime>()
+        .resource::<vmux_job::WorkerRuntime>()
         .spawn(None, move || finished.send(()).unwrap())
         .unwrap();
     short_release.send(()).unwrap();

@@ -794,7 +794,7 @@ impl<'tcx> Ownership<'tcx> {
                 || self.has_role(owner, "job")
                 || self.has_role(owner, "parameter")
                 || (cx.tcx.crate_name(owner.krate).as_str() == "vmux_ecs"
-                    && cx.tcx.item_name(owner).as_str() == "TokioRuntime")
+                    && cx.tcx.item_name(owner).as_str() == "AsyncRuntime")
             {
                 continue;
             }
@@ -1801,7 +1801,7 @@ impl<'tcx> ValueGraph<'tcx> {
             || package.as_str() == "tokio_util" && name.as_str() == "CancellationToken"
             || package.as_str() == "std" && Ownership::is_std_io_handle(name.as_str())
             || package.as_str() == "bevy_tasks" && name.as_str() == "Task"
-            || package.as_str() == "vmux_job" && name.as_str() == "BlockingTask"
+            || package.as_str() == "vmux_job" && name.as_str() == "WorkerTask"
             || package.as_str() == "vmux_git" && name.as_str() == "GitTask"
         {
             return true;

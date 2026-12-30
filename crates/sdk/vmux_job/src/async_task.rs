@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 
-use crate::blocking::{BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError};
+use crate::worker::{CancelToken, Lane, SpawnError, WorkerRuntime, WorkerTask};
 
 #[vmux_ecs::system_set]
 pub enum AsyncTaskSet {
@@ -32,7 +32,7 @@ impl<Req: Send + Sync + 'static> From<Req> for PendingAsyncTask<Req> {
 
 #[derive(Component)]
 pub struct RunningAsyncTask<Out: Send + Sync + 'static, Err: Send + Sync + 'static> {
-    task: BlockingTask<Result<Out, Err>>,
+    task: WorkerTask<Result<Out, Err>>,
     pub lane: Lane,
 }
 
@@ -117,7 +117,7 @@ where
             return;
         }
         let run = self.run;
-        app.init_resource::<BlockingRuntime>()
+        app.init_resource::<WorkerRuntime>()
             .insert_resource(AsyncTaskRegistered::<Req, Out, Err>(PhantomData))
             .configure_sets(Update, (AsyncTaskSet::Start, AsyncTaskSet::Poll).chain())
             .add_observer(wake_on_add::<PendingAsyncTask<Req>>)
@@ -129,7 +129,7 @@ where
                         (Entity, &PendingAsyncTask<Req>),
                         Without<RunningAsyncTask<Out, Err>>,
                     >,
-                          runtime: Res<BlockingRuntime>,
+                          runtime: Res<WorkerRuntime>,
                           wake: Option<Res<JobWake>>,
                           mut commands: Commands| {
                         for (entity, task_spec) in &pending {

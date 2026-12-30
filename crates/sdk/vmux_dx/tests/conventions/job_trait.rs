@@ -20,7 +20,7 @@ fn production_sources_do_not_add_or_retain_stale_job_trait_impls() {
 
     assert!(
         violations.is_empty(),
-        "production sources must not add `impl Job` / `impl IoJob` / `impl StorageJob` declarations (VMX-997); migrate async/blocking work to pure-ECS `BlockingTask` / `IoTask`:\n{}",
+        "production sources must not add `impl Job` / `impl IoJob` / `impl StorageJob` declarations (VMX-997); migrate async/blocking work to pure-ECS `WorkerTask` / `AsyncIoTask`:\n{}",
         violations.join("\n")
     );
 }

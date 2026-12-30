@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use vmux_contract::agent::SwapStackSession;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId, provider};
-use vmux_job::blocking::{BlockingPool, Lane};
+use vmux_job::worker::{Lane, WorkerPool};
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_os::installer::package_path::Sha256Digest;
 use vmux_os::installer::store::ReceiptWritten;
@@ -20,11 +20,11 @@ use super::*;
 
 struct ShortGate {
     release: mpsc::Sender<()>,
-    task: vmux_job::BlockingTask<()>,
+    task: vmux_job::WorkerTask<()>,
 }
 
 impl ShortGate {
-    fn new(runtime: &vmux_job::BlockingRuntime) -> Self {
+    fn new(runtime: &vmux_job::WorkerRuntime) -> Self {
         let (started, entered) = mpsc::channel();
         let (release, wait) = mpsc::channel();
         let task = runtime
@@ -115,10 +115,10 @@ impl Fixture {
         .unwrap();
         fs::write(agents.join("npmrc"), b"user configuration sentinel").unwrap();
         let runtime_name = directory.path().file_name().unwrap().to_string_lossy();
-        let runtime = vmux_job::BlockingRuntime::new(
-            BlockingPool::new(&format!("{runtime_name}-short"), 1, 16),
-            BlockingPool::new(&format!("{runtime_name}-long"), 1, 16),
-            BlockingPool::new(&format!("{runtime_name}-process"), 1, 16),
+        let runtime = vmux_job::WorkerRuntime::new(
+            WorkerPool::new(&format!("{runtime_name}-short"), 1, 16),
+            WorkerPool::new(&format!("{runtime_name}-long"), 1, 16),
+            WorkerPool::new(&format!("{runtime_name}-process"), 1, 16),
         );
         let mut app = App::new();
         app.insert_resource(runtime)
@@ -439,7 +439,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
     let mut fixture = Fixture::new();
     fixture.checked();
     let (read, preparation) = fixture.launch();
-    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::BlockingRuntime>());
+    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::WorkerRuntime>());
     fixture.app.update();
     assert!(fixture.app.world().get::<Lease>(preparation).is_some());
     fixture
@@ -679,7 +679,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
 #[test]
 fn probe_owner_despawn_preserves_lease_until_native_drain() {
     let mut fixture = Fixture::new();
-    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::BlockingRuntime>());
+    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::WorkerRuntime>());
     fixture.app.update();
     let probe = fixture
         .app
@@ -708,7 +708,7 @@ fn catalog_owner_despawn_cancels_queued_native_write_and_releases_after_drain() 
     let mut fixture = Fixture::new();
     fixture.checked();
     let (read, preparation) = fixture.launch();
-    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::BlockingRuntime>());
+    let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::WorkerRuntime>());
     fixture.app.update();
     fixture.app.world_mut().entity_mut(read).despawn();
     fixture.app.update();
@@ -735,7 +735,7 @@ fn same_frame_package_removal_excludes_probe_and_catalog_launch_leases() {
         } else {
             None
         };
-        let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::BlockingRuntime>());
+        let gate = ShortGate::new(fixture.app.world().resource::<vmux_job::WorkerRuntime>());
         let store = PackageStore::from(fixture.agents());
         let removal = fixture
             .app

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 #[cfg(any(feature = "ui", test))]
 use bevy_ecs::prelude::Entity;
 #[cfg(any(feature = "ui", test))]
-use vmux_job::blocking::CancelToken;
+use vmux_job::worker::CancelToken;
 use vmux_path::PathIdentity;
 
 use crate::core::repository::RepoRelativePath;

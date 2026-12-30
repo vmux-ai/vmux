@@ -4,7 +4,7 @@ use std::str;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::http::{Get, GetOutcome};
 use vmux_os::installer::package_path::{PackageName, Sha256Digest};
 use vmux_os::installer::store::{PackageDir, PackageLayout, Receipt};
@@ -92,14 +92,14 @@ fn files(
         (
             Entity,
             Option<&FileExistsOutcome>,
-            Option<&BlockingTaskFailed<FileExistsOutcome>>,
+            Option<&WorkerTaskFailed<FileExistsOutcome>>,
             &OperationState,
         ),
         (
             With<FileProbe>,
             Or<(
                 With<FileExistsOutcome>,
-                With<BlockingTaskFailed<FileExistsOutcome>>,
+                With<WorkerTaskFailed<FileExistsOutcome>>,
             )>,
         ),
     >,
@@ -125,7 +125,7 @@ fn files(
         };
         commands
             .entity(entity)
-            .remove::<(FileExistsOutcome, BlockingTaskFailed<FileExistsOutcome>)>()
+            .remove::<(FileExistsOutcome, WorkerTaskFailed<FileExistsOutcome>)>()
             .insert((Observed, FileReady(ready), OperationState::Succeeded));
     }
 }
@@ -136,14 +136,14 @@ fn receipts(
             Entity,
             &ChildOf,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
             &OperationState,
         ),
         (
             With<ReceiptProbe>,
             Or<(
                 With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
+                With<WorkerTaskFailed<ReadFileOutcome>>,
             )>,
         ),
     >,
@@ -178,7 +178,7 @@ fn receipts(
         }
         commands
             .entity(entity)
-            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
+            .remove::<(ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>()
             .insert((Observed, OperationState::Succeeded));
     }
 }
@@ -283,12 +283,12 @@ fn checksum(
             &PendingInstall,
             &mut Plan,
             Option<&GetOutcome>,
-            Option<&BlockingTaskFailed<GetOutcome>>,
+            Option<&WorkerTaskFailed<GetOutcome>>,
             &OperationState,
         ),
         (
             With<Checksumming>,
-            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+            Or<(With<GetOutcome>, With<WorkerTaskFailed<GetOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -299,7 +299,7 @@ fn checksum(
         }
         commands
             .entity(entity)
-            .remove::<(Checksumming, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+            .remove::<(Checksumming, GetOutcome, WorkerTaskFailed<GetOutcome>)>();
         let bytes = match (outcome, failed) {
             (Some(GetOutcome(Ok(bytes))), _) => bytes.0.as_deref(),
             (Some(GetOutcome(Err(error))), _) => {

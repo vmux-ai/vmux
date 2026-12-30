@@ -14,7 +14,7 @@ use security_framework::passwords::{
 };
 use security_framework_sys::base::{errSecAuthFailed, errSecItemNotFound};
 #[cfg(feature = "ecs")]
-use vmux_ecs::IoTask;
+use vmux_ecs::AsyncIoTask;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "ecs")]
@@ -157,7 +157,7 @@ fn admit_set(
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
         let value = request.value.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let _ = KeychainStored::try_from((
                 service.0.as_str(),
@@ -201,7 +201,7 @@ fn admit_get(
         };
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let loaded = KeychainBytes::try_from((
                 service.0.as_str(),
@@ -249,7 +249,7 @@ fn admit_delete(
         };
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let mut options = PasswordOptions::new_generic_password(&service.0, &task_key.account);
             options.set_access_synchronized(Some(false));

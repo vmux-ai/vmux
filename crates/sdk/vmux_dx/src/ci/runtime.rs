@@ -18,8 +18,8 @@ use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, OperationState, Order};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, JobsPlugin, Lane,
+    CancelToken, JobSet, JobsPlugin, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_manifest::RegistryPlugin;
 use vmux_manifest::manifest::ManifestPlugin;
@@ -63,23 +63,23 @@ impl bevy_app::Plugin for CiPlugin {
         app.add_plugins((
             ManifestPlugin::new(Feature::MANIFEST),
             (
-                BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
-                BlockingTaskPlugin::<Outcome<ProbeCapture, Result<Output, String>>>::default(),
-                BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
-                BlockingTaskPlugin::<Outcome<Publish, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<DirectoryProbe, Option<bool>>>::default(),
-                BlockingTaskPlugin::<Outcome<Print, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<OptionalRead, Option<Vec<u8>>>>::default(),
-                BlockingTaskPlugin::<Outcome<ProbeRead, Result<Vec<u8>, String>>>::default(),
+                WorkerTaskPlugin::<Outcome<Capture, Output>>::default(),
+                WorkerTaskPlugin::<Outcome<ProbeCapture, Result<Output, String>>>::default(),
+                WorkerTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+                WorkerTaskPlugin::<Outcome<Publish, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<DirectoryProbe, Option<bool>>>::default(),
+                WorkerTaskPlugin::<Outcome<Print, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<OptionalRead, Option<Vec<u8>>>>::default(),
+                WorkerTaskPlugin::<Outcome<ProbeRead, Result<Vec<u8>, String>>>::default(),
             ),
             (
-                BlockingTaskPlugin::<Outcome<RemoveFile, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<RemoveLink, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<RemoveDirectory, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<SetTimes, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<SourceFacts, SourceSnapshot>>::default(),
-                BlockingTaskPlugin::<Outcome<StageFiles, ()>>::default(),
-                BlockingTaskPlugin::<Outcome<RestoreFiles, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<RemoveFile, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<RemoveLink, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<RemoveDirectory, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<SetTimes, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<SourceFacts, SourceSnapshot>>::default(),
+                WorkerTaskPlugin::<Outcome<StageFiles, ()>>::default(),
+                WorkerTaskPlugin::<Outcome<RestoreFiles, ()>>::default(),
             ),
         ))
         .add_plugins((
@@ -328,9 +328,9 @@ fn submit<J, V, const PROCESS: bool>(
             &'static PendingGuard,
             &'static OperationState,
         ),
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
+        Without<WorkerTaskRunning<Outcome<J, V>>>,
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) where
@@ -346,7 +346,7 @@ fn submit<J, V, const PROCESS: bool>(
         }
         let job = job.clone();
         let guard = guard.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -390,12 +390,12 @@ fn adopt<J, V, D>(
         (
             Entity,
             Option<&'static Outcome<J, V>>,
-            Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
+            Option<&'static WorkerTaskFailed<Outcome<J, V>>>,
             &'static Owner,
             &'static ChildOf,
             &'static OperationState,
         ),
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+        Or<(With<Outcome<J, V>>, With<WorkerTaskFailed<Outcome<J, V>>>)>,
     >,
     mut commands: Commands,
 ) where
@@ -429,7 +429,7 @@ fn adopt<J, V, D>(
         }
         commands
             .entity(entity)
-            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
     }
 }
 

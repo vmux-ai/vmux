@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
 use vmux_api::ProcessId;
-use vmux_ecs::{TokioRuntime, TokioRuntimePlugin};
+use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin};
 
 use inspect::InspectPlugin;
 use interact::InteractPlugin;
@@ -43,7 +43,7 @@ impl Plugin for ProcessPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| ProcessEnvConfig::from(CurrentProcessEnv));
-        app.add_plugins((TokioRuntimePlugin::default(), InteractPlugin, InspectPlugin))
+        app.add_plugins((AsyncRuntimePlugin::default(), InteractPlugin, InspectPlugin))
             .configure_sets(
                 Update,
                 (
@@ -130,7 +130,7 @@ struct ReaderSendDelay(Duration);
 fn create(
     mut requests: Single<&mut RuntimeInbox<runtime::CreateRequest>>,
     wake: Single<&ProcessWake>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     existing: Query<&ProcessId, With<ProcessPty>>,
     #[cfg(test)] reader_delay: Option<Res<ReaderSendDelay>>,
     mut commands: Commands,
@@ -262,7 +262,7 @@ fn finish_shutdown(mut processes: Populated<(Entity, &mut ProcessPty)>, mut comm
 fn poll(
     mut poll: poll::ProcessPoll,
     wakes: Query<&ProcessWake>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     mut commands: Commands,
 ) {
     let wake_tx = wakes.iter().next().map(|wake| &wake.0);

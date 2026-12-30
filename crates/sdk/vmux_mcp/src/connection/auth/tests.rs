@@ -148,7 +148,7 @@ fn pending_io_wakes_the_reactive_host_before_the_next_input() {
     let (release, wait) = std::sync::mpsc::channel();
     let operation = app
         .world_mut()
-        .spawn(IoTask::spawn(async move {
+        .spawn(AsyncIoTask::spawn(async move {
             wait.recv().unwrap();
             Ok::<_, String>(CredentialWritten)
         }))
@@ -166,7 +166,7 @@ fn pending_io_wakes_the_reactive_host_before_the_next_input() {
     assert!(app.world().get::<CredentialWritten>(operation).is_some());
     assert!(
         app.world()
-            .get::<IoTask<CredentialWritten>>(operation)
+            .get::<AsyncIoTask<CredentialWritten>>(operation)
             .is_none()
     );
 }
@@ -412,7 +412,7 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
     );
     assert!(
         app.world()
-            .get::<IoTask<TokenResponse>>(operation)
+            .get::<AsyncIoTask<TokenResponse>>(operation)
             .is_none()
     );
     assert!(app.world().get::<CallbackListener>(operation).is_none());
@@ -467,7 +467,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
             CredentialLease {
                 _lease: transaction,
             },
-            IoTask::spawn(async move {
+            AsyncIoTask::spawn(async move {
                 wait.recv().unwrap();
                 Ok::<_, String>(CredentialWritten)
             }),
@@ -486,7 +486,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
     assert!(app.world().get::<OperationRetained>(operation).is_some());
     assert!(
         app.world()
-            .get::<IoTask<CredentialWritten>>(operation)
+            .get::<AsyncIoTask<CredentialWritten>>(operation)
             .is_some()
     );
     assert_eq!(access.with_revision(before, || "stale").unwrap(), None);
@@ -563,12 +563,12 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
     );
     assert!(
         app.world()
-            .get::<IoTask<AuthorizationServer>>(operation)
+            .get::<AsyncIoTask<AuthorizationServer>>(operation)
             .is_none()
     );
     assert!(
         app.world()
-            .get::<IoTask<ClientRegistration>>(operation)
+            .get::<AsyncIoTask<ClientRegistration>>(operation)
             .is_none()
     );
 }

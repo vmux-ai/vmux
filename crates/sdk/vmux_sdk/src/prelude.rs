@@ -42,6 +42,13 @@ pub use vmux_ecs::bevy_ecs::query::{QueryData, QueryFilter};
 pub use vmux_ecs::bevy_ecs::schedule::{ScheduleLabel, common_conditions};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::bevy_ecs::system::SystemParam;
+#[cfg(any(
+    feature = "window",
+    feature = "web",
+    feature = "tui",
+    feature = "server"
+))]
+pub use vmux_ecs::{AsyncRuntime, RunnerPlugin};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Busy, Dirty, DirtyPlugin, ErrorHandlerPlugin, Failure, FilePath, FrameSchedulePlugin, FrameSet,
@@ -51,13 +58,6 @@ pub use vmux_ecs::{
     SelectionChanged, SelectionMode, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
     StatusPlugin,
 };
-#[cfg(any(
-    feature = "window",
-    feature = "web",
-    feature = "tui",
-    feature = "server"
-))]
-pub use vmux_ecs::{RunnerPlugin, TokioRuntime};
 #[cfg(any(feature = "ui", feature = "page", feature = "http", feature = "test"))]
 pub use vmux_ecs::{
     UiEmitEvent, UiEvent, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiState,
@@ -67,8 +67,8 @@ pub use vmux_ecs::{
 pub use vmux_http::{Responder, Response, WebSession};
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
-    BlockingRuntime, BlockingTaskAttempt, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, JobsPlugin, Lane,
+    CancelToken, JobSet, JobWake, JobsPlugin, Lane, WorkerRuntime, WorkerTaskAttempt,
+    WorkerTaskPlugin, WorkerTaskSpawned,
 };
 #[cfg(feature = "window")]
 pub use vmux_macro::menu;

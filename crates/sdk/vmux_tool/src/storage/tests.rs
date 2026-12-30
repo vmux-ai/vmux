@@ -127,7 +127,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             fixture
                 .app
                 .world()
-                .get::<IoTask<StoreLease>>(entity)
+                .get::<AsyncIoTask<StoreLease>>(entity)
                 .is_some()
         );
         fixture
@@ -140,7 +140,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             fixture
                 .app
                 .world()
-                .get::<IoTask<StoreLease>>(entity)
+                .get::<AsyncIoTask<StoreLease>>(entity)
                 .is_some()
         );
         assert!(
@@ -189,7 +189,7 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
             fixture
                 .app
                 .world()
-                .get::<IoTask<StoreLease>>(entity)
+                .get::<AsyncIoTask<StoreLease>>(entity)
                 .is_none()
         );
         assert!(

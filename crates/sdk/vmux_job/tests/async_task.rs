@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use bevy_ecs::prelude::World;
 use vmux_job::{
-    AsyncTaskCompleted, AsyncTaskError, AsyncTaskFailed, AsyncTaskPlugin, BlockingPool,
-    BlockingRuntime, CancelToken, JobWake, Lane, PendingAsyncTask, RunningAsyncTask,
+    AsyncTaskCompleted, AsyncTaskError, AsyncTaskFailed, AsyncTaskPlugin, CancelToken, JobWake,
+    Lane, PendingAsyncTask, RunningAsyncTask, WorkerPool, WorkerRuntime,
 };
 
 struct Notify(mpsc::SyncSender<()>);
@@ -167,10 +167,10 @@ fn despawning_running_entity_triggers_cancel_token_and_wakes() {
 #[test]
 fn unavailable_pool_surfaces_structured_unavailable_error() {
     let mut app = App::new();
-    app.insert_resource(BlockingRuntime::new(
-        BlockingPool::new("empty-short", 0, 0),
-        BlockingPool::new("empty-long", 0, 0),
-        BlockingPool::new("empty-proc", 0, 0),
+    app.insert_resource(WorkerRuntime::new(
+        WorkerPool::new("empty-short", 0, 0),
+        WorkerPool::new("empty-long", 0, 0),
+        WorkerPool::new("empty-proc", 0, 0),
     ))
     .add_plugins(AsyncTaskPlugin::<DemoRequest, u32, String>::new(run_demo));
 

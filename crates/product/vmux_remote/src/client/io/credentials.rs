@@ -11,7 +11,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
 use serde::{Deserialize, Serialize};
 use tokio::task::JoinHandle;
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 use vmux_path::{BoundedFile, EntryRenamed, FileCodecError, FileRemoved};
 use vmux_store::{
     DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentReloadRequest,
@@ -194,7 +194,7 @@ fn collect_loads(
     mut loaded: PopulatedMessageReader<DocumentLoaded<CredentialsDocument>>,
     If(document): If<Single<&CredentialsDocument>>,
     If(mut active): If<Single<&mut ActiveCredentialsIo>>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -261,7 +261,7 @@ fn collect_loads(
 fn collect_saves(
     mut saved: PopulatedMessageReader<DocumentSaved<CredentialsDocument>>,
     If(mut active): If<Single<&mut ActiveCredentialsIo>>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -378,7 +378,7 @@ fn collect_legacy(
 
 fn submit_remove(
     jobs: Populated<(Entity, &RemoveCredentialsJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -433,7 +433,7 @@ mod tests {
     use std::os::unix::fs as unix_fs;
     use std::time::Duration;
 
-    use vmux_ecs::TokioRuntimePlugin;
+    use vmux_ecs::AsyncRuntimePlugin;
     use vmux_test::{Driver, TempDir};
     use vmux_transport::{ClientCredential, DeviceId};
 
@@ -442,7 +442,7 @@ mod tests {
     fn test_app() -> App {
         let mut app = App::new();
         app.configure_sets(PreUpdate, (CollectSet, SubmitSet).chain())
-            .add_plugins((TokioRuntimePlugin::default(), CredentialsIoPlugin));
+            .add_plugins((AsyncRuntimePlugin::default(), CredentialsIoPlugin));
         app
     }
 

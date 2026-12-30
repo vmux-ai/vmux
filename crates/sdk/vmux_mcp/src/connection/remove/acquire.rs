@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask, TaskError};
 use vmux_profile::McpCredentials;
 
 use super::super::auth::{Credentials, Source};
@@ -56,11 +56,13 @@ fn store_lock(
                 .insert(PhaseState(Phase::CredentialLock));
         } else {
             let store = store.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                Ok::<_, String>(StoreLease {
-                    _lease: store.execution.lease_async().await,
-                })
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    Ok::<_, String>(StoreLease {
+                        _lease: store.execution.lease_async().await,
+                    })
+                }));
         }
     }
 }
@@ -90,13 +92,15 @@ fn credential_lock(
             commands.entity(entity).insert(PhaseState(Phase::Manifest));
         } else {
             let access = credentials.0.access.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                access
-                    .transaction()
-                    .await
-                    .map(|lease| CredentialLease { _lease: lease })
-                    .map_err(|error| error.to_string())
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    access
+                        .transaction()
+                        .await
+                        .map(|lease| CredentialLease { _lease: lease })
+                        .map_err(|error| error.to_string())
+                }));
         }
     }
 }
@@ -130,10 +134,12 @@ fn read_manifest(
             ));
         } else {
             let config_dir = store.paths.config_dir().to_path_buf();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                crate::ConfigFile::try_from(&McpConfigStore::from(config_dir.as_path()))
-                    .map(McpConfigLoaded)
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    crate::ConfigFile::try_from(&McpConfigStore::from(config_dir.as_path()))
+                        .map(McpConfigLoaded)
+                }));
         }
     }
 }
@@ -165,12 +171,14 @@ fn read_credential(
         } else {
             let id = source.id.clone();
             let storage = credentials.0.storage.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                storage
-                    .load(&id)
-                    .map(Credential)
-                    .map_err(|error| error.to_string())
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    storage
+                        .load(&id)
+                        .map(Credential)
+                        .map_err(|error| error.to_string())
+                }));
         }
     }
 }

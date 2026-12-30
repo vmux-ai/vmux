@@ -1,6 +1,6 @@
 use std::fmt;
 use std::future::Future;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
@@ -11,9 +11,9 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
 
 #[derive(Clone, Debug)]
-struct OwnedTokioRuntime(Option<Arc<Runtime>>);
+struct OwnedAsyncRuntime(Option<Arc<Runtime>>);
 
-impl Drop for OwnedTokioRuntime {
+impl Drop for OwnedAsyncRuntime {
     fn drop(&mut self) {
         let Some(runtime) = self.0.take() else {
             return;
@@ -27,12 +27,12 @@ impl Drop for OwnedTokioRuntime {
 }
 
 #[derive(Resource, Clone, Debug)]
-pub struct TokioRuntime {
+pub struct AsyncRuntime {
     pub handle: Handle,
-    _owned: OwnedTokioRuntime,
+    _owned: OwnedAsyncRuntime,
 }
 
-impl TokioRuntime {
+impl AsyncRuntime {
     pub fn new() -> Self {
         if let Ok(handle) = Handle::try_current() {
             return Self::from_handle(handle);
@@ -40,23 +40,23 @@ impl TokioRuntime {
         let runtime = Builder::new_multi_thread()
             .enable_all()
             .build()
-            .expect("failed to build Tokio runtime");
+            .expect("failed to build async runtime");
         let handle = runtime.handle().clone();
         Self {
             handle,
-            _owned: OwnedTokioRuntime(Some(Arc::new(runtime))),
+            _owned: OwnedAsyncRuntime(Some(Arc::new(runtime))),
         }
     }
 
     pub fn from_handle(handle: Handle) -> Self {
         Self {
             handle,
-            _owned: OwnedTokioRuntime(None),
+            _owned: OwnedAsyncRuntime(None),
         }
     }
 }
 
-impl Deref for TokioRuntime {
+impl Deref for AsyncRuntime {
     type Target = Handle;
 
     fn deref(&self) -> &Self::Target {
@@ -64,24 +64,24 @@ impl Deref for TokioRuntime {
     }
 }
 
-impl AsRef<Handle> for TokioRuntime {
+impl AsRef<Handle> for AsyncRuntime {
     fn as_ref(&self) -> &Handle {
         &self.handle
     }
 }
 
-impl Default for TokioRuntime {
+impl Default for AsyncRuntime {
     fn default() -> Self {
         Self::new()
     }
 }
 
 #[derive(Default)]
-pub struct TokioRuntimePlugin {
+pub struct AsyncRuntimePlugin {
     handle: Option<Handle>,
 }
 
-impl TokioRuntimePlugin {
+impl AsyncRuntimePlugin {
     pub fn with_handle(handle: Handle) -> Self {
         Self {
             handle: Some(handle),
@@ -89,42 +89,53 @@ impl TokioRuntimePlugin {
     }
 }
 
-impl Plugin for TokioRuntimePlugin {
+impl Plugin for AsyncRuntimePlugin {
     fn is_unique(&self) -> bool {
         false
     }
 
     fn build(&self, app: &mut App) {
         if let Some(handle) = &self.handle {
-            app.insert_resource(TokioRuntime::from_handle(handle.clone()));
+            app.insert_resource(AsyncRuntime::from_handle(handle.clone()));
             return;
         }
-        if !app.world().contains_resource::<TokioRuntime>() {
-            app.insert_resource(TokioRuntime::new());
+        if !app.world().contains_resource::<AsyncRuntime>() {
+            app.insert_resource(AsyncRuntime::new());
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokioTaskOutcome {
+pub enum AsyncTaskOutcome {
     Completed,
     Canceled,
     Panicked,
 }
 
-impl fmt::Display for TokioTaskOutcome {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Completed => formatter.write_str("tokio task completed"),
-            Self::Canceled => formatter.write_str("tokio task canceled"),
-            Self::Panicked => formatter.write_str("tokio task panicked"),
+impl From<Result<(), JoinError>> for AsyncTaskOutcome {
+    fn from(result: Result<(), JoinError>) -> Self {
+        match result {
+            Ok(()) => Self::Completed,
+            Err(error) if error.is_panic() => Self::Panicked,
+            Err(_) => Self::Canceled,
         }
     }
 }
 
-struct AbortHandle(Option<JoinHandle<()>>);
+impl fmt::Display for AsyncTaskOutcome {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Completed => formatter.write_str("async task completed"),
+            Self::Canceled => formatter.write_str("async task canceled"),
+            Self::Panicked => formatter.write_str("async task panicked"),
+        }
+    }
+}
 
-impl Drop for AbortHandle {
+#[derive(Component)]
+pub struct AsyncTaskHandle(pub Option<JoinHandle<()>>);
+
+impl Drop for AsyncTaskHandle {
     fn drop(&mut self) {
         if let Some(handle) = self.0.take() {
             handle.abort();
@@ -132,84 +143,51 @@ impl Drop for AbortHandle {
     }
 }
 
-pub struct TokioTaskHandle(AbortHandle);
-
-impl TokioTaskHandle {
-    pub fn is_finished(&self) -> bool {
-        self.0.0.as_ref().is_none_or(JoinHandle::is_finished)
+impl From<JoinHandle<()>> for AsyncTaskHandle {
+    fn from(handle: JoinHandle<()>) -> Self {
+        Self(Some(handle))
     }
+}
 
-    pub fn abort(&self) {
-        if let Some(handle) = &self.0.0 {
-            handle.abort();
+impl TryFrom<&mut AsyncTaskHandle> for AsyncTaskOutcome {
+    type Error = ();
+
+    fn try_from(task: &mut AsyncTaskHandle) -> Result<Self, Self::Error> {
+        if !task.0.as_ref().is_some_and(JoinHandle::is_finished) {
+            return Err(());
         }
+        Self::try_from((task, Waker::noop()))
     }
+}
 
-    pub fn take_outcome(&mut self) -> Option<TokioTaskOutcome> {
-        if !self.0.0.as_ref()?.is_finished() {
-            return None;
-        }
-        self.poll_outcome(Waker::noop())
-    }
+impl TryFrom<(&mut AsyncTaskHandle, &Waker)> for AsyncTaskOutcome {
+    type Error = ();
 
-    pub fn poll_outcome(&mut self, waker: &Waker) -> Option<TokioTaskOutcome> {
-        let handle = self.0.0.as_mut()?;
+    fn try_from((task, waker): (&mut AsyncTaskHandle, &Waker)) -> Result<Self, Self::Error> {
+        let handle = task.0.as_mut().ok_or(())?;
         let mut context = Context::from_waker(waker);
         let Poll::Ready(result) = Pin::new(handle).poll(&mut context) else {
-            return None;
+            return Err(());
         };
-        self.0.0.take();
-        Some(Self::classify(result))
+        task.0.take();
+        Ok(Self::from(result))
     }
+}
 
-    pub async fn join(&mut self) -> Option<TokioTaskOutcome> {
-        let result = self.0.0.as_mut()?.await;
-        self.0.0.take();
-        Some(Self::classify(result))
-    }
+impl Future for AsyncTaskHandle {
+    type Output = Option<AsyncTaskOutcome>;
 
-    fn classify(result: Result<(), JoinError>) -> TokioTaskOutcome {
-        match result {
-            Ok(()) => TokioTaskOutcome::Completed,
-            Err(error) if error.is_panic() => TokioTaskOutcome::Panicked,
-            Err(_) => TokioTaskOutcome::Canceled,
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let Some(handle) = self.0.as_mut() else {
+            return Poll::Ready(None);
+        };
+        match Pin::new(handle).poll(context) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(result) => {
+                self.0.take();
+                Poll::Ready(Some(AsyncTaskOutcome::from(result)))
+            }
         }
-    }
-}
-
-#[derive(Component)]
-pub struct TokioTask(pub TokioTaskHandle);
-
-impl TokioTask {
-    pub fn new(handle: JoinHandle<()>) -> Self {
-        Self(TokioTaskHandle(AbortHandle(Some(handle))))
-    }
-
-    pub fn spawn<F>(runtime: &Handle, future: F) -> Self
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
-        Self::new(runtime.spawn(future))
-    }
-}
-
-impl Deref for TokioTask {
-    type Target = TokioTaskHandle;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl DerefMut for TokioTask {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
-    }
-}
-
-impl From<JoinHandle<()>> for TokioTask {
-    fn from(handle: JoinHandle<()>) -> Self {
-        Self::new(handle)
     }
 }
 
@@ -234,10 +212,10 @@ mod tests {
         }
     }
 
-    fn wait_outcome(task: &mut TokioTask) -> TokioTaskOutcome {
+    fn wait_outcome(task: &mut AsyncTaskHandle) -> AsyncTaskOutcome {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if let Some(outcome) = task.take_outcome() {
+            if let Ok(outcome) = AsyncTaskOutcome::try_from(&mut *task) {
                 return outcome;
             }
             assert!(Instant::now() < deadline);
@@ -246,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn despawning_an_entity_aborts_its_tokio_task() {
+    fn despawning_an_entity_aborts_its_async_task() {
         let runtime = Builder::new_multi_thread()
             .worker_threads(1)
             .enable_time()
@@ -256,11 +234,11 @@ mod tests {
         let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
         let mut world = World::new();
         let entity = world
-            .spawn(TokioTask::spawn(runtime.handle(), async move {
+            .spawn(AsyncTaskHandle::from(runtime.spawn(async move {
                 let _notice = DropNotice(dropped_tx);
                 started_tx.send(()).unwrap();
                 future::pending::<()>().await;
-            }))
+            })))
             .id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         world.entity_mut(entity).despawn();
@@ -274,24 +252,26 @@ mod tests {
             .enable_time()
             .build()
             .unwrap();
-        let mut completed = TokioTask::spawn(runtime.handle(), async {});
-        assert_eq!(wait_outcome(&mut completed), TokioTaskOutcome::Completed);
-        assert!(completed.is_finished());
-        assert_eq!(completed.take_outcome(), None);
+        let mut completed = AsyncTaskHandle::from(runtime.spawn(async {}));
+        assert_eq!(wait_outcome(&mut completed), AsyncTaskOutcome::Completed);
+        assert!(completed.0.as_ref().is_none_or(JoinHandle::is_finished));
+        assert_eq!(AsyncTaskOutcome::try_from(&mut completed).ok(), None);
 
-        let mut panicked = TokioTask::spawn(runtime.handle(), async {
-            panic!("tokio worker panic");
-        });
-        assert_eq!(wait_outcome(&mut panicked), TokioTaskOutcome::Panicked);
+        let mut panicked = AsyncTaskHandle::from(runtime.spawn(async {
+            panic!("async worker panic");
+        }));
+        assert_eq!(wait_outcome(&mut panicked), AsyncTaskOutcome::Panicked);
 
         let (started_tx, started_rx) = mpsc::sync_channel(1);
-        let mut canceled = TokioTask::spawn(runtime.handle(), async move {
+        let mut canceled = AsyncTaskHandle::from(runtime.spawn(async move {
             started_tx.send(()).unwrap();
             future::pending::<()>().await;
-        });
+        }));
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        canceled.abort();
-        assert_eq!(wait_outcome(&mut canceled), TokioTaskOutcome::Canceled);
+        if let Some(handle) = &canceled.0 {
+            handle.abort();
+        }
+        assert_eq!(wait_outcome(&mut canceled), AsyncTaskOutcome::Canceled);
     }
 
     struct WakeNotice(mpsc::SyncSender<()>);
@@ -316,14 +296,17 @@ mod tests {
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let (wake_tx, wake_rx) = mpsc::sync_channel(1);
         let waker = Waker::from(Arc::new(WakeNotice(wake_tx)));
-        let mut task = TokioTask::new(runtime.spawn_blocking(move || {
+        let mut task = AsyncTaskHandle::from(runtime.spawn_blocking(move || {
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         }));
-        assert_eq!(task.poll_outcome(&waker), None);
+        assert_eq!(AsyncTaskOutcome::try_from((&mut task, &waker)).ok(), None);
         release_tx.send(()).unwrap();
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(task.poll_outcome(&waker), Some(TokioTaskOutcome::Completed));
-        assert_eq!(task.poll_outcome(&waker), None);
+        assert_eq!(
+            AsyncTaskOutcome::try_from((&mut task, &waker)).ok(),
+            Some(AsyncTaskOutcome::Completed)
+        );
+        assert_eq!(AsyncTaskOutcome::try_from((&mut task, &waker)).ok(), None);
     }
 
     #[test]
@@ -333,27 +316,29 @@ mod tests {
             .enable_time()
             .build()
             .unwrap();
-        let mut completed = TokioTask::spawn(runtime.handle(), async {});
+        let mut completed = AsyncTaskHandle::from(runtime.spawn(async {}));
         assert_eq!(
-            runtime.block_on(completed.join()),
-            Some(TokioTaskOutcome::Completed)
+            runtime.block_on(&mut completed),
+            Some(AsyncTaskOutcome::Completed)
         );
-        assert_eq!(runtime.block_on(completed.join()), None);
+        assert_eq!(runtime.block_on(&mut completed), None);
 
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
-        let mut canceled = TokioTask::spawn(runtime.handle(), async move {
+        let mut canceled = AsyncTaskHandle::from(runtime.spawn(async move {
             let _notice = DropNotice(dropped_tx);
             started_tx.send(()).unwrap();
             future::pending::<()>().await;
-        });
+        }));
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        canceled.abort();
+        if let Some(handle) = &canceled.0 {
+            handle.abort();
+        }
         assert_eq!(
-            runtime.block_on(canceled.join()),
-            Some(TokioTaskOutcome::Canceled)
+            runtime.block_on(&mut canceled),
+            Some(AsyncTaskOutcome::Canceled)
         );
         dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(runtime.block_on(canceled.join()), None);
+        assert_eq!(runtime.block_on(&mut canceled), None);
     }
 }

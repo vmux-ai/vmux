@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use vmux_ecs::Operation;
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_job::{WorkerTaskFailed, WorkerTaskRunning};
 
 pub(super) use filesystem::{
     CanonicalParent, CanonicalParentOutcome, CreateDirectory, CreateDirectoryOutcome,
@@ -26,15 +26,15 @@ impl Plugin for IoPlugin {
     }
 }
 
-pub type BlockingResultData<O> = (Option<&'static O>, Option<&'static BlockingTaskFailed<O>>);
+pub type BlockingResultData<O> = (Option<&'static O>, Option<&'static WorkerTaskFailed<O>>);
 
 #[derive(QueryFilter)]
 pub struct BlockingResultFilter<O: Component> {
-    _filter: Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+    _filter: Or<(With<O>, With<WorkerTaskFailed<O>>)>,
 }
 
 #[derive(QueryFilter)]
 pub(super) struct PendingIoFilter<Out: Component> {
     _operation: With<Operation>,
-    _not_running: Without<BlockingTaskRunning<Out>>,
+    _not_running: Without<WorkerTaskRunning<Out>>,
 }

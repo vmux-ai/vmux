@@ -10,7 +10,7 @@ use bytes::Bytes;
 use quinn::{Connection, Endpoint, Incoming};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 
@@ -44,7 +44,7 @@ impl Plugin for PeerLifecyclePlugin {
 pub(super) struct ServerRuntime {
     pub(super) endpoint: Endpoint,
     pub(super) runtime: Handle,
-    pub(super) accept_task: Option<TokioTask>,
+    pub(super) accept_task: Option<AsyncTaskHandle>,
     pub(super) shutdown: watch::Sender<bool>,
     pub(super) active_tasks: Arc<AtomicUsize>,
     pub(super) drain_waker: watch::Sender<Option<Waker>>,
@@ -57,9 +57,7 @@ pub(super) struct ServerRuntime {
 impl Drop for ServerRuntime {
     fn drop(&mut self) {
         let _ = self.shutdown.send(true);
-        if let Some(task) = self.accept_task.take() {
-            task.abort();
-        }
+        drop(self.accept_task.take());
         self.endpoint.set_server_config(None);
         self.endpoint.close(0u32.into(), b"server stopped");
     }
@@ -253,9 +251,7 @@ fn begin_shutdown(
             runtime.drain_waker.send_replace(Some(wake.0.clone()));
         }
         let _ = runtime.shutdown.send(true);
-        if let Some(task) = runtime.accept_task.take() {
-            task.abort();
-        }
+        drop(runtime.accept_task.take());
         runtime.endpoint.set_server_config(None);
         commands.entity(entity).remove::<QuicServerBound>();
         let has_peers = peers.iter().any(|parent| parent.parent() == entity);
@@ -292,9 +288,7 @@ fn finish_shutdown(
     }
     for (entity, mut runtime) in &mut servers {
         let _ = runtime.shutdown.send(true);
-        if let Some(task) = runtime.accept_task.take() {
-            task.abort();
-        }
+        drop(runtime.accept_task.take());
         runtime.endpoint.set_server_config(None);
         runtime.endpoint.close(0u32.into(), b"server stopped");
         commands

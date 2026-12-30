@@ -71,7 +71,7 @@ pub(crate) struct AcpPackageChanged {
 #[derive(Component)]
 struct AcpInstallJob {
     package: Option<Entity>,
-    task: Option<vmux_job::BlockingTask<AcpInstallTaskOutcome>>,
+    task: Option<vmux_job::WorkerTask<AcpInstallTaskOutcome>>,
     outcome: Option<AcpInstallOutcome>,
 }
 

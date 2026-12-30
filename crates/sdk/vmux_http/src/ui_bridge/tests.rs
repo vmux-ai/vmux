@@ -11,8 +11,8 @@ use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 use super::ops::TOKEN_HEADER;
 use super::{WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin};
 use crate::{
-    Call, HeaderName, HeaderValue, HttpServerPlugin, Method, Request, Responder, Response, Server,
-    StatusCode, TokioRuntimePlugin,
+    AsyncRuntimePlugin, Call, HeaderName, HeaderValue, HttpServerPlugin, Method, Request,
+    Responder, Response, Server, StatusCode,
 };
 
 #[vmux_macro::ui_state(Default, Eq)]
@@ -90,7 +90,7 @@ fn authed_headers(token: &str, origin: Option<&str>) -> http::HeaderMap {
 fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
@@ -262,7 +262,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
 fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
@@ -334,7 +334,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
 fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
@@ -430,7 +430,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
     let mut app = App::new();
     app.init_resource::<Total>()
         .add_plugins((
-            TokioRuntimePlugin::default(),
+            AsyncRuntimePlugin::default(),
             HttpServerPlugin,
             vmux_ecs::time::TimePlugin,
             vmux_ecs::UiIpcPlugin,

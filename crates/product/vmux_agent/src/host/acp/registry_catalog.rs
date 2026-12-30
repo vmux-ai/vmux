@@ -10,7 +10,7 @@ use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_os::installer::http::{Get, GetOutcome};
 use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
@@ -282,11 +282,11 @@ fn downloaded(
             &Source,
             &OperationState,
             Option<&GetOutcome>,
-            Option<&BlockingTaskFailed<GetOutcome>>,
+            Option<&WorkerTaskFailed<GetOutcome>>,
         ),
         (
             With<Downloading>,
-            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+            Or<(With<GetOutcome>, With<WorkerTaskFailed<GetOutcome>>)>,
         ),
     >,
     mut cache_docs: Query<(
@@ -306,7 +306,7 @@ fn downloaded(
         }
         commands
             .entity(entity)
-            .remove::<(Downloading, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+            .remove::<(Downloading, GetOutcome, WorkerTaskFailed<GetOutcome>)>();
         let registry = match outcome {
             Some(GetOutcome(Ok(bytes))) => bytes
                 .0

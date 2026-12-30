@@ -9,7 +9,7 @@ use bevy_ecs::prelude::{
     Add, Commands, Component, Entity, Name, On, Query, Res, ResMut, Resource, With,
 };
 use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_os::installer::activation::{Activation, PackageActivationPlugin, RestoreFailed};
 use vmux_os::installer::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,

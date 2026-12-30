@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Entity — це просто ID (вкладка, нот
 fw-ecs-layer-systems-title = 2. Поведінка: Systems і Observers
 fw-ecs-layer-systems-body = Звичайні Rust-функції, що читають і оновлюють стан у передбачуваному порядку (`SystemSet`) — уся поведінка живе тут, а не в структурах даних.
 fw-ecs-layer-driver-title = 3. Тонкі `Resource`-дескриптори та асинхронний I/O
-fw-ecs-layer-driver-body = Зберігайте зовнішні дескриптори ОС або сторонніх бібліотек у тонких типах `Resource` / `Component`, які змінюють приватні системи; запускайте асинхронний і блокуючий I/O напряму через `IoTask` / `TokioTask` / `JobPlugin`, а зовнішні колбеки передавайте через `ChannelSender` + `Waker`.
+fw-ecs-layer-driver-body = Зберігайте зовнішні дескриптори ОС або сторонніх бібліотек у тонких типах `Resource` / `Component`, які змінюють приватні системи; запускайте асинхронний і блокуючий I/O напряму через `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin`, а зовнішні колбеки передавайте через `ChannelSender` + `Waker`.
 fw-ipc-state-title = Знімки й патчі `#[ui_state]`
 fw-ipc-state-body = Позначте структуру Rust атрибутом `#[ui_state]`. Після змін Vmux автоматично надішле в UI лише відмінності та синхронізує при перезавантаженні.
 fw-ipc-event-title = Типізований намір `#[ui_event]`
@@ -703,7 +703,7 @@ fw-host-portable-body = Плагіни й інтерфейс залишають�
 fw-host-transport-title = Типізований шифрований транспорт
 fw-host-transport-body = Локальний IPC на одній машині або шифровані QUIC і WebSocket віддалено за одним контрактом.
 fw-ecs-rule-title = Навіщо розділяти стан і поведінку?
-fw-ecs-rule-body = Entity + Component = стан; System = поведінка. Структури `Component`, `Resource`, `Message` та `Event` містять лише дані або тонкий зовнішній дескриптор — без власних `impl`-методів і окремого шару драйверів. Системи керують переходами, змінюють дескриптори й напряму запускають `IoTask` / `TokioTask`; синхронні хелпери живуть у `#[derive(SystemParam)]`.
+fw-ecs-rule-body = Entity + Component = стан; System = поведінка. Структури `Component`, `Resource`, `Message` та `Event` містять лише дані або тонкий зовнішній дескриптор — без власних `impl`-методів і окремого шару драйверів. Системи керують переходами, змінюють дескриптори й напряму запускають `AsyncIoTask` / `AsyncTaskHandle`; синхронні хелпери живуть у `#[derive(SystemParam)]`.
 fw-state-rule-title = Реактивний рантайм і правило UI-компонентів
 fw-state-rule-body = Хости прокидаються реактивно (ніколи `UpdateMode::Continuous`) і читають час із `Clock`, щоб `Clock::fake()` зберігав тести детермінованими. Кожен хелпер Dioxus, що повертає `Element`, є PascalCase `#[component]` із власними props.
 fw-review-title = Шпаргалка для PR-рев’ю
@@ -714,7 +714,7 @@ fw-review-r1-expect = Чисті структури `Component` / `Resource` / `
 fw-review-r1-avoid = Власні методи `impl` або вбудовані реєстри на типах ECS
 fw-review-r2-expect = Приватні системи `fn`, упорядковані `.chain()` за `SystemSet` + `#[derive(SystemParam)]`
 fw-review-r2-avoid = Експортовані `pub fn` системи або довгі кортежі `.chain()`
-fw-review-r3-expect = Зберігати зовнішні дескриптори в тонких `Resource`/`Component`, які змінюють приватні системи; напряму запускати `IoTask` / `TokioTask` / `JobPlugin` і передавати зовнішні колбеки через `ChannelSender` + `Waker`
+fw-review-r3-expect = Зберігати зовнішні дескриптори в тонких `Resource`/`Component`, які змінюють приватні системи; напряму запускати `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` і передавати зовнішні колбеки через `ChannelSender` + `Waker`
 fw-review-r3-avoid = Обгортання звичайних Rust-викликів у driver-структури, stateful-драйвери або некерований `std::thread::spawn`
 fw-review-r4-expect = Односторонній `#[ui_state]`, `#[ui_event]` із правами та версійовані ефекти
 fw-review-r4-avoid = Пряма мутація хоста з UI або звичайні `fn() -> Element`

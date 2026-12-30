@@ -72,8 +72,10 @@ mod tests {
                 signal_rx,
             )));
         app.world_mut().spawn(inboxes);
-        app.world_mut()
-            .spawn((vmux_ecs::TokioTask::new(task), vmux_ecs::ShutdownPending));
+        app.world_mut().spawn((
+            vmux_ecs::AsyncTaskHandle::from(task),
+            vmux_ecs::ShutdownPending,
+        ));
         assert_eq!(app.run(), AppExit::Success);
         assert!(finalized.load(Ordering::SeqCst));
     }

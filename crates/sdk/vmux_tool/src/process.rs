@@ -7,9 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::Executable;
 
 use crate::io::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
@@ -26,7 +24,7 @@ impl Plugin for ProcessIoPlugin {
             return;
         }
         app.insert_resource(RegisteredProcessIo)
-            .add_plugins(BlockingTaskPlugin::<ExecuteOutcome>::default())
+            .add_plugins(WorkerTaskPlugin::<ExecuteOutcome>::default())
             .add_systems(Update, submit_execute.in_set(JobSet::Submit))
             .add_systems(
                 PostUpdate,
@@ -70,7 +68,7 @@ pub struct ExecuteOutcome(pub Result<Option<ProcessOutput>, String>);
 
 fn submit_execute(
     pending: Query<PendingIoData<Execute>, PendingIoFilter<ExecuteOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -83,7 +81,7 @@ fn submit_execute(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

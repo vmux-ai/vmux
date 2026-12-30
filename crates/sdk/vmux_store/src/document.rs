@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
-use vmux_ecs::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet};
 
 use crate::autosave::{AutoSavePlugin, AutoSaveSet};
 use crate::ticket::StoreTicketClock;
@@ -89,8 +89,8 @@ where
             .add_message::<DocumentReloadRequest<T>>()
             .add_plugins((
                 AutoSavePlugin::<DocumentStoreState<T>>::default(),
-                IoTaskPlugin::<DocumentLoadOutput<T>, DocumentStoreError>::default(),
-                IoTaskPlugin::<DocumentSaveOutput<T>, DocumentStoreError>::default(),
+                AsyncIoTaskPlugin::<DocumentLoadOutput<T>, DocumentStoreError>::default(),
+                AsyncIoTaskPlugin::<DocumentSaveOutput<T>, DocumentStoreError>::default(),
                 queue::DocumentQueuePlugin::<T> {
                     migrate: self.migrate,
                     marker: PhantomData,
@@ -106,7 +106,10 @@ where
                 )
                     .chain(),
             )
-            .configure_sets(Update, DocumentStoreSet::Collect.after(IoTaskSet::all()))
+            .configure_sets(
+                Update,
+                DocumentStoreSet::Collect.after(AsyncIoTaskSet::all()),
+            )
             .configure_sets(
                 PostUpdate,
                 DocumentStoreSet::Track.in_set(AutoSaveSet::Track),

@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use crate::demo::storage::jobs::{
     DemoCaptureShotOutcome, DemoFinalizeManifestOutcome, DemoJobsPlugin, DemoLoadOutcome,
@@ -126,7 +126,7 @@ struct RunOutcome<O: Component> {
     run: &'static mut DemoRunBound,
     phase: &'static mut DemoRunPhase,
     outcome: Option<&'static O>,
-    failed: Option<&'static BlockingTaskFailed<O>>,
+    failed: Option<&'static WorkerTaskFailed<O>>,
 }
 
 #[derive(QueryData)]
@@ -136,12 +136,12 @@ struct TaskOutcome<O: Component> {
     task: &'static DemoTask,
     phase: &'static mut DemoTaskPhase,
     outcome: Option<&'static O>,
-    failed: Option<&'static BlockingTaskFailed<O>>,
+    failed: Option<&'static WorkerTaskFailed<O>>,
 }
 
 #[derive(QueryFilter)]
 struct BlockingOutcomeFilter<O: Component> {
-    _ready: Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+    _ready: Or<(With<O>, With<WorkerTaskFailed<O>>)>,
 }
 
 fn collect_utility(
@@ -152,7 +152,7 @@ fn collect_utility(
     for mut item in &mut runs {
         commands
             .entity(item.entity)
-            .remove::<(DemoUtilityOutcome, BlockingTaskFailed<DemoUtilityOutcome>)>();
+            .remove::<(DemoUtilityOutcome, WorkerTaskFailed<DemoUtilityOutcome>)>();
         *item.phase = DemoRunPhase::Done;
         let result = match (item.outcome, item.failed) {
             (Some(outcome), _) => outcome.0.clone(),
@@ -176,7 +176,7 @@ fn collect_load(
         let run_entity = item.entity;
         commands
             .entity(run_entity)
-            .remove::<(DemoLoadOutcome, BlockingTaskFailed<DemoLoadOutcome>)>();
+            .remove::<(DemoLoadOutcome, WorkerTaskFailed<DemoLoadOutcome>)>();
         let result = match (item.outcome, item.failed) {
             (Some(DemoLoadOutcome(res)), _) => res.clone(),
             (None, Some(failed)) => Err(failed.error.to_string()),
@@ -266,7 +266,7 @@ fn collect_shot_tasks(
     for mut item in &mut tasks {
         commands.entity(item.entity).remove::<(
             DemoCaptureShotOutcome,
-            BlockingTaskFailed<DemoCaptureShotOutcome>,
+            WorkerTaskFailed<DemoCaptureShotOutcome>,
         )>();
         *item.phase = match (item.outcome, item.failed) {
             (Some(DemoCaptureShotOutcome(Ok(_))), _) => {
@@ -298,7 +298,7 @@ fn collect_video_tasks(
     for mut item in &mut tasks {
         commands.entity(item.entity).remove::<(
             DemoRecordVideoOutcome,
-            BlockingTaskFailed<DemoRecordVideoOutcome>,
+            WorkerTaskFailed<DemoRecordVideoOutcome>,
         )>();
         match (item.outcome, item.failed) {
             (Some(DemoRecordVideoOutcome(Ok(recorded))), _) => {
@@ -493,7 +493,7 @@ fn collect_finalize(
     for mut item in &mut runs {
         commands.entity(item.entity).remove::<(
             DemoFinalizeManifestOutcome,
-            BlockingTaskFailed<DemoFinalizeManifestOutcome>,
+            WorkerTaskFailed<DemoFinalizeManifestOutcome>,
         )>();
         *item.phase = DemoRunPhase::Done;
         let result = match (item.outcome, item.failed) {

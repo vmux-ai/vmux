@@ -48,7 +48,7 @@ mod tests {
 
     #[test]
     fn cli_plugin_installs_error_handler_and_handles_fallible_system() {
-        vmux_ecs::TokioRuntime::new().handle.block_on(async {
+        vmux_ecs::AsyncRuntime::new().handle.block_on(async {
             let mut app = App::new();
             app.add_plugins(CliPlugin).add_systems(Update, fail_update);
             app.update();

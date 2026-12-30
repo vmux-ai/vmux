@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Entity は単なる ID（タブ・ノート・タスク
 fw-ecs-layer-systems-title = 2. 振る舞い：System / Observer
 fw-ecs-layer-systems-body = 状態をクエリして決まった順序（`SystemSet`）で更新する普通の Rust 関数です。すべてのロジックと遷移はデータ構造体ではなくここに置きます。
 fw-ecs-layer-driver-title = 3. 薄いハンドル `Resource` と非同期 I/O
-fw-ecs-layer-driver-body = 外部の OS・ライブラリハンドルは薄い `Resource` / `Component` に保持し、プライベート System から直接操作します。非同期・ブロッキング I/O は `IoTask` / `TokioTask` / `JobPlugin` で直接起動し、外部コールバックは `ChannelSender` + `Waker` で ECS へ渡します。
+fw-ecs-layer-driver-body = 外部の OS・ライブラリハンドルは薄い `Resource` / `Component` に保持し、プライベート System から直接操作します。非同期・ブロッキング I/O は `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` で直接起動し、外部コールバックは `ChannelSender` + `Waker` で ECS へ渡します。
 fw-ipc-state-title = 一方向の画面データ（`#[ui_state]`）
 fw-ipc-state-body = 普通の Rust 構造体に `#[ui_state]` を付けるだけ。状態が変わると差分が自動で画面へ届き、画面を開き直しても最新状態が再同期されます。
 fw-ipc-event-title = 型付きのユーザー操作（`#[ui_event]`）
@@ -703,7 +703,7 @@ fw-host-portable-body = 手元の Mac からクラウドの Linux サーバー�
 fw-host-transport-title = 型付き・暗号化トランスポート
 fw-host-transport-body = ローカルではプロセス内 IPC、リモートでは暗号化 QUIC や WebSocket で通信。通信経路が変わってもコードは同じです。
 fw-ecs-rule-title = なぜ状態と振る舞いを分けるのか
-fw-ecs-rule-body = Entity + Component = 状態、System = 振る舞い。`Component`・`Resource`・`Message`・`Event` は純粋データまたは薄い外部ハンドルのみを保持し、固有 `impl` メソッドや別個の driver 層は作りません。System が状態遷移・ハンドル更新・`IoTask` / `TokioTask` 起動を担い、同期ヘルパーは `#[derive(SystemParam)]` に置きます。
+fw-ecs-rule-body = Entity + Component = 状態、System = 振る舞い。`Component`・`Resource`・`Message`・`Event` は純粋データまたは薄い外部ハンドルのみを保持し、固有 `impl` メソッドや別個の driver 層は作りません。System が状態遷移・ハンドル更新・`AsyncIoTask` / `AsyncTaskHandle` 起動を担い、同期ヘルパーは `#[derive(SystemParam)]` に置きます。
 fw-state-rule-title = リアクティブ実行と UI コンポーネントの約束
 fw-state-rule-body = ホストはイベント駆動で動作し（`UpdateMode::Continuous` は禁止）、時刻は `Clock` 経由で読むため `Clock::fake()` で決定的にテストできます。`Element` を返す UI 部品はすべて所有 props を持つ PascalCase の `#[component]` です。
 fw-review-title = PR レビュー早見表
@@ -714,7 +714,7 @@ fw-review-r1-expect = 純粋データな `Component` / `Resource` / `Message`（
 fw-review-r1-avoid = ECS データ型への固有 `impl` メソッドや内部レジストリ埋め込み
 fw-review-r2-expect = プライベート `fn` システムをフェーズ `SystemSet` の `.chain()` と `#[derive(SystemParam)]` で整理
 fw-review-r2-avoid = 公開 `pub fn` システムや長い `.chain()` タプル
-fw-review-r3-expect = 外部ハンドルを薄い `Resource` / `Component` に保持してプライベート System から直接操作し、`IoTask` / `TokioTask` / `JobPlugin` を直接起動（外部コールバックは `ChannelSender` + `Waker`）
+fw-review-r3-expect = 外部ハンドルを薄い `Resource` / `Component` に保持してプライベート System から直接操作し、`AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` を直接起動（外部コールバックは `ChannelSender` + `Waker`）
 fw-review-r3-avoid = 通常の Rust 呼び出しを不要な driver 構造体でラップすること、状態を持つ driver、未管理の `std::thread::spawn`
 fw-review-r4-expect = 一方向の `#[ui_state]`、権限付き `#[ui_event]`、バージョン番号によるワンショット効果
 fw-review-r4-avoid = UI からの直接状態変更や素の `fn() -> Element` 関数

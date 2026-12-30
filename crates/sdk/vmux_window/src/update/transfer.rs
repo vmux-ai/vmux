@@ -9,7 +9,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use semver::Version;
 use serde::Deserialize;
-use vmux_ecs::{IoTask, JobWake, TaskError};
+use vmux_ecs::{AsyncIoTask, JobWake, TaskError};
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 
 use super::minisign::VerifiedSignature;
@@ -94,7 +94,7 @@ fn start_manifest(
     pending: Query<
         (Entity, &PendingManifestCheck),
         (
-            Without<IoTask<ManifestOutcome>>,
+            Without<AsyncIoTask<ManifestOutcome>>,
             Without<ManifestOutcome>,
             Without<TaskError<ManifestOutcome>>,
         ),
@@ -105,54 +105,56 @@ fn start_manifest(
         let current_version = check.current_version.clone();
         let endpoint = check.endpoint.clone();
         let pubkey = check.pubkey.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            let current: Version = current_version
-                .trim_start_matches('v')
-                .parse()
-                .map_err(|error| format!("bad current version: {error}"))?;
-            let url = UpdateEndpoint::try_from(endpoint.as_str())?.0;
-            if pubkey.trim().is_empty() {
-                return Err("update public key is not configured".to_string());
-            }
-            let client = Client::new(ClientConfig::from(UpdateHttpConfig))
-                .map_err(|error| error.to_string())?;
-            let response = client
-                .send(ClientRequest::get(url))
-                .map_err(|error| error.to_string())?
-                .error_for_status()
-                .map_err(|error| error.to_string())?;
-            let manifest_bytes = response
-                .read_bounded(MAX_MANIFEST_BYTES, "update manifest")
-                .map_err(|error| error.to_string())?;
-            let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes)
-                .map_err(|error| format!("bad update manifest: {error}"))?;
-            let remote: Version = manifest
-                .version
-                .trim_start_matches('v')
-                .parse()
-                .map_err(|error| format!("bad remote version: {error}"))?;
-            if remote <= current {
-                return Ok(ManifestOutcome(None));
-            }
-            let keys: &[&str] = match (consts::OS, consts::ARCH) {
-                ("macos", "aarch64") => &["macos-aarch64", "darwin-aarch64"],
-                ("macos", "x86_64") => &["macos-x86_64", "darwin-x86_64"],
-                ("linux", "x86_64") => &["linux-x86_64"],
-                ("linux", "aarch64") => &["linux-aarch64"],
-                ("windows", "x86_64") => &["windows-x86_64"],
-                _ => &[],
-            };
-            let platform = keys
-                .iter()
-                .find_map(|key| manifest.platforms.get(*key))
-                .ok_or_else(|| "no update asset for current platform".to_string())?;
-            let asset_url = UpdateEndpoint::try_from(platform.url.as_str())?.0;
-            Ok(ManifestOutcome(Some(UpdateRelease {
-                version: remote.to_string(),
-                url: asset_url,
-                signature: platform.signature.clone(),
-            })))
-        }));
+        commands
+            .entity(entity)
+            .insert(AsyncIoTask::spawn(async move {
+                let current: Version = current_version
+                    .trim_start_matches('v')
+                    .parse()
+                    .map_err(|error| format!("bad current version: {error}"))?;
+                let url = UpdateEndpoint::try_from(endpoint.as_str())?.0;
+                if pubkey.trim().is_empty() {
+                    return Err("update public key is not configured".to_string());
+                }
+                let client = Client::new(ClientConfig::from(UpdateHttpConfig))
+                    .map_err(|error| error.to_string())?;
+                let response = client
+                    .send(ClientRequest::get(url))
+                    .map_err(|error| error.to_string())?
+                    .error_for_status()
+                    .map_err(|error| error.to_string())?;
+                let manifest_bytes = response
+                    .read_bounded(MAX_MANIFEST_BYTES, "update manifest")
+                    .map_err(|error| error.to_string())?;
+                let manifest: ReleaseManifest = serde_json::from_slice(&manifest_bytes)
+                    .map_err(|error| format!("bad update manifest: {error}"))?;
+                let remote: Version = manifest
+                    .version
+                    .trim_start_matches('v')
+                    .parse()
+                    .map_err(|error| format!("bad remote version: {error}"))?;
+                if remote <= current {
+                    return Ok(ManifestOutcome(None));
+                }
+                let keys: &[&str] = match (consts::OS, consts::ARCH) {
+                    ("macos", "aarch64") => &["macos-aarch64", "darwin-aarch64"],
+                    ("macos", "x86_64") => &["macos-x86_64", "darwin-x86_64"],
+                    ("linux", "x86_64") => &["linux-x86_64"],
+                    ("linux", "aarch64") => &["linux-aarch64"],
+                    ("windows", "x86_64") => &["windows-x86_64"],
+                    _ => &[],
+                };
+                let platform = keys
+                    .iter()
+                    .find_map(|key| manifest.platforms.get(*key))
+                    .ok_or_else(|| "no update asset for current platform".to_string())?;
+                let asset_url = UpdateEndpoint::try_from(platform.url.as_str())?.0;
+                Ok(ManifestOutcome(Some(UpdateRelease {
+                    version: remote.to_string(),
+                    url: asset_url,
+                    signature: platform.signature.clone(),
+                })))
+            }));
     }
 }
 
@@ -214,7 +216,7 @@ fn start_download(
     pending: Query<
         (Entity, &UpdateChecker, &PendingDownload),
         (
-            Without<IoTask<DownloadOutcome>>,
+            Without<AsyncIoTask<DownloadOutcome>>,
             Without<DownloadOutcome>,
             Without<TaskError<DownloadOutcome>>,
         ),
@@ -228,53 +230,55 @@ fn start_download(
         let version = download.version.clone();
         let sender = checker.sender.clone();
         let waker = waker.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            let client = Client::new(ClientConfig::from(UpdateHttpConfig))
-                .map_err(|error| error.to_string())?;
-            let mut response = client
-                .send(ClientRequest::get(url))
-                .map_err(|error| error.to_string())?
-                .error_for_status()
-                .map_err(|error| error.to_string())?;
-            let total = response.content_length().unwrap_or(0);
-            if total > MAX_ARCHIVE_BYTES as u64 {
-                return Err("update archive exceeds size limit".to_string());
-            }
-            let mut bytes = Vec::new();
-            let mut buf = [0u8; 32 * 1024];
-            let mut marker = 0u64;
-            loop {
-                let count = response
-                    .read(&mut buf)
-                    .map_err(|error| format!("update download failed: {error}"))?;
-                if count == 0 {
-                    break;
-                }
-                if bytes.len().saturating_add(count) > MAX_ARCHIVE_BYTES {
+        commands
+            .entity(entity)
+            .insert(AsyncIoTask::spawn(async move {
+                let client = Client::new(ClientConfig::from(UpdateHttpConfig))
+                    .map_err(|error| error.to_string())?;
+                let mut response = client
+                    .send(ClientRequest::get(url))
+                    .map_err(|error| error.to_string())?
+                    .error_for_status()
+                    .map_err(|error| error.to_string())?;
+                let total = response.content_length().unwrap_or(0);
+                if total > MAX_ARCHIVE_BYTES as u64 {
                     return Err("update archive exceeds size limit".to_string());
                 }
-                bytes.extend_from_slice(&buf[..count]);
-                let downloaded = bytes.len() as u64;
-                let next_marker = match downloaded.saturating_mul(100).checked_div(total) {
-                    Some(pct) => pct.min(100),
-                    None => downloaded / (512 * 1024),
-                };
-                if next_marker > marker {
-                    marker = next_marker;
-                    let _ = sender.send(UpdateStatus {
-                        phase: UpdatePhase::Downloading,
-                        version: Some(version.clone()),
-                        downloaded,
-                        total,
-                        error: None,
-                    });
-                    if let Some(waker) = waker.as_ref() {
-                        waker.wake_by_ref();
+                let mut bytes = Vec::new();
+                let mut buf = [0u8; 32 * 1024];
+                let mut marker = 0u64;
+                loop {
+                    let count = response
+                        .read(&mut buf)
+                        .map_err(|error| format!("update download failed: {error}"))?;
+                    if count == 0 {
+                        break;
+                    }
+                    if bytes.len().saturating_add(count) > MAX_ARCHIVE_BYTES {
+                        return Err("update archive exceeds size limit".to_string());
+                    }
+                    bytes.extend_from_slice(&buf[..count]);
+                    let downloaded = bytes.len() as u64;
+                    let next_marker = match downloaded.saturating_mul(100).checked_div(total) {
+                        Some(pct) => pct.min(100),
+                        None => downloaded / (512 * 1024),
+                    };
+                    if next_marker > marker {
+                        marker = next_marker;
+                        let _ = sender.send(UpdateStatus {
+                            phase: UpdatePhase::Downloading,
+                            version: Some(version.clone()),
+                            downloaded,
+                            total,
+                            error: None,
+                        });
+                        if let Some(waker) = waker.as_ref() {
+                            waker.wake_by_ref();
+                        }
                     }
                 }
-            }
-            Ok(DownloadOutcome(bytes))
-        }));
+                Ok(DownloadOutcome(bytes))
+            }));
     }
 }
 
@@ -327,7 +331,7 @@ fn start_install(
     mut pending: Query<
         (Entity, &mut PendingInstall),
         (
-            Without<IoTask<InstallOutcome>>,
+            Without<AsyncIoTask<InstallOutcome>>,
             Without<InstallOutcome>,
             Without<TaskError<InstallOutcome>>,
         ),
@@ -341,7 +345,7 @@ fn start_install(
         let pubkey_b64 = install.pubkey.clone();
         commands
             .entity(entity)
-            .insert(IoTask::<InstallOutcome>::spawn(async move {
+            .insert(AsyncIoTask::<InstallOutcome>::spawn(async move {
                 VerifiedSignature::try_from((
                     archive.as_slice(),
                     signature_b64.as_str(),

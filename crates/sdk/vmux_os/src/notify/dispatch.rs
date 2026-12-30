@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::NotifySet;
 use super::model::{
@@ -30,7 +30,7 @@ impl Plugin for DispatchPlugin {
                 .in_set(NotifySet::Collect)
                 .run_if(
                     any_with_component::<DeliveryOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<DeliveryOutcome>>),
+                        .or_else(any_with_component::<WorkerTaskFailed<DeliveryOutcome>>),
                 ),
         );
     }
@@ -132,11 +132,11 @@ fn collect(
             &PendingNotification,
             &OperationState,
             Option<&DeliveryOutcome>,
-            Option<&BlockingTaskFailed<DeliveryOutcome>>,
+            Option<&WorkerTaskFailed<DeliveryOutcome>>,
         ),
         Or<(
             With<DeliveryOutcome>,
-            With<BlockingTaskFailed<DeliveryOutcome>>,
+            With<WorkerTaskFailed<DeliveryOutcome>>,
         )>,
     >,
 ) -> Vec<Result<ActiveNotification, NotificationFailed>> {

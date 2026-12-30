@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::{BlockingTaskPlugin, JobSet};
+use vmux_job::{JobSet, WorkerTaskPlugin};
 
 pub use model::{
     ActiveNotification, DismissNotificationRequest, NotificationBackend, NotificationClicked,
@@ -26,7 +26,7 @@ pub enum NotifySet {
 
 impl Plugin for NotifyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<dispatch::DeliveryOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<dispatch::DeliveryOutcome>::default())
             .init_resource::<NotificationBackend>()
             .add_message::<ShowNotificationRequest>()
             .add_message::<DismissNotificationRequest>()

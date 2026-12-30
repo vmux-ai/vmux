@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use url::Url;
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
@@ -278,7 +278,7 @@ pub(super) struct SseConnection {
     bearer_env: Option<String>,
     auth: AuthSpec,
     receiver: Receiver<Value>,
-    _task: TokioTask,
+    _task: AsyncTaskHandle,
 }
 
 impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for SseConnection {
@@ -358,7 +358,7 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
             bearer_env: bearer_token_env_var.clone(),
             auth: auth.clone(),
             receiver,
-            _task: TokioTask::from(task),
+            _task: AsyncTaskHandle::from(task),
         })
     }
 }

@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use vmux_api::lsp::InstallPhase;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
 use vmux_os::installer::temporary::{
     CloseTemporary, CreateTemporary, CreateTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
@@ -235,14 +235,14 @@ fn created(
             Entity,
             &'static TemporaryTransfer,
             Option<&'static CreateTemporaryOutcome>,
-            Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
+            Option<&'static WorkerTaskFailed<CreateTemporaryOutcome>>,
             &'static OperationState,
         ),
         (
             With<Creating>,
             Or<(
                 With<CreateTemporaryOutcome>,
-                With<BlockingTaskFailed<CreateTemporaryOutcome>>,
+                With<WorkerTaskFailed<CreateTemporaryOutcome>>,
             )>,
         ),
     >,
@@ -252,7 +252,7 @@ fn created(
         commands.entity(entity).remove::<(
             Creating,
             CreateTemporaryOutcome,
-            BlockingTaskFailed<CreateTemporaryOutcome>,
+            WorkerTaskFailed<CreateTemporaryOutcome>,
         )>();
         if let Ok(staging) = transfer.receiver.try_recv() {
             if *state == OperationState::Running {
@@ -290,26 +290,21 @@ fn prepared(
             Entity,
             &'static Source,
             Option<&'static PrepareOutcome>,
-            Option<&'static BlockingTaskFailed<PrepareOutcome>>,
+            Option<&'static WorkerTaskFailed<PrepareOutcome>>,
             &'static OperationState,
             Has<Toolchain>,
         ),
         (
             With<Preparing>,
-            Or<(
-                With<PrepareOutcome>,
-                With<BlockingTaskFailed<PrepareOutcome>>,
-            )>,
+            Or<(With<PrepareOutcome>, With<WorkerTaskFailed<PrepareOutcome>>)>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, source, outcome, failed, state, toolchain) in &requests {
-        commands.entity(entity).remove::<(
-            Preparing,
-            PrepareOutcome,
-            BlockingTaskFailed<PrepareOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Preparing, PrepareOutcome, WorkerTaskFailed<PrepareOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
@@ -361,12 +356,12 @@ fn metadata(
         (
             Entity,
             Option<&'static GetOutcome>,
-            Option<&'static BlockingTaskFailed<GetOutcome>>,
+            Option<&'static WorkerTaskFailed<GetOutcome>>,
             &'static OperationState,
         ),
         (
             With<Resolving>,
-            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+            Or<(With<GetOutcome>, With<WorkerTaskFailed<GetOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -374,7 +369,7 @@ fn metadata(
     for (entity, outcome, failed, state) in &requests {
         commands
             .entity(entity)
-            .remove::<(GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+            .remove::<(GetOutcome, WorkerTaskFailed<GetOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }

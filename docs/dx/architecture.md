@@ -9,7 +9,7 @@ flowchart LR
     ui["Dioxus UI"] -->|"typed UiEvent"| sys["Bevy System"]
     sys -->|"mutates"| ecs["Canonical ECS Entities & Thin Handle Resources"]
     ecs -->|"projects UiState"| ui
-    sys -->|"IoTask / TokioTask / Job"| io["Off-Thread I/O & Platform FFI"]
+    sys -->|"AsyncIoTask / AsyncTaskHandle / Job"| io["Off-Thread I/O & Platform FFI"]
     io -->|"ChannelSender + Waker"| sys
 ```
 
@@ -21,7 +21,7 @@ flowchart LR
 | Props & view state | Typed `UiState` snapshots projected from ECS |
 | Store / reducer | Bevy `Entity` + `Component` + registered `System` |
 | Dispatch action | Typed `Message` / `EntityEvent` / `#[vmux_api::ui_event]` |
-| Side effects (`useEffect`) | Private system mutating a thin handle `Resource`/`Component` or spawning `IoTask`/`TokioTask`/`JobPlugin` |
+| Side effects (`useEffect`) | Private system mutating a thin handle `Resource`/`Component` or spawning `AsyncIoTask`/`AsyncTaskHandle`/`JobPlugin` |
 | Feature module | Bevy `Plugin` + `vmux.ron` manifest |
 
 ## Crate layers
@@ -83,8 +83,8 @@ Every piece of state and behavior has one clear owner (Pure Data-Oriented ECS):
 | Role | What belongs here | What does not |
 | --- | --- | --- |
 | **Entities & Components** | Pure canonical domain data, accepted operations, ultra-thin OS/library handles, identity, order, timestamps (`From`/`TryFrom` & required traits only) | Inherent behavior methods, embedded registries, or hidden workflow engines |
-| **Registered Systems** | Selection, reconciliation, polling, queues, retries, cancellation, state transitions, mutating thin handle resources, and spawning `IoTask`/`TokioTask`/`JobPlugin` work | Blocking the main thread or spawning unmanaged threads/channels |
-| **Resources** | Truly global facts and ultra-thin external handles (`Clock`, `TokioRuntime`, native handles) as pure data | Per-item state or inherent behavior methods |
+| **Registered Systems** | Selection, reconciliation, polling, queues, retries, cancellation, state transitions, mutating thin handle resources, and spawning `AsyncIoTask`/`AsyncTaskHandle`/`JobPlugin` work | Blocking the main thread or spawning unmanaged threads/channels |
+| **Resources** | Truly global facts and ultra-thin external handles (`Clock`, `AsyncRuntime`, native handles) as pure data | Per-item state or inherent behavior methods |
 | **Platform / FFI Shims** | Minimal foreign C/ObjC/C++ ABI callbacks (`platform/` or `ffi/`) pushing into `ChannelSender<T>` + `Waker` (legacy `src/driver/` files are frozen migration debt—do not add new ones) | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
 | **UI (`UiState` / `UiEvent`)** | Pure rendering and typed user intent | Direct domain mutation |
 

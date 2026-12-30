@@ -152,7 +152,7 @@ fn resource_discipline_enforces_strict_allowlist_and_ignores_non_resource_or_tes
         }
 
         #[derive(Resource)]
-        struct TokioRuntime(Handle);
+        struct AsyncRuntime(Handle);
 
         #[derive(Resource)]
         struct IdentityIndex(HashMap<String, Entity>);

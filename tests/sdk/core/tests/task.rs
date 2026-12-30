@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_app::ecs::{IoTask, IoTaskPlugin, JobWake, TaskError};
+use vmux_app::ecs::{AsyncIoTask, AsyncIoTaskPlugin, JobWake, TaskError};
 
 #[derive(Component, Debug, PartialEq, Eq)]
 struct Loaded(u32);
@@ -41,9 +41,9 @@ impl Consumer {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            IoTaskPlugin::<Loaded>::default(),
-            IoTaskPlugin::<Secondary>::default(),
-            IoTaskPlugin::<Loaded>::default(),
+            AsyncIoTaskPlugin::<Loaded>::default(),
+            AsyncIoTaskPlugin::<Secondary>::default(),
+            AsyncIoTaskPlugin::<Loaded>::default(),
         ));
         Self { app }
     }
@@ -67,20 +67,20 @@ fn io_task_plugin_delivers_ok_error_and_panic_through_vmux_app_ecs() {
     let entity = consumer
         .app
         .world_mut()
-        .spawn(IoTask::spawn(async { Ok::<_, String>(Loaded(42)) }))
+        .spawn(AsyncIoTask::spawn(async { Ok::<_, String>(Loaded(42)) }))
         .id();
     consumer.wait_until(|world| world.get::<Loaded>(entity).is_some());
     assert_eq!(
         consumer.app.world().get::<Loaded>(entity),
         Some(&Loaded(42))
     );
-    assert!(consumer.app.world().get::<IoTask<Loaded>>(entity).is_none());
+    assert!(consumer.app.world().get::<AsyncIoTask<Loaded>>(entity).is_none());
 
     consumer
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(IoTask::spawn(async {
+        .insert(AsyncIoTask::spawn(async {
             Err::<Loaded, String>("network failed".into())
         }));
     consumer.wait_until(|world| world.get::<TaskError<Loaded>>(entity).is_some());
@@ -97,7 +97,7 @@ fn io_task_plugin_delivers_ok_error_and_panic_through_vmux_app_ecs() {
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(IoTask::<Loaded>::spawn(async {
+        .insert(AsyncIoTask::<Loaded>::spawn(async {
             panic!("consumer task panic");
         }));
     assert!(
@@ -128,7 +128,7 @@ fn job_wake_automatically_wakes_io_tasks_on_registration_and_completion() {
     let entity = consumer
         .app
         .world_mut()
-        .spawn(IoTask::spawn(async move {
+        .spawn(AsyncIoTask::spawn(async move {
             release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
             Ok::<_, String>(Loaded(9))
         }))
@@ -151,7 +151,7 @@ fn replacement_and_despawn_cancel_in_flight_io_tasks() {
     let entity = consumer
         .app
         .world_mut()
-        .spawn(IoTask::spawn(async move {
+        .spawn(AsyncIoTask::spawn(async move {
             let _notice = DropNotice(first_dropped_tx);
             first_started_tx.send(()).unwrap();
             pending::<Result<Loaded, String>>().await
@@ -167,7 +167,7 @@ fn replacement_and_despawn_cancel_in_flight_io_tasks() {
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(IoTask::spawn(async move {
+        .insert(AsyncIoTask::spawn(async move {
             let _notice = DropNotice(second_dropped_tx);
             second_started_tx.send(()).unwrap();
             pending::<Result<Loaded, String>>().await
@@ -191,12 +191,12 @@ fn tuple_io_task_plugin_registers_multiple_components_idempotently() {
     let first = consumer
         .app
         .world_mut()
-        .spawn(IoTask::spawn(async { Ok::<_, String>(Loaded(1)) }))
+        .spawn(AsyncIoTask::spawn(async { Ok::<_, String>(Loaded(1)) }))
         .id();
     let second = consumer
         .app
         .world_mut()
-        .spawn(IoTask::spawn(async { Ok::<_, String>(Secondary(2)) }))
+        .spawn(AsyncIoTask::spawn(async { Ok::<_, String>(Secondary(2)) }))
         .id();
     consumer.wait_until(|world| {
         world.get::<Loaded>(first).is_some() && world.get::<Secondary>(second).is_some()

@@ -8,8 +8,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::store::{PackageDir, PackageStore};
@@ -28,10 +28,10 @@ impl Plugin for ActivationIoPlugin {
         }
         app.insert_resource(RegisteredActivationIo)
             .add_plugins((
-                BlockingTaskPlugin::<EnsurePackagesOutcome>::default(),
-                BlockingTaskPlugin::<BackupOutcome>::default(),
-                BlockingTaskPlugin::<RestoreOutcome>::default(),
-                BlockingTaskPlugin::<ActivateOutcome>::default(),
+                WorkerTaskPlugin::<EnsurePackagesOutcome>::default(),
+                WorkerTaskPlugin::<BackupOutcome>::default(),
+                WorkerTaskPlugin::<RestoreOutcome>::default(),
+                WorkerTaskPlugin::<ActivateOutcome>::default(),
             ))
             .add_systems(
                 Update,
@@ -97,10 +97,10 @@ fn submit_ensure_packages(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<EnsurePackagesOutcome>>,
+            Without<WorkerTaskRunning<EnsurePackagesOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -113,7 +113,7 @@ fn submit_ensure_packages(
             continue;
         }
         let path = job.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -158,9 +158,9 @@ fn submit_backup(
             Option<&OperationPolicy>,
             Has<OperationAdmitted>,
         ),
-        (With<Operation>, Without<BlockingTaskRunning<BackupOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<BackupOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -173,7 +173,7 @@ fn submit_backup(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -232,12 +232,9 @@ fn submit_restore(
             Option<&OperationPolicy>,
             Has<OperationAdmitted>,
         ),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<RestoreOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<RestoreOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -250,7 +247,7 @@ fn submit_restore(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -299,12 +296,9 @@ fn submit_activate(
             Option<&OperationPolicy>,
             Has<OperationAdmitted>,
         ),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ActivateOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<ActivateOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -317,7 +311,7 @@ fn submit_activate(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

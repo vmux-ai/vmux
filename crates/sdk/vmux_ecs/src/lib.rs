@@ -14,11 +14,11 @@ pub use runner::{AppRunner, HeadlessTokioRunner, ParkOutcome, RunnerHandle, Runn
 #[cfg(feature = "winit")]
 pub use runner::{WinitWake, WinitWakePlugin};
 pub use task::{
-    AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
-    TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
+    AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, AsyncTask, TaskApply, TaskError, TaskFailure,
+    TaskOutcome, TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
 };
 #[cfg(feature = "tokio")]
-pub use task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskHandle, TokioTaskOutcome};
+pub use task::{AsyncRuntime, AsyncRuntimePlugin, AsyncTaskHandle, AsyncTaskOutcome};
 
 pub use bevy_ecs::error::{
     BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
@@ -32,7 +32,6 @@ pub use component::{
 };
 #[cfg(feature = "contracts")]
 pub use component::{ProcessAnchor, ProcessAnchorError};
-pub use despawn_children::DespawnChildrenOnRemovePlugin;
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use drag_drop::{
     ActiveDrag, CancelDrag, CompleteDrop, DragCancelled, DragDropPlugin, DragDropSet, DragItem,
@@ -135,7 +134,6 @@ pub mod channel;
 #[cfg(feature = "cli")]
 pub mod cli;
 mod component;
-mod despawn_children;
 mod dirty;
 pub mod drag_drop;
 mod error_handler;

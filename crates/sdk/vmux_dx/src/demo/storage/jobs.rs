@@ -6,8 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::demo::run::DemoOptions;
@@ -29,11 +28,11 @@ impl Plugin for DemoJobsPlugin {
             app.insert_resource(DemoEnvConfig::from(ProcessDemoEnv));
         }
         app.add_plugins((
-            BlockingTaskPlugin::<DemoUtilityOutcome>::default(),
-            BlockingTaskPlugin::<DemoLoadOutcome>::default(),
-            BlockingTaskPlugin::<DemoCaptureShotOutcome>::default(),
-            BlockingTaskPlugin::<DemoRecordVideoOutcome>::default(),
-            BlockingTaskPlugin::<DemoFinalizeManifestOutcome>::default(),
+            WorkerTaskPlugin::<DemoUtilityOutcome>::default(),
+            WorkerTaskPlugin::<DemoLoadOutcome>::default(),
+            WorkerTaskPlugin::<DemoCaptureShotOutcome>::default(),
+            WorkerTaskPlugin::<DemoRecordVideoOutcome>::default(),
+            WorkerTaskPlugin::<DemoFinalizeManifestOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -120,11 +119,11 @@ fn submit_utility(
         (Entity, &PendingDemoUtility, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DemoUtilityOutcome>>,
+            Without<WorkerTaskRunning<DemoUtilityOutcome>>,
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -134,7 +133,7 @@ fn submit_utility(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -160,12 +159,9 @@ fn submit_utility(
 fn submit_load(
     pending: Query<
         (Entity, &PendingDemoLoad, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<DemoLoadOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<DemoLoadOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -174,7 +170,7 @@ fn submit_load(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -260,11 +256,11 @@ fn submit_capture_shot(
         (Entity, &PendingDemoCaptureShot, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DemoCaptureShotOutcome>>,
+            Without<WorkerTaskRunning<DemoCaptureShotOutcome>>,
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -274,7 +270,7 @@ fn submit_capture_shot(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -322,11 +318,11 @@ fn submit_record_video(
         (Entity, &PendingDemoRecordVideo, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DemoRecordVideoOutcome>>,
+            Without<WorkerTaskRunning<DemoRecordVideoOutcome>>,
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -336,7 +332,7 @@ fn submit_record_video(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -416,10 +412,10 @@ fn submit_finalize_manifest(
         (Entity, &PendingDemoFinalizeManifest, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DemoFinalizeManifestOutcome>>,
+            Without<WorkerTaskRunning<DemoFinalizeManifestOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -428,7 +424,7 @@ fn submit_finalize_manifest(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Process, move |_| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Process, move |_| {
             let result = (|| -> std::result::Result<(), String> {
                 let manifest_path = job.out_dir.join("manifest.json");
                 let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();

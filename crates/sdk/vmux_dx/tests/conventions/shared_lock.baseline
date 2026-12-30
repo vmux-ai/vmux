@@ -10,7 +10,7 @@ crates/product/vmux_simulator/src/host/stream.rs|3
 crates/sdk/vmux_dx/src/native.rs|2
 crates/sdk/vmux_http/src/lib.rs|1
 crates/sdk/vmux_http/src/server.rs|4
-crates/sdk/vmux_job/src/blocking.rs|1
+crates/sdk/vmux_job/src/worker.rs|1
 crates/sdk/vmux_lsp/src/transport.rs|1
 crates/sdk/vmux_mcp/src/mcp_proxy/stdio.rs|3
 crates/sdk/vmux_page/src/host/native.rs|2

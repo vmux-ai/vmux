@@ -2,7 +2,7 @@ use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process;
-use vmux_job::blocking::BlockingTask;
+use vmux_job::worker::WorkerTask;
 
 pub(super) struct StagingPath<'a>(pub(super) &'a Path);
 
@@ -48,7 +48,7 @@ pub(super) struct OutputsDropped;
 pub(super) struct CleanupWitness;
 
 #[derive(Component)]
-pub(super) struct Reaping(pub(super) BlockingTask<()>);
+pub(super) struct Reaping(pub(super) WorkerTask<()>);
 
 #[derive(Component, Clone)]
 pub(super) struct After(pub(super) Option<Entity>);

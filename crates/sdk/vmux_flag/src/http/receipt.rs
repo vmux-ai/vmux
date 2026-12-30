@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::{
     Authentication, Candidate, Credential, Endpoint, FetchOutcome, Pending, PollDelay, PollState,
@@ -30,9 +30,9 @@ fn receive(
             &Pending,
             &SubmittedOwner,
             Option<&mut FetchOutcome>,
-            Option<&BlockingTaskFailed<FetchOutcome>>,
+            Option<&WorkerTaskFailed<FetchOutcome>>,
         ),
-        Or<(With<FetchOutcome>, With<BlockingTaskFailed<FetchOutcome>>)>,
+        Or<(With<FetchOutcome>, With<WorkerTaskFailed<FetchOutcome>>)>,
     >,
     mut providers: Query<(&Generation, &Lease, &mut PollState), (With<Provider>, With<Endpoint>)>,
     credentials: Query<(&Credential, &Revision)>,

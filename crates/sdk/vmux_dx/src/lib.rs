@@ -32,7 +32,7 @@ use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 #[cfg(feature = "development")]
-use vmux_job::blocking::{BlockingPool, BlockingRuntime};
+use vmux_job::worker::{WorkerPool, WorkerRuntime};
 #[cfg(feature = "development")]
 use vmux_manifest::manifest as manifest_runtime;
 
@@ -202,11 +202,11 @@ pub enum ExecutionSet {
 #[cfg(feature = "development")]
 impl bevy_app::Plugin for DxPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<BlockingRuntime>() {
-            app.insert_resource(BlockingRuntime::new(
-                BlockingPool::new("vmux-dx-short", 1, 16),
-                BlockingPool::new("vmux-dx-long", 0, 0),
-                BlockingPool::new("vmux-dx-process", 1, 16),
+        if !app.world().contains_resource::<WorkerRuntime>() {
+            app.insert_resource(WorkerRuntime::new(
+                WorkerPool::new("vmux-dx-short", 1, 16),
+                WorkerPool::new("vmux-dx-long", 0, 0),
+                WorkerPool::new("vmux-dx-process", 1, 16),
             ));
         }
         app.init_resource::<environment::ProcessEnvironment>()

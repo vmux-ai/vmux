@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::InstallPhase;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::activation::{
     self, Activation, Completed as ActivationComplete, RestoreFailed,
 };
@@ -162,14 +162,14 @@ fn configured(
         (
             Entity,
             Option<&WriteFileOutcome>,
-            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+            Option<&WorkerTaskFailed<WriteFileOutcome>>,
             &OperationState,
         ),
         (
             With<Configuring>,
             Or<(
                 With<WriteFileOutcome>,
-                With<BlockingTaskFailed<WriteFileOutcome>>,
+                With<WorkerTaskFailed<WriteFileOutcome>>,
             )>,
         ),
     >,
@@ -197,7 +197,7 @@ fn configured(
         }
         commands
             .entity(entity)
-            .remove::<(WriteFileOutcome, BlockingTaskFailed<WriteFileOutcome>)>();
+            .remove::<(WriteFileOutcome, WorkerTaskFailed<WriteFileOutcome>)>();
         match (outcome, failed) {
             (Some(WriteFileOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Publishing);
@@ -234,7 +234,7 @@ fn published(
             Entity,
             &Plan,
             Option<&WriteReceiptOutcome>,
-            Option<&BlockingTaskFailed<WriteReceiptOutcome>>,
+            Option<&WorkerTaskFailed<WriteReceiptOutcome>>,
             &OperationState,
         ),
         (
@@ -242,7 +242,7 @@ fn published(
             Without<ArtifactReceipt>,
             Or<(
                 With<WriteReceiptOutcome>,
-                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+                With<WorkerTaskFailed<WriteReceiptOutcome>>,
             )>,
         ),
     >,
@@ -273,7 +273,7 @@ fn published(
         }
         commands
             .entity(entity)
-            .remove::<(WriteReceiptOutcome, BlockingTaskFailed<WriteReceiptOutcome>)>();
+            .remove::<(WriteReceiptOutcome, WorkerTaskFailed<WriteReceiptOutcome>)>();
         match (outcome, failed) {
             (Some(WriteReceiptOutcome(Ok(()))), _) => {
                 commands

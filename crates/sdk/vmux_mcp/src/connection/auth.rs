@@ -11,7 +11,7 @@ use bevy_ecs::query::QueryFilter;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 pub(super) use vmux_ecs::Active;
-use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
+use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, EntityTarget, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
 use vmux_tool::Store;
@@ -30,32 +30,32 @@ impl Plugin for AuthPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             (
-                IoTaskPlugin::<StoreLease>::default(),
-                IoTaskPlugin::<CallbackListener>::default(),
-                IoTaskPlugin::<Http>::default(),
-                IoTaskPlugin::<ProtectedResource>::default(),
-                IoTaskPlugin::<AuthorizationServer>::default(),
-                IoTaskPlugin::<ClientRegistration>::default(),
-                IoTaskPlugin::<Code>::default(),
-                IoTaskPlugin::<TokenResponse>::default(),
-                IoTaskPlugin::<CredentialLease>::default(),
-                IoTaskPlugin::<OriginalCredential>::default(),
-                IoTaskPlugin::<CredentialWritten>::default(),
-                IoTaskPlugin::<CredentialRestored>::default(),
+                AsyncIoTaskPlugin::<StoreLease>::default(),
+                AsyncIoTaskPlugin::<CallbackListener>::default(),
+                AsyncIoTaskPlugin::<Http>::default(),
+                AsyncIoTaskPlugin::<ProtectedResource>::default(),
+                AsyncIoTaskPlugin::<AuthorizationServer>::default(),
+                AsyncIoTaskPlugin::<ClientRegistration>::default(),
+                AsyncIoTaskPlugin::<Code>::default(),
+                AsyncIoTaskPlugin::<TokenResponse>::default(),
+                AsyncIoTaskPlugin::<CredentialLease>::default(),
+                AsyncIoTaskPlugin::<OriginalCredential>::default(),
+                AsyncIoTaskPlugin::<CredentialWritten>::default(),
+                AsyncIoTaskPlugin::<CredentialRestored>::default(),
             ),
             (
-                IoTaskPlugin::<DeviceAuthorization>::default(),
-                IoTaskPlugin::<DevicePollOutcome>::default(),
-                IoTaskPlugin::<AccountLookup>::default(),
-                IoTaskPlugin::<McpConfigLoaded>::default(),
-                IoTaskPlugin::<McpConfigWritten>::default(),
+                AsyncIoTaskPlugin::<DeviceAuthorization>::default(),
+                AsyncIoTaskPlugin::<DevicePollOutcome>::default(),
+                AsyncIoTaskPlugin::<AccountLookup>::default(),
+                AsyncIoTaskPlugin::<McpConfigLoaded>::default(),
+                AsyncIoTaskPlugin::<McpConfigWritten>::default(),
             ),
             discover::DiscoverPlugin,
             handshake::HandshakePlugin,
             acquire::AcquirePlugin,
             commit::CommitPlugin,
         ))
-        .configure_sets(Update, IoTaskSet::all().before(AuthSet))
+        .configure_sets(Update, AsyncIoTaskSet::all().before(AuthSet))
         .configure_sets(
             Update,
             (
@@ -124,23 +124,23 @@ enum Phase {
 #[derive(QueryFilter)]
 pub(super) struct ActiveIdle {
     _active: With<Active>,
-    _callback: Without<IoTask<CallbackListener>>,
-    _http: Without<IoTask<Http>>,
-    _protected: Without<IoTask<ProtectedResource>>,
-    _auth_server: Without<IoTask<AuthorizationServer>>,
-    _registration: Without<IoTask<ClientRegistration>>,
-    _code: Without<IoTask<Code>>,
-    _token: Without<IoTask<TokenResponse>>,
-    _store_lease: Without<IoTask<StoreLease>>,
-    _cred_lease: Without<IoTask<CredentialLease>>,
-    _original_cred: Without<IoTask<OriginalCredential>>,
-    _cred_written: Without<IoTask<CredentialWritten>>,
-    _cred_restored: Without<IoTask<CredentialRestored>>,
-    _device_auth: Without<IoTask<DeviceAuthorization>>,
-    _device_poll: Without<IoTask<DevicePollOutcome>>,
-    _account: Without<IoTask<AccountLookup>>,
-    _config_loaded: Without<IoTask<McpConfigLoaded>>,
-    _config_written: Without<IoTask<McpConfigWritten>>,
+    _callback: Without<AsyncIoTask<CallbackListener>>,
+    _http: Without<AsyncIoTask<Http>>,
+    _protected: Without<AsyncIoTask<ProtectedResource>>,
+    _auth_server: Without<AsyncIoTask<AuthorizationServer>>,
+    _registration: Without<AsyncIoTask<ClientRegistration>>,
+    _code: Without<AsyncIoTask<Code>>,
+    _token: Without<AsyncIoTask<TokenResponse>>,
+    _store_lease: Without<AsyncIoTask<StoreLease>>,
+    _cred_lease: Without<AsyncIoTask<CredentialLease>>,
+    _original_cred: Without<AsyncIoTask<OriginalCredential>>,
+    _cred_written: Without<AsyncIoTask<CredentialWritten>>,
+    _cred_restored: Without<AsyncIoTask<CredentialRestored>>,
+    _device_auth: Without<AsyncIoTask<DeviceAuthorization>>,
+    _device_poll: Without<AsyncIoTask<DevicePollOutcome>>,
+    _account: Without<AsyncIoTask<AccountLookup>>,
+    _config_loaded: Without<AsyncIoTask<McpConfigLoaded>>,
+    _config_written: Without<AsyncIoTask<McpConfigWritten>>,
 }
 
 #[derive(Component)]

@@ -10,7 +10,7 @@ use vmux_contract::session::provider::{
 };
 use vmux_contract::session::{AgentFamily, AgentId, ProviderSession, ProviderSessionKey};
 use vmux_ecs::channel::AsyncChannel;
-use vmux_job::BlockingTask;
+use vmux_job::WorkerTask;
 
 use super::conversation;
 use super::watch_state::{ConversationWatch, SourceChange, SourceChanges};
@@ -46,7 +46,7 @@ pub(super) struct ScanRequested;
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(super) struct ScanTask {
-    pub(super) task: BlockingTask<Result<Vec<ProviderSession>, String>>,
+    pub(super) task: WorkerTask<Result<Vec<ProviderSession>, String>>,
 }
 
 #[derive(Component)]

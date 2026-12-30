@@ -103,7 +103,7 @@ pub(crate) mod shell {
     use bevy_ecs::prelude::{With, Without};
     use bevy_ecs::query::QueryFilter;
     use vmux_ecs::Operation;
-    use vmux_job::BlockingTaskRunning;
+    use vmux_job::WorkerTaskRunning;
 
     use crate::shell::ShellTaskOutcome;
 
@@ -128,6 +128,6 @@ pub(crate) mod shell {
     #[derive(QueryFilter)]
     pub(super) struct IdleShellOperation {
         _operation: With<Operation>,
-        _not_running: Without<BlockingTaskRunning<ShellTaskOutcome>>,
+        _not_running: Without<WorkerTaskRunning<ShellTaskOutcome>>,
     }
 }

@@ -9,8 +9,8 @@ use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_flag::flag::{Attribute, Context, ContextFailure as Failure, Value};
 use vmux_flag::{InstallationScope, Set};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::Configured;
@@ -52,8 +52,8 @@ pub(super) struct IdentityPlugin;
 impl bevy_app::Plugin for IdentityPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReadOutcome>::default(),
-            BlockingTaskPlugin::<CreateOutcome>::default(),
+            WorkerTaskPlugin::<ReadOutcome>::default(),
+            WorkerTaskPlugin::<CreateOutcome>::default(),
         ))
         .add_systems(Startup, start.after(Configured))
         .add_systems(Update, (submit_read, submit_create).in_set(JobSet::Submit))
@@ -82,10 +82,10 @@ fn submit_read(
         (
             With<Operation>,
             With<PendingRead>,
-            Without<BlockingTaskRunning<ReadOutcome>>,
+            Without<WorkerTaskRunning<ReadOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -95,7 +95,7 @@ fn submit_read(
             continue;
         }
         let path = job.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -127,10 +127,10 @@ fn submit_create(
         (
             With<Operation>,
             With<PendingCreate>,
-            Without<BlockingTaskRunning<CreateOutcome>>,
+            Without<WorkerTaskRunning<CreateOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -141,7 +141,7 @@ fn submit_create(
         }
         let path = job.path.clone();
         let identity = job.identity.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -196,10 +196,10 @@ fn read(
             &Read,
             &ReadOwner,
             Option<&mut ReadOutcome>,
-            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Option<&WorkerTaskFailed<ReadOutcome>>,
             Has<Retried>,
         ),
-        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+        Or<(With<ReadOutcome>, With<WorkerTaskFailed<ReadOutcome>>)>,
     >,
     scopes: Query<(&Location, Option<&Context>), With<InstallationScope>>,
     mut commands: Commands,
@@ -290,9 +290,9 @@ fn created(
             &Create,
             &CreateOwner,
             Option<&mut CreateOutcome>,
-            Option<&BlockingTaskFailed<CreateOutcome>>,
+            Option<&WorkerTaskFailed<CreateOutcome>>,
         ),
-        Or<(With<CreateOutcome>, With<BlockingTaskFailed<CreateOutcome>>)>,
+        Or<(With<CreateOutcome>, With<WorkerTaskFailed<CreateOutcome>>)>,
     >,
     scopes: Query<(&Location, Option<&Context>), With<InstallationScope>>,
     mut commands: Commands,

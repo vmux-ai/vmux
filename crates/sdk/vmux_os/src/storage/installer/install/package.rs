@@ -7,9 +7,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::PathIdentity;
 
 use crate::installer::package_path::{PackageName, PackagePath};
@@ -25,10 +23,10 @@ pub(super) struct PackageIoPlugin;
 impl Plugin for PackageIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<WriteReceiptOutcome>::default(),
-            BlockingTaskPlugin::<LinkOutcome>::default(),
-            BlockingTaskPlugin::<RemoveOutcome>::default(),
-            BlockingTaskPlugin::<UnlinkOutcome>::default(),
+            WorkerTaskPlugin::<WriteReceiptOutcome>::default(),
+            WorkerTaskPlugin::<LinkOutcome>::default(),
+            WorkerTaskPlugin::<RemoveOutcome>::default(),
+            WorkerTaskPlugin::<UnlinkOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -83,7 +81,7 @@ pub struct WriteReceiptOutcome(pub Result<(), String>);
 
 fn submit_write_receipt(
     pending: Query<PendingJobData<WriteReceipt>, PendingJobFilter<WriteReceiptOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -99,7 +97,7 @@ fn submit_write_receipt(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -145,7 +143,7 @@ pub struct LinkOutcome(pub Result<(), String>);
 
 fn submit_link(
     pending: Query<PendingJobData<Link>, PendingJobFilter<LinkOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -161,7 +159,7 @@ fn submit_link(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -205,7 +203,7 @@ pub struct RemoveOutcome(pub Result<(), String>);
 
 fn submit_remove(
     pending: Query<PendingJobData<Remove>, PendingJobFilter<RemoveOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -221,7 +219,7 @@ fn submit_remove(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -260,7 +258,7 @@ pub struct UnlinkOutcome(pub Result<(), String>);
 
 fn submit_unlink(
     pending: Query<PendingJobData<Unlink>, PendingJobFilter<UnlinkOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -276,7 +274,7 @@ fn submit_unlink(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

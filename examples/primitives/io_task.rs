@@ -2,14 +2,14 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::ecs::{IoTask, IoTaskPlugin, TaskError};
+use vmux_app::ecs::{AsyncIoTask, AsyncIoTaskPlugin, TaskError};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
 // Solves typed async IO completion by inserting the Ok component directly onto the task
 // entity, or inserting TaskError<T> on Err.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: IoTaskPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: AsyncIoTaskPlugin")
         .size(720, 520)
         .page(&IO_TASK_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -19,7 +19,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            IoTaskPlugin::<FetchedCount>::default(),
+            AsyncIoTaskPlugin::<FetchedCount>::default(),
             IoTaskExamplePlugin,
         ))
         .run();
@@ -53,7 +53,7 @@ fn IoTaskView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "IoTaskPlugin<FetchedCount>" }
+                h1 { class: "text-xl font-semibold tracking-tight", "AsyncIoTaskPlugin<FetchedCount>" }
                 p { class: "text-xs text-zinc-400",
                     "Materializes Ok(FetchedCount) as a component on the entity, or inserts TaskError<FetchedCount> when the async future fails."
                 }
@@ -90,7 +90,7 @@ fn IoTaskView() -> Element {
                 for row in state.rows {
                     div { class: "flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3",
                         div { class: "flex items-center gap-3",
-                            span { class: "text-sm font-mono text-zinc-200", "IoTask #{row.id}" }
+                            span { class: "text-sm font-mono text-zinc-200", "AsyncIoTask #{row.id}" }
                             span { class: "text-xs font-mono text-zinc-400", "{row.detail}" }
                         }
                         span {
@@ -113,12 +113,12 @@ fn spawn_io_entity(commands: &mut Commands, next_id: &mut NextIoId, succeed: boo
     next_id.0 += 1;
     let task = if succeed {
         let count = 40 + id as usize * 2;
-        IoTask::spawn(async move {
+        AsyncIoTask::spawn(async move {
             std::thread::sleep(Duration::from_millis(250));
             Ok::<_, String>(FetchedCount(count))
         })
     } else {
-        IoTask::spawn(async move {
+        AsyncIoTask::spawn(async move {
             std::thread::sleep(Duration::from_millis(250));
             Err::<FetchedCount, String>(format!("upstream timeout on request #{id}"))
         })
@@ -141,7 +141,7 @@ fn on_spawn_io(
 
 fn on_clear_io(
     _trigger: On<UiEvent<ClearIoEvent>>,
-    finished: Query<Entity, (With<TrackedIo>, Without<IoTask<FetchedCount>>)>,
+    finished: Query<Entity, (With<TrackedIo>, Without<AsyncIoTask<FetchedCount>>)>,
     mut commands: Commands,
 ) {
     for entity in &finished {

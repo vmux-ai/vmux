@@ -8,8 +8,8 @@ use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::store::{SyncDb, SyncTx};
@@ -34,7 +34,7 @@ enum ConflictsPhase {
 impl bevy_app::Plugin for ConflictsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReplaceOutcome>::default(),
+            WorkerTaskPlugin::<ReplaceOutcome>::default(),
             WakeOnAddPlugin::<Replace>::default(),
         ))
         .configure_sets(
@@ -76,12 +76,9 @@ struct ReplaceOutcome(Option<Result<(), String>>);
 fn submit_replace(
     pending: Populated<
         (Entity, &Replace, Option<&ChildOf>, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ReplaceOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<ReplaceOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -91,7 +88,7 @@ fn submit_replace(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let result = (|| -> Result<(), String> {
                 let mut db = SyncDb(
                     Connection::open(job.data.join("accounts.sqlite"))
@@ -403,14 +400,11 @@ fn receive_resolution(
         (
             Entity,
             Option<&mut ReplaceOutcome>,
-            Option<&BlockingTaskFailed<ReplaceOutcome>>,
+            Option<&WorkerTaskFailed<ReplaceOutcome>>,
             &TaskOwner<ReplaceOutcome>,
             Option<&ChildOf>,
         ),
-        Or<(
-            With<ReplaceOutcome>,
-            With<BlockingTaskFailed<ReplaceOutcome>>,
-        )>,
+        Or<(With<ReplaceOutcome>, With<WorkerTaskFailed<ReplaceOutcome>>)>,
     >,
     mut commands: Commands,
 ) {
@@ -418,7 +412,7 @@ fn receive_resolution(
         if owner.0 != parent.map(ChildOf::parent) {
             commands.entity(entity).remove::<(
                 ReplaceOutcome,
-                BlockingTaskFailed<ReplaceOutcome>,
+                WorkerTaskFailed<ReplaceOutcome>,
                 TaskOwner<ReplaceOutcome>,
                 Replace,
             )>();
@@ -437,7 +431,7 @@ fn receive_resolution(
             commands.entity(entity).remove::<(
                 Busy,
                 ReplaceOutcome,
-                BlockingTaskFailed<ReplaceOutcome>,
+                WorkerTaskFailed<ReplaceOutcome>,
                 TaskOwner<ReplaceOutcome>,
                 Replace,
             )>();

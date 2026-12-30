@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
 };
 use dioxus::prelude::*;
 use vmux_ecs::{OperationBundle, UiEvent, UiPlugin, UiStateWriter};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::tui::prelude::*;
 
@@ -190,11 +190,11 @@ fn apply_docker_list(
             Entity,
             &DockerTaskTarget,
             Option<&DockerListOutcome>,
-            Option<&BlockingTaskFailed<DockerListOutcome>>,
+            Option<&WorkerTaskFailed<DockerListOutcome>>,
         ),
         Or<(
             With<DockerListOutcome>,
-            With<BlockingTaskFailed<DockerListOutcome>>,
+            With<WorkerTaskFailed<DockerListOutcome>>,
         )>,
     >,
     mut pages: Query<&mut ContainersPageState>,
@@ -277,11 +277,11 @@ fn apply_docker_logs(
             Entity,
             &DockerTaskTarget,
             Option<&DockerLogsOutcome>,
-            Option<&BlockingTaskFailed<DockerLogsOutcome>>,
+            Option<&WorkerTaskFailed<DockerLogsOutcome>>,
         ),
         Or<(
             With<DockerLogsOutcome>,
-            With<BlockingTaskFailed<DockerLogsOutcome>>,
+            With<WorkerTaskFailed<DockerLogsOutcome>>,
         )>,
     >,
     mut pages: Query<&mut ContainersPageState>,

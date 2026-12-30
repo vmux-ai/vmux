@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::time::Clock;
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 pub use model::{
     BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashReport, CrashReportFormat,
@@ -235,13 +235,13 @@ fn apply_write(
         (
             Entity,
             Option<&WriteReportOutcome>,
-            Option<&BlockingTaskFailed<WriteReportOutcome>>,
+            Option<&WorkerTaskFailed<WriteReportOutcome>>,
         ),
         (
             With<WriteReportOp>,
             Or<(
                 With<WriteReportOutcome>,
-                With<BlockingTaskFailed<WriteReportOutcome>>,
+                With<WorkerTaskFailed<WriteReportOutcome>>,
             )>,
         ),
     >,
@@ -279,13 +279,13 @@ fn apply_scan(
         (
             Entity,
             Option<&ScanReportsOutcome>,
-            Option<&BlockingTaskFailed<ScanReportsOutcome>>,
+            Option<&WorkerTaskFailed<ScanReportsOutcome>>,
         ),
         (
             With<ScanReportsOp>,
             Or<(
                 With<ScanReportsOutcome>,
-                With<BlockingTaskFailed<ScanReportsOutcome>>,
+                With<WorkerTaskFailed<ScanReportsOutcome>>,
             )>,
         ),
     >,
@@ -323,13 +323,13 @@ fn apply_purge(
         (
             Entity,
             Option<&PurgeReportsOutcome>,
-            Option<&BlockingTaskFailed<PurgeReportsOutcome>>,
+            Option<&WorkerTaskFailed<PurgeReportsOutcome>>,
         ),
         (
             With<PurgeReportsOp>,
             Or<(
                 With<PurgeReportsOutcome>,
-                With<BlockingTaskFailed<PurgeReportsOutcome>>,
+                With<WorkerTaskFailed<PurgeReportsOutcome>>,
             )>,
         ),
     >,

@@ -13,9 +13,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::PendingIoFilter;
 
@@ -30,13 +28,13 @@ pub(super) struct ProcessIoPlugin;
 impl Plugin for ProcessIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReferencesOutcome>::default(),
-            BlockingTaskPlugin::<IdentifyOutcome>::default(),
-            BlockingTaskPlugin::<RunCommandOutcome>::default(),
-            BlockingTaskPlugin::<CreateOutcome>::default(),
-            BlockingTaskPlugin::<AcquireOutcome>::default(),
-            BlockingTaskPlugin::<WriteJournalOutcome>::default(),
-            BlockingTaskPlugin::<RemoveJournalOutcome>::default(),
+            WorkerTaskPlugin::<ReferencesOutcome>::default(),
+            WorkerTaskPlugin::<IdentifyOutcome>::default(),
+            WorkerTaskPlugin::<RunCommandOutcome>::default(),
+            WorkerTaskPlugin::<CreateOutcome>::default(),
+            WorkerTaskPlugin::<AcquireOutcome>::default(),
+            WorkerTaskPlugin::<WriteJournalOutcome>::default(),
+            WorkerTaskPlugin::<RemoveJournalOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -122,7 +120,7 @@ pub(in crate::worktree::checkout) struct RemoveJournalOutcome(pub Result<(), Str
 
 fn submit_references(
     pending: Query<(Entity, &References, &OperationState), PendingIoFilter<ReferencesOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -131,7 +129,7 @@ fn submit_references(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -169,7 +167,7 @@ fn submit_references(
 
 fn submit_identify(
     pending: Query<(Entity, &Identify, &OperationState), PendingIoFilter<IdentifyOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -178,7 +176,7 @@ fn submit_identify(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -200,7 +198,7 @@ fn submit_identify(
 
 fn submit_run_command(
     pending: Query<(Entity, &RunCommand, &OperationState), PendingIoFilter<RunCommandOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -209,7 +207,7 @@ fn submit_run_command(
             continue;
         }
         let command = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -229,7 +227,7 @@ fn submit_run_command(
 
 fn submit_create(
     pending: Query<(Entity, &Create, &OperationState), PendingIoFilter<CreateOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -238,7 +236,7 @@ fn submit_create(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -264,7 +262,7 @@ fn submit_create(
 
 fn submit_acquire(
     pending: Query<(Entity, &Acquire, &OperationState), PendingIoFilter<AcquireOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -273,7 +271,7 @@ fn submit_acquire(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -293,7 +291,7 @@ fn submit_acquire(
 
 fn submit_write_journal(
     pending: Query<(Entity, &WriteJournal, &OperationState), PendingIoFilter<WriteJournalOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -302,7 +300,7 @@ fn submit_write_journal(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -334,7 +332,7 @@ fn submit_remove_journal(
         (Entity, &RemoveJournal, &OperationState),
         PendingIoFilter<RemoveJournalOutcome>,
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -343,7 +341,7 @@ fn submit_remove_journal(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

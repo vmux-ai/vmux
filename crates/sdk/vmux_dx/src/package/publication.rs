@@ -9,8 +9,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order, Ready};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::debug::jobs::{Flight, Guard};
@@ -33,9 +33,9 @@ pub(crate) struct PublicationPlugin;
 impl bevy_app::Plugin for PublicationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
-            BlockingTaskPlugin::<Outcome<Rename, ()>>::default(),
-            BlockingTaskPlugin::<Outcome<Remove, ()>>::default(),
+            WorkerTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            WorkerTaskPlugin::<Outcome<Rename, ()>>::default(),
+            WorkerTaskPlugin::<Outcome<Remove, ()>>::default(),
             steps::StepsPlugin,
         ))
         .configure_sets(
@@ -141,10 +141,10 @@ fn collect<J, V, D>(
             &ChildOf,
             &SubmittedParent,
             Option<&Outcome<J, V>>,
-            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            Option<&WorkerTaskFailed<Outcome<J, V>>>,
         ),
         (
-            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Or<(With<Outcome<J, V>>, With<WorkerTaskFailed<Outcome<J, V>>>)>,
             Without<Received>,
         ),
     >,
@@ -225,7 +225,7 @@ fn collect<J, V, D>(
         }
         commands
             .entity(entity)
-            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
     }
 }
 
@@ -235,12 +235,12 @@ fn submit<J, V>(
         (
             With<Io>,
             Without<Submitted>,
-            Without<BlockingTaskRunning<Outcome<J, V>>>,
+            Without<WorkerTaskRunning<Outcome<J, V>>>,
         ),
     >,
     requests: Query<&Publication, Without<Drained>>,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -262,7 +262,7 @@ fn submit<J, V>(
             None,
         ));
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Entity는 단순한 ID(탭, 노트, 작업 등)이며 �
 fw-ecs-layer-systems-title = 2. 동작: Systems & Observers
 fw-ecs-layer-systems-body = 상태를 조회해 정해진 순서(`SystemSet`)로 갱신하는 일반 Rust 함수입니다. 모든 동작과 상태 전이는 데이터 구조체가 아니라 이곳에 둡니다.
 fw-ecs-layer-driver-title = 3. 얇은 핸들 `Resource` & 비동기 I/O
-fw-ecs-layer-driver-body = 외부 OS나 서드파티 핸들은 비공개 System이 직접 변경하는 얇은 `Resource` / `Component` 타입에 보관하세요. 비동기·블로킹 I/O는 `IoTask` / `TokioTask` / `JobPlugin`으로 바로 실행하고, 외부 콜백은 `ChannelSender` + `Waker`로 전달합니다.
+fw-ecs-layer-driver-body = 외부 OS나 서드파티 핸들은 비공개 System이 직접 변경하는 얇은 `Resource` / `Component` 타입에 보관하세요. 비동기·블로킹 I/O는 `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin`으로 바로 실행하고, 외부 콜백은 `ChannelSender` + `Waker`로 전달합니다.
 fw-ipc-state-title = `#[ui_state]` 스냅샷 및 패치
 fw-ipc-state-body = 일반 Rust 구조체에 `#[ui_state]`를 붙이면 상태 변경 시 바뀐 부분만 UI로 자동 전달되고, 뷰가 다시 열려도 최신 상태로 재동기화됩니다.
 fw-ipc-event-title = `#[ui_event]` 타입 지정 사용자 의도
@@ -703,7 +703,7 @@ fw-host-portable-body = 호스트가 노트북에서 클라우드로 옮겨져�
 fw-host-transport-title = 타입 안전한 암호화 전송
 fw-host-transport-body = 로컬은 프로세스 내 IPC, 원격은 암호화된 QUIC·WebSocket으로 동일한 계약을 주고받습니다.
 fw-ecs-rule-title = 왜 상태와 동작을 분리할까요?
-fw-ecs-rule-body = Entity + Component = 상태, System = 동작. `Component`, `Resource`, `Message`, `Event` 구조체는 순수 데이터나 얇은 외부 핸들만 담으며 고유 `impl` 메서드나 별도 driver 계층을 두지 않습니다. System이 상태 전환, 핸들 변경, `IoTask` / `TokioTask` 실행을 담당하고 동기 헬퍼는 `#[derive(SystemParam)]`에 둡니다.
+fw-ecs-rule-body = Entity + Component = 상태, System = 동작. `Component`, `Resource`, `Message`, `Event` 구조체는 순수 데이터나 얇은 외부 핸들만 담으며 고유 `impl` 메서드나 별도 driver 계층을 두지 않습니다. System이 상태 전환, 핸들 변경, `AsyncIoTask` / `AsyncTaskHandle` 실행을 담당하고 동기 헬퍼는 `#[derive(SystemParam)]`에 둡니다.
 fw-state-rule-title = 반응형 런타임 및 UI 컴포넌트 규칙
 fw-state-rule-body = 호스트는 반응형으로만 깨어나며(`UpdateMode::Continuous` 금지) `Clock`으로 시간을 읽어 `Clock::fake()` 테스트를 결정적으로 유지합니다. `Element`를 반환하는 모든 Dioxus 뷰는 소유 props를 가진 PascalCase `#[component]`입니다.
 fw-review-title = 코드 리뷰 치트시트
@@ -714,7 +714,7 @@ fw-review-r1-expect = 순수 데이터 `Component` / `Resource` / `Message` (`Fr
 fw-review-r1-avoid = ECS 데이터 타입의 고유 `impl` 메서드나 내부 레지스트리 내장
 fw-review-r2-expect = 단계 `SystemSet`의 `.chain()`으로 정렬된 비공개 `fn` 시스템 + `#[derive(SystemParam)]`
 fw-review-r2-avoid = 외부 공개 `pub fn` 시스템이나 긴 `.chain()` 튜플
-fw-review-r3-expect = 외부 핸들을 얇은 `Resource` / `Component`에 보관해 비공개 System에서 직접 변경하고, `IoTask` / `TokioTask` / `JobPlugin`을 직접 실행하며 외부 콜백은 `ChannelSender` + `Waker`로 전달
+fw-review-r3-expect = 외부 핸들을 얇은 `Resource` / `Component`에 보관해 비공개 System에서 직접 변경하고, `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin`을 직접 실행하며 외부 콜백은 `ChannelSender` + `Waker`로 전달
 fw-review-r3-avoid = 일반 Rust 호출을 불필요한 driver 구조체로 래핑, 상태를 가진 driver, 관리되지 않는 `std::thread::spawn`
 fw-review-r4-expect = 단방향 `#[ui_state]`, 권한 검증 `#[ui_event]`, 버전 카운터 기반 단발 효과
 fw-review-r4-avoid = UI의 직접 호스트 상태 변경이나 일반 `fn() -> Element` 헬퍼

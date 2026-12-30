@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, IoTask, OperationCompleted, TaskError};
+use vmux_ecs::{Active, AsyncIoTask, OperationCompleted, TaskError};
 
 use super::super::auth::{Credentials, Source};
 use super::super::{McpCatalogServer, McpCompletion};
@@ -64,13 +64,15 @@ fn write_manifest(
             let _ = original;
             let id = source.id.clone();
             let config_dir = store.paths.config_dir().to_path_buf();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                McpConfigWritten::try_from((
-                    &McpConfigStore::from(config_dir.as_path()),
-                    id.as_str(),
-                    None,
-                ))
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    McpConfigWritten::try_from((
+                        &McpConfigStore::from(config_dir.as_path()),
+                        id.as_str(),
+                        None,
+                    ))
+                }));
         }
     }
 }
@@ -103,12 +105,14 @@ fn delete(
         } else {
             let id = source.id.clone();
             let storage = credentials.0.storage.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                storage
-                    .remove(&id)
-                    .map(|_| CredentialRemoved)
-                    .map_err(|error| error.to_string())
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    storage
+                        .remove(&id)
+                        .map(|_| CredentialRemoved)
+                        .map_err(|error| error.to_string())
+                }));
         }
     }
 }
@@ -176,13 +180,15 @@ fn rollback(
                     .and_then(|config| config.servers.get(&source.id).cloned());
                 let id = source.id.clone();
                 let config_dir = store.paths.config_dir().to_path_buf();
-                commands.entity(entity).insert(IoTask::spawn(async move {
-                    McpConfigWritten::try_from((
-                        &McpConfigStore::from(config_dir.as_path()),
-                        id.as_str(),
-                        prior,
-                    ))
-                }));
+                commands
+                    .entity(entity)
+                    .insert(AsyncIoTask::spawn(async move {
+                        McpConfigWritten::try_from((
+                            &McpConfigStore::from(config_dir.as_path()),
+                            id.as_str(),
+                            prior,
+                        ))
+                    }));
             }
         } else if matches!(phase.0, Phase::RestoreCredential) {
             if credential_done.is_some() || credential_error.is_some() {
@@ -199,15 +205,17 @@ fn rollback(
             let id = source.id.clone();
             let storage = credentials.0.storage.clone();
             let old = old.0.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                let result = match old {
-                    Some(old) => storage.store(&id, &old),
-                    None => storage.remove(&id),
-                };
-                result
-                    .map(|_| CredentialRestored)
-                    .map_err(|error| error.to_string())
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    let result = match old {
+                        Some(old) => storage.store(&id, &old),
+                        None => storage.remove(&id),
+                    };
+                    result
+                        .map(|_| CredentialRestored)
+                        .map_err(|error| error.to_string())
+                }));
         }
     }
 }

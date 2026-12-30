@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use std::path::Path;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -120,25 +120,23 @@ fn read(
             Entity,
             &'static PendingRemoval,
             Option<&'static ReadFileOutcome>,
-            Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&'static WorkerTaskFailed<ReadFileOutcome>>,
             &'static OperationState,
         ),
         (
             With<Reading>,
             Or<(
                 With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
+                With<WorkerTaskFailed<ReadFileOutcome>>,
             )>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, request, outcome, failed, state) in &requests {
-        commands.entity(entity).remove::<(
-            Reading,
-            ReadFileOutcome,
-            BlockingTaskFailed<ReadFileOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Reading, ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
@@ -207,7 +205,7 @@ fn unlinked(
             Entity,
             &'static UnlinkFor,
             Option<&'static UnlinkOutcome>,
-            Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
+            Option<&'static WorkerTaskFailed<UnlinkOutcome>>,
         ),
     >,
     mut commands: Commands,
@@ -261,12 +259,12 @@ fn removed(
         (
             Entity,
             Option<&'static RemoveOutcome>,
-            Option<&'static BlockingTaskFailed<RemoveOutcome>>,
+            Option<&'static WorkerTaskFailed<RemoveOutcome>>,
             &'static OperationState,
         ),
         (
             With<Deleting>,
-            Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+            Or<(With<RemoveOutcome>, With<WorkerTaskFailed<RemoveOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -274,7 +272,7 @@ fn removed(
     for (entity, outcome, failed, state) in &requests {
         commands
             .entity(entity)
-            .remove::<(Deleting, RemoveOutcome, BlockingTaskFailed<RemoveOutcome>)>();
+            .remove::<(Deleting, RemoveOutcome, WorkerTaskFailed<RemoveOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
@@ -362,7 +360,7 @@ mod tests {
 
     use bevy_app::prelude::App;
     use bevy_ecs::prelude::Entity;
-    use vmux_job::blocking::{BlockingPool, Lane};
+    use vmux_job::worker::{Lane, WorkerPool};
     use vmux_tool::io::ObservationIoPlugin;
 
     use super::super::package_path::PackagePath;
@@ -502,17 +500,17 @@ mod tests {
     fn canceled_queued_removal_never_deletes_the_package_after_the_lane_opens() {
         let mut fixture = Fixture::new();
         fixture.receipt("server", &[]);
-        fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-            BlockingPool::new("removal-short", 1, 4),
-            BlockingPool::new("removal-long", 1, 4),
-            BlockingPool::new("removal-process", 1, 4),
+        fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
+            WorkerPool::new("removal-short", 1, 4),
+            WorkerPool::new("removal-long", 1, 4),
+            WorkerPool::new("removal-process", 1, 4),
         ));
         let (release, wait) = mpsc::channel();
         let (started, entered) = mpsc::sync_channel(1);
         let held = fixture
             .app
             .world()
-            .resource::<vmux_job::BlockingRuntime>()
+            .resource::<vmux_job::WorkerRuntime>()
             .try_spawn(Lane::Long, None, move || {
                 started.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();

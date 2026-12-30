@@ -140,7 +140,7 @@ fn oversized_pty_output_is_refused_and_the_owned_child_is_reaped() {
 #[test]
 fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     let mut fixture = CaptureFixture::new("nu", "exec sleep 600");
-    let runtime = vmux_job::BlockingRuntime::default();
+    let runtime = vmux_job::WorkerRuntime::default();
     let shell = fixture.paths().shell.to_string_lossy().into_owned();
     let mut task = runtime
         .spawn_process_with_cancel(None, move |cancel| {
@@ -192,7 +192,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         allow_isolation: false,
     }));
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
-    let runtime = vmux_job::BlockingRuntime::default();
+    let runtime = vmux_job::WorkerRuntime::default();
     let mut task = runtime
         .spawn_process_with_cancel(None, move |cancel| {
             LoginShellEnvironment::from((cache, shell.as_str(), &cancel))

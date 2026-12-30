@@ -7,7 +7,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobSet, Lane};
+use vmux_job::{JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::{DirectoryEntries, DirectoryTreeCreated, LinkMetadata};
 
 use crate::storage::CheckoutRegularFile;
@@ -25,12 +25,12 @@ pub(super) struct FilesystemIoPlugin;
 impl Plugin for FilesystemIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<CanonicalizeOutcome>::default(),
-            BlockingTaskPlugin::<InspectOutcome>::default(),
-            BlockingTaskPlugin::<CanonicalParentOutcome>::default(),
-            BlockingTaskPlugin::<CreateDirectoryOutcome>::default(),
-            BlockingTaskPlugin::<DirectoryPathsOutcome>::default(),
-            BlockingTaskPlugin::<ReadFileOutcome>::default(),
+            WorkerTaskPlugin::<CanonicalizeOutcome>::default(),
+            WorkerTaskPlugin::<InspectOutcome>::default(),
+            WorkerTaskPlugin::<CanonicalParentOutcome>::default(),
+            WorkerTaskPlugin::<CreateDirectoryOutcome>::default(),
+            WorkerTaskPlugin::<DirectoryPathsOutcome>::default(),
+            WorkerTaskPlugin::<ReadFileOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -96,7 +96,7 @@ pub(in crate::worktree::checkout) struct ReadFileOutcome(pub Result<Vec<u8>, Str
 
 fn submit_canonicalize(
     pending: Query<(Entity, &Canonicalize, &OperationState), PendingIoFilter<CanonicalizeOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -105,7 +105,7 @@ fn submit_canonicalize(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -125,7 +125,7 @@ fn submit_canonicalize(
 
 fn submit_inspect(
     pending: Query<(Entity, &Inspect, &OperationState), PendingIoFilter<InspectOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -134,7 +134,7 @@ fn submit_inspect(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -171,7 +171,7 @@ fn submit_canonical_parent(
         (Entity, &CanonicalParent, &OperationState),
         PendingIoFilter<CanonicalParentOutcome>,
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -180,7 +180,7 @@ fn submit_canonical_parent(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -215,7 +215,7 @@ fn submit_create_directory(
         (Entity, &CreateDirectory, &OperationState),
         PendingIoFilter<CreateDirectoryOutcome>,
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -224,7 +224,7 @@ fn submit_create_directory(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -253,7 +253,7 @@ fn submit_directory_paths(
         (Entity, &DirectoryPaths, &OperationState),
         PendingIoFilter<DirectoryPathsOutcome>,
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -262,7 +262,7 @@ fn submit_directory_paths(
             continue;
         }
         let path = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -312,7 +312,7 @@ fn submit_directory_paths(
 
 fn submit_read_file(
     pending: Query<(Entity, &ReadFile, &OperationState), PendingIoFilter<ReadFileOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -322,7 +322,7 @@ fn submit_read_file(
         }
         let path = job.path.clone();
         let max_bytes = job.max_bytes;
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

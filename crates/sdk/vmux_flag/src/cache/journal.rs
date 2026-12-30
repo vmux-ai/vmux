@@ -5,7 +5,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::io::{
     Cleanup, CleanupOutcome, Confirm, ConfirmOutcome, Stage, SubmittedOwner, Write, WriteOutcome,
@@ -180,9 +180,9 @@ fn adopt_write(
             &ChildOf,
             &SubmittedOwner,
             Option<&mut WriteOutcome>,
-            Option<&BlockingTaskFailed<WriteOutcome>>,
+            Option<&WorkerTaskFailed<WriteOutcome>>,
         ),
-        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+        Or<(With<WriteOutcome>, With<WorkerTaskFailed<WriteOutcome>>)>,
     >,
     mut commands: Commands,
 ) {
@@ -202,7 +202,7 @@ fn adopt_write(
         commands
             .entity(entity)
             .insert(WriteReceipt::from(outcome))
-            .remove::<(WriteOutcome, BlockingTaskFailed<WriteOutcome>)>();
+            .remove::<(WriteOutcome, WorkerTaskFailed<WriteOutcome>)>();
     }
 }
 
@@ -265,12 +265,9 @@ fn confirmed(
             &ChildOf,
             &SubmittedOwner,
             Option<&mut ConfirmOutcome>,
-            Option<&BlockingTaskFailed<ConfirmOutcome>>,
+            Option<&WorkerTaskFailed<ConfirmOutcome>>,
         ),
-        Or<(
-            With<ConfirmOutcome>,
-            With<BlockingTaskFailed<ConfirmOutcome>>,
-        )>,
+        Or<(With<ConfirmOutcome>, With<WorkerTaskFailed<ConfirmOutcome>>)>,
     >,
     operations: Query<(), With<Plan>>,
     now: Query<&Now>,
@@ -312,12 +309,9 @@ fn cleaned(
             &ChildOf,
             &SubmittedOwner,
             Option<&mut CleanupOutcome>,
-            Option<&BlockingTaskFailed<CleanupOutcome>>,
+            Option<&WorkerTaskFailed<CleanupOutcome>>,
         ),
-        Or<(
-            With<CleanupOutcome>,
-            With<BlockingTaskFailed<CleanupOutcome>>,
-        )>,
+        Or<(With<CleanupOutcome>, With<WorkerTaskFailed<CleanupOutcome>>)>,
     >,
     operations: Query<(), With<Plan>>,
     now: Query<&Now>,

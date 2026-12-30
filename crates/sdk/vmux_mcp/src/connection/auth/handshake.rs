@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use vmux_api::mcp::McpAuthorization;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask as Task, TaskError};
 
 use super::super::{Cancellation, McpAuthorizationUrl, McpCatalogServer};
 use super::{
@@ -143,7 +143,7 @@ fn device_authorize(
         let endpoint = authorization.device_authorization_endpoint.clone();
         let client = http.0.clone();
         let scopes = server.scopes.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
+        commands.entity(entity).insert(Task::spawn(async move {
             let client_id = client_id.ok_or_else(|| {
                 "This connector has no registered OAuth client ID in this build".to_string()
             })?;
@@ -288,7 +288,7 @@ fn callback(
             commands
                 .entity(entity)
                 .remove::<Code>()
-                .insert(IoTask::spawn(async move {
+                .insert(Task::spawn(async move {
                     CancelledWait { duration: delay }.run(&cancellation.0)?;
                     poller.receive_once(&state.0).map(Code)
                 }));
@@ -378,7 +378,7 @@ fn device_poll(
         let client_id = polling.client_id.clone();
         let device_code = polling.device_code.clone();
         let cancellation = cancellation.cloned().unwrap_or_default();
-        commands.entity(entity).insert(IoTask::spawn(async move {
+        commands.entity(entity).insert(Task::spawn(async move {
             CancelledWait { duration: wait }.run(&cancellation.0)?;
             if task_clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
@@ -451,7 +451,7 @@ fn exchange(
                 continue;
             };
             let resource = server.url.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
+            commands.entity(entity).insert(Task::spawn(async move {
                 TokenResponse::try_from(TokenExchangeRequest {
                     client: &client,
                     endpoint: &authorization.token_endpoint,
@@ -503,7 +503,7 @@ fn account(
         let client = http.0.clone();
         let endpoint = endpoint.clone();
         let access_token = token.access_token.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
+        commands.entity(entity).insert(Task::spawn(async move {
             OauthAccount::try_from((&client, endpoint.as_str(), access_token.as_str()))
                 .map(|account| AccountLookup(account.0))
         }));

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use url::Url;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::ShellSet;
 use super::model::{
@@ -273,13 +273,13 @@ fn complete(
             Entity,
             &ShellOperationId,
             Option<&ShellTaskOutcome>,
-            Option<&BlockingTaskFailed<ShellTaskOutcome>>,
+            Option<&WorkerTaskFailed<ShellTaskOutcome>>,
         ),
         (
             With<Operation>,
             Or<(
                 With<ShellTaskOutcome>,
-                With<BlockingTaskFailed<ShellTaskOutcome>>,
+                With<WorkerTaskFailed<ShellTaskOutcome>>,
             )>,
         ),
     >,
@@ -308,7 +308,7 @@ fn complete(
         });
         commands
             .entity(entity)
-            .try_remove::<(ShellTaskOutcome, BlockingTaskFailed<ShellTaskOutcome>)>()
+            .try_remove::<(ShellTaskOutcome, WorkerTaskFailed<ShellTaskOutcome>)>()
             .try_insert(state);
     }
 }

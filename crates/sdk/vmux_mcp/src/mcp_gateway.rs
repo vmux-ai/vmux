@@ -88,7 +88,7 @@ struct GatewayConnections {
     connections: BTreeMap<String, ActiveConnection>,
     tool_cache: BTreeMap<String, CachedTools>,
     next_id: u64,
-    runtime: Option<vmux_ecs::TokioRuntime>,
+    runtime: Option<vmux_ecs::AsyncRuntime>,
 }
 
 impl
@@ -129,7 +129,7 @@ impl
             pool.next_id = pool.next_id.wrapping_add(1).max(1);
             let runtime = pool
                 .runtime
-                .get_or_insert_with(vmux_ecs::TokioRuntime::new)
+                .get_or_insert_with(vmux_ecs::AsyncRuntime::new)
                 .handle
                 .clone();
             let connection = ExternalConnection::try_from((
@@ -464,7 +464,7 @@ impl
 impl Gateway {
     pub const SEPARATOR: &'static str = "__";
 
-    pub(super) fn attach_runtime(&mut self, runtime: vmux_ecs::TokioRuntime) {
+    pub(super) fn attach_runtime(&mut self, runtime: vmux_ecs::AsyncRuntime) {
         self.dispatcher.pool.runtime = Some(runtime);
     }
 

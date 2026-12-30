@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use bevy_log::error;
-use vmux_job::blocking::{BlockingPool, BlockingTask};
+use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_page::AssetReply;
 
 use super::LoopbackHttpRequest;
@@ -14,11 +14,11 @@ const SIMULATOR_FRAME_WORKER_COUNT: usize = 2;
 const SIMULATOR_FRAME_QUEUE_CAPACITY: usize = 16;
 
 #[derive(Component, Clone)]
-pub(super) struct SimulatorFramePool(pub(super) Arc<BlockingPool>);
+pub(super) struct SimulatorFramePool(pub(super) Arc<WorkerPool>);
 
 impl Default for SimulatorFramePool {
     fn default() -> Self {
-        Self(Arc::new(BlockingPool::new(
+        Self(Arc::new(WorkerPool::new(
             "vmux-sim-frame",
             SIMULATOR_FRAME_WORKER_COUNT,
             SIMULATOR_FRAME_QUEUE_CAPACITY,
@@ -40,7 +40,7 @@ pub(super) struct SimulatorFrameProxy {
 
 struct ActiveSimulatorTask {
     current: Arc<AtomicU64>,
-    task: Mutex<Option<BlockingTask<()>>>,
+    task: Mutex<Option<WorkerTask<()>>>,
 }
 
 impl Drop for ActiveSimulatorTask {

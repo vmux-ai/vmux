@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed, WorkerTaskRunning};
 
 use super::edit::highlight_cache::{HighlightCache, PlainHighlightCache};
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
@@ -153,9 +153,9 @@ fn cancel(
     running: Query<
         &ChildOf,
         Or<(
-            With<BlockingTaskRunning<InspectOutcome>>,
-            With<BlockingTaskRunning<DirectoryOutcome>>,
-            With<BlockingTaskRunning<BytesOutcome>>,
+            With<WorkerTaskRunning<InspectOutcome>>,
+            With<WorkerTaskRunning<DirectoryOutcome>>,
+            With<WorkerTaskRunning<BytesOutcome>>,
         )>,
     >,
     views: Query<(&FileView, &FileLoadTask)>,
@@ -200,10 +200,7 @@ fn cancel(
 fn inspected(
     jobs: Populated<
         OutcomeRow<InspectOutcome>,
-        Or<(
-            With<InspectOutcome>,
-            With<BlockingTaskFailed<InspectOutcome>>,
-        )>,
+        Or<(With<InspectOutcome>, With<WorkerTaskFailed<InspectOutcome>>)>,
     >,
     operations: Query<LoadOperation, With<Load>>,
     views: Query<LoadView>,
@@ -326,7 +323,7 @@ fn listed(
         OutcomeRow<DirectoryOutcome>,
         Or<(
             With<DirectoryOutcome>,
-            With<BlockingTaskFailed<DirectoryOutcome>>,
+            With<WorkerTaskFailed<DirectoryOutcome>>,
         )>,
     >,
     operations: Query<LoadOperation, With<Load>>,
@@ -371,7 +368,7 @@ fn listed(
 fn read(
     jobs: Populated<
         OutcomeRow<BytesOutcome>,
-        Or<(With<BytesOutcome>, With<BlockingTaskFailed<BytesOutcome>>)>,
+        Or<(With<BytesOutcome>, With<WorkerTaskFailed<BytesOutcome>>)>,
     >,
     operations: Query<LoadOperation, With<Load>>,
     views: Query<LoadView>,

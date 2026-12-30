@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use bevy_app::prelude::{App, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::OperationBundle;
-use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskSpawned};
 use vmux_manifest::manifest::ManifestPlugin;
 
 use super::*;
@@ -207,14 +207,14 @@ struct ProbeDirectory(PathBuf);
 fn capture(
     operations: Query<(Entity, &Execute)>,
     root: Res<ProbeDirectory>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, command) in &operations {
         let root = root.0.clone();
         let command = command.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

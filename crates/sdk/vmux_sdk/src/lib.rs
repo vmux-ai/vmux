@@ -79,15 +79,15 @@ pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
 #[cfg(feature = "ecs")]
 pub mod task {
     pub use vmux_ecs::task::{
-        AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
-        TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
+        AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, AsyncTask, TaskApply, TaskError,
+        TaskFailure, TaskOutcome, TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
     };
     #[cfg(feature = "jobs")]
     pub use vmux_job::{
-        BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, BlockingTaskAttempt,
-        BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-        BlockingTaskSpawned, CancelBlockingGroup, CancelToken, CancellationGroup, Capture, JobSet,
-        JobWake, JobsPlugin, Lane, SpawnError, blocking, process,
+        CancelToken, CancelWorkerGroup, CancellationGroup, Capture, JobSet, JobWake, JobsPlugin,
+        Lane, SpawnError, WorkerPool, WorkerPools, WorkerRuntime, WorkerTask, WorkerTaskAttempt,
+        WorkerTaskError, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
+        process, worker,
     };
 }
 

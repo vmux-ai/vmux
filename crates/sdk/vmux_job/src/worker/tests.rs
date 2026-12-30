@@ -6,7 +6,7 @@ use super::*;
 
 #[test]
 fn cancel_token_reflects_task_cancellation() {
-    let pool = BlockingPool::new("test-cancel-token", 1, 1);
+    let pool = WorkerPool::new("test-cancel-token", 1, 1);
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let (seen_tx, seen_rx) = mpsc::sync_channel(1);
@@ -25,7 +25,7 @@ fn cancel_token_reflects_task_cancellation() {
 }
 
 struct PublicationWake {
-    task: Mutex<Option<BlockingTask<u32>>>,
+    task: Mutex<Option<WorkerTask<u32>>>,
     observed: mpsc::SyncSender<(bool, Option<u32>)>,
 }
 
@@ -41,7 +41,7 @@ impl Wake for PublicationWake {
 
 #[test]
 fn completion_publishes_the_result_before_invoking_the_host_waker() {
-    let pool = BlockingPool::new("test-publication", 1, 1);
+    let pool = WorkerPool::new("test-publication", 1, 1);
     let (observed_tx, observed_rx) = mpsc::sync_channel(1);
     let wake = Arc::new(PublicationWake {
         task: Mutex::new(None),
@@ -64,7 +64,7 @@ fn completion_publishes_the_result_before_invoking_the_host_waker() {
 
 #[test]
 fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
-    let pool = BlockingPool::new("test-queue", 1, 1);
+    let pool = WorkerPool::new("test-queue", 1, 1);
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let mut running = pool
@@ -109,7 +109,7 @@ fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
 
 #[test]
 fn a_panicking_job_returns_failure_and_the_worker_accepts_the_next_job() {
-    let pool = BlockingPool::new("test-panic", 1, 1);
+    let pool = WorkerPool::new("test-panic", 1, 1);
     let mut failed = pool.spawn(None, || panic!("worker failure")).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -141,7 +141,7 @@ impl Wake for PanicWake {
 
 #[test]
 fn a_panicking_host_waker_does_not_discard_queued_work() {
-    let pool = BlockingPool::new("test-wake-panic", 1, 1);
+    let pool = WorkerPool::new("test-wake-panic", 1, 1);
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let mut first = pool
@@ -169,7 +169,7 @@ fn a_panicking_host_waker_does_not_discard_queued_work() {
 #[test]
 fn unusable_pools_report_unavailable_instead_of_queue_backpressure() {
     for (workers, capacity) in [(0, 1), (1, 0), (0, 0)] {
-        let pool = BlockingPool::new("test-unavailable", workers, capacity);
+        let pool = WorkerPool::new("test-unavailable", workers, capacity);
         assert!(matches!(
             pool.try_spawn(None, || panic!("unavailable work must not run")),
             Err(SpawnError::Unavailable)
@@ -188,7 +188,7 @@ impl Wake for CapacityNotification {
 #[test]
 fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wakes() {
     for retry_wake in [true, false] {
-        let pool = BlockingPool::new("test-capacity-wake", 1, 1);
+        let pool = WorkerPool::new("test-capacity-wake", 1, 1);
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let _running = pool
@@ -244,7 +244,7 @@ fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wa
 
 #[test]
 fn cancellation_completion_waits_for_discarded_output_cleanup() {
-    let pool = BlockingPool::new("completion-drain", 1, 2);
+    let pool = WorkerPool::new("completion-drain", 1, 2);
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let (cleaned_tx, cleaned_rx) = mpsc::sync_channel::<()>(1);
@@ -273,7 +273,7 @@ fn cancellation_completion_waits_for_discarded_output_cleanup() {
 
 #[test]
 fn canceled_queued_work_releases_captured_resources_before_completion() {
-    let pool = BlockingPool::new("queued-drain", 1, 2);
+    let pool = WorkerPool::new("queued-drain", 1, 2);
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
     let first = pool
@@ -313,7 +313,7 @@ fn canceled_queued_work_releases_captured_resources_before_completion() {
 
 #[test]
 fn cancel_discards_an_unpolled_result_after_the_worker_finishes() {
-    let pool = BlockingPool::new("test-finished-cancel", 1, 2);
+    let pool = WorkerPool::new("test-finished-cancel", 1, 2);
     let mut canceled = pool.spawn(None, || 7).unwrap();
     let mut following = pool.spawn(None, || ()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

@@ -11,8 +11,8 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::debug::jobs::{Flight, FlightPending, Guard as JobGuard};
@@ -42,12 +42,12 @@ pub(crate) struct ToolingPlugin;
 impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
-            BlockingTaskPlugin::<Outcome<SourceKey, String>>::default(),
-            BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
-            BlockingTaskPlugin::<Outcome<Acquire, Arc<TargetLock>>>::default(),
-            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
-            BlockingTaskPlugin::<Outcome<Handoff, ()>>::default(),
+            WorkerTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            WorkerTaskPlugin::<Outcome<SourceKey, String>>::default(),
+            WorkerTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+            WorkerTaskPlugin::<Outcome<Acquire, Arc<TargetLock>>>::default(),
+            WorkerTaskPlugin::<Outcome<Capture, Output>>::default(),
+            WorkerTaskPlugin::<Outcome<Handoff, ()>>::default(),
             steps::StepsPlugin,
         ))
         .configure_sets(
@@ -151,13 +151,13 @@ fn receive<J, V, D>(
         (
             Entity,
             Option<&Outcome<J, V>>,
-            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            Option<&WorkerTaskFailed<Outcome<J, V>>>,
             &SubmittedParent,
             &Owner,
             &ChildOf,
         ),
         (
-            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Or<(With<Outcome<J, V>>, With<WorkerTaskFailed<Outcome<J, V>>>)>,
             Without<Received>,
         ),
     >,
@@ -181,7 +181,7 @@ fn receive<J, V, D>(
         if !valid {
             commands
                 .entity(entity)
-                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+                .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
             continue;
         }
         let result = match (outcome, failed) {
@@ -203,7 +203,7 @@ fn receive<J, V, D>(
         }
         commands
             .entity(entity)
-            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
     }
 }
 
@@ -213,13 +213,13 @@ fn submit<J, V>(
         (
             With<Io>,
             Without<Submitted>,
-            Without<BlockingTaskRunning<Outcome<J, V>>>,
+            Without<WorkerTaskRunning<Outcome<J, V>>>,
         ),
     >,
     requests: Query<(Option<&Lock>, &OperationState), (With<Bootstrap>, Without<Failed>)>,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -248,7 +248,7 @@ fn submit<J, V>(
             None,
         ));
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

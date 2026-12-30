@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use vmux_job::blocking::BlockingPool;
+use vmux_job::worker::WorkerPool;
 use vmux_test::{JobWake, TempDir, TestCorePlugins};
 
 use super::*;
@@ -91,10 +91,10 @@ fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
     let directory = TempDir::new("vmux-ed-fold-replace").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let mut host = HostFixture::new(&path);
-    host.app.insert_resource(BlockingRuntime::new(
-        BlockingPool::new("fold-replacement", 1, 1),
-        BlockingPool::new("fold-long", 0, 0),
-        BlockingPool::new("fold-process", 0, 0),
+    host.app.insert_resource(WorkerRuntime::new(
+        WorkerPool::new("fold-replacement", 1, 1),
+        WorkerPool::new("fold-long", 0, 0),
+        WorkerPool::new("fold-process", 0, 0),
     ));
     host.app.update();
     host.awakened_frame();
@@ -104,7 +104,7 @@ fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
     let blocker = host
         .app
         .world()
-        .resource::<BlockingRuntime>()
+        .resource::<WorkerRuntime>()
         .try_spawn(Lane::Short, None, move || {
             started.send(()).unwrap();
             blocked.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -148,10 +148,10 @@ fn saturated_native_queue_wakes_and_retries_pending_load() {
     let directory = TempDir::new("vmux-ed-fold-queue").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     fs::write(&path, r#"(files:{"/files/shared.rs":[23]})"#).unwrap();
-    let runtime = BlockingRuntime::new(
-        BlockingPool::new("fold-queue", 1, 1),
-        BlockingPool::new("fold-long", 0, 0),
-        BlockingPool::new("fold-process", 0, 0),
+    let runtime = WorkerRuntime::new(
+        WorkerPool::new("fold-queue", 1, 1),
+        WorkerPool::new("fold-long", 0, 0),
+        WorkerPool::new("fold-process", 0, 0),
     );
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
@@ -186,16 +186,16 @@ fn queued_save_for_retired_owner_cannot_overwrite_replacement_snapshot() {
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     fs::write(&path, r#"(files:{"/files/shared.rs":[7]})"#).unwrap();
     let mut host = HostFixture::new(&path);
-    host.app.insert_resource(BlockingRuntime::new(
-        BlockingPool::new("fold-stale", 1, 1),
-        BlockingPool::new("fold-long", 0, 0),
-        BlockingPool::new("fold-process", 0, 0),
+    host.app.insert_resource(WorkerRuntime::new(
+        WorkerPool::new("fold-stale", 1, 1),
+        WorkerPool::new("fold-long", 0, 0),
+        WorkerPool::new("fold-process", 0, 0),
     ));
     host.app.update();
     host.awakened_frame();
     let (started, running) = mpsc::sync_channel(1);
     let (release, blocked) = mpsc::sync_channel(1);
-    let runtime = host.app.world().resource::<BlockingRuntime>();
+    let runtime = host.app.world().resource::<WorkerRuntime>();
     let first = runtime
         .try_spawn(Lane::Short, None, move || {
             started.send(()).unwrap();
@@ -239,10 +239,10 @@ fn unavailable_native_pool_reports_load_failure_without_touching_snapshot() {
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let source = r#"(files:{"/files/shared.rs":[29]})"#;
     fs::write(&path, source).unwrap();
-    let runtime = BlockingRuntime::new(
-        BlockingPool::new("fold-short", 0, 0),
-        BlockingPool::new("fold-long", 0, 0),
-        BlockingPool::new("fold-process", 0, 0),
+    let runtime = WorkerRuntime::new(
+        WorkerPool::new("fold-short", 0, 0),
+        WorkerPool::new("fold-long", 0, 0),
+        WorkerPool::new("fold-process", 0, 0),
     );
     let mut host = HostFixture::new(&path);
     host.app.insert_resource(runtime);

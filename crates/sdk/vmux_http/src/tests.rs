@@ -635,7 +635,7 @@ async fn run_async_drives_http_server_inside_tokio_test() {
 #[test]
 fn http_server_binds_without_manual_http_runtime() {
     let mut app = App::new();
-    app.add_plugins((TokioRuntimePlugin::default(), HttpServerPlugin));
+    app.add_plugins((AsyncRuntimePlugin::default(), HttpServerPlugin));
     let server = app
         .world_mut()
         .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))

@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_contract::session::provider::Read as CatalogRead;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_os::installer::store::Receipt;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
@@ -24,7 +24,7 @@ enum PreparationPhase {
 
 impl Plugin for InstalledLaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<LoginEnvironmentOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<LoginEnvironmentOutcome>::default())
             .configure_sets(
                 Update,
                 (PreparationPhase::Setup, PreparationPhase::Finalize)
@@ -88,10 +88,10 @@ fn submit_environment(
         (Entity, &PendingLoginEnvironment, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<LoginEnvironmentOutcome>>,
+            Without<WorkerTaskRunning<LoginEnvironmentOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -100,7 +100,7 @@ fn submit_environment(
             continue;
         }
         let shell = request.shell.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -224,13 +224,13 @@ fn written(
             Entity,
             &OperationState,
             Option<&WriteFileOutcome>,
-            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+            Option<&WorkerTaskFailed<WriteFileOutcome>>,
         ),
         (
             With<Writing>,
             Or<(
                 With<WriteFileOutcome>,
-                With<BlockingTaskFailed<WriteFileOutcome>>,
+                With<WorkerTaskFailed<WriteFileOutcome>>,
             )>,
         ),
     >,
@@ -243,7 +243,7 @@ fn written(
         commands.entity(entity).remove::<(
             Writing,
             WriteFileOutcome,
-            BlockingTaskFailed<WriteFileOutcome>,
+            WorkerTaskFailed<WriteFileOutcome>,
         )>();
         match (outcome, failed) {
             (Some(WriteFileOutcome(Ok(()))), _) => {
@@ -291,14 +291,14 @@ fn completed(
             &InstalledLaunch,
             &OperationState,
             Option<&LoginEnvironmentOutcome>,
-            Option<&BlockingTaskFailed<LoginEnvironmentOutcome>>,
+            Option<&WorkerTaskFailed<LoginEnvironmentOutcome>>,
         ),
         (
             With<Prepared>,
             Without<Completed>,
             Or<(
                 With<LoginEnvironmentOutcome>,
-                With<BlockingTaskFailed<LoginEnvironmentOutcome>>,
+                With<WorkerTaskFailed<LoginEnvironmentOutcome>>,
             )>,
         ),
     >,
@@ -333,7 +333,7 @@ fn completed(
             .insert((state, Completed(launch)))
             .remove::<(
                 LoginEnvironmentOutcome,
-                BlockingTaskFailed<LoginEnvironmentOutcome>,
+                WorkerTaskFailed<LoginEnvironmentOutcome>,
             )>();
     }
 }
@@ -345,7 +345,7 @@ fn release(
             &OperationState,
             Option<&OperationTarget>,
             Has<Lease>,
-            Has<BlockingTaskRunning<LoginEnvironmentOutcome>>,
+            Has<WorkerTaskRunning<LoginEnvironmentOutcome>>,
         ),
         With<Preparation>,
     >,

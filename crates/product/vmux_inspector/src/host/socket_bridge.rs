@@ -10,7 +10,7 @@ use vmux_ecs::{OperationBundle, OperationTarget, UiEvent, UiIpcSet};
 #[cfg(test)]
 use vmux_inspect::PostMortemArchive;
 use vmux_inspect::Watchers;
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_profile::ServicePaths;
 
 use super::offline_snapshot::OfflineSnapshotProjector;
@@ -107,11 +107,11 @@ fn apply_socket_discovery(
         (
             Entity,
             Option<&SocketDiscoveryOutcome>,
-            Option<&BlockingTaskFailed<SocketDiscoveryOutcome>>,
+            Option<&WorkerTaskFailed<SocketDiscoveryOutcome>>,
         ),
         Or<(
             With<SocketDiscoveryOutcome>,
-            With<BlockingTaskFailed<SocketDiscoveryOutcome>>,
+            With<WorkerTaskFailed<SocketDiscoveryOutcome>>,
         )>,
     >,
     mut existing: Query<(Entity, &mut RuntimeTarget, &mut OnlineSocket)>,
@@ -187,11 +187,11 @@ fn apply_load_snapshot_file(
             &OperationTarget,
             &PendingSocketGeneration,
             Option<&LoadSnapshotFileOutcome>,
-            Option<&BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+            Option<&WorkerTaskFailed<LoadSnapshotFileOutcome>>,
         ),
         Or<(
             With<LoadSnapshotFileOutcome>,
-            With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+            With<WorkerTaskFailed<LoadSnapshotFileOutcome>>,
         )>,
     >,
     If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
@@ -314,11 +314,11 @@ fn apply_socket_query(
             &OperationTarget,
             &PendingSocketGeneration,
             Option<&SocketQueryOutcome>,
-            Option<&BlockingTaskFailed<SocketQueryOutcome>>,
+            Option<&WorkerTaskFailed<SocketQueryOutcome>>,
         ),
         Or<(
             With<SocketQueryOutcome>,
-            With<BlockingTaskFailed<SocketQueryOutcome>>,
+            With<WorkerTaskFailed<SocketQueryOutcome>>,
         )>,
     >,
     mut sessions: Query<&mut InspectorSession>,

@@ -11,9 +11,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
@@ -24,10 +22,10 @@ pub(super) struct FilesIoPlugin;
 impl Plugin for FilesIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ObservePathOutcome>::default(),
-            BlockingTaskPlugin::<MovePathOutcome>::default(),
-            BlockingTaskPlugin::<CopyFileOutcome>::default(),
-            BlockingTaskPlugin::<CreateDirectoryOutcome>::default(),
+            WorkerTaskPlugin::<ObservePathOutcome>::default(),
+            WorkerTaskPlugin::<MovePathOutcome>::default(),
+            WorkerTaskPlugin::<CopyFileOutcome>::default(),
+            WorkerTaskPlugin::<CreateDirectoryOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -80,7 +78,7 @@ pub struct ObservePathOutcome(pub Result<PathFacts, String>);
 
 fn submit_observe_path(
     pending: Query<PendingIoData<ObservePath>, PendingIoFilter<ObservePathOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -93,7 +91,7 @@ fn submit_observe_path(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -202,7 +200,7 @@ pub struct MovePathOutcome(pub Result<PathChanged, String>);
 
 fn submit_move_path(
     pending: Query<PendingIoData<MovePath>, PendingIoFilter<MovePathOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -215,7 +213,7 @@ fn submit_move_path(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -274,7 +272,7 @@ pub struct CopyFileOutcome(pub Result<BytesCopied, String>);
 
 fn submit_copy(
     pending: Query<PendingIoData<CopyFile>, PendingIoFilter<CopyFileOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -287,7 +285,7 @@ fn submit_copy(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -393,7 +391,7 @@ pub struct CreateDirectoryOutcome(pub Result<DirectoryCreated, String>);
 
 fn submit_create_directory(
     pending: Query<PendingIoData<CreateDirectory>, PendingIoFilter<CreateDirectoryOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -406,7 +404,7 @@ fn submit_create_directory(
             continue;
         }
         let path = job.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

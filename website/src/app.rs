@@ -912,7 +912,7 @@ mod tests {
         assert!(sdk_html.contains("/screenshots/feature-inspector.png"));
         assert!(sdk_html.contains("vmux new todo_app"));
         assert!(sdk_html.contains("TodoPlugin"));
-        assert!(sdk_html.contains("IoTask"));
+        assert!(sdk_html.contains("AsyncIoTask"));
         assert!(!sdk_html.contains("TodoSyncDriver"));
         assert!(!sdk_html.contains("(2 Tracks)"));
         assert!(!sdk_html.contains("in 2 commands"));

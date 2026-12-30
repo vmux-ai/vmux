@@ -6,8 +6,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, Lane,
+    CancelToken, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::jobs::{
@@ -34,7 +34,7 @@ where
     P: TryFrom<(J, CancelToken, Arc<Guard>), Error = Failure> + Into<Payload<V>> + 'static,
 {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<Outcome<J, V>>::default())
+        app.add_plugins(WorkerTaskPlugin::<Outcome<J, V>>::default())
             .add_observer(queue::<J>)
             .add_systems(Update, collect::<J, V, D>.in_set(Stage::Collect))
             .add_systems(Update, submit::<J, V, P>.in_set(Stage::Submit));
@@ -60,13 +60,13 @@ fn collect<J, V, D>(
         (
             Entity,
             Option<&Outcome<J, V>>,
-            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            Option<&WorkerTaskFailed<Outcome<J, V>>>,
             &SubmittedParent,
             &ChildOf,
             Option<&Optional>,
         ),
         (
-            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Or<(With<Outcome<J, V>>, With<WorkerTaskFailed<Outcome<J, V>>>)>,
             Without<D>,
         ),
     >,
@@ -94,7 +94,7 @@ fn collect<J, V, D>(
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)
-                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+                .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
             continue;
         }
         let result = match (outcome, failed_task) {
@@ -109,14 +109,14 @@ fn collect<J, V, D>(
                 commands
                     .entity(entity)
                     .insert(OperationState::Failed)
-                    .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+                    .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
                 continue;
             }
         };
         commands
             .entity(entity)
             .insert((value, OperationState::Succeeded))
-            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
     }
 }
 
@@ -127,7 +127,7 @@ fn submit<J, V, P>(
             With<Io>,
             With<Admitted>,
             Without<Submitted>,
-            Without<BlockingTaskRunning<Outcome<J, V>>>,
+            Without<WorkerTaskRunning<Outcome<J, V>>>,
         ),
     >,
     facts: Facts,
@@ -135,7 +135,7 @@ fn submit<J, V, P>(
     temporary: Query<(&TemporaryValue, &ChildOf)>,
     wake: Res<JobWake>,
     cleanup: Single<&CleanupQueue>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -185,7 +185,7 @@ fn submit<J, V, P>(
             Some(route),
         ));
         let job = job.clone();
-        if !BlockingTaskSpawned::from((
+        if !WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

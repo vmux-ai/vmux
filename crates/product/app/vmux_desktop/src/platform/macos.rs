@@ -375,7 +375,7 @@ fn activate(
 
 fn install_input_wake_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    runtime: Option<Res<vmux_ecs::TokioRuntime>>,
+    runtime: Option<Res<vmux_ecs::AsyncRuntime>>,
     cef_wake_policy: Res<MessageLoopWake>,
     pointer_inboxes: Query<&PointerInbox>,
     wheel_inboxes: Query<&WheelInbox>,

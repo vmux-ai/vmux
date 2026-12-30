@@ -1,29 +1,29 @@
 use bevy_ecs::prelude::Resource;
-use vmux_job::blocking::BlockingPool;
+use vmux_job::worker::WorkerPool;
 
-pub use vmux_job::blocking::BlockingTask as GitTask;
+pub use vmux_job::worker::WorkerTask as GitTask;
 
 #[derive(Resource)]
 pub struct Runtime {
-    pub interactive: BlockingPool,
-    pub background: BlockingPool,
-    pub operations: BlockingPool,
+    pub interactive: WorkerPool,
+    pub background: WorkerPool,
+    pub operations: WorkerPool,
 }
 
 impl Default for Runtime {
     fn default() -> Self {
         Self {
-            interactive: BlockingPool::new(
+            interactive: WorkerPool::new(
                 "vmux-git",
                 Self::INTERACTIVE_WORKER_COUNT,
                 Self::INTERACTIVE_QUEUE_CAPACITY,
             ),
-            background: BlockingPool::new(
+            background: WorkerPool::new(
                 "vmux-git-background",
                 Self::BACKGROUND_WORKER_COUNT,
                 Self::BACKGROUND_QUEUE_CAPACITY,
             ),
-            operations: BlockingPool::new(
+            operations: WorkerPool::new(
                 "vmux-git-operation",
                 Self::OPERATION_WORKER_COUNT,
                 Self::OPERATION_QUEUE_CAPACITY,

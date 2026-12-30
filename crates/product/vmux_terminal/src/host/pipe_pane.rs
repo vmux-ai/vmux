@@ -10,7 +10,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_api::protocol::ProcessId;
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::notify::OsNotify;
-use vmux_ecs::{DomainSet, IoTask, IoTaskPlugin, PipelinePlugin, TaskError};
+use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, DomainSet, PipelinePlugin, TaskError};
 use vmux_path::AppendFile;
 use vmux_transport::ServiceMessageSet;
 
@@ -23,7 +23,7 @@ pub(super) struct PipePanePlugin;
 
 impl Plugin for PipePanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((PipelinePlugin, IoTaskPlugin::<PipePaneDone>::default()))
+        app.add_plugins((PipelinePlugin, AsyncIoTaskPlugin::<PipePaneDone>::default()))
             .add_message::<PipePaneRequest>()
             .add_message::<OsNotify>()
             .add_systems(Update, toggle.in_set(DomainSet::Domain))
@@ -106,7 +106,7 @@ fn toggle(
         let path = PathBuf::from(PipePathSpec(request.path.as_deref(), *process_id));
         let (sender, mut receiver) = unbounded_channel::<Vec<u8>>();
         let sink_path = path.clone();
-        let task = IoTask::<PipePaneDone>::spawn(async move {
+        let task = AsyncIoTask::<PipePaneDone>::spawn(async move {
             let mut file = AppendFile::try_from(sink_path.as_path())
                 .map_err(|err| err.to_string())?
                 .0;

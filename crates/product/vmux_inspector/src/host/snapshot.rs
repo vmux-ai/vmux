@@ -15,8 +15,8 @@ use vmux_inspect::{
     SnapshotPinRequest, SnapshotPinned, diff,
 };
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::socket_bridge::RuntimeTarget;
@@ -33,7 +33,7 @@ pub(super) struct SnapshotPlugin;
 impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InspectCorrelationSeq>()
-            .add_plugins(BlockingTaskPlugin::<SnapshotDiffOutcome>::default())
+            .add_plugins(WorkerTaskPlugin::<SnapshotDiffOutcome>::default())
             .add_observer(on_capture)
             .add_observer(on_delete)
             .add_observer(on_pin)
@@ -107,10 +107,10 @@ fn submit_diff_jobs(
         (Entity, &PendingSnapshotDiff, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotDiffOutcome>>,
+            Without<WorkerTaskRunning<SnapshotDiffOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -127,7 +127,7 @@ fn submit_diff_jobs(
             };
             SnapshotDiffOutcome(SnapshotDiff::from(differ))
         };
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -485,11 +485,11 @@ fn collect_diff_jobs(
             &OperationTarget,
             &DiffRuntimeGeneration,
             Option<&SnapshotDiffOutcome>,
-            Option<&BlockingTaskFailed<SnapshotDiffOutcome>>,
+            Option<&WorkerTaskFailed<SnapshotDiffOutcome>>,
         ),
         Or<(
             With<SnapshotDiffOutcome>,
-            With<BlockingTaskFailed<SnapshotDiffOutcome>>,
+            With<WorkerTaskFailed<SnapshotDiffOutcome>>,
         )>,
     >,
     mut sessions: Query<&mut InspectorSession>,

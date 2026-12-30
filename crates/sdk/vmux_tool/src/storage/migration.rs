@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask, TaskError};
 
 use super::io::{Migrated, Paths};
 use super::{Idle, LegacyToolsMigration, StoreLease};
@@ -66,7 +66,7 @@ fn begin(
             .remove::<(MigrationOutcome, Migrated, TaskError<Migrated>)>()
             .insert((
                 Migrating,
-                IoTask::spawn(async move {
+                AsyncIoTask::spawn(async move {
                     if for_write {
                         LegacyToolsMigration(&config_dir)
                             .migrate_for_write()

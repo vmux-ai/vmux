@@ -34,7 +34,7 @@ crates/<sdk|product>/vmux_<domain>/
 | Slice | Feature / Target Boundary | Responsibility |
 | --- | --- | --- |
 | `src/lib.rs`, `src/<domain>.rs` | `--no-default-features` (all OSes + mobile + wasm) | Pure Data-Oriented ECS contracts, types, and root `<Domain>Plugin` composition. |
-| `src/host.rs`, `src/host/` | `feature = "host"` | Local I/O, storage, jobs (`IoTask`/`TokioTask`/`JobPlugin`), thin handle resources, and private Bevy systems. |
+| `src/host.rs`, `src/host/` | `feature = "host"` | Local I/O, storage, jobs (`AsyncIoTask`/`AsyncTaskHandle`/`JobPlugin`), thin handle resources, and private Bevy systems. |
 | `src/ui.rs`, `src/ui/` | `feature = "ui"` | Dioxus `#[component]` UI views rendering `UiState` and emitting typed `UiEvent`. |
 | `src/platform.rs`, `src/platform/`, `src/ffi/` | OS `#[cfg]` / FFI only | Thin OS-specific shims and platform plugins (`Macos*Plugin`, `Linux*Plugin`, `Windows*Plugin`); no shadow global state or cross-platform domain services. |
 

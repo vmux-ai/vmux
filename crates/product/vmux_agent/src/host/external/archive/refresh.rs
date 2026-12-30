@@ -9,7 +9,7 @@ use vmux_contract::session::provider::{
 };
 use vmux_ecs::EntityTarget;
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane,
+    JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskSpawned,
 };
 
 use super::RefreshRequested;
@@ -20,7 +20,7 @@ pub(super) struct RefreshPlugin;
 
 impl Plugin for RefreshPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<ArchiveRefreshOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<ArchiveRefreshOutcome>::default())
             .add_systems(
                 Update,
                 (finish, refresh)
@@ -49,7 +49,7 @@ fn refresh(
         (With<Source>, With<RefreshRequested>),
     >,
     mut commands: Commands,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
 ) {
     let Some((source, _, generation, target)) = sources
@@ -88,7 +88,7 @@ fn refresh(
                 vmux_ecs::OperationBundle::named("provider archive read").running(),
             ))
             .id();
-        if !BlockingTaskSpawned::from((
+        if !WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -117,11 +117,11 @@ fn finish(
         (
             Entity,
             Option<&mut ArchiveRefreshOutcome>,
-            Option<&BlockingTaskFailed<ArchiveRefreshOutcome>>,
+            Option<&WorkerTaskFailed<ArchiveRefreshOutcome>>,
         ),
         Or<(
             With<ArchiveRefreshOutcome>,
-            With<BlockingTaskFailed<ArchiveRefreshOutcome>>,
+            With<WorkerTaskFailed<ArchiveRefreshOutcome>>,
         )>,
     >,
     mut observations: MessageWriter<ArchivesReceived>,
@@ -139,7 +139,7 @@ fn finish(
         observations.write(ArchivesReceived { operation, result });
         commands.entity(operation).remove::<(
             ArchiveRefreshOutcome,
-            BlockingTaskFailed<ArchiveRefreshOutcome>,
+            WorkerTaskFailed<ArchiveRefreshOutcome>,
         )>();
     }
 }

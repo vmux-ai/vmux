@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{Operation, OperationAdmitted, OperationPolicy, OperationState};
-use vmux_job::{BlockingTaskRunning, JobSet};
+use vmux_job::{JobSet, WorkerTaskRunning};
 
 pub use crate::process::{Execute, ExecuteOutcome, ProcessIoPlugin};
 pub use crate::storage::LocalFs;
@@ -57,7 +57,7 @@ pub(crate) type PendingIoData<In> = (
 #[derive(QueryFilter)]
 pub(crate) struct PendingIoFilter<Out: Component> {
     _operation: With<Operation>,
-    _not_running: Without<BlockingTaskRunning<Out>>,
+    _not_running: Without<WorkerTaskRunning<Out>>,
 }
 
 pub(crate) type CleanupIoData = (Entity, &'static OperationState);

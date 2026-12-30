@@ -7,7 +7,7 @@ pub use std::sync::{Arc, Mutex};
 use std::thread;
 pub use std::time::{Duration, Instant};
 
-use tokio::runtime::{Builder as TokioBuilder, Runtime as TokioRuntime};
+use tokio::runtime::{Builder as TokioBuilder, Runtime as AsyncRuntime};
 pub use tokio::sync::{broadcast, mpsc};
 use tokio::task;
 pub use vmux_api::protocol::CopyModeKey;
@@ -37,7 +37,7 @@ impl Write for CapturingWriter {
 struct ProcessFixture {
     app: App,
     runtime: Runtime,
-    rt: TokioRuntime,
+    rt: AsyncRuntime,
     wake_rx: mpsc::UnboundedReceiver<()>,
 }
 

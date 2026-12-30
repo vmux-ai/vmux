@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ecs")]
-use vmux_ecs::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet};
 
 #[cfg(feature = "ecs")]
 pub use model::{
@@ -55,7 +55,7 @@ pub enum SecretSet {
 #[cfg(feature = "ecs")]
 impl Plugin for SecretPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<model::KeychainTaskOutput, SecretError>::default())
+        app.add_plugins(AsyncIoTaskPlugin::<model::KeychainTaskOutput, SecretError>::default())
             .add_message::<SetRequest>()
             .add_message::<GetRequest>()
             .add_message::<DeleteRequest>()
@@ -68,7 +68,7 @@ impl Plugin for SecretPlugin {
                 (
                     SecretSet::Retire,
                     SecretSet::Admit,
-                    IoTaskSet::of::<model::KeychainTaskOutput, SecretError>(),
+                    AsyncIoTaskSet::of::<model::KeychainTaskOutput, SecretError>(),
                     SecretSet::Collect,
                 )
                     .chain(),

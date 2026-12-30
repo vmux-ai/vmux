@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 use vmux_path::BoundedFile;
 
@@ -17,8 +17,8 @@ pub(super) struct InstallJobsPlugin;
 impl Plugin for InstallJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<DownloadOutcome>::default(),
-            BlockingTaskPlugin::<UnpackOutcome>::default(),
+            WorkerTaskPlugin::<DownloadOutcome>::default(),
+            WorkerTaskPlugin::<UnpackOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -63,12 +63,9 @@ pub(super) struct UnpackOutcome(pub(super) Result<InstallOutput, String>);
 fn submit_download(
     pending: Populated<
         (Entity, &PendingDownload, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<DownloadOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<DownloadOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -78,7 +75,7 @@ fn submit_download(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -115,9 +112,9 @@ fn submit_download(
 fn submit_unpack(
     pending: Populated<
         (Entity, &PendingUnpack, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<UnpackOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<UnpackOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -127,7 +124,7 @@ fn submit_unpack(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

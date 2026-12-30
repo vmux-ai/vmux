@@ -12,8 +12,8 @@ use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{Cwd, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::{
@@ -72,13 +72,10 @@ struct SubmittedParent(Entity);
 fn submit(
     pending: Query<
         (Entity, &Read, &ChildOf, &OperationState),
-        (
-            Without<Submitted>,
-            Without<BlockingTaskRunning<ReadOutcome>>,
-        ),
+        (Without<Submitted>, Without<WorkerTaskRunning<ReadOutcome>>),
     >,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) {
     for (entity, read, parent, state) in &pending {
@@ -89,7 +86,7 @@ fn submit(
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,
@@ -176,12 +173,12 @@ fn collect(
             Entity,
             Has<RootRead>,
             Option<&ReadOutcome>,
-            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Option<&WorkerTaskFailed<ReadOutcome>>,
             &SubmittedParent,
             &ChildOf,
         ),
         (
-            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+            Or<(With<ReadOutcome>, With<WorkerTaskFailed<ReadOutcome>>)>,
             Without<Completed>,
         ),
     >,
@@ -194,7 +191,7 @@ fn collect(
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Canceled))
-                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
             continue;
         }
         let Ok((scan, request)) = scans.get(parent.parent()) else {
@@ -207,7 +204,7 @@ fn collect(
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Canceled))
-                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
             continue;
         }
         let result = match (outcome, failed) {
@@ -219,7 +216,7 @@ fn collect(
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
-                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                    .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
                 continue;
             }
             (None, None) => continue,
@@ -233,7 +230,7 @@ fn collect(
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
-                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                    .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
                 continue;
             }
         };
@@ -247,7 +244,7 @@ fn collect(
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Failed))
-                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
             continue;
         }
         let text = match str::from_utf8(&output.stdout) {
@@ -259,14 +256,14 @@ fn collect(
                 commands
                     .entity(entity)
                     .insert((Completed, OperationState::Failed))
-                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                    .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
                 continue;
             }
         };
         let mut receipt = commands.entity(entity);
         receipt
             .insert(Received(text.to_owned()))
-            .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+            .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
         if missing {
             receipt.insert(Missing);
         }

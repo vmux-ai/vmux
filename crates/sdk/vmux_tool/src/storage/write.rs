@@ -4,7 +4,7 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask, TaskError};
 
 use super::io::{Brewfile, BrewfileMerge, BrewfileWritten, ManifestWritten, Paths};
 use super::migration::{MigrationOutcome, PendingMigration};
@@ -174,7 +174,7 @@ fn lease(
             let store = store.clone();
             commands.entity(entity).insert((
                 AcquiredLease,
-                IoTask::spawn(async move {
+                AsyncIoTask::spawn(async move {
                     Ok::<_, String>(StoreLease {
                         _lease: store.execution.lease_async().await,
                     })
@@ -247,9 +247,11 @@ fn manifest(
             };
             let paths = paths.clone();
             let receipt = receipt.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                ManifestWritten::try_from((&paths, source, receipt))
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    ManifestWritten::try_from((&paths, source, receipt))
+                }));
         }
     }
 }
@@ -260,9 +262,9 @@ fn brewfile(
 ) {
     for (entity, paths) in &requests {
         let paths = paths.clone();
-        commands
-            .entity(entity)
-            .insert(IoTask::spawn(async move { Brewfile::try_from(&paths) }));
+        commands.entity(entity).insert(AsyncIoTask::spawn(
+            async move { Brewfile::try_from(&paths) },
+        ));
     }
 }
 
@@ -340,7 +342,7 @@ fn write(
             let paths = paths.clone();
             commands.entity(entity).insert((
                 WriteBrewfile,
-                IoTask::spawn(async move { BrewfileWritten::try_from((&paths, source)) }),
+                AsyncIoTask::spawn(async move { BrewfileWritten::try_from((&paths, source)) }),
             ));
         }
     }

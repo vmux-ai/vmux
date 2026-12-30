@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::OperationState;
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use crate::ToolTaskSet;
 use crate::io::{Execute, ExecuteOutcome};
@@ -81,16 +81,13 @@ fn list(
         (
             Entity,
             Option<&ExecuteOutcome>,
-            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&WorkerTaskFailed<ExecuteOutcome>>,
             &OperationState,
             Has<Refresh>,
         ),
         (
             With<Listing>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -101,7 +98,7 @@ fn list(
         }
         commands
             .entity(entity)
-            .remove::<(Listing, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>();
+            .remove::<(Listing, ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>)>();
         let output = match (outcome, failed) {
             (Some(ExecuteOutcome(Ok(output))), _) => output,
             (Some(ExecuteOutcome(Err(error))), _) => {
@@ -166,15 +163,12 @@ fn outdated(
         (
             Entity,
             Option<&ExecuteOutcome>,
-            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&WorkerTaskFailed<ExecuteOutcome>>,
             &OperationState,
         ),
         (
             With<Outdated>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -191,7 +185,7 @@ fn outdated(
         };
         commands
             .entity(entity)
-            .remove::<(Outdated, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>()
+            .remove::<(Outdated, ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>)>()
             .insert((OutdatedDocument(document), Ready));
     }
 }

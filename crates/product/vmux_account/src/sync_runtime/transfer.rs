@@ -11,8 +11,8 @@ use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 #[cfg(test)]
 use vmux_test::Driver;
@@ -44,7 +44,7 @@ impl bevy_app::Plugin for TransferPlugin {
         app.add_plugins((
             DeadlinePlugin::<SyncPause>::default(),
             DeadlinePlugin::<DiscoverySyncPause>::default(),
-            BlockingTaskPlugin::<SealOutcome>::default(),
+            WorkerTaskPlugin::<SealOutcome>::default(),
             WakeOnAddPlugin::<Seal>::default(),
         ))
         .configure_sets(
@@ -90,9 +90,9 @@ pub(super) struct SealOutcome(pub(super) Option<Result<Pending, String>>);
 fn submit_seal(
     pending: Populated<
         (Entity, &Seal, Option<&ChildOf>, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<SealOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -102,7 +102,7 @@ fn submit_seal(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -170,7 +170,7 @@ fn submit_seal(
 struct SealResult {
     entity: Entity,
     outcome: Option<&'static mut SealOutcome>,
-    failed: Option<&'static BlockingTaskFailed<SealOutcome>>,
+    failed: Option<&'static WorkerTaskFailed<SealOutcome>>,
     owner: &'static TaskOwner<SealOutcome>,
     parent: Option<&'static ChildOf>,
     sent: Option<&'static SentOn>,
@@ -269,7 +269,7 @@ fn seal(
 fn receive_seal(
     mut results: Populated<
         SealResult,
-        Or<(With<SealOutcome>, With<BlockingTaskFailed<SealOutcome>>)>,
+        Or<(With<SealOutcome>, With<WorkerTaskFailed<SealOutcome>>)>,
     >,
     sessions: Query<&SyncSession, With<Root>>,
     profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
@@ -282,7 +282,7 @@ fn receive_seal(
         let entity = item.entity;
         commands.entity(entity).remove::<(
             SealOutcome,
-            BlockingTaskFailed<SealOutcome>,
+            WorkerTaskFailed<SealOutcome>,
             TaskOwner<SealOutcome>,
             Seal,
         )>();
@@ -476,7 +476,7 @@ pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
     app.add_plugins((
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        BlockingTaskPlugin::<SealOutcome>::default(),
+        WorkerTaskPlugin::<SealOutcome>::default(),
     ))
     .add_systems(Update, submit_seal.in_set(JobSet::Submit));
     let entity = app

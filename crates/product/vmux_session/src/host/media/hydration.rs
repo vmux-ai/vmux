@@ -8,8 +8,7 @@ use vmux_api::media::MediaKind;
 use vmux_api::prompt_media::PromptMediaPaths;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::LinkMetadata;
 
@@ -21,7 +20,7 @@ pub(super) struct ChatAttachmentJobsPlugin;
 
 impl Plugin for ChatAttachmentJobsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<ChatAttachmentOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<ChatAttachmentOutcome>::default())
             .add_observer(spawn_attachment_task)
             .add_systems(Update, submit_attachments.in_set(JobSet::Submit));
     }
@@ -67,7 +66,7 @@ pub(super) struct SpawnAttachmentTask {
 fn spawn_attachment_task(
     trigger: On<SpawnAttachmentTask>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    runtime: Res<vmux_ecs::TokioRuntime>,
+    runtime: Res<vmux_ecs::AsyncRuntime>,
     mut video_servers: Query<&mut VideoServer>,
     mut commands: Commands,
 ) {
@@ -86,7 +85,7 @@ fn spawn_attachment_task(
             .any(|path| MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video));
     let video_server = if needs_video && let Ok(mut video_server) = video_servers.single_mut() {
         if video_server.state.is_none() {
-            match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(VideoServerStart(
+            match <(VideoServerHandle, vmux_ecs::AsyncTaskHandle)>::try_from(VideoServerStart(
                 runtime.clone(),
             )) {
                 Ok((handle, task)) => {
@@ -129,10 +128,10 @@ fn submit_attachments(
         (Entity, &PendingChatAttachment, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ChatAttachmentOutcome>>,
+            Without<WorkerTaskRunning<ChatAttachmentOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -143,7 +142,7 @@ fn submit_attachments(
         let delivery = request.delivery;
         let paths = request.paths.clone();
         let video_server = request.video_server.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

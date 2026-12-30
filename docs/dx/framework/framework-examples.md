@@ -90,7 +90,7 @@ Run any primitive visualizer with `vmux example <name>`.
 |---|---|---|
 | `async_channel` | [`examples/primitives/async_channel.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/async_channel.rs) | Background-thread streaming messages and entity-bound channels via `AsyncChannelPlugin`. |
 | `async_task` | [`examples/primitives/async_task.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/async_task.rs) | Entity-owned `AsyncTask<T>` completion and `TaskToken` cancellation with `TaskPlugin<T>`. |
-| `io_task` | [`examples/primitives/io_task.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/io_task.rs) | Typed async IO outcomes (`Ok` component insertion and `TaskError<T>`) with `IoTaskPlugin`. |
+| `io_task` | [`examples/primitives/io_task.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/io_task.rs) | Typed async IO outcomes (`Ok` component insertion and `TaskError<T>`) with `AsyncIoTaskPlugin`. |
 | `jobs` | [`examples/primitives/jobs.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/jobs.rs) | Blocking thread-pool `JobPlugin<J>` integrated with `Operation` completion. |
 | `deadline` | [`examples/primitives/deadline.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/deadline.rs) | Deterministic `Clock::fake`, `DeadlinePlugin`, `Debounce`, and `ExpiresAt`. |
 | `watch` | [`examples/primitives/watch.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/watch.rs) | Directory watching and `FileWatchEvent` messages through `FileWatchPlugin`. |

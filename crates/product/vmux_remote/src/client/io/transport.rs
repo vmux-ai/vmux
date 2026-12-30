@@ -7,7 +7,7 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
 use tokio::task::JoinHandle;
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 use vmux_transport::quic::CloseCode;
 
 use super::quic::QuicSession;
@@ -76,7 +76,7 @@ struct ResetConnectionTask(JoinHandle<()>);
 
 fn submit_open_connection(
     jobs: Populated<(Entity, &OpenConnectionJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -119,7 +119,7 @@ fn collect_open_connection(
 
 fn submit_close_connection(
     jobs: Populated<(Entity, &CloseConnectionJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -172,7 +172,7 @@ fn collect_close_connection(
 
 fn submit_reset_connection(
     jobs: Populated<(Entity, &ResetConnectionJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

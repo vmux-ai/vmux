@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Before, Destination, Directory, EntryCount, Enumerated, Enumerating, Failure, File, InputRoot,
@@ -90,12 +90,12 @@ fn observe_roots(
 #[derive(QueryData)]
 struct TaskOutcome<Out: Component> {
     outcome: Option<&'static Out>,
-    failed: Option<&'static BlockingTaskFailed<Out>>,
+    failed: Option<&'static WorkerTaskFailed<Out>>,
 }
 
 #[derive(QueryFilter)]
 struct TaskDone<Out: Component> {
-    _done: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+    _done: Or<(With<Out>, With<WorkerTaskFailed<Out>>)>,
 }
 
 fn roots_observed(
@@ -112,7 +112,7 @@ fn roots_observed(
         let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>();
         match (outcome, failed) {
             (Some(ObservePathOutcome(Ok(facts))), _) => {
                 commands
@@ -209,7 +209,7 @@ fn select_packages(
         }
         commands.entity(entity).remove::<(
             ReadDirectoryOutcome,
-            BlockingTaskFailed<ReadDirectoryOutcome>,
+            WorkerTaskFailed<ReadDirectoryOutcome>,
             Enumerating,
         )>();
         let entries = match (outcome, failed) {
@@ -302,7 +302,7 @@ fn target_observed(
         let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>()
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>()
             .insert(TargetChecked);
         match (outcome, failed) {
             (Some(ObservePathOutcome(Ok(facts))), _) if facts.metadata.is_none() => {}
@@ -345,10 +345,7 @@ fn directory_read(
         let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
-            .remove::<(
-                ReadDirectoryOutcome,
-                BlockingTaskFailed<ReadDirectoryOutcome>,
-            )>()
+            .remove::<(ReadDirectoryOutcome, WorkerTaskFailed<ReadDirectoryOutcome>)>()
             .insert(Walked);
         let Ok((state, mut count)) = work.get_mut(owner.parent()) else {
             continue;
@@ -446,7 +443,7 @@ fn file_observed(
         let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>();
         let metadata = match (outcome, failed) {
             (Some(ObservePathOutcome(Ok(facts))), _) => facts
                 .metadata

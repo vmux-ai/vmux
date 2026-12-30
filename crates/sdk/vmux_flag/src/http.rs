@@ -14,7 +14,7 @@ use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use zeroize::Zeroizing;
 
@@ -34,7 +34,7 @@ pub struct HttpPlugin;
 impl bevy_app::Plugin for HttpPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<FetchOutcome>::default(),
+            WorkerTaskPlugin::<FetchOutcome>::default(),
             polling::PollingPlugin,
             receipt::ReceiptPlugin,
         ))
@@ -275,11 +275,11 @@ fn submit_fetch(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<FetchOutcome>>,
+            Without<WorkerTaskRunning<FetchOutcome>>,
             Without<FetchOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -293,7 +293,7 @@ fn submit_fetch(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

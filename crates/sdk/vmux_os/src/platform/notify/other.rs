@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
+use vmux_job::{JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskRunning, WorkerTaskSpawned};
 
 use crate::notify::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 
@@ -21,12 +21,9 @@ impl Plugin for PlatformNotifyPlugin {
 fn submit(
     pending: Query<
         (Entity, &DeliverNotificationJob, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<DeliveryOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<DeliveryOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -41,7 +38,7 @@ fn submit(
             job.urgency,
             job.silent,
         );
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

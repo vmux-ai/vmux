@@ -3,7 +3,7 @@ use std::mem;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_tool::io::{
     FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome, PathReceiptOps,
 };
@@ -78,13 +78,13 @@ fn staged_observed(
             Entity,
             &ChildOf,
             Option<&ObservePathOutcome>,
-            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+            Option<&WorkerTaskFailed<ObservePathOutcome>>,
         ),
         (
             With<ObservingStaged>,
             Or<(
                 With<ObservePathOutcome>,
-                With<BlockingTaskFailed<ObservePathOutcome>>,
+                With<WorkerTaskFailed<ObservePathOutcome>>,
             )>,
         ),
     >,
@@ -94,7 +94,7 @@ fn staged_observed(
         commands.entity(entity).remove::<(
             ObservingStaged,
             ObservePathOutcome,
-            BlockingTaskFailed<ObservePathOutcome>,
+            WorkerTaskFailed<ObservePathOutcome>,
         )>();
         let metadata = match (outcome, failed) {
             (Some(ObservePathOutcome(Ok(facts))), _) => {
@@ -200,7 +200,7 @@ fn activated(
             &ChildOf,
             &Receipt,
             Option<&MovePathOutcome>,
-            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Option<&WorkerTaskFailed<MovePathOutcome>>,
             Has<MovePath>,
         ),
         With<Activating>,
@@ -215,7 +215,7 @@ fn activated(
         commands.entity(entity).remove::<(
             Activating,
             MovePathOutcome,
-            BlockingTaskFailed<MovePathOutcome>,
+            WorkerTaskFailed<MovePathOutcome>,
         )>();
         if PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Activated);

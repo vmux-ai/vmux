@@ -120,13 +120,13 @@ impl WryWebViewBuilder {
         window: &impl HasWindowHandle,
         context: &WebViewPlatformContext,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
-        self.build_with_runtime(window, vmux_ecs::TokioRuntime::new(), context)
+        self.build_with_runtime(window, vmux_ecs::AsyncRuntime::new(), context)
     }
 
     pub fn build_with_runtime(
         self,
         window: &impl HasWindowHandle,
-        runtime: vmux_ecs::TokioRuntime,
+        runtime: vmux_ecs::AsyncRuntime,
         context: &WebViewPlatformContext,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
         WebViewRuntimeReady::try_from(())?;

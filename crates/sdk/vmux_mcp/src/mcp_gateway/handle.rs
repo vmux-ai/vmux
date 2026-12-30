@@ -1,6 +1,6 @@
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
-use vmux_ecs::TokioRuntime;
+use vmux_ecs::AsyncRuntime;
 
 use super::{ExternalListOutcome, Gateway, McpGatewayError};
 
@@ -23,21 +23,21 @@ enum GatewayCommand {
 #[derive(Clone)]
 pub struct GatewayHandle {
     sender: Sender<GatewayCommand>,
-    _runtime: TokioRuntime,
+    _runtime: AsyncRuntime,
 }
 
 #[cfg(test)]
 impl From<Gateway> for GatewayHandle {
     fn from(gateway: Gateway) -> Self {
-        Self::from((gateway, TokioRuntime::new()))
+        Self::from((gateway, AsyncRuntime::new()))
     }
 }
 
-impl From<(Gateway, TokioRuntime)> for GatewayHandle {
-    fn from((mut gateway, runtime): (Gateway, TokioRuntime)) -> Self {
+impl From<(Gateway, AsyncRuntime)> for GatewayHandle {
+    fn from((mut gateway, runtime): (Gateway, AsyncRuntime)) -> Self {
         let (sender, receiver) = unbounded::<GatewayCommand>();
         let handle = runtime.handle.clone();
-        gateway.attach_runtime(TokioRuntime::from_handle(handle.clone()));
+        gateway.attach_runtime(AsyncRuntime::from_handle(handle.clone()));
         handle.spawn_blocking(move || {
             while let Ok(command) = receiver.recv() {
                 match command {

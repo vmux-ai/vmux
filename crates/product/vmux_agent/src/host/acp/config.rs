@@ -1,9 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::agent::{AgentRequestDispatchSet, AgentRequestReady};
-use vmux_ecs::{
-    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, SessionSet, UiEvent, UiIpcEventPlugin,
-};
+use vmux_ecs::{CascadeRemovePlugin, SessionSet, UiEvent, UiIpcEventPlugin};
 
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
@@ -37,11 +35,8 @@ impl Plugin for ConfigPlugin {
             catalog::CatalogPlugin,
             surface::SurfacePlugin,
             CascadeRemovePlugin::<AcpSessionConfigState, AppliedPreference>::default(),
-            DespawnChildrenOnRemovePlugin::<
-                AcpSessionConfigState,
-                Or<(With<PendingAcpSessionConfig>, With<InitialAcpSessionConfig>)>,
-            >::default(),
-        ));
+        ))
+        .add_observer(despawn_pending);
         app.add_message::<AgentRequestInput>()
             .add_message::<ServiceRequest>()
             .add_message::<SessionConfigSelectRequest>()
@@ -357,6 +352,22 @@ fn remember_mode_lists(
             selected,
             modes,
         });
+    }
+}
+
+fn despawn_pending(
+    removed: On<Remove<AcpSessionConfigState>>,
+    pending: Query<
+        (Entity, &ChildOf),
+        Or<(With<PendingAcpSessionConfig>, With<InitialAcpSessionConfig>)>,
+    >,
+    mut commands: Commands,
+) {
+    let parent_entity = removed.event_target();
+    for (child, parent) in &pending {
+        if parent.parent() == parent_entity {
+            commands.entity(child).try_despawn();
+        }
     }
 }
 

@@ -69,7 +69,7 @@ fn spawn_runtime(world: &mut World) {
     if let Ok(handle) = Handle::try_current() {
         world.spawn(SessionCliRuntime(handle));
     } else {
-        let runtime = vmux_ecs::TokioRuntime::new();
+        let runtime = vmux_ecs::AsyncRuntime::new();
         let handle = runtime.handle.clone();
         world.spawn((SessionCliRuntime(handle), runtime));
     }

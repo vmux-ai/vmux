@@ -8,9 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState, Order};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskSpawned, CancelToken, JobWake, Lane,
-};
+use vmux_job::{CancelToken, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskSpawned};
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::environment::ProcessEnvironment;
@@ -61,7 +59,7 @@ fn start(
     env: Res<ProcessEnvironment>,
     wake: Res<JobWake>,
     mut commands: Commands,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
 ) {
     if cfg!(feature = "runtime-cli") {
         return;
@@ -130,7 +128,7 @@ fn start(
                 ChildOf(entity),
             ))
             .id();
-        let spawned = BlockingTaskSpawned::from((
+        let spawned = WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,
@@ -155,14 +153,11 @@ fn open(
         (
             Entity,
             Option<&InspectOutcome>,
-            Option<&BlockingTaskFailed<InspectOutcome>>,
+            Option<&WorkerTaskFailed<InspectOutcome>>,
             &InspectParent,
             &ChildOf,
         ),
-        Or<(
-            With<InspectOutcome>,
-            With<BlockingTaskFailed<InspectOutcome>>,
-        )>,
+        Or<(With<InspectOutcome>, With<WorkerTaskFailed<InspectOutcome>>)>,
     >,
     requests: Query<&InspectJob, Without<CliOutcome>>,
     mut commands: Commands,

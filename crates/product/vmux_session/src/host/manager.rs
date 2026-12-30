@@ -1,8 +1,8 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, EntityTarget, FilterQuery, PageMetadata,
-    UiIpcEventPlugin, UiState, UiStatePlugin,
+    CascadeRemovePlugin, EntityTarget, FilterQuery, PageMetadata, UiIpcEventPlugin, UiState,
+    UiStatePlugin,
 };
 
 use commands::CommandsPlugin;
@@ -32,27 +32,22 @@ pub(super) struct ManagerPlugin;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(
-            (
-                super::manager_operations::ManagerOperationsPlugin,
-                CommandsPlugin,
-                InputPlugin,
-                ProjectionPlugin,
-                DespawnChildrenOnRemovePlugin::<
-                    SessionManagerView,
-                    Or<(With<Membership>, With<Filter>)>,
-                >::default(),
-                CascadeRemovePlugin::<
-                    SessionManagerView,
-                    (
-                        FilterQuery,
-                        ManagerFilters,
-                        ManagerDisplayMode,
-                        UiState<ManagerUiState>,
-                    ),
-                >::default(),
-            ),
-        )
+        app.add_plugins((
+            super::manager_operations::ManagerOperationsPlugin,
+            CommandsPlugin,
+            InputPlugin,
+            ProjectionPlugin,
+            CascadeRemovePlugin::<
+                SessionManagerView,
+                (
+                    FilterQuery,
+                    ManagerFilters,
+                    ManagerDisplayMode,
+                    UiState<ManagerUiState>,
+                ),
+            >::default(),
+        ))
+        .add_observer(despawn_children)
         .add_plugins(UiStatePlugin::<ManagerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             ManagerQueryChanged,
@@ -66,6 +61,19 @@ impl Plugin for ManagerPlugin {
             ManagerWithinFilterAdded,
         )>::default())
         .add_observer(attach);
+    }
+}
+
+fn despawn_children(
+    removed: On<Remove<SessionManagerView>>,
+    children: Query<(Entity, &ChildOf), Or<(With<Membership>, With<Filter>)>>,
+    mut commands: Commands,
+) {
+    let parent_entity = removed.event_target();
+    for (child, parent) in &children {
+        if parent.parent() == parent_entity {
+            commands.entity(child).try_despawn();
+        }
     }
 }
 

@@ -9,7 +9,7 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::process::BoundedProcess;
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::storage::DockerCommand;
@@ -19,8 +19,8 @@ pub(super) struct ContainersJobsPlugin;
 impl Plugin for ContainersJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<DockerListOutcome>::default(),
-            BlockingTaskPlugin::<DockerLogsOutcome>::default(),
+            WorkerTaskPlugin::<DockerListOutcome>::default(),
+            WorkerTaskPlugin::<DockerLogsOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -59,10 +59,10 @@ fn submit_docker_list(
         (
             With<Operation>,
             With<PendingDockerList>,
-            Without<BlockingTaskRunning<DockerListOutcome>>,
+            Without<WorkerTaskRunning<DockerListOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -70,7 +70,7 @@ fn submit_docker_list(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -130,10 +130,10 @@ fn submit_docker_logs(
         (Entity, &PendingDockerLogs, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DockerLogsOutcome>>,
+            Without<WorkerTaskRunning<DockerLogsOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -142,7 +142,7 @@ fn submit_docker_logs(
             continue;
         }
         let container_id = request.container_id.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

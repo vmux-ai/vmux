@@ -32,29 +32,29 @@ impl CancelToken {
     }
 }
 
-pub struct BlockingPools {
-    short: BlockingPool,
-    long: BlockingPool,
-    process: BlockingPool,
+pub struct WorkerPools {
+    short: WorkerPool,
+    long: WorkerPool,
+    process: WorkerPool,
 }
 
-impl Default for BlockingPools {
+impl Default for WorkerPools {
     fn default() -> Self {
         Self {
-            short: BlockingPool::new("vmux-blocking-short", 4, 64),
-            long: BlockingPool::new("vmux-blocking-long", 2, 16),
-            process: BlockingPool::new("vmux-blocking-process", 2, 16),
+            short: WorkerPool::new("vmux-blocking-short", 4, 64),
+            long: WorkerPool::new("vmux-blocking-long", 2, 16),
+            process: WorkerPool::new("vmux-blocking-process", 2, 16),
         }
     }
 }
 
-impl BlockingPools {
+impl WorkerPools {
     pub fn try_spawn<T: Send + 'static>(
         &self,
         lane: Lane,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
+    ) -> Result<WorkerTask<T>, SpawnError> {
         self.try_spawn_with_cancel(lane, wake, move |_| run())
     }
 
@@ -63,7 +63,7 @@ impl BlockingPools {
         lane: Lane,
         wake: Option<Waker>,
         run: impl FnOnce(CancelToken) -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
+    ) -> Result<WorkerTask<T>, SpawnError> {
         match lane {
             Lane::Short => self.short.try_spawn_with_cancel(wake, run),
             Lane::Long => self.long.try_spawn_with_cancel(wake, run),
@@ -75,7 +75,7 @@ impl BlockingPools {
         &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<BlockingTask<T>> {
+    ) -> Option<WorkerTask<T>> {
         self.short.spawn(wake, run)
     }
 
@@ -83,7 +83,7 @@ impl BlockingPools {
         &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<BlockingTask<T>> {
+    ) -> Option<WorkerTask<T>> {
         self.long.spawn(wake, run)
     }
 
@@ -91,7 +91,7 @@ impl BlockingPools {
         &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
+    ) -> Result<WorkerTask<T>, SpawnError> {
         self.process.try_spawn(wake, run)
     }
 
@@ -99,17 +99,17 @@ impl BlockingPools {
         &self,
         wake: Option<Waker>,
         run: impl FnOnce(CancelToken) -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
+    ) -> Result<WorkerTask<T>, SpawnError> {
         self.process.try_spawn_with_cancel(wake, run)
     }
 }
 
 #[derive(Resource, Default)]
-pub struct BlockingRuntime(pub BlockingPools);
+pub struct WorkerRuntime(pub WorkerPools);
 
-impl BlockingRuntime {
-    pub fn new(short: BlockingPool, long: BlockingPool, process: BlockingPool) -> Self {
-        Self(BlockingPools {
+impl WorkerRuntime {
+    pub fn new(short: WorkerPool, long: WorkerPool, process: WorkerPool) -> Self {
+        Self(WorkerPools {
             short,
             long,
             process,
@@ -117,8 +117,8 @@ impl BlockingRuntime {
     }
 }
 
-impl Deref for BlockingRuntime {
-    type Target = BlockingPools;
+impl Deref for WorkerRuntime {
+    type Target = WorkerPools;
 
     fn deref(&self) -> &Self::Target {
         &self.0
@@ -133,12 +133,12 @@ pub enum Lane {
     Process,
 }
 
-pub struct BlockingPool {
+pub struct WorkerPool {
     sender: Option<mpsc::SyncSender<Work>>,
     capacity_wake: Arc<CapacityWake>,
 }
 
-impl BlockingPool {
+impl WorkerPool {
     pub fn new(name: &str, workers: usize, capacity: usize) -> Self {
         let capacity_wake = Arc::new(CapacityWake::default());
         if cfg!(target_family = "wasm") || workers == 0 || capacity == 0 {
@@ -182,24 +182,24 @@ impl BlockingPool {
         &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<BlockingTask<T>> {
-        BlockingTask::try_from((self, wake, move |_| run(), false)).ok()
+    ) -> Option<WorkerTask<T>> {
+        WorkerTask::try_from((self, wake, move |_| run(), false)).ok()
     }
 
     pub fn try_spawn<T: Send + 'static>(
         &self,
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
-        BlockingTask::try_from((self, wake, move |_| run(), true))
+    ) -> Result<WorkerTask<T>, SpawnError> {
+        WorkerTask::try_from((self, wake, move |_| run(), true))
     }
 
     pub fn try_spawn_with_cancel<T: Send + 'static>(
         &self,
         wake: Option<Waker>,
         run: impl FnOnce(CancelToken) -> T + Send + 'static,
-    ) -> Result<BlockingTask<T>, SpawnError> {
-        BlockingTask::try_from((self, wake, run, true))
+    ) -> Result<WorkerTask<T>, SpawnError> {
+        WorkerTask::try_from((self, wake, run, true))
     }
 }
 
@@ -208,7 +208,7 @@ struct CapacityWake {
     waiters: Mutex<Vec<Waker>>,
 }
 
-impl<T, F> TryFrom<(&BlockingPool, Option<Waker>, F, bool)> for BlockingTask<T>
+impl<T, F> TryFrom<(&WorkerPool, Option<Waker>, F, bool)> for WorkerTask<T>
 where
     T: Send + 'static,
     F: FnOnce(CancelToken) -> T + Send + 'static,
@@ -216,7 +216,7 @@ where
     type Error = SpawnError;
 
     fn try_from(
-        (pool, wake, run, notify_on_full): (&BlockingPool, Option<Waker>, F, bool),
+        (pool, wake, run, notify_on_full): (&WorkerPool, Option<Waker>, F, bool),
     ) -> Result<Self, SpawnError> {
         let sender = pool.sender.as_ref().ok_or(SpawnError::Unavailable)?;
         let retry_wake = notify_on_full.then(|| wake.clone()).flatten();
@@ -329,12 +329,12 @@ impl<T> Drop for BlockingTaskGuard<T> {
     }
 }
 
-pub struct BlockingTask<T> {
+pub struct WorkerTask<T> {
     guard: BlockingTaskGuard<T>,
     finished: Arc<AtomicBool>,
 }
 
-impl<T> BlockingTask<T> {
+impl<T> WorkerTask<T> {
     pub fn is_finished(&self) -> bool {
         self.finished.load(Ordering::Acquire)
     }

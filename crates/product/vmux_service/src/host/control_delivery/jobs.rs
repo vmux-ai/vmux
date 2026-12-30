@@ -14,7 +14,7 @@ use vmux_api::control::{
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::service::ServiceConnection;
@@ -25,10 +25,10 @@ pub(super) struct ControlDeliveryJobsPlugin;
 impl Plugin for ControlDeliveryJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ConnectOutcome>::default(),
-            BlockingTaskPlugin::<HelloOutcome>::default(),
-            BlockingTaskPlugin::<OfferOutcome>::default(),
-            BlockingTaskPlugin::<WithdrawOutcome>::default(),
+            WorkerTaskPlugin::<ConnectOutcome>::default(),
+            WorkerTaskPlugin::<HelloOutcome>::default(),
+            WorkerTaskPlugin::<OfferOutcome>::default(),
+            WorkerTaskPlugin::<WithdrawOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -96,12 +96,9 @@ pub(super) struct WithdrawOutcome(pub(super) Result<CredentialReply, String>);
 fn submit_connect(
     pending: Populated<
         (Entity, &Connect, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ConnectOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<ConnectOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -110,7 +107,7 @@ fn submit_connect(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -150,9 +147,9 @@ fn submit_connect(
 fn submit_hello(
     pending: Populated<
         (Entity, &Hello, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<HelloOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<HelloOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -161,7 +158,7 @@ fn submit_hello(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -203,9 +200,9 @@ fn submit_hello(
 fn submit_offer(
     pending: Populated<
         (Entity, &Offer, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<OfferOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<OfferOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -214,7 +211,7 @@ fn submit_offer(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -256,12 +253,9 @@ fn submit_offer(
 fn submit_withdraw(
     pending: Populated<
         (Entity, &Withdraw, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<WithdrawOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<WithdrawOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -270,7 +264,7 @@ fn submit_withdraw(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

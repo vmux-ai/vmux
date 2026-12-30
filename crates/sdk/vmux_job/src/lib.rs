@@ -6,9 +6,6 @@ pub use async_task::{
     AsyncTaskCompleted, AsyncTaskError, AsyncTaskFailed, AsyncTaskPlugin, AsyncTaskSet,
     PendingAsyncTask, RunningAsyncTask,
 };
-pub use blocking::{
-    BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError,
-};
 pub use lease::{
     AcquireLeaseRequest, LeaseDenialReason, LeaseDenied, LeaseExpired, LeaseExpiry, LeaseGranted,
     LeaseHolder, LeaseKey, LeasePlugin, LeaseSet, LeaseState, ReleaseLeaseRequest,
@@ -20,17 +17,20 @@ pub use retry::{
 };
 pub use schedule::JobSet;
 pub use task_plugin::{
-    BlockingTaskAttempt, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin,
-    BlockingTaskRunning, BlockingTaskSpawned, CancelBlockingGroup, CancellationGroup,
+    CancelWorkerGroup, CancellationGroup, WorkerTaskAttempt, WorkerTaskError, WorkerTaskFailed,
+    WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 pub use vmux_ecs::JobWake;
+pub use worker::{
+    CancelToken, Lane, SpawnError, WorkerPool, WorkerPools, WorkerRuntime, WorkerTask,
+};
 
 mod async_task;
-pub mod blocking;
 mod git;
 mod handle;
 mod lease;
 mod platform;
+pub mod worker;
 pub mod process {
     pub use crate::platform::{
         BoundedOutput, BoundedProcess, BoundedProcessOptions, Descriptors, GIT_ISOLATED_ENV_VARS,
@@ -43,7 +43,7 @@ mod task_plugin;
 
 #[vmux_ecs::plugin(
     requires(TimePlugin, OperationPlugin, schedule::JobSchedulePlugin),
-    resources(BlockingRuntime)
+    resources(WorkerRuntime)
 )]
 pub struct JobsPlugin;
 

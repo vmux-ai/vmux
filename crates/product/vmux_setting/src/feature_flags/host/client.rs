@@ -12,7 +12,7 @@ use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::snapshot::Document;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
-use vmux_job::{BlockingTaskPlugin, JobSet};
+use vmux_job::{JobSet, WorkerTaskPlugin};
 
 use super::super::administration::{self, Snapshot};
 
@@ -24,9 +24,9 @@ pub(super) struct ClientPlugin;
 impl Plugin for ClientPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<InspectOutcome>::default(),
-            BlockingTaskPlugin::<SnapshotOutcome>::default(),
-            BlockingTaskPlugin::<AuditOutcome>::default(),
+            WorkerTaskPlugin::<InspectOutcome>::default(),
+            WorkerTaskPlugin::<SnapshotOutcome>::default(),
+            WorkerTaskPlugin::<AuditOutcome>::default(),
             read::ReadClientPlugin,
             write::WriteClientPlugin,
         ))

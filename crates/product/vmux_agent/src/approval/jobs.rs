@@ -12,8 +12,8 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{EntityTarget, Operation, OperationBundle, OperationState};
 use vmux_git::worktree::CheckoutInfo;
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 use vmux_path::{AtomicFile, BoundedFile, CanonicalPath, EntryRenamed, FileLock};
 
@@ -25,8 +25,8 @@ pub(super) struct ApprovalJobsPlugin;
 impl Plugin for ApprovalJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<FileIoOutcome>::default(),
-            BlockingTaskPlugin::<ScopeResolveOutcome>::default(),
+            WorkerTaskPlugin::<FileIoOutcome>::default(),
+            WorkerTaskPlugin::<ScopeResolveOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -55,9 +55,9 @@ pub(super) struct ResolvedScope {
 fn submit_file_io(
     pending: Populated<
         (Entity, &PendingFileIo, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<FileIoOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -66,7 +66,7 @@ fn submit_file_io(
             continue;
         }
         let job = request.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -95,10 +95,10 @@ fn submit_scope_resolve(
         (Entity, &PendingScopeResolve, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ScopeResolveOutcome>>,
+            Without<WorkerTaskRunning<ScopeResolveOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -107,7 +107,7 @@ fn submit_scope_resolve(
             continue;
         }
         let job = ScopeJob(request.0.clone());
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

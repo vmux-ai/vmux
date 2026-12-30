@@ -11,8 +11,8 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use tempfile::{Builder, TempDir};
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 #[derive(Resource)]
@@ -27,8 +27,8 @@ impl Plugin for TemporaryIoPlugin {
         }
         app.insert_resource(RegisteredTemporaryIo)
             .add_plugins((
-                BlockingTaskPlugin::<CreateTemporaryOutcome>::default(),
-                BlockingTaskPlugin::<CloseTemporaryOutcome>::default(),
+                WorkerTaskPlugin::<CreateTemporaryOutcome>::default(),
+                WorkerTaskPlugin::<CloseTemporaryOutcome>::default(),
             ))
             .add_systems(Update, (submit_create, submit_close).in_set(JobSet::Submit))
             .add_systems(
@@ -84,10 +84,10 @@ fn submit_create(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<CreateTemporaryOutcome>>,
+            Without<WorkerTaskRunning<CreateTemporaryOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -101,7 +101,7 @@ fn submit_create(
         }
         let root = job.root.clone();
         let sender = transfer.sender.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -222,10 +222,10 @@ fn submit_close(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<CloseTemporaryOutcome>>,
+            Without<WorkerTaskRunning<CloseTemporaryOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -238,7 +238,7 @@ fn submit_close(
             continue;
         }
         let staging = job.staging.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

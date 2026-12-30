@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ecs")]
-use vmux_ecs::IoTask;
+use vmux_ecs::AsyncIoTask;
 
 use super::{KeychainBytes, KeychainExists, KeychainStored};
 #[cfg(feature = "ecs")]
@@ -73,7 +73,7 @@ fn admit_set(
         let Ok(key) = Key::try_from((backend, &request.key)) else {
             continue;
         };
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async {
             Err(SecretError::BackendUnavailable)
         });
         commands.spawn((
@@ -105,7 +105,7 @@ fn admit_get(
         let Ok(key) = Key::try_from((backend, &request.key)) else {
             continue;
         };
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async {
             Err(SecretError::BackendUnavailable)
         });
         commands.spawn((
@@ -137,7 +137,7 @@ fn admit_delete(
         let Ok(key) = Key::try_from((backend, &request.key)) else {
             continue;
         };
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async {
             Err(SecretError::BackendUnavailable)
         });
         commands.spawn((

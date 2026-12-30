@@ -10,7 +10,7 @@ use vmux_api::protocol::{
     AgentAttachment, AgentSelectModel, AgentSetEffort, ApprovalDecision, SharedMessage,
 };
 use vmux_api::session::SessionId;
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 
 use super::rpc::{ApiError, RpcApplyFn};
 use super::{ConnectionHandle, StreamHandle};
@@ -113,7 +113,7 @@ struct SetRemoteEffortTask(JoinHandle<Result<(), ApiError>>);
 
 fn submit_send_prompt(
     jobs: Populated<(Entity, &SendPromptJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -162,7 +162,7 @@ fn collect_send_prompt(
 
 fn submit_cancel_chat(
     jobs: Populated<(Entity, &CancelChatJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -207,7 +207,7 @@ fn collect_cancel_chat(
 
 fn submit_approve_call(
     jobs: Populated<(Entity, &ApproveCallJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -254,7 +254,7 @@ fn collect_approve_call(
 
 fn submit_select_model(
     jobs: Populated<(Entity, &SelectRemoteModelJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -302,7 +302,7 @@ fn collect_select_model(
 
 fn submit_set_effort(
     jobs: Populated<(Entity, &SetRemoteEffortJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

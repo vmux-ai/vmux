@@ -129,7 +129,7 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
             Name::new("Accepted remote IO"),
             Dialer,
             ChildOf(fixture.root),
-            TokioTask::new(task),
+            AsyncTaskHandle::from(task),
         ))
         .id();
     fixture.app.update();
@@ -146,9 +146,11 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
         !fixture
             .app
             .world()
-            .get::<TokioTask>(dialer)
+            .get::<AsyncTaskHandle>(dialer)
             .unwrap()
-            .is_finished()
+            .0
+            .as_ref()
+            .is_none_or(|handle| handle.is_finished())
     );
     finish.send(()).unwrap();
     let ServiceMessage::RemoteObserved(stopped) = fixture.receive().await else {
@@ -237,7 +239,7 @@ async fn unentitled_dialer_surfaces_unentitled_phase_and_stops_retrying() {
             Name::new("Unentitled dialer"),
             Dialer,
             ChildOf(fixture.root),
-            TokioTask::new(finished),
+            AsyncTaskHandle::from(finished),
         ))
         .id();
     let until = Instant::now() + Duration::from_secs(5);
@@ -331,7 +333,7 @@ async fn rotating_account_relay_credential_retires_active_dialer_and_spawns_fres
             Dialer,
             ChildOf(fixture.root),
             old_credential,
-            TokioTask::new(old_task),
+            AsyncTaskHandle::from(old_task),
         ))
         .id();
     fixture.app.update();

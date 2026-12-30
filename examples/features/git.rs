@@ -52,7 +52,7 @@ impl Plugin for GitDemoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             JobsPlugin,
-            BlockingTaskPlugin::<InspectGitOutcome>::default(),
+            WorkerTaskPlugin::<InspectGitOutcome>::default(),
             UiPlugin::<GitInspectorUiState, RefreshGitEvent>::default(),
         ))
         .add_systems(Startup, request_initial_refresh)
@@ -103,7 +103,7 @@ fn GitInspectorPageView() -> Element {
 
 fn spawn_inspect(
     repo: &mut GitDemoRepo,
-    runtime: &BlockingRuntime,
+    runtime: &WorkerRuntime,
     wake: Option<&JobWake>,
     commands: &mut Commands,
 ) {
@@ -117,14 +117,14 @@ fn spawn_inspect(
                 .running(),
         )
         .id();
-    let _ = BlockingTaskSpawned::from((runtime, wake, commands, entity, Lane::Short, move |_| {
+    let _ = WorkerTaskSpawned::from((runtime, wake, commands, entity, Lane::Short, move |_| {
         inspect_git(root, sequence)
     }));
 }
 
 fn request_initial_refresh(
     mut repo: ResMut<GitDemoRepo>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -134,7 +134,7 @@ fn request_initial_refresh(
 fn handle_refresh(
     _trigger: On<UiEvent<RefreshGitEvent>>,
     mut repo: ResMut<GitDemoRepo>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -146,11 +146,11 @@ fn apply_snapshot(
         (
             Entity,
             Option<&InspectGitOutcome>,
-            Option<&BlockingTaskFailed<InspectGitOutcome>>,
+            Option<&WorkerTaskFailed<InspectGitOutcome>>,
         ),
         Or<(
             With<InspectGitOutcome>,
-            With<BlockingTaskFailed<InspectGitOutcome>>,
+            With<WorkerTaskFailed<InspectGitOutcome>>,
         )>,
     >,
     mut repo: ResMut<GitDemoRepo>,
@@ -247,7 +247,7 @@ fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
             branches,
             dirty_paths,
             worktrees,
-            status: String::from("Snapshot refreshed via BlockingTaskPlugin"),
+            status: String::from("Snapshot refreshed via WorkerTaskPlugin"),
         })
     })();
     InspectGitOutcome { sequence, snapshot }

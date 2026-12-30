@@ -30,8 +30,8 @@ use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, Lane,
+    CancelToken, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 pub(super) struct LeasesPlugin;
@@ -44,7 +44,7 @@ enum LeasePhase {
 
 impl bevy_app::Plugin for LeasesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<CleanupOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<CleanupOutcome>::default())
             .configure_sets(
                 Update,
                 (LeasePhase::Cleanup, LeasePhase::Retire)
@@ -83,13 +83,10 @@ fn collect_guards(
             &ChildOf,
             &GuardParent,
             Option<&CleanupOutcome>,
-            Option<&BlockingTaskFailed<CleanupOutcome>>,
+            Option<&WorkerTaskFailed<CleanupOutcome>>,
         ),
         (
-            Or<(
-                With<CleanupOutcome>,
-                With<BlockingTaskFailed<CleanupOutcome>>,
-            )>,
+            Or<(With<CleanupOutcome>, With<WorkerTaskFailed<CleanupOutcome>>)>,
             Without<Received>,
         ),
     >,
@@ -115,7 +112,7 @@ fn collect_guards(
         commands
             .entity(entity)
             .insert(Received)
-            .try_remove::<(CleanupOutcome, BlockingTaskFailed<CleanupOutcome>)>();
+            .try_remove::<(CleanupOutcome, WorkerTaskFailed<CleanupOutcome>)>();
     }
 }
 
@@ -222,13 +219,13 @@ fn submit_guards(
         (Entity, &GuardIo, &ChildOf, &CleanupCapture),
         (
             Without<Submitted>,
-            Without<BlockingTaskRunning<CleanupOutcome>>,
+            Without<WorkerTaskRunning<CleanupOutcome>>,
         ),
     >,
     guards: Query<&KeychainScope>,
     temporary: Query<&SigningDirectory>,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) {
     for (entity, guard, parent, job) in &queued {
@@ -251,7 +248,7 @@ fn submit_guards(
             None,
         ));
         let job = job.clone();
-        if !BlockingTaskSpawned::from((
+        if !WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

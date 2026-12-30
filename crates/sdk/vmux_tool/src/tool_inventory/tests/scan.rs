@@ -8,7 +8,7 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, Res, With};
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{BlockingRuntime, BlockingTaskSpawned};
+use vmux_job::{WorkerRuntime, WorkerTaskSpawned};
 
 use super::super::*;
 use crate::catalog::{Catalog, Item, ItemData};
@@ -25,7 +25,7 @@ struct FixtureObservationPlugin;
 
 impl Plugin for FixtureObservationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_job::BlockingTaskPlugin::<FixtureReadOutcome>::default())
+        app.add_plugins(vmux_job::WorkerTaskPlugin::<FixtureReadOutcome>::default())
             .add_observer(observe_fixture)
             .add_systems(Update, receive_fixture.in_set(ToolTaskSet::Start));
     }
@@ -36,7 +36,7 @@ fn observe_fixture(
     providers: Query<(), With<FixtureProvider>>,
     observations: Query<&ChildOf, With<crate::observation::Observation>>,
     scans: Query<&Store, With<Scan>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -51,7 +51,7 @@ fn observe_fixture(
     commands
         .entity(request.observation)
         .insert(crate::observation::Accepted);
-    let _ = BlockingTaskSpawned::from((
+    let _ = WorkerTaskSpawned::from((
         &*runtime,
         wake.as_deref(),
         &mut commands,
@@ -78,7 +78,7 @@ fn receive_fixture(
         Entity,
         &ScanProvider,
         Option<&FixtureReadOutcome>,
-        Option<&vmux_job::BlockingTaskFailed<FixtureReadOutcome>>,
+        Option<&vmux_job::WorkerTaskFailed<FixtureReadOutcome>>,
         &OperationState,
     )>,
     mut commands: Commands,
@@ -94,7 +94,7 @@ fn receive_fixture(
         };
         commands.entity(entity).remove::<(
             FixtureReadOutcome,
-            vmux_job::BlockingTaskFailed<FixtureReadOutcome>,
+            vmux_job::WorkerTaskFailed<FixtureReadOutcome>,
         )>();
         if let Err(error) = result {
             commands

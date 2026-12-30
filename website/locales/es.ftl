@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Una Entity es solo un ID (pestaña, nota o tarea); adju
 fw-ecs-layer-systems-title = 2. Comportamiento: Systems & Observers
 fw-ecs-layer-systems-body = Funciones Rust simples que consultan y actualizan el estado en orden predecible (`SystemSet`); todo comportamiento vive aquí, nunca en los structs de datos.
 fw-ecs-layer-driver-title = 3. Resources de handle delgados e I/O asíncrona
-fw-ecs-layer-driver-body = Guarda los handles externos del SO o de terceros en tipos `Resource` / `Component` delgados mutados por sistemas privados; lanza I/O asíncrona o bloqueante directamente con `IoTask` / `TokioTask` / `JobPlugin` y envía callbacks externos mediante `ChannelSender` + `Waker`.
+fw-ecs-layer-driver-body = Guarda los handles externos del SO o de terceros en tipos `Resource` / `Component` delgados mutados por sistemas privados; lanza I/O asíncrona o bloqueante directamente con `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` y envía callbacks externos mediante `ChannelSender` + `Waker`.
 fw-ipc-state-title = Instantáneas y parches `#[ui_state]`
 fw-ipc-state-body = Anota un struct de Rust con `#[ui_state]`. Al actualizarlo, Vmux envía automáticamente solo los cambios a la UI y resincroniza si la vista se recarga.
 fw-ipc-event-title = Intención tipada `#[ui_event]`
@@ -703,7 +703,7 @@ fw-host-portable-body = Tus plugins y vistas no cambian tanto si el Host corre e
 fw-host-transport-title = Transporte tipado y cifrado
 fw-host-transport-body = IPC local en la misma máquina o QUIC y WebSocket cifrados a distancia con el mismo contrato.
 fw-ecs-rule-title = ¿Por qué separar estado y comportamiento?
-fw-ecs-rule-body = Entity + Component = estado; System = comportamiento. Los structs `Component`, `Resource`, `Message` y `Event` solo contienen datos puros o un handle externo delgado, sin métodos `impl` propios ni una capa driver separada. Los sistemas gestionan transiciones, mutan handles y lanzan `IoTask` / `TokioTask` directamente; los helpers síncronos viven en `#[derive(SystemParam)]`.
+fw-ecs-rule-body = Entity + Component = estado; System = comportamiento. Los structs `Component`, `Resource`, `Message` y `Event` solo contienen datos puros o un handle externo delgado, sin métodos `impl` propios ni una capa driver separada. Los sistemas gestionan transiciones, mutan handles y lanzan `AsyncIoTask` / `AsyncTaskHandle` directamente; los helpers síncronos viven en `#[derive(SystemParam)]`.
 fw-state-rule-title = Runtime reactivo y regla de componentes UI
 fw-state-rule-body = Los hosts despiertan de forma reactiva (nunca `UpdateMode::Continuous`) y leen la hora desde `Clock` para que `Clock::fake()` haga las pruebas deterministas. Todo helper Dioxus que devuelve `Element` es un `#[component]` en PascalCase con props propios.
 fw-review-title = Guía rápida de code review
@@ -714,7 +714,7 @@ fw-review-r1-expect = Structs puros `Component` / `Resource` / `Message`; conver
 fw-review-r1-avoid = Métodos `impl` inherentes o registros embebidos en tipos ECS
 fw-review-r2-expect = Sistemas `fn` privados ordenados con `.chain()` sobre `SystemSet` + `#[derive(SystemParam)]`
 fw-review-r2-avoid = Sistemas `pub fn` exportados o tuplas `.chain()` largas
-fw-review-r3-expect = Guardar handles externos en `Resource`/`Component` delgados mutados por sistemas privados; lanzar `IoTask` / `TokioTask` / `JobPlugin` directamente y enrutar callbacks externos con `ChannelSender` + `Waker`
+fw-review-r3-expect = Guardar handles externos en `Resource`/`Component` delgados mutados por sistemas privados; lanzar `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` directamente y enrutar callbacks externos con `ChannelSender` + `Waker`
 fw-review-r3-avoid = Envolver llamadas Rust normales en structs driver, drivers con estado o `std::thread::spawn` sin gestionar
 fw-review-r4-expect = `#[ui_state]` unidireccional, `#[ui_event]` con permisos y efectos versionados
 fw-review-r4-avoid = Mutación directa del host desde la UI o funciones simples `fn() -> Element`

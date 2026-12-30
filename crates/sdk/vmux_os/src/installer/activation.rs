@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationError, OperationState};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::package_path::PackageName;
 use crate::storage::installer::activation::{
@@ -130,14 +130,14 @@ fn prepared(
             &Activation,
             &Staging,
             Option<&EnsurePackagesOutcome>,
-            Option<&BlockingTaskFailed<EnsurePackagesOutcome>>,
+            Option<&WorkerTaskFailed<EnsurePackagesOutcome>>,
             Has<ActivationCanceled>,
         ),
         (
             With<PreparingActivation>,
             Or<(
                 With<EnsurePackagesOutcome>,
-                With<BlockingTaskFailed<EnsurePackagesOutcome>>,
+                With<WorkerTaskFailed<EnsurePackagesOutcome>>,
             )>,
         ),
     >,
@@ -147,7 +147,7 @@ fn prepared(
         commands.entity(entity).remove::<(
             PreparingActivation,
             EnsurePackagesOutcome,
-            BlockingTaskFailed<EnsurePackagesOutcome>,
+            WorkerTaskFailed<EnsurePackagesOutcome>,
         )>();
         match (outcome, failed) {
             (Some(EnsurePackagesOutcome(Ok(()))), _) if !canceled => {
@@ -187,12 +187,12 @@ fn backed_up(
             &Activation,
             &Staging,
             Option<&BackupOutcome>,
-            Option<&BlockingTaskFailed<BackupOutcome>>,
+            Option<&WorkerTaskFailed<BackupOutcome>>,
             Has<ActivationCanceled>,
         ),
         (
             With<BackingUp>,
-            Or<(With<BackupOutcome>, With<BlockingTaskFailed<BackupOutcome>>)>,
+            Or<(With<BackupOutcome>, With<WorkerTaskFailed<BackupOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -200,7 +200,7 @@ fn backed_up(
     for (entity, activation, staging, outcome, failed, canceled) in &activations {
         commands
             .entity(entity)
-            .remove::<(BackingUp, BackupOutcome, BlockingTaskFailed<BackupOutcome>)>();
+            .remove::<(BackingUp, BackupOutcome, WorkerTaskFailed<BackupOutcome>)>();
         let moved = match (outcome, failed) {
             (Some(BackupOutcome(Ok(moved))), _) => moved.0,
             (Some(BackupOutcome(Err(error))), _) => {
@@ -253,13 +253,13 @@ fn committed(
             &Staging,
             &BackupMoved,
             Option<&ActivateOutcome>,
-            Option<&BlockingTaskFailed<ActivateOutcome>>,
+            Option<&WorkerTaskFailed<ActivateOutcome>>,
         ),
         (
             With<CommittingActivation>,
             Or<(
                 With<ActivateOutcome>,
-                With<BlockingTaskFailed<ActivateOutcome>>,
+                With<WorkerTaskFailed<ActivateOutcome>>,
             )>,
         ),
     >,
@@ -269,7 +269,7 @@ fn committed(
         commands.entity(entity).remove::<(
             CommittingActivation,
             ActivateOutcome,
-            BlockingTaskFailed<ActivateOutcome>,
+            WorkerTaskFailed<ActivateOutcome>,
         )>();
         let error = match (outcome, failed) {
             (Some(ActivateOutcome(Ok(()))), _) => {
@@ -302,14 +302,11 @@ fn restored(
             Entity,
             &ActivationError,
             Option<&RestoreOutcome>,
-            Option<&BlockingTaskFailed<RestoreOutcome>>,
+            Option<&WorkerTaskFailed<RestoreOutcome>>,
         ),
         (
             With<RestoringActivation>,
-            Or<(
-                With<RestoreOutcome>,
-                With<BlockingTaskFailed<RestoreOutcome>>,
-            )>,
+            Or<(With<RestoreOutcome>, With<WorkerTaskFailed<RestoreOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -318,7 +315,7 @@ fn restored(
         commands.entity(entity).remove::<(
             RestoringActivation,
             RestoreOutcome,
-            BlockingTaskFailed<RestoreOutcome>,
+            WorkerTaskFailed<RestoreOutcome>,
         )>();
         let error = match (outcome, failed) {
             (Some(RestoreOutcome(Ok(()))), _) => {

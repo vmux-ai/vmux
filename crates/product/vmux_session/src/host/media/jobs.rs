@@ -4,8 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use super::hydration::AttachmentMedia;
@@ -39,9 +38,9 @@ impl Plugin for MediaJobsPlugin {
             app.insert_resource(SessionEnvConfig::from(ProcessSessionEnv));
         }
         app.add_plugins((
-            BlockingTaskPlugin::<ChatMediaListOutcome>::default(),
-            BlockingTaskPlugin::<ChatMediaPreviewOutcome>::default(),
-            BlockingTaskPlugin::<ClipboardImageOutcome>::default(),
+            WorkerTaskPlugin::<ChatMediaListOutcome>::default(),
+            WorkerTaskPlugin::<ChatMediaPreviewOutcome>::default(),
+            WorkerTaskPlugin::<ClipboardImageOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -150,10 +149,10 @@ fn submit_list(
         (Entity, &PendingChatMediaList, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ChatMediaListOutcome>>,
+            Without<WorkerTaskRunning<ChatMediaListOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -163,7 +162,7 @@ fn submit_list(
         }
         let request_id = request.request_id;
         let query = request.query.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -260,10 +259,10 @@ fn submit_composer_file_query(
         (Entity, &PendingComposerFileQuery, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ChatMediaListOutcome>>,
+            Without<WorkerTaskRunning<ChatMediaListOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -274,7 +273,7 @@ fn submit_composer_file_query(
         let request_id = request.request_id;
         let root = request.root.clone();
         let query = request.query.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -303,10 +302,10 @@ fn submit_preview(
         (Entity, &PendingChatMediaPreview, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ChatMediaPreviewOutcome>>,
+            Without<WorkerTaskRunning<ChatMediaPreviewOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -315,7 +314,7 @@ fn submit_preview(
             continue;
         }
         let mut entries = request.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -365,11 +364,11 @@ fn submit_clipboard_image(
         (
             With<Operation>,
             With<PendingClipboardImage>,
-            Without<BlockingTaskRunning<ClipboardImageOutcome>>,
+            Without<WorkerTaskRunning<ClipboardImageOutcome>>,
         ),
     >,
     env_config: Res<SessionEnvConfig>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -382,7 +381,7 @@ fn submit_clipboard_image(
             .clone()
             .or_else(|| env_config.home_dir.as_ref().map(|home| home.join(".cache")))
             .unwrap_or_else(std::env::temp_dir);
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

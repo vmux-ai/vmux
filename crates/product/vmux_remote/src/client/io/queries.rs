@@ -9,7 +9,7 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::{AgentListModels, SharedMessage};
 use vmux_api::session::{ModelOptionEntry, RemoteMediaEntry, RemoteModelState, SessionId};
 use vmux_api::team::TeamMemberRow;
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 
 use super::rpc::{ApiError, RpcBrokerJsonFn, RpcMediaFn};
 use super::{ConnectionHandle, StreamHandle};
@@ -106,7 +106,7 @@ struct ReadTeamTask(JoinHandle<Result<Vec<TeamMemberRow>, ApiError>>);
 
 fn submit_read_models(
     jobs: Populated<(Entity, &ReadModelsJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -161,7 +161,7 @@ fn collect_read_models(
 
 fn submit_read_media(
     jobs: Populated<(Entity, &ReadMediaJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -202,7 +202,7 @@ fn collect_read_media(mut tasks: Populated<(Entity, &mut ReadMediaTask)>, mut co
 
 fn submit_read_team(
     jobs: Populated<(Entity, &ReadTeamJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

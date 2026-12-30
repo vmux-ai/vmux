@@ -5,7 +5,7 @@ use vmux_ecs::{
     Active, BaseRevision, EntityTarget, Operation, OperationBundle, OperationError, OperationState,
     Revision, SessionSet,
 };
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::codec::Content;
 use super::file::{FileJob, PendingPreferenceIo, PreferenceIoOutcome, PreferenceIoPlugin};
@@ -194,14 +194,14 @@ fn finish(
             &ChildOf,
             &ExpectedRoot,
             Option<&mut PreferenceIoOutcome>,
-            Option<&BlockingTaskFailed<PreferenceIoOutcome>>,
+            Option<&WorkerTaskFailed<PreferenceIoOutcome>>,
             &mut OperationState,
         ),
         (
             Without<File>,
             Or<(
                 With<PreferenceIoOutcome>,
-                With<BlockingTaskFailed<PreferenceIoOutcome>>,
+                With<WorkerTaskFailed<PreferenceIoOutcome>>,
             )>,
         ),
     >,
@@ -239,7 +239,7 @@ fn finish(
         file.pending = None;
         commands
             .entity(operation)
-            .remove::<(PreferenceIoOutcome, BlockingTaskFailed<PreferenceIoOutcome>)>();
+            .remove::<(PreferenceIoOutcome, WorkerTaskFailed<PreferenceIoOutcome>)>();
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => outcome
                 .0

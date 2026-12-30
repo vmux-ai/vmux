@@ -6,7 +6,7 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_flag::snapshot::Document;
 use vmux_http::Method;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
-use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
+use vmux_job::{JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskRunning, WorkerTaskSpawned};
 
 use crate::feature_flags::administration;
 
@@ -34,11 +34,11 @@ fn submit_inspect(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<InspectOutcome>>,
+            Without<WorkerTaskRunning<InspectOutcome>>,
             Without<InspectOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -52,7 +52,7 @@ fn submit_inspect(
             continue;
         }
         let client = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -117,11 +117,11 @@ fn submit_load(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -135,7 +135,7 @@ fn submit_load(
             continue;
         }
         let client = job.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -173,11 +173,11 @@ fn submit_audit(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<AuditOutcome>>,
+            Without<WorkerTaskRunning<AuditOutcome>>,
             Without<AuditOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -192,7 +192,7 @@ fn submit_audit(
         }
         let client = job.0.clone();
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

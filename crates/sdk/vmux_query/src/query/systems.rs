@@ -7,8 +7,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake,
+    JobSet, JobWake, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 use vmux_time::{Clock, Deadline};
 
@@ -80,7 +80,7 @@ where
         app.world_mut()
             .spawn((Name::new("Query defaults"), defaults));
         app.add_plugins((
-            BlockingTaskPlugin::<QueryTaskOutcome<Q, V, E>>::default(),
+            WorkerTaskPlugin::<QueryTaskOutcome<Q, V, E>>::default(),
             QuerySubscriptionPlugin::<Q, K>::default(),
             QueryInvalidatePlugin::<Q, K, V, E>::default(),
         ))
@@ -97,10 +97,10 @@ where
                     (Entity, &PendingQueryFetch<Q, K>, &OperationState),
                     (
                         With<Operation>,
-                        Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
+                        Without<WorkerTaskRunning<QueryTaskOutcome<Q, V, E>>>,
                     ),
                 >,
-                       rt: Res<BlockingRuntime>,
+                       rt: Res<WorkerRuntime>,
                        wake: Option<Res<JobWake>>,
                        mut cmd: Commands| {
                     for (entity, req, state) in &pending {
@@ -113,7 +113,7 @@ where
                             marker: PhantomData,
                         };
                         let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
-                        if BlockingTaskSpawned::from(args).0 {
+                        if WorkerTaskSpawned::from(args).0 {
                             cmd.entity(entity)
                                 .try_remove::<PendingQueryFetch<Q, K>>()
                                 .try_insert(OperationState::Running);
@@ -312,13 +312,13 @@ fn collect<Q, V, E>(
         (
             Entity,
             Option<&QueryTaskOutcome<Q, V, E>>,
-            Option<&BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+            Option<&WorkerTaskFailed<QueryTaskOutcome<Q, V, E>>>,
         ),
         (
             With<Operation>,
             Or<(
                 With<QueryTaskOutcome<Q, V, E>>,
-                With<BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+                With<WorkerTaskFailed<QueryTaskOutcome<Q, V, E>>>,
             )>,
         ),
     >,

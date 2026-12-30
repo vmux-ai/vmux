@@ -135,7 +135,7 @@ fn spawn_runtime(world: &mut World) {
     let anchor = world.resource::<CliEnvConfig>().anchor.clone();
     world.insert_resource(CliEnvAnchor(anchor));
     if let Ok(handle) = Handle::try_current() {
-        world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
+        world.insert_resource(vmux_ecs::AsyncRuntime::from_handle(handle.clone()));
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
 }

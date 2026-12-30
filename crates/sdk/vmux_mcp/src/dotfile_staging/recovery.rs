@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, OperationTarget, TaskPoll};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Activated, Before, CleanupFailed, Closing, Committed, ConfigurationFailure,
@@ -204,13 +204,13 @@ fn returned_packages(
             Entity,
             &ChildOf,
             Option<&MovePathOutcome>,
-            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Option<&WorkerTaskFailed<MovePathOutcome>>,
         ),
         (
             With<Returning>,
             Or<(
                 With<MovePathOutcome>,
-                With<BlockingTaskFailed<MovePathOutcome>>,
+                With<WorkerTaskFailed<MovePathOutcome>>,
             )>,
         ),
     >,
@@ -220,7 +220,7 @@ fn returned_packages(
         commands.entity(entity).remove::<(
             Returning,
             MovePathOutcome,
-            BlockingTaskFailed<MovePathOutcome>,
+            WorkerTaskFailed<MovePathOutcome>,
         )>();
         match (outcome, failed) {
             (Some(MovePathOutcome(Ok(_))), _) => {
@@ -301,13 +301,13 @@ fn staging_closed(
         (
             Entity,
             Option<&CloseTemporaryOutcome>,
-            Option<&BlockingTaskFailed<CloseTemporaryOutcome>>,
+            Option<&WorkerTaskFailed<CloseTemporaryOutcome>>,
         ),
         (
             With<Closing>,
             Or<(
                 With<CloseTemporaryOutcome>,
-                With<BlockingTaskFailed<CloseTemporaryOutcome>>,
+                With<WorkerTaskFailed<CloseTemporaryOutcome>>,
             )>,
         ),
     >,
@@ -317,7 +317,7 @@ fn staging_closed(
         commands.entity(entity).remove::<(
             Closing,
             CloseTemporaryOutcome,
-            BlockingTaskFailed<CloseTemporaryOutcome>,
+            WorkerTaskFailed<CloseTemporaryOutcome>,
         )>();
         match (outcome, failed) {
             (Some(CloseTemporaryOutcome(Ok(()))), _) => {

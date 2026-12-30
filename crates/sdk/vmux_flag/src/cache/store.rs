@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::io::{Open, OpenOutcome, SubmittedOwner};
 use super::{
@@ -83,9 +83,9 @@ fn opened(
             &ChildOf,
             &SubmittedOwner,
             Option<&mut OpenOutcome>,
-            Option<&BlockingTaskFailed<OpenOutcome>>,
+            Option<&WorkerTaskFailed<OpenOutcome>>,
         ),
-        Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
+        Or<(With<OpenOutcome>, With<WorkerTaskFailed<OpenOutcome>>)>,
     >,
     stores: Query<(), With<Store>>,
     mut commands: Commands,

@@ -40,7 +40,7 @@ impl Extend<(Request<Vec<u8>>, wry::RequestAsyncResponder)> for &PageRoutes {
                 Route::Events => {
                     let headers = request.headers();
                     let selection = EventSelection::from(headers);
-                    let outcome = match self.dom.admit_event(headers) {
+                    let outcome = match EventAdmission::from((&self.dom, headers)) {
                         EventAdmission::Accepted(event) => {
                             let outcome = EventOutcome::from((&self.dom, event, selection));
                             let _ = FrameResponse::from(&self.dom);

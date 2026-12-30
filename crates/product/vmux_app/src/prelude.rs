@@ -23,6 +23,8 @@ pub use vmux_api::{
 };
 #[cfg(feature = "browser")]
 pub use vmux_browser::BrowserPlugin;
+#[cfg(feature = "runner")]
+pub use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin, RunnerPlugin};
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
     Busy, ClearSelection, ClearTextDraftRequest, CollectionSelectionPlugin, ContextMenuAnchor,
@@ -41,8 +43,6 @@ pub use vmux_ecs::{
     UiPageReady, UiPlugin, UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin,
     UiStateWrite, UiStateWriter,
 };
-#[cfg(feature = "runner")]
-pub use vmux_ecs::{RunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "editor")]
 pub use vmux_editor::EditorPlugin;
 #[cfg(feature = "explorer")]
@@ -53,9 +53,9 @@ pub use vmux_extension::ExtensionPlugin;
 pub use vmux_flex::{ComputedNode, FlexPlugin, LayoutContext, Node, PrimaryViewport, Viewport};
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
-    BlockingRuntime, BlockingTaskAttempt, BlockingTaskError, BlockingTaskFailed,
-    BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelBlockingGroup, CancelToken,
-    CancellationGroup, Capture, JobSet, JobWake, JobsPlugin, Lane,
+    CancelToken, CancelWorkerGroup, CancellationGroup, Capture, JobSet, JobWake, JobsPlugin, Lane,
+    WorkerRuntime, WorkerTaskAttempt, WorkerTaskError, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 #[cfg(feature = "layout")]
 pub use vmux_layout::{

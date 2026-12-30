@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::blocking::BlockingPool;
+use vmux_job::worker::WorkerPool;
 
 use super::super::*;
 use super::Fixture;
@@ -401,10 +401,10 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let sentinel = fixture.store.paths.home().join("unrelated");
         fs::write(&sentinel, b"foreign content").unwrap();
-        fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-            BlockingPool::new("cleanup-pressure", 1, 8),
-            BlockingPool::new("unused", 0, 0),
-            BlockingPool::new("unused", 0, 0),
+        fixture.app.insert_resource(vmux_job::WorkerRuntime::new(
+            WorkerPool::new("cleanup-pressure", 1, 8),
+            WorkerPool::new("unused", 0, 0),
+            WorkerPool::new("unused", 0, 0),
         ));
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
@@ -412,7 +412,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         let held = Arc::new(Mutex::new(None));
         let captured = held.clone();
         fixture.app.add_observer(
-            move |_: On<Add<CleanupPath>>, runtime: Res<vmux_job::BlockingRuntime>| {
+            move |_: On<Add<CleanupPath>>, runtime: Res<vmux_job::WorkerRuntime>| {
                 let Some(receiver) = receiver.lock().unwrap().take() else {
                     return;
                 };

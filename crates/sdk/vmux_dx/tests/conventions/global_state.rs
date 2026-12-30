@@ -41,7 +41,7 @@ fn production_sources_do_not_add_global_mutable_state() {
 
     assert!(
         violations.is_empty(),
-        "new global mutable state (`thread_local!` or `static` holding Mutex/RwLock/RefCell/HashMap/HashSet/BTreeMap/BTreeSet/TokioRuntime/BlockingPool) is forbidden (VMX-987); store canonical state in Bevy Resources/Components:\n{}",
+        "new global mutable state (`thread_local!` or `static` holding Mutex/RwLock/RefCell/HashMap/HashSet/BTreeMap/BTreeSet/AsyncRuntime/WorkerPool) is forbidden (VMX-987); store canonical state in Bevy Resources/Components:\n{}",
         violations.join("\n")
     );
 }
@@ -64,9 +64,9 @@ fn global_state_detects_thread_local_and_mutable_statics_and_ignores_clean_and_t
         static CACHE: LazyLock<Mutex<HashMap<String, usize>>> =
             LazyLock::new(|| Mutex::new(HashMap::new()));
 
-        static RUNTIME: OnceLock<TokioRuntime> = OnceLock::new();
+        static RUNTIME: OnceLock<AsyncRuntime> = OnceLock::new();
 
-        static POOL: LazyLock<BlockingPool> = LazyLock::new(|| BlockingPool::new());
+        static POOL: LazyLock<WorkerPool> = LazyLock::new(|| WorkerPool::new());
 
         static TREE: LazyLock<RwLock<BTreeMap<u32, BTreeSet<u32>>>> =
             LazyLock::new(|| RwLock::new(BTreeMap::new()));
@@ -280,8 +280,8 @@ impl<'ast> Visit<'ast> for MutableStateTypeVisitor {
                 | "HashSet"
                 | "BTreeMap"
                 | "BTreeSet"
-                | "TokioRuntime"
-                | "BlockingPool"
+                | "AsyncRuntime"
+                | "WorkerPool"
         ) {
             self.found = true;
         }

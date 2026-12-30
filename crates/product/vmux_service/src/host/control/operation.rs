@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::control::{ControlLease, ControlReady, CredentialOutcome, CredentialReply};
-use vmux_ecs::{Revision, TokioTask};
+use vmux_ecs::{AsyncTaskHandle, Revision};
 use vmux_flag::http::Credential;
 
 use super::super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
@@ -51,7 +51,7 @@ impl bevy_app::Plugin for OperationPlugin {
 fn hello(
     mut inputs: Populated<(Entity, &ChildOf, &mut HelloInput), Without<HelloReply>>,
     mut sources: Query<(&ChildOf, &mut Epoch, &ActiveBinding), With<ControlSource>>,
-    clients: Query<(&ChildOf, &ClientPeer, &TokioTask, Has<DesktopPeer>), With<Client>>,
+    clients: Query<(&ChildOf, &ClientPeer, &AsyncTaskHandle, Has<DesktopPeer>), With<Client>>,
     policies: Query<&TrustedDesktop, With<Daemon>>,
     mut commands: Commands,
 ) {
@@ -83,7 +83,7 @@ fn hello(
             };
             if owner.parent() != daemon.parent()
                 || !ok
-                || task.is_finished()
+                || task.0.as_ref().is_none_or(|handle| handle.is_finished())
                 || peer.0.uid() != policy.uid
                 || !peer.0.verified_code()
             {
@@ -144,7 +144,7 @@ fn offer(
         (
             &ChildOf,
             &ClientPeer,
-            &TokioTask,
+            &AsyncTaskHandle,
             Has<DesktopPeer>,
             Option<&Session>,
         ),
@@ -173,7 +173,7 @@ fn offer(
             };
             if owner.parent() != daemon.parent()
                 || !ok
-                || task.is_finished()
+                || task.0.as_ref().is_none_or(|handle| handle.is_finished())
                 || peer.0.uid() != policy.uid
                 || !peer.0.verified_code()
             {
@@ -258,7 +258,7 @@ fn withdraw(
         (
             &ChildOf,
             &ClientPeer,
-            &TokioTask,
+            &AsyncTaskHandle,
             Has<DesktopPeer>,
             Option<&Session>,
         ),
@@ -291,7 +291,7 @@ fn withdraw(
             };
             if owner.parent() != daemon.parent()
                 || !ok
-                || task.is_finished()
+                || task.0.as_ref().is_none_or(|handle| handle.is_finished())
                 || peer.0.uid() != policy.uid
                 || !peer.0.verified_code()
             {

@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
-use vmux_job::blocking::{BlockingRuntime, Lane};
+use vmux_job::worker::{Lane, WorkerRuntime};
 
 use super::super::*;
 use super::fixture::CheckoutFixture;
@@ -66,7 +66,7 @@ fn checkout_lock_retry_progresses_while_the_long_io_lane_is_busy() {
         let task = fixture
             .app
             .world()
-            .resource::<BlockingRuntime>()
+            .resource::<WorkerRuntime>()
             .try_spawn(Lane::Long, None, move || {
                 entered.send(()).unwrap();
                 let _ = waiting.recv_timeout(Duration::from_secs(10));

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use vmux_ecs::{JobWake, KeyboardOwner, OperationRetained, PagePresented, PageTransition};
-use vmux_job::{BlockingRuntime, BlockingTask, Lane, SpawnError};
+use vmux_job::{Lane, SpawnError, WorkerRuntime, WorkerTask};
 
 use crate::event::GitOperationError;
 
@@ -33,13 +33,13 @@ impl Plugin for StartPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct BranchFilesTask(pub(super) BlockingTask<BranchFilesOutput>);
+pub(super) struct BranchFilesTask(pub(super) WorkerTask<BranchFilesOutput>);
 
 #[derive(Component)]
-pub(super) struct DiffTask(pub(super) BlockingTask<DiffOutput>);
+pub(super) struct DiffTask(pub(super) WorkerTask<DiffOutput>);
 
 #[derive(Component)]
-pub(super) struct OperationTask(pub(super) BlockingTask<OperationOutput>);
+pub(super) struct OperationTask(pub(super) WorkerTask<OperationOutput>);
 
 #[derive(QueryData)]
 pub(super) struct QueueOwnerData {
@@ -99,7 +99,7 @@ impl<'w, 's, J: Component>
 pub(super) struct SpawnGitTask<T, C, F> {
     pub(super) entity: Entity,
     pub(super) lane: Lane,
-    pub(super) wrap: fn(BlockingTask<T>) -> C,
+    pub(super) wrap: fn(WorkerTask<T>) -> C,
     pub(super) run: F,
 }
 
@@ -117,7 +117,7 @@ where
         }
         let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
         let result = world
-            .resource::<BlockingRuntime>()
+            .resource::<WorkerRuntime>()
             .try_spawn(self.lane, wake, self.run);
         let Ok(mut entity) = world.get_entity_mut(self.entity) else {
             return;

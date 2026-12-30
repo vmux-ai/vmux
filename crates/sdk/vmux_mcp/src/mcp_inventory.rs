@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
@@ -122,14 +122,14 @@ fn read(
             &ChildOf,
             &OperationState,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
             Has<GlobalConfigFile>,
         ),
         (
             Without<SourceDone>,
             Or<(
                 With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
+                With<WorkerTaskFailed<ReadFileOutcome>>,
             )>,
         ),
     >,
@@ -142,7 +142,7 @@ fn read(
         }
         commands
             .entity(entity)
-            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>();
+            .remove::<(ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>();
         let bytes = match (outcome, failed) {
             (Some(ReadFileOutcome(Ok(bytes))), _) => Ok(bytes.0.as_deref()),
             (Some(ReadFileOutcome(Err(error))), _) => Err(error.clone()),

@@ -1,6 +1,8 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, ShutdownBarrier, ShutdownPlugin, TaskError};
+use vmux_ecs::{
+    AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, ShutdownBarrier, ShutdownPlugin, TaskError,
+};
 
 pub use model::{
     BackupCompleted, BackupRequest, DbError, ExecuteCompleted, ExecuteRequest, Failed, FtsHit,
@@ -33,8 +35,8 @@ impl Plugin for DbPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             ShutdownPlugin,
-            IoTaskPlugin::<DbMemoryAnchor, DbError>::default(),
-            IoTaskPlugin::<Outcome, DbError>::default(),
+            AsyncIoTaskPlugin::<DbMemoryAnchor, DbError>::default(),
+            AsyncIoTaskPlugin::<Outcome, DbError>::default(),
             OpsPlugin,
         ))
         .add_message::<MigrateRequest>()
@@ -50,9 +52,9 @@ impl Plugin for DbPlugin {
             Update,
             (DbSet::Prepare, DbSet::Admit, DbSet::Dispatch)
                 .chain()
-                .before(IoTaskSet::all()),
+                .before(AsyncIoTaskSet::all()),
         )
-        .configure_sets(Update, DbSet::Collect.after(IoTaskSet::all()))
+        .configure_sets(Update, DbSet::Collect.after(AsyncIoTaskSet::all()))
         .add_systems(Update, prepare_anchors.in_set(DbSet::Prepare))
         .add_systems(
             Update,
@@ -75,7 +77,7 @@ fn prepare_anchors(
         (Entity, &Location),
         (
             Without<DbMemoryAnchor>,
-            Without<IoTask<DbMemoryAnchor, DbError>>,
+            Without<AsyncIoTask<DbMemoryAnchor, DbError>>,
             Without<TaskError<DbMemoryAnchor, DbError>>,
         ),
     >,
@@ -86,7 +88,7 @@ fn prepare_anchors(
             let target = SqliteTarget::from(location);
             commands
                 .entity(entity)
-                .insert(IoTask::<DbMemoryAnchor, DbError>::spawn(async move {
+                .insert(AsyncIoTask::<DbMemoryAnchor, DbError>::spawn(async move {
                     SqliteConnection(target).open_memory_anchor()
                 }));
         }
@@ -243,9 +245,9 @@ fn start_migrate(
         let target = SqliteTarget::from(location);
         let migrations = work.migrations.clone();
         commands.entity(entity).remove::<PendingMigrate>().insert(
-            IoTask::<Outcome, DbError>::spawn(
-                async move { SqliteMigrator(target).run(migrations) },
-            ),
+            AsyncIoTask::<Outcome, DbError>::spawn(async move {
+                SqliteMigrator(target).run(migrations)
+            }),
         );
     }
 }
@@ -285,7 +287,7 @@ fn start_execute(
         let sql = work.sql.clone();
         let params = work.params.clone();
         commands.entity(entity).remove::<PendingExecute>().insert(
-            IoTask::<Outcome, DbError>::spawn(async move {
+            AsyncIoTask::<Outcome, DbError>::spawn(async move {
                 SqliteExecutor(target).execute(&sql, &params)
             }),
         );
@@ -326,12 +328,11 @@ fn start_query(
         let target = SqliteTarget::from(location);
         let sql = work.sql.clone();
         let params = work.params.clone();
-        commands
-            .entity(entity)
-            .remove::<PendingQuery>()
-            .insert(IoTask::<Outcome, DbError>::spawn(async move {
+        commands.entity(entity).remove::<PendingQuery>().insert(
+            AsyncIoTask::<Outcome, DbError>::spawn(async move {
                 SqliteExecutor(target).query(&sql, &params)
-            }));
+            }),
+        );
     }
 }
 
@@ -371,7 +372,7 @@ fn start_fts_search(
         let query = work.query.clone();
         let limit = work.limit;
         commands.entity(entity).remove::<PendingFtsSearch>().insert(
-            IoTask::<Outcome, DbError>::spawn(async move {
+            AsyncIoTask::<Outcome, DbError>::spawn(async move {
                 SqliteFts(target).search(&table, &query, limit)
             }),
         );

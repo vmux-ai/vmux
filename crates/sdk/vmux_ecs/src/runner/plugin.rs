@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use crate::platform::runner::RunnerPlatformPlugin;
-use crate::task::{TokioRuntime, TokioRuntimePlugin};
+use crate::task::{AsyncRuntime, AsyncRuntimePlugin};
 use bevy_app::{App, Plugin};
 use tokio::runtime::Handle;
 
@@ -62,11 +62,11 @@ impl RunnerPlugin {
 impl Plugin for RunnerPlugin {
     fn build(&self, app: &mut App) {
         if let Some(handle) = &self.runtime {
-            app.add_plugins(TokioRuntimePlugin::with_handle(handle.clone()));
+            app.add_plugins(AsyncRuntimePlugin::with_handle(handle.clone()));
         } else {
-            app.add_plugins(TokioRuntimePlugin::default());
+            app.add_plugins(AsyncRuntimePlugin::default());
         }
-        let handle = app.world().resource::<TokioRuntime>().handle.clone();
+        let handle = app.world().resource::<AsyncRuntime>().handle.clone();
         let mut runner =
             HeadlessTokioRunner::new(handle).with_housekeeping_floor(self.housekeeping_floor);
         if let Some(timeout) = self.shutdown_timeout {

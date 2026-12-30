@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use crate::{
     Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure, WriteRequest,
@@ -103,11 +103,11 @@ fn receive_read(
         (
             Entity,
             Option<&mut ReadOutcome>,
-            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Option<&WorkerTaskFailed<ReadOutcome>>,
             &ReadOwner,
             Option<&ChildOf>,
         ),
-        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+        Or<(With<ReadOutcome>, With<WorkerTaskFailed<ReadOutcome>>)>,
     >,
     mut commands: Commands,
 ) -> Vec<ReadCompleted> {
@@ -115,7 +115,7 @@ fn receive_read(
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             ReadOutcome,
-            BlockingTaskFailed<ReadOutcome>,
+            WorkerTaskFailed<ReadOutcome>,
             ReadOwner,
             ReadJob,
         )>();
@@ -152,11 +152,11 @@ fn receive_write(
         (
             Entity,
             Option<&mut WriteOutcome>,
-            Option<&BlockingTaskFailed<WriteOutcome>>,
+            Option<&WorkerTaskFailed<WriteOutcome>>,
             &WriteOwner,
             Option<&ChildOf>,
         ),
-        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+        Or<(With<WriteOutcome>, With<WorkerTaskFailed<WriteOutcome>>)>,
     >,
     mut commands: Commands,
 ) -> Vec<WriteCompleted> {
@@ -164,7 +164,7 @@ fn receive_write(
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             WriteOutcome,
-            BlockingTaskFailed<WriteOutcome>,
+            WorkerTaskFailed<WriteOutcome>,
             WriteOwner,
             WriteJob,
         )>();

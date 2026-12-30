@@ -156,7 +156,7 @@ impl McpHarness {
                 SampleToolPlugin,
             ))
             .insert_state(mode);
-        app.insert_resource(vmux_ecs::TokioRuntime::from_handle(
+        app.insert_resource(vmux_ecs::AsyncRuntime::from_handle(
             runtime.handle().clone(),
         ));
         app.world_mut().spawn((

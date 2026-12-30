@@ -9,7 +9,7 @@ use vmux_ecs::{OperationBundle, Revision};
 use vmux_flag::flag::{Context, ValidContext};
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
 use super::{
@@ -34,9 +34,9 @@ fn offered(
             &OwnerChannel,
             &Captured,
             Option<&mut OfferOutcome>,
-            Option<&BlockingTaskFailed<OfferOutcome>>,
+            Option<&WorkerTaskFailed<OfferOutcome>>,
         ),
-        Or<(With<OfferOutcome>, With<BlockingTaskFailed<OfferOutcome>>)>,
+        Or<(With<OfferOutcome>, With<WorkerTaskFailed<OfferOutcome>>)>,
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
@@ -108,11 +108,11 @@ fn withdrawn(
             &OwnerChannel,
             &Captured,
             Option<&mut WithdrawOutcome>,
-            Option<&BlockingTaskFailed<WithdrawOutcome>>,
+            Option<&WorkerTaskFailed<WithdrawOutcome>>,
         ),
         Or<(
             With<WithdrawOutcome>,
-            With<BlockingTaskFailed<WithdrawOutcome>>,
+            With<WorkerTaskFailed<WithdrawOutcome>>,
         )>,
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,

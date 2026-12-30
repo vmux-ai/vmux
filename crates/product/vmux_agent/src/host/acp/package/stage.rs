@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::activation::Activation;
 use vmux_os::installer::download::RemoteArtifact;
 
@@ -55,14 +55,14 @@ fn staging(
             &Plan,
             Option<&Staging>,
             Option<&CreateStagingOutcome>,
-            Option<&BlockingTaskFailed<CreateStagingOutcome>>,
+            Option<&WorkerTaskFailed<CreateStagingOutcome>>,
             &OperationState,
         ),
         (
             With<StagingRequested>,
             Or<(
                 With<CreateStagingOutcome>,
-                With<BlockingTaskFailed<CreateStagingOutcome>>,
+                With<WorkerTaskFailed<CreateStagingOutcome>>,
             )>,
         ),
     >,
@@ -81,7 +81,7 @@ fn staging(
                     .remove::<(
                         StagingRequested,
                         CreateStagingOutcome,
-                        BlockingTaskFailed<CreateStagingOutcome>,
+                        WorkerTaskFailed<CreateStagingOutcome>,
                     )>()
                     .insert((OperationState::Failed, Prepared(Err(error.clone()))));
                 continue;
@@ -92,7 +92,7 @@ fn staging(
                     .remove::<(
                         StagingRequested,
                         CreateStagingOutcome,
-                        BlockingTaskFailed<CreateStagingOutcome>,
+                        WorkerTaskFailed<CreateStagingOutcome>,
                     )>()
                     .insert((
                         OperationState::Failed,
@@ -108,7 +108,7 @@ fn staging(
         commands.entity(entity).remove::<(
             StagingRequested,
             CreateStagingOutcome,
-            BlockingTaskFailed<CreateStagingOutcome>,
+            WorkerTaskFailed<CreateStagingOutcome>,
         )>();
         let Some(digest) = &plan.digest else {
             commands.entity(entity).insert((
@@ -143,14 +143,14 @@ fn downloaded(
             &Plan,
             &Staging,
             Option<&DownloadOutcome>,
-            Option<&BlockingTaskFailed<DownloadOutcome>>,
+            Option<&WorkerTaskFailed<DownloadOutcome>>,
             &OperationState,
         ),
         (
             With<Downloading>,
             Or<(
                 With<DownloadOutcome>,
-                With<BlockingTaskFailed<DownloadOutcome>>,
+                With<WorkerTaskFailed<DownloadOutcome>>,
             )>,
         ),
     >,
@@ -163,7 +163,7 @@ fn downloaded(
         commands.entity(entity).remove::<(
             Downloading,
             DownloadOutcome,
-            BlockingTaskFailed<DownloadOutcome>,
+            WorkerTaskFailed<DownloadOutcome>,
         )>();
         match (outcome, failed) {
             (Some(DownloadOutcome(Ok(()))), _) => {
@@ -200,15 +200,12 @@ fn extracted(
             &Plan,
             &Staging,
             Option<&ExtractOutcome>,
-            Option<&BlockingTaskFailed<ExtractOutcome>>,
+            Option<&WorkerTaskFailed<ExtractOutcome>>,
             &OperationState,
         ),
         (
             With<Extracting>,
-            Or<(
-                With<ExtractOutcome>,
-                With<BlockingTaskFailed<ExtractOutcome>>,
-            )>,
+            Or<(With<ExtractOutcome>, With<WorkerTaskFailed<ExtractOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -217,11 +214,9 @@ fn extracted(
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<(
-            Extracting,
-            ExtractOutcome,
-            BlockingTaskFailed<ExtractOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Extracting, ExtractOutcome, WorkerTaskFailed<ExtractOutcome>)>();
         match (outcome, failed) {
             (Some(ExtractOutcome(Ok(()))), _) => {}
             (Some(ExtractOutcome(Err(error))), _) => {
@@ -261,14 +256,14 @@ fn executable(
         (
             Entity,
             Option<&MakeExecutableOutcome>,
-            Option<&BlockingTaskFailed<MakeExecutableOutcome>>,
+            Option<&WorkerTaskFailed<MakeExecutableOutcome>>,
             &OperationState,
         ),
         (
             With<Executing>,
             Or<(
                 With<MakeExecutableOutcome>,
-                With<BlockingTaskFailed<MakeExecutableOutcome>>,
+                With<WorkerTaskFailed<MakeExecutableOutcome>>,
             )>,
         ),
     >,
@@ -289,7 +284,7 @@ fn executable(
             .entity(entity)
             .remove::<(
                 MakeExecutableOutcome,
-                BlockingTaskFailed<MakeExecutableOutcome>,
+                WorkerTaskFailed<MakeExecutableOutcome>,
             )>()
             .insert((Observed, OperationState::Succeeded));
     }
@@ -351,14 +346,14 @@ fn receipted(
             &Plan,
             &Staging,
             Option<&WriteReceiptOutcome>,
-            Option<&BlockingTaskFailed<WriteReceiptOutcome>>,
+            Option<&WorkerTaskFailed<WriteReceiptOutcome>>,
             &OperationState,
         ),
         (
             With<ArtifactReceipt>,
             Or<(
                 With<WriteReceiptOutcome>,
-                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+                With<WorkerTaskFailed<WriteReceiptOutcome>>,
             )>,
         ),
     >,
@@ -373,7 +368,7 @@ fn receipted(
             .remove::<(
                 ArtifactReceipt,
                 WriteReceiptOutcome,
-                BlockingTaskFailed<WriteReceiptOutcome>,
+                WorkerTaskFailed<WriteReceiptOutcome>,
             )>()
             .insert(ArtifactWritten);
         match (outcome, failed) {

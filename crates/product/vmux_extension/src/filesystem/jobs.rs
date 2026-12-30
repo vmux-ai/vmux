@@ -2,8 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::core::{CleanupRequest, LoadRequest, Ticket, WriteTaskRequest};
@@ -16,10 +15,10 @@ pub(super) struct FilesystemJobsPlugin;
 impl Plugin for FilesystemJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReadOutcome>::default(),
-            BlockingTaskPlugin::<WriteOutcome>::default(),
-            BlockingTaskPlugin::<CleanupOutcome>::default(),
-            BlockingTaskPlugin::<MaterializeOutcome>::default(),
+            WorkerTaskPlugin::<ReadOutcome>::default(),
+            WorkerTaskPlugin::<WriteOutcome>::default(),
+            WorkerTaskPlugin::<CleanupOutcome>::default(),
+            WorkerTaskPlugin::<MaterializeOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -103,10 +102,10 @@ fn submit_reads(
             With<Operation>,
             With<Executing>,
             With<PendingSubmission>,
-            Without<BlockingTaskRunning<ReadOutcome>>,
+            Without<WorkerTaskRunning<ReadOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -115,7 +114,7 @@ fn submit_reads(
             continue;
         }
         let directory = job.directory.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -140,10 +139,10 @@ fn submit_writes(
             With<Operation>,
             With<Executing>,
             With<PendingSubmission>,
-            Without<BlockingTaskRunning<WriteOutcome>>,
+            Without<WorkerTaskRunning<WriteOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -153,7 +152,7 @@ fn submit_writes(
         }
         let directory = job.directory.clone();
         let snapshot = job.request.snapshot.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -178,10 +177,10 @@ fn submit_cleanups(
             With<Operation>,
             With<Executing>,
             With<PendingSubmission>,
-            Without<BlockingTaskRunning<CleanupOutcome>>,
+            Without<WorkerTaskRunning<CleanupOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -191,7 +190,7 @@ fn submit_cleanups(
         }
         let directory = job.directory.clone();
         let request = job.request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -216,10 +215,10 @@ fn submit_materializations(
             With<Operation>,
             With<Executing>,
             With<PendingSubmission>,
-            Without<BlockingTaskRunning<MaterializeOutcome>>,
+            Without<WorkerTaskRunning<MaterializeOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -229,7 +228,7 @@ fn submit_materializations(
         }
         let directory = job.directory.clone();
         let request = job.request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

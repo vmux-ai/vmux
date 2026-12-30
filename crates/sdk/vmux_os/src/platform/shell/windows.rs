@@ -4,7 +4,7 @@ use std::process::Command;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobSet, JobWake, Lane};
+use vmux_job::{JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskSpawned};
 
 use super::IdleShellOperation;
 use crate::shell::{
@@ -32,7 +32,7 @@ impl From<&PendingOpenExternal> for Command {
 
 fn submit_open_external(
     pending: Query<(Entity, &PendingOpenExternal, &OperationState), IdleShellOperation>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -43,7 +43,7 @@ fn submit_open_external(
         let mut command = Command::from(request);
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -83,7 +83,7 @@ fn submit_open_external(
 
 fn submit_reveal_path(
     pending: Query<(Entity, &PendingRevealPath, &OperationState), IdleShellOperation>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -94,7 +94,7 @@ fn submit_reveal_path(
         let path = request.path.clone();
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -136,7 +136,7 @@ fn submit_reveal_path(
 
 fn submit_trash_path(
     pending: Query<(Entity, &PendingTrashPath, &OperationState), IdleShellOperation>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -147,7 +147,7 @@ fn submit_trash_path(
         let path = request.path.clone();
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let outcome = if dry_run {
                 match forced_error {
                     Some(error) => Err(error),

@@ -8,7 +8,7 @@ use vmux_contract::session::AgentId;
 use vmux_ecs::{
     Active, BaseRevision, Cwd, EntityTarget, Operation, OperationBundle, OperationState, Revision,
 };
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::codec::{Codec, Content};
 use super::jobs::{
@@ -179,11 +179,11 @@ fn finish(
             &EntityTarget<File>,
             &BaseRevision,
             Option<&mut FileIoOutcome>,
-            Option<&BlockingTaskFailed<FileIoOutcome>>,
+            Option<&WorkerTaskFailed<FileIoOutcome>>,
             &ExpectedOwner,
             Option<&ChildOf>,
         ),
-        Or<(With<FileIoOutcome>, With<BlockingTaskFailed<FileIoOutcome>>)>,
+        Or<(With<FileIoOutcome>, With<WorkerTaskFailed<FileIoOutcome>>)>,
     >,
     mut loaded: MessageWriter<Loaded>,
     mut saved: MessageWriter<Saved>,
@@ -255,7 +255,7 @@ fn finish(
         }
         commands
             .entity(operation)
-            .remove::<(FileIoOutcome, BlockingTaskFailed<FileIoOutcome>)>();
+            .remove::<(FileIoOutcome, WorkerTaskFailed<FileIoOutcome>)>();
     }
 }
 
@@ -264,13 +264,13 @@ fn finish_scope(
         (
             Entity,
             Option<&mut ScopeResolveOutcome>,
-            Option<&BlockingTaskFailed<ScopeResolveOutcome>>,
+            Option<&WorkerTaskFailed<ScopeResolveOutcome>>,
         ),
         (
             With<PendingScope>,
             Or<(
                 With<ScopeResolveOutcome>,
-                With<BlockingTaskFailed<ScopeResolveOutcome>>,
+                With<WorkerTaskFailed<ScopeResolveOutcome>>,
             )>,
         ),
     >,
@@ -310,7 +310,7 @@ fn finish_scope(
         }
         commands
             .entity(operation)
-            .remove::<(ScopeResolveOutcome, BlockingTaskFailed<ScopeResolveOutcome>)>();
+            .remove::<(ScopeResolveOutcome, WorkerTaskFailed<ScopeResolveOutcome>)>();
     }
 }
 

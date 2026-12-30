@@ -8,7 +8,7 @@ use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order};
-use vmux_job::{BlockingTaskPlugin, JobSet};
+use vmux_job::{JobSet, WorkerTaskPlugin};
 
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
@@ -34,7 +34,7 @@ impl bevy_app::Plugin for RepositorySelectionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ProcessEnvironment>()
             .add_plugins((
-                BlockingTaskPlugin::<scan::ReadOutcome>::default(),
+                WorkerTaskPlugin::<scan::ReadOutcome>::default(),
                 scan::ScanPlugin,
             ))
             .add_systems(PreStartup, ensure_job_wake)

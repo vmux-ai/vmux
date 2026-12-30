@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Entity 只是一个 ID（标签、笔记或任务），
 fw-ecs-layer-systems-title = 2. 行为：System 与 Observer
 fw-ecs-layer-systems-body = 按可预测顺序（`SystemSet`）查询并更新状态的普通 Rust 函数；所有业务逻辑与流转都在这里，绝不放进数据结构中。
 fw-ecs-layer-driver-title = 3. 极薄句柄 `Resource` 与异步 I/O
-fw-ecs-layer-driver-body = 将外部 OS 或三方库句柄保存在极薄的 `Resource` / `Component` 类型中，由私有 System 直接修改；异步或阻塞 I/O 直接通过 `IoTask` / `TokioTask` / `JobPlugin` 启动，外部回调通过 `ChannelSender` + `Waker` 推入 ECS。
+fw-ecs-layer-driver-body = 将外部 OS 或三方库句柄保存在极薄的 `Resource` / `Component` 类型中，由私有 System 直接修改；异步或阻塞 I/O 直接通过 `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` 启动，外部回调通过 `ChannelSender` + `Waker` 推入 ECS。
 fw-ipc-state-title = `#[ui_state]` 快照与增量补丁
 fw-ipc-state-body = 只需给普通 Rust 结构体加上 `#[ui_state]`。状态更新时 Vmux 自动只推送变更到界面，重载视图也会自动重新同步。
 fw-ipc-event-title = `#[ui_event]` 类型化用户意图
@@ -703,7 +703,7 @@ fw-host-portable-body = 无论主机运行在个人电脑还是云端容器，�
 fw-host-transport-title = 类型安全的加密传输
 fw-host-transport-body = 本机走进程内 IPC，跨设备走端到端加密 QUIC 或 WebSocket，共享同一套类型契约。
 fw-ecs-rule-title = 为什么要分离状态与行为？
-fw-ecs-rule-body = Entity + Component = 状态；System = 行为。`Component`、`Resource`、`Message`、`Event` 结构体只保存纯数据或极薄外部句柄——没有固有 `impl` 方法，也不另设 driver 层。System 负责状态迁移、更新句柄并直接启动 `IoTask` / `TokioTask`，同步辅助逻辑放在 `#[derive(SystemParam)]` 中。
+fw-ecs-rule-body = Entity + Component = 状态；System = 行为。`Component`、`Resource`、`Message`、`Event` 结构体只保存纯数据或极薄外部句柄——没有固有 `impl` 方法，也不另设 driver 层。System 负责状态迁移、更新句柄并直接启动 `AsyncIoTask` / `AsyncTaskHandle`，同步辅助逻辑放在 `#[derive(SystemParam)]` 中。
 fw-state-rule-title = 响应式运行与 UI 组件规范
 fw-state-rule-body = 宿主按事件响应式唤醒（禁用 `UpdateMode::Continuous`），时间统一通过 `Clock` 读取，让 `Clock::fake()` 保证测试确定性。凡返回 `Element` 的 Dioxus 视图都必须是带自有 props 的 PascalCase `#[component]`。
 fw-review-title = 代码评审速查表
@@ -714,7 +714,7 @@ fw-review-r1-expect = 纯数据 `Component` / `Resource` / `Message`（转换用
 fw-review-r1-avoid = 给 ECS 数据类型写固有 `impl` 方法或内嵌注册表
 fw-review-r2-expect = 私有 `fn` 系统按阶段 `SystemSet` 用 `.chain()` 编排 + `#[derive(SystemParam)]`
 fw-review-r2-avoid = 导出 `pub fn` 系统或冗长的无类型 `.chain()` 元组
-fw-review-r3-expect = 将外部句柄保存在由私有 System 直接修改的极薄 `Resource` / `Component` 中；直接启动 `IoTask` / `TokioTask` / `JobPlugin`，外部回调经由 `ChannelSender` + `Waker` 路由
+fw-review-r3-expect = 将外部句柄保存在由私有 System 直接修改的极薄 `Resource` / `Component` 中；直接启动 `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin`，外部回调经由 `ChannelSender` + `Waker` 路由
 fw-review-r3-avoid = 将普通 Rust 调用包装成 driver 结构体、带状态的 driver 或未受管的 `std::thread::spawn`
 fw-review-r4-expect = 单向 `#[ui_state]`、带权限校验的 `#[ui_event]`、版本号驱动的一次性效果
 fw-review-r4-avoid = UI 直接修改宿主状态或普通 `fn() -> Element` 辅助函数

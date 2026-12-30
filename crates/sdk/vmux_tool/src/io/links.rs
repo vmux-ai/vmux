@@ -12,9 +12,7 @@ use directory::{
 };
 use paths::{LinkMatch, LinkPaths, RelativeLink};
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{
@@ -31,9 +29,9 @@ pub(super) struct LinksIoPlugin;
 impl Plugin for LinksIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<CleanupPathOutcome>::default(),
-            BlockingTaskPlugin::<LinkPathOutcome>::default(),
-            BlockingTaskPlugin::<UnlinkPathOutcome>::default(),
+            WorkerTaskPlugin::<CleanupPathOutcome>::default(),
+            WorkerTaskPlugin::<LinkPathOutcome>::default(),
+            WorkerTaskPlugin::<UnlinkPathOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -275,7 +273,7 @@ pub struct CleanupPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_cleanup(
     pending: Query<PendingIoData<CleanupPath>, PendingIoFilter<CleanupPathOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -288,7 +286,7 @@ fn submit_cleanup(
             continue;
         }
         let receipt = job.receipt.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -327,7 +325,7 @@ pub struct LinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_create(
     pending: Query<PendingIoData<LinkPath>, PendingIoFilter<LinkPathOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -340,7 +338,7 @@ fn submit_create(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -438,7 +436,7 @@ pub struct UnlinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_remove(
     pending: Query<PendingIoData<UnlinkPath>, PendingIoFilter<UnlinkPathOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -451,7 +449,7 @@ fn submit_remove(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

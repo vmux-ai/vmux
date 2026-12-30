@@ -6,7 +6,7 @@ use bevy_ecs::schedule::common_conditions::not;
 use vmux_ecs::Uuid as Id;
 use vmux_ecs::time::DeadlineReached;
 use vmux_flag::Definition;
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_job::{WorkerTaskFailed, WorkerTaskRunning};
 use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 
 pub(super) use super::settlement_jobs::{
@@ -228,13 +228,13 @@ fn receive_ack(
         (
             Entity,
             Option<&mut AcknowledgeOutcome>,
-            Option<&BlockingTaskFailed<AcknowledgeOutcome>>,
+            Option<&WorkerTaskFailed<AcknowledgeOutcome>>,
             &TaskOwner<AcknowledgeOutcome>,
             Option<&ChildOf>,
         ),
         Or<(
             With<AcknowledgeOutcome>,
-            With<BlockingTaskFailed<AcknowledgeOutcome>>,
+            With<WorkerTaskFailed<AcknowledgeOutcome>>,
         )>,
     >,
     requests: Query<&Origin, With<Outbound>>,
@@ -247,7 +247,7 @@ fn receive_ack(
         if owner.0 != parent.map(ChildOf::parent) {
             commands.entity(entity).remove::<(
                 AcknowledgeOutcome,
-                BlockingTaskFailed<AcknowledgeOutcome>,
+                WorkerTaskFailed<AcknowledgeOutcome>,
                 TaskOwner<AcknowledgeOutcome>,
                 PendingAcknowledge,
             )>();
@@ -295,7 +295,7 @@ fn receive_ack(
                 .entity(entity)
                 .remove::<(
                     AcknowledgeOutcome,
-                    BlockingTaskFailed<AcknowledgeOutcome>,
+                    WorkerTaskFailed<AcknowledgeOutcome>,
                     TaskOwner<AcknowledgeOutcome>,
                     PendingAcknowledge,
                 )>()
@@ -309,13 +309,13 @@ fn receive_conflict(
         (
             Entity,
             Option<&mut SaveConflictOutcome>,
-            Option<&BlockingTaskFailed<SaveConflictOutcome>>,
+            Option<&WorkerTaskFailed<SaveConflictOutcome>>,
             &TaskOwner<SaveConflictOutcome>,
             Option<&ChildOf>,
         ),
         Or<(
             With<SaveConflictOutcome>,
-            With<BlockingTaskFailed<SaveConflictOutcome>>,
+            With<WorkerTaskFailed<SaveConflictOutcome>>,
         )>,
     >,
     attempts: Query<&Attempts>,
@@ -325,7 +325,7 @@ fn receive_conflict(
         if owner.0 != parent.map(ChildOf::parent) {
             commands.entity(entity).remove::<(
                 SaveConflictOutcome,
-                BlockingTaskFailed<SaveConflictOutcome>,
+                WorkerTaskFailed<SaveConflictOutcome>,
                 TaskOwner<SaveConflictOutcome>,
                 PendingSaveConflict,
             )>();
@@ -339,7 +339,7 @@ fn receive_conflict(
         let mut target = commands.entity(entity);
         target.remove::<(
             SaveConflictOutcome,
-            BlockingTaskFailed<SaveConflictOutcome>,
+            WorkerTaskFailed<SaveConflictOutcome>,
             TaskOwner<SaveConflictOutcome>,
             PendingSaveConflict,
         )>();
@@ -369,7 +369,7 @@ fn retry_ack(
             With<Acknowledge>,
             With<Busy>,
             Without<PendingAcknowledge>,
-            Without<BlockingTaskRunning<AcknowledgeOutcome>>,
+            Without<WorkerTaskRunning<AcknowledgeOutcome>>,
             Without<Delayed>,
             Without<Pause>,
         ),
@@ -390,7 +390,7 @@ fn retry_conflict(
             With<SaveConflict>,
             With<Busy>,
             Without<PendingSaveConflict>,
-            Without<BlockingTaskRunning<SaveConflictOutcome>>,
+            Without<WorkerTaskRunning<SaveConflictOutcome>>,
             Without<Delayed>,
             Without<Pause>,
         ),

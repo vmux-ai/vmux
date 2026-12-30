@@ -4,8 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use super::model::{CrashReport, CrashReportFormat, CrashReportSummary};
@@ -15,9 +14,9 @@ pub(super) struct CrashJobsPlugin;
 impl Plugin for CrashJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<WriteReportOutcome>::default(),
-            BlockingTaskPlugin::<ScanReportsOutcome>::default(),
-            BlockingTaskPlugin::<PurgeReportsOutcome>::default(),
+            WorkerTaskPlugin::<WriteReportOutcome>::default(),
+            WorkerTaskPlugin::<ScanReportsOutcome>::default(),
+            WorkerTaskPlugin::<PurgeReportsOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -88,10 +87,10 @@ fn submit_write(
         (Entity, &WriteReportJob, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<WriteReportOutcome>>,
+            Without<WorkerTaskRunning<WriteReportOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -100,7 +99,7 @@ fn submit_write(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -123,10 +122,10 @@ fn submit_scan(
         (Entity, &ScanReportsJob, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ScanReportsOutcome>>,
+            Without<WorkerTaskRunning<ScanReportsOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -135,7 +134,7 @@ fn submit_scan(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -158,10 +157,10 @@ fn submit_purge(
         (Entity, &PurgeReportsJob, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<PurgeReportsOutcome>>,
+            Without<WorkerTaskRunning<PurgeReportsOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -170,7 +169,7 @@ fn submit_purge(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
