@@ -143,40 +143,6 @@ struct FocusPaneRequest {
     pane: String,
 }
 
-#[derive(Clone, Copy)]
-struct CurrentFocus {
-    tab: Option<Entity>,
-    pane: Option<Entity>,
-    stack: Option<Entity>,
-}
-
-impl CurrentFocus {
-    fn of(focus: &crate::active_pane::ActiveStack) -> Self {
-        Self {
-            tab: focus.tab,
-            pane: focus.pane,
-            stack: focus.stack,
-        }
-    }
-
-    fn preserve_in(self, snapshot: &mut LayoutSnapshot) {
-        snapshot.focused = Focus {
-            tab: self.id(crate::protocol::NodeKind::Tab, self.tab),
-            pane: self.id(crate::protocol::NodeKind::Pane, self.pane),
-            stack: self.id(crate::protocol::NodeKind::Stack, self.stack),
-        };
-        if let Some(tab) = snapshot.focused.tab.as_deref() {
-            for item in &mut snapshot.tabs {
-                item.is_active = item.id.as_deref() == Some(tab);
-            }
-        }
-    }
-
-    fn id(self, kind: crate::protocol::NodeKind, entity: Option<Entity>) -> Option<String> {
-        entity.map(|entity| kind.id(entity.to_bits()))
-    }
-}
-
 fn request_focus(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentFocusPane>>,
     mut focus: MessageWriter<FocusPaneRequest>,
@@ -256,7 +222,10 @@ fn select_tab(
         };
         let result = match resolved_index {
             Ok(index) => {
-                focus.write(crate::tab::FocusRequest::index(usize::from(index - 1)));
+                focus.write(crate::tab::FocusRequest {
+                    kind: crate::tab::TabFocus::Index,
+                    index: Some(usize::from(index - 1)),
+                });
                 AgentCommandResult::Ok
             }
             Err(error) => AgentCommandResult::Error(error),
@@ -273,7 +242,22 @@ fn update(
     for request in requests.read() {
         let mut snapshot = request.payload.layout.clone();
         if request.origin.is_agent() {
-            CurrentFocus::of(&focus).preserve_in(&mut snapshot);
+            snapshot.focused = Focus {
+                tab: focus
+                    .tab
+                    .map(|entity| crate::protocol::NodeKind::Tab.id(entity.to_bits())),
+                pane: focus
+                    .pane
+                    .map(|entity| crate::protocol::NodeKind::Pane.id(entity.to_bits())),
+                stack: focus
+                    .stack
+                    .map(|entity| crate::protocol::NodeKind::Stack.id(entity.to_bits())),
+            };
+            if let Some(tab) = snapshot.focused.tab.as_deref() {
+                for item in &mut snapshot.tabs {
+                    item.is_active = item.id.as_deref() == Some(tab);
+                }
+            }
         }
         apply.write(crate::apply::LayoutApplyRequest {
             request_id: request.reply.request_id.0,

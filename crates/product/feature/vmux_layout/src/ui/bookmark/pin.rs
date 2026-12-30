@@ -1,3 +1,4 @@
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::bookmark::{
     BookmarkMenuPinRequest, BookmarkOpenRequest, BookmarkRemoveRequest, BookmarkRow,
@@ -14,7 +15,7 @@ use super::{BookmarkContextMenu, SideSheetContextMenuContent};
 
 #[component]
 pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
-    let drag_state: Signal<Option<BookmarkDragState>> = use_context();
+    let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let url_open = row.metadata.url.clone();
     let uuid_unpin = row.uuid.clone();
     let drop_target = BookmarkDragTarget::Pin {
@@ -22,8 +23,9 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
         index,
     };
     let leave_target = drop_target.clone();
-    let targeted = drop_target.is_targeted(drag_state);
-    let visual = PinDragVisual::resolve(drag_state().as_ref(), &row.uuid, index);
+    let targeted =
+        drag_state().is_some_and(|drag| drag.active && drag.target.as_ref() == Some(&drop_target));
+    let visual = PinDragVisual::from((drag_state().as_ref(), row.uuid.as_str(), index));
     let drag_item = BookmarkDragItem::Pin {
         uuid: row.uuid.clone(),
         source_index: index,
@@ -31,8 +33,22 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
     rsx! {
         div {
             class: "relative h-9 w-9",
-            onpointerenter: move |_| drop_target.clone().set(drag_state),
-            onpointerleave: move |_| leave_target.clear(drag_state),
+            onpointerenter: move |_| {
+                if let Some(mut drag) = drag_state()
+                    && drag.target.as_ref() != Some(&drop_target)
+                {
+                    drag.target = Some(drop_target.clone());
+                    drag_state.set(Some(drag));
+                }
+            },
+            onpointerleave: move |_| {
+                if let Some(mut drag) = drag_state()
+                    && drag.target.as_ref() == Some(&leave_target)
+                {
+                    drag.target = None;
+                    drag_state.set(Some(drag));
+                }
+            },
             if targeted {
                 div { class: "pointer-events-none absolute inset-0 z-10 rounded-md ring-2 ring-primary/70" }
             }
@@ -48,9 +64,20 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         "data-bookmark-drag-source": "true",
                         onpointerdown: {
                             let item = drag_item.clone();
-                            move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
+                            move |event: Event<PointerData>| {
+                                if event.trigger_button() != Some(MouseButton::Primary) {
+                                    return;
+                                }
+                                event.prevent_default();
+                                let coordinates = event.client_coordinates();
+                                drag_state.set(Some(BookmarkDragState::from((
+                                    item.clone(),
+                                    coordinates.x,
+                                    coordinates.y,
+                                ))));
+                            }
                         },
-                        style: "{visual.style()}",
+                        style: "{visual}",
                         class: if visual.dragging {
                             "absolute inset-0 flex cursor-grabbing select-none items-center justify-center rounded-md bg-card shadow-sm ring-1 ring-inset ring-border"
                         } else if active {
@@ -61,7 +88,7 @@ pub(super) fn PinTile(row: BookmarkRow, index: usize, active: bool) -> Element {
                         onclick: {
                             let u = url_open.clone();
                             move |event| {
-                                if BookmarkDragState::blocks_click(drag_state) {
+                                if drag_state().is_some_and(|drag| drag.active) {
                                     event.prevent_default();
                                     event.stop_propagation();
                                     return;

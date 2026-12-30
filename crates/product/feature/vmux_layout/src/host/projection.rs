@@ -5,9 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use vmux_api::bookmark::{
-    BookmarkFolderChoice, BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent,
-};
+use vmux_api::bookmark::{BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent};
 use vmux_api::remote::{RemoteProjectionSet, UiRemote};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_contract::address::AddressProjectionSet;
@@ -250,128 +248,104 @@ fn publish_browser_modal(
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct BookmarkUiBuilder {
-    folders: Vec<BookmarkFolderRow>,
-    choices: Vec<BookmarkFolderChoice>,
-    rows: Vec<BookmarkTreeState>,
-    visited: HashSet<String>,
-}
-
-impl BookmarkUiBuilder {
-    fn build(bookmarks: &BookmarkStateEvent, active_page: Option<&StackNode>) -> BookmarkUiState {
+impl From<(&BookmarkStateEvent, Option<&StackNode>)> for BookmarkUiProjection {
+    fn from((bookmarks, active_page): (&BookmarkStateEvent, Option<&StackNode>)) -> Self {
         let active_route = active_page.and_then(|page| vmux_api::VmuxRoute::parse(&page.url));
-        let mut pins = Vec::with_capacity(bookmarks.pins.len());
-        for row in &bookmarks.pins {
-            let active = active_route.as_ref().is_some_and(|active| {
-                vmux_api::VmuxRoute::parse(&row.metadata.url)
-                    .is_some_and(|pin| active.same_page(&pin))
-            });
-            pins.push(BookmarkPinState {
+        let pins = bookmarks
+            .pins
+            .iter()
+            .map(|row| BookmarkPinState {
                 row: row.clone(),
-                active,
-            });
-        }
-
-        let mut folders = Vec::new();
-        for node in &bookmarks.roots {
-            if let BookmarkNode::Folder(folder) = node {
-                folders.push(folder.clone());
-            }
-        }
-        let mut builder = Self {
-            folders,
-            choices: bookmarks.folders.clone(),
-            rows: Vec::new(),
-            visited: HashSet::new(),
-        };
-        for node in bookmarks.roots.clone() {
+                active: active_route.as_ref().is_some_and(|active| {
+                    vmux_api::VmuxRoute::parse(&row.metadata.url)
+                        .is_some_and(|pin| active.same_page(&pin))
+                }),
+            })
+            .collect();
+        let all_folders: Vec<_> = bookmarks
+            .roots
+            .iter()
+            .filter_map(|n| match n {
+                BookmarkNode::Folder(folder) => Some(folder),
+                BookmarkNode::Entry(_) => None,
+            })
+            .collect();
+        let (mut rows, mut visited, mut stack) = (
+            Vec::new(),
+            HashSet::new(),
+            Vec::<(Option<&str>, u32, Result<&BookmarkFolderRow, &BookmarkRow>)>::new(),
+        );
+        for node in bookmarks.roots.iter().rev() {
             match node {
-                BookmarkNode::Folder(folder) if folder.parent.is_none() => {
-                    builder.append_folder(folder, 0);
-                }
-                BookmarkNode::Entry(row) => builder.append_entry(row, None, 0),
+                BookmarkNode::Folder(f) if f.parent.is_none() => stack.push((None, 0, Ok(f))),
+                BookmarkNode::Entry(row) => stack.push((None, 0, Err(row))),
                 BookmarkNode::Folder(_) => {}
             }
         }
-
-        BookmarkUiState {
+        while let Some((parent, depth, item)) = stack.pop() {
+            match item {
+                Ok(folder) => {
+                    if !visited.insert(folder.uuid.as_str()) {
+                        continue;
+                    }
+                    let children: Vec<_> = all_folders
+                        .iter()
+                        .copied()
+                        .filter(|c| c.parent.as_deref() == Some(folder.uuid.as_str()))
+                        .collect();
+                    let move_targets = bookmarks
+                        .folders
+                        .iter()
+                        .filter(|t| t.uuid != folder.uuid && !t.ancestors.contains(&folder.uuid))
+                        .cloned()
+                        .collect();
+                    rows.push(BookmarkTreeState::Folder(BookmarkFolderState {
+                        uuid: folder.uuid.clone(),
+                        name: folder.name.clone(),
+                        collapsed: folder.collapsed,
+                        depth,
+                        child_count: children.len().saturating_add(folder.children.len()) as u32,
+                        move_to_root: folder.parent.is_some(),
+                        move_targets,
+                    }));
+                    if folder.collapsed {
+                        continue;
+                    }
+                    let next = depth.saturating_add(1);
+                    for row in folder.children.iter().rev() {
+                        stack.push((Some(folder.uuid.as_str()), next, Err(row)));
+                    }
+                    for child in children.into_iter().rev() {
+                        stack.push((Some(folder.uuid.as_str()), next, Ok(child)));
+                    }
+                }
+                Err(row) => {
+                    let move_targets = bookmarks
+                        .folders
+                        .iter()
+                        .filter(|t| Some(t.uuid.as_str()) != parent)
+                        .cloned()
+                        .collect();
+                    rows.push(BookmarkTreeState::Entry(BookmarkEntryState {
+                        row: row.clone(),
+                        depth,
+                        move_to_root: parent.is_some(),
+                        move_targets,
+                    }));
+                }
+            }
+        }
+        Self(BookmarkUiState {
             pins,
-            rows: builder.rows,
+            rows,
             folders: bookmarks.folders.clone(),
-            active_page: active_page.map(|page| PageMetadata {
-                title: page.title.clone(),
-                url: page.url.clone(),
-                icon: page.icon.clone(),
-                bg_color: page.bg_color.clone(),
+            active_page: active_page.map(|p| PageMetadata {
+                title: p.title.clone(),
+                url: p.url.clone(),
+                icon: p.icon.clone(),
+                bg_color: p.bg_color.clone(),
             }),
-        }
-    }
-
-    fn append_folder(&mut self, folder: BookmarkFolderRow, depth: u32) {
-        if !self.visited.insert(folder.uuid.clone()) {
-            return;
-        }
-        let mut child_folders = Vec::new();
-        for candidate in &self.folders {
-            if candidate.parent.as_deref() == Some(folder.uuid.as_str()) {
-                child_folders.push(candidate.clone());
-            }
-        }
-        let child_count = child_folders.len().saturating_add(folder.children.len()) as u32;
-        let move_targets = self.folder_move_targets(&folder.uuid);
-        self.rows
-            .push(BookmarkTreeState::Folder(BookmarkFolderState {
-                uuid: folder.uuid.clone(),
-                name: folder.name.clone(),
-                collapsed: folder.collapsed,
-                depth,
-                child_count,
-                move_to_root: folder.parent.is_some(),
-                move_targets,
-            }));
-        if folder.collapsed {
-            return;
-        }
-        let child_depth = depth.saturating_add(1);
-        for child in child_folders {
-            self.append_folder(child, child_depth);
-        }
-        for row in folder.children {
-            self.append_entry(row, Some(folder.uuid.clone()), child_depth);
-        }
-    }
-
-    fn append_entry(&mut self, row: BookmarkRow, folder: Option<String>, depth: u32) {
-        let move_targets = self.entry_move_targets(folder.as_deref());
-        self.rows.push(BookmarkTreeState::Entry(BookmarkEntryState {
-            row,
-            depth,
-            move_to_root: folder.is_some(),
-            move_targets,
-        }));
-    }
-
-    fn folder_move_targets(&self, uuid: &str) -> Vec<BookmarkFolderChoice> {
-        let mut targets = Vec::new();
-        for target in &self.choices {
-            if target.uuid == uuid || target.ancestors.iter().any(|ancestor| ancestor == uuid) {
-                continue;
-            }
-            targets.push(target.clone());
-        }
-        targets
-    }
-
-    fn entry_move_targets(&self, folder: Option<&str>) -> Vec<BookmarkFolderChoice> {
-        let mut targets = Vec::new();
-        for target in &self.choices {
-            if Some(target.uuid.as_str()) == folder {
-                continue;
-            }
-            targets.push(target.clone());
-        }
-        targets
+        })
     }
 }
 
@@ -501,7 +475,7 @@ fn project_bookmark_ui(
     for (entity, bookmarks, side_sheet, current) in &layouts {
         let bookmarks = bookmarks.map(|projection| &projection.0).unwrap_or(&empty);
         let active_page = side_sheet.and_then(|projection| projection.state.active_page.as_ref());
-        let next = BookmarkUiProjection(BookmarkUiBuilder::build(bookmarks, active_page));
+        let next = BookmarkUiProjection::from((bookmarks, active_page));
         if current == Some(&next) {
             continue;
         }

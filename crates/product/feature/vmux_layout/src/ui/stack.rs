@@ -1,3 +1,4 @@
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
@@ -20,7 +21,7 @@ use crate::event::StackNode;
 
 #[component]
 pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
-    let drag_state: Signal<Option<BookmarkDragState>> = use_context();
+    let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let layout = LayoutUi::current();
     let folders = layout.use_selector(|state| state.bookmarks.folders.clone())();
     let is_active = stack.is_active;
@@ -38,18 +39,18 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let bookmark_metadata = metadata.clone();
     let pin_metadata = metadata;
     let pin_index = 1 + folders.len();
-    let display_title = StackDisplayTitle(&stack).resolve();
+    let display_title = StackDisplayTitle::from(&stack).0;
     let close_title = translate("layout-close-stack");
 
     let title_class = if is_active {
         format!(
             "min-w-0 flex-1 {} text-ui font-medium text-foreground",
-            StackTitle(&display_title).truncate_class()
+            StackTitle::from(display_title.as_str()).0
         )
     } else {
         format!(
             "min-w-0 flex-1 {} text-ui",
-            StackTitle(&display_title).truncate_class()
+            StackTitle::from(display_title.as_str()).0
         )
     };
 
@@ -60,7 +61,18 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                     "data-bookmark-drag-source": "true",
                     onpointerdown: {
                         let item = drag_item.clone();
-                        move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
+                        move |event: Event<PointerData>| {
+                            if event.trigger_button() != Some(MouseButton::Primary) {
+                                return;
+                            }
+                            event.prevent_default();
+                            let coordinates = event.client_coordinates();
+                            drag_state.set(Some(BookmarkDragState::from((
+                                item.clone(),
+                                coordinates.x,
+                                coordinates.y,
+                            ))));
+                        }
                     },
                     id: "sidesheet-stack-{pane_id}-{stack_id}",
                     "data-vmux-stack-row": "{stack_id}",
@@ -73,12 +85,31 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
                     onmouseenter: move |_| hovered.set(true),
                     onmouseleave: move |_| hovered.set(false),
                     onclick: move |event| {
-                        if BookmarkDragState::blocks_click(drag_state) {
+                        if drag_state().is_some_and(|drag| drag.active) {
                             event.prevent_default();
                             event.stop_propagation();
                             return;
                         }
-                        layout.select_stack(pane_id, stack_id);
+                        let observed = {
+                            let state = layout.binding.state.read();
+                            let Some(sheet) = &state.side_sheet else {
+                                return;
+                            };
+                            let Some(pane) = sheet.panes.iter().find(|pane| pane.id == pane_id) else {
+                                return;
+                            };
+                            if !pane.stacks.iter().any(|stack| stack.id == stack_id) {
+                                return;
+                            }
+                            pane.stacks
+                                .iter()
+                                .find(|stack| stack.is_active)
+                                .map(|stack| stack.id)
+                        };
+                        layout.selected_stacks.set(pane_id, observed, Some(stack_id));
+                        if send(&crate::event::SideSheetStackActivateRequest { pane_id, stack_id }).is_err() {
+                            layout.selected_stacks.clear(&pane_id);
+                        }
                     },
                     div { class: "flex size-6 shrink-0 items-center justify-center",
                         StackIcon { icon: stack.icon.clone(), url: stack.url.clone(), title: stack.title.clone(), loading: stack.is_loading }
@@ -196,59 +227,57 @@ pub(super) fn StackIcon(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct StackTitle<'a>(pub(super) &'a str);
+pub(super) struct StackTitle(pub(super) &'static str);
 
-impl StackTitle<'_> {
-    pub(super) fn truncate_class(self) -> &'static str {
-        if !self.0.contains(' ') && self.0.contains('/') {
-            "truncate-fade-start"
+impl From<&str> for StackTitle {
+    fn from(title: &str) -> Self {
+        if !title.contains(' ') && title.contains('/') {
+            Self("truncate-fade-start")
         } else {
-            "truncate-fade"
+            Self("truncate-fade")
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct StackDisplayTitle<'a>(&'a StackNode);
+struct StackDisplayTitle(String);
 
-impl StackDisplayTitle<'_> {
-    fn resolve(self) -> String {
-        let title = self.localized();
+impl From<&StackNode> for StackDisplayTitle {
+    fn from(stack: &StackNode) -> Self {
+        let title = if let Some(route) = vmux_api::VmuxRoute::parse(&stack.url) {
+            if route.is_host("start") && route.is_root() {
+                translate("start-title")
+            } else if route.is_host("settings") && route.is_root() {
+                translate("settings-title")
+            } else if stack.url.is_empty() && stack.title == "New Stack" {
+                translate("layout-new-stack")
+            } else {
+                stack.title.clone()
+            }
+        } else if stack.url.is_empty() && stack.title == "New Stack" {
+            translate("layout-new-stack")
+        } else {
+            stack.title.clone()
+        };
         if !title.trim().is_empty() {
             if !title.contains(' ')
                 && title.contains('/')
                 && let Some(leaf) = title.rsplit('/').next()
                 && leaf.chars().count() >= 18
             {
-                return leaf.to_string();
+                return Self(leaf.to_string());
             }
-            return title;
+            return Self(title);
         }
-        if let Some(host) = FaviconSource::host(&self.0.url) {
-            return host.to_string();
+        if let Some(host) = FaviconSource::host(&stack.url) {
+            return Self(host.to_string());
         }
-        if self.0.is_loading {
-            return translate("layout-loading");
+        if stack.is_loading {
+            return Self(translate("layout-loading"));
         }
-        if self.0.url.is_empty() {
-            return translate("layout-new-stack");
+        if stack.url.is_empty() {
+            return Self(translate("layout-new-stack"));
         }
-        self.0.url.clone()
-    }
-
-    fn localized(self) -> String {
-        if let Some(route) = vmux_api::VmuxRoute::parse(&self.0.url) {
-            if route.is_host("start") && route.is_root() {
-                return translate("start-title");
-            }
-            if route.is_host("settings") && route.is_root() {
-                return translate("settings-title");
-            }
-        }
-        if self.0.url.is_empty() && self.0.title == "New Stack" {
-            return translate("layout-new-stack");
-        }
-        self.0.title.clone()
+        Self(stack.url.clone())
     }
 }
 
@@ -259,16 +288,16 @@ mod tests {
     #[test]
     fn truncate_class_uses_start_fade_only_for_path_like_titles() {
         assert_eq!(
-            StackTitle("crates/product/feature/vmux_layout/src/ui/stack.rs").truncate_class(),
+            StackTitle::from("crates/product/feature/vmux_layout/src/ui/stack.rs").0,
             "truncate-fade-start"
         );
         assert_eq!(
-            StackTitle("Inspect website/src/features.rs and summarize how the layout works")
-                .truncate_class(),
+            StackTitle::from("Inspect website/src/features.rs and summarize how the layout works")
+                .0,
             "truncate-fade"
         );
         assert_eq!(
-            StackTitle("Layout showcase summary").truncate_class(),
+            StackTitle::from("Layout showcase summary").0,
             "truncate-fade"
         );
     }
@@ -286,8 +315,8 @@ mod tests {
             is_dirty: false,
             bg_color: None,
         };
-        let resolved = StackDisplayTitle(&node).resolve();
+        let resolved = StackDisplayTitle::from(&node).0;
         assert_eq!(resolved, "worktree-retry-policy");
-        assert_eq!(StackTitle(&resolved).truncate_class(), "truncate-fade");
+        assert_eq!(StackTitle::from(resolved.as_str()).0, "truncate-fade");
     }
 }

@@ -43,28 +43,27 @@ pub struct LayoutWindowPadding {
 
 impl LayoutWindowPadding {
     pub fn from_node(node: &Node) -> Self {
+        let px = |value: Val| match value {
+            Val::Px(px) => px,
+            _ => 0.0,
+        };
         Self {
-            top: Self::px(node.padding.top),
-            right: Self::px(node.padding.right),
-            bottom: Self::px(node.padding.bottom),
-            left: Self::px(node.padding.left),
+            top: px(node.padding.top),
+            right: px(node.padding.right),
+            bottom: px(node.padding.bottom),
+            left: px(node.padding.left),
         }
     }
+}
 
-    pub fn from_settings(settings: &LayoutSettings) -> Self {
+impl From<&LayoutSettings> for LayoutWindowPadding {
+    fn from(settings: &LayoutSettings) -> Self {
         let padding = settings.window.padding;
         Self {
             top: padding,
             right: padding,
             bottom: padding,
             left: padding,
-        }
-    }
-
-    fn px(value: Val) -> f32 {
-        match value {
-            Val::Px(px) => px,
-            _ => 0.0,
         }
     }
 }
@@ -128,7 +127,7 @@ fn push(
         .iter()
         .find_map(|(host, node)| (host.0 == host_window).then_some(node))
         .map(LayoutWindowPadding::from_node)
-        .unwrap_or_else(|| LayoutWindowPadding::from_settings(settings));
+        .unwrap_or_else(|| LayoutWindowPadding::from(settings));
     let header_open = header_q.iter().any(|(entity, is_open, _)| {
         is_open && projection.layout.hierarchy.get(entity) == Some(host_window)
     });
@@ -198,8 +197,9 @@ fn push(
     let is_focused = windows
         .get(host_window)
         .is_ok_and(|(w, ..)| w.focused || windows.iter().count() == 1);
-    let mut annotation_inset = annotation_insets.iter_mut().next();
-    AnnotationInsetSync(&payload).apply(annotation_inset.as_deref_mut(), is_focused);
+    if is_focused && let Some(mut inset) = annotation_insets.iter_mut().next() {
+        *inset = AnnotationViewportInset::from(&payload);
+    }
     let body = ser::to_string(&payload).unwrap_or_default();
     if !projection.should_emit(target, body) {
         return;
@@ -209,24 +209,24 @@ fn push(
         .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
 }
 
-struct AnnotationInsetSync<'a>(&'a LayoutGeometry);
-
-impl AnnotationInsetSync<'_> {
-    fn apply(self, inset: Option<&mut AnnotationViewportInset>, active: bool) {
-        let Some(inset) = inset.filter(|_| active) else {
-            return;
-        };
-        let top_px = if self.0.header_open {
-            self.0.header_top() + self.0.header_height
+impl From<&LayoutGeometry> for AnnotationViewportInset {
+    fn from(geometry: &LayoutGeometry) -> Self {
+        let left_px = if geometry.side_sheet_open {
+            geometry.window_pad_left + geometry.side_sheet_width + geometry.pane_gap
         } else {
-            self.0.window_pad_top
+            geometry.window_pad_left
         };
-        *inset = AnnotationViewportInset {
-            left_px: self.0.main_cef_left(),
+        let top_px = if geometry.header_open {
+            geometry.header_top.unwrap_or(geometry.window_pad_top) + geometry.header_height
+        } else {
+            geometry.window_pad_top
+        };
+        Self {
+            left_px,
             top_px,
-            right_px: self.0.window_pad_right,
-            bottom_px: self.0.window_pad_bottom,
-        };
+            right_px: geometry.window_pad_right,
+            bottom_px: geometry.window_pad_bottom,
+        }
     }
 }
 

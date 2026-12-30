@@ -77,14 +77,8 @@ pub struct FocusRequest {
     pub last: bool,
 }
 
+#[cfg(test)]
 impl FocusRequest {
-    pub fn next() -> Self {
-        Self {
-            direction: None,
-            last: false,
-        }
-    }
-
     pub fn direction(direction: PaneDirection) -> Self {
         Self {
             direction: Some(direction),
@@ -106,27 +100,15 @@ impl FocusRequest {
 pub struct ArrangeRequest(pub PaneArrangement);
 
 #[vmux_feature::command::command(
-    "equalize_pane_size" => Self::equalize(),
-    "resize_pane_left" => Self::direction(PaneDirection::Left),
-    "resize_pane_right" => Self::direction(PaneDirection::Right),
-    "resize_pane_up" => Self::direction(PaneDirection::Top),
-    "resize_pane_down" => Self::direction(PaneDirection::Bottom),
+    "equalize_pane_size" => Self { direction: None },
+    "resize_pane_left" => Self { direction: Some(PaneDirection::Left) },
+    "resize_pane_right" => Self { direction: Some(PaneDirection::Right) },
+    "resize_pane_up" => Self { direction: Some(PaneDirection::Top) },
+    "resize_pane_down" => Self { direction: Some(PaneDirection::Bottom) },
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResizeRequest {
     pub direction: Option<PaneDirection>,
-}
-
-impl ResizeRequest {
-    pub fn equalize() -> Self {
-        Self { direction: None }
-    }
-
-    pub fn direction(direction: PaneDirection) -> Self {
-        Self {
-            direction: Some(direction),
-        }
-    }
 }
 
 #[vmux_feature::command::command("zoom_pane")]

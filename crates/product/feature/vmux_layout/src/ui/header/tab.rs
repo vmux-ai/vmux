@@ -1,5 +1,8 @@
 #![allow(non_snake_case)]
 
+use std::rc::Rc;
+
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
 use vmux_ui::cn::cn;
@@ -8,11 +11,12 @@ use vmux_ui::components::context_menu::{ContextMenuContent, ContextMenuItem, Con
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::platform::Platform;
 
-use crate::event::{TabCloseRequest, TabCreateRequest, TabStripRow};
+use crate::event::{TabActivateRequest, TabCloseRequest, TabCreateRequest, TabStripRow};
 use crate::ui::bookmark::LayoutContextMenu;
 use crate::ui::stack::{StackIcon, StackTitle};
-use crate::ui::tab_drag::TabDrag;
+use crate::ui::tab_drag::{PendingSelection, TabClickBlock, TabDrag, TabDragState, TabDragVisual};
 use crate::ui::window_drag::WindowDragRegion;
 
 #[component]
@@ -27,7 +31,8 @@ pub(super) fn Tab(
         display_title,
         mut metadata,
     } = row;
-    let visual = drag.visual(&tab.id, index);
+    let drag_state = (drag.state)();
+    let visual = TabDragVisual::from((drag_state.as_deref(), tab.id.as_str(), index));
     let id_switch = tab.id.clone();
     let id_close = tab.id.clone();
     let id_close_press = id_close.clone();
@@ -38,7 +43,10 @@ pub(super) fn Tab(
         display_title
     };
     let tooltip = display_title.clone();
-    let is_active = drag.is_selected(&tab.id, tab.is_active);
+    let is_active = match drag.selection.read().as_ref() {
+        Some(pending) => pending.id == tab.id,
+        None => tab.is_active,
+    };
     let skirt_classes = "relative \
         before:content-[''] before:absolute before:bottom-0 before:-left-2 before:h-2 before:w-2 before:pointer-events-none \
         before:[background:radial-gradient(circle_at_top_left,transparent_0,transparent_8px,var(--tab-bg)_8px)] \
@@ -53,13 +61,13 @@ pub(super) fn Tab(
         "group relative flex h-9 w-[var(--tab-width)] min-w-[var(--tab-width)] max-w-[var(--tab-width)] basis-[var(--tab-width)] shrink-0 grow-0 select-none items-start",
         cursor_classes,
     ]);
-    let inactive_hover_classes = if visual.active() {
+    let inactive_hover_classes = if visual.active {
         ""
     } else {
         "bg-transparent hover:bg-foreground/[0.06] hover:text-foreground"
     };
 
-    let trunc = StackTitle(&display_title).truncate_class();
+    let trunc = StackTitle::from(display_title.as_str()).0;
     let (surface_style, surface_class, title_class, close_class) = if is_active {
         (
             "--tab-bg:var(--shell-surface);background-color:var(--shell-surface);border-bottom-width:0;"
@@ -90,7 +98,7 @@ pub(super) fn Tab(
             "flex h-4 w-4 cursor-pointer shrink-0 items-center justify-center rounded-sm opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-foreground/10".to_string(),
         )
     };
-    let tab_style = visual.style();
+    let tab_style = visual.to_string();
     let surface_style = format!(
         "{surface_style}transition-duration:{}ms;",
         vmux_ui::motion::Motion::LAYOUT_MS
@@ -114,22 +122,95 @@ pub(super) fn Tab(
             style: "{tab_style}",
             onpointerdown: {
                 let source_id = tab.id.clone();
-                move |event| {
-                    drag.press(
-                        &event,
-                        source_id.clone(),
-                        index,
-                        is_active,
-                    )
+                let mut drag = drag;
+                move |event: Event<PointerData>| {
+                    if event.trigger_button() != Some(MouseButton::Primary) {
+                        return;
+                    }
+                    event.prevent_default();
+                    if is_active {
+                        drag.click_block.set(None);
+                        let point = event.client_coordinates();
+                        let order = (drag.order)();
+                        let source_index = order
+                            .iter()
+                            .position(|item| item == &source_id)
+                            .unwrap_or(index);
+                        drag.state.set(Some(Rc::new(TabDragState {
+                            source_id: source_id.clone(),
+                            source_index,
+                            target_index: source_index,
+                            order,
+                            start_x: point.x,
+                            start_y: point.y,
+                            current_x: point.x,
+                            active: false,
+                        })));
+                        return;
+                    }
+                    if !drag
+                        .selection
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|pending| pending.id == source_id)
+                    {
+                        let pending = PendingSelection {
+                            id: source_id.clone(),
+                            previous: (drag.active)(),
+                        };
+                        drag.selection.set(Some(pending.clone()));
+                        let mut selection = drag.selection;
+                        spawn(async move {
+                            Platform::sleep(1000).await;
+                            if selection.peek().as_ref() == Some(&pending) {
+                                selection.set(None);
+                            }
+                        });
+                        let _ = send(&TabActivateRequest {
+                            tab_id: source_id.clone(),
+                        });
+                    }
+                    drag.click_block.set(Some(TabClickBlock {
+                        source_id: source_id.clone(),
+                        target_id: source_id.clone(),
+                    }));
                 }
             },
-            onclick: move |event| {
-                if drag.blocks_click(&id_switch) {
-                    event.prevent_default();
-                    event.stop_propagation();
-                    return;
+            onclick: {
+                let mut drag = drag;
+                move |event| {
+                    if let Some(block) = (drag.click_block)()
+                        && (block.source_id == id_switch || block.target_id == id_switch)
+                    {
+                        drag.click_block.set(None);
+                        event.prevent_default();
+                        event.stop_propagation();
+                        return;
+                    }
+                    if drag
+                        .selection
+                        .peek()
+                        .as_ref()
+                        .is_some_and(|pending| pending.id == id_switch)
+                    {
+                        return;
+                    }
+                    let pending = PendingSelection {
+                        id: id_switch.clone(),
+                        previous: (drag.active)(),
+                    };
+                    drag.selection.set(Some(pending.clone()));
+                    let mut selection = drag.selection;
+                    spawn(async move {
+                        Platform::sleep(1000).await;
+                        if selection.peek().as_ref() == Some(&pending) {
+                            selection.set(None);
+                        }
+                    });
+                    let _ = send(&TabActivateRequest {
+                        tab_id: id_switch.clone(),
+                    });
                 }
-                drag.activate(id_switch.clone());
             },
             WindowDragRegion {
                 id: format!("tab-{}", tab.id),

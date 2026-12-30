@@ -7,6 +7,7 @@ use crate::protocol::{LayoutNode, NodeKind};
 
 use super::{Reconcile, current::CurrentLayout};
 
+#[derive(Clone, Copy)]
 struct LayoutNodeValidator(usize);
 
 impl TryFrom<(&mut HashSet<Entity>, &LayoutNode)> for LayoutNodeValidator {
@@ -72,23 +73,25 @@ impl TryFrom<(&mut HashSet<Entity>, &LayoutNode)> for LayoutNodeValidator {
     }
 }
 
-pub(super) struct NodeValidator<'a>(&'a mut HashSet<Entity>);
+pub(super) struct NodeValidator<'a>(pub(super) &'a mut HashSet<Entity>);
 
-impl NodeValidator<'_> {
-    pub(super) fn validate_reconcile(reconcile: &Reconcile) -> Result<HashSet<Entity>, String> {
+impl<'a> TryFrom<(&'a mut HashSet<Entity>, &Reconcile)> for NodeValidator<'a> {
+    type Error = String;
+
+    fn try_from(
+        (seen, reconcile): (&'a mut HashSet<Entity>, &Reconcile),
+    ) -> Result<Self, Self::Error> {
         if reconcile.snapshot.tabs.is_empty() {
             return Err("update_layout: snapshot must contain at least one tab".into());
         }
-        let mut seen = HashSet::new();
         let mut active = 0;
         for tab in &reconcile.snapshot.tabs {
-            let validator = NodeValidator(&mut seen);
             if let Some(id) = tab.id.as_deref() {
                 let (kind, entity) = NodeIdParser(id).parse()?;
                 if kind != NodeKind::Tab {
                     return Err(format!("update_layout: WrongKindForPosition {id}"));
                 }
-                if !validator.0.insert(entity) {
+                if !seen.insert(entity) {
                     return Err(format!("update_layout: DuplicateId {id}"));
                 }
             }
@@ -96,7 +99,7 @@ impl NodeValidator<'_> {
                 return Err("update_layout: NewTabMissingName".into());
             }
             active += usize::from(tab.is_active);
-            let zoomed = LayoutNodeValidator::try_from((&mut seen, &tab.root))?.0;
+            let zoomed = LayoutNodeValidator::try_from((&mut *seen, &tab.root))?.0;
             if zoomed > 1 {
                 return Err("update_layout: multiple zoomed panes in one tab".into());
             }
@@ -118,7 +121,7 @@ impl NodeValidator<'_> {
             }
         }
         if focus.tab.is_none() && focus.pane.is_none() && focus.stack.is_none() {
-            return Ok(seen);
+            return Ok(Self(seen));
         }
         let target_and_stack = match (focus.pane.as_deref(), focus.stack.as_deref()) {
             (Some(pane), stack) => Some((pane, stack)),
@@ -132,7 +135,7 @@ impl NodeValidator<'_> {
                 continue;
             }
             let Some((target, stack)) = target_and_stack else {
-                return Ok(seen);
+                return Ok(Self(seen));
             };
             let mut nodes = vec![&tab.root];
             while let Some(node) = nodes.pop() {
@@ -146,7 +149,7 @@ impl NodeValidator<'_> {
                             || stack.is_none()
                                 && stacks.iter().any(|item| item.id.as_deref() == Some(target)) =>
                     {
-                        return Ok(seen);
+                        return Ok(Self(seen));
                     }
                     LayoutNode::Pane { .. } => {}
                 }
@@ -181,15 +184,18 @@ impl CurrentLayout<'_, '_> {
         {
             return Err("update_layout: layout revision or scope changed".into());
         }
-        let mut retained = NodeValidator::validate_reconcile(intent)?;
+        let mut retained = HashSet::new();
+        let validated = NodeValidator::try_from((&mut retained, intent))?;
         let current = self.entities(scope);
-        for &entity in &retained {
+        for &entity in validated.0.iter() {
             if !current.contains(&entity) || self.retiring(entity) {
                 return Err(format!("update_layout: MissingReferencedEntity {entity:?}"));
             }
         }
         let mut roots = HashMap::new();
         for tab in &intent.snapshot.tabs {
+            self.check_kind(tab.id.as_deref(), NodeKind::Tab)?;
+            self.check_node(&tab.root)?;
             if matches!(tab.root, LayoutNode::Split { id: None, .. })
                 && let Some(id) = tab.id.as_deref()
             {
@@ -208,10 +214,6 @@ impl CurrentLayout<'_, '_> {
                     "update_layout: close requires confirmation or presentation drain".into(),
                 );
             }
-        }
-        for tab in &intent.snapshot.tabs {
-            self.check_kind(tab.id.as_deref(), NodeKind::Tab)?;
-            self.check_node(&tab.root)?;
         }
         Ok((retained, roots))
     }

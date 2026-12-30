@@ -1,14 +1,8 @@
 use std::cmp::Ordering;
+use std::fmt;
 
-use dioxus::html::input_data::MouseButton;
-use dioxus::prelude::dioxus_elements::events::{onpointercancel, onpointermove, onpointerup};
-use dioxus::prelude::*;
-use vmux_api::bookmark::{
-    BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
-};
+use vmux_api::bookmark::{BookmarkDropSource, BookmarkDropTarget};
 use vmux_ecs::PageMetadata;
-use vmux_ui::hooks::send;
-use vmux_ui::platform::Platform;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum BookmarkDragItem {
@@ -19,7 +13,7 @@ pub(crate) enum BookmarkDragItem {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) enum BookmarkDragTarget {
+pub(crate) enum BookmarkDragTarget {
     Root,
     Folder(String),
     Pin { uuid: String, index: usize },
@@ -27,13 +21,36 @@ pub(super) enum BookmarkDragTarget {
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct BookmarkDragState {
-    pub(super) item: BookmarkDragItem,
-    start_x: f64,
-    start_y: f64,
-    current_x: f64,
-    current_y: f64,
-    pub(super) active: bool,
-    target: Option<BookmarkDragTarget>,
+    pub(crate) item: BookmarkDragItem,
+    pub(crate) start_x: f64,
+    pub(crate) start_y: f64,
+    pub(crate) current_x: f64,
+    pub(crate) current_y: f64,
+    pub(crate) active: bool,
+    pub(crate) target: Option<BookmarkDragTarget>,
+}
+
+impl From<(BookmarkDragItem, f64, f64)> for BookmarkDragState {
+    fn from((item, x, y): (BookmarkDragItem, f64, f64)) -> Self {
+        let target = match &item {
+            BookmarkDragItem::Pin {
+                uuid, source_index, ..
+            } => Some(BookmarkDragTarget::Pin {
+                uuid: uuid.clone(),
+                index: *source_index,
+            }),
+            _ => None,
+        };
+        Self {
+            item,
+            start_x: x,
+            start_y: y,
+            current_x: x,
+            current_y: y,
+            active: false,
+            target,
+        }
+    }
 }
 
 impl From<BookmarkDragItem> for BookmarkDropSource {
@@ -66,8 +83,8 @@ pub(super) struct PinDragVisual {
     pub(super) dragging: bool,
 }
 
-impl PinDragVisual {
-    pub(super) fn resolve(state: Option<&BookmarkDragState>, uuid: &str, index: usize) -> Self {
+impl From<(Option<&BookmarkDragState>, &str, usize)> for PinDragVisual {
+    fn from((state, uuid, index): (Option<&BookmarkDragState>, &str, usize)) -> Self {
         let Some(state) = state.filter(|state| state.active) else {
             return Self::default();
         };
@@ -117,177 +134,41 @@ impl PinDragVisual {
             dragging: true,
         }
     }
+}
 
-    pub(super) fn style(self) -> String {
+impl fmt::Display for PinDragVisual {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.dragging {
-            return "transform:none;z-index:auto;pointer-events:auto;transition:transform 140ms ease;"
-                .to_string();
+            return f.write_str(
+                "transform:none;z-index:auto;pointer-events:auto;transition:transform 140ms ease;",
+            );
         }
         if !self.active {
-            return "transform:none;z-index:auto;pointer-events:none;transition:transform 140ms ease;"
-                .to_string();
+            return f.write_str(
+                "transform:none;z-index:auto;pointer-events:none;transition:transform 140ms ease;",
+            );
         }
         if self.source {
-            return format!(
+            return write!(
+                f,
                 "transform:translate3d({}px,{}px,0);z-index:20;pointer-events:none;transition:none;opacity:.9;",
                 self.offset_x, self.offset_y
             );
         }
-        format!(
-            "transform:translate3d({}, {}, 0);z-index:auto;pointer-events:none;transition:transform 140ms ease;",
-            Self::grid_offset(self.offset_x as isize),
-            Self::grid_offset(self.offset_y as isize)
-        )
-    }
-
-    fn grid_offset(delta: isize) -> String {
-        match delta.cmp(&0) {
+        let fmt_offset = |delta: isize| match delta.cmp(&0) {
             Ordering::Equal => "0px".to_string(),
-            Ordering::Greater => {
-                format!("calc({}% + {}rem)", delta * 100, delta as f64 * 0.375)
-            }
+            Ordering::Greater => format!("calc({}% + {}rem)", delta * 100, delta as f64 * 0.375),
             Ordering::Less => format!(
                 "calc({}% - {}rem)",
                 delta * 100,
                 delta.unsigned_abs() as f64 * 0.375
             ),
-        }
-    }
-}
-
-impl BookmarkDragState {
-    pub(crate) fn begin(
-        mut state: Signal<Option<Self>>,
-        event: &Event<PointerData>,
-        item: BookmarkDragItem,
-    ) {
-        if event.trigger_button() != Some(MouseButton::Primary) {
-            return;
-        }
-        event.prevent_default();
-        let coordinates = event.client_coordinates();
-        let target = match &item {
-            BookmarkDragItem::Pin {
-                uuid, source_index, ..
-            } => Some(BookmarkDragTarget::Pin {
-                uuid: uuid.clone(),
-                index: *source_index,
-            }),
-            _ => None,
         };
-        state.set(Some(Self {
-            item,
-            start_x: coordinates.x,
-            start_y: coordinates.y,
-            current_x: coordinates.x,
-            current_y: coordinates.y,
-            active: false,
-            target,
-        }));
-    }
-
-    pub(crate) fn blocks_click(state: Signal<Option<Self>>) -> bool {
-        state().is_some_and(|drag| drag.active)
-    }
-
-    pub(crate) fn listeners(state: Signal<Option<Self>>) -> Vec<Attribute> {
-        if state.read().is_none() {
-            return Vec::new();
-        }
-
-        vec![
-            onpointermove(move |event| Self::update(state, &event)),
-            onpointerup(move |event| Self::end(state, &event)),
-            onpointercancel(move |event| Self::cancel(state, &event)),
-        ]
-    }
-
-    fn update(mut state: Signal<Option<Self>>, event: &Event<PointerData>) {
-        let Some(mut drag) = state() else {
-            return;
-        };
-        let coordinates = event.client_coordinates();
-        let dx = coordinates.x - drag.start_x;
-        let dy = coordinates.y - drag.start_y;
-        if !drag.active && dx * dx + dy * dy < 16.0 {
-            return;
-        }
-        if !drag.active {
-            let _ = send(&BookmarkContextMenuRequest { active: true });
-        }
-        drag.current_x = coordinates.x;
-        drag.current_y = coordinates.y;
-        drag.active = true;
-        state.set(Some(drag));
-    }
-
-    fn perform_drop(item: BookmarkDragItem, target: BookmarkDragTarget) {
-        let _ = send(&BookmarkDropRequest {
-            source: BookmarkDropSource::from(item),
-            target: BookmarkDropTarget::from(target),
-        });
-    }
-
-    fn clear_after_click(mut state: Signal<Option<Self>>) {
-        spawn(async move {
-            Platform::sleep(0).await;
-            state.set(None);
-        });
-    }
-
-    fn end(mut state: Signal<Option<Self>>, event: &Event<PointerData>) {
-        let Some(mut drag) = state() else {
-            return;
-        };
-        let coordinates = event.client_coordinates();
-        let dx = coordinates.x - drag.start_x;
-        let dy = coordinates.y - drag.start_y;
-        if !drag.active && dx * dx + dy * dy < 16.0 {
-            state.set(None);
-            return;
-        }
-        event.prevent_default();
-        event.stop_propagation();
-        drag.active = true;
-        let _ = send(&BookmarkContextMenuRequest { active: false });
-        if let Some(target) = drag.target.clone() {
-            Self::perform_drop(drag.item.clone(), target);
-        }
-        state.set(Some(drag));
-        Self::clear_after_click(state);
-    }
-
-    fn cancel(mut state: Signal<Option<Self>>, event: &Event<PointerData>) {
-        event.prevent_default();
-        let _ = send(&BookmarkContextMenuRequest { active: false });
-        state.set(None);
-    }
-}
-
-impl BookmarkDragTarget {
-    pub(super) fn set(self, mut state: Signal<Option<BookmarkDragState>>) {
-        let Some(mut drag) = state() else {
-            return;
-        };
-        if drag.target.as_ref() == Some(&self) {
-            return;
-        }
-        drag.target = Some(self);
-        state.set(Some(drag));
-    }
-
-    pub(super) fn clear(&self, mut state: Signal<Option<BookmarkDragState>>) {
-        let Some(mut drag) = state() else {
-            return;
-        };
-        if drag.target.as_ref() != Some(self) {
-            return;
-        }
-        drag.target = None;
-        state.set(Some(drag));
-    }
-
-    pub(super) fn is_targeted(&self, state: Signal<Option<BookmarkDragState>>) -> bool {
-        state().is_some_and(|drag| drag.active && drag.target.as_ref() == Some(self))
+        write!(
+            f,
+            "transform:translate3d({}, {}, 0);z-index:auto;pointer-events:none;transition:transform 140ms ease;",
+            fmt_offset(self.offset_x as isize),
+            fmt_offset(self.offset_y as isize)
+        )
     }
 }

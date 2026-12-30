@@ -335,7 +335,10 @@ fn select_command_auto_unzooms() {
 
     app.world_mut()
         .resource_mut::<Messages<FocusRequest>>()
-        .write(FocusRequest::direction(PaneDirection::Left));
+        .write(FocusRequest {
+            direction: Some(PaneDirection::Left),
+            last: false,
+        });
     app.update();
 
     assert!(

@@ -50,22 +50,6 @@ pub struct MovePaneRequest {
     pub direction: Option<String>,
 }
 
-struct JoinDirectionSpec<'a>(Option<&'a str>);
-
-impl JoinDirectionSpec<'_> {
-    fn resolve(self) -> PaneSplitDirection {
-        match self
-            .0
-            .map(str::trim)
-            .map(str::to_ascii_lowercase)
-            .as_deref()
-        {
-            Some("column" | "vertical" | "v" | "bottom" | "top") => PaneSplitDirection::Column,
-            _ => PaneSplitDirection::Row,
-        }
-    }
-}
-
 struct InsertJoinedPane {
     source_pane: Entity,
     target_leaf: Entity,
@@ -146,7 +130,7 @@ fn apply(
     tabs: Query<(&Tab, &LastActivatedAt), Without<crate::presentation::Retiring>>,
     mut detacher: PaneDetacher,
 ) {
-    let pending: Vec<(Option<String>, Option<String>)> = joins
+    let pending: Vec<_> = joins
         .read()
         .map(|r| (r.target_tab.clone(), r.direction.clone()))
         .chain(
@@ -168,44 +152,44 @@ fn apply(
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            if let Some(entity) = raw
-                .parse::<u64>()
+            raw.parse::<u64>()
                 .ok()
                 .and_then(Entity::try_from_bits)
                 .filter(|entity| siblings.contains(entity))
-            {
-                Some(entity)
-            } else if let Ok(index) = raw.parse::<usize>()
-                && (1..=siblings.len()).contains(&index)
-            {
-                Some(siblings[index - 1])
-            } else {
-                let lower = raw.to_ascii_lowercase();
-                siblings.iter().copied().find(|&entity| {
-                    tabs.get(entity)
-                        .is_ok_and(|(tab, _)| tab.name.to_ascii_lowercase() == lower)
+                .or_else(|| {
+                    raw.parse::<usize>()
+                        .ok()
+                        .filter(|idx| (1..=siblings.len()).contains(idx))
+                        .map(|idx| siblings[idx - 1])
                 })
-            }
+                .or_else(|| {
+                    let lower = raw.to_ascii_lowercase();
+                    siblings.iter().copied().find(|&e| {
+                        tabs.get(e)
+                            .is_ok_and(|(t, _)| t.name.to_ascii_lowercase() == lower)
+                    })
+                })
         } else {
             siblings
                 .iter()
                 .copied()
-                .filter(|&entity| entity != source_tab)
-                .max_by_key(|&entity| tabs.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
+                .filter(|&e| e != source_tab)
+                .max_by_key(|&e| tabs.get(e).map(|(_, ts)| ts.0).unwrap_or(0))
         };
-        let Some(target_tab) = target_tab else {
-            continue;
-        };
-        if target_tab == source_tab {
-            continue;
-        }
-        let Some(target_leaf) = focus.pane(target_tab) else {
+        let Some(target_tab) = target_tab.filter(|&t| t != source_tab) else {
             continue;
         };
-        if target_leaf == source_pane {
+        let Some(target_leaf) = focus.pane(target_tab).filter(|&p| p != source_pane) else {
             continue;
-        }
-        let direction = JoinDirectionSpec(direction_spec.as_deref()).resolve();
+        };
+        let direction = match direction_spec
+            .as_deref()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("column" | "vertical" | "v" | "bottom" | "top") => PaneSplitDirection::Column,
+            _ => PaneSplitDirection::Row,
+        };
         let sole_in_source = focus.leaves(source_tab).len() <= 1;
         if !sole_in_source && !detacher.detach_from_split(source_pane) {
             continue;
@@ -222,25 +206,25 @@ fn apply(
             gap,
         });
         detacher.commands.entity(source_tab).remove::<Zoomed>();
-        detacher.commands.entity(target_tab).remove::<Zoomed>();
+        detacher
+            .commands
+            .entity(target_tab)
+            .remove::<Zoomed>()
+            .insert(LastActivatedAt::now());
         if sole_in_source {
             detacher.commands.entity(source_tab).despawn();
         }
         detacher
             .commands
-            .entity(target_tab)
-            .insert(LastActivatedAt::now());
-        detacher
-            .commands
             .entity(source_pane)
             .insert(LastActivatedAt::now());
-        let active_stack = focus
+        let entity = focus
             .stack(source_pane)
             .or_else(|| detacher.first_stack(source_pane))
             .unwrap_or(source_pane);
-        detacher.commands.trigger(vmux_ecs::ActivateRequest {
-            entity: active_stack,
-        });
+        detacher
+            .commands
+            .trigger(vmux_ecs::ActivateRequest { entity });
     }
 }
 

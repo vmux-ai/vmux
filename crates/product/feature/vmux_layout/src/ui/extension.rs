@@ -22,11 +22,9 @@ pub(super) struct ToolbarAnchor {
     pub(super) state: Signal<(Option<Rc<MountedData>>, PopupPlacement)>,
 }
 
-impl ToolbarAnchor {
-    pub(super) fn provide() {
-        let state = use_signal(|| (None, PopupPlacement::from((100000, 40))));
-        use_context_provider(|| Self { state });
-    }
+pub(super) fn use_toolbar_anchor() {
+    let state = use_signal(|| (None, PopupPlacement::from((100000, 40))));
+    use_context_provider(|| ToolbarAnchor { state });
 }
 
 #[component]

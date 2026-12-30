@@ -50,19 +50,19 @@ pub struct CreateRequest;
 pub struct CloseRequest;
 
 #[vmux_feature::command::command(
-    "next_tab" => Self::sibling(SiblingDirection::Next),
-    "prev_tab" => Self::sibling(SiblingDirection::Previous),
-    "tab_select_1" => Self::index(0),
-    "tab_select_2" => Self::index(1),
-    "tab_select_3" => Self::index(2),
-    "tab_select_4" => Self::index(3),
-    "tab_select_5" => Self::index(4),
-    "tab_select_6" => Self::index(5),
-    "tab_select_7" => Self::index(6),
-    "tab_select_8" => Self::index(7),
+    "next_tab" => Self { kind: TabFocus::Next, index: None },
+    "prev_tab" => Self { kind: TabFocus::Previous, index: None },
+    "tab_select_1" => Self { kind: TabFocus::Index, index: Some(0) },
+    "tab_select_2" => Self { kind: TabFocus::Index, index: Some(1) },
+    "tab_select_3" => Self { kind: TabFocus::Index, index: Some(2) },
+    "tab_select_4" => Self { kind: TabFocus::Index, index: Some(3) },
+    "tab_select_5" => Self { kind: TabFocus::Index, index: Some(4) },
+    "tab_select_6" => Self { kind: TabFocus::Index, index: Some(5) },
+    "tab_select_7" => Self { kind: TabFocus::Index, index: Some(6) },
+    "tab_select_8" => Self { kind: TabFocus::Index, index: Some(7) },
     "tab_select_9" => Self { kind: TabFocus::Index, index: Some(8) },
     "tab_select_10" => Self { kind: TabFocus::Index, index: Some(9) },
-    "tab_select_last" => Self::last(),
+    "tab_select_last" => Self { kind: TabFocus::Last, index: None },
     "tab_select_mru" => Self { kind: TabFocus::Mru, index: None },
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,7 @@ pub struct FocusRequest {
     pub index: Option<usize>,
 }
 
+#[cfg(test)]
 impl FocusRequest {
     pub fn sibling(direction: SiblingDirection) -> Self {
         Self {
@@ -86,13 +87,6 @@ impl FocusRequest {
         Self {
             kind: TabFocus::Index,
             index: Some(index),
-        }
-    }
-
-    pub fn last() -> Self {
-        Self {
-            kind: TabFocus::Last,
-            index: None,
         }
     }
 }

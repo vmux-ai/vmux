@@ -195,8 +195,14 @@ fn run_host_trace(seed: u64, steps: usize) {
             }
             3 => {
                 let req = match rng.next_usize(3) {
-                    0 => FocusRequest::next(),
-                    1 => FocusRequest::direction(directions[rng.next_usize(directions.len())]),
+                    0 => FocusRequest {
+                        direction: None,
+                        last: false,
+                    },
+                    1 => FocusRequest {
+                        direction: Some(directions[rng.next_usize(directions.len())]),
+                        last: false,
+                    },
                     _ => FocusRequest {
                         direction: None,
                         last: true,
@@ -215,9 +221,11 @@ fn run_host_trace(seed: u64, steps: usize) {
             }
             5 => {
                 let req = if rng.next_bool() {
-                    ResizeRequest::equalize()
+                    ResizeRequest { direction: None }
                 } else {
-                    ResizeRequest::direction(directions[rng.next_usize(directions.len())])
+                    ResizeRequest {
+                        direction: Some(directions[rng.next_usize(directions.len())]),
+                    }
                 };
                 harness.app.world_mut().write_message(req);
                 ctx.record(step, format!("resize_pane({req:?})"));

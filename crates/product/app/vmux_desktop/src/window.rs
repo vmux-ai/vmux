@@ -252,7 +252,7 @@ fn open_windows(
         }
         commands.spawn((
             DesktopWindow::config(true),
-            NewWindowWorkspace::from_space(source_space),
+            NewWindowWorkspace::from(source_space),
             vmux_ecs::Active,
         ));
     }

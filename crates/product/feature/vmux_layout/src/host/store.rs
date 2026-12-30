@@ -55,7 +55,10 @@ impl Plugin for LayoutStorePlugin {
         let _ = app.try_register_required_components::<TabWorktree, Save>();
         app.add_plugins(StoreValidatorPlugin::<EmptyPageUrlCheck>::new(
             "empty page metadata",
-            EmptyPageUrlCheck::rejects,
+            |body| {
+                let state = EmptyPageUrlCheck::from(body);
+                state.has_url && !state.has_nonempty_url
+            },
         ))
         .add_systems(PreStartup, register)
         .add_message::<LayoutRestoreRequest>()
@@ -87,8 +90,8 @@ struct EmptyPageUrlCheck {
     has_nonempty_url: bool,
 }
 
-impl EmptyPageUrlCheck {
-    fn rejects(body: &str) -> bool {
+impl From<&str> for EmptyPageUrlCheck {
+    fn from(body: &str) -> Self {
         let mut state = Self::default();
         let mut in_page_metadata = false;
         for line in body.lines() {
@@ -110,7 +113,7 @@ impl EmptyPageUrlCheck {
                 in_page_metadata = false;
             }
         }
-        state.has_url && !state.has_nonempty_url
+        state
     }
 }
 
@@ -350,12 +353,13 @@ mod tests {
 
     #[test]
     fn empty_page_metadata_rejects_a_persisted_store() {
-        assert!(EmptyPageUrlCheck::rejects(
-            "\"vmux_header::system::PageMetadata\": (\nurl: \"\",\n),"
-        ));
-        assert!(!EmptyPageUrlCheck::rejects(
-            "\"vmux_header::system::PageMetadata\": (\nurl: \"vmux://start/\",\n),"
-        ));
+        let empty =
+            EmptyPageUrlCheck::from("\"vmux_header::system::PageMetadata\": (\nurl: \"\",\n),");
+        assert!(empty.has_url && !empty.has_nonempty_url);
+        let populated = EmptyPageUrlCheck::from(
+            "\"vmux_header::system::PageMetadata\": (\nurl: \"vmux://start/\",\n),",
+        );
+        assert!(!(populated.has_url && !populated.has_nonempty_url));
     }
 
     #[test]

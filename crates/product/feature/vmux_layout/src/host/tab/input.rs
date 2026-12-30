@@ -1,4 +1,6 @@
-use crate::event::{TabActivateRequest, TabCloseRequest, TabCreateRequest, TabReorderRequest};
+use crate::event::{
+    TabActivateRequest, TabCloseRequest, TabCreateRequest, TabDropPlacement, TabReorderRequest,
+};
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::MoveSibling};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -193,9 +195,13 @@ fn request_reorder(
     else {
         return;
     };
-    let destination = request
-        .drop_placement
-        .destination(from, to, kind_positions.len());
+    let destination = match request.drop_placement {
+        TabDropPlacement::Before if from < to => to.saturating_sub(1),
+        TabDropPlacement::Before => to,
+        TabDropPlacement::After if from < to => to,
+        TabDropPlacement::After => to.saturating_add(1),
+    }
+    .min(kind_positions.len().saturating_sub(1));
     commands.queue(MoveSibling {
         parent,
         kind_positions,

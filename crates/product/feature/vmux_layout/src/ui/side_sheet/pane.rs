@@ -20,7 +20,9 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
         .iter()
         .find(|stack| stack.is_active)
         .map(|stack| stack.id);
-    let selected = LayoutUi::current().selected_stack(pane.id, observed);
+    let selected = LayoutUi::current()
+        .selected_stacks
+        .value(&pane.id, &observed);
     for stack in &mut pane.stacks {
         stack.is_active = selected == Some(stack.id);
     }
@@ -80,11 +82,11 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
                         expanded,
                         label: fold_title,
                         onclick: move |_| {
-                            let _ = send(&SideSheetSectionRequest::new(
+                            let _ = send(&SideSheetSectionRequest {
                                 pane_id,
-                                "pane",
-                                !expanded,
-                            ));
+                                path: "pane".to_string(),
+                                expanded: !expanded,
+                            });
                         },
                     }
                 }

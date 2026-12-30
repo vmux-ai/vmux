@@ -219,18 +219,6 @@ pub enum TabDropPlacement {
     After,
 }
 
-impl TabDropPlacement {
-    pub fn destination(self, from: usize, target: usize, len: usize) -> usize {
-        let destination = match self {
-            Self::Before if from < target => target.saturating_sub(1),
-            Self::Before => target,
-            Self::After if from < target => target,
-            Self::After => target.saturating_add(1),
-        };
-        destination.min(len.saturating_sub(1))
-    }
-}
-
 #[vmux_api::contract(Default)]
 pub struct UpdateReady {
     pub version: String,

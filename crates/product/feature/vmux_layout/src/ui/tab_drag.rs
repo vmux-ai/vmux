@@ -1,37 +1,41 @@
+use std::fmt;
 use std::rc::Rc;
 
-use dioxus::html::input_data::MouseButton;
+use dioxus::prelude::dioxus_elements::events::{
+    onpointercancel, onpointerleave, onpointermove, onpointerup,
+};
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
 
-use crate::event::{TabActivateRequest, TabDropPlacement, TabReorderRequest};
+use crate::event::{TabDropPlacement, TabReorderRequest};
 
 #[derive(Clone, PartialEq)]
-struct TabDragState {
-    source_id: String,
-    source_index: usize,
-    target_index: usize,
-    order: Vec<String>,
-    start_x: f64,
-    start_y: f64,
-    current_x: f64,
-    active: bool,
+pub(super) struct TabDragState {
+    pub(super) source_id: String,
+    pub(super) source_index: usize,
+    pub(super) target_index: usize,
+    pub(super) order: Vec<String>,
+    pub(super) start_x: f64,
+    pub(super) start_y: f64,
+    pub(super) current_x: f64,
+    pub(super) active: bool,
 }
 
 #[derive(Clone, PartialEq)]
-struct TabClickBlock {
-    source_id: String,
-    target_id: String,
+pub(super) struct TabClickBlock {
+    pub(super) source_id: String,
+    pub(super) target_id: String,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct TabDragVisual {
     offset_x: f64,
     source: bool,
-    active: bool,
+    pub(super) active: bool,
 }
 
+pub(super) const TAB_METRICS_STYLE: &str = "--tab-width:208px;--tab-gap:4px;";
 const TAB_WIDTH_PX: f64 = 208.0;
 const TAB_GAP_PX: f64 = 4.0;
 const TAB_STEP_PX: f64 = TAB_WIDTH_PX + TAB_GAP_PX;
@@ -76,143 +80,93 @@ impl From<(Option<&TabDragState>, &str, usize)> for TabDragVisual {
     }
 }
 
-impl TabDragVisual {
-    pub(super) fn style(self) -> String {
+impl fmt::Display for TabDragVisual {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.active || (!self.source && self.offset_x.abs() < f64::EPSILON) {
-            return "transform:none;z-index:auto;pointer-events:auto;transition:none;".to_string();
+            return f.write_str("transform:none;z-index:auto;pointer-events:auto;transition:none;");
         }
         if self.source {
-            return format!(
+            return write!(
+                f,
                 "transform:translate3d({}px,0,0);z-index:20;pointer-events:none;transition:none;",
                 self.offset_x
             );
         }
-        format!(
+        write!(
+            f,
             "transform:translate3d({}px,0,0);z-index:auto;pointer-events:auto;transition:transform {}ms ease-out;",
             self.offset_x,
             vmux_ui::motion::Motion::FEEDBACK_MS
         )
     }
-
-    pub(super) fn active(self) -> bool {
-        self.active
-    }
 }
 
 #[derive(Clone, PartialEq)]
-struct PendingSelection {
-    id: String,
-    previous: Option<String>,
+pub(super) struct PendingSelection {
+    pub(super) id: String,
+    pub(super) previous: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct TabDrag {
-    state: Signal<Option<Rc<TabDragState>>>,
-    click_block: Signal<Option<TabClickBlock>>,
-    order: Memo<Vec<String>>,
-    active: Memo<Option<String>>,
-    selection: Signal<Option<PendingSelection>>,
+    pub(super) state: Signal<Option<Rc<TabDragState>>>,
+    pub(super) click_block: Signal<Option<TabClickBlock>>,
+    pub(super) order: Memo<Vec<String>>,
+    pub(super) active: Memo<Option<String>>,
+    pub(super) selection: Signal<Option<PendingSelection>>,
 }
 
-impl TabDrag {
-    pub(crate) fn use_state(order: Memo<Vec<String>>, active: Memo<Option<String>>) -> Self {
-        let mut selection = use_signal(|| None::<PendingSelection>);
-        use_effect(move || {
-            let active = active();
-            let order = order();
-            if selection.peek().as_ref().is_some_and(|pending| {
-                active.as_deref() == Some(pending.id.as_str())
-                    || active.as_deref() != pending.previous.as_deref()
-                    || !order.contains(&pending.id)
-            }) {
-                selection.set(None);
-            }
-        });
-        Self {
-            state: use_signal(|| None::<Rc<TabDragState>>),
-            click_block: use_signal(|| None),
-            order,
-            active,
-            selection,
+pub(crate) fn use_tab_drag(
+    order: Memo<Vec<String>>,
+    active: Memo<Option<String>>,
+) -> (TabDrag, Vec<Attribute>) {
+    let mut selection = use_signal(|| None::<PendingSelection>);
+    use_effect(move || {
+        let active = active();
+        let order = order();
+        if selection.peek().as_ref().is_some_and(|pending| {
+            active.as_deref() == Some(pending.id.as_str())
+                || active.as_deref() != pending.previous.as_deref()
+                || !order.contains(&pending.id)
+        }) {
+            selection.set(None);
         }
-    }
-
-    pub(crate) fn is_selected(self, id: &str, projected: bool) -> bool {
-        match self.selection.read().as_ref() {
-            Some(pending) => pending.id == id,
-            None => projected,
-        }
-    }
-
-    pub(crate) fn press(
-        &mut self,
-        event: &Event<PointerData>,
-        id: String,
-        index: usize,
-        active: bool,
-    ) {
-        if event.trigger_button() != Some(MouseButton::Primary) {
-            return;
-        }
-        event.prevent_default();
-        if active {
-            self.click_block.set(None);
-            let point = event.client_coordinates();
-            let order = (self.order)();
-            let source_index = order.iter().position(|item| item == &id).unwrap_or(index);
-            self.state.set(Some(Rc::new(TabDragState {
-                source_id: id,
-                source_index,
-                target_index: source_index,
-                order,
-                start_x: point.x,
-                start_y: point.y,
-                current_x: point.x,
-                active: false,
-            })));
-            return;
-        }
-        self.activate(id.clone());
-        self.click_block.set(Some(TabClickBlock {
-            source_id: id.clone(),
-            target_id: id,
-        }));
-    }
-
-    pub(crate) fn metrics_style() -> String {
-        format!("--tab-width:{TAB_WIDTH_PX}px;--tab-gap:{TAB_GAP_PX}px;")
-    }
-
-    pub(crate) fn listeners(self) -> Vec<Attribute> {
-        if self.state.read().is_none() {
-            return Vec::new();
-        }
-        let mut advance_state = self.state;
-        let mut finish_state = self.state;
-        let mut finish_click_block = self.click_block;
-        let mut cancel_state = self.state;
-        let mut leave_state = self.state;
+    });
+    let drag = TabDrag {
+        state: use_signal(|| None::<Rc<TabDragState>>),
+        click_block: use_signal(|| None),
+        order,
+        active,
+        selection,
+    };
+    let listeners = if drag.state.read().is_none() {
+        Vec::new()
+    } else {
+        let (mut advance, mut finish, mut block_sig, mut cancel, mut leave) = (
+            drag.state,
+            drag.state,
+            drag.click_block,
+            drag.state,
+            drag.state,
+        );
         vec![
-            dioxus_elements::events::onpointermove(move |event: Event<PointerData>| {
-                let Some(state) = advance_state().as_deref().cloned() else {
+            onpointermove(move |event: Event<PointerData>| {
+                let Some(state) = advance().as_deref().cloned() else {
                     return;
                 };
                 let point = event.client_coordinates();
-                let dx = point.x - state.start_x;
-                let dy = point.y - state.start_y;
+                let (dx, dy) = (point.x - state.start_x, point.y - state.start_y);
                 let mut state = TabDragState::from((state, point.x));
                 if !state.active && dx * dx + dy * dy < 16.0 {
                     return;
                 }
                 state.active = true;
-                advance_state.set(Some(Rc::new(state)));
+                advance.set(Some(Rc::new(state)));
             }),
-            dioxus_elements::events::onpointerup(move |event: Event<PointerData>| {
-                let Some(state) = finish_state() else {
-                    return;
-                };
+            onpointerup(move |event: Event<PointerData>| {
+                let Some(state) = finish() else { return };
                 if !state.active {
-                    finish_state.set(None);
+                    finish.set(None);
                     return;
                 }
                 event.prevent_default();
@@ -223,74 +177,35 @@ impl TabDrag {
                     .cloned()
                     .unwrap_or_else(|| state.source_id.clone());
                 if state.source_index != state.target_index {
+                    let drop_placement = if state.target_index < state.source_index {
+                        TabDropPlacement::Before
+                    } else {
+                        TabDropPlacement::After
+                    };
                     let _ = send(&TabReorderRequest {
                         tab_id: state.source_id.clone(),
                         target_tab_id: target_id.clone(),
-                        drop_placement: if state.target_index < state.source_index {
-                            TabDropPlacement::Before
-                        } else {
-                            TabDropPlacement::After
-                        },
+                        drop_placement,
                     });
                 }
                 let block = TabClickBlock {
                     source_id: state.source_id.clone(),
                     target_id,
                 };
-                finish_click_block.set(Some(block.clone()));
-                finish_state.set(None);
-                let mut click_block = finish_click_block;
+                block_sig.set(Some(block.clone()));
+                finish.set(None);
                 spawn(async move {
                     Platform::sleep(100).await;
-                    if click_block() == Some(block) {
-                        click_block.set(None);
+                    if block_sig() == Some(block) {
+                        block_sig.set(None);
                     }
                 });
             }),
-            dioxus_elements::events::onpointercancel(move |_| cancel_state.set(None)),
-            dioxus_elements::events::onpointerleave(move |_| leave_state.set(None)),
+            onpointercancel(move |_| cancel.set(None)),
+            onpointerleave(move |_| leave.set(None)),
         ]
-    }
-
-    pub(crate) fn blocks_click(&mut self, tab_id: &str) -> bool {
-        let Some(block) = (self.click_block)() else {
-            return false;
-        };
-        if block.source_id != tab_id && block.target_id != tab_id {
-            return false;
-        }
-        self.click_block.set(None);
-        true
-    }
-
-    pub(super) fn visual(self, tab_id: &str, index: usize) -> TabDragVisual {
-        let state = (self.state)();
-        TabDragVisual::from((state.as_deref(), tab_id, index))
-    }
-
-    pub(crate) fn activate(&mut self, tab_id: String) {
-        if self
-            .selection
-            .peek()
-            .as_ref()
-            .is_some_and(|pending| pending.id == tab_id)
-        {
-            return;
-        }
-        let pending = PendingSelection {
-            id: tab_id.clone(),
-            previous: (self.active)(),
-        };
-        self.selection.set(Some(pending.clone()));
-        let mut selection = self.selection;
-        spawn(async move {
-            Platform::sleep(1000).await;
-            if selection.peek().as_ref() == Some(&pending) {
-                selection.set(None);
-            }
-        });
-        let _ = send(&TabActivateRequest { tab_id });
-    }
+    };
+    (drag, listeners)
 }
 
 #[cfg(test)]

@@ -65,8 +65,8 @@ pub struct ResizeGrip {
     previous_cursor: Option<CursorIcon>,
 }
 
-impl ResizeGrip {
-    fn between(direction: PaneSplitDirection, previous: ComputedNode, next: ComputedNode) -> Self {
+impl From<(PaneSplitDirection, ComputedNode, ComputedNode)> for ResizeGrip {
+    fn from((direction, previous, next): (PaneSplitDirection, ComputedNode, ComputedNode)) -> Self {
         let prev = NodeRect::from(previous);
         let next_rect = NodeRect::from(next);
         let scale = prev.scale().max(next_rect.scale());
@@ -180,7 +180,7 @@ fn publish_masks(
                         continue;
                     };
                     if !NodeRect::from(previous).is_empty() && !NodeRect::from(next).is_empty() {
-                        let grip = ResizeGrip::between(direction.direction, *previous, *next);
+                        let grip = ResizeGrip::from((direction.direction, *previous, *next));
                         masks.0.push(grip.bounds);
                     }
                 }

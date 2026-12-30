@@ -20,14 +20,12 @@ mod row;
 
 #[derive(Clone, Copy)]
 pub(super) struct WorkflowModalHandle {
-    open: Signal<bool>,
+    pub(super) open: Signal<bool>,
 }
 
-impl WorkflowModalHandle {
-    pub(super) fn provide() {
-        let open = use_signal(|| false);
-        use_context_provider(|| Self { open });
-    }
+pub(super) fn use_workflow_modal_handle() {
+    let open = use_signal(|| false);
+    use_context_provider(|| WorkflowModalHandle { open });
 }
 
 #[component]
@@ -45,12 +43,12 @@ pub(super) fn AgentWorkflowMenu(
     {
         return rsx! {};
     }
-    let (identicon_seed, session_title) = SessionIdentity(
+    let (identicon_seed, session_title): (String, String) = SessionIdentity(
         active_session.as_ref(),
         active_workflow.as_ref(),
         &active_url,
     )
-    .resolve();
+    .into();
     let is_running = active_workflow.is_some();
     let needs_approval = active_workflow
         .as_ref()
@@ -122,14 +120,14 @@ pub(super) fn WorkflowPopup() -> Element {
     }
     let mut selected_id = use_signal(String::new);
     let mut enabled_tools = use_signal(BTreeSet::<String>::new);
-    let (identicon_seed, session_title) = SessionIdentity(
+    let (identicon_seed, session_title): (String, String) = SessionIdentity(
         active_session.as_ref(),
         active_workflow.as_ref(),
         &active_url,
     )
-    .resolve();
-    let context_label = TabContextLabel(&active_url).resolve();
-    let tab_actions = TabActions(&active_url).list();
+    .into();
+    let context_label = String::from(TabContextLabel(&active_url));
+    let tab_actions = Vec::from(TabActions(&active_url));
 
     rsx! {
         ToolbarPopupPanel {
