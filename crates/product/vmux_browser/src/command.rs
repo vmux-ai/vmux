@@ -70,6 +70,7 @@ pub enum NavigationOperation {
 }
 
 impl NavigationRequest {
+    #[cfg(test)]
     pub fn focused(operation: NavigationOperation) -> Self {
         Self {
             target_kind: NavigationTargetKind::Origin,
@@ -125,6 +126,7 @@ pub enum ZoomChange {
     Reset,
 }
 
+#[cfg(test)]
 impl ZoomRequest {
     pub fn focused(change: ZoomChange) -> Self {
         Self {
@@ -139,14 +141,6 @@ impl ZoomRequest {
 pub struct ShowDevToolsRequest {
     #[command(caller)]
     origin: Entity,
-}
-
-impl ShowDevToolsRequest {
-    pub fn focused() -> Self {
-        Self {
-            origin: Entity::PLACEHOLDER,
-        }
-    }
 }
 
 #[derive(EntityEvent)]

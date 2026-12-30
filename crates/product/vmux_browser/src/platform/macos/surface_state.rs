@@ -70,43 +70,6 @@ impl SurfacePresentation {
             }
         }
     }
-
-    pub(super) fn apply(self, surface: &WryWebView, retain_visible: bool, pending: bool) -> bool {
-        match self {
-            Self::Hidden => {
-                let _ = surface
-                    .raw
-                    .set_visible(false)
-                    .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
-                true
-            }
-            Self::Visible {
-                frame,
-                radius,
-                opacity,
-                all_corners,
-                ring,
-                order,
-            } => {
-                let native = PlatformWebView(&surface.raw);
-                native.set_corner_radius(radius, all_corners);
-                native.set_focus_ring(ring.width as f64, ring.rgb);
-                native.set_opacity(opacity);
-                if let Some(order) = order {
-                    native.order_among_siblings(order);
-                }
-                Self::Visible {
-                    frame,
-                    radius,
-                    opacity,
-                    all_corners,
-                    ring,
-                    order,
-                }
-                .settle(surface, retain_visible, pending)
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -144,7 +107,32 @@ impl AppliedSurfacePresentation {
         } else if same {
             next.settle(surface, retain_visible, pending)
         } else {
-            next.apply(surface, retain_visible, pending)
+            match next {
+                SurfacePresentation::Hidden => {
+                    let _ = surface
+                        .raw
+                        .set_visible(false)
+                        .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
+                    true
+                }
+                SurfacePresentation::Visible {
+                    radius,
+                    opacity,
+                    all_corners,
+                    ring,
+                    order,
+                    ..
+                } => {
+                    let native = PlatformWebView(&surface.raw);
+                    native.set_corner_radius(radius, all_corners);
+                    native.set_focus_ring(ring.width as f64, ring.rgb);
+                    native.set_opacity(opacity);
+                    if let Some(order) = order {
+                        native.order_among_siblings(order);
+                    }
+                    next.settle(surface, retain_visible, pending)
+                }
+            }
         };
         Self {
             generation,
@@ -162,12 +150,6 @@ pub(super) struct CachedNativeFrame {
 }
 
 impl CachedNativeFrame {
-    fn matches_frame(self, generation: u64, navigation_revision: u64, frame: PaneFrame) -> bool {
-        self.generation == generation
-            && self.navigation_revision == navigation_revision
-            && self.frame == frame
-    }
-
     pub(super) fn matches(
         self,
         generation: u64,
@@ -178,7 +160,9 @@ impl CachedNativeFrame {
         let SurfacePresentation::Visible { frame, opacity, .. } = presentation else {
             return false;
         };
-        self.matches_frame(generation, navigation_revision, frame)
+        self.generation == generation
+            && self.navigation_revision == navigation_revision
+            && self.frame == frame
             && opacity == 1.0
             && SurfacePresentation::frame_matches(frame, bounds)
     }
@@ -194,8 +178,11 @@ impl CachedNativeFrame {
                 frame,
                 opacity: 1.0,
                 ..
-            } => cached
-                .is_some_and(|entry| entry.matches_frame(generation, navigation_revision, frame)),
+            } => cached.is_some_and(|entry| {
+                entry.generation == generation
+                    && entry.navigation_revision == navigation_revision
+                    && entry.frame == frame
+            }),
             _ => true,
         }
     }
@@ -212,8 +199,11 @@ impl CachedNativeFrame {
             return;
         };
         if opacity == 1.0
-            && cached
-                .is_some_and(|entry| entry.matches_frame(generation, navigation_revision, frame))
+            && cached.is_some_and(|entry| {
+                entry.generation == generation
+                    && entry.navigation_revision == navigation_revision
+                    && entry.frame == frame
+            })
         {
             return;
         }

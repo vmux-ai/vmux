@@ -110,34 +110,48 @@ pub(crate) struct Win32BoundedReadSpec {
     pub(crate) reject_reparse_points: bool,
 }
 
-impl Win32BoundedReadSpec {
-    pub(crate) const fn regular(max_bytes: usize) -> Self {
+impl From<usize> for Win32BoundedReadSpec {
+    fn from(max_bytes: usize) -> Self {
         Self {
             max_bytes,
             reject_reparse_points: true,
         }
     }
+}
 
-    pub(crate) const fn open_flags(&self) -> u32 {
-        if self.reject_reparse_points {
+impl From<Win32BoundedReadSpec> for u32 {
+    fn from(spec: Win32BoundedReadSpec) -> Self {
+        if spec.reject_reparse_points {
             FILE_FLAG_OPEN_REPARSE_POINT
         } else {
             0
         }
     }
+}
 
-    pub(crate) const fn accepts_attributes(&self, attributes: u32) -> bool {
+impl TryFrom<(Win32BoundedReadSpec, u32)> for Win32BoundedReadSpec {
+    type Error = ();
+
+    fn try_from((spec, attributes): (Win32BoundedReadSpec, u32)) -> Result<Self, Self::Error> {
         if attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-            return false;
+            return Err(());
         }
-        if self.reject_reparse_points && (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0) {
-            return false;
+        if spec.reject_reparse_points && (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0) {
+            return Err(());
         }
-        true
+        Ok(spec)
     }
+}
 
-    pub(crate) const fn accepts_size(&self, size: u64) -> bool {
-        size <= self.max_bytes as u64
+impl TryFrom<(Win32BoundedReadSpec, u64)> for Win32BoundedReadSpec {
+    type Error = ();
+
+    fn try_from((spec, size): (Win32BoundedReadSpec, u64)) -> Result<Self, Self::Error> {
+        if size <= spec.max_bytes as u64 {
+            Ok(spec)
+        } else {
+            Err(())
+        }
     }
 }
 
@@ -207,23 +221,29 @@ mod tests {
 
     #[test]
     fn bounded_read_spec_rejects_reparse_points_directories_and_oversized_files() {
-        let spec = Win32BoundedReadSpec::regular(4096);
-        assert_eq!(spec.open_flags(), FILE_FLAG_OPEN_REPARSE_POINT);
+        let spec = Win32BoundedReadSpec::from(4096);
+        assert_eq!(u32::from(spec), FILE_FLAG_OPEN_REPARSE_POINT);
         assert_eq!(FILE_FLAG_OPEN_REPARSE_POINT, 0x0020_0000);
-        assert!(spec.accepts_attributes(0x0000_0080));
-        assert!(!spec.accepts_attributes(FILE_ATTRIBUTE_REPARSE_POINT));
-        assert!(!spec.accepts_attributes(FILE_ATTRIBUTE_DIRECTORY));
-        assert!(!spec.accepts_attributes(FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY));
-        assert!(spec.accepts_size(4096));
-        assert!(!spec.accepts_size(4097));
+        assert!(Win32BoundedReadSpec::try_from((spec, 0x0000_0080u32)).is_ok());
+        assert!(Win32BoundedReadSpec::try_from((spec, FILE_ATTRIBUTE_REPARSE_POINT)).is_err());
+        assert!(Win32BoundedReadSpec::try_from((spec, FILE_ATTRIBUTE_DIRECTORY)).is_err());
+        assert!(
+            Win32BoundedReadSpec::try_from((
+                spec,
+                FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY,
+            ))
+            .is_err()
+        );
+        assert!(Win32BoundedReadSpec::try_from((spec, 4096u64)).is_ok());
+        assert!(Win32BoundedReadSpec::try_from((spec, 4097u64)).is_err());
 
         let relaxed = Win32BoundedReadSpec {
             max_bytes: 64,
             reject_reparse_points: false,
         };
-        assert_eq!(relaxed.open_flags(), 0);
-        assert!(relaxed.accepts_attributes(FILE_ATTRIBUTE_REPARSE_POINT));
-        assert!(!relaxed.accepts_attributes(FILE_ATTRIBUTE_DIRECTORY));
+        assert_eq!(u32::from(relaxed), 0);
+        assert!(Win32BoundedReadSpec::try_from((relaxed, FILE_ATTRIBUTE_REPARSE_POINT)).is_ok());
+        assert!(Win32BoundedReadSpec::try_from((relaxed, FILE_ATTRIBUTE_DIRECTORY)).is_err());
     }
 
     #[test]

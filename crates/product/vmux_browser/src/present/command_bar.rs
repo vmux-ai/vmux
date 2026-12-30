@@ -29,21 +29,17 @@ impl CommandBarWindowedFrame {
         display != Display::None && visibility == Visibility::Hidden
     }
 
+    #[cfg(test)]
     pub(super) fn publish_route(
         route: &mut CommandBarRoute,
         owns_input: bool,
         frame: Option<Self>,
         scale: f32,
     ) {
-        let generation = route.generation.wrapping_add(1);
-        *route = CommandBarRoute {
-            generation,
-            owns_input,
-            frame,
-            scale,
-        };
+        *route = CommandBarRoute::from((&*route, owns_input, frame, scale));
     }
 
+    #[cfg(test)]
     pub(super) fn compute(
         window_width_px: f32,
         window_height_px: f32,
@@ -51,6 +47,47 @@ impl CommandBarWindowedFrame {
         measured_size: Option<Vec2>,
         bounds: Option<WindowedFrameRect>,
     ) -> Option<Self> {
+        Self::try_from((
+            window_width_px,
+            window_height_px,
+            scale,
+            measured_size,
+            bounds,
+        ))
+        .ok()
+    }
+}
+
+impl From<(&CommandBarRoute, bool, Option<CommandBarWindowedFrame>, f32)> for CommandBarRoute {
+    fn from(
+        (route, owns_input, frame, scale): (
+            &CommandBarRoute,
+            bool,
+            Option<CommandBarWindowedFrame>,
+            f32,
+        ),
+    ) -> Self {
+        Self {
+            generation: route.generation.wrapping_add(1),
+            owns_input,
+            frame,
+            scale,
+        }
+    }
+}
+
+impl TryFrom<(f32, f32, f32, Option<Vec2>, Option<WindowedFrameRect>)> for CommandBarWindowedFrame {
+    type Error = ();
+
+    fn try_from(
+        (window_width_px, window_height_px, scale, measured_size, bounds): (
+            f32,
+            f32,
+            f32,
+            Option<Vec2>,
+            Option<WindowedFrameRect>,
+        ),
+    ) -> Result<Self, Self::Error> {
         if !window_width_px.is_finite()
             || !window_height_px.is_finite()
             || !scale.is_finite()
@@ -58,7 +95,7 @@ impl CommandBarWindowedFrame {
             || window_height_px <= 0.0
             || scale <= 0.0
         {
-            return None;
+            return Err(());
         }
         let window_bounds = WindowedFrameRect {
             left: 0.0,
@@ -84,7 +121,7 @@ impl CommandBarWindowedFrame {
         let box_h = measured_h.min(available_h).max(min_h);
         let box_x = area_left + ((area_w - box_w) * 0.5).max(0.0);
 
-        Some(Self {
+        Ok(Self {
             left_px: box_x * scale,
             top_px: top * scale,
             width_px: box_w * scale,
@@ -109,7 +146,7 @@ impl CommandBarWindowedSync<'_, '_> {
         scale: f32,
     ) {
         if let Ok(mut route) = self.route.single_mut() {
-            CommandBarWindowedFrame::publish_route(&mut route, owns_input, frame, scale);
+            *route = CommandBarRoute::from((&*route, owns_input, frame, scale));
         }
     }
 
@@ -137,13 +174,13 @@ impl CommandBarWindowedSync<'_, '_> {
             .iter()
             .next()
             .and_then(|frames| Option::<WindowedFrameRect>::from(&frames.0));
-        let Some(frame) = CommandBarWindowedFrame::compute(
+        let Ok(frame) = CommandBarWindowedFrame::try_from((
             window.resolution.physical_width() as f32,
             window.resolution.physical_height() as f32,
             scale,
             measured,
             bounds,
-        ) else {
+        )) else {
             self.publish_route(owns_input, None, scale);
             self.browsers.set_windowed_hidden(&entity, true);
             return;

@@ -56,14 +56,18 @@ pub struct OwnedProcessGroup {
 
 impl OwnedProcessGroup {
     pub fn spawn(command: &mut Command) -> io::Result<Self> {
-        Self::new(command, Duration::from_millis(50))
+        Self::try_from((command, Duration::from_millis(50)))
     }
+}
 
-    pub(super) fn new(command: &mut Command, grace: Duration) -> io::Result<Self> {
+impl TryFrom<(&mut Command, Duration)> for OwnedProcessGroup {
+    type Error = io::Error;
+
+    fn try_from((command, grace): (&mut Command, Duration)) -> io::Result<Self> {
         command.creation_flags(ISOLATED_CREATION_FLAGS);
         let job = ObjectGuard::try_from(Win32JobLimits::default())?;
         let mut child = command.spawn()?;
-        if let Err(error) = ProcessGroup::assign_child(&job, &child)
+        if let Err(error) = ProcessGroup::try_from((&job, &child))
             && child.try_wait()?.is_none()
         {
             let _ = child.kill();
@@ -85,7 +89,7 @@ impl From<Child> for OwnedProcessGroup {
     fn from(child: Child) -> Self {
         let job = ObjectGuard::try_from(Win32JobLimits::default())
             .ok()
-            .filter(|guard| ProcessGroup::assign_child(guard, &child).is_ok());
+            .filter(|guard| ProcessGroup::try_from((guard, &child)).is_ok());
         Self {
             job,
             child: process_group::ChildHandle {
@@ -115,7 +119,7 @@ impl OwnedProcessGroupIo {
             exit_code: JOB_TERMINATION_EXIT_CODE,
         };
         if let Some(job) = group.job.as_ref() {
-            let _ = ProcessGroup::terminate_job(job, io.exit_code);
+            let _ = ProcessGroup::try_from((job, io.exit_code));
         }
         group.job = None;
         if let Some(child) = group.child.child.as_mut()
@@ -152,28 +156,36 @@ impl BoundedProcess {
             return Err(ProcessError::Canceled);
         }
         let process = Self { options };
-        BoundedRunner::try_from((command, process.options))?.run(is_canceled)
+        BoundedOutput::try_from((
+            BoundedRunner::try_from((command, process.options))?,
+            is_canceled,
+        ))
     }
 
     pub fn read_regular_file(path: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
-        BoundedFileReader::new(Win32BoundedReadSpec::regular(max_bytes)).read(path)
+        BoundedFileReader::try_from((Win32BoundedReadSpec::from(max_bytes), path))
+            .map(|reader| reader.bytes)
     }
 }
 
 pub(super) struct Deadline(Option<Instant>);
 
-impl Deadline {
-    pub(super) fn after(duration: Duration) -> Self {
+impl From<Duration> for Deadline {
+    fn from(duration: Duration) -> Self {
         Self(Instant::now().checked_add(duration))
     }
+}
 
-    pub(super) fn reached(&self) -> bool {
-        self.0.is_some_and(|limit| Instant::now() >= limit)
+impl From<&Deadline> for bool {
+    fn from(deadline: &Deadline) -> Self {
+        deadline.0.is_some_and(|limit| Instant::now() >= limit)
     }
+}
 
-    pub(super) fn remaining(&self, cap: Duration) -> Duration {
-        self.0.map_or(cap, |limit| {
-            limit.saturating_duration_since(Instant::now()).min(cap)
-        })
+impl From<&Deadline> for Option<Duration> {
+    fn from(deadline: &Deadline) -> Self {
+        deadline
+            .0
+            .map(|limit| limit.saturating_duration_since(Instant::now()))
     }
 }

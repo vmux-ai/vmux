@@ -1,6 +1,8 @@
+use std::cell::Cell;
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
-use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::os::fd::AsRawFd;
+use std::process::{ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
@@ -44,14 +46,28 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
                 None
             };
         let stdin_pipe = child.stdin.take();
-        let stdout = NonBlockingPipe::new(stdout_pipe).map_err(ProcessError::Io)?;
+        let total_used = Rc::new(Cell::new(0usize));
+        let stdout = NonBlockingPipe::try_from((
+            stdout_pipe,
+            options.max_output_bytes,
+            options.combined_limit,
+            Rc::clone(&total_used),
+        ))
+        .map_err(ProcessError::Io)?;
         let stderr = stderr_pipe
-            .map(NonBlockingPipe::new)
+            .map(|pipe| {
+                NonBlockingPipe::try_from((
+                    pipe,
+                    options.max_output_bytes,
+                    options.combined_limit,
+                    Rc::clone(&total_used),
+                ))
+            })
             .transpose()
             .map_err(ProcessError::Io)?;
         let stdin = match (stdin_pipe, stdin_bytes) {
             (Some(stream), Some(bytes)) => {
-                Some(StdinWriter::new(stream, bytes).map_err(ProcessError::Io)?)
+                Some(StdinWriter::try_from((stream, bytes)).map_err(ProcessError::Io)?)
             }
             _ => None,
         };
@@ -71,23 +87,9 @@ impl BoundedRunner {
         mut self,
         is_canceled: impl Fn() -> bool,
     ) -> Result<BoundedOutput, ProcessError> {
-        let status = self.pump(&is_canceled)?;
-        if let Some(error) = self.stdin_error
-            && (status.success() || error.kind() != io::ErrorKind::BrokenPipe)
-        {
-            return Err(ProcessError::Io(error));
-        }
-        Ok(BoundedOutput {
-            status,
-            stdout: self.stdout.bytes,
-            stderr: self.stderr.map(|pipe| pipe.bytes).unwrap_or_default(),
-        })
-    }
-
-    fn pump(&mut self, is_canceled: &impl Fn() -> bool) -> Result<ExitStatus, ProcessError> {
         let deadline = Deadline::after(self.options.timeout);
-        let (mut status, mut drain_deadline, mut total_used) = (None, None, 0usize);
-        loop {
+        let (mut status, mut drain_deadline) = (None, None);
+        let exit_status = loop {
             if is_canceled() {
                 OwnedProcessGroupIo::kill_and_reap(&mut self.group);
                 return Err(ProcessError::Canceled);
@@ -97,7 +99,7 @@ impl BoundedRunner {
                 return Err(ProcessError::TimedOut);
             }
             if let Some(writer) = self.stdin.as_mut() {
-                match writer.pump() {
+                match bool::try_from(writer) {
                     Ok(true) => self.stdin = None,
                     Ok(false) => {}
                     Err(error) => {
@@ -106,19 +108,23 @@ impl BoundedRunner {
                     }
                 }
             }
-            let read_result = self
-                .stdout
-                .drain(&mut total_used, &self.options)
-                .and_then(|()| match self.stderr.as_mut() {
-                    Some(pipe) => pipe.drain(&mut total_used, &self.options),
+            let read_result =
+                <()>::try_from(&mut self.stdout).and_then(|()| match self.stderr.as_mut() {
+                    Some(pipe) => <()>::try_from(pipe),
                     None => Ok(()),
                 });
             if let Err(error) = read_result {
                 OwnedProcessGroupIo::kill_and_reap(&mut self.group);
                 return Err(error);
             }
-            if status.is_none() {
-                status = self.try_wait_group().map_err(ProcessError::Io)?;
+            if status.is_none()
+                && !self.group.child.reaped
+                && let Some(child) = self.group.child.child.as_mut()
+            {
+                status = child.try_wait().map_err(ProcessError::Io)?;
+                if status.is_some() {
+                    self.group.child.reaped = true;
+                }
             }
             let drained = self.stdout.closed && self.stderr.as_ref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
@@ -133,47 +139,38 @@ impl BoundedRunner {
                     }
                 }
                 if drained {
-                    return Ok(exit_status);
+                    break exit_status;
                 }
                 if let Some(limit) = &drain_deadline {
                     if limit.reached() {
                         return Err(ProcessError::PipesRemainedOpen);
                     }
-                    PipeFds::from_pipes(&self.stdout, self.stderr.as_ref(), self.stdin.as_ref())
-                        .wait(limit.remaining(Duration::from_millis(5)));
+                    let _ = i32::from(PipeFds::from((
+                        &self.stdout,
+                        self.stderr.as_ref(),
+                        self.stdin.as_ref(),
+                        limit.remaining(Duration::from_millis(5)),
+                    )));
                     continue;
                 }
             }
-            PipeFds::from_pipes(&self.stdout, self.stderr.as_ref(), self.stdin.as_ref())
-                .wait(deadline.remaining(Duration::from_millis(10)));
-        }
-    }
-
-    fn try_wait_group(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.group.child.reaped {
-            return Ok(None);
-        }
-        let Some(child) = self.group.child.child.as_mut() else {
-            return Ok(None);
+            let _ = i32::from(PipeFds::from((
+                &self.stdout,
+                self.stderr.as_ref(),
+                self.stdin.as_ref(),
+                deadline.remaining(Duration::from_millis(10)),
+            )));
         };
-        let status = child.try_wait()?;
-        if status.is_some() {
-            self.group.child.reaped = true;
-        }
-        Ok(status)
-    }
-}
-
-struct NonBlockingFd(RawFd);
-
-impl NonBlockingFd {
-    fn enable(self) -> io::Result<()> {
-        let flags = unsafe { libc::fcntl(self.0, libc::F_GETFL) };
-        if flags < 0 || unsafe { libc::fcntl(self.0, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+        if let Some(error) = self.stdin_error
+            && (exit_status.success() || error.kind() != io::ErrorKind::BrokenPipe)
         {
-            return Err(io::Error::last_os_error());
+            return Err(ProcessError::Io(error));
         }
-        Ok(())
+        Ok(BoundedOutput {
+            status: exit_status,
+            stdout: self.stdout.bytes,
+            stderr: self.stderr.map(|pipe| pipe.bytes).unwrap_or_default(),
+        })
     }
 }
 
@@ -183,26 +180,36 @@ struct StdinWriter {
     offset: usize,
 }
 
-impl StdinWriter {
-    fn new(stream: ChildStdin, bytes: Vec<u8>) -> io::Result<Self> {
-        NonBlockingFd(stream.as_raw_fd()).enable()?;
+impl TryFrom<(ChildStdin, Vec<u8>)> for StdinWriter {
+    type Error = io::Error;
+
+    fn try_from((stream, bytes): (ChildStdin, Vec<u8>)) -> io::Result<Self> {
+        let fd = stream.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
         Ok(Self {
             stream,
             bytes,
             offset: 0,
         })
     }
+}
 
-    fn pump(&mut self) -> Result<bool, io::Error> {
-        while self.offset < self.bytes.len() {
-            match self.stream.write(&self.bytes[self.offset..]) {
+impl TryFrom<&mut StdinWriter> for bool {
+    type Error = io::Error;
+
+    fn try_from(writer: &mut StdinWriter) -> Result<Self, Self::Error> {
+        while writer.offset < writer.bytes.len() {
+            match writer.stream.write(&writer.bytes[writer.offset..]) {
                 Ok(0) => {
                     return Err(io::Error::new(
                         io::ErrorKind::WriteZero,
                         "failed to write child stdin",
                     ));
                 }
-                Ok(count) => self.offset += count,
+                Ok(count) => writer.offset += count,
                 Err(error)
                     if matches!(
                         error.kind(),
@@ -222,31 +229,45 @@ struct NonBlockingPipe<R> {
     stream: R,
     bytes: Vec<u8>,
     closed: bool,
+    max_output_bytes: usize,
+    combined_limit: bool,
+    total_used: Rc<Cell<usize>>,
 }
 
-impl<R: Read + AsRawFd> NonBlockingPipe<R> {
-    fn new(stream: R) -> io::Result<Self> {
-        NonBlockingFd(stream.as_raw_fd()).enable()?;
+impl<R: Read + AsRawFd> TryFrom<(R, usize, bool, Rc<Cell<usize>>)> for NonBlockingPipe<R> {
+    type Error = io::Error;
+
+    fn try_from(
+        (stream, max_output_bytes, combined_limit, total_used): (R, usize, bool, Rc<Cell<usize>>),
+    ) -> io::Result<Self> {
+        let fd = stream.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
         Ok(Self {
             stream,
             bytes: Vec::new(),
             closed: false,
+            max_output_bytes,
+            combined_limit,
+            total_used,
         })
     }
+}
 
-    fn drain(
-        &mut self,
-        total_used: &mut usize,
-        options: &BoundedProcessOptions,
-    ) -> Result<(), ProcessError> {
-        if self.closed {
+impl<R: Read + AsRawFd> TryFrom<&mut NonBlockingPipe<R>> for () {
+    type Error = ProcessError;
+
+    fn try_from(pipe: &mut NonBlockingPipe<R>) -> Result<(), Self::Error> {
+        if pipe.closed {
             return Ok(());
         }
         let mut buffer = [0u8; 65536];
         loop {
-            let count = match self.stream.read(&mut buffer) {
+            let count = match pipe.stream.read(&mut buffer) {
                 Ok(0) => {
-                    self.closed = true;
+                    pipe.closed = true;
                     return Ok(());
                 }
                 Ok(count) => count,
@@ -260,16 +281,17 @@ impl<R: Read + AsRawFd> NonBlockingPipe<R> {
                 }
                 Err(error) => return Err(ProcessError::Io(error)),
             };
-            let used = if options.combined_limit {
-                total_used.saturating_add(count)
+            let total = pipe.total_used.get();
+            let used = if pipe.combined_limit {
+                total.saturating_add(count)
             } else {
-                self.bytes.len().saturating_add(count)
+                pipe.bytes.len().saturating_add(count)
             };
-            if used > options.max_output_bytes {
-                return Err(ProcessError::OutputLimitExceeded(options.max_output_bytes));
+            if used > pipe.max_output_bytes {
+                return Err(ProcessError::OutputLimitExceeded(pipe.max_output_bytes));
             }
-            *total_used = total_used.saturating_add(count);
-            self.bytes.extend_from_slice(&buffer[..count]);
+            pipe.total_used.set(total.saturating_add(count));
+            pipe.bytes.extend_from_slice(&buffer[..count]);
         }
     }
 }
@@ -277,13 +299,24 @@ impl<R: Read + AsRawFd> NonBlockingPipe<R> {
 struct PipeFds {
     fds: [libc::pollfd; 3],
     count: usize,
+    timeout: Duration,
 }
 
-impl PipeFds {
-    fn from_pipes<R1: AsRawFd, R2: AsRawFd>(
-        stdout: &NonBlockingPipe<R1>,
-        stderr: Option<&NonBlockingPipe<R2>>,
-        stdin: Option<&StdinWriter>,
+impl<R1: AsRawFd, R2: AsRawFd>
+    From<(
+        &NonBlockingPipe<R1>,
+        Option<&NonBlockingPipe<R2>>,
+        Option<&StdinWriter>,
+        Duration,
+    )> for PipeFds
+{
+    fn from(
+        (stdout, stderr, stdin, timeout): (
+            &NonBlockingPipe<R1>,
+            Option<&NonBlockingPipe<R2>>,
+            Option<&StdinWriter>,
+            Duration,
+        ),
     ) -> Self {
         let mut fds = [libc::pollfd {
             fd: -1,
@@ -305,17 +338,21 @@ impl PipeFds {
             (fds[count].fd, fds[count].events) = (writer.stream.as_raw_fd(), libc::POLLOUT);
             count += 1;
         }
-        Self { fds, count }
+        Self {
+            fds,
+            count,
+            timeout,
+        }
     }
+}
 
-    fn wait(mut self, timeout: Duration) {
-        if self.count == 0 {
-            thread::sleep(timeout.min(Duration::from_millis(1)));
-            return;
+impl From<PipeFds> for i32 {
+    fn from(mut pipes: PipeFds) -> Self {
+        if pipes.count == 0 {
+            thread::sleep(pipes.timeout.min(Duration::from_millis(1)));
+            return 0;
         }
-        let wait_ms = timeout.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
-        unsafe {
-            libc::poll(self.fds.as_mut_ptr(), self.count as libc::nfds_t, wait_ms);
-        }
+        let wait_ms = pipes.timeout.as_millis().clamp(1, i32::MAX as u128) as libc::c_int;
+        unsafe { libc::poll(pipes.fds.as_mut_ptr(), pipes.count as libc::nfds_t, wait_ms) }
     }
 }

@@ -74,11 +74,6 @@ impl Drop for SimulatorReplyGuard {
     }
 }
 
-struct SimulatorFrameJob {
-    request: SimulatorFrameRequest,
-    guard: SimulatorReplyGuard,
-}
-
 pub(super) struct SimulatorFrame {
     pub(super) generation: u64,
     pub(super) bytes: Vec<u8>,
@@ -106,16 +101,35 @@ impl SimulatorFrameProxy {
             .unwrap_or_default();
         let id = previous.wrapping_add(1).max(1);
         let slot = Arc::new(Mutex::new(Some(reply)));
-        let job = SimulatorFrameJob {
-            request,
-            guard: SimulatorReplyGuard {
-                id,
-                current: self.current_job.clone(),
-                reply: Arc::clone(&slot),
-            },
+        let guard = SimulatorReplyGuard {
+            id,
+            current: self.current_job.clone(),
+            reply: Arc::clone(&slot),
         };
         if let Some(task) = self.pool.0.spawn(None, move || {
-            job.run();
+            let Some(reply) = guard.reply.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+                return;
+            };
+            if guard.current.load(Ordering::Acquire) != guard.id {
+                reply.fail("simulator frame request was superseded");
+                return;
+            }
+            match SimulatorFrame::try_from((&request, SimulatorFrameRequest::MAX_RESPONSE_BYTES)) {
+                Ok(frame) => {
+                    if guard.current.load(Ordering::Acquire) != guard.id {
+                        reply.fail("simulator frame request was superseded");
+                        return;
+                    }
+                    let mut body = Vec::with_capacity(8 + frame.bytes.len());
+                    body.extend_from_slice(&frame.generation.to_le_bytes());
+                    body.extend_from_slice(&frame.bytes);
+                    reply.respond(200, "application/octet-stream", body);
+                }
+                Err(error) => {
+                    error!("simulator frame proxy request failed: {error}");
+                    reply.fail(&error);
+                }
+            }
         }) {
             let previous_task = self
                 .active
@@ -127,44 +141,6 @@ impl SimulatorFrameProxy {
         } else if let Some(reply) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
             reply.fail("simulator frame queue full");
         }
-    }
-}
-
-impl SimulatorFrameJob {
-    fn run(self) {
-        let Some(reply) = self
-            .guard
-            .reply
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        else {
-            return;
-        };
-        if !self.is_current() {
-            reply.fail("simulator frame request was superseded");
-            return;
-        }
-        match self.request.fetch() {
-            Ok(frame) => {
-                if !self.is_current() {
-                    reply.fail("simulator frame request was superseded");
-                    return;
-                }
-                let mut body = Vec::with_capacity(8 + frame.bytes.len());
-                body.extend_from_slice(&frame.generation.to_le_bytes());
-                body.extend_from_slice(&frame.bytes);
-                reply.respond(200, "application/octet-stream", body);
-            }
-            Err(error) => {
-                error!("simulator frame proxy request failed: {error}");
-                reply.fail(&error);
-            }
-        }
-    }
-
-    fn is_current(&self) -> bool {
-        self.guard.current.load(Ordering::Acquire) == self.guard.id
     }
 }
 
@@ -216,27 +192,27 @@ impl SimulatorFrameRequest {
             after: after.unwrap_or(0),
         }))
     }
+}
 
-    fn fetch(&self) -> Result<SimulatorFrame, String> {
-        self.fetch_with_cap(Self::MAX_RESPONSE_BYTES)
-    }
+impl TryFrom<(&SimulatorFrameRequest, u64)> for SimulatorFrame {
+    type Error = String;
 
-    fn fetch_with_cap(&self, max_bytes: u64) -> Result<SimulatorFrame, String> {
+    fn try_from((source, max_bytes): (&SimulatorFrameRequest, u64)) -> Result<Self, Self::Error> {
         let request = format!(
             "GET /{capability}?after={after} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n",
-            capability = self.capability,
-            after = self.after,
-            port = self.port,
+            capability = source.capability,
+            after = source.after,
+            port = source.port,
         );
         let response = Vec::try_from(LoopbackHttpRequest {
-            port: self.port,
+            port: source.port,
             request,
-            connect_timeout: Self::CONNECT_TIMEOUT,
-            read_timeout: Self::READ_TIMEOUT,
-            write_timeout: Self::WRITE_TIMEOUT,
+            connect_timeout: SimulatorFrameRequest::CONNECT_TIMEOUT,
+            read_timeout: SimulatorFrameRequest::READ_TIMEOUT,
+            write_timeout: SimulatorFrameRequest::WRITE_TIMEOUT,
             max_bytes,
         })?;
-        SimulatorFrame::try_from((response, self.after))
+        Self::try_from((response, source.after))
     }
 }
 
@@ -308,8 +284,7 @@ mod tests {
             capability: "0123456789abcdef0123456789abcdef".to_string(),
             after: 0,
         };
-        let err = request
-            .fetch_with_cap(512)
+        let err = SimulatorFrame::try_from((&request, 512))
             .err()
             .expect("expected cap error");
         assert!(err.contains("size limit"));

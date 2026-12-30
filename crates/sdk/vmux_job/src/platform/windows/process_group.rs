@@ -179,8 +179,8 @@ impl ProcessGroup {
             if let Some(group) = &group {
                 let _ = group.terminate();
             }
-            let deadline = Deadline::after(grace.min(Duration::from_secs(3600)));
-            while !deadline.reached() {
+            let deadline = Deadline::from(grace.min(Duration::from_secs(3600)));
+            while !bool::from(&deadline) {
                 if let Some(status) = child.try_wait()? {
                     return Ok(status);
                 }
@@ -193,18 +193,26 @@ impl ProcessGroup {
         let _ = child.kill();
         child.wait()
     }
+}
 
-    pub(super) fn assign_child(job: &ObjectGuard, child: &Child) -> io::Result<()> {
+impl TryFrom<(&ObjectGuard, &Child)> for ProcessGroup {
+    type Error = io::Error;
+
+    fn try_from((job, child): (&ObjectGuard, &Child)) -> io::Result<Self> {
         if unsafe { AssignProcessToJobObject(job.handle, child.as_raw_handle().cast()) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        Ok(Self(child.id()))
     }
+}
 
-    pub(super) fn terminate_job(job: &ObjectGuard, exit_code: u32) -> io::Result<()> {
+impl TryFrom<(&ObjectGuard, u32)> for ProcessGroup {
+    type Error = io::Error;
+
+    fn try_from((job, exit_code): (&ObjectGuard, u32)) -> io::Result<Self> {
         if unsafe { TerminateJobObject(job.handle, exit_code) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        Ok(Self(exit_code))
     }
 }
