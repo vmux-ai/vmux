@@ -254,7 +254,7 @@ fn finish(
         let result = match failed {
             Some(failed) => Err(failed.0.clone()),
             None if current => Ok(()),
-            None => Err(Failure::message("Development step ownership changed")),
+            None => Err(Failure::from("Development step ownership changed")),
         };
         completions.write(Completion {
             entity,

@@ -81,7 +81,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
+                location: Location::from((&context.root, ".vmux/cli-inputs.json")),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -90,7 +90,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ProbeRead::from(ReadFile {
-                location: Location::new(&context.root, ".vmux/cli-cache/manifest.json"),
+                location: Location::from((&context.root, ".vmux/cli-cache/manifest.json")),
                 limit: 32768,
             }),
             ManifestSlot,
@@ -99,7 +99,7 @@ fn reuse_start(
             entity,
             &mut *sequence,
             ProbeRead::from(ReadFile {
-                location: Location::new(&context.root, ".vmux/cli-cache/vmux"),
+                location: Location::from((&context.root, ".vmux/cli-cache/vmux")),
                 limit: 256 * 1024 * 1024,
             }),
             BinarySlot,
@@ -167,7 +167,7 @@ fn reuse_validate(
                 entity,
                 &mut *sequence,
                 Publish {
-                    location: Location::new(&context.root, ".vmux/bin/vmux"),
+                    location: Location::from((&context.root, ".vmux/bin/vmux")),
                     bytes,
                     executable: true,
                 },
@@ -266,7 +266,7 @@ fn cache_publish_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
+                location: Location::from((&context.root, ".vmux/cli-inputs.json")),
                 limit: 32768,
             },
             ExpectedSlot,
@@ -275,7 +275,7 @@ fn cache_publish_start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: Location::new(&context.root, ".vmux/bin/vmux"),
+                location: Location::from((&context.root, ".vmux/bin/vmux")),
                 limit: 256 * 1024 * 1024,
             },
             BinarySlot,
@@ -283,7 +283,7 @@ fn cache_publish_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            RemoveLink(Location::new(&context.root, ".vmux/cli-cache")),
+            RemoveLink(Location::from((&context.root, ".vmux/cli-cache"))),
             RepairDirectorySlot,
         )));
         commands
@@ -317,16 +317,16 @@ fn cache_publish_repair(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                RemoveLink(Location::new(&context.root, ".vmux/cli-cache/vmux")),
+                RemoveLink(Location::from((&context.root, ".vmux/cli-cache/vmux"))),
                 RepairBinarySlot,
             )));
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                RemoveLink(Location::new(
+                RemoveLink(Location::from((
                     &context.root,
                     ".vmux/cli-cache/manifest.json",
-                )),
+                ))),
                 RepairManifestSlot,
             )));
             *phase = CachePublishPhase::Leaves;
@@ -398,7 +398,7 @@ fn cache_publish_write(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, ".vmux/cli-cache/vmux"),
+                location: Location::from((&context.root, ".vmux/cli-cache/vmux")),
                 bytes,
                 executable: true,
             },
@@ -408,7 +408,7 @@ fn cache_publish_write(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, ".vmux/cli-cache/manifest.json"),
+                location: Location::from((&context.root, ".vmux/cli-cache/manifest.json")),
                 bytes: manifest_bytes,
                 executable: false,
             },

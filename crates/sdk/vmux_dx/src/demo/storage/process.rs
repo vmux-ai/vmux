@@ -6,32 +6,79 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
-use crate::Result;
-use crate::platform::demo::{AppCommandConfigured, AppStopped, DisplayUnlocked};
+use vmux_path::BoundedFile;
 
-pub(crate) struct ProcessControl {
-    demo_app: PathBuf,
-    data_dir: PathBuf,
+use crate::Result;
+use crate::demo::run::stage::ResolvedDemoPath;
+use crate::platform::demo::AppCommandConfigured;
+
+pub(super) struct BundleStager<'a> {
+    pub(super) root: &'a Path,
+    pub(super) app_bundle: Option<&'a Path>,
+    pub(super) web_dist: Option<&'a Path>,
+    pub(super) demo_app: &'a Path,
 }
 
-impl ProcessControl {
-    pub(crate) fn new(demo_app: impl Into<PathBuf>, data_dir: impl Into<PathBuf>) -> Self {
-        Self {
-            demo_app: demo_app.into(),
-            data_dir: data_dir.into(),
-        }
-    }
+impl TryFrom<BundleStager<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn ensure_display_unlocked() -> Result<()> {
-        let _ = DisplayUnlocked::try_from(())?;
+    fn try_from(
+        BundleStager {
+            root,
+            app_bundle,
+            web_dist,
+            demo_app,
+        }: BundleStager<'_>,
+    ) -> Result<Self> {
+        let src_app = app_bundle
+            .map(|path| PathBuf::from(ResolvedDemoPath(root, path)))
+            .unwrap_or_else(|| root.join("target/debug/Vmux Dev.app"));
+        let dist_dir = web_dist
+            .map(|path| PathBuf::from(ResolvedDemoPath(root, path)))
+            .unwrap_or_else(|| root.join("crates/sdk/vmux_ui/dist"));
+        let index_css = dist_dir.join("assets/index.css");
+        let css_text = BoundedFile::read_regular_to_string(&index_css, 8 * 1024 * 1024)
+            .map_err(|e| format!("missing compiled web bundle {}: {e}", index_css.display()))?;
+        if css_text.len() <= 100_000 || !css_text.contains("vmux-side-sheet-left") {
+            return Err("index.css failed bundle integrity assertion".into());
+        }
+        let _ = fs::remove_dir_all(demo_app);
+        let cloned = Command::new("cp")
+            .args(["-c", "-R"])
+            .args([&src_app, &demo_app.to_path_buf()])
+            .status()?;
+        if !cloned.success() {
+            return Err(format!("failed to clone {}", src_app.display()).into());
+        }
+        let shared = demo_app.join("Contents/Resources/webview-apps/_shared");
+        fs::create_dir_all(&shared)?;
+        let synced = Command::new("cp")
+            .args(["-R", &format!("{}/.", dist_dir.display())])
+            .arg(&shared)
+            .status()?;
+        if !synced.success() {
+            return Err("failed to sync webview dist bundle".into());
+        }
         Ok(())
     }
+}
 
-    pub(crate) fn spawn_app_in(
-        app_bin: &Path,
-        env_map: &BTreeMap<String, String>,
-        cwd: Option<&Path>,
-    ) -> Result<Child> {
+pub(crate) struct ProcessControl<'a> {
+    pub(crate) app_bin: &'a Path,
+    pub(crate) env_map: &'a BTreeMap<String, String>,
+    pub(crate) cwd: Option<&'a Path>,
+}
+
+impl TryFrom<ProcessControl<'_>> for Child {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        ProcessControl {
+            app_bin,
+            env_map,
+            cwd,
+        }: ProcessControl<'_>,
+    ) -> Result<Self> {
         let mut cmd = Command::new(app_bin);
         cmd.envs(env_map)
             .stdout(Stdio::null())
@@ -41,10 +88,6 @@ impl ProcessControl {
         }
         let _ = AppCommandConfigured::from(&mut cmd);
         Ok(cmd.spawn()?)
-    }
-
-    pub(crate) fn stop_app(&self, app: Child) {
-        let _ = AppStopped::from((app, self.demo_app.as_path(), self.data_dir.as_path()));
     }
 }
 

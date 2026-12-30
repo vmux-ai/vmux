@@ -66,14 +66,14 @@ fn inspect_missing_branch(
                 &mut *sequence,
                 entity,
                 None,
-                CaptureOutput::new(
+                CaptureOutput::from((
                     &settings.0,
                     &checkout.root,
                     "git".into(),
                     ["rev-parse", "--short=7", "HEAD"]
                         .map(OsString::from)
                         .into(),
-                ),
+                )),
                 CommitSlot,
                 true,
             )));
@@ -109,7 +109,7 @@ fn report_missing(
                 .unwrap_or("unknown")
                 .to_owned()
         };
-        commands.entity(entity).insert(Failed(Failure::message(
+        commands.entity(entity).insert(Failed(Failure::from(
             super::requests::MissingRunMessage::from((
                 request,
                 resolved.as_str(),
@@ -152,7 +152,7 @@ fn run_verify(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -166,7 +166,7 @@ fn run_verify(
                     &mut *sequence,
                     entity,
                     None,
-                    CaptureOutput::new(
+                    CaptureOutput::from((
                         &settings.0,
                         &checkout.root,
                         "codesign".into(),
@@ -175,7 +175,7 @@ fn run_verify(
                             "--strict".into(),
                             target.0.as_os_str().into(),
                         ],
-                    ),
+                    )),
                     (),
                 )))
                 .id(),
@@ -184,12 +184,12 @@ fn run_verify(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "ps".into(),
                 vec!["-axo".into(), "pid=,args=".into()],
-            ),
+            )),
             ProcessSlot,
             true,
         )));
@@ -223,12 +223,12 @@ fn run_execute(
             continue;
         }
         let previous_phase = *phase;
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -236,14 +236,14 @@ fn run_execute(
             continue;
         };
         let mut environment = settings.0.clone();
-        let (program, arguments) = if !config.targets.uses_macos_app_bundle() {
+        let (program, arguments) = if !bool::from(&config.targets) {
             environment.remove("CEF_PATH");
             (target.0.as_os_str().to_owned(), Vec::new())
         } else {
             let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
             }) else {
                 continue;
             };
@@ -251,22 +251,20 @@ fn run_execute(
                 && let Some(processes) = facts.command_output::<ProcessSlot>(entity)
                 && let Some((pid, running)) = super::requests::ConflictingRunningApp::from((
                     request,
-                    product.value("VMUX_HOST_NAME"),
-                    config.targets.desktop_bin(&config.project.name),
+                    &product["VMUX_HOST_NAME"],
+                    <(&str, &str)>::from(&config).1,
                     target.0.as_path(),
                     processes.as_str(),
                 ))
                 .0
             {
-                let host = product.value("VMUX_HOST_NAME");
+                let host = &product["VMUX_HOST_NAME"];
                 let msg = format!(
                     "Another {profile} {host} app is already running ({}, pid {pid}); quit it before launching {}",
                     running.display(),
                     target.0.display()
                 );
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(msg)));
+                commands.entity(entity).insert(Failed(Failure::from(msg)));
                 continue;
             }
             <(OsString, Vec<OsString>)>::from(LaunchCommand {
@@ -321,11 +319,11 @@ fn run_select(
         let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
         }) else {
             continue;
         };
-        let prefix = format!("{} (", product.value("VMUX_HOST_NAME"));
+        let prefix = format!("{} (", &product["VMUX_HOST_NAME"]);
         let commit = facts.command_output::<CommitSlot>(entity);
         let expected = commit.as_ref().map(|head| format!("{prefix}{head}).app"));
         let latest = entries
@@ -350,11 +348,11 @@ fn run_select(
             continue;
         };
         if let Ok(captured) = captured.get(entity) {
-            commands.write_message(crate::tui::ArtifactObserved::new(
-                captured.root,
-                latest.path.clone(),
+            commands.write_message(crate::tui::ArtifactObserved {
+                root: captured.root,
+                path: latest.path.clone(),
                 commit,
-            ));
+            });
         }
         commands.entity(entity).insert(Target(latest.path.clone()));
         *phase = RunPhase::Verify;
@@ -383,14 +381,14 @@ fn resolve_missing(
             &mut *sequence,
             entity,
             None,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "git".into(),
                 ["symbolic-ref", "--quiet", "--short", "HEAD"]
                     .map(OsString::from)
                     .into(),
-            ),
+            )),
             BranchSlot,
             true,
         )));

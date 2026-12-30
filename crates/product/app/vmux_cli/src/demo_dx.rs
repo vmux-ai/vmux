@@ -99,7 +99,7 @@ fn run_screenshot(
     mut runner: NativeRunner,
 ) {
     for (step, target) in &steps {
-        let plan = match StudioScreenshotPlan::try_from(&step.0) {
+        let mut plan = match StudioScreenshotPlan::try_from(&step.0) {
             Ok(plan) => plan,
             Err(error) => {
                 runner.mark_submitted(target.entity);
@@ -115,7 +115,10 @@ fn run_screenshot(
         if runner.spawn(
             &target,
             "Capture studio screenshot",
-            move |checkout, _, _, _, _| plan.run(&checkout.root),
+            move |checkout, _, _, _, _| {
+                plan.root = checkout.root.clone();
+                <()>::try_from(&plan)
+            },
         ) {
             break;
         }

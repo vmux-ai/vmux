@@ -1,9 +1,9 @@
 use std::time::Duration;
 
+use super::TerminalMode;
 use super::bars::{DurationFormat, FrameSpinner};
 use super::progress::{LiveProgressSummary, LiveStepRow, LiveStepState};
-use super::{TerminalMode, TerminalModeOps};
-use crate::tui_theme::{Rgb, TextMeasure, Theme, ThemePaneBox};
+use crate::tui_theme::{Rgb, TextMeasure, Theme, ThemePaneBox, ThemeSurface};
 
 pub(super) struct PipelineStepsRenderer<'a> {
     pub(super) theme: Theme,
@@ -24,7 +24,7 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
         let style_state = |state: LiveStepState, text: &str| match state {
             LiveStepState::Done if theme.color => format!("{}{text}\x1b[0m", p.green),
             LiveStepState::Done => text.to_owned(),
-            LiveStepState::Running => theme.primary(text),
+            LiveStepState::Running => ThemeSurface::Primary(theme, text).to_string(),
             LiveStepState::Failed if theme.color => {
                 format!(
                     "\x1b[38;2;{};{};{}m{text}\x1b[0m",
@@ -32,7 +32,7 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
                 )
             }
             LiveStepState::Failed => text.to_owned(),
-            LiveStepState::Pending => theme.muted(text),
+            LiveStepState::Pending => ThemeSurface::Muted(theme, text).to_string(),
         };
         let spaced = r.steps.len().saturating_mul(2).saturating_sub(1) <= r.max_steps;
         let visible = if spaced { r.steps.len() } else { r.max_steps };
@@ -53,13 +53,19 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
             let step_num = start + offset + 1;
             let last = step_num == r.steps.len();
             let (glyph, label) = match state {
-                LiveStepState::Done => (style_state(*state, "✓"), theme.muted(name)),
+                LiveStepState::Done => (
+                    style_state(*state, "✓"),
+                    ThemeSurface::Muted(theme, name).to_string(),
+                ),
                 LiveStepState::Running => (
-                    theme.primary(FrameSpinner(r.frame).into()),
-                    theme.bold(name),
+                    ThemeSurface::Primary(theme, FrameSpinner(r.frame).into()).to_string(),
+                    ThemeSurface::Bold(theme, name).to_string(),
                 ),
                 LiveStepState::Failed => (style_state(*state, "✗"), style_state(*state, name)),
-                LiveStepState::Pending => (theme.muted("○"), theme.muted(name)),
+                LiveStepState::Pending => (
+                    ThemeSurface::Muted(theme, "○").to_string(),
+                    ThemeSurface::Muted(theme, name).to_string(),
+                ),
             };
             let rail = if spaced {
                 String::new()
@@ -73,27 +79,25 @@ impl From<PipelineStepsRenderer<'_>> for Vec<String> {
             };
             let left = format!(
                 " {rail}{glyph} {} {label}",
-                theme.muted(&format!("{step_num:02}"))
+                ThemeSurface::Muted(theme, &format!("{step_num:02}"))
             );
             let timer = dur
-                .map(|d| theme.muted(&DurationFormat(d).to_string()))
+                .map(|d| ThemeSurface::Muted(theme, &DurationFormat(d).to_string()).to_string())
                 .unwrap_or_default();
             let line = if timer.is_empty() {
                 left
             } else {
-                let tw = TextMeasure(&timer).display_width();
+                let tw = usize::from(TextMeasure(&timer));
                 let budget = r.inner.saturating_sub(tw + 2);
                 let fitted = format!("{:.budget$}", TextMeasure(&left));
                 let pad = r
                     .inner
-                    .saturating_sub(TextMeasure(&fitted).display_width() + tw + 1);
+                    .saturating_sub(usize::from(TextMeasure(&fitted)) + tw + 1);
                 format!("{fitted}{}{timer}", " ".repeat(pad))
             };
             if *state == LiveStepState::Running {
                 let trimmed = format!("{:.*}", r.inner, TextMeasure(&line));
-                let pad = r
-                    .inner
-                    .saturating_sub(TextMeasure(&trimmed).display_width());
+                let pad = r.inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
                 if theme.color {
                     let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
                     let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
@@ -131,7 +135,7 @@ impl From<LiveStatusBars<'_>> for String {
             let trimmed = format!("{:.*}", bars.width, TextMeasure(text));
             let pad = bars
                 .width
-                .saturating_sub(TextMeasure(&trimmed).display_width());
+                .saturating_sub(usize::from(TextMeasure(&trimmed)));
             if theme.color {
                 let bg = format!("\x1b[48;2;{};{};{}m", color.0, color.1, color.2);
                 let body = trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}"));
@@ -156,13 +160,13 @@ impl From<LiveStatusBars<'_>> for String {
             };
             let text = format!(
                 " {}{}  {}  {}  {}  {}  {}",
-                theme.muted(&elapsed),
+                ThemeSurface::Muted(theme, &elapsed),
                 zoom_styled,
-                theme.muted("^O collapse"),
-                theme.muted("z zoom"),
-                theme.muted("Tab pane"),
-                theme.muted("↑↓ scroll"),
-                theme.muted(&format!("f {follow_label}")),
+                ThemeSurface::Muted(theme, "^O collapse"),
+                ThemeSurface::Muted(theme, "z zoom"),
+                ThemeSurface::Muted(theme, "Tab pane"),
+                ThemeSurface::Muted(theme, "↑↓ scroll"),
+                ThemeSurface::Muted(theme, &format!("f {follow_label}")),
             );
             return bg_row(p.bg, &text);
         }
@@ -209,11 +213,11 @@ impl From<LiveStatusBars<'_>> for String {
             fg_bg(p.surface, p.header, "\u{e0b2}"),
             fg_bg(p.fg, p.surface, &badge)
         );
-        let right_w = TextMeasure(&right).display_width();
+        let right_w = usize::from(TextMeasure(&right));
         let left_budget = bars.width.saturating_sub(right_w);
         let left_raw = format!("{seg1}{seg2}");
         let left = format!("{:.left_budget$}", TextMeasure(&left_raw));
-        let pad = left_budget.saturating_sub(TextMeasure(&left).display_width());
+        let pad = left_budget.saturating_sub(usize::from(TextMeasure(&left)));
         bg_row(p.header, &format!("{left}{}{right}", " ".repeat(pad)))
     }
 }
@@ -230,7 +234,7 @@ pub(super) struct LogsPaneRenderer<'a> {
 
 impl From<LogsPaneRenderer<'_>> for Vec<String> {
     fn from(renderer: LogsPaneRenderer<'_>) -> Self {
-        let theme = TerminalModeOps(renderer.mode).theme();
+        let theme = Theme::from(renderer.mode);
         let p = theme.palette;
         let visible = renderer.height.saturating_sub(2).max(1);
         let max_start = renderer.logs.len().saturating_sub(visible);
@@ -252,7 +256,10 @@ impl From<LogsPaneRenderer<'_>> for Vec<String> {
         };
         let mut rows = Vec::with_capacity(visible);
         if renderer.logs.is_empty() {
-            rows.push(format!(" {}", theme.muted("Waiting for build output...")));
+            rows.push(format!(
+                " {}",
+                ThemeSurface::Muted(theme, "Waiting for build output...")
+            ));
         } else {
             for line in &renderer.logs[start..end] {
                 let styled = if line.contains("error") || line.starts_with('!') {

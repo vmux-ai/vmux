@@ -163,7 +163,7 @@ fn collect<J, V, D>(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -215,13 +215,13 @@ fn submit<J, V>(
             .map(|directory| directory.0.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(
+        let guard = Arc::new(Guard::from((
             loan,
             temporary.into_iter().collect(),
             complete,
             wake.0.clone(),
             None,
-        ));
+        )));
         let job = job.clone();
         if !WorkerTaskSpawned::from((
             &*runtime,
@@ -301,7 +301,7 @@ fn cancel(
         {
             continue;
         }
-        commands.entity(entity).insert(Failed(Failure::interrupted(
+        commands.entity(entity).insert(Failed(Failure::from(
             SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
@@ -337,7 +337,7 @@ fn forget(
                 }
                 commands
                     .entity(witness.context)
-                    .insert(Retirement(Failure::message(
+                    .insert(Retirement(Failure::from(
                         "Standalone CLI operation owner disappeared",
                     )));
             }
@@ -590,8 +590,8 @@ mod tests {
                     target,
                     build_target: None,
                 },
-                crate::storage::Storage::new(
-                    crate::policy::Policy::configured(&environment).unwrap(),
+                crate::storage::Storage::from(
+                    crate::policy::Policy::try_from(&environment).unwrap(),
                 ),
                 Settings(environment),
             ))

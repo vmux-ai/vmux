@@ -93,7 +93,7 @@ fn inputs_start(
             .get("VMUX_CACHE_TARGET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
-        if let Err(error) = Location::new(&scope.root, target.clone()).resolve() {
+        if let Err(error) = PathBuf::try_from(&Location::from((&scope.root, target.clone()))) {
             commands.entity(entity).insert(Completed::from(error));
             continue;
         }
@@ -105,7 +105,7 @@ fn inputs_start(
             continue;
         };
         let manifest_job = ReadFile {
-            location: Location::new(&manifest_scope.root, "Cargo.toml"),
+            location: Location::from((&manifest_scope.root, "Cargo.toml")),
             limit: 1024 * 1024,
         };
         let meta_args = [
@@ -117,9 +117,9 @@ fn inputs_start(
             manifest_path,
         ];
         let seq = &mut *step.sequence;
-        let listed = Capture::git(&scope.root, env, &["ls-files", "-z"]);
-        let meta = Capture::process(&scope.root, env, "cargo", &meta_args);
-        let compiler = Capture::process(&scope.root, env, "rustc", &["-vV"]);
+        let listed = Capture::from((&scope.root, env, &["ls-files", "-z"]));
+        let meta = Capture::from((&scope.root, env, "cargo", &meta_args));
+        let compiler = Capture::from((&scope.root, env, "rustc", &["-vV"]));
         commands.spawn(IoRequest::from((
             entity,
             &mut *seq,
@@ -189,7 +189,7 @@ fn inputs_capture(
         let scope = Context {
             root: inputs.scope_root.clone(),
         };
-        let extra = match super::InputsManifests(&metadata).manifests(&scope) {
+        let extra = match Vec::<PathBuf>::try_from(super::InputsManifests(&metadata, &scope)) {
             Ok(value) => value,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
@@ -282,7 +282,7 @@ fn inputs_encode(
                 continue;
             }
         };
-        let output = configuration.output().into_bytes();
+        let output = configuration.to_string().into_bytes();
         let bytes = match serde_json::to_vec(&configuration) {
             Ok(value) => value,
             Err(error) => {
@@ -296,13 +296,13 @@ fn inputs_encode(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(
+                location: Location::from((
                     &(Context {
                         root: inputs.scope_root.clone(),
                     })
                     .root,
                     format!("{}.inputs", configuration.snapshot),
-                ),
+                )),
                 bytes,
                 executable: false,
             },
@@ -343,17 +343,10 @@ pub(super) struct ArtifactPlan<'a> {
     pub(super) profiles: &'a BTreeSet<String>,
 }
 
-impl<'a> ArtifactPlan<'a> {
-    pub(super) fn for_target(
-        target: &'a Path,
-        metadata: &'a Value,
-        profiles: &'a BTreeSet<String>,
-    ) -> Result<BTreeSet<String>, String> {
-        let plan = Self {
-            target,
-            metadata,
-            profiles,
-        };
+impl TryFrom<ArtifactPlan<'_>> for BTreeSet<String> {
+    type Error = String;
+
+    fn try_from(plan: ArtifactPlan<'_>) -> Result<Self, String> {
         let members = plan.metadata["workspace_members"]
             .as_array()
             .ok_or("Missing Cargo workspace members")?;

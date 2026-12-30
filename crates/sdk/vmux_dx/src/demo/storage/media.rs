@@ -6,9 +6,11 @@ use std::process::{Command, Stdio};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
-use crate::demo::run::quality::{ChapterMarkScaler, PacingPlan, PngSurface, RawSegment};
+use crate::demo::run::quality::{
+    BLANK_DOMINANCE_THRESHOLD, ChapterMarkScaler, PacingPlan, PngSurface, RawSegment,
+};
 use crate::demo::run::stage::WallpaperSpec;
-use crate::demo::run::sync::RecordedDemo;
+use crate::demo::run::sync::{ManifestRewrite, RecordedDemo};
 use crate::demo::run::telemetry::DemoTelemetry;
 use crate::platform::demo::OsWallpaperPath;
 
@@ -30,11 +32,11 @@ impl TryFrom<(&EncodeJob, &Path)> for RecordedDemo {
     fn try_from((job, out_dir): (&EncodeJob, &Path)) -> Result<Self> {
         let slug = &job.slug;
         let raw_dur = f64::try_from(MediaTool("ffprobe", &[], Some(&job.raw_mp4)))?;
-        let plan = PacingPlan::build(&job.segments, raw_dur, job.target_duration_sec);
+        let plan = PacingPlan::from((job.segments.as_slice(), raw_dur, job.target_duration_sec));
         let out_mp4 = out_dir.join(format!("{slug}.mp4"));
         let out_poster = out_dir.join(format!("{slug}.jpg"));
         let out_audit = out_dir.join(format!("audit_{slug}.png"));
-        let filter = plan.ffmpeg_filter_complex(job.max_width);
+        let filter = format!("{plan:width$}", width = job.max_width as usize);
 
         <()>::try_from(MediaTool(
             "ffmpeg",
@@ -72,7 +74,7 @@ impl TryFrom<(&EncodeJob, &Path)> for RecordedDemo {
 
         let final_dur =
             (f64::try_from(MediaTool("ffprobe", &[], Some(&out_mp4)))? * 10.0).round() / 10.0;
-        let scaled_marks = ChapterMarkScaler(&plan).scale(&job.marks, final_dur);
+        let scaled_marks = Vec::from(ChapterMarkScaler(&plan, &job.marks, final_dur));
 
         let last_mark = scaled_marks.last().copied().unwrap_or(0.0);
         let poster_ss = (last_mark + ((final_dur - last_mark) * 0.72).max(1.5))
@@ -236,7 +238,10 @@ impl TryFrom<DemosRonSync<'_>> for () {
 
     fn try_from(DemosRonSync { path, manifest }: DemosRonSync<'_>) -> Result<Self> {
         let source = vmux_path::BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024)?;
-        let updated = RecordedDemo::sync_demos_ron_text(&source, manifest);
+        let updated = String::from(ManifestRewrite {
+            source: source.as_str(),
+            manifest,
+        });
         vmux_path::AtomicFile::write_with_mode(path, updated.as_bytes(), 0o644)?;
         Ok(())
     }
@@ -299,12 +304,13 @@ impl TryFrom<ContactSheet<'_>> for () {
             if let Ok(bytes) = vmux_path::BoundedFile::read_regular(fp, 32 * 1024 * 1024)
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
-                surface.verify_aspect_ratio(&sheet.slug)?;
-                if surface.is_blank_pane((0.48, 0.14, 0.98, 0.88)) {
+                <()>::try_from(&surface).map_err(|e| format!("[{}] {e}", sheet.slug))?;
+                let ratio = surface.blank_ratio((0.48, 0.14, 0.98, 0.88));
+                if ratio >= BLANK_DOMINANCE_THRESHOLD {
                     blank_chapters.push(format!(
                         "chapter {} ({:.0}% uniform)",
                         idx + 1,
-                        surface.blank_ratio((0.48, 0.14, 0.98, 0.88)) * 100.0
+                        ratio * 100.0
                     ));
                 }
             }

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::mem;
 use std::path::Path;
 
@@ -15,7 +16,7 @@ impl From<TextWrap<'_>> for Vec<String> {
             let mut current = String::new();
             let mut current_w = 0usize;
             for word in paragraph.split_whitespace() {
-                let word_w = TextMeasure(word).display_width();
+                let word_w = usize::from(TextMeasure(word));
                 if word_w > limit {
                     if !current.is_empty() {
                         lines.push(mem::take(&mut current));
@@ -60,8 +61,8 @@ impl From<TextWrap<'_>> for Vec<String> {
 
 pub(crate) struct CompactPath<'a>(pub(crate) &'a Path);
 
-impl CompactPath<'_> {
-    pub(crate) fn fit(self, max_width: usize) -> String {
+impl fmt::Display for CompactPath<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let shortened = vmux_path::UserHome::current()
             .and_then(|home| {
                 let rel = self.0.strip_prefix(home.as_path()).ok()?;
@@ -72,6 +73,10 @@ impl CompactPath<'_> {
                 }
             })
             .unwrap_or_else(|| self.0.display().to_string());
-        format!("{:.max_width$}", TextTitle(&shortened))
+        if let Some(max_width) = f.precision() {
+            write!(f, "{:.max_width$}", TextTitle(&shortened))
+        } else {
+            f.write_str(&shortened)
+        }
     }
 }

@@ -76,7 +76,7 @@ fn read_signature_inputs(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -86,7 +86,7 @@ fn read_signature_inputs(
                     &mut *sequence,
                     entity,
                     None,
-                    HashFile(product.value("VMUX_HOST_DEV_ENTITLEMENTS").into()),
+                    HashFile((&product["VMUX_HOST_DEV_ENTITLEMENTS"]).into()),
                     EntitlementsSlot,
                 )))
                 .id(),
@@ -172,7 +172,7 @@ fn hash_inputs(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -182,7 +182,7 @@ fn hash_inputs(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -219,7 +219,7 @@ fn hash_inputs(
                 .get(entity)
                 .is_ok_and(|initial| initial.0 == consumed)
             {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Signing inputs changed while the signature was prepared",
                 )));
                 continue;
@@ -270,7 +270,7 @@ fn inspect_cache(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -303,7 +303,7 @@ fn inspect_cache(
                 &mut *sequence,
                 entity,
                 previous,
-                CaptureOutput::new(
+                CaptureOutput::from((
                     &settings.0,
                     &checkout.root,
                     "codesign".into(),
@@ -312,7 +312,7 @@ fn inspect_cache(
                         "--strict".into(),
                         path.as_os_str().into(),
                     ],
-                ),
+                )),
                 SignatureSlot,
                 true,
             )));
@@ -352,7 +352,7 @@ fn write_stamp(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -418,7 +418,7 @@ fn signature_cache(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };

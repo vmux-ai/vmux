@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -13,13 +14,12 @@ use crate::repository::Checkout;
 use crate::steps::StoragePreflightStep;
 use crate::tooling::Compiling;
 use crate::tooling::jobs::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
-use crate::tui_render::{
-    BarRenderer, CompactPath, ProgressRenderer, TerminalMode, TerminalModeOps,
-};
+use crate::tui_render::{BarRenderer, CompactPath, ProgressRenderer, TerminalMode};
+use crate::tui_theme::Theme;
 use crate::workspace::Dispatch;
 use crate::{Accepted, Completed, Running, Settings, Step};
 
-use super::progress_feed::ProgressFeed;
+use super::progress_feed::{AnsiText, FEED};
 use super::{
     ArtifactObserved, FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, Notice,
     NoticeTone, PassthroughStep, PresentSet, StepTiming, StoragePhase, StorageReported, TerminalIo,
@@ -106,14 +106,14 @@ fn present_storage(
         }
         if mode.interactive && !silent {
             if let Some(warning) = &report.warning {
-                ProgressFeed::global().push_recent_log(&format!("! {warning}"));
+                let () = AnsiText(&format!("! {warning}")).into();
             }
             if matches!(
                 report.phase,
                 StoragePhase::Report | StoragePhase::CleanPreview | StoragePhase::CleanApplied
             ) && let Some(cache) = report.cache_bytes
             {
-                let theme = TerminalModeOps(**mode).theme();
+                let theme = Theme::from(**mode);
                 let gauge = String::from(BarRenderer {
                     mode: **mode,
                     free_bytes: report.free_bytes,
@@ -174,7 +174,7 @@ fn present_notices(
             .and_then(|root| sessions.get(root).ok())
             .is_some_and(|session| session.silent);
         if mode.interactive && !silent {
-            ProgressFeed::global().push_recent_log(&notice.text);
+            let () = AnsiText(&notice.text).into();
             continue;
         }
         match notice.tone {
@@ -207,11 +207,8 @@ fn track_sessions(
     for (entity, invocation, dispatch, checkout, settings, accepted, session) in &mut candidates {
         match session {
             None => {
-                let created = HudSession::from_invocation(
-                    invocation,
-                    dispatch.is_some(),
-                    env_config.header_shown,
-                );
+                let created =
+                    HudSession::from((invocation, dispatch.is_some(), env_config.header_shown));
                 let already_shown = created.header_shown;
                 commands.entity(entity).insert(created);
                 if already_shown {
@@ -311,8 +308,8 @@ fn track_locks(
         && !bootstrap_locks.contains(prev_entity)
         && !target_locks.contains(prev_entity)
     {
-        let compact = CompactPath(&target).fit(32);
-        ProgressFeed::global().push_recent_log(&format!("Lock acquired ({compact})"));
+        let compact = format!("{:.32}", CompactPath(&target));
+        let () = AnsiText(&format!("Lock acquired ({compact})")).into();
     }
 }
 
@@ -341,17 +338,18 @@ fn track_bootstrap(
             }
         }
         if hud.bootstrap_compile.is_none() {
-            ProgressFeed::global().clear();
-            ProgressFeed::global().set_quiet(true);
+            let () = (&*FEED).into();
+            FEED.quiet
+                .store(!FEED.verbose.load(Ordering::Acquire), Ordering::Release);
         }
         hud.bootstrap_compile = Some((entity, state.0));
         output.start_ticker();
         return;
     }
     if let Some((_, _started)) = hud.bootstrap_compile.take() {
-        ProgressFeed::global().clear();
+        let () = (&*FEED).into();
         if failed.is_empty() {
-            ProgressFeed::global().push_recent_log("Updated development CLI");
+            let () = AnsiText("Updated development CLI").into();
         }
     }
 }
@@ -396,10 +394,13 @@ fn track_steps(
         }
         if running && timing.is_none() {
             let started = Instant::now();
-            ProgressFeed::global().clear_step();
-            ProgressFeed::global().push_recent_log(&format!("▸ {}", name.as_str()));
+            FEED.compiled.store(0, Ordering::Release);
+            if let Ok(mut guard) = FEED.detail.lock() {
+                *guard = None;
+            }
+            let () = AnsiText(&format!("▸ {}", name.as_str())).into();
             if passthrough {
-                ProgressFeed::global().set_quiet(false);
+                FEED.quiet.store(false, Ordering::Release);
                 if hud.live_session_active {
                     output.deactivate();
                     hud.live_session_active = false;
@@ -413,7 +414,8 @@ fn track_steps(
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
             } else {
-                ProgressFeed::global().set_quiet(true);
+                FEED.quiet
+                    .store(!FEED.verbose.load(Ordering::Acquire), Ordering::Release);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = false;
                 output.start_ticker();

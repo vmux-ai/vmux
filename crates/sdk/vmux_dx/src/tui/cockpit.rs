@@ -17,7 +17,7 @@ use crate::tui_render::{
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
     CockpitWorktree, PromptFrame, RenderedFrame, TerminalKey, TerminalMode,
 };
-use crate::tui_theme::{ThemePreset, ThemeSurface};
+use crate::tui_theme::{Theme, ThemePreset, ThemeSurface};
 
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
 use super::preferences::{DxThemePrefs, SavedDxThemePrefs};
@@ -69,14 +69,13 @@ fn start(
             continue;
         }
         if CliFlag::from((invocation, "list-themes")).0 {
-            let text = ThemeSurface(crate::tui_render::TerminalModeOps(**mode).theme())
-                .theme_list(mode.theme);
+            let text = ThemeSurface::List(Theme::from(**mode), mode.theme).to_string();
             output.write_stdout(&text);
             commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
         if let Some(name) = CliArgValue::from((invocation, "theme")).0 {
-            let Some(preset) = ThemePreset::parse(name) else {
+            let Ok(preset) = name.parse::<ThemePreset>() else {
                 commands
                     .entity(entity)
                     .insert(CliOutcome(Err(format!("Unknown TUI theme: {name}"))));
@@ -84,14 +83,14 @@ fn start(
             };
             mode.theme = preset;
             hud.saved_theme = preset;
-            if let Err(error) = SavedDxThemePrefs::try_from((DxThemePrefs::new(&env.0), preset)) {
+            if let Err(error) = SavedDxThemePrefs::try_from((DxThemePrefs(&env.0), preset)) {
                 commands.entity(entity).insert(CliOutcome(Err(format!(
                     "Failed to save TUI theme: {error}"
                 ))));
                 continue;
             }
             if !mode.interactive {
-                output.write_stdout(&format!("CLI TUI theme set to {}\n", preset.id()));
+                output.write_stdout(&format!("CLI TUI theme set to {}\n", preset.as_ref()));
                 commands.entity(entity).insert(CliOutcome::default());
                 continue;
             }
@@ -117,7 +116,13 @@ fn start(
         };
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            None,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         let job = InspectCockpit { root };
         let child = commands
             .spawn((
@@ -179,7 +184,7 @@ fn open(
                 if !message.is_empty() {
                     commands.entity(root).insert(FailedDiagnostic(message));
                 }
-                commands.entity(root).insert(CliOutcome(Ok(e.code() as u8)));
+                commands.entity(root).insert(CliOutcome(Ok(e.code as u8)));
                 continue;
             }
             (None, Some(f)) => {
@@ -340,7 +345,7 @@ fn persist_theme(
         return;
     }
     hud.saved_theme = mode.theme;
-    let notice = match SavedDxThemePrefs::try_from((DxThemePrefs::new(&env.0), mode.theme)) {
+    let notice = match SavedDxThemePrefs::try_from((DxThemePrefs(&env.0), mode.theme)) {
         Ok(_) => None,
         Err(error) => Some(format!("Theme preview only (save failed: {error})")),
     };
@@ -379,13 +384,13 @@ fn finish(
         commands.entity(handle.0).despawn();
         commands.entity(decision.root).remove::<CockpitActive>();
         mode.theme = decision.theme;
-        let Some(command_id) = decision.action.command_id() else {
+        let Some(command_id) = Option::<&str>::from(decision.action) else {
             if mode.interactive {
-                let theme = crate::tui_render::TerminalModeOps(**mode).theme();
+                let theme = Theme::from(**mode);
                 io.write_stderr(&format!(
                     "  {}  {}\n",
-                    theme.accent("✦"),
-                    theme.muted("See you next build.")
+                    ThemeSurface::Accent(theme, "✦"),
+                    ThemeSurface::Muted(theme, "See you next build.")
                 ));
             }
             commands.entity(decision.root).insert(CliOutcome::default());
@@ -404,8 +409,8 @@ fn finish(
         } else {
             invocation.arguments.remove("branch");
         }
-        if decision.action.uses_profile() {
-            let profile = crate::tui_render::CockpitProfileOps(decision.profile).as_str();
+        if bool::from(decision.action) {
+            let profile = decision.profile.as_ref();
             invocation
                 .arguments
                 .insert("build-profile".into(), vec![OsString::from(profile)]);

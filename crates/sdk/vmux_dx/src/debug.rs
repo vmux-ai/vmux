@@ -325,23 +325,23 @@ fn inspect_package(
             continue;
         }
         let previous_phase = *phase;
-        let config = match DxProjectConfig::load(&checkout.root) {
+        let config = match DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        if !config.targets.uses_macos_app_bundle() {
+        if !bool::from(&config.targets) {
             match facts.get::<_, PathSlot>(entity) {
                 Some(PathMetadata(None)) => *phase = RunPhase::Missing,
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() => {
                     *phase = RunPhase::Execute;
                 }
                 Some(PathMetadata(Some(_))) => {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Release binary target is not a regular file",
                     )));
                     continue;
@@ -356,7 +356,7 @@ fn inspect_package(
         if let Err(error) = settings.0.product(&checkout.root) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
             continue;
         }
         match facts.get::<_, PathSlot>(entity) {
@@ -367,7 +367,7 @@ fn inspect_package(
             }
             Some(PathMetadata(Some(metadata))) if metadata.is_dir() => {}
             Some(PathMetadata(Some(_))) => {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "App bundle target is not a directory",
                 )));
                 continue;
@@ -404,7 +404,7 @@ fn collect_local_entries(
         if let Err(error) = settings.0.product(&checkout.root) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
             continue;
         }
         let Some(DirectoryEntries(snapshot)) = facts.get::<_, EntriesSlot>(entity) else {
@@ -417,7 +417,7 @@ fn collect_local_entries(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     failed = true;
                     break;
                 }

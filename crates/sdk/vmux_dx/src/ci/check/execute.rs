@@ -387,7 +387,7 @@ fn run_workspace(
             }
         };
         env.set("CARGO_TARGET_DIR", target.as_os_str());
-        let lock = match TargetLock::acquire(&request.root, &target) {
+        let lock = match TargetLock::try_from((&request.root, &target)) {
             Ok(lock) => lock,
             Err(error) => {
                 commands

@@ -59,12 +59,9 @@ pub(crate) struct TerminalMode {
     pub theme: ThemePreset,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct TerminalModeOps(pub(crate) TerminalMode);
-
-impl TerminalModeOps {
-    pub(crate) fn theme(self) -> Theme {
-        Theme::from((self.0.theme, self.0.color))
+impl From<TerminalMode> for Theme {
+    fn from(mode: TerminalMode) -> Self {
+        Self::from((mode.theme, mode.color))
     }
 }
 
@@ -280,22 +277,29 @@ impl CockpitAction {
         Self::ResetLayout,
         Self::Quit,
     ];
+}
 
-    pub(crate) fn command_id(self) -> Option<&'static str> {
-        match self {
-            Self::Desktop => Some("dx.desktop"),
-            Self::Build => Some("dx.build"),
-            Self::CacheClean => Some("dx.cache.clean"),
-            Self::CacheStatus => Some("dx.cache.status"),
-            Self::Doctor => Some("dx.doctor"),
-            Self::Serve => Some("dx.serve"),
-            Self::ResetLayout => Some("dx.reset-layout"),
-            Self::Quit => None,
+impl From<CockpitAction> for Option<&'static str> {
+    fn from(action: CockpitAction) -> Self {
+        match action {
+            CockpitAction::Desktop => Some("dx.desktop"),
+            CockpitAction::Build => Some("dx.build"),
+            CockpitAction::CacheClean => Some("dx.cache.clean"),
+            CockpitAction::CacheStatus => Some("dx.cache.status"),
+            CockpitAction::Doctor => Some("dx.doctor"),
+            CockpitAction::Serve => Some("dx.serve"),
+            CockpitAction::ResetLayout => Some("dx.reset-layout"),
+            CockpitAction::Quit => None,
         }
     }
+}
 
-    pub(crate) fn uses_profile(self) -> bool {
-        matches!(self, Self::Desktop | Self::Build | Self::ResetLayout)
+impl From<CockpitAction> for bool {
+    fn from(action: CockpitAction) -> Self {
+        matches!(
+            action,
+            CockpitAction::Desktop | CockpitAction::Build | CockpitAction::ResetLayout
+        )
     }
 }
 
@@ -322,15 +326,12 @@ impl From<(CockpitProfile, isize)> for CockpitProfile {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct CockpitProfileOps(pub(crate) CockpitProfile);
-
-impl CockpitProfileOps {
-    pub(crate) fn as_str(&self) -> &'static str {
-        match self.0 {
-            CockpitProfile::Dev => "dev",
-            CockpitProfile::Local => "local",
-            CockpitProfile::Release => "release",
+impl AsRef<str> for CockpitProfile {
+    fn as_ref(&self) -> &str {
+        match self {
+            Self::Dev => "dev",
+            Self::Local => "local",
+            Self::Release => "release",
         }
     }
 }

@@ -2,6 +2,7 @@ use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::result;
+use std::str::FromStr;
 
 use ron::extensions::Extensions;
 use serde::{Deserialize, Deserializer};
@@ -26,8 +27,10 @@ pub enum BackdropTheme {
     Light,
 }
 
-impl BackdropTheme {
-    pub fn parse(value: &str) -> Result<Self> {
+impl FromStr for BackdropTheme {
+    type Err = Box<dyn Error + Send + Sync>;
+
+    fn from_str(value: &str) -> Result<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "dark" => Ok(Self::Dark),
             "light" => Ok(Self::Light),
@@ -58,19 +61,18 @@ pub enum BackdropKind {
     Custom,
 }
 
-impl BackdropKind {
-    pub fn parse(raw: Option<&str>) -> Result<(Self, Option<PathBuf>)> {
-        let Some(value) = raw else {
-            return Ok((Self::Os, None));
-        };
+impl FromStr for BackdropKind {
+    type Err = Box<dyn Error + Send + Sync>;
+
+    fn from_str(value: &str) -> Result<Self> {
         let trimmed = value.trim();
         if trimmed.is_empty() {
             return Err("Wallpaper value must not be empty".into());
         }
         match trimmed.to_ascii_lowercase().as_str() {
-            "os" => Ok((Self::Os, None)),
-            "gradient" => Ok((Self::Gradient, None)),
-            _ => Ok((Self::Custom, Some(PathBuf::from(trimmed)))),
+            "os" => Ok(Self::Os),
+            "gradient" => Ok(Self::Gradient),
+            _ => Ok(Self::Custom),
         }
     }
 }
@@ -213,24 +215,30 @@ impl<'de> Deserialize<'de> for ConversationStage {
     }
 }
 
-impl ConversationStage {
-    pub fn resolve_agent(
-        &self,
-        override_agent: Option<&str>,
-        available: &[String],
-        seed: u64,
-        index: usize,
-    ) -> Result<String> {
+impl TryFrom<(&ConversationStage, Option<&str>, &[String], u64, usize)> for AgentChoice {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (stage, override_agent, available, seed, index): (
+            &ConversationStage,
+            Option<&str>,
+            &[String],
+            u64,
+            usize,
+        ),
+    ) -> Result<Self> {
         if let Some(explicit) = override_agent
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            return Ok(explicit.to_owned());
+            return Ok(Self::Named(explicit.to_owned()));
         }
-        match &self.agent {
-            AgentChoice::Named(agent) if !agent.trim().is_empty() => Ok(agent.trim().to_owned()),
-            AgentChoice::Named(_) => Err("Conversation preset agent name must not be empty".into()),
-            AgentChoice::Random => {
+        match &stage.agent {
+            Self::Named(agent) if !agent.trim().is_empty() => {
+                Ok(Self::Named(agent.trim().to_owned()))
+            }
+            Self::Named(_) => Err("Conversation preset agent name must not be empty".into()),
+            Self::Random => {
                 if available.is_empty() {
                     return Err("No ACP agents available for random selection".into());
                 }
@@ -239,7 +247,7 @@ impl ConversationStage {
                     .wrapping_mul(0xBF58_476D_1CE4_E5B9);
                 let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
                 let pick = ((mixed ^ (mixed >> 31)) as usize) % available.len();
-                Ok(available[pick].clone())
+                Ok(Self::Named(available[pick].clone()))
             }
         }
     }
@@ -287,8 +295,10 @@ impl TryFrom<&str> for ScreenshotCatalog {
     }
 }
 
-impl ScreenshotCatalog {
-    pub fn load(path: &Path) -> Result<Self> {
+impl TryFrom<&Path> for ScreenshotCatalog {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(path: &Path) -> Result<Self> {
         let content =
             BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024).map_err(|error| {
                 format!(
@@ -298,30 +308,10 @@ impl ScreenshotCatalog {
             })?;
         Self::try_from(content.as_str())
     }
+}
 
-    pub fn find(&self, name: &str) -> Result<&ScreenshotPreset> {
-        let needle = name.trim().to_ascii_lowercase();
-        self.presets
-            .iter()
-            .find(|preset| preset.name.to_ascii_lowercase() == needle)
-            .ok_or_else(|| {
-                format!("Unknown screenshot preset '{name}'; run --list-presets to see valid names")
-                    .into()
-            })
-    }
-
-    pub fn first(&self) -> Result<&ScreenshotPreset> {
-        self.presets
-            .first()
-            .ok_or_else(|| "Screenshot preset catalog contains no presets".into())
-    }
-
-    pub fn batch_presets(&self) -> Vec<&ScreenshotPreset> {
-        self.presets.iter().filter(|preset| preset.batch).collect()
-    }
-
-    pub fn format_catalog(&self) -> String {
-        let mut output = String::new();
+impl fmt::Display for ScreenshotCatalog {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for preset in &self.presets {
             let source_desc = if let Some(conversation) = &preset.conversation {
                 format!(
@@ -339,15 +329,16 @@ impl ScreenshotCatalog {
                     .join(", ");
                 format!("pages=[{urls}]")
             };
-            output.push_str(&format!(
-                "{:<20} {:<52} backdrop=os theme={} {}\n",
+            writeln!(
+                formatter,
+                "{:<20} {:<52} backdrop=os theme={} {}",
                 preset.name,
                 preset.output.display(),
                 preset.theme,
                 source_desc
-            ));
+            )?;
         }
-        output
+        Ok(())
     }
 }
 
@@ -357,8 +348,10 @@ pub enum ImageFormat {
     Jpeg,
 }
 
-impl ImageFormat {
-    pub fn from_path(path: &Path) -> Result<Self> {
+impl TryFrom<&Path> for ImageFormat {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(path: &Path) -> Result<Self> {
         let extension = path
             .extension()
             .and_then(|value| value.to_str())

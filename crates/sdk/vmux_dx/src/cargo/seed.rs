@@ -163,7 +163,7 @@ fn versions(
                     &mut *sequence,
                     entity,
                     None,
-                    CaptureOutput::new(
+                    CaptureOutput::from((
                         &settings.0,
                         &checkout.root,
                         settings
@@ -172,7 +172,7 @@ fn versions(
                             .unwrap_or(OsStr::new("cargo"))
                             .to_owned(),
                         vec!["-V".into()],
-                    ),
+                    )),
                     (Slot, CargoVersionSlot),
                 )))
                 .id(),
@@ -181,7 +181,7 @@ fn versions(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 settings
@@ -190,7 +190,7 @@ fn versions(
                     .unwrap_or(OsStr::new("rustc"))
                     .to_owned(),
                 vec!["-vV".into()],
-            ),
+            )),
             (Slot, RustcVersionSlot),
         )));
         *phase = Phase::Hashes;
@@ -272,7 +272,7 @@ fn hashes(
                 &mut *sequence,
                 entity,
                 None,
-                CaptureOutput::new(&settings.0, &checkout.root, "git".into(), arguments),
+                CaptureOutput::from((&settings.0, &checkout.root, "git".into(), arguments)),
                 (Slot, HashesSlot),
             )));
             *phase = Phase::Key;
@@ -335,7 +335,7 @@ fn inspect(
         if !matches!(key.len(), 40 | 64) || !key.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Git returned an invalid seed key")));
+                .insert(Failed(Failure::from("Git returned an invalid seed key")));
             continue;
         }
         commands.spawn(IoRequest::from((
@@ -378,7 +378,7 @@ fn record(
         if metadata.as_ref().is_some_and(|metadata| !metadata.is_dir()) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Seed marker must be a directory")));
+                .insert(Failed(Failure::from("Seed marker must be a directory")));
             continue;
         }
         let Some(key) = OutputText::<KeySlot>::from((&outputs, entity)).0 else {

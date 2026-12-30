@@ -163,7 +163,7 @@ fn collect<J, V, D>(
         }
         let value = match (outcome, failed_task) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match value {
@@ -254,13 +254,13 @@ fn submit<J, V>(
         let loan = request.lease.clone();
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(
+        let guard = Arc::new(Guard::from((
             loan,
             vec![request.staging.clone()],
             complete,
             wake.0.clone(),
             None,
-        ));
+        )));
         let job = job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
@@ -299,8 +299,8 @@ fn initialize(
             if parent.parent() != entity {
                 continue;
             }
-            if source.0.parent() != Some(request.staging.path())
-                || destination.0.parent() != request.staging.path().parent()
+            if source.0.parent() != Some(request.staging.path.as_path())
+                || destination.0.parent() != request.staging.path.parent()
                 || source.0.file_name() != destination.0.file_name()
                 || !orders.insert(order.0)
                 || !destinations.insert(destination.0.clone())
@@ -312,7 +312,7 @@ fn initialize(
         if invalid {
             commands.entity(entity).insert((
                 Aborting,
-                Failed(Failure::message("Invalid or duplicate publication target")),
+                Failed(Failure::from("Invalid or duplicate publication target")),
             ));
         }
         commands
@@ -337,7 +337,7 @@ fn cancel(
             continue;
         }
         if failed.is_none() {
-            commands.entity(entity).insert(Failed(Failure::interrupted(
+            commands.entity(entity).insert(Failed(Failure::from(
                 SignalPending::from(()).0.unwrap_or(15),
             )));
         }
@@ -361,7 +361,7 @@ fn retire(
         };
         let error = failure
             .map(|error| error.0.clone())
-            .unwrap_or_else(|| Failure::message("Publication owner disappeared"));
+            .unwrap_or_else(|| Failure::from("Publication owner disappeared"));
         if let Ok(mut context) = commands.get_entity(request.context) {
             context.insert(Retirement(error));
         }
@@ -424,7 +424,7 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let destination = directory.path().canonicalize().unwrap().join("release");
             fs::create_dir(&destination).unwrap();
-            let staging = Arc::new(Temporary::create(&destination, ".publication").unwrap());
+            let staging = Arc::new(Temporary::try_from((&destination, ".publication")).unwrap());
             let mut app = App::new();
             app.add_plugins((
                 TimePlugin,
@@ -470,13 +470,13 @@ mod tests {
         ) -> Entity {
             fs::write(self.destination.join(name), previous).unwrap();
             if let Some(next) = next {
-                fs::write(self.staging.path().join(name), next).unwrap();
+                fs::write(self.staging.path.join(name), next).unwrap();
             }
             self.app
                 .world_mut()
                 .spawn((
                     Move,
-                    Cwd(self.staging.path().join(name)),
+                    Cwd(self.staging.path.join(name)),
                     Destination(self.destination.join(name)),
                     Order(order),
                     ChildOf(self.request),
@@ -610,7 +610,7 @@ mod tests {
         assert!(fixture.app.world().get::<Failed>(fixture.request).is_some());
         assert!(Arc::<AtomicBool>::from(fixture.staging.as_ref()).load(Ordering::Acquire));
         assert_eq!(
-            fs::read_to_string(fixture.staging.path().join(".previous-0")).unwrap(),
+            fs::read_to_string(fixture.staging.path.join(".previous-0")).unwrap(),
             "old app"
         );
     }

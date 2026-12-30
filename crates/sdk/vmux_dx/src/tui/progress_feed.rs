@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::mem;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -9,16 +8,16 @@ use crate::environment::Environment;
 
 const MAX_RECENT_LOGS: usize = 500;
 
-static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::default);
+pub(crate) static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::default);
 
 pub(crate) struct ProgressFeed {
-    quiet: AtomicBool,
-    verbose: AtomicBool,
-    compiled: AtomicU32,
-    detail: Mutex<Option<String>>,
+    pub(crate) quiet: AtomicBool,
+    pub(crate) verbose: AtomicBool,
+    pub(crate) compiled: AtomicU32,
+    pub(crate) detail: Mutex<Option<String>>,
     lock_holder: Mutex<Option<String>>,
     recent_logs: Mutex<VecDeque<String>>,
-    failure_tail: Mutex<Vec<String>>,
+    pub(crate) failure_tail: Mutex<Vec<String>>,
 }
 
 impl Default for ProgressFeed {
@@ -53,62 +52,23 @@ impl From<&ProgressFeed> for Vec<String> {
     }
 }
 
-impl ProgressFeed {
-    pub(crate) fn global() -> &'static Self {
-        &FEED
+impl From<&ProgressFeed> for bool {
+    fn from(feed: &ProgressFeed) -> Self {
+        feed.quiet.load(Ordering::Acquire)
     }
+}
 
-    pub(crate) fn set_verbose(&self, enabled: bool) {
-        self.verbose.store(enabled, Ordering::Release);
-    }
-
-    pub(crate) fn set_quiet(&self, enabled: bool) {
-        let verbose = self.verbose.load(Ordering::Acquire);
-        self.quiet.store(enabled && !verbose, Ordering::Release);
-    }
-
-    pub(crate) fn is_quiet(&self) -> bool {
-        self.quiet.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn clear_step(&self) {
-        self.compiled.store(0, Ordering::Release);
-        if let Ok(mut guard) = self.detail.lock() {
+impl From<&ProgressFeed> for () {
+    fn from(feed: &ProgressFeed) -> Self {
+        feed.compiled.store(0, Ordering::Release);
+        if let Ok(mut guard) = feed.detail.lock() {
             *guard = None;
         }
-    }
-
-    pub(crate) fn clear(&self) {
-        self.clear_step();
-        if let Ok(mut logs) = self.recent_logs.lock() {
+        if let Ok(mut logs) = feed.recent_logs.lock() {
             logs.clear();
         }
-        if let Ok(mut tail) = self.failure_tail.lock() {
+        if let Ok(mut tail) = feed.failure_tail.lock() {
             tail.clear();
-        }
-    }
-
-    pub(crate) fn take_failure_tail(&self) -> Vec<String> {
-        self.failure_tail
-            .lock()
-            .map(|mut tail| mem::take(&mut *tail))
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn push_recent_log(&self, raw: &str) {
-        let cleaned = String::from(AnsiText(raw));
-        let trimmed = cleaned.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        if let Ok(mut logs) = self.recent_logs.lock() {
-            if logs.back().map(String::as_str) == Some(trimmed) {
-                return;
-            }
-            if logs.len() >= MAX_RECENT_LOGS {
-                logs.pop_front();
-            }
-            logs.push_back(trimmed.to_owned());
         }
     }
 }
@@ -169,7 +129,7 @@ impl From<CargoLineObserver<'_>> for Option<String> {
                     if !fresh {
                         let count = feed.compiled.fetch_add(1, Ordering::AcqRel) + 1;
                         let line = format!("Compiled {name}");
-                        feed.push_recent_log(&line);
+                        let () = AnsiText(&line).into();
                         if let Ok(mut guard) = feed.detail.lock() {
                             *guard = Some(format!("Compiling {name} ({count} built)"));
                         }
@@ -184,14 +144,14 @@ impl From<CargoLineObserver<'_>> for Option<String> {
                         .and_then(Value::as_str)
                         .map(|text| text.trim_end_matches(['\r', '\n']).to_owned());
                     if let Some(first) = rendered.as_deref().and_then(|t| t.lines().next()) {
-                        feed.push_recent_log(first);
+                        let () = AnsiText(first).into();
                     }
                     return rendered.filter(|text| !text.is_empty());
                 }
                 _ => {}
             }
         }
-        feed.push_recent_log(raw);
+        let () = AnsiText(raw).into();
         if let Some(summary) = Option::<String>::from(AnsiText(raw)) {
             let inc = u32::from(summary.starts_with("Compiling "));
             feed.compiled.fetch_add(inc, Ordering::AcqRel);
@@ -201,7 +161,26 @@ impl From<CargoLineObserver<'_>> for Option<String> {
     }
 }
 
-pub(super) struct AnsiText<'a>(pub(super) &'a str);
+pub(crate) struct AnsiText<'a>(pub(crate) &'a str);
+
+impl From<AnsiText<'_>> for () {
+    fn from(ansi: AnsiText<'_>) -> Self {
+        let cleaned = String::from(ansi);
+        let trimmed = cleaned.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Ok(mut logs) = FEED.recent_logs.lock() {
+            if logs.back().map(String::as_str) == Some(trimmed) {
+                return;
+            }
+            if logs.len() >= MAX_RECENT_LOGS {
+                logs.pop_front();
+            }
+            logs.push_back(trimmed.to_owned());
+        }
+    }
+}
 
 impl From<AnsiText<'_>> for Option<String> {
     fn from(ansi: AnsiText<'_>) -> Self {

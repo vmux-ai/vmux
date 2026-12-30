@@ -20,26 +20,22 @@ struct StoredDxPreferences {
     sidebar_width: Option<u16>,
 }
 
-pub(super) struct DxThemePrefs<'a>(&'a Environment);
+pub(super) struct DxThemePrefs<'a>(pub(super) &'a Environment);
 
-impl<'a> DxThemePrefs<'a> {
-    pub(super) fn new(env: &'a Environment) -> Self {
-        Self(env)
-    }
-
-    pub(super) fn load(self) -> ThemePreset {
-        if let Some(name) = self.0.get("VMUX_TUI_THEME").and_then(|v| v.to_str())
-            && let Some(preset) = ThemePreset::parse(name)
+impl From<DxThemePrefs<'_>> for ThemePreset {
+    fn from(prefs: DxThemePrefs<'_>) -> Self {
+        if let Some(name) = prefs.0.get("VMUX_TUI_THEME").and_then(|v| v.to_str())
+            && let Ok(preset) = name.parse::<Self>()
         {
             return preset;
         }
-        Option::<PathBuf>::from(self)
+        Option::<PathBuf>::from(prefs)
             .and_then(|path| {
                 BoundedFile::read_optional_regular_to_string(path, MAX_CONFIG_BYTES).ok()
             })
             .flatten()
             .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
-            .and_then(|stored| ThemePreset::parse(&stored.theme))
+            .and_then(|stored| stored.theme.parse::<Self>().ok())
             .unwrap_or_default()
     }
 }
@@ -58,7 +54,7 @@ impl TryFrom<(DxThemePrefs<'_>, ThemePreset)> for SavedDxThemePrefs {
             .flatten()
             .and_then(|text| ron::from_str::<StoredDxPreferences>(&text).ok())
             .unwrap_or_default();
-        prefs.theme = preset.id().to_owned();
+        prefs.theme = preset.as_ref().to_owned();
         let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);

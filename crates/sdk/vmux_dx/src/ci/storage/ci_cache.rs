@@ -13,7 +13,7 @@ use crate::temporary::Temporary;
 #[derive(Component, Clone)]
 pub(crate) struct StageFiles {
     pub(crate) destination: Location,
-    pub(crate) files: Vec<Location>,
+    pub(crate) files: Vec<PathBuf>,
 }
 
 impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
@@ -21,30 +21,27 @@ impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (StageFiles, CancelToken)) -> Result<Self, String> {
         let root = job.destination.root.as_path();
-        let destination = job.destination.resolve()?;
+        let destination = PathBuf::try_from(&job.destination)?;
         let parent = destination.parent().ok_or("Missing cache staging parent")?;
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let temporary =
-            Temporary::create(parent, ".vmux-cache-stage").map_err(|error| error.to_string())?;
-        for source in &job.files {
+        let temporary = Temporary::try_from((parent, ".vmux-cache-stage"))
+            .map_err(|error| error.to_string())?;
+        for relative in &job.files {
             if cancel.is_canceled() {
                 return Err("Cache transfer canceled".into());
             }
-            if source.root != job.destination.root {
-                return Err("Cache staging roots differ".into());
-            }
-            let from = CacheLeaf::try_from((root, source.relative.as_path()))?.0;
-            let to = temporary.path().join(&source.relative);
-            CacheLinked::try_from((from.as_path(), to.as_path(), source.relative.as_path()))?;
+            let from = CacheLeaf::try_from((root, relative.as_path()))?.0;
+            let to = temporary.path.join(relative);
+            CacheLinked::try_from((from.as_path(), to.as_path(), relative.as_path()))?;
         }
         if cancel.is_canceled() {
             return Err("Cache transfer canceled".into());
         }
-        job.destination.resolve()?;
+        PathBuf::try_from(&job.destination)?;
         if destination.exists() {
             fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
         }
-        fs::rename(temporary.path(), destination).map_err(|error| error.to_string())?;
+        fs::rename(temporary.path, destination).map_err(|error| error.to_string())?;
         Ok(Self(()))
     }
 }
@@ -60,10 +57,10 @@ impl TryFrom<(RestoreFiles, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (RestoreFiles, CancelToken)) -> Result<Self, String> {
         let root = job.source.root.as_path();
-        let source = job.source.resolve()?;
+        let source = PathBuf::try_from(&job.source)?;
         let parent = source.parent().ok_or("Missing cache restoration parent")?;
-        let temporary =
-            Temporary::create(parent, ".vmux-cache-restore").map_err(|error| error.to_string())?;
+        let temporary = Temporary::try_from((parent, ".vmux-cache-restore"))
+            .map_err(|error| error.to_string())?;
         for relative in &job.files {
             if cancel.is_canceled() {
                 return Err("Cache transfer canceled".into());
@@ -71,7 +68,7 @@ impl TryFrom<(RestoreFiles, CancelToken)> for Payload<()> {
             let source_relative = job.source.relative.join(relative);
             let from = CacheLeaf::try_from((root, source_relative.as_path()))?.0;
             let to = CacheLeaf::try_from((root, relative.as_path()))?.0;
-            let staging = temporary.path().join(relative);
+            let staging = temporary.path.join(relative);
             CacheLinked::try_from((from.as_path(), staging.as_path(), relative.as_path()))?;
             fs::create_dir_all(to.parent().ok_or("Missing compiler artifact parent")?)
                 .map_err(|error| error.to_string())?;
@@ -93,11 +90,10 @@ impl TryFrom<(&Path, &Path)> for CacheLeaf {
         let parent_dir = if parent.as_os_str().is_empty() {
             root.canonicalize().map_err(|error| error.to_string())?
         } else {
-            Location {
+            PathBuf::try_from(&Location {
                 root: root.to_path_buf(),
                 relative: parent.into(),
-            }
-            .resolve()?
+            })?
         };
         Ok(Self(parent_dir.join(name)))
     }

@@ -36,19 +36,13 @@ impl From<&Environment> for TerminalProbe {
         } else {
             80
         };
-        let theme = DxThemePrefs::new(env).load();
+        let theme = ThemePreset::from(DxThemePrefs(env));
         Self {
             interactive,
             color,
             width,
             theme,
         }
-    }
-}
-
-impl TerminalProbe {
-    pub(crate) fn current() -> Self {
-        Self::from(&Environment::current())
     }
 }
 
@@ -167,6 +161,7 @@ impl From<EscapeSequence<'_>> for (usize, Option<CockpitInput>) {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct KeyReader {
     pub(crate) pending: Vec<u8>,
     pending_since: Option<Instant>,
@@ -248,15 +243,8 @@ impl TryFrom<&mut KeyReader> for Vec<CockpitInput> {
     }
 }
 
+#[cfg(test)]
 impl KeyReader {
-    pub(crate) fn new() -> Self {
-        Self {
-            pending: Vec::new(),
-            pending_since: None,
-        }
-    }
-
-    #[cfg(test)]
     pub(crate) fn take_one(&mut self, flush: bool) -> Option<CockpitInput> {
         if !flush {
             return self.next();
@@ -273,6 +261,7 @@ impl KeyReader {
     }
 }
 
+#[derive(Default)]
 pub(crate) struct RawTerminalSession {
     pub(super) guard: Option<RawTerminalGuard>,
     pub(super) alt_screen: bool,
@@ -280,19 +269,6 @@ pub(crate) struct RawTerminalSession {
     pub(super) last_frame: String,
     pub(super) inline_lines: usize,
     pub(super) poller_stop: Option<Arc<AtomicBool>>,
-}
-
-impl Default for RawTerminalSession {
-    fn default() -> Self {
-        Self {
-            guard: None,
-            alt_screen: false,
-            reader: KeyReader::new(),
-            last_frame: String::new(),
-            inline_lines: 0,
-            poller_stop: None,
-        }
-    }
 }
 
 impl Drop for RawTerminalSession {
@@ -306,7 +282,7 @@ impl Drop for RawTerminalSession {
         }
         self.guard = None;
         self.last_frame.clear();
-        self.reader = KeyReader::new();
+        self.reader = KeyReader::default();
     }
 }
 

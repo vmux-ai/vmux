@@ -1,4 +1,4 @@
-use super::{Rgb, TextMeasure, Theme};
+use super::{Rgb, TextMeasure, Theme, ThemeSurface};
 
 #[derive(Clone, Copy)]
 pub(crate) struct SplitLayout {
@@ -52,7 +52,7 @@ impl From<ThemeFrame<'_>> for Vec<String> {
         for index in 0..frame.height {
             let raw = frame.rows.get(index).map(String::as_str).unwrap_or("");
             let trimmed = format!("{:.inner$}", TextMeasure(raw));
-            let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+            let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
             let body = if frame.theme.color {
                 format!(
                     "{bg}{}{}\x1b[0m",
@@ -106,7 +106,7 @@ impl From<ThemePaneBox<'_>> for Vec<String> {
         let reset_bg = format!("\x1b[0m{bg}");
         let canvas_row = |text: &str| {
             let trimmed = format!("{:.w$}", TextMeasure(text));
-            let pad = w.saturating_sub(TextMeasure(&trimmed).display_width());
+            let pad = w.saturating_sub(usize::from(TextMeasure(&trimmed)));
             if pane.theme.color {
                 format!(
                     "{bg}{}{}\x1b[0m",
@@ -125,11 +125,11 @@ impl From<ThemePaneBox<'_>> for Vec<String> {
         };
         let fitted_header = format!("{:.header_budget$}", TextMeasure(&raw_header));
         let header = if pane.focused {
-            pane.theme.bold(&fitted_header)
+            ThemeSurface::Bold(pane.theme, &fitted_header).to_string()
         } else {
-            pane.theme.muted(&fitted_header)
+            ThemeSurface::Muted(pane.theme, &fitted_header).to_string()
         };
-        let fill = header_budget.saturating_sub(TextMeasure(&fitted_header).display_width());
+        let fill = header_budget.saturating_sub(usize::from(TextMeasure(&fitted_header)));
         let top_raw = if w >= 3 {
             format!(
                 "{}{header}{}",
@@ -148,7 +148,7 @@ impl From<ThemePaneBox<'_>> for Vec<String> {
         for index in 0..pane.height.saturating_sub(2) {
             let line = pane.rows.get(index).map(String::as_str).unwrap_or("");
             let fitted = format!("{:.inner$}", TextMeasure(line));
-            let pad = inner.saturating_sub(TextMeasure(&fitted).display_width());
+            let pad = inner.saturating_sub(usize::from(TextMeasure(&fitted)));
             let row = if w >= 2 {
                 format!("{side}{fitted}{}{side}", " ".repeat(pad))
             } else {

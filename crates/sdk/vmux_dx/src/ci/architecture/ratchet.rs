@@ -42,12 +42,6 @@ pub struct RatchetOutcome {
     pub violations: Vec<RatchetViolation>,
 }
 
-impl RatchetOutcome {
-    pub fn is_ok(&self) -> bool {
-        self.violations.is_empty()
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BaselineSet {
     pub entries: BTreeSet<String>,
@@ -148,21 +142,20 @@ impl From<(RatchetConfig, Option<&str>)> for Ratchet {
     }
 }
 
-impl Ratchet {
-    pub fn new(config: RatchetConfig) -> Self {
+impl From<RatchetConfig> for Ratchet {
+    fn from(config: RatchetConfig) -> Self {
         Self {
             config,
             base_ref: None,
         }
     }
+}
 
-    pub fn evaluate_workspace<F>(&self, root: &Path, scan: F) -> RatchetOutcome
-    where
-        F: FnOnce(&Path) -> BTreeSet<String>,
-    {
+impl From<(&Ratchet, &Path, &BTreeSet<String>)> for RatchetOutcome {
+    fn from((ratchet, root, keys): (&Ratchet, &Path, &BTreeSet<String>)) -> Self {
         let counts: BTreeMap<String, usize> =
-            scan(root).into_iter().map(|key| (key, 1usize)).collect();
-        SetWorkspaceOutcome::from((self, root, &counts)).0
+            keys.iter().map(|key| (key.clone(), 1usize)).collect();
+        SetWorkspaceOutcome::from((ratchet, root, &counts)).0
     }
 }
 

@@ -180,12 +180,14 @@ struct Purpose {
     entity: Option<Entity>,
 }
 
-impl Purpose {
-    fn new(kind: PurposeKind) -> Self {
+impl From<PurposeKind> for Purpose {
+    fn from(kind: PurposeKind) -> Self {
         Self { kind, entity: None }
     }
+}
 
-    fn targeted(kind: PurposeKind, entity: Entity) -> Self {
+impl From<(PurposeKind, Entity)> for Purpose {
+    fn from((kind, entity): (PurposeKind, Entity)) -> Self {
         Self {
             kind,
             entity: Some(entity),
@@ -248,7 +250,7 @@ fn receive<J, V, D>(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -296,7 +298,13 @@ fn issue<J, V>(
         let loan = loans.get(root.0).ok().and_then(|loan| loan.0.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let (flight, operation) = (Flight(complete.clone()), operation.clone());
-        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            loan,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         let spawned = WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
@@ -394,7 +402,7 @@ fn report_storage(
                         phase: StoragePhase::Preflight,
                         profile: None,
                     });
-                    commands.entity(entity).insert(Failed(Failure::message(format!(
+                    commands.entity(entity).insert(Failed(Failure::from(format!(
                         "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
                         policy.minimum as f64 / GIB as f64
                     ))));

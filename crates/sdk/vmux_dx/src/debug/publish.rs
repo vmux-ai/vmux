@@ -84,22 +84,22 @@ fn start(
         if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
         }
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let product = if config.targets.uses_macos_app_bundle() {
+        let product = if bool::from(&config.targets) {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(product),
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     continue;
                 }
             }
@@ -116,7 +116,7 @@ fn start(
         if Host::IS_MACOS
             && let Some(product) = &product
         {
-            let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
+            let name = format!("{} Dev.app", &product["VMUX_HOST_NAME"]);
             let path = crate::repository::CheckoutDirectory::from((checkout, "release"))
                 .0
                 .join(name);
@@ -187,14 +187,14 @@ fn queue_inputs(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "git".into(),
                 ["rev-parse", "--short=7", "HEAD"]
                     .map(OsString::from)
                     .into(),
-            ),
+            )),
             CommitSlot,
             true,
         )));
@@ -228,7 +228,7 @@ fn check(
         let Ok(target) = targets.get(entity) else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Incomplete readiness stamp")));
+                .insert(Failed(Failure::from("Incomplete readiness stamp")));
             continue;
         };
         let mut sources: Vec<_> = files
@@ -247,7 +247,7 @@ fn check(
             if !remaining.remove(file.0.as_path()) {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message("Duplicate readiness stamp entry")));
+                    .insert(Failed(Failure::from("Duplicate readiness stamp entry")));
                 failed = true;
                 break;
             }
@@ -256,12 +256,10 @@ fn check(
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() && crate::platform::ExecutableFile::from(metadata).0
             );
             if !valid {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(format!(
-                        "Missing executable: {}",
-                        file.0.display()
-                    ))));
+                commands.entity(entity).insert(Failed(Failure::from(format!(
+                    "Missing executable: {}",
+                    file.0.display()
+                ))));
                 failed = true;
                 break;
             }
@@ -277,7 +275,7 @@ fn check(
         if !remaining.is_empty() {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Incomplete readiness stamp")));
+                .insert(Failed(Failure::from("Incomplete readiness stamp")));
             continue;
         }
         commands.entity(entity).insert(Stamp(stamp.into_bytes()));
@@ -312,11 +310,11 @@ fn write(
         };
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
-        let macos_bundle = crate::project_config::DxProjectConfig::load(&checkout.root)
-            .is_ok_and(|config| config.targets.uses_macos_app_bundle());
+        let macos_bundle = crate::project_config::DxProjectConfig::try_from(&checkout.root)
+            .is_ok_and(|config| bool::from(&config.targets));
         if Host::IS_MACOS && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Cannot publish debug app over existing artifact",
                 )));
                 continue;
@@ -326,11 +324,11 @@ fn write(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     continue;
                 }
             };
-            let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
+            let name = format!("{} Dev.app", &product["VMUX_HOST_NAME"]);
             previous = Some(
                 commands
                     .spawn(IoRequest::from((
@@ -419,12 +417,16 @@ fn done(
         let Ok(target) = targets.get(entity) else {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message("Incomplete readiness stamp")));
+                .insert(Failed(Failure::from("Incomplete readiness stamp")));
             continue;
         };
         let path = target.launch.clone();
         if let Some(root) = root {
-            commands.write_message(crate::tui::ArtifactObserved::new(root, path.clone(), None));
+            commands.write_message(crate::tui::ArtifactObserved {
+                root,
+                path: path.clone(),
+                commit: None,
+            });
         }
         commands
             .entity(entity)
@@ -460,13 +462,13 @@ mod tests {
         assert_ne!(first, legacy_tmp);
         assert_eq!(first.parent(), ready.parent());
 
-        let guard = Arc::new(Guard::new(
+        let guard = Arc::new(Guard::from((
             None,
             Vec::new(),
             Arc::new(AtomicBool::new(false)),
             Waker::noop().clone(),
             None,
-        ));
+        )));
         let _first_lease = Payload::<Arc<Pending>>::try_from((
             WriteFile(first.clone(), b"ready-1".to_vec()),
             CancelToken::none(),

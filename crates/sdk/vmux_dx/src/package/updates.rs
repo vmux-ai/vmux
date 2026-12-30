@@ -334,8 +334,8 @@ where
         thread::spawn(move || {
             let _lease = lease;
             let result = match panic::catch_unwind(AssertUnwindSafe(work)) {
-                Ok(result) => result.map_err(Failure::from_error),
-                Err(_) => Err(Failure::message("CLI update worker panicked")),
+                Ok(result) => result.map_err(Failure::from),
+                Err(_) => Err(Failure::from("CLI update worker panicked")),
             };
             let _ = sender.send(result);
             wake.unpark();
@@ -361,7 +361,7 @@ impl<T: Send + 'static> From<&Running<T>> for RunningOutcome<T> {
         let outcome = match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => {
-                Some(Err(Failure::message("CLI update worker disconnected")))
+                Some(Err(Failure::from("CLI update worker disconnected")))
             }
             Err(mpsc::TryRecvError::Empty) => None,
         };
@@ -491,7 +491,7 @@ fn accept(
             continue;
         }
         if signals.is_none() {
-            match Signals::install() {
+            match Signals::try_from(()) {
                 Ok(signals) => {
                     commands.insert_resource(signals);
                 }

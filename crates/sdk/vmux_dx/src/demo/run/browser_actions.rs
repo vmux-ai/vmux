@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 
-use super::quality::SegmentKind;
+use super::quality::{PngSurface, SegmentKind};
 use super::session::{DemoPageActions, DemoSession};
 use super::spec::{DemoSpec, StepSpec};
 
@@ -165,8 +165,11 @@ impl TryFrom<(DemoBrowserActions<'_>, Duration)> for SegmentKind {
                 }
                 thread::sleep(Duration::from_millis(900));
                 let _ = session.wait_settled(14.0);
-                let _ =
-                    DemoPageActions { session }.wait_pane_painted((0.20, 0.14, 0.98, 0.95), 10.0);
+                let _ = <(Vec<u8>, PngSurface)>::try_from(DemoPageActions {
+                    session,
+                    region: (0.20, 0.14, 0.98, 0.95),
+                    timeout_sec: 10.0,
+                });
                 thread::sleep(hold);
                 Ok(Self::Action)
             }

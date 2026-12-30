@@ -45,9 +45,10 @@ fn parse(
                 output.0.status.success()
             };
             if !valid {
-                let mut error = Failure::status(output.0.status);
+                let mut error = Failure::from(output.0.status);
                 if !output.0.stderr.is_empty() {
-                    error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+                    error =
+                        Failure::from((error, String::from_utf8_lossy(&output.0.stderr).trim()));
                 }
                 commands.entity(entity).insert(Failed(error));
                 commands.entity(receipt).despawn();
@@ -58,7 +59,7 @@ fn parse(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     commands.entity(receipt).despawn();
                     continue;
                 }
@@ -75,7 +76,7 @@ fn parse(
                             Err(error) => {
                                 commands
                                     .entity(entity)
-                                    .insert(Failed(Failure::message(error.to_string())));
+                                    .insert(Failed(Failure::from(error.to_string())));
                                 break;
                             }
                         };
@@ -93,9 +94,9 @@ fn parse(
                 Phase::User => {
                     let uid = text.trim();
                     if uid.is_empty() || !uid.bytes().all(|byte| byte.is_ascii_digit()) {
-                        commands.entity(entity).insert(Failed(Failure::message(
-                            "Cannot determine the current user",
-                        )));
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::from("Cannot determine the current user")));
                     } else {
                         commands.entity(entity).insert(User(uid.to_owned()));
                         *phase = Phase::Opened;
@@ -132,9 +133,10 @@ fn parse_opened(
                 output.0.status.success()
             };
             if !valid {
-                let mut error = Failure::status(output.0.status);
+                let mut error = Failure::from(output.0.status);
                 if !output.0.stderr.is_empty() {
-                    error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+                    error =
+                        Failure::from((error, String::from_utf8_lossy(&output.0.stderr).trim()));
                 }
                 commands.entity(entity).insert(Failed(error));
                 commands.entity(receipt).despawn();
@@ -145,7 +147,7 @@ fn parse_opened(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     commands.entity(receipt).despawn();
                     continue;
                 }
@@ -168,7 +170,7 @@ fn parse_opened(
                                 Err(error) => {
                                     commands
                                         .entity(entity)
-                                        .insert(Failed(Failure::message(error.to_string())));
+                                        .insert(Failed(Failure::from(error.to_string())));
                                     break;
                                 }
                             };
@@ -199,7 +201,7 @@ fn parse_opened(
                         }
                     }
                     if count == 0 {
-                        commands.entity(entity).insert(Failed(Failure::message(
+                        commands.entity(entity).insert(Failed(Failure::from(
                             "Cannot inspect running artifacts: lsof returned no open paths",
                         )));
                     } else {

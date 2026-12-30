@@ -44,12 +44,26 @@ fn sample_catalog_dir() -> tempfile::TempDir {
     dir
 }
 
+fn expand(mut plan: StudioScreenshotPlan, root: &Path) -> Result<Vec<ScreenshotRequest>> {
+    plan.root = root.to_path_buf();
+    Vec::<ScreenshotRequest>::try_from(&plan)
+}
+
+fn find_preset<'a>(catalog: &'a ScreenshotCatalog, name: &str) -> &'a ScreenshotPreset {
+    let needle = name.trim().to_ascii_lowercase();
+    catalog
+        .presets
+        .iter()
+        .find(|preset| preset.name.to_ascii_lowercase() == needle)
+        .unwrap()
+}
+
 #[test]
 fn resolves_catalog_presets_standalone_output_and_overrides() {
     let dir = sample_catalog_dir();
 
     let default_step = StudioScreenshotPlan::try_from(&invocation(&[])).unwrap();
-    let default_shots = default_step.expand_shots(dir.path()).unwrap();
+    let default_shots = expand(default_step, dir.path()).unwrap();
     assert_eq!(default_shots.len(), 1);
     assert_eq!(default_shots[0].output, dir.path().join("out/hero.jpg"));
     assert_eq!(default_shots[0].format, ImageFormat::Jpeg);
@@ -60,7 +74,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     assert!(default_shots[0].stage_pages.is_empty());
 
     let split_step = StudioScreenshotPlan::try_from(&invocation(&[("preset", "split")])).unwrap();
-    let split_shots = split_step.expand_shots(dir.path()).unwrap();
+    let split_shots = expand(split_step, dir.path()).unwrap();
     assert_eq!(split_shots[0].output, dir.path().join("out/split.png"));
     assert_eq!(split_shots[0].settle_ms, DEFAULT_STAGED_SETTLE_MS);
     assert_eq!(
@@ -74,7 +88,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     let unstaged_step =
         StudioScreenshotPlan::try_from(&invocation(&[("preset", "split"), ("no-stage", "true")]))
             .unwrap();
-    let unstaged = unstaged_step.expand_shots(dir.path()).unwrap();
+    let unstaged = expand(unstaged_step, dir.path()).unwrap();
     assert!(unstaged[0].stage_pages.is_empty());
     assert_eq!(unstaged[0].settle_ms, DEFAULT_SETTLE_MS);
 
@@ -86,7 +100,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
         ("page", "https://example.com/, terminal=vmux://terminal/"),
     ]))
     .unwrap();
-    let standalone = standalone_step.expand_shots(empty_dir.path()).unwrap();
+    let standalone = expand(standalone_step, empty_dir.path()).unwrap();
     assert_eq!(standalone[0].backdrop, BackdropKind::Custom);
     assert_eq!(
         standalone[0].wallpaper,
@@ -105,7 +119,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     );
 
     let all_step = StudioScreenshotPlan::try_from(&invocation(&[("all", "true")])).unwrap();
-    let all_shots = all_step.expand_shots(dir.path()).unwrap();
+    let all_shots = expand(all_step, dir.path()).unwrap();
     assert_eq!(all_shots.len(), 2);
     assert_eq!(all_shots[0].output, dir.path().join("out/split.png"));
     assert_eq!(
@@ -117,7 +131,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     let fast_all_step =
         StudioScreenshotPlan::try_from(&invocation(&[("all", "true"), ("settle-ms", "300")]))
             .unwrap();
-    let fast_all = fast_all_step.expand_shots(dir.path()).unwrap();
+    let fast_all = expand(fast_all_step, dir.path()).unwrap();
     assert!(fast_all.iter().all(|shot| shot.settle_ms == 300));
 
     assert!(
@@ -126,7 +140,7 @@ fn resolves_catalog_presets_standalone_output_and_overrides() {
     );
     assert!(StudioScreenshotPlan::try_from(&invocation(&[("out", "shot.bmp")])).is_err());
     let missing_step = StudioScreenshotPlan::try_from(&invocation(&[("preset", "nope")])).unwrap();
-    assert!(missing_step.expand_shots(dir.path()).is_err());
+    assert!(expand(missing_step, dir.path()).is_err());
     assert_eq!(
         ScreenshotOptions::try_from(&invocation(&[("pid", "4242")]))
             .unwrap()
@@ -150,7 +164,7 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         ],
         "focused": { "tab": "tab:1" }
     });
-    let staged = StagedLayout {
+    let layout = StagedLayout {
         arrangement: StageArrangement::PrimaryWithColumn,
         pages: vec![
             browser_page("https://example.com/"),
@@ -160,8 +174,11 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
                 kind: "terminal".into(),
             },
         ],
-    }
-    .build(&original)
+    };
+    let staged = Value::try_from(stage::StageTreeBuilder {
+        layout: &layout,
+        original: &original,
+    })
     .unwrap();
     let tabs = staged["tabs"].as_array().unwrap();
     assert_eq!(tabs.len(), 2);
@@ -191,10 +208,10 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         "focused": { "tab": "tab:1", "pane": "pane:3", "stack": "stack:4" }
     });
     assert_eq!(
-        stage::LayoutSnapshot(&live).anchor_url().as_deref(),
+        Option::<String>::from(stage::LayoutSnapshot(&live)).as_deref(),
         Some("https://example.com/")
     );
-    assert!(!stage::LayoutSnapshot(&live).is_loading());
+    assert!(!bool::from(stage::LayoutSnapshot(&live)));
 
     let anchored_http = StagedLayout {
         arrangement: StageArrangement::Row,
@@ -203,8 +220,15 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
             browser_page("vmux://a/"),
         ],
     };
-    assert_eq!(anchored_http.navigate_url(), Some("https://example.com/"));
-    let built_http = anchored_http.build(&live).unwrap();
+    assert_eq!(
+        Option::<&str>::from(&anchored_http),
+        Some("https://example.com/")
+    );
+    let built_http = Value::try_from(stage::StageTreeBuilder {
+        layout: &anchored_http,
+        original: &live,
+    })
+    .unwrap();
     assert_eq!(built_http["tabs"].as_array().unwrap().len(), 1);
     assert_eq!(built_http["tabs"][0]["root"]["id"], "split:2");
     assert_eq!(built_http["tabs"][0]["root"]["children"][0]["id"], "pane:3");
@@ -213,11 +237,14 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         "vmux://a/"
     );
 
-    let single_vmux = StagedLayout {
+    let single_vmux_layout = StagedLayout {
         arrangement: StageArrangement::Row,
         pages: vec![browser_page("vmux://single/")],
-    }
-    .build(&live)
+    };
+    let single_vmux = Value::try_from(stage::StageTreeBuilder {
+        layout: &single_vmux_layout,
+        original: &live,
+    })
     .unwrap();
     assert_eq!(
         single_vmux["tabs"][0]["root"]["children"][0]["id"],
@@ -228,26 +255,32 @@ fn builds_staged_layouts_for_fallback_and_anchored_tabs() {
         true
     );
 
-    let multi_vmux = StagedLayout {
+    let multi_vmux_layout = StagedLayout {
         arrangement: StageArrangement::Row,
         pages: vec![browser_page("vmux://a/"), browser_page("vmux://b/")],
-    }
-    .build(&live)
+    };
+    let multi_vmux = Value::try_from(stage::StageTreeBuilder {
+        layout: &multi_vmux_layout,
+        original: &live,
+    })
     .unwrap();
     assert_eq!(
         multi_vmux["tabs"][0]["root"]["flex_weights"],
         json!([0.0, 1.0, 1.0])
     );
 
-    let anchored_col = StagedLayout {
+    let anchored_col_layout = StagedLayout {
         arrangement: StageArrangement::PrimaryWithColumn,
         pages: vec![
             browser_page("https://example.com/"),
             browser_page("vmux://a/"),
             browser_page("vmux://b/"),
         ],
-    }
-    .build(&live)
+    };
+    let anchored_col = Value::try_from(stage::StageTreeBuilder {
+        layout: &anchored_col_layout,
+        original: &live,
+    })
     .unwrap();
     assert_eq!(
         anchored_col["tabs"][0]["root"]["flex_weights"],
@@ -309,8 +342,9 @@ fn clamps_capture_frame_and_formats_catalog() {
     );
 
     let dir = sample_catalog_dir();
-    let catalog = ScreenshotCatalog::load(&dir.path().join(DEFAULT_PRESETS_PATH)).unwrap();
-    let rendered = catalog.format_catalog();
+    let catalog =
+        ScreenshotCatalog::try_from(dir.path().join(DEFAULT_PRESETS_PATH).as_path()).unwrap();
+    let rendered = catalog.to_string();
     assert!(rendered.contains("hero"));
     assert!(rendered.contains("out/split.png"));
     assert!(rendered.contains("out/grid.png"));
@@ -328,25 +362,29 @@ fn conversation_stage_resolves_random_named_and_override_agents() {
         cwd: None,
     };
     let available = vec!["claude".into(), "codex".into(), "gemini".into()];
-    let first = random_stage.resolve_agent(None, &available, 42, 0).unwrap();
-    let repeat = random_stage.resolve_agent(None, &available, 42, 0).unwrap();
+    let first = AgentChoice::try_from((&random_stage, None, available.as_slice(), 42, 0))
+        .unwrap()
+        .to_string();
+    let repeat = AgentChoice::try_from((&random_stage, None, available.as_slice(), 42, 0))
+        .unwrap()
+        .to_string();
     assert_eq!(first, repeat);
     assert!(available.contains(&first));
     let distinct: BTreeSet<_> = (0..12)
         .map(|idx| {
-            random_stage
-                .resolve_agent(None, &available, 42, idx)
+            AgentChoice::try_from((&random_stage, None, available.as_slice(), 42, idx))
                 .unwrap()
+                .to_string()
         })
         .collect();
     assert!(distinct.len() >= 2);
     assert_eq!(
-        random_stage
-            .resolve_agent(Some("codex"), &available, 42, 0)
-            .unwrap(),
+        AgentChoice::try_from((&random_stage, Some("codex"), available.as_slice(), 42, 0))
+            .unwrap()
+            .to_string(),
         "codex"
     );
-    assert!(random_stage.resolve_agent(None, &[], 42, 0).is_err());
+    assert!(AgentChoice::try_from((&random_stage, None, &[][..], 42, 0)).is_err());
 
     let named_stage = ConversationStage {
         agent: AgentChoice::Named("claude".into()),
@@ -356,7 +394,9 @@ fn conversation_stage_resolves_random_named_and_override_agents() {
         cwd: None,
     };
     assert_eq!(
-        named_stage.resolve_agent(None, &available, 42, 0).unwrap(),
+        AgentChoice::try_from((&named_stage, None, available.as_slice(), 42, 0))
+            .unwrap()
+            .to_string(),
         "claude"
     );
 }
@@ -367,8 +407,8 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         .join("../../..")
         .canonicalize()
         .unwrap();
-    let catalog = ScreenshotCatalog::load(&root.join(DEFAULT_PRESETS_PATH)).unwrap();
-    let hero = catalog.first().unwrap();
+    let catalog = ScreenshotCatalog::try_from(root.join(DEFAULT_PRESETS_PATH).as_path()).unwrap();
+    let hero = catalog.presets.first().unwrap();
     assert_eq!(hero.name, "hero");
     assert!(hero.conversation.is_some());
     assert_eq!(
@@ -376,7 +416,7 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         AgentChoice::Random
     );
 
-    let approval = catalog.find("agents-approval").unwrap();
+    let approval = find_preset(&catalog, "agents-approval");
     assert_eq!(
         approval.conversation.as_ref().unwrap().capture_on,
         CaptureTrigger::AwaitingApproval
@@ -390,7 +430,7 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         "usecase-shopping",
         "usecase-cooking",
     ] {
-        let preset = catalog.find(slug).unwrap();
+        let preset = find_preset(&catalog, slug);
         assert!(preset.batch, "{slug}");
         assert_eq!(
             preset.conversation.as_ref().unwrap().agent,
@@ -423,7 +463,7 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         ("seed", "99"),
     ]))
     .unwrap();
-    let shots = step.expand_shots(&root).unwrap();
+    let shots = expand(step, &root).unwrap();
     assert_eq!(shots.len(), 1);
     assert_eq!(shots[0].agent.as_deref(), Some("claude"));
     assert_eq!(shots[0].seed, Some(99));
@@ -435,7 +475,7 @@ fn website_catalog_starts_with_conversation_demo_and_uses_gregor_profile_default
         ("no-stage", "true"),
     ]))
     .unwrap();
-    let custom_shots = custom_profile.expand_shots(&root).unwrap();
+    let custom_shots = expand(custom_profile, &root).unwrap();
     assert_eq!(custom_shots[0].profile.as_deref(), Some("gregor"));
     assert!(custom_shots[0].conversation.is_none());
 }

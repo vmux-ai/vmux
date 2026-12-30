@@ -317,7 +317,7 @@ fn apply(
                 commands.queue(FailStep {
                     root,
                     step: entity,
-                    code: error.code() as u8,
+                    code: error.code as u8,
                     diagnostic: error.to_string(),
                     defer_exit: running
                         .iter()

@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use super::bars::{ByteSize, DurationFormat};
 use super::cards::CardRenderer;
-use super::{Mascot, TerminalMode, TerminalModeOps};
-use crate::tui_theme::TextTitle;
+use super::{Mascot, TerminalMode};
+use crate::tui_theme::{TextTitle, Theme, ThemeSurface};
 
 impl
     From<(
@@ -28,7 +28,7 @@ impl
             Duration,
         ),
     ) -> Self {
-        let theme = TerminalModeOps(mode).theme();
+        let theme = Theme::from(mode);
         let p = theme.palette;
         let title = format!("ready · {}", DurationFormat(elapsed));
         let celebration = match command {
@@ -47,8 +47,8 @@ impl
         let celebrate: &[&str] = Mascot::Celebrate.into();
         let mut lines = vec![format!(
             "{}  {}",
-            theme.accent(celebrate[0]),
-            theme.bold(celebration)
+            ThemeSurface::Accent(theme, celebrate[0]).to_string(),
+            ThemeSurface::Bold(theme, celebration).to_string()
         )];
         let kv = |label: &str, value: &str| {
             let styled = if theme.color {
@@ -56,7 +56,10 @@ impl
             } else {
                 value.to_owned()
             };
-            format!("  {}  {styled}", theme.muted(&format!("{label:<8}")))
+            format!(
+                "  {}  {styled}",
+                ThemeSurface::Muted(theme, &format!("{label:<8}"))
+            )
         };
         if let Some(branch) = branch {
             let revision = match commit {

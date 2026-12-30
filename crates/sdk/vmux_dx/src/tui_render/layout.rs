@@ -7,11 +7,10 @@ use super::cards::CardRenderer;
 use super::panes::{ActionsPane, InspectorPane, SideSheetPane, SpacesPane};
 use super::{
     CleanPrompt, Cockpit, CockpitAction, CockpitFocus, CockpitFrame, CockpitLayout, CockpitPanel,
-    CockpitProfile, CockpitProfileOps, CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage,
-    CockpitViewport, CockpitWorktree, PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
-    TerminalModeOps,
+    CockpitProfile, CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage, CockpitViewport,
+    CockpitWorktree, PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
 };
-use crate::tui_theme::{SplitLayout, TextMeasure, Theme};
+use crate::tui_theme::{SplitLayout, TextMeasure, Theme, ThemeSurface};
 
 pub(super) struct CockpitLayoutPlugin;
 
@@ -153,7 +152,7 @@ fn render_prompt(
             rendered.0 = format!("{:.max_w$}\n", TextMeasure(&line));
             continue;
         }
-        let theme = TerminalModeOps(**mode).theme();
+        let theme = Theme::from(**mode);
         let p = theme.palette;
         let gauge = String::from(BarRenderer {
             mode: **mode,
@@ -171,7 +170,7 @@ fn render_prompt(
                 "› Apply cleanup".to_owned()
             }
         } else {
-            theme.muted("  Apply cleanup")
+            ThemeSurface::Muted(theme, "  Apply cleanup").to_string()
         };
         let keep_btn = if !selection.0 {
             if theme.color {
@@ -183,7 +182,7 @@ fn render_prompt(
                 "› Keep preview".to_owned()
             }
         } else {
-            theme.muted("  Keep preview")
+            ThemeSurface::Muted(theme, "  Keep preview").to_string()
         };
         let plural = if prompt.reclaimable_count == 1 {
             "item"
@@ -191,11 +190,12 @@ fn render_prompt(
             "items"
         };
         const SPARKLES: [&str; 4] = ["✦", "✧", "·", "✧"];
-        let sparkle = theme.accent(SPARKLES[(frame.0 / 3) % SPARKLES.len()]);
+        let sparkle =
+            ThemeSurface::Accent(theme, SPARKLES[(frame.0 / 3) % SPARKLES.len()]).to_string();
         let lines = vec![
             format!(
                 "{sparkle}  {} reclaimable cache {plural}",
-                theme.bold(&prompt.reclaimable_count.to_string())
+                ThemeSurface::Bold(theme, &prompt.reclaimable_count.to_string()).to_string()
             ),
             format!(
                 "   {gauge}  {} free · {} caches",
@@ -208,14 +208,15 @@ fn render_prompt(
                 } else {
                     format!("{:.1} GiB", f64::from(ByteSize(prompt.free_bytes)))
                 },
-                theme.muted(&format!(
-                    "{:.1} GiB",
-                    f64::from(ByteSize(prompt.cache_bytes))
-                ))
+                ThemeSurface::Muted(
+                    theme,
+                    &format!("{:.1} GiB", f64::from(ByteSize(prompt.cache_bytes)))
+                )
+                .to_string()
             ),
             String::new(),
             format!("   {apply_btn}     {keep_btn}"),
-            theme.muted("   ←/→ switch · y/n · ↵ confirm · esc cancel"),
+            ThemeSurface::Muted(theme, "   ←/→ switch · y/n · ↵ confirm · esc cancel").to_string(),
         ];
         rendered.0 = String::from(CardRenderer {
             mode: **mode,
@@ -333,11 +334,11 @@ struct CockpitBars<'a> {
 
 impl From<CockpitBars<'_>> for [String; 2] {
     fn from(bars: CockpitBars<'_>) -> Self {
-        let theme = TerminalModeOps(bars.mode).theme();
+        let theme = Theme::from(bars.mode);
         let p = theme.palette;
         let surface_row = |text: &str, width: usize| {
             let trimmed = format!("{:.width$}", TextMeasure(text));
-            let pad = width.saturating_sub(TextMeasure(&trimmed).display_width());
+            let pad = width.saturating_sub(usize::from(TextMeasure(&trimmed)));
             if theme.color {
                 let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
                 format!(
@@ -355,11 +356,14 @@ impl From<CockpitBars<'_>> for [String; 2] {
             CockpitProfile::Local,
             CockpitProfile::Release,
         ] {
-            let label = format!("  {}  ", CockpitProfileOps(candidate).as_str());
+            let label = format!("  {}  ", candidate.as_ref());
             if candidate == bars.profile {
-                tabs.push(surface_row(&theme.bold(&label), label.len()));
+                tabs.push(surface_row(
+                    &ThemeSurface::Bold(theme, &label).to_string(),
+                    label.len(),
+                ));
             } else {
-                tabs.push(theme.muted(&label));
+                tabs.push(ThemeSurface::Muted(theme, &label).to_string());
             }
         }
         let zoom = if bars.zoomed {
@@ -371,17 +375,25 @@ impl From<CockpitBars<'_>> for [String; 2] {
         } else {
             String::new()
         };
-        let left = format!("{} {}{zoom}", tabs.join(" "), theme.muted("+"));
+        let left = format!(
+            "{} {}{zoom}",
+            tabs.join(" "),
+            ThemeSurface::Muted(theme, "+")
+        );
         let right = match bars.free_bytes {
-            Some(bytes) => theme.muted(&format!("{:.1} GiB free", f64::from(ByteSize(bytes)))),
+            Some(bytes) => ThemeSurface::Muted(
+                theme,
+                &format!("{:.1} GiB free", f64::from(ByteSize(bytes))),
+            )
+            .to_string(),
             None => String::new(),
         };
-        let used = TextMeasure(&left).display_width() + TextMeasure(&right).display_width();
+        let used = usize::from(TextMeasure(&left)) + usize::from(TextMeasure(&right));
         let gap = bars.width.saturating_sub(used).max(2);
         let tab_line = format!("{left}{}{right}", " ".repeat(gap));
         let tab_strip = format!("{:.*}", bars.width, TextMeasure(&tab_line));
 
-        let nav = theme.muted("←  →  ↻");
+        let nav = ThemeSurface::Muted(theme, "←  →  ↻").to_string();
         let url = match bars.panel {
             CockpitPanel::Spaces => {
                 let branch = bars
@@ -399,16 +411,19 @@ impl From<CockpitBars<'_>> for [String; 2] {
                 format!("vmux://commands/{slug}")
             }
             CockpitPanel::Themes => {
-                format!("vmux://settings/appearance?theme={}", bars.mode.theme.id())
+                format!(
+                    "vmux://settings/appearance?theme={}",
+                    bars.mode.theme.as_ref()
+                )
             }
         };
         let theme_right = format!(
             "{} {}",
             Theme::from((bars.mode.theme, theme.color)),
-            theme.muted(bars.mode.theme.id())
+            ThemeSurface::Muted(theme, bars.mode.theme.as_ref())
         );
-        let nav_w = TextMeasure(&nav).display_width();
-        let right_w = TextMeasure(&theme_right).display_width();
+        let nav_w = usize::from(TextMeasure(&nav));
+        let right_w = usize::from(TextMeasure(&theme_right));
         let addr_w = bars.width.saturating_sub(nav_w + right_w + 6).max(16);
         let url_text = if theme.color {
             format!("\x1b[38;2;{};{};{}m  {url}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
@@ -422,7 +437,7 @@ impl From<CockpitBars<'_>> for [String; 2] {
 
 impl From<CockpitBars<'_>> for String {
     fn from(bars: CockpitBars<'_>) -> Self {
-        let theme = TerminalModeOps(bars.mode).theme();
+        let theme = Theme::from(bars.mode);
         let p = theme.palette;
         let text_fg = |s: &str| {
             if theme.color {
@@ -454,17 +469,17 @@ impl From<CockpitBars<'_>> for String {
             format!(
                 "{} {}  {} {}  {} {}  {} {}  {} {}  {} {}",
                 text_fg("Ctrl+b"),
-                theme.muted("h/l/o/z/s"),
+                ThemeSurface::Muted(theme, "h/l/o/z/s"),
                 text_fg("Tab/1-3"),
-                theme.muted("pane"),
+                ThemeSurface::Muted(theme, "pane"),
                 text_fg("↑↓"),
-                theme.muted("move"),
+                ThemeSurface::Muted(theme, "move"),
                 text_fg("←→"),
-                theme.muted("tab"),
+                ThemeSurface::Muted(theme, "tab"),
                 text_fg("t"),
-                theme.muted("theme"),
+                ThemeSurface::Muted(theme, "theme"),
                 text_fg("↵/q"),
-                theme.muted("run/quit")
+                ThemeSurface::Muted(theme, "run/quit")
             )
         };
         format!("{:.*}", bars.width, TextMeasure(&text))

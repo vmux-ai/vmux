@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,8 +17,10 @@ pub(crate) struct McpClient {
     next_id: u64,
 }
 
-impl McpClient {
-    pub(crate) fn new(profile: Option<&str>, fallback_profile: &str) -> Result<Self> {
+impl TryFrom<(Option<&str>, &str)> for McpClient {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((profile, fallback_profile): (Option<&str>, &str)) -> Result<Self> {
         let exe = env::current_exe()?;
         let resolved = profile
             .map(str::trim)
@@ -85,23 +88,32 @@ impl Drop for McpClient {
 }
 
 pub(crate) struct McpToolCall<'a> {
+    pub(crate) client: &'a mut McpClient,
     pub(crate) name: &'a str,
     pub(crate) arguments: Value,
 }
 
-impl McpToolCall<'_> {
-    pub(crate) fn run(self, client: &mut McpClient) -> Result<String> {
+impl TryFrom<McpToolCall<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        McpToolCall {
+            client,
+            name,
+            arguments,
+        }: McpToolCall<'_>,
+    ) -> Result<Self> {
         let id = client.next_id;
         client.next_id += 1;
         let payload = json!({
             "jsonrpc": "2.0",
             "id": id,
             "method": "tools/call",
-            "params": { "name": self.name, "arguments": self.arguments },
+            "params": { "name": name, "arguments": arguments },
         });
         writeln!(client.stdin, "{payload}")?;
         client.stdin.flush()?;
-        let mut line = String::new();
+        let mut line = Self::new();
         if client.stdout.read_line(&mut line)? == 0 {
             return Err(
                 "vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into(),
@@ -125,7 +137,7 @@ impl McpToolCall<'_> {
             .and_then(Value::as_bool)
             .unwrap_or(false)
         {
-            return Err(format!("vmux mcp tool '{}' failed: {text}", self.name).into());
+            return Err(format!("vmux mcp tool '{name}' failed: {text}").into());
         }
         Ok(text)
     }
@@ -143,18 +155,20 @@ impl Default for McpEnvironment {
     }
 }
 
-impl McpEnvironment {
-    pub(crate) fn default_seed(&self) -> u64 {
-        let _ = self.candidates.len();
+impl From<&McpEnvironment> for u64 {
+    fn from(environment: &McpEnvironment) -> Self {
+        let _ = environment.candidates.len();
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_nanos() as u64)
             .unwrap_or(1)
     }
+}
 
-    pub(crate) fn available_acp_agents(&self) -> Vec<String> {
+impl From<&McpEnvironment> for Vec<String> {
+    fn from(environment: &McpEnvironment) -> Self {
         let Some(paths) = vmux_path::Executable::system_path_env() else {
-            return self
+            return environment
                 .candidates
                 .iter()
                 .map(|agent| (*agent).to_owned())
@@ -162,13 +176,13 @@ impl McpEnvironment {
         };
         let dirs: Vec<_> = env::split_paths(&paths).collect();
         let mut found = Vec::new();
-        for candidate in self.candidates {
+        for candidate in environment.candidates {
             if dirs.iter().any(|dir| dir.join(candidate).is_file()) {
                 found.push((*candidate).to_owned());
             }
         }
         if found.is_empty() {
-            return self
+            return environment
                 .candidates
                 .iter()
                 .map(|agent| (*agent).to_owned())

@@ -66,7 +66,7 @@ fn prepare_frontend(
                 &mut *sequence,
                 entity,
                 None,
-                SpawnProcess::new(
+                SpawnProcess::from((
                     &settings.0,
                     &checkout.root.join("website"),
                     settings
@@ -82,7 +82,7 @@ fn prepare_frontend(
                         .unwrap_or(OsStr::new("tailwindcss"))
                         .to_owned(),
                     arguments,
-                ),
+                )),
                 (),
             )));
         }
@@ -101,7 +101,7 @@ fn serve(
             continue;
         }
         let config =
-            crate::project_config::DxProjectConfig::load(&checkout.root).unwrap_or_default();
+            crate::project_config::DxProjectConfig::try_from(&checkout.root).unwrap_or_default();
         let mobile_pkg = config
             .targets
             .mobile
@@ -162,10 +162,10 @@ fn run_start_binary(
         {
             continue;
         }
-        let Ok(config) = crate::project_config::DxProjectConfig::load(&checkout.root) else {
+        let Ok(config) = crate::project_config::DxProjectConfig::try_from(&checkout.root) else {
             continue;
         };
-        if config.targets.uses_macos_app_bundle() {
+        if bool::from(&config.targets) {
             continue;
         }
         if request.profile == "dev" {
@@ -188,21 +188,21 @@ fn run_start_binary(
                 &mut *sequence,
                 entity,
                 previous,
-                CaptureOutput::new(
+                CaptureOutput::from((
                     &settings.0,
                     &checkout.root,
                     "git".into(),
                     ["rev-parse", "--short=7", "HEAD"]
                         .map(OsString::from)
                         .into(),
-                ),
+                )),
                 CommitSlot,
                 true,
             )));
         } else {
             let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
                 .0
-                .join(config.targets.desktop_bin(&config.project.name));
+                .join(<(&str, &str)>::from(&config).1);
             commands.spawn(IoRequest::from((
                 &mut *sequence,
                 entity,
@@ -243,7 +243,7 @@ fn run_start(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -271,7 +271,7 @@ fn run_start(
                     &mut *sequence,
                     entity,
                     previous,
-                    CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
+                    CaptureOutput::from((&settings.0, &checkout.root, "git".into(), git_rev)),
                     CommitSlot,
                     true,
                 )));
@@ -295,7 +295,7 @@ fn run_start(
                     &mut *sequence,
                     entity,
                     previous,
-                    CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
+                    CaptureOutput::from((&settings.0, &checkout.root, "git".into(), git_rev)),
                     CommitSlot,
                     true,
                 )));
@@ -303,7 +303,7 @@ fn run_start(
             _ => {
                 let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
                     .0
-                    .join(format!("{}.app", product.value("VMUX_HOST_NAME")));
+                    .join(format!("{}.app", &product["VMUX_HOST_NAME"]));
                 commands.spawn(IoRequest::from((
                     &mut *sequence,
                     entity,
@@ -343,16 +343,16 @@ fn inspect_local(
             continue;
         }
         let previous_phase = *phase;
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        if !config.targets.uses_macos_app_bundle() {
+        if !bool::from(&config.targets) {
             match facts.get::<_, PathSlot>(entity) {
                 Some(PathMetadata(Some(metadata))) if metadata.is_file() => {
                     *phase = RunPhase::Execute;
@@ -370,7 +370,7 @@ fn inspect_local(
         if let Err(error) = settings.0.product(&checkout.root) {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
             continue;
         }
 
@@ -382,7 +382,7 @@ fn inspect_local(
             }
             Some(PathMetadata(Some(metadata))) if metadata.is_dir() => {}
             Some(PathMetadata(Some(_))) => {
-                commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::from(
                     "Local release target is not a directory",
                 )));
                 continue;

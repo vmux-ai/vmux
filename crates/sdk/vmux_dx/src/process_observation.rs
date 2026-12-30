@@ -78,7 +78,7 @@ fn initialize(
         if !valid {
             commands.entity(entity).insert((
                 Phase::Processes,
-                Failed(Failure::message("Process observation owner changed")),
+                Failed(Failure::from("Process observation owner changed")),
             ));
             continue;
         }
@@ -116,7 +116,7 @@ fn collect(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -164,7 +164,13 @@ fn submit(
         };
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            loan,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
@@ -206,7 +212,7 @@ fn cancel(
         if SignalPending::from(()).0.is_none() && valid {
             continue;
         }
-        commands.entity(entity).insert(Failed(Failure::interrupted(
+        commands.entity(entity).insert(Failed(Failure::from(
             SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &children {

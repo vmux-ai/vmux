@@ -25,8 +25,8 @@ impl TryFrom<DemoExpectVerifier<'_>> for () {
         } = verifier;
         let layout_txt = session.call_checked("read_layout", json!({}))?;
         let snap: Value = serde_json::from_str(&layout_txt)?;
-        expect.verify_layout(&snap, label)?;
-        if expect.needs_snapshot() {
+        let snapshot_expect = SnapshotExpect::try_from((expect, &snap, label))?;
+        if bool::from(expect) {
             let (is_err, dom_txt) = session.call("browser_snapshot", json!({}))?;
             if is_err && dom_txt.contains("no browser page to snapshot") {
                 eprintln!(
@@ -37,7 +37,11 @@ impl TryFrom<DemoExpectVerifier<'_>> for () {
                 return Err(format!("demo MCP tool 'browser_snapshot' failed: {preview}").into());
             } else {
                 let dom_snap: Value = serde_json::from_str(&dom_txt)?;
-                expect.verify_snapshot(&dom_snap, label)?;
+                <()>::try_from(SnapshotExpectCheck {
+                    expect: &snapshot_expect,
+                    snap: &dom_snap,
+                    label,
+                })?;
             }
         }
         Ok(())

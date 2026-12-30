@@ -55,16 +55,16 @@ impl TryFrom<(&Manifest, &ProductMetadata)> for PackagerConfig {
             .and_then(|value| value.get("packager"))
             .ok_or("Missing packaging configuration")?;
         let mut config = serde_json::to_value(metadata)?;
-        config["icons"] = serde_json::json!([product.value("VMUX_HOST_ICON")]);
-        config["dmg"]["background"] = product.value("VMUX_HOST_DMG_BACKGROUND").into();
-        config["macos"]["entitlements"] = product.value("VMUX_HOST_ENTITLEMENTS").into();
-        config["macos"]["info-plist-path"] = product.value("VMUX_HOST_USAGE_DESCRIPTIONS").into();
+        config["icons"] = serde_json::json!([&product["VMUX_HOST_ICON"]]);
+        config["dmg"]["background"] = (&product["VMUX_HOST_DMG_BACKGROUND"]).into();
+        config["macos"]["entitlements"] = (&product["VMUX_HOST_ENTITLEMENTS"]).into();
+        config["macos"]["info-plist-path"] = (&product["VMUX_HOST_USAGE_DESCRIPTIONS"]).into();
         for binary in config["binaries"]
             .as_array_mut()
             .ok_or("Missing packaging binaries")?
         {
             if binary["path"] == "Vmux Service" {
-                binary["path"] = product.value("VMUX_HOST_SERVICE_NAME").into();
+                binary["path"] = (&product["VMUX_HOST_SERVICE_NAME"]).into();
             }
         }
         config["before-packaging-command"] = "\"$VMUX_DX_BIN\" internal package-binaries".into();

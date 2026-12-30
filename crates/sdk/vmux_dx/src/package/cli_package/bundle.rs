@@ -75,7 +75,7 @@ fn archive(
         let Ok(CheckoutSettingsItem { checkout, .. }) = contexts.get(scope.context) else {
             continue;
         };
-        let archive = directory.0.path().join(name.as_str());
+        let archive = directory.0.path.join(name.as_str());
         for (receipt, owner, purpose, output) in &outputs {
             if owner.0 != entity {
                 continue;
@@ -83,7 +83,7 @@ fn archive(
             if !output.0.status.success() {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::status(output.0.status)));
+                    .insert(Failed(Failure::from(output.0.status)));
                 commands.entity(receipt).despawn();
                 continue;
             }
@@ -109,7 +109,7 @@ fn archive(
                     commands.spawn(IoBundle::from((
                         entity,
                         Purpose::SignatureBytes,
-                        ReadFile(directory.0.path().join(format!("{}.sig", name.as_str()))),
+                        ReadFile(directory.0.path.join(format!("{}.sig", name.as_str()))),
                     )));
                 }
                 _ => continue,
@@ -132,7 +132,7 @@ fn sign_archive(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let archive = directory.0.path().join(name.as_str());
+        let archive = directory.0.path.join(name.as_str());
         for (receipt, owner, purpose, _) in &done {
             if owner.0 != entity || !matches!(purpose.purpose, Purpose::Archive) {
                 continue;
@@ -140,9 +140,7 @@ fn sign_archive(
             let key = match settings.0.required("VMUX_UPDATE_PRIVATE_KEY") {
                 Ok(key) => key.to_owned(),
                 Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(Failed(Failure::from_error(error)));
+                    commands.entity(entity).insert(Failed(Failure::from(error)));
                     continue;
                 }
             };
@@ -192,16 +190,14 @@ fn sign_binary(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let _archive = directory.0.path().join(name.as_str());
+        let _archive = directory.0.path.join(name.as_str());
         if *phase != Phase::SignBinary || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
             Ok(value) => value.to_owned(),
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -307,9 +303,7 @@ fn verify(
         match result {
             Ok(()) => *phase = Phase::Publication,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
+                commands.entity(entity).insert(Failed(Failure::from(error)));
             }
         }
         commands.entity(archive_receipt).despawn();
@@ -376,7 +370,7 @@ fn publish(
         {
             commands.spawn((
                 publication::Move,
-                Cwd(directory.0.path().join(&name)),
+                Cwd(directory.0.path.join(&name)),
                 publication::Destination(
                     crate::repository::CheckoutDirectory::from((checkout, "release"))
                         .0

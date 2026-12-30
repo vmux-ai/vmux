@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
+use std::fmt;
 use std::thread;
 use std::time::Duration;
 
@@ -60,21 +61,12 @@ pub(crate) enum SamplePhase {
     Teardown,
 }
 
-impl SamplePhase {
-    pub(crate) fn hold_duration(hold_sec: f64) -> Duration {
-        let sec = if hold_sec.is_finite() && hold_sec > 0.0 {
-            hold_sec.min(3600.0)
-        } else {
-            2.8
-        };
-        Duration::from_secs_f64(sec)
-    }
-
-    pub(crate) fn sleep_sampled(self, total: Duration, sampler: &mut dyn FnMut(Self)) {
+impl<'a, 'b> From<(Self, Duration, &'a mut (dyn FnMut(Self) + 'b))> for SamplePhase {
+    fn from((phase, total, sampler): (Self, Duration, &'a mut (dyn FnMut(Self) + 'b))) -> Self {
         let mut remaining = total;
         let tick = Duration::from_millis(500);
         loop {
-            sampler(self);
+            sampler(phase);
             if remaining.is_zero() {
                 break;
             }
@@ -82,6 +74,7 @@ impl SamplePhase {
             thread::sleep(step);
             remaining = remaining.saturating_sub(step);
         }
+        phase
     }
 }
 
@@ -429,7 +422,7 @@ impl
     ) -> crate::Result<Self> {
         let budget = EffectiveBudget::from((defaults, scenario)).0;
         let summary = Self::from((samples, steps, leaked_pids_after_stop, budget.as_ref()));
-        println!("{}", summary.summary_line(slug));
+        println!("  [telemetry] {slug}: {summary}");
         if !summary.budget_violations.is_empty() {
             return Err(format!(
                 "[{slug}] resource budget violated: {}",
@@ -441,10 +434,11 @@ impl
     }
 }
 
-impl DemoTelemetry {
-    pub(crate) fn summary_line(&self, slug: &str) -> String {
-        format!(
-            "  [telemetry] {slug}: peak_rss={:.1}MiB end_rss={:.1}MiB cpu_avg={:.1}% cpu_peak={:.1}% idle_p95={:.1}% (desktop={:.1}%) procs={} settle_max={}ms leaked={}",
+impl fmt::Display for DemoTelemetry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "peak_rss={:.1}MiB end_rss={:.1}MiB cpu_avg={:.1}% cpu_peak={:.1}% idle_p95={:.1}% (desktop={:.1}%) procs={} settle_max={}ms leaked={}",
             self.peak_rss_mib,
             self.end_rss_mib,
             self.avg_cpu_pct,
@@ -545,7 +539,7 @@ mod tests {
         assert_eq!(summary.total_settle_ms, 1230);
         assert_eq!(summary.max_settle_ms, 810);
         assert_eq!(summary.budget_violations.len(), 4);
-        assert!(summary.summary_line("layout").contains("peak_rss=600.0MiB"));
+        assert!(summary.to_string().contains("peak_rss=600.0MiB"));
     }
 
     #[test]

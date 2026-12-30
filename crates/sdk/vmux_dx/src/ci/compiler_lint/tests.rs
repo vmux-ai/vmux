@@ -47,7 +47,7 @@ impl Fixture {
         environment.set("VMUX_BUILD_STORAGE_WARN_GIB", "0");
         environment.set("PATH", format!("{}:/usr/bin:/bin", bin.display()));
         environment.set("TEST_ROOT", root.as_os_str());
-        let storage = Storage::new(Policy::configured(&environment).unwrap());
+        let storage = Storage::from(Policy::try_from(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,

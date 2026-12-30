@@ -1,5 +1,5 @@
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -47,15 +47,50 @@ pub struct DxProjectConfig {
     pub publish: PublishConfig,
 }
 
-impl DxProjectConfig {
-    pub fn load(root: &Path) -> Result<Self> {
+impl TryFrom<&Path> for DxProjectConfig {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: &Path) -> Result<Self> {
         Self::try_from(ProjectConfigLoader::from(root))
     }
+}
 
-    pub fn from_toml(source: &str, origin: &Path) -> Result<Self> {
-        let config: Self = toml::from_str(source)
+impl TryFrom<&PathBuf> for DxProjectConfig {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: &PathBuf) -> Result<Self> {
+        Self::try_from(root.as_path())
+    }
+}
+
+impl<S: AsRef<str>, P: AsRef<Path>> TryFrom<(S, P)> for DxProjectConfig {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((source, origin): (S, P)) -> Result<Self> {
+        let origin = origin.as_ref();
+        let config: Self = toml::from_str(source.as_ref())
             .map_err(|error| format!("Invalid project manifest {}: {error}", origin.display()))?;
         Ok(ValidatedProjectConfig::try_from((config, origin))?.0)
+    }
+}
+
+impl<'a> From<&'a DxProjectConfig> for (&'a str, &'a str) {
+    fn from(config: &'a DxProjectConfig) -> Self {
+        let package = config
+            .targets
+            .desktop
+            .as_ref()
+            .map(|target| target.package.as_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(config.project.name.as_str());
+        let bin = config
+            .targets
+            .desktop
+            .as_ref()
+            .and_then(|target| target.bin.as_deref())
+            .filter(|name| !name.is_empty())
+            .unwrap_or(package);
+        (package, bin)
     }
 }
 

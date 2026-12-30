@@ -1,6 +1,7 @@
 use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -124,14 +125,14 @@ fn restore_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
+            Capture::from((&scope.root, &settings.0, &["ls-files", "-z"])),
             ListedSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             OptionalRead {
-                location: Location::new(&scope.root, &snapshot),
+                location: Location::from((&scope.root, &snapshot)),
                 limit: 8 * 1024 * 1024,
             },
             SnapshotSlot,
@@ -249,12 +250,12 @@ fn restore_apply(
             continue;
         };
         let facts = facts.clone();
-        let saved = Snapshot::read(saved.0.as_ref());
+        let saved = Snapshot::from(saved.0.as_ref());
         let scope_root = &restore.scope_root;
-        let changed = SourceTimestamp::now()
+        let changed = SourceTimestamp::from(SystemTime::now())
             .0
-            .max(Snapshot::compiled(&facts) + 1_000_000_000);
-        let mut restored = Snapshot::capture(&facts);
+            .max(SourceTimestamp::from(&facts).0 + 1_000_000_000);
+        let mut restored = Snapshot::from(&facts);
         for file in &facts.files {
             let time = match saved.files.get(&file.name) {
                 Some(previous) if previous.hash == file.hash && previous.mode == file.mode => {
@@ -269,7 +270,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: Location::new(scope_root, &file.name),
+                    location: Location::from((scope_root, &file.name)),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -291,7 +292,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: Location::new(scope_root, name),
+                    location: Location::from((scope_root, name)),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -303,7 +304,7 @@ fn restore_apply(
                 entity,
                 &mut *sequence,
                 SetTimes {
-                    location: Location::new(scope_root, &reference.name),
+                    location: Location::from((scope_root, &reference.name)),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -321,7 +322,7 @@ fn restore_apply(
                     commands.spawn(IoRequest::from((
                         entity,
                         &mut *sequence,
-                        RemoveDirectory(Location::new(scope_root, entry.name.clone())),
+                        RemoveDirectory(Location::from((scope_root, entry.name.clone()))),
                         TimestampSlot,
                     )));
                 }
@@ -387,13 +388,13 @@ fn restore_record(
                 entity,
                 &mut *sequence,
                 Publish {
-                    location: Location::new(
+                    location: Location::from((
                         &(Context {
                             root: restore.scope_root.clone(),
                         })
                         .root,
                         &restore.receipt,
-                    ),
+                    )),
                     bytes,
                     executable: false,
                 },

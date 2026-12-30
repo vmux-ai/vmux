@@ -11,7 +11,7 @@ use crate::repository::{Checkout, ConfiguredTarget};
 use crate::{
     Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, IncomingFilter, IncomingRow,
     Result, Running, Settings, Stage, Started, Step, Validated, environment::ProcessEnvironment,
-    frontend_init::FrontendInitPlan, policy, scaffold::ScaffoldExecution, serve::ServePlan,
+    frontend_init::FrontendInitPlan, policy, scaffold::ScaffoldExecution, serve::ServePlatform,
     signals, storage::Storage, storage_runtime, tooling, workspace,
 };
 
@@ -83,7 +83,7 @@ fn initialize(
         {
             continue;
         }
-        match signals::Signals::install() {
+        match signals::Signals::try_from(()) {
             Ok(scope) => {
                 commands.insert_resource(scope);
                 return;
@@ -207,7 +207,7 @@ fn resolve(
         }
         if let Some(outcome) = match row.invocation.command.as_str() {
             "dx.new" => Some(ScaffoldExecution::try_from(row.invocation).map(|_| ())),
-            "dx.init" => Some(FrontendInitPlan::execute_invocation(row.invocation)),
+            "dx.init" => Some(FrontendInitPlan::try_from(row.invocation).map(|_| ())),
             _ => None,
         } {
             commands
@@ -279,13 +279,13 @@ fn load_settings(
             continue;
         }
         let config = if row.dispatch.is_some() {
-            Ok(DxProjectConfig::load(&row.checkout.root).unwrap_or_default())
+            Ok(DxProjectConfig::try_from(&row.checkout.root).unwrap_or_default())
         } else if HasProjectManifest::from(row.checkout.root.as_path()).0 {
-            DxProjectConfig::load(&row.checkout.root)
+            DxProjectConfig::try_from(&row.checkout.root)
         } else if let Some(configured) = configured.iter().next() {
             Ok(configured.0.clone())
         } else {
-            DxProjectConfig::load(&row.checkout.root)
+            DxProjectConfig::try_from(&row.checkout.root)
         };
         let config = match config {
             Ok(config) => config,
@@ -297,7 +297,7 @@ fn load_settings(
             }
         };
         if ((row.invocation.command == "dx.build") || (row.invocation.command == "dx.run"))
-            && config.targets.uses_macos_app_bundle()
+            && bool::from(&config.targets)
             && let Err(error) = environment.product(&row.checkout.root)
         {
             commands
@@ -316,7 +316,7 @@ fn configure_target(
     for mut row in &mut requests {
         let environment = &mut row.settings.0;
         let website_serve =
-            ServePlan::is_monorepo_website_serve(row.invocation, &row.checkout.root);
+            ServePlatform::try_from((row.invocation, row.checkout.root.as_path())).is_ok();
         let platform = if website_serve {
             Some("web")
         } else {
@@ -409,7 +409,7 @@ fn configure_settings(
     for mut row in &mut requests {
         let environment = &mut row.settings.0;
         let website_serve =
-            ServePlan::is_monorepo_website_serve(row.invocation, &row.checkout.root);
+            ServePlatform::try_from((row.invocation, row.checkout.root.as_path())).is_ok();
         let profile = if website_serve {
             Some("dev")
         } else {
@@ -460,8 +460,8 @@ fn accept(
 ) {
     for row in &mut requests {
         let environment = row.settings.0.clone();
-        let storage = match policy::Policy::configured(&environment) {
-            Ok(policy) => Storage::new(policy),
+        let storage = match policy::Policy::try_from(&environment) {
+            Ok(policy) => Storage::from(policy),
             Err(error) => {
                 commands
                     .entity(row.entity)

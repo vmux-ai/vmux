@@ -80,7 +80,7 @@ fn observe_input(
                         commands.entity(entity).insert(Complete);
                         _settled = true;
                     } else if row.settings.0.present("VMUX_DX_HANDOFF") {
-                        commands.entity(entity).insert(Failed(Failure::message("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
+                        commands.entity(entity).insert(Failed(Failure::from("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
                         _settled = true;
                     } else {
                         *row.phase = Phase::Cache;
@@ -95,7 +95,7 @@ fn observe_input(
                         .as_ref()
                         .is_some_and(|metadata| metadata.is_symlink())
                     {
-                        commands.entity(entity).insert(Failed(Failure::message(
+                        commands.entity(entity).insert(Failed(Failure::from(
                             "Development tool cache must not be a symlink",
                         )));
                         _settled = true;
@@ -143,9 +143,12 @@ fn observe_compiler(
                     if output.0.status.success() {
                         *row.phase = Phase::Binary;
                     } else {
-                        let mut error = Failure::status(output.0.status);
+                        let mut error = Failure::from(output.0.status);
                         if !output.0.stderr.is_empty() {
-                            error = error.context(String::from_utf8_lossy(&output.0.stderr).trim());
+                            error = Failure::from((
+                                error,
+                                String::from_utf8_lossy(&output.0.stderr).trim(),
+                            ));
                         }
                         commands.entity(entity).insert(Failed(error));
                         _settled = true;
@@ -157,7 +160,7 @@ fn observe_compiler(
                     }) {
                         *row.phase = Phase::Release;
                     } else {
-                        commands.entity(entity).insert(Failed(Failure::message(
+                        commands.entity(entity).insert(Failed(Failure::from(
                             "Development CLI build produced no executable",
                         )));
                         _settled = true;
@@ -193,7 +196,7 @@ fn prepare_input(
             }
             Phase::Cache => {
                 let Some(parent) = checkout.target.parent() else {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Development tool cache path has no parent directory",
                     )));
                     continue;
@@ -208,7 +211,7 @@ fn prepare_input(
             }
             Phase::Create => {
                 let Some(parent) = checkout.target.parent() else {
-                    commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::from(
                         "Development tool cache path has no parent directory",
                     )));
                     continue;
@@ -298,7 +301,7 @@ fn compile(
                     .get("CARGO_BIN")
                     .unwrap_or(OsStr::new("cargo"))
                     .to_owned();
-                let config = crate::project_config::DxProjectConfig::load(&checkout.root)
+                let config = crate::project_config::DxProjectConfig::try_from(&checkout.root)
                     .unwrap_or_default();
                 let cli_package = config
                     .workspace

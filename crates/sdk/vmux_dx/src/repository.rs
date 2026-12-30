@@ -137,9 +137,7 @@ impl TryFrom<(Read, CancelToken)> for ReadOutput {
     fn try_from((job, cancel): (Read, CancelToken)) -> result::Result<Self, String> {
         let mut command = Environment::current().command("git", &job.root);
         command.args(job.arguments);
-        let output = Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(None)
+        let output = Output::try_from(Execution::from((command, &cancel, false)))
             .map_err(|error| error.to_string())?;
         if output.stdout.len() > 1024 * 1024 || output.stderr.len() > 1024 * 1024 {
             return Err("Git repository metadata exceeds 1 MiB".into());

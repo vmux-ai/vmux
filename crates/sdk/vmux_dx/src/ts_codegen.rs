@@ -82,17 +82,19 @@ pub struct TsRustSync<'a> {
     pub out: &'a Path,
 }
 
-impl TsRustSync<'_> {
-    pub fn write_if_changed(&self) -> Result<usize> {
-        let contracts = Vec::<TsContractSpec>::try_from(RustContractScanner(self.src))?;
+impl TryFrom<&TsRustSync<'_>> for usize {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(sync: &TsRustSync<'_>) -> Result<Self> {
+        let contracts = Vec::<TsContractSpec>::try_from(RustContractScanner(sync.src))?;
         let rendered = String::from(TsCodegen(&contracts));
-        let existing = BoundedFile::read_following_symlinks_to_string(self.out, 16 * 1024 * 1024)
+        let existing = BoundedFile::read_following_symlinks_to_string(sync.out, 16 * 1024 * 1024)
             .unwrap_or_default();
         if existing != rendered {
-            if let Some(parent) = self.out.parent() {
+            if let Some(parent) = sync.out.parent() {
                 CreateDirAll::try_from(parent.to_path_buf())?;
             }
-            AtomicFile::write(self.out, rendered.as_bytes())?;
+            AtomicFile::write(sync.out, rendered.as_bytes())?;
         }
         Ok(contracts.len())
     }
@@ -167,15 +169,17 @@ impl TryFrom<&TsCodegenPlan> for Vec<TsContractSpec> {
     }
 }
 
-impl TsCodegenPlan {
-    pub(crate) fn execute(&self) -> Result<()> {
-        if self.watch {
-            return <()>::try_from(TsCodegenWatcher(self));
+impl TryFrom<&TsCodegenPlan> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(plan: &TsCodegenPlan) -> Result<Self> {
+        if plan.watch {
+            return Self::try_from(TsCodegenWatcher(plan));
         }
-        let contracts = Vec::<TsContractSpec>::try_from(self)?;
+        let contracts = Vec::<TsContractSpec>::try_from(plan)?;
         let rendered = String::from(TsCodegen(&contracts));
-        if let Some(target) = &self.out {
-            if self.check {
+        if let Some(target) = &plan.out {
+            if plan.check {
                 let existing =
                     BoundedFile::read_following_symlinks_to_string(target, 16 * 1024 * 1024)
                         .unwrap_or_default();

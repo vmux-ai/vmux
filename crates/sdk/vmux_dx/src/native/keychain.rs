@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::{env, fs};
 
 use vmux_path::AtomicFile;
@@ -25,7 +25,7 @@ impl TryFrom<(&Path, &Environment)> for Keychain {
     fn try_from((root, environment): (&Path, &Environment)) -> Result<Self> {
         let mut command = environment.command("security", root);
         command.args(["list-keychains", "-d", "user"]);
-        let output = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
+        let output = String::from_utf8(Output::try_from(Execution::from(command))?.stdout)?;
         let mut original = Vec::new();
         for line in output.lines() {
             let path = line.trim().trim_matches('"');
@@ -58,24 +58,26 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
         let identity = environment
             .required("APPLE_SIGNING_IDENTITY")?
             .to_os_string();
-        keychain.temporary = Some(Temporary::create(&env::temp_dir(), "vmux-build")?);
-        let directory = keychain
+        keychain.temporary = Some(Temporary::try_from((&env::temp_dir(), "vmux-build"))?);
+        let directory = &keychain
             .temporary
             .as_ref()
             .ok_or("Missing signing directory")?
-            .path();
+            .path;
         let path = directory.join("signing.keychain-db");
         let certificate_path = directory.join("cert.p12");
         keychain.path = Some(path.clone());
         let mut decode_command = environment.command("base64", root);
         decode_command.arg("--decode");
-        let certificate = Execution::new(decode_command)
-            .output(Some(certificate.as_encoded_bytes()))?
-            .stdout;
+        let certificate = Output::try_from(Execution::from((
+            decode_command,
+            certificate.as_encoded_bytes(),
+        )))?
+        .stdout;
         AtomicFile::write_private(&certificate_path, &certificate)?;
         let _cert_cleanup = TempCertificate(certificate_path.clone());
         let command = environment.command("uuidgen", root);
-        let password = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
+        let password = String::from_utf8(Output::try_from(Execution::from(command))?.stdout)?;
         let password = password.trim();
         for args in [
             vec![
@@ -118,7 +120,7 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
         ] {
             let mut command = environment.command("security", root);
             command.args(args);
-            Execution::new(command).run()?;
+            <()>::try_from(Execution::from(command))?;
         }
         drop(_cert_cleanup);
         let mut activate = environment.command("security", root);
@@ -126,11 +128,11 @@ impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
             .args(["list-keychains", "-d", "user", "-s"])
             .arg(&path)
             .args(&keychain.original);
-        Execution::new(activate).run()?;
+        <()>::try_from(Execution::from(activate))?;
         let mut find = environment.command("security", root);
         find.args(["find-identity", "-v", "-p", "codesigning"])
             .arg(&path);
-        let output = String::from_utf8(Execution::new(find).output(None)?.stdout)?;
+        let output = String::from_utf8(Output::try_from(Execution::from(find))?.stdout)?;
         if !output.contains(&format!("\"{}\"", identity.to_string_lossy())) {
             return Err("APPLE_SIGNING_IDENTITY does not match the imported identity".into());
         }

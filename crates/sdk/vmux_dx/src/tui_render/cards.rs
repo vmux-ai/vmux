@@ -1,6 +1,6 @@
-use crate::tui_theme::{Rgb, TextMeasure};
+use crate::tui_theme::{Rgb, TextMeasure, Theme, ThemeSurface};
 
-use super::{TerminalMode, TerminalModeOps};
+use super::TerminalMode;
 
 pub(crate) struct CardRenderer {
     pub(crate) mode: TerminalMode,
@@ -12,11 +12,11 @@ pub(crate) struct CardRenderer {
 
 impl From<CardRenderer> for String {
     fn from(card: CardRenderer) -> Self {
-        let theme = TerminalModeOps(card.mode).theme();
+        let theme = Theme::from(card.mode);
         let total = usize::from(card.mode.width).clamp(56, 86);
         let inner = total.saturating_sub(4);
         let title_plain = format!(" {} ", card.title);
-        let fill = total.saturating_sub(3 + TextMeasure(&title_plain).display_width());
+        let fill = total.saturating_sub(3 + usize::from(TextMeasure(&title_plain)));
         let styled_title = if theme.color {
             format!(
                 "\x1b[1;38;2;{};{};{}m{title_plain}\x1b[0m",
@@ -27,24 +27,30 @@ impl From<CardRenderer> for String {
         };
         let mut out = String::new();
         if !card.prefix.is_empty() {
-            out.push_str(&theme.muted(card.prefix));
+            out.push_str(&ThemeSurface::Muted(theme, card.prefix).to_string());
             out.push('\n');
         }
-        out.push_str(&theme.muted("╭─"));
+        out.push_str(&ThemeSurface::Muted(theme, "╭─").to_string());
         out.push_str(&styled_title);
-        out.push_str(&theme.muted(&format!("{}╮\n", "─".repeat(fill))));
+        out.push_str(&ThemeSurface::Muted(theme, &format!("{}╮\n", "─".repeat(fill))).to_string());
         for line in &card.lines {
             let trimmed = format!("{:.inner$}", TextMeasure(line));
-            let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
-            out.push_str(&theme.muted("│"));
+            let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
+            out.push_str(&ThemeSurface::Muted(theme, "│").to_string());
             out.push(' ');
             out.push_str(&trimmed);
             out.push_str(&" ".repeat(pad));
             out.push(' ');
-            out.push_str(&theme.muted("│"));
+            out.push_str(&ThemeSurface::Muted(theme, "│").to_string());
             out.push('\n');
         }
-        out.push_str(&theme.muted(&format!("╰{}╯\n", "─".repeat(total.saturating_sub(2)))));
+        out.push_str(
+            &ThemeSurface::Muted(
+                theme,
+                &format!("╰{}╯\n", "─".repeat(total.saturating_sub(2))),
+            )
+            .to_string(),
+        );
         out
     }
 }

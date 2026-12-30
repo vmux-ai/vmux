@@ -22,49 +22,58 @@ use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
 use crate::product::ProductMetadata;
 
-pub(crate) struct IntegrationDispatcher(pub(crate) Native);
+pub(crate) struct IntegrationDispatcher<'a>(
+    pub(crate) Native,
+    pub(crate) &'a str,
+    pub(crate) &'a [OsString],
+);
 
-impl IntegrationDispatcher {
-    pub(crate) fn run(&self, task: &str, args: &[OsString]) -> Result<()> {
+impl TryFrom<IntegrationDispatcher<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        IntegrationDispatcher(native, task, args): IntegrationDispatcher<'_>,
+    ) -> Result<Self> {
         match task {
             "host-config" => {
-                println!("{}", ProductMetadata::try_from(&self.0)?.json());
+                println!("{}", ProductMetadata::try_from(&native)?);
                 Ok(())
             }
             "package-binaries" | "before-package" | "finalize-package" | "verify-web-bundle"
             | "verify-bundle" => Err("Packaging requires its registered ECS systems".into()),
-            "install-cef" => CefInstaller::try_from(&self.0).map(|_| ()),
-            "build-cef" => CefSourceBuilder::try_from(&self.0).map(|_| ()),
+            "install-cef" => CefInstaller::try_from(&native).map(|_| ()),
+            "build-cef" => CefSourceBuilder::try_from(&native).map(|_| ()),
             "cef-manifest" => PrintedCefManifest::try_from((
-                &self.0,
+                &native,
                 args.first()
                     .and_then(|arg| arg.to_str())
                     .ok_or("Missing CEF metadata key")?,
             ))
             .map(|_| ()),
             "validate-cef" => {
-                let manifest = CefManifest(self.0.clone());
+                let manifest = CefManifest(native.clone());
                 let path = args
                     .first()
                     .map(PathBuf::from)
-                    .unwrap_or(manifest.framework()?);
-                manifest.validate(&path)
+                    .unwrap_or(PathBuf::try_from(&manifest)?);
+                CefManifest::try_from((&native, path.as_path())).map(|_| ())
             }
-            "install-helper" => CefHelper::try_from(&self.0).map(|_| ()),
-            "install-package-tools" => InstalledPackageTools::try_from(&self.0).map(|_| ()),
-            "install-dioxus" => DioxusBinary::try_from(self.0.clone()).map(|_| ()),
-            "install-binaryen" => InstalledBinaryen::try_from(&self.0).map(|_| ()),
-            "install-tailwindcss" => TailwindInstaller::try_from(&self.0).map(|_| ()),
-            "ios-resources" => IosResources::try_from(&self.0).map(|_| ()),
-            "ios-release" => PackagedIosRelease::try_from(&self.0).map(|_| ()),
-            "ios-upload" => IosRelease::try_from(self.0.clone()).map(|_| ()),
-            "ios-verify" => {
-                IosVerifier(self.0.clone()).verify(args.iter().any(|arg| arg == "--signed"))
-            }
-            "extension-conformance" => ConformanceRunner::try_from(self.0.clone()).map(|_| ()),
-            "setup-hooks" => GitHooks(self.0.clone()).install(),
+            "install-helper" => CefHelper::try_from(&native).map(|_| ()),
+            "install-package-tools" => InstalledPackageTools::try_from(&native).map(|_| ()),
+            "install-dioxus" => DioxusBinary::try_from(native).map(|_| ()),
+            "install-binaryen" => InstalledBinaryen::try_from(&native).map(|_| ()),
+            "install-tailwindcss" => TailwindInstaller::try_from(&native).map(|_| ()),
+            "ios-resources" => IosResources::try_from(&native).map(|_| ()),
+            "ios-release" => PackagedIosRelease::try_from(&native).map(|_| ()),
+            "ios-upload" => IosRelease::try_from(native).map(|_| ()),
+            "ios-verify" => Self::try_from(IosVerifier(
+                native,
+                args.iter().any(|arg| arg == "--signed"),
+            )),
+            "extension-conformance" => ConformanceRunner::try_from(native).map(|_| ()),
+            "setup-hooks" => Self::try_from(&GitHooks(native)),
             "target-seed-key" => {
-                println!("{}", SeedKey::try_from(&self.0)?.0);
+                println!("{}", SeedKey::try_from(&native)?.0);
                 Ok(())
             }
             "relocate-target" => {
@@ -80,17 +89,17 @@ impl IntegrationDispatcher {
             }
             "nightly-version" => NightlyVersion::try_from(args).map(|_| ()),
             "release-artifacts" => WorkspaceRelease::try_from((
-                self.0.clone(),
+                native,
                 args.first()
                     .and_then(|arg| arg.to_str())
                     .ok_or("Missing release version")?,
             ))
             .map(|_| ()),
             "update-release-metadata" => {
-                ReleaseMetadataUpdater::try_from((&self.0, args.iter().any(|arg| arg == "--check")))
+                ReleaseMetadataUpdater::try_from((&native, args.iter().any(|arg| arg == "--check")))
                     .map(|_| ())
             }
-            "pre-push" => GitHooks::try_from(self.0.clone()).map(|_| ()),
+            "pre-push" => GitHooks::try_from(native).map(|_| ()),
             _ => Err(format!("Unknown external integration: {task}").into()),
         }
     }
@@ -98,17 +107,19 @@ impl IntegrationDispatcher {
 
 pub(crate) struct GitHooks(pub(crate) Native);
 
-impl GitHooks {
-    pub(crate) fn install(&self) -> Result<()> {
+impl TryFrom<&GitHooks> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(hooks: &GitHooks) -> Result<Self> {
         let binary = crate::repository::CheckoutToolsRoot::from((
-            &self.0.checkout,
-            &Environment::from(&self.0),
+            &hooks.0.checkout,
+            &Environment::from(&hooks.0),
         ))
         .0
         .join(".vmux/bin/vmux");
         NativeCopy::try_from((env::current_exe()?.as_path(), binary.as_path()))?;
         let path = NativeText::try_from((
-            &self.0,
+            &hooks.0,
             OsStr::new("git"),
             [
                 OsStr::new("rev-parse"),
@@ -128,10 +139,12 @@ impl GitHooks {
         )?;
         Ok(())
     }
+}
 
-    pub(crate) fn is_installed(&self) -> bool {
+impl From<&GitHooks> for bool {
+    fn from(hooks: &GitHooks) -> Self {
         let Ok(NativeText(path)) = NativeText::try_from((
-            &self.0,
+            &hooks.0,
             OsStr::new("git"),
             [
                 OsStr::new("rev-parse"),
@@ -156,7 +169,11 @@ impl TryFrom<Native> for GitHooks {
         ))
         .0
         .join(".vmux/cargo");
-        native.env_set("CARGO_TARGET_DIR", target.as_os_str());
+        native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
             vec!["test", "-p", "vmux_dx", "--lib"],
             vec![
@@ -194,13 +211,26 @@ impl TryFrom<Native> for GitHooks {
                 "policy",
             ],
         ] {
-            let mut command = native.command(native.get("CARGO_BIN", "cargo"));
+            let mut command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command(
+                    native
+                        .environment
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .get("CARGO_BIN")
+                        .map(OsStr::to_os_string)
+                        .unwrap_or_else(|| OsString::from("cargo")),
+                    &native.checkout.root,
+                );
             command.env(
                 "CARGO_INCREMENTAL",
                 NativeIncremental::from((&native, Some(OsStr::new(args[0])))).0,
             );
             command.args(args);
-            Execution::new(command).run()?;
+            <()>::try_from(Execution::from(command))?;
         }
         NativeRun::try_from((
             &native,

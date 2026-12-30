@@ -78,7 +78,7 @@ fn prepare_signature(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -125,7 +125,7 @@ fn copy_binary(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -170,12 +170,12 @@ fn copy_binary(
                         &mut *sequence,
                         entity,
                         previous,
-                        CaptureOutput::new(
+                        CaptureOutput::from((
                             &settings.0,
                             &checkout.root,
                             "otool".into(),
                             vec!["-l".into(), binary.as_os_str().into()],
-                        ),
+                        )),
                         RpathsSlot,
                     )))
                     .id(),
@@ -184,12 +184,12 @@ fn copy_binary(
                 &mut *sequence,
                 entity,
                 previous,
-                CaptureOutput::new(
+                CaptureOutput::from((
                     &settings.0,
                     &checkout.root,
                     "otool".into(),
                     vec!["-L".into(), binary.as_os_str().into()],
-                ),
+                )),
                 LibrariesSlot,
             )));
             *phase = SignaturePhase::Rpaths;
@@ -227,7 +227,7 @@ fn inspect_format(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -236,12 +236,12 @@ fn inspect_format(
             &mut *sequence,
             entity,
             None,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "file".into(),
                 vec![binary.as_os_str().into()],
-            ),
+            )),
             FormatSlot,
         )));
         *phase = SignaturePhase::Format;
@@ -276,7 +276,7 @@ fn sign_bundle(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
@@ -285,11 +285,11 @@ fn sign_bundle(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::from(error.to_string())));
                 continue;
             }
         };
-        let entitlements: PathBuf = DxProjectConfig::load(&checkout.root)
+        let entitlements: PathBuf = DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|c| c.targets.desktop)
             .and_then(|d| {
@@ -300,7 +300,7 @@ fn sign_bundle(
                     .and_then(|h| h.entitlements)
                     .map(|p| checkout.root.join(p))
             })
-            .unwrap_or_else(|| product.value("VMUX_HOST_DEV_ENTITLEMENTS").into());
+            .unwrap_or_else(|| (&product["VMUX_HOST_DEV_ENTITLEMENTS"]).into());
         let mut arguments = vec![
             "--force".into(),
             "--sign".into(),
@@ -320,7 +320,12 @@ fn sign_bundle(
                     &mut *sequence,
                     entity,
                     None,
-                    CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
+                    CaptureOutput::from((
+                        &settings.0,
+                        &checkout.root,
+                        "codesign".into(),
+                        arguments,
+                    )),
                     (),
                 )))
                 .id(),
@@ -329,7 +334,7 @@ fn sign_bundle(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
+            CaptureOutput::from((
                 &settings.0,
                 &checkout.root,
                 "codesign".into(),
@@ -338,7 +343,7 @@ fn sign_bundle(
                     "--strict".into(),
                     path.as_os_str().into(),
                 ],
-            ),
+            )),
             (),
         )));
         *phase = SignaturePhase::Refresh;
@@ -383,7 +388,7 @@ fn signature_format(
             let id = identifier
                 .as_deref()
                 .ok_or_else(|| "Missing signing identifier for development binary".to_string())?;
-            let ent: PathBuf = DxProjectConfig::load(&checkout.root)
+            let ent: PathBuf = DxProjectConfig::try_from(&checkout.root)
                 .ok()
                 .and_then(|c| c.targets.desktop)
                 .and_then(|d| {
@@ -391,7 +396,7 @@ fn signature_format(
                     let h = d.helpers.into_iter().find(|h| h.bin == name)?;
                     h.entitlements.map(|p| checkout.root.join(p))
                 })
-                .unwrap_or_else(|| product.value("VMUX_HOST_DEV_ENTITLEMENTS").into());
+                .unwrap_or_else(|| (&product["VMUX_HOST_DEV_ENTITLEMENTS"]).into());
             let mut args = vec![
                 "--force".into(),
                 "--sign".into(),
@@ -412,19 +417,19 @@ fn signature_format(
             Err(message) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(message)));
+                    .insert(Failed(Failure::from(message)));
                 continue;
             }
         };
         let sign_job =
-            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments);
+            CaptureOutput::from((&settings.0, &checkout.root, "codesign".into(), arguments));
         let verify_args = vec![
             "--verify".into(),
             "--strict".into(),
             path.as_os_str().into(),
         ];
         let verify_job =
-            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), verify_args);
+            CaptureOutput::from((&settings.0, &checkout.root, "codesign".into(), verify_args));
         let previous = Some(
             commands
                 .spawn(IoRequest::from((

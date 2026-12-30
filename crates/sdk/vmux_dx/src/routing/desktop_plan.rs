@@ -41,12 +41,7 @@ impl Command for PushDesktopDevPlan {
             }
             args
         });
-        let (pkg, bin) = (
-            self.config
-                .targets
-                .desktop_package(&self.config.project.name),
-            self.config.targets.desktop_bin(&self.config.project.name),
-        );
+        let (pkg, bin) = <(&str, &str)>::from(&self.config);
         let mut app_args = if Host::IS_MACOS {
             ["rustc", "-p", pkg, "--bin", bin]
                 .map(OsString::from)

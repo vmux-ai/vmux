@@ -138,12 +138,12 @@ fn jobs(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                ProbeCapture::from(Capture::process(
+                ProbeCapture::from(Capture::from((
                     &context.root,
                     &settings.0,
                     "gh",
                     &["api", &endpoint],
-                )),
+                ))),
                 ArtifactsSlot,
             )));
             *phase = Phase::Artifacts;

@@ -408,7 +408,7 @@ impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfile
                 .map(PathBuf::from)
                 .or_else(|| env::current_dir().ok());
             let bootstrap = root
-                .and_then(|dir| crate::project_config::DxProjectConfig::load(&dir).ok())
+                .and_then(|dir| crate::project_config::DxProjectConfig::try_from(&dir).ok())
                 .map(|config| config.workspace.bootstrap_crates)
                 .unwrap_or_default();
             if bootstrap.is_empty() {

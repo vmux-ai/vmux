@@ -60,7 +60,7 @@ impl TryFrom<(&GitChanges, &[&str])> for GitCommandOutput {
         let mut command = git.env.command("git", &git.root);
         command.args(args);
         GitEnv::scrub(&mut command);
-        Ok(Self(Execution::new(command).output(None)?))
+        Ok(Self(Output::try_from(Execution::from(command))?))
     }
 }
 
@@ -112,10 +112,10 @@ impl TryFrom<&GitChanges> for LibraryMetadata {
             .unwrap_or_else(|| OsStr::new("cargo"));
         let mut command = git.env.command(cargo, &git.root);
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
-        let metadata = Execution::new(command).output(None)?;
+        let metadata = Output::try_from(Execution::from(command))?;
         let mut command = git.env.command("jq", &git.root);
         command.args(["-j", r#".packages[] | .manifest_path as $manifest | .targets[] | select(any(.kind[]; . == "lib" or . == "proc-macro")) | $manifest, "\u0000", .src_path, "\u0000""#]);
-        let output = Execution::new(command).output(Some(&metadata.stdout))?;
+        let output = Output::try_from(Execution::from((command, &metadata.stdout)))?;
         Ok(Self(String::from_utf8(output.stdout)?))
     }
 }

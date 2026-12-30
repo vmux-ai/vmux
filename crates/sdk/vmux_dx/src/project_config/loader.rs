@@ -32,7 +32,7 @@ impl TryFrom<ProjectConfigLoader<'_>> for DxProjectConfig {
                 16 * 1024 * 1024,
             )
             .map_err(|error| format!("Cannot read {}: {error}", vmux_toml.display()))?;
-            return DxProjectConfig::from_toml(&source, &vmux_toml);
+            return DxProjectConfig::try_from((source.as_str(), vmux_toml.as_path()));
         }
         Self::try_from(CargoFallback(loader.root))
     }
@@ -62,7 +62,7 @@ impl From<&Path> for IsWorkspaceManifest {
         Self(
             vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
                 .ok()
-                .and_then(|source| DxProjectConfig::from_toml(&source, &path).ok())
+                .and_then(|source| DxProjectConfig::try_from((&source, &path)).ok())
                 .is_some_and(|config| config.project.kind == ProjectConfigKind::Workspace),
         )
     }

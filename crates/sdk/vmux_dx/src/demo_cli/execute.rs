@@ -322,10 +322,12 @@ impl From<&Path> for FallbackDelegateResult {
             build_target: None,
         };
         let args: Vec<OsString> = env::args_os().skip(1).collect();
-        let outcome = crate::native::NativeWeb(crate::native::Native::new(&checkout, env))
-            .run_demo_delegate(&args)
-            .map(|()| 0u8)
-            .map_err(|error| error.to_string());
+        let outcome = <()>::try_from(crate::native::NativeWeb::DemoDelegate(
+            crate::native::Native::from((&checkout, env)),
+            &args,
+        ))
+        .map(|()| 0u8)
+        .map_err(|error| error.to_string());
         Self(outcome)
     }
 }

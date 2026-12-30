@@ -1,19 +1,16 @@
 use std::env;
 use std::error::Error;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process;
+use std::process::{self, Output};
 
 pub(crate) use doctor::Doctor;
 pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
 use vmux_path::BoundedFile;
 
 use super::cef::CefInstaller;
-use super::{
-    Native, NativeCopy, NativeEnvEq, NativeEnvPresent, NativeEnvValue, NativeHome, NativeRun,
-    NativeText,
-};
+use super::{Native, NativeCopy, NativeEnvEq, NativeEnvValue, NativeHome, NativeRun, NativeText};
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
@@ -59,9 +56,13 @@ impl From<(&Native, &OsStr, &str)> for ToolInstalled {
 
 impl From<(&Native, &OsStr, &str, &str)> for ToolInstalled {
     fn from((native, program, version, option): (&Native, &OsStr, &str, &str)) -> Self {
-        let mut command = native.command(program);
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command(program, &native.checkout.root);
         command.arg(option).env("NO_COLOR", "1");
-        let output = Execution::new(command).output_any(None);
+        let output = Output::try_from(Execution::from((command, false)));
         let installed = match output {
             Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
                 .split_whitespace()
@@ -79,7 +80,11 @@ impl TryFrom<(&Native, &str, &Path)> for DownloadedTool {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((native, url, path): (&Native, &str, &Path)) -> Result<Self> {
-        let mut command = native.command("curl");
+        let mut command = native
+            .environment
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .command("curl", &native.checkout.root);
         command
             .args([
                 "--retry",
@@ -93,7 +98,7 @@ impl TryFrom<(&Native, &str, &Path)> for DownloadedTool {
             ])
             .arg(path)
             .arg(url);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         Ok(Self)
     }
 }
@@ -110,15 +115,19 @@ impl TryFrom<(&Native, &Path, &Path, &str, &str)> for BinaryInstaller {
             .parent()
             .ok_or("Missing binary destination parent")?;
         CreateDirAll::try_from(directory.to_path_buf())?;
-        let temporary = Temporary::create(directory, ".vmux-tool")?;
-        let binary = temporary.path().join("binary");
+        let temporary = Temporary::try_from((directory, ".vmux-tool"))?;
+        let binary = temporary.path.join("binary");
         NativeCopy::try_from((source, binary.as_path()))?;
         crate::platform::PermissionsModeSet::try_from((binary.as_ref(), 0o755))
             .map(|value| value.0)?;
         if !ToolInstalled::from((native, binary.as_os_str(), version, probe)).0 {
-            let mut command = native.command(&binary);
+            let mut command = native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .command(&binary, &native.checkout.root);
             command.arg(probe);
-            let output = Execution::new(command).output_any(None)?;
+            let output = Output::try_from(Execution::from((command, false)))?;
             let stdout = String::from_utf8_lossy(&output.stdout)
                 .chars()
                 .take(1024)
@@ -180,11 +189,15 @@ impl TryFrom<&Native> for EnsuredNativeTools {
 
     fn try_from(native: &Native) -> Result<Self> {
         let flag = [OsStr::new("--version")];
-        let cargo_bin = native.get("CARGO_BIN", "cargo");
-        let rustup_bin = native.get("RUSTUP_BIN", "rustup");
+        let cargo_bin = NativeEnvValue::from((native, "CARGO_BIN"))
+            .0
+            .unwrap_or_else(|| OsString::from("cargo"));
+        let rustup_bin = NativeEnvValue::from((native, "RUSTUP_BIN"))
+            .0
+            .unwrap_or_else(|| OsString::from("rustup"));
         NativeText::try_from((native, cargo_bin.as_os_str(), flag.as_slice()))?;
         NativeText::try_from((native, rustup_bin.as_os_str(), flag.as_slice()))?;
-        let config = DxProjectConfig::load(&native.checkout.root).ok();
+        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
         let has_cef = config
             .as_ref()
             .and_then(|c| c.packaging.as_ref())
@@ -212,30 +225,41 @@ impl TryFrom<&Native> for InstalledPackageTools {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        let packager = native.get("CARGO_PACKAGER_BIN", "cargo-packager");
+        let packager = NativeEnvValue::from((native, "CARGO_PACKAGER_BIN"))
+            .0
+            .unwrap_or_else(|| OsString::from("cargo-packager"));
         let version = ToolVersion::try_from((native, "CARGO_PACKAGER_VERSION"))?.0;
         if !ToolInstalled::from((native, packager.as_os_str(), version.as_str())).0 {
-            let mut command = native.command(native.get("CARGO_BIN", "cargo"));
+            let cargo_bin = NativeEnvValue::from((native, "CARGO_BIN"))
+                .0
+                .unwrap_or_else(|| OsString::from("cargo"));
+            let mut command = Environment::from(native).command(cargo_bin, &native.checkout.root);
             command
                 .args(["install", "--path"])
                 .arg(native.checkout.root.join("patches/cargo-packager"))
                 .args(["--locked", "--force"]);
-            Execution::new(command).run()?;
+            <()>::try_from(Execution::from(command))?;
         }
-        let config = DxProjectConfig::load(&native.checkout.root).ok();
+        let config = DxProjectConfig::try_from(&native.checkout.root).ok();
         if let Some(cef) = config
             .as_ref()
             .and_then(|c| c.packaging.as_ref())
             .and_then(|p| p.cef.as_ref())
         {
-            let bundle = native.get(&cef.bundle_tool_env, &cef.bundle_tool);
+            let bundle = NativeEnvValue::from((native, cef.bundle_tool_env.as_str()))
+                .0
+                .unwrap_or_else(|| OsString::from(&cef.bundle_tool));
             let version = ToolVersion::try_from((native, cef.bundle_tool_version_key.as_str()))?.0;
             if !ToolInstalled::from((native, bundle.as_os_str(), version.as_str())).0 {
-                let mut command = native.command(native.get("CARGO_BIN", "cargo"));
+                let cargo_bin = NativeEnvValue::from((native, "CARGO_BIN"))
+                    .0
+                    .unwrap_or_else(|| OsString::from("cargo"));
+                let mut command =
+                    Environment::from(native).command(cargo_bin, &native.checkout.root);
                 command
                     .args(["install", &cef.bundle_tool, "--locked", "--version"])
                     .arg(version);
-                Execution::new(command).run()?;
+                <()>::try_from(Execution::from(command))?;
             }
         }
         Ok(Self)
@@ -254,16 +278,20 @@ impl TryFrom<&Native> for InstalledBinaryen {
             .0
             .map(PathBuf::from);
         let base = crate::platform::BinaryenHomeDir::from((home.as_path(), xdg_data.as_deref())).0;
-        let directory = PathBuf::from(native.get("DX_HOME", base))
-            .join("tools")
-            .join(format!("binaryen-{version}"));
+        let directory = PathBuf::from(
+            NativeEnvValue::from((native, "DX_HOME"))
+                .0
+                .unwrap_or_else(|| base.into_os_string()),
+        )
+        .join("tools")
+        .join(format!("binaryen-{version}"));
         let wasm_opt = directory.join("bin/wasm-opt");
         if ToolInstalled::from((native, wasm_opt.as_os_str(), version.as_str())).0 {
             return Ok(Self);
         }
         let architecture = Host::BINARYEN_ARCHITECTURE;
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-binaryen")?;
-        let archive = temporary.path().join("binaryen.tar.gz");
+        let temporary = Temporary::try_from((&env::temp_dir(), "vmux-binaryen"))?;
+        let archive = temporary.path.join("binaryen.tar.gz");
         let url = format!(
             "https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"
         );
@@ -292,27 +320,39 @@ impl TryFrom<&Native> for CargoEnvironment {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: &Native) -> Result<Self> {
-        native.env_set(
-            "VMUX_TARGET_LOCK_TARGET",
-            native.checkout.target.as_os_str(),
-        );
-        native.env_set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
-        native.env_set(
-            "VMUX_BUILD_STORAGE_TARGET",
-            native.checkout.target.as_os_str(),
-        );
-        native.env_set("VMUX_BUILD_STORAGE_ROOT", native.checkout.root.as_os_str());
-        native.env_set("VMUX_DX_BIN", env::current_exe()?.as_os_str());
+        let exe = env::current_exe()?;
+        {
+            let mut env = native.environment.lock().unwrap_or_else(|p| p.into_inner());
+            env.set(
+                "VMUX_TARGET_LOCK_TARGET",
+                native.checkout.target.as_os_str(),
+            );
+            env.set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
+            env.set(
+                "VMUX_BUILD_STORAGE_TARGET",
+                native.checkout.target.as_os_str(),
+            );
+            env.set("VMUX_BUILD_STORAGE_ROOT", native.checkout.root.as_os_str());
+            env.set("VMUX_DX_BIN", exe.as_os_str());
+        }
         if let Some(binary) = NativeEnvValue::from((native, "TAILWINDCSS_BIN"))
             .0
             .filter(|value| !value.is_empty())
         {
-            native.env_set("TAILWINDCSS", binary);
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS", binary);
         } else if let Some(binary) = NativeEnvValue::from((native, "TAILWINDCSS"))
             .0
             .filter(|value| !value.is_empty())
         {
-            native.env_set("TAILWINDCSS_BIN", binary);
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .set("TAILWINDCSS_BIN", binary);
         }
         let cache = match NativeEnvValue::from((native, "VMUX_CEF_SDK_CACHE")).0 {
             Some(path) if !path.is_empty() => Some(PathBuf::from(path)),
@@ -327,40 +367,46 @@ impl TryFrom<&Native> for CargoEnvironment {
             }
             _ => None,
         };
-        native.env_remove("CEF_PATH");
-        if let Some(cache) = cache {
+        if let Some(cache) = &cache {
             CreateDirAll::try_from(cache.clone())?;
-            native.env_set("CEF_PATH", cache.as_os_str());
         }
-        if NativeEnvEq::from((native, "VMUX_BUILD_PROFILE", "dev")).0
-            && !NativeEnvPresent::from((native, "CARGO_INCREMENTAL")).0
         {
-            native.env_set("CARGO_INCREMENTAL", "1");
+            let mut env = native.environment.lock().unwrap_or_else(|p| p.into_inner());
+            env.remove("CEF_PATH");
+            if let Some(cache) = cache {
+                env.set("CEF_PATH", cache.as_os_str());
+            }
+            if env.get("VMUX_BUILD_PROFILE") == Some(OsStr::new("dev"))
+                && !env.present("CARGO_INCREMENTAL")
+            {
+                env.set("CARGO_INCREMENTAL", "1");
+            }
         }
-        let mut probe = native.command("sccache");
+        let mut probe = Environment::from(native).command("sccache", &native.checkout.root);
         probe.arg("--version");
         if !NativeEnvEq::from((native, "VMUX_DISABLE_SCCACHE", "1")).0
-            && Execution::new(probe)
-                .output_any(None)
+            && Output::try_from(Execution::from((probe, false)))
                 .is_ok_and(|output| output.status.success())
         {
-            let rustc = native.get("RUSTC", "rustc");
-            let mut probe = native.command("sccache");
+            let rustc = NativeEnvValue::from((native, "RUSTC"))
+                .0
+                .unwrap_or_else(|| OsString::from("rustc"));
+            let mut probe = Environment::from(native).command("sccache", &native.checkout.root);
             probe.arg(&rustc).arg("-vV");
-            if Execution::new(probe)
-                .output_any(None)
+            if Output::try_from(Execution::from((probe, false)))
                 .is_ok_and(|output| output.status.success())
             {
+                let mut env = native.environment.lock().unwrap_or_else(|p| p.into_inner());
                 for name in ["CMAKE_C_COMPILER_LAUNCHER", "CMAKE_CXX_COMPILER_LAUNCHER"] {
-                    if !NativeEnvPresent::from((native, name)).0 {
-                        native.env_set(name, "sccache");
+                    if !env.present(name) {
+                        env.set(name, "sccache");
                     }
                 }
-                if !NativeEnvEq::from((native, "CI", "true")).0
-                    && !NativeEnvPresent::from((native, "RUSTC_WRAPPER")).0
-                    && !NativeEnvEq::from((native, "CARGO_INCREMENTAL", "1")).0
+                if env.get("CI") != Some(OsStr::new("true"))
+                    && !env.present("RUSTC_WRAPPER")
+                    && env.get("CARGO_INCREMENTAL") != Some(OsStr::new("1"))
                 {
-                    native.env_set("RUSTC_WRAPPER", "sccache");
+                    env.set("RUSTC_WRAPPER", "sccache");
                 }
             }
         }

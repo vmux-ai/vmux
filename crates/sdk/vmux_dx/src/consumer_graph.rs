@@ -11,7 +11,7 @@ impl<'a> TryFrom<(&Path, &str, &'a str)> for Graph<'a> {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, profile, tree): (&Path, &str, &'a str)) -> Result<Self> {
-        let config = DxProjectConfig::load(root)?;
+        let config = DxProjectConfig::try_from(root)?;
         let Some(rule) = config.ci.consumer_graphs.get(profile) else {
             return Err(format!(
                 "Missing [ci.consumer_graphs.{profile}] in {}/vmux.toml",

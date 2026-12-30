@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -12,12 +12,13 @@ use vmux_job::{
 use crate::demo::run::DemoOptions;
 use crate::demo::run::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
 use crate::demo::run::stage::ResolvedDemoPath;
-use crate::demo::run::stale::{DemoScenarioHash, StaleAuditor};
+use crate::demo::run::stale::{DemoScenarioHash, StaleAuditReport, StaleAuditor};
 use crate::demo::run::sync::{ManifestSummary, RecordedDemo};
 
-use super::media::DemoWallpaperLookup;
+use super::media::{DemoWallpaperLookup, EncodeJob};
+use super::process::BundleStager;
 use super::publish::{DemoEnvConfig, ProcessDemoEnv};
-use super::runner::{BundleStager, DemoRunner, RawDemoCapture, WatchHasher};
+use super::runner::{DemoRunner, RawDemoCapture, WatchHasher};
 use super::screenshots::ScreenshotRunner;
 
 pub(crate) struct DemoJobsPlugin;
@@ -140,9 +141,12 @@ fn submit_utility(
             entity,
             Lane::Process,
             move |_| {
-                let result = DemoRunner(job.root)
-                    .execute_utility(&job.options, &env_config)
-                    .map_err(|e| e.to_string());
+                let result = <()>::try_from(DemoRunner {
+                    root: &job.root,
+                    options: &job.options,
+                    env_config: &env_config,
+                })
+                .map_err(|e| e.to_string());
                 DemoUtilityOutcome(result)
             },
         ))
@@ -180,8 +184,9 @@ fn submit_load(
                 let result = (|| -> std::result::Result<DemoLoadedCatalog, String> {
                     let spec_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.spec));
                     let demos_ron_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.demos_ron));
-                    let catalog = DemoRunner::load_and_validate(&spec_path, &demos_ron_path)
-                        .map_err(|e| e.to_string())?;
+                    let catalog =
+                        ScenarioCatalog::try_from((spec_path.as_path(), demos_ron_path.as_path()))
+                            .map_err(|e| e.to_string())?;
                     println!(
                         "Validated {} demos & {} screenshots from {}.",
                         catalog.demos.len(),
@@ -191,15 +196,16 @@ fn submit_load(
                     let out_dir = PathBuf::from(ResolvedDemoPath(&job.root, &job.out_dir));
                     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
                     let explicit_wallpaper = job.wallpaper.as_deref().map(|path| {
-                        if path == std::path::Path::new("os") {
+                        if path == Path::new("os") {
                             path.to_path_buf()
                         } else {
                             PathBuf::from(ResolvedDemoPath(&job.root, path))
                         }
                     });
-                    let default_wallpaper = catalog.defaults.wallpaper.as_deref().map(|path| {
-                        PathBuf::from(ResolvedDemoPath(&job.root, std::path::Path::new(path)))
-                    });
+                    let default_wallpaper =
+                        catalog.defaults.wallpaper.as_deref().map(|path| {
+                            PathBuf::from(ResolvedDemoPath(&job.root, Path::new(path)))
+                        });
                     let wallpaper = PathBuf::try_from(DemoWallpaperLookup {
                         store_dir: &out_dir,
                         explicit: explicit_wallpaper.as_deref(),
@@ -207,12 +213,13 @@ fn submit_load(
                     })
                     .map_err(|e| e.to_string())?;
                     let manifest = if demos_ron_path.is_file() {
-                        ManifestSummary::parse_ron(
-                            &vmux_path::BoundedFile::read_regular_to_string(
+                        ManifestSummary::from(
+                            vmux_path::BoundedFile::read_regular_to_string(
                                 &demos_ron_path,
                                 4 * 1024 * 1024,
                             )
-                            .map_err(|e| e.to_string())?,
+                            .map_err(|e| e.to_string())?
+                            .as_str(),
                         )
                     } else {
                         ManifestSummary::default()
@@ -224,13 +231,17 @@ fn submit_load(
                             groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
                         }
                     }
-                    let mut hashes = WatchHasher(job.root.clone())
-                        .hash_watch_groups(&groups)
-                        .map_err(|e| e.to_string())?;
+                    let mut hashes = BTreeMap::try_from(WatchHasher {
+                        root: &job.root,
+                        groups: &groups,
+                    })
+                    .map_err(|e| e.to_string())?;
                     let ui_hash = hashes.remove("").unwrap_or_default();
-                    let stale_slugs = StaleAuditor(&catalog)
-                        .audit(&ui_hash, &hashes, &manifest)
-                        .stale_slugs();
+                    let report = StaleAuditReport::from((
+                        StaleAuditor(&catalog, &ui_hash, &hashes),
+                        &manifest,
+                    ));
+                    let stale_slugs = Vec::<String>::from(&report);
                     Ok(DemoLoadedCatalog {
                         catalog,
                         out_dir,
@@ -282,18 +293,22 @@ fn submit_capture_shot(
                     job.batch_id,
                     std::process::id()
                 ));
-                let result = match BundleStager(job.root.clone()).stage_app_bundle(
-                    job.app_bundle.as_deref(),
-                    job.web_dist.as_deref(),
-                    &demo_app,
-                ) {
+                let result = match <()>::try_from(BundleStager {
+                    root: &job.root,
+                    app_bundle: job.app_bundle.as_deref(),
+                    web_dist: job.web_dist.as_deref(),
+                    demo_app: &demo_app,
+                }) {
                     Ok(()) => {
-                        let captured = ScreenshotRunner {
-                            demo_app: demo_app.clone(),
-                            root: job.root.clone(),
-                            wallpaper: job.wallpaper.clone(),
-                        }
-                        .capture_batch(&job.batch_id, &job.shots, &job.catalog, &env_config)
+                        let captured = <()>::try_from(ScreenshotRunner {
+                            demo_app: &demo_app,
+                            root: &job.root,
+                            wallpaper: &job.wallpaper,
+                            batch_id: &job.batch_id,
+                            shots: &job.shots,
+                            catalog: &job.catalog,
+                            env_config: &env_config,
+                        })
                         .map_err(|e| e.to_string());
                         let _ = fs::remove_dir_all(&demo_app);
                         captured.map(|()| job.batch_id)
@@ -347,33 +362,38 @@ fn submit_record_video(
                         job.demo.slug,
                         std::process::id()
                     ));
-                    BundleStager(job.root.clone())
-                        .stage_app_bundle(
-                            job.app_bundle.as_deref(),
-                            job.web_dist.as_deref(),
-                            &demo_app,
-                        )
-                        .map_err(|e| e.to_string())?;
+                    <()>::try_from(BundleStager {
+                        root: &job.root,
+                        app_bundle: job.app_bundle.as_deref(),
+                        web_dist: job.web_dist.as_deref(),
+                        demo_app: &demo_app,
+                    })
+                    .map_err(|e| e.to_string())?;
                     let recorded = (|| -> crate::Result<RecordedDemo> {
                         println!(
                             "=== Recording {} (agent={}) ===",
                             job.demo.slug,
                             job.demo.agent.as_deref().unwrap_or("none")
                         );
-                        let raw = RawDemoCapture {
-                            demo_app: demo_app.clone(),
-                            root: job.root.clone(),
-                            wallpaper: job.wallpaper.clone(),
-                            raw_dir,
-                        }
-                        .capture(&job.demo, &job.catalog, &env_config)?;
+                        let raw = EncodeJob::try_from(RawDemoCapture {
+                            demo_app: &demo_app,
+                            root: &job.root,
+                            wallpaper: &job.wallpaper,
+                            raw_dir: &raw_dir,
+                            demo: &job.demo,
+                            catalog: &job.catalog,
+                            env_config: &env_config,
+                        })?;
                         let mut meta = RecordedDemo::try_from((&raw, job.out_dir.as_path()))?;
                         let mut groups: Vec<(&str, &[String])> =
                             vec![("", job.catalog.defaults.watch_paths.as_slice())];
                         if !job.demo.watch_paths.is_empty() {
                             groups.push((job.demo.slug.as_str(), job.demo.watch_paths.as_slice()));
                         }
-                        let hashes = WatchHasher(job.root.clone()).hash_watch_groups(&groups)?;
+                        let hashes = BTreeMap::try_from(WatchHasher {
+                            root: &job.root,
+                            groups: &groups,
+                        })?;
                         let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
                         let demo_ui_hash = hashes.get(&job.demo.slug).map(String::as_str);
                         meta.ui_fingerprint = Some(String::from(DemoScenarioHash {
@@ -452,7 +472,7 @@ fn submit_finalize_manifest(
                 .map_err(|e| e.to_string())?;
                 for item in &list {
                     if let Some(telemetry) = &item.telemetry {
-                        println!("{}", telemetry.summary_line(&item.slug));
+                        println!("  [telemetry] {}: {telemetry}", item.slug);
                     }
                 }
                 println!(

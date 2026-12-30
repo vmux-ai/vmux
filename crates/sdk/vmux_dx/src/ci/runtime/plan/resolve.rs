@@ -196,7 +196,7 @@ fn event(
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(&row.context.root, &row.settings.0, &args),
+            Capture::from((&row.context.root, &row.settings.0, &args)),
             ParentSlot,
         )));
         *row.phase = Phase::Parents;
@@ -243,12 +243,12 @@ fn parents(
             commands.spawn(IoRequest::from((
                 row.entity,
                 &mut *row.sequence,
-                Capture::process(
+                Capture::from((
                     &row.context.root,
                     &row.settings.0,
                     "gh",
                     &["api", &endpoint],
-                ),
+                )),
                 TipSlot,
             )));
             *row.phase = Phase::Tip;
@@ -303,7 +303,7 @@ fn tip(
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &args),
+            Capture::from((root, env, &args)),
             FetchSlot,
         )));
         *row.phase = Phase::Fetch;
@@ -342,19 +342,19 @@ fn fetched(
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &a1),
+            Capture::from((root, env, &a1)),
             AncestorSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &a2),
+            Capture::from((root, env, &a2)),
             DescendantSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &["rev-parse", &b_tree, &t_tree]),
+            Capture::from((root, env, &["rev-parse", &b_tree, &t_tree])),
             BaseTipSlot,
         )));
         *row.phase = Phase::Ancestry;
@@ -431,25 +431,25 @@ fn probe(
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &merge),
+            Capture::from((root, env, &merge)),
             MergeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &["rev-parse", &checkout_tree]),
+            Capture::from((root, env, &["rev-parse", &checkout_tree])),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &["show", &base_toml]),
+            Capture::from((root, env, &["show", &base_toml])),
             BaseVersionSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *row.sequence,
-            Capture::git(root, env, &["show", &head_toml]),
+            Capture::from((root, env, &["show", &head_toml])),
             HeadVersionSlot,
         )));
     }

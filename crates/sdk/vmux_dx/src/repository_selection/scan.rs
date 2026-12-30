@@ -85,7 +85,13 @@ fn submit(
         let read = read.clone();
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
+        let guard = Arc::new(Guard::from((
+            None,
+            Vec::new(),
+            complete,
+            wake.0.clone(),
+            None,
+        )));
         if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),

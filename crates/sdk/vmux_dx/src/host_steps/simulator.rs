@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::OsStr;
 
 use crate::Result;
@@ -9,16 +10,20 @@ pub(super) struct Simulator {
     native: Native,
 }
 
-impl Simulator {
-    pub(super) fn new(checkout: &Checkout, environment: Environment) -> Self {
+impl From<(&Checkout, Environment)> for Simulator {
+    fn from((checkout, environment): (&Checkout, Environment)) -> Self {
         Self {
-            native: Native::new(checkout, environment),
+            native: Native::from((checkout, environment)),
         }
     }
+}
 
-    pub(super) fn prepare(&self) -> Result<()> {
+impl TryFrom<Simulator> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(simulator: Simulator) -> Result<Self> {
         let payload = NativeOutput::try_from((
-            &self.native,
+            &simulator.native,
             OsStr::new("xcrun"),
             [
                 OsStr::new("simctl"),
@@ -63,7 +68,7 @@ impl Simulator {
         }
         let device = available.ok_or("No iPhone simulator is available; install one in Xcode")?;
         NativeRun::try_from((
-            &self.native,
+            &simulator.native,
             OsStr::new("xcrun"),
             [
                 OsStr::new("simctl"),
@@ -73,7 +78,7 @@ impl Simulator {
             .as_slice(),
         ))?;
         NativeRun::try_from((
-            &self.native,
+            &simulator.native,
             OsStr::new("xcrun"),
             [
                 OsStr::new("simctl"),
@@ -84,7 +89,7 @@ impl Simulator {
             .as_slice(),
         ))?;
         NativeRun::try_from((
-            &self.native,
+            &simulator.native,
             OsStr::new("open"),
             [
                 OsStr::new("-a"),

@@ -22,7 +22,7 @@ impl TryFrom<(SourceKey, CancelToken)> for Payload<String> {
     fn try_from((job, cancel): (SourceKey, CancelToken)) -> Result<Self, Failure> {
         Source::try_from((job.0.as_path(), cancel.checker()))
             .map(|source| Self(source.0))
-            .map_err(|error| Failure::message(error.to_string()))
+            .map_err(|error| Failure::from(error.to_string()))
     }
 }
 
@@ -44,7 +44,7 @@ impl TryFrom<(CreateDirectory, CancelToken)> for Payload<()> {
     fn try_from((job, _cancel): (CreateDirectory, CancelToken)) -> Result<Self, Failure> {
         fs::create_dir_all(job.0)
             .map(Self)
-            .map_err(|error| Failure::message(error.to_string()))
+            .map_err(|error| Failure::from(error.to_string()))
     }
 }
 
@@ -58,9 +58,9 @@ impl TryFrom<(Acquire, CancelToken)> for Payload<Arc<TargetLock>> {
     type Error = Failure;
 
     fn try_from((job, cancel): (Acquire, CancelToken)) -> Result<Self, Failure> {
-        TargetLock::acquire_cancellable(&job.root, &job.target, &cancel)
+        TargetLock::try_from((&job.root, &job.target, &cancel))
             .map(|lock| Self(Arc::new(lock)))
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 
@@ -99,6 +99,6 @@ impl TryFrom<(Handoff, CancelToken)> for Payload<()> {
             command.env("VMUX_DX_TUI_EXPANDED", "1");
         }
         let error = crate::platform::ExecReplaced::from(&mut command).0;
-        Err(Failure::message(error.to_string()))
+        Err(Failure::from(error.to_string()))
     }
 }

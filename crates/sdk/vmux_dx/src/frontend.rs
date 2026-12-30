@@ -182,20 +182,22 @@ impl TryFrom<(&FrontendPlanner<'_>, &Environment)> for FrontendServePlan {
     }
 }
 
-impl FrontendPlanner<'_> {
-    pub fn build_plan(&self) -> Result<FrontendBuildPlan> {
+impl TryFrom<&FrontendPlanner<'_>> for FrontendBuildPlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(planner: &FrontendPlanner<'_>) -> Result<Self> {
         let resolve = |raw: &str| {
             let candidate = PathBuf::from(raw);
             if candidate.is_absolute() {
                 candidate
             } else {
-                self.root.join(candidate)
+                planner.root.join(candidate)
             }
         };
-        let dir = resolve(self.config.dir.as_str());
-        let pm = FrontendPackageManager::from((dir.as_path(), self.root));
+        let dir = resolve(planner.config.dir.as_str());
+        let pm = FrontendPackageManager::from((dir.as_path(), planner.root));
         let cmd_prefix: &'static str = pm.into();
-        let build_str = self
+        let build_str = planner
             .config
             .build
             .as_deref()
@@ -204,7 +206,7 @@ impl FrontendPlanner<'_> {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("{cmd_prefix} build"));
         let build_command = Vec::<OsString>::try_from(CommandSplitter(&build_str))?;
-        let dist = self
+        let dist = planner
             .config
             .dist
             .as_deref()
@@ -212,11 +214,11 @@ impl FrontendPlanner<'_> {
             .filter(|value| !value.is_empty())
             .map(resolve)
             .unwrap_or_else(|| dir.join("dist"));
-        Ok(FrontendBuildPlan {
+        Ok(Self {
             dir,
             build_command,
             dist,
-            codegen: Option::<FrontendCodegenPlan>::from(self),
+            codegen: Option::<FrontendCodegenPlan>::from(planner),
         })
     }
 }

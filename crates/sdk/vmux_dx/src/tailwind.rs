@@ -99,15 +99,23 @@ pub struct TailwindPlan {
     pub minify: bool,
 }
 
-impl TailwindPlan {
-    pub fn detect(project_root: &Path, minify: bool) -> Option<Self> {
-        let target = DetectedTailwindTarget::from(project_root).0?;
-        Some(Self { target, minify })
-    }
+impl<P: AsRef<Path>> TryFrom<(P, bool)> for TailwindPlan {
+    type Error = ();
 
-    pub fn detect_workspace(root: &Path, platform: &str, minify: bool) -> Vec<Self> {
-        let mut plans = Vec::new();
-        if let Ok(config) = crate::project_config::DxProjectConfig::load(root)
+    fn try_from((project_root, minify): (P, bool)) -> Result<Self, ()> {
+        let target = DetectedTailwindTarget::from(project_root.as_ref())
+            .0
+            .ok_or(())?;
+        Ok(Self { target, minify })
+    }
+}
+
+impl<P: AsRef<Path>> TryFrom<(P, &str, bool)> for TailwindPlan {
+    type Error = ();
+
+    fn try_from((root, platform, minify): (P, &str, bool)) -> Result<Self, ()> {
+        let root = root.as_ref();
+        if let Ok(config) = crate::project_config::DxProjectConfig::try_from(root)
             && !config.assets.tailwind.is_empty()
         {
             for entry in &config.assets.tailwind {
@@ -129,7 +137,7 @@ impl TailwindPlan {
                     if ReadSymlinkMetadata::try_from(input_path.clone()).is_ok_and(|metadata| {
                         metadata.0.is_file() && !metadata.0.file_type().is_symlink()
                     }) {
-                        plans.push(Self {
+                        return Ok(Self {
                             target: TailwindTarget {
                                 root: directory.clone(),
                                 input: input_path,
@@ -139,36 +147,35 @@ impl TailwindPlan {
                             minify,
                         });
                     }
-                } else if let Some(plan) = TailwindPlan::detect(&directory, minify) {
-                    plans.push(plan);
+                } else if let Ok(plan) = Self::try_from((directory.as_path(), minify)) {
+                    return Ok(plan);
                 }
             }
-            return plans;
+            return Err(());
         }
-        if let Some(plan) = TailwindPlan::detect(root, minify) {
-            plans.push(plan);
-        }
-        plans
+        Self::try_from((root, minify))
     }
+}
 
-    pub fn args(&self) -> Vec<OsString> {
-        let input = self
+impl From<&TailwindPlan> for Vec<OsString> {
+    fn from(plan: &TailwindPlan) -> Self {
+        let input = plan
             .target
             .input
-            .strip_prefix(&self.target.root)
-            .unwrap_or(&self.target.input);
-        let output = self
+            .strip_prefix(&plan.target.root)
+            .unwrap_or(&plan.target.input);
+        let output = plan
             .target
             .output
-            .strip_prefix(&self.target.root)
-            .unwrap_or(&self.target.output);
+            .strip_prefix(&plan.target.root)
+            .unwrap_or(&plan.target.output);
         let mut args = vec![
             OsString::from("-i"),
             input.as_os_str().to_owned(),
             OsString::from("-o"),
             output.as_os_str().to_owned(),
         ];
-        if self.minify {
+        if plan.minify {
             args.push(OsString::from("--minify"));
         }
         args
@@ -191,14 +198,14 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindPlan::detect(root, false).unwrap();
+        let plan = TailwindPlan::try_from((root, false)).ok().unwrap();
         assert_eq!(plan.target.root, root);
         assert_eq!(plan.target.input, root.join("assets/index.css"));
         assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
         assert_eq!(plan.target.config, None);
         assert!(!plan.minify);
         assert_eq!(
-            plan.args(),
+            Vec::<OsString>::from(&plan),
             vec![
                 OsString::from("-i"),
                 OsString::from("assets/index.css"),
@@ -218,12 +225,12 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindPlan::detect(root, true).unwrap();
+        let plan = TailwindPlan::try_from((root, true)).ok().unwrap();
         assert_eq!(plan.target.input, root.join("tailwind.input.css"));
         assert_eq!(plan.target.output, root.join("public/style.css"));
         assert!(plan.minify);
         assert_eq!(
-            plan.args(),
+            Vec::<OsString>::from(&plan),
             vec![
                 OsString::from("-i"),
                 OsString::from("tailwind.input.css"),
@@ -245,7 +252,7 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindPlan::detect(root, false).unwrap();
+        let plan = TailwindPlan::try_from((root, false)).ok().unwrap();
         assert_eq!(plan.target.input, root.join("src/tailwind.css"));
         assert_eq!(plan.target.output, root.join("src/tailwind.out.css"));
     }
@@ -262,12 +269,12 @@ mod tests {
             let root = dir.path();
             fs::write(root.join(config_name), "export default {};\n").unwrap();
 
-            let plan = TailwindPlan::detect(root, true).unwrap();
+            let plan = TailwindPlan::try_from((root, true)).ok().unwrap();
             assert_eq!(plan.target.config, Some(root.join(config_name)));
             assert_eq!(plan.target.input, root.join("assets/tailwind.css"));
             assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
             assert_eq!(
-                plan.args(),
+                Vec::<OsString>::from(&plan),
                 vec![
                     OsString::from("-i"),
                     OsString::from("assets/tailwind.css"),
@@ -283,7 +290,7 @@ mod tests {
         fs::write(root.join("tailwind.config.js"), "module.exports = {};\n").unwrap();
         fs::create_dir_all(root.join("assets")).unwrap();
         fs::write(root.join("assets/index.css"), "body { margin: 0; }\n").unwrap();
-        let plan = TailwindPlan::detect(root, false).unwrap();
+        let plan = TailwindPlan::try_from((root, false)).ok().unwrap();
         assert_eq!(plan.target.config, Some(root.join("tailwind.config.js")));
         assert_eq!(plan.target.input, root.join("assets/index.css"));
         assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
@@ -292,7 +299,7 @@ mod tests {
     #[test]
     fn skips_directories_without_tailwind_config_or_directives() {
         let empty = tempfile::tempdir().unwrap();
-        assert_eq!(TailwindPlan::detect(empty.path(), false), None);
+        assert_eq!(TailwindPlan::try_from((empty.path(), false)).ok(), None);
 
         let plain_css = tempfile::tempdir().unwrap();
         fs::create_dir_all(plain_css.path().join("assets")).unwrap();
@@ -301,7 +308,7 @@ mod tests {
             "body { color: inherit; }\n",
         )
         .unwrap();
-        assert_eq!(TailwindPlan::detect(plain_css.path(), true), None);
+        assert_eq!(TailwindPlan::try_from((plain_css.path(), true)).ok(), None);
     }
 
     #[test]
@@ -342,17 +349,14 @@ dir = "examples"
         )
         .unwrap();
 
-        let desktop = TailwindPlan::detect_workspace(root, "desktop", true);
-        assert_eq!(desktop.len(), 1);
-        assert_eq!(desktop[0].target.root, root.join("crates/sdk/demo_ui"));
-        assert!(desktop[0].minify);
+        let desktop = TailwindPlan::try_from((root, "desktop", true)).unwrap();
+        assert_eq!(desktop.target.root, root.join("crates/sdk/demo_ui"));
+        assert!(desktop.minify);
 
-        let mobile = TailwindPlan::detect_workspace(root, "ios", false);
-        assert!(mobile.is_empty());
+        assert!(TailwindPlan::try_from((root, "ios", false)).is_err());
 
-        let example = TailwindPlan::detect_workspace(root, "example", false);
-        assert_eq!(example.len(), 1);
-        assert_eq!(example[0].target.root, root.join("examples"));
-        assert!(!example[0].minify);
+        let example = TailwindPlan::try_from((root, "example", false)).unwrap();
+        assert_eq!(example.target.root, root.join("examples"));
+        assert!(!example.minify);
     }
 }

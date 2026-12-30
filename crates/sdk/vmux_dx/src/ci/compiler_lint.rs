@@ -89,31 +89,31 @@ impl TryFrom<(&[u8], &[u8])> for Configuration {
 
     fn try_from((toolchain, versions): (&[u8], &[u8])) -> Result<Self, Failure> {
         if toolchain.len() > 4096 || versions.len() > 4096 {
-            return Err(Failure::message("Compiler lint metadata exceeds 4 KiB"));
+            return Err(Failure::from("Compiler lint metadata exceeds 4 KiB"));
         }
         let toolchain =
-            str::from_utf8(toolchain).map_err(|error| Failure::message(error.to_string()))?;
+            str::from_utf8(toolchain).map_err(|error| Failure::from(error.to_string()))?;
         let versions =
-            str::from_utf8(versions).map_err(|error| Failure::message(error.to_string()))?;
+            str::from_utf8(versions).map_err(|error| Failure::from(error.to_string()))?;
         let toolchain: Value =
-            toml::from_str(toolchain).map_err(|error| Failure::message(error.to_string()))?;
+            toml::from_str(toolchain).map_err(|error| Failure::from(error.to_string()))?;
         let versions: Value =
-            toml::from_str(versions).map_err(|error| Failure::message(error.to_string()))?;
+            toml::from_str(versions).map_err(|error| Failure::from(error.to_string()))?;
         let channel = toolchain
             .get("toolchain")
             .and_then(|value| value.get("channel"))
             .and_then(Value::as_str)
-            .ok_or_else(|| Failure::message("Missing compiler lint toolchain"))?;
+            .ok_or_else(|| Failure::from("Missing compiler lint toolchain"))?;
         let version = versions
             .get("dylint")
             .and_then(Value::as_str)
-            .ok_or_else(|| Failure::message("Missing Dylint version"))?;
+            .ok_or_else(|| Failure::from("Missing Dylint version"))?;
         if !channel.starts_with("nightly-") {
-            return Err(Failure::message(
+            return Err(Failure::from(
                 "Compiler lints require a dated nightly toolchain",
             ));
         }
-        Version::parse(version).map_err(|error| Failure::message(error.to_string()))?;
+        Version::parse(version).map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self {
             channel: channel.into(),
             version: version.into(),
@@ -241,7 +241,7 @@ fn fixtures(
         let Ok(configuration) = configs.get(entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::load(&checkout.root)
+        let Some(relative) = DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {
@@ -292,7 +292,7 @@ fn check(
         let Ok(configuration) = configs.get(entity) else {
             continue;
         };
-        let Some(relative) = DxProjectConfig::load(&checkout.root)
+        let Some(relative) = DxProjectConfig::try_from(&checkout.root)
             .ok()
             .and_then(|config| config.lint.dylint_path)
         else {

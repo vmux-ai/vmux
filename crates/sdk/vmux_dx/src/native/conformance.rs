@@ -16,7 +16,7 @@ impl TryFrom<Native> for ConformanceRunner {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(native: Native) -> Result<Self> {
-        let config = DxProjectConfig::load(&native.checkout.root)?;
+        let config = DxProjectConfig::try_from(&native.checkout.root)?;
         let conformance = config
             .conformance
             .ok_or("Missing [conformance] section in vmux.toml")?;
@@ -24,8 +24,15 @@ impl TryFrom<Native> for ConformanceRunner {
         let default = crate::repository::CheckoutDirectory::from((&native.checkout, "debug"))
             .0
             .join(&conformance.desktop_bin);
-        let binary = PathBuf::from(native.get("VMUX_BIN", &default));
-        let cargo = NativeCargo(native.clone());
+        let binary = PathBuf::from(
+            native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get("VMUX_BIN")
+                .map(OsStr::to_os_string)
+                .unwrap_or_else(|| OsString::from(&default)),
+        );
         if binary == default {
             let mut args: Vec<OsString> = vec!["build".into()];
             for pkg in &conformance.build_packages {
@@ -37,7 +44,7 @@ impl TryFrom<Native> for ConformanceRunner {
                     OsString::from(&conformance.build_features),
                 ]);
             }
-            cargo.cargo(&args)?;
+            <()>::try_from(NativeCargo::Cargo(native.clone(), &args))?;
         } else {
             NativeEnvRequired::try_from((&native, "VMUX_CONFORMANCE_BUILD_PROFILE"))?;
             let args: Vec<OsString> = vec![
@@ -49,7 +56,7 @@ impl TryFrom<Native> for ConformanceRunner {
                 "--bin".into(),
                 OsString::from(&conformance.harness_bin),
             ];
-            cargo.cargo(&args)?;
+            <()>::try_from(NativeCargo::Cargo(native.clone(), &args))?;
         }
         let output = native.checkout.target.join("extension-conformance");
         CreateDirAll::try_from(output.clone())?;

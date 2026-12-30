@@ -458,7 +458,10 @@ fn generate_ts_codegen(
             .map(PathBuf::from)
             .map_or_else(env::current_dir, Ok);
         let result = match root {
-            Ok(root) => ts_codegen::TsCodegenPlan::from((invocation, root.as_path())).execute(),
+            Ok(root) => <()>::try_from(&ts_codegen::TsCodegenPlan::from((
+                invocation,
+                root.as_path(),
+            ))),
             Err(error) => Err(error.into()),
         };
         let outcome = match result {

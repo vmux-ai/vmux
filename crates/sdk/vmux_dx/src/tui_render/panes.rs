@@ -1,8 +1,8 @@
 use super::{
-    CockpitAction, CockpitPanel, CockpitProfile, CockpitProfileOps, CockpitSelection,
-    CockpitWorktree, Mascot, TerminalMode, TerminalModeOps, WorktreeFolder,
+    CockpitAction, CockpitPanel, CockpitProfile, CockpitSelection, CockpitWorktree, Mascot,
+    TerminalMode, WorktreeFolder,
 };
-use crate::tui_theme::{TextMeasure, Theme, ThemeFrame, ThemePaneBox, ThemePreset};
+use crate::tui_theme::{TextMeasure, Theme, ThemeFrame, ThemePaneBox, ThemePreset, ThemeSurface};
 
 pub(super) struct SideSheetPane<'a> {
     pub(super) mode: TerminalMode,
@@ -15,13 +15,13 @@ pub(super) struct SideSheetPane<'a> {
 
 impl From<SideSheetPane<'_>> for Vec<String> {
     fn from(pane: SideSheetPane<'_>) -> Self {
-        let theme = TerminalModeOps(pane.mode).theme();
+        let theme = Theme::from(pane.mode);
         let p = theme.palette;
         let focused = pane.panel == CockpitPanel::Spaces;
         let inner = pane.width.saturating_sub(1);
         let surface_row = |text: &str| {
             let trimmed = format!("{:.inner$}", TextMeasure(text));
-            let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+            let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
             if theme.color {
                 let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
                 format!(
@@ -45,14 +45,18 @@ impl From<SideSheetPane<'_>> for Vec<String> {
                 )
             })
             .unwrap_or(("workspace", "current checkout".into()));
-        let header = format!(" {} {}", theme.primary("●"), theme.bold(space_name));
+        let header = format!(
+            " {} {}",
+            ThemeSurface::Primary(theme, "●"),
+            ThemeSurface::Bold(theme, space_name)
+        );
         rows.push(surface_row(&header));
-        rows.push(format!("   {}", theme.muted(&space_meta)));
+        rows.push(format!("   {}", ThemeSurface::Muted(theme, &space_meta)));
         rows.push(String::new());
         let spaces_head = if focused {
-            theme.primary("SPACES")
+            ThemeSurface::Primary(theme, "SPACES")
         } else {
-            theme.muted("SPACES")
+            ThemeSurface::Muted(theme, "SPACES")
         };
         rows.push(format!(" {spaces_head}"));
         let max_wt = pane.height.saturating_sub(14).clamp(3, 12);
@@ -65,17 +69,17 @@ impl From<SideSheetPane<'_>> for Vec<String> {
             } else if wt.dirty {
                 "●".to_owned()
             } else if selected {
-                theme.primary("●")
+                ThemeSurface::Primary(theme, "●").to_string()
             } else {
-                theme.muted("○")
+                ThemeSurface::Muted(theme, "○").to_string()
             };
             let suffix = if wt.current {
-                format!(" {}", theme.muted("·"))
+                format!(" {}", ThemeSurface::Muted(theme, "·"))
             } else {
                 String::new()
             };
             let name = if selected {
-                theme.bold(display)
+                ThemeSurface::Bold(theme, display).to_string()
             } else if theme.color {
                 format!("{}{display}\x1b[0m", p.fg)
             } else {
@@ -124,25 +128,25 @@ struct SideSheetSection<'a> {
 impl From<SideSheetSection<'_>> for [String; 2] {
     fn from(section: SideSheetSection<'_>) -> Self {
         let theme = section.theme;
-        let head = format!(" {}", theme.muted(section.heading));
+        let head = format!(" {}", ThemeSurface::Muted(theme, section.heading));
         let line = format!(
             " {} {}",
             if section.active {
-                theme.primary(section.glyph)
+                ThemeSurface::Primary(theme, section.glyph).to_string()
             } else {
-                theme.muted(section.glyph)
+                ThemeSurface::Muted(theme, section.glyph).to_string()
             },
             if section.active {
-                theme.bold(section.title)
+                ThemeSurface::Bold(theme, section.title).to_string()
             } else {
-                theme.muted(section.title)
+                ThemeSurface::Muted(theme, section.title).to_string()
             }
         );
         let row = if section.active {
             let trimmed = format!("{:.*}", section.inner, TextMeasure(&line));
             let pad = section
                 .inner
-                .saturating_sub(TextMeasure(&trimmed).display_width());
+                .saturating_sub(usize::from(TextMeasure(&trimmed)));
             if theme.color {
                 let c = theme.palette.surface;
                 let bg = format!("\x1b[48;2;{};{};{}m", c.0, c.1, c.2);
@@ -172,7 +176,7 @@ pub(super) struct SpacesPane<'a> {
 
 impl From<SpacesPane<'_>> for Vec<String> {
     fn from(pane: SpacesPane<'_>) -> Self {
-        let theme = TerminalModeOps(pane.mode).theme();
+        let theme = Theme::from(pane.mode);
         let p = theme.palette;
         let focused = pane.panel == CockpitPanel::Spaces;
         let inner = pane.width.saturating_sub(2);
@@ -183,7 +187,7 @@ impl From<SpacesPane<'_>> for Vec<String> {
         for (index, (display, wt)) in pane.worktrees.iter().enumerate().take(end).skip(start) {
             let selected = index == pane.worktree_index;
             let cursor = if selected && focused {
-                theme.primary("›")
+                ThemeSurface::Primary(theme, "›").to_string()
             } else {
                 " ".into()
             };
@@ -192,17 +196,20 @@ impl From<SpacesPane<'_>> for Vec<String> {
             } else if wt.dirty {
                 "●".to_owned()
             } else if selected {
-                theme.primary("●")
+                ThemeSurface::Primary(theme, "●").to_string()
             } else {
-                theme.muted("○")
+                ThemeSurface::Muted(theme, "○").to_string()
             };
             let suffix = if wt.current {
-                format!(" {}", theme.muted("· current"))
+                format!(" {}", ThemeSurface::Muted(theme, "· current"))
             } else {
-                format!(" {}", theme.muted(WorktreeFolder::from(*wt).0))
+                format!(
+                    " {}",
+                    ThemeSurface::Muted(theme, WorktreeFolder::from(*wt).0)
+                )
             };
             let name = if selected {
-                theme.bold(display)
+                ThemeSurface::Bold(theme, display).to_string()
             } else if theme.color {
                 format!("{}{display}\x1b[0m", p.fg)
             } else {
@@ -211,7 +218,7 @@ impl From<SpacesPane<'_>> for Vec<String> {
             let line = format!(" {cursor} {dot} {name}{suffix}");
             if selected {
                 let trimmed = format!("{:.inner$}", TextMeasure(&line));
-                let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+                let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
                 if theme.color {
                     let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
                     rows.push(format!(
@@ -249,7 +256,7 @@ pub(super) struct ActionsPane {
 
 impl From<ActionsPane> for Vec<String> {
     fn from(pane: ActionsPane) -> Self {
-        let theme = TerminalModeOps(pane.mode).theme();
+        let theme = Theme::from(pane.mode);
         let p = theme.palette;
         let focused = pane.panel == CockpitPanel::Actions;
         let inner = pane.width.saturating_sub(2);
@@ -257,7 +264,7 @@ impl From<ActionsPane> for Vec<String> {
         for (index, item) in CockpitAction::ALL.iter().enumerate() {
             let selected = index == pane.selection.action_index;
             let cursor = if selected && focused {
-                theme.primary("›")
+                ThemeSurface::Primary(theme, "›").to_string()
             } else {
                 " ".into()
             };
@@ -272,13 +279,13 @@ impl From<ActionsPane> for Vec<String> {
                 CockpitAction::Quit => "×",
             };
             let glyph = if selected {
-                theme.accent(raw_glyph)
+                ThemeSurface::Accent(theme, raw_glyph).to_string()
             } else {
-                theme.muted(raw_glyph)
+                ThemeSurface::Muted(theme, raw_glyph).to_string()
             };
             let raw_label = item.as_ref();
             let label = if selected {
-                theme.bold(raw_label)
+                ThemeSurface::Bold(theme, raw_label).to_string()
             } else if theme.color {
                 format!(
                     "\x1b[38;2;{};{};{}m{raw_label}\x1b[0m",
@@ -290,7 +297,7 @@ impl From<ActionsPane> for Vec<String> {
             let line = format!(" {cursor} {glyph} {label}");
             if selected {
                 let trimmed = format!("{:.inner$}", TextMeasure(&line));
-                let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
+                let pad = inner.saturating_sub(usize::from(TextMeasure(&trimmed)));
                 if theme.color {
                     let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
                     rows.push(format!(
@@ -316,7 +323,7 @@ impl From<ActionsPane> for Vec<String> {
             CockpitAction::ResetLayout => "Reset inactive local layout files",
             CockpitAction::Quit => "Exit back to shell",
         };
-        rows.push(format!("   {}", theme.muted(subtitle)));
+        rows.push(format!("   {}", ThemeSurface::Muted(theme, subtitle)));
         Self::from(ThemePaneBox {
             theme,
             title: "Commands",
@@ -342,12 +349,13 @@ pub(super) struct InspectorPane<'a> {
 
 impl From<InspectorPane<'_>> for Vec<String> {
     fn from(pane: InspectorPane<'_>) -> Self {
-        let theme = TerminalModeOps(pane.mode).theme();
+        let theme = Theme::from(pane.mode);
         let (p, focused, inner) = (
             theme.palette,
             pane.panel == CockpitPanel::Themes,
             pane.width.saturating_sub(2),
         );
+        let muted = |s: &str| ThemeSurface::Muted(theme, s).to_string();
         let text = |s: &str| match theme.color {
             true => format!("\x1b[38;2;{};{};{}m{s}\x1b[0m", p.fg.0, p.fg.1, p.fg.2),
             false => s.to_owned(),
@@ -363,71 +371,65 @@ impl From<InspectorPane<'_>> for Vec<String> {
                 };
                 cmd.push_str(&format!("{sep}{branch}"));
             }
-            if action.uses_profile() && pane.profile != CockpitProfile::Dev {
-                cmd.push_str(&format!(" -p {}", CockpitProfileOps(pane.profile).as_str()));
+            if bool::from(action) && pane.profile != CockpitProfile::Dev {
+                cmd.push_str(&format!(" -p {}", pane.profile.as_ref()));
             }
         }
         let frames: &[&str] = Mascot::from(action).into();
-        let face = theme.accent(frames[(pane.frame / 4) % frames.len()]);
+        let face = ThemeSurface::Accent(theme, frames[(pane.frame / 4) % frames.len()]);
         let mut rows = vec![
             String::new(),
             format!("  {face}  {}", text(action.as_ref())),
             String::new(),
-            format!("  {}  {}", theme.muted("$"), theme.primary(&cmd)),
+            format!("  {}  {}", muted("$"), ThemeSurface::Primary(theme, &cmd)),
         ];
         if let Some((display, wt)) = selected_wt {
-            let status = if wt.dirty {
-                if theme.color {
-                    format!("{}modified\x1b[0m", p.gold)
-                } else {
-                    "modified".to_owned()
-                }
-            } else if theme.color {
-                format!("{}clean\x1b[0m", p.green)
+            let (col, lbl) = if wt.dirty {
+                (p.gold, "modified")
             } else {
-                "clean".to_owned()
+                (p.green, "clean")
             };
+            let st = if theme.color {
+                format!("{col}{lbl}\x1b[0m")
+            } else {
+                lbl.to_owned()
+            };
+            rows.push(format!("  {}  {}  {st}", muted("space"), text(display)));
             rows.push(format!(
-                "  {}  {}  {status}",
-                theme.muted("space"),
-                text(display)
+                "  {}  {}",
+                muted("dir  "),
+                muted(WorktreeFolder::from(*wt).0)
             ));
-            let dir = theme.muted(WorktreeFolder::from(*wt).0);
-            rows.push(format!("  {}  {dir}", theme.muted("dir  ")));
         }
-        rows.extend([String::new(), format!("  {}", theme.muted("Themes"))]);
+        rows.extend([String::new(), format!("  {}", muted("Themes"))]);
         let avail = pane.height.saturating_sub(rows.len() + 3).clamp(4, 15);
         let start = usize::from(pane.mode.theme).saturating_sub(avail / 2);
-        let end = (start + avail).min(ThemePreset::ALL.len());
         let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
         let reset_bg = format!("\x1b[0m{bg}");
-        for preset in ThemePreset::ALL.iter().take(end).skip(start).copied() {
+        for preset in ThemePreset::ALL.iter().skip(start).take(avail).copied() {
             let selected = preset == pane.mode.theme;
             let cursor = match (selected, focused) {
-                (true, true) => theme.primary("›"),
-                (true, false) => theme.accent("·"),
-                (false, _) => " ".into(),
+                (true, true) => ThemeSurface::Primary(theme, "›").to_string(),
+                (true, false) => ThemeSurface::Accent(theme, "·").to_string(),
+                (false, _) => muted(" "),
             };
             let name = match selected {
-                true => theme.bold(preset.id()),
-                false => theme.muted(preset.id()),
+                true => ThemeSurface::Bold(theme, preset.as_ref()).to_string(),
+                false => muted(preset.as_ref()),
             };
             let line = format!(" {cursor} {}  {name}", Theme::from((preset, theme.color)));
-            if selected {
-                let trimmed = format!("{:.inner$}", TextMeasure(&line));
-                let pad = inner.saturating_sub(TextMeasure(&trimmed).display_width());
-                let body = match theme.color {
-                    true => format!(
-                        "{bg}{}{}\x1b[0m",
-                        trimmed.replace("\x1b[0m", &reset_bg),
-                        " ".repeat(pad)
-                    ),
-                    false => format!("{trimmed}{}", " ".repeat(pad)),
-                };
-                rows.push(body);
-            } else {
+            if !selected {
                 rows.push(line);
+                continue;
             }
+            let trimmed = format!("{:.inner$}", TextMeasure(&line));
+            let pad = " ".repeat(inner.saturating_sub(usize::from(TextMeasure(&trimmed))));
+            let styled = trimmed.replace("\x1b[0m", &reset_bg);
+            rows.push(if theme.color {
+                format!("{bg}{styled}{pad}\x1b[0m")
+            } else {
+                format!("{trimmed}{pad}")
+            });
         }
         Self::from(ThemePaneBox {
             theme,

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt::{self, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::ops;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,28 +65,27 @@ impl fmt::Display for ProductMetadataError {
 impl Error for ProductMetadataError {}
 
 pub struct ProductMetadata {
-    values: BTreeMap<&'static str, String>,
+    pub values: BTreeMap<&'static str, String>,
 }
 
-impl ProductMetadata {
-    pub fn value(&self, key: &str) -> &str {
+impl ops::Index<&str> for ProductMetadata {
+    type Output = str;
+
+    fn index(&self, key: &str) -> &Self::Output {
         self.values.get(key).expect("accepted host metadata key")
     }
+}
 
-    pub fn values(&self) -> &BTreeMap<&'static str, String> {
-        &self.values
-    }
-
-    pub fn json(&self) -> String {
-        let mut output = String::from("{");
+impl fmt::Display for ProductMetadata {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("{")?;
         for (index, (key, value)) in self.values.iter().enumerate() {
             if index != 0 {
-                output.push(',');
+                formatter.write_str(",")?;
             }
-            let _ = write!(output, "{}:{}", QuotedJson(key), QuotedJson(value));
+            write!(formatter, "{}:{}", QuotedJson(key), QuotedJson(value))?;
         }
-        output.push('}');
-        output
+        formatter.write_str("}")
     }
 }
 

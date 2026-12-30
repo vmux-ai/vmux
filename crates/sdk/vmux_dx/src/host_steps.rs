@@ -157,8 +157,8 @@ impl NativeRunner<'_, '_> {
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {
                 Ok(Ok(())) => Ok(()),
-                Ok(Err(error)) => Err(Failure::from_error(error).context(name)),
-                Err(_) => Err(Failure::message("Development step panicked")),
+                Ok(Err(error)) => Err(Failure::from((Failure::from(error), name))),
+                Err(_) => Err(Failure::from("Development step panicked")),
             };
             let _ = sender.send(Completion {
                 entity,
@@ -186,7 +186,7 @@ impl NativeRunner<'_, '_> {
             entity,
             context,
             attempt,
-            result: result.map_err(Failure::message),
+            result: result.map_err(Failure::from),
         });
         self.mailbox.wake.unpark();
     }
@@ -201,7 +201,9 @@ fn run_verify_ios(
         if runner.spawn(
             &target,
             "Verify iOS bundle",
-            move |checkout, env, _, _, _| IosVerifier(Native::new(checkout, env)).verify(signed),
+            move |checkout, env, _, _, _| {
+                <()>::try_from(IosVerifier(Native::from((checkout, env)), signed))
+            },
         ) {
             break;
         }
@@ -211,7 +213,7 @@ fn run_verify_ios(
 fn run_css(steps: Query<NativeStep, (With<CssStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
     for target in &steps {
         if runner.spawn(&target, "Build stylesheet", |checkout, env, _, _, _| {
-            NativeWeb(Native::new(checkout, env)).css()
+            <()>::try_from(NativeWeb::Css(Native::from((checkout, env))))
         }) {
             break;
         }
@@ -224,7 +226,7 @@ fn run_flatten_web(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Publish web artifact", |checkout, env, _, _, _| {
-            NativeWeb(Native::new(checkout, env)).flatten_web()
+            <()>::try_from(NativeWeb::Flatten(Native::from((checkout, env))))
         }) {
             break;
         }
@@ -237,7 +239,7 @@ fn run_simulator(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Prepare simulator", |checkout, env, _, _, _| {
-            Simulator::new(checkout, env).prepare()
+            <()>::try_from(Simulator::from((checkout, env)))
         }) {
             break;
         }
@@ -250,7 +252,7 @@ fn run_doctor(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Inspect tools", |checkout, env, _, _, _| {
-            <()>::try_from(Doctor(Native::new(checkout, env)))
+            <()>::try_from(Doctor(Native::from((checkout, env))))
         }) {
             break;
         }
@@ -275,11 +277,13 @@ fn run_example(
             if plan.headless {
                 env.set("VMUX_EXAMPLE_HEADLESS", "1");
             }
-            let native = Native::new(checkout, env);
-            if let Some(tailwind) = TailwindPlan::detect(&checkout.root.join("examples"), false) {
-                NativeTailwind(native.clone()).compile(&tailwind)?;
+            let native = Native::from((checkout, env));
+            if let Ok(tailwind) =
+                TailwindPlan::try_from((checkout.root.join("examples").as_path(), false))
+            {
+                NativeTailwind::try_from((&native, &tailwind))?;
             }
-            NativeCargo(native).tool(OsStr::new("cargo"), &plan.args)
+            <()>::try_from(NativeCargo::Tool(native, OsStr::new("cargo"), &plan.args))
         }) {
             break;
         }
@@ -302,7 +306,7 @@ fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner
                 step.forward.as_slice(),
                 &env,
             ))?;
-            <()>::try_from(NativeServe(Native::new(checkout, env), &plan))
+            <()>::try_from(NativeServe(Native::from((checkout, env)), &plan))
         }) {
             break;
         }
@@ -319,7 +323,13 @@ fn run_sdk_consumer(
             &target,
             "Validate public SDK",
             move |checkout, env, _, _, _| {
-                Consumer::new(checkout.root.clone(), Some(checkout.target.clone()), env)?.run(&args)
+                let consumer = Consumer::try_from((
+                    checkout.root.clone(),
+                    Some(checkout.target.clone()),
+                    env,
+                    args,
+                ))?;
+                <()>::try_from(&consumer)
             },
         ) {
             break;
@@ -338,7 +348,11 @@ fn run_internal(
             &target,
             "Run external integration",
             move |checkout, env, _, _, _| {
-                IntegrationDispatcher(Native::new(checkout, env)).run(&task, &args)
+                <()>::try_from(IntegrationDispatcher(
+                    Native::from((checkout, env)),
+                    &task,
+                    &args,
+                ))
             },
         ) {
             break;
@@ -362,7 +376,10 @@ fn run_demo_delegate(
             &target,
             "Run demo tooling via vmux_dx::demo",
             move |checkout, env, _, _, _| {
-                NativeWeb(Native::new(checkout, env)).run_demo_delegate(&args)
+                <()>::try_from(NativeWeb::DemoDelegate(
+                    Native::from((checkout, env)),
+                    &args,
+                ))
             },
         ) {
             break;

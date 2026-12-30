@@ -186,7 +186,7 @@ fn receive<J, V, D>(
         }
         let result = match (outcome, failed) {
             (Some(outcome), _) => outcome.result.clone(),
-            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, Some(failed)) => Err(Failure::from(failed.error.to_string())),
             (None, None) => continue,
         };
         match result {
@@ -240,13 +240,13 @@ fn submit<J, V>(
         let loan: Option<Arc<TargetLock>> = lock.map(|lock| lock.0.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
-        let guard = Arc::new(JobGuard::new(
+        let guard = Arc::new(JobGuard::from((
             loan,
             Vec::new(),
             complete,
             wake.0.clone(),
             None,
-        ));
+        )));
         let job = job.clone();
         if WorkerTaskSpawned::from((
             &*runtime,
@@ -256,7 +256,7 @@ fn submit<J, V>(
             Lane::Process,
             move |cancel: CancelToken| {
                 let result = if cancel.is_canceled() {
-                    Err(Failure::message("CLI bootstrap canceled"))
+                    Err(Failure::from("CLI bootstrap canceled"))
                 } else {
                     Payload::<V>::try_from((job, cancel)).map(|value| value.0)
                 };
@@ -283,7 +283,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
     if existing.contains(event.entity) {
         return;
     }
-    let policy = match Policy::configured(&event.environment) {
+    let policy = match Policy::try_from(&event.environment) {
         Ok(policy) => policy,
         Err(error) => {
             commands
@@ -292,7 +292,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             return;
         }
     };
-    let config = DxProjectConfig::load(&event.checkout.root).ok();
+    let config = DxProjectConfig::try_from(&event.checkout.root).ok();
     let Some(dx_dir) = config
         .as_ref()
         .and_then(|cfg| cfg.workspace.dx_dir.clone())
@@ -314,7 +314,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             Arguments(env::args_os().skip(1).collect()),
             OperationBundle::named("dx.bootstrap").running(),
             Settings(event.environment.clone()),
-            Storage::new(policy),
+            Storage::from(policy),
             checkout.clone(),
             ChildOf(event.entity),
         ))
@@ -375,10 +375,9 @@ fn cancel(
             continue;
         };
         let signal = SignalPending::from(()).0.unwrap_or(15);
-        commands.entity(entity).insert((
-            Failed(Failure::interrupted(signal)),
-            OperationState::Canceled,
-        ));
+        commands
+            .entity(entity)
+            .insert((Failed(Failure::from(signal)), OperationState::Canceled));
         for (child, owner) in &children {
             if owner.0 == entity {
                 commands.entity(child).insert(OperationState::Canceled);
@@ -431,7 +430,7 @@ fn finish(
             Some(failed) => {
                 commands.entity(caller.0).insert((
                     FailedDiagnostic(failed.0.to_string()),
-                    CliOutcome(Ok(failed.0.code() as u8)),
+                    CliOutcome(Ok(failed.0.code as u8)),
                 ));
             }
             None => {

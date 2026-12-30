@@ -211,7 +211,7 @@ impl TryFrom<DemoSessionConnector<'_>> for DemoSession {
                 connector.env_map,
             )) {
                 Ok(DemoMcp(wire)) => {
-                    let mut session = Self::new(wire);
+                    let mut session = Self::from(wire);
                     if let Some(snap) = session.wait_settled(4.0)
                         && snap
                             .pointer("/focused/stack")

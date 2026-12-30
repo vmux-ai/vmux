@@ -107,9 +107,9 @@ fn check_outputs(
             };
             let trimmed = detail.trim();
             let failure = if trimmed.is_empty() {
-                Failure::status(output.0.status)
+                Failure::from(output.0.status)
             } else {
-                Failure::status(output.0.status).context(trimmed)
+                Failure::from((Failure::from(output.0.status), trimmed))
             };
             commands.entity(owner.0).insert(Failed(failure));
         }
@@ -137,7 +137,7 @@ fn cancel(
             continue;
         };
         if !failures.contains(entity) {
-            commands.entity(entity).insert(Failed(Failure::interrupted(
+            commands.entity(entity).insert(Failed(Failure::from(
                 crate::platform::SignalPending::from(()).0.unwrap_or(15),
             )));
         }
@@ -277,13 +277,13 @@ fn finish(
                     Some(directory) => {
                         Arc::<AtomicBool>::from(directory.0.as_ref())
                             .store(true, Ordering::Release);
-                        directory.0.path().display().to_string()
+                        directory.0.path.display().to_string()
                     }
                     None => String::new(),
                 };
-                Err(error.0.clone().context(&format!(
-                    "Keychain cleanup failed: {}; retained {}",
-                    recovery.0, path
+                Err(Failure::from((
+                    error.0.clone(),
+                    format!("Keychain cleanup failed: {}; retained {}", recovery.0, path).as_str(),
                 )))
             } else {
                 Err(error.0.clone())

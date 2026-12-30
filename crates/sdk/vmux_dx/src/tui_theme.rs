@@ -1,4 +1,5 @@
 use std::fmt;
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -116,8 +117,10 @@ impl ThemePreset {
         Self::SolarizedDark,
         Self::SolarizedLight,
     ];
+}
 
-    pub(crate) fn id(self) -> &'static str {
+impl AsRef<str> for ThemePreset {
+    fn as_ref(&self) -> &str {
         match self {
             Self::CatppuccinMocha => "catppuccin-mocha",
             Self::CatppuccinLatte => "catppuccin-latte",
@@ -136,12 +139,17 @@ impl ThemePreset {
             Self::SolarizedLight => "solarized-light",
         }
     }
+}
 
-    pub(crate) fn parse(name: &str) -> Option<Self> {
+impl FromStr for ThemePreset {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
         let normalized = name.trim().to_ascii_lowercase();
         Self::ALL
             .into_iter()
-            .find(|preset| preset.id() == normalized)
+            .find(|preset| preset.as_ref() == normalized)
+            .ok_or(())
     }
 }
 
@@ -176,43 +184,5 @@ impl fmt::Display for Theme {
             }
         }
         Ok(())
-    }
-}
-
-impl Theme {
-    pub(crate) fn bold(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.fg;
-            format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn muted(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.muted;
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn primary(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.primary;
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn accent(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.accent;
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
     }
 }

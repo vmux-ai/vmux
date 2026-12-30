@@ -20,28 +20,21 @@ pub(crate) struct Capture {
     pub(crate) input: Option<Vec<u8>>,
 }
 
-impl Capture {
-    pub(crate) fn git(
-        root: impl Into<PathBuf>,
-        environment: &Environment,
-        arguments: &[&str],
-    ) -> Self {
+impl<'a, R: Into<PathBuf>, A: AsRef<[&'a str]>> From<(R, &Environment, A)> for Capture {
+    fn from((root, environment, arguments): (R, &Environment, A)) -> Self {
         let mut environment = environment.clone();
         for key in GIT_ISOLATED_ENV_VARS {
             environment.remove(key);
         }
         environment.set("GIT_TERMINAL_PROMPT", "0");
-        Self::process(root, &environment, "git", arguments)
+        Self::from((root, &environment, "git", arguments))
     }
+}
 
-    pub(crate) fn process(
-        root: impl Into<PathBuf>,
-        environment: &Environment,
-        program: &str,
-        arguments: &[&str],
-    ) -> Self {
+impl<'a, R: Into<PathBuf>, A: AsRef<[&'a str]>> From<(R, &Environment, &str, A)> for Capture {
+    fn from((root, environment, program, arguments): (R, &Environment, &str, A)) -> Self {
         let mut values = Vec::new();
-        for argument in arguments {
+        for argument in arguments.as_ref() {
             values.push(OsString::from(argument));
         }
         Self {
@@ -60,11 +53,14 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
     fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, String> {
         let mut command = job.environment.command(job.program, &job.root);
         command.args(job.arguments);
-        Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(job.input.as_deref())
-            .map(Self)
-            .map_err(|error| error.to_string())
+        Output::try_from(Execution::from((
+            command,
+            &cancel,
+            job.input.as_deref(),
+            false,
+        )))
+        .map(Self)
+        .map_err(|error| error.to_string())
     }
 }
 

@@ -29,20 +29,18 @@ impl TryFrom<(ProbeProcess, CancelToken, Arc<Guard>)> for Payload<Result<Output,
         (job, cancel, _guard): (ProbeProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
         command.args(job.arguments);
-        let output = Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(None)
-            .map_err(Failure::from_error);
+        let output =
+            Output::try_from(Execution::from((command, &cancel, false))).map_err(Failure::from);
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         crate::platform::SignalChecked::try_from(())
             .map(|value| value.0)
-            .map_err(Failure::from_error)?;
+            .map_err(Failure::from)?;
         Ok(Self(output))
     }
 }
@@ -63,15 +61,13 @@ impl TryFrom<(HashInput, CancelToken, Arc<Guard>)> for Payload<Output> {
         (job, cancel, _guard): (HashInput, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command("git", &job.cwd);
         command.args(["hash-object", "--stdin"]);
-        Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(Some(&job.bytes))
+        Output::try_from(Execution::from((command, &cancel, Some(&job.bytes), false)))
             .map(Self)
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 
@@ -107,8 +103,8 @@ impl TryFrom<(AcquireTarget, CancelToken, Arc<Guard>)> for Payload<Arc<TargetLoc
     fn try_from(
         (job, cancel, _guard): (AcquireTarget, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
-        let lease = TargetLock::acquire_cancellable(&job.root, &job.target, &cancel)
-            .map_err(Failure::from_error)?;
+        let lease =
+            TargetLock::try_from((&job.root, &job.target, &cancel)).map_err(Failure::from)?;
         Ok(Self(Arc::new(lease)))
     }
 }
@@ -123,16 +119,13 @@ pub struct CaptureOutput {
     pub arguments: Vec<OsString>,
 }
 
-impl CaptureOutput {
-    pub fn new(
-        environment: &Environment,
-        cwd: &Path,
-        program: OsString,
-        arguments: Vec<OsString>,
+impl<P: AsRef<Path>> From<(&Environment, P, OsString, Vec<OsString>)> for CaptureOutput {
+    fn from(
+        (environment, cwd, program, arguments): (&Environment, P, OsString, Vec<OsString>),
     ) -> Self {
         Self {
             environment: environment.clone(),
-            cwd: cwd.to_owned(),
+            cwd: cwd.as_ref().to_owned(),
             program,
             arguments,
         }
@@ -146,15 +139,13 @@ impl TryFrom<(CaptureOutput, CancelToken, Arc<Guard>)> for Payload<Output> {
         (job, cancel, _guard): (CaptureOutput, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
         command.args(job.arguments);
-        Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(None)
+        Output::try_from(Execution::from((command, &cancel, false)))
             .map(Self)
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 
@@ -188,15 +179,13 @@ impl TryFrom<(RunProcess, CancelToken, Arc<Guard>)> for Payload<()> {
         (job, cancel, _guard): (RunProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.cwd);
         command.args(job.arguments);
-        Execution::new(command)
-            .with_cancel(&cancel)
-            .run()
+        <()>::try_from(Execution::from((command, &cancel)))
             .map(Self)
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 
@@ -210,16 +199,13 @@ pub struct SpawnProcess {
     pub arguments: Vec<OsString>,
 }
 
-impl SpawnProcess {
-    pub fn new(
-        environment: &Environment,
-        cwd: &Path,
-        program: OsString,
-        arguments: Vec<OsString>,
+impl<P: AsRef<Path>> From<(&Environment, P, OsString, Vec<OsString>)> for SpawnProcess {
+    fn from(
+        (environment, cwd, program, arguments): (&Environment, P, OsString, Vec<OsString>),
     ) -> Self {
         Self {
             environment: environment.clone(),
-            cwd: cwd.to_owned(),
+            cwd: cwd.as_ref().to_owned(),
             program,
             arguments,
         }
@@ -233,7 +219,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
         (job, cancel, guard): (SpawnProcess, CancelToken, Arc<Guard>),
     ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Debug IO canceled"));
+            return Err(Failure::from("Debug IO canceled"));
         }
         let retained = guard.cleanup.as_ref().map(|route| Retained {
             target: guard.target.clone(),
@@ -246,7 +232,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
         let _ = crate::platform::ProcessGroupConfigured::from(&mut command);
         let child = command
             .spawn()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if let Some(retained) = &retained {
             retained.route.flight.store(false, Ordering::Release);
         }

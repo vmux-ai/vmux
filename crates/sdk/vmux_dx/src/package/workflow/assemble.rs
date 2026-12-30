@@ -103,13 +103,10 @@ fn execute_packager(
             continue;
         };
         let result = (|| -> crate::Result<Vec<OsString>> {
-            let project = crate::project_config::DxProjectConfig::load(&checkout.root)?;
+            let project = crate::project_config::DxProjectConfig::try_from(&checkout.root)?;
             let product = settings.0.product(&checkout.root)?;
             let mut config = super::PackagerConfig::try_from((manifest, &product))?.0;
-            config["name"] = project
-                .targets
-                .desktop_package(&project.project.name)
-                .into();
+            config["name"] = <(&str, &str)>::from(&project).0.into();
             config["product-name"] = name.as_str().into();
             config["identifier"] = settings
                 .0
@@ -118,7 +115,7 @@ fn execute_packager(
                 .into_owned()
                 .into();
             config["version"] = version.0.clone().into();
-            config["out-dir"] = staging.0.path().to_string_lossy().into_owned().into();
+            config["out-dir"] = staging.0.path.to_string_lossy().into_owned().into();
             config["binaries-dir"] =
                 crate::repository::CheckoutDirectory::from((checkout, "release"))
                     .0
@@ -151,7 +148,7 @@ fn execute_packager(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }
@@ -175,7 +172,7 @@ fn run_packager(
         };
         commands.spawn(CaptureRequest::from((
             entity,
-            Purpose::new(PurposeKind::Packager),
+            Purpose::from(PurposeKind::Packager),
             checkout,
             settings,
             settings
@@ -209,7 +206,7 @@ fn title_desktop(
         if *phase == Phase::Packaged {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::AppPlist),
+                Purpose::from(PurposeKind::AppPlist),
                 ReadFile(bundle.0.join("Contents/Info.plist")),
             )));
             *phase = Phase::Title;
@@ -248,7 +245,7 @@ fn title_desktop(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::from_error(error)));
+                        .insert(super::state::Failed(Failure::from(error)));
                 }
             }
             commands.entity(receipt).despawn();
@@ -279,13 +276,13 @@ fn postprocess_desktop(
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::from_error(error)));
+                        .insert(super::state::Failed(Failure::from(error)));
                     continue;
                 }
             };
             commands.spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::Postprocess),
+                Purpose::from(PurposeKind::Postprocess),
                 checkout,
                 settings,
                 program,
@@ -312,12 +309,12 @@ fn inspect_desktop(
         else {
             continue;
         };
-        let project = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let project = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(project) => project,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -326,11 +323,11 @@ fn inspect_desktop(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
-        let desktop_bin = project.targets.desktop_bin(&project.project.name);
+        let desktop_bin = <(&str, &str)>::from(&project).1;
         let cli_bin = project
             .targets
             .cli
@@ -341,9 +338,9 @@ fn inspect_desktop(
             .as_ref()
             .and_then(|pkg| pkg.app_icon_name.as_deref())
             .unwrap_or("App.icns");
-        let service_bundle = product.value("VMUX_HOST_SERVICE_BUNDLE");
-        let service_name = product.value("VMUX_HOST_SERVICE_NAME");
-        let agent_plist = product.value("VMUX_HOST_AGENT_PLIST");
+        let service_bundle = &product["VMUX_HOST_SERVICE_BUNDLE"];
+        let service_name = &product["VMUX_HOST_SERVICE_NAME"];
+        let agent_plist = &product["VMUX_HOST_AGENT_PLIST"];
         let mut required = vec![
             format!("Contents/MacOS/{desktop_bin}"),
             "Contents/Info.plist".into(),
@@ -366,7 +363,7 @@ fn inspect_desktop(
             for path in &cef.forbidden_entries {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::BundleForbidden),
+                    Purpose::from(PurposeKind::BundleForbidden),
                     Inspect(bundle.0.join(path)),
                 )));
             }
@@ -374,13 +371,13 @@ fn inspect_desktop(
         for path in required {
             commands.spawn(IoRequest::from((
                 entity,
-                Purpose::new(PurposeKind::BundleRequired),
+                Purpose::from(PurposeKind::BundleRequired),
                 Inspect(bundle.0.join(path)),
             )));
         }
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::BundleLaunch),
+            Purpose::from(PurposeKind::BundleLaunch),
             ReadFile(
                 bundle
                     .0
@@ -390,12 +387,12 @@ fn inspect_desktop(
         )));
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::CliHash),
+            Purpose::from(PurposeKind::CliHash),
             Hash(bundle.0.join("Contents/MacOS").join(cli_bin)),
         )));
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::DesktopHash),
+            Purpose::from(PurposeKind::DesktopHash),
             Hash(bundle.0.join("Contents/MacOS").join(desktop_bin)),
         )));
         *phase = Phase::VerifyBundle;

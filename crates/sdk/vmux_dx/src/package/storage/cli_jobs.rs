@@ -23,11 +23,11 @@ impl TryFrom<(CreateTemporary, CancelToken)> for Payload<Arc<Temporary>> {
 
     fn try_from((job, cancel): (CreateTemporary, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Packaging canceled"));
+            return Err(Failure::from("Packaging canceled"));
         }
-        Temporary::create(&job.parent, &job.prefix)
+        Temporary::try_from((&job.parent, &job.prefix))
             .map(|value| Self(Arc::new(value)))
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 
@@ -52,24 +52,22 @@ impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (WriteArchive, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Packaging canceled"));
+            return Err(Failure::from("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = crate::platform::NofollowNonblock::from(&mut options);
         let binary = options
             .open(job.binary)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         let metadata = binary
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !metadata.is_file() || metadata.len() == 0 || metadata.len() > 64 * 1024 * 1024 {
-            return Err(Failure::message(
-                "Standalone release CLI has an invalid size",
-            ));
+            return Err(Failure::from("Standalone release CLI has an invalid size"));
         }
         let output =
-            File::create(job.destination).map_err(|error| Failure::message(error.to_string()))?;
+            File::create(job.destination).map_err(|error| Failure::from(error.to_string()))?;
         let encoder = GzEncoder::new(output, flate2::Compression::default());
         let mut archive = tar::Builder::new(encoder);
         let mut header = tar::Header::new_gnu();
@@ -78,15 +76,15 @@ impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
         header.set_cksum();
         archive
             .append_data(&mut header, "vmux", binary)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         let encoder = archive
             .into_inner()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         encoder
             .finish()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .sync_all()
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         Ok(Self(()))
     }
 }
@@ -100,27 +98,27 @@ impl TryFrom<(ReadArchive, CancelToken)> for Payload<Vec<u8>> {
 
     fn try_from((job, cancel): (ReadArchive, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Packaging canceled"));
+            return Err(Failure::from("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = crate::platform::NofollowNonblock::from(&mut options);
         let file = options
             .open(job.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !file
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .is_file()
         {
-            return Err(Failure::message("CLI archive must be a regular file"));
+            return Err(Failure::from("CLI archive must be a regular file"));
         }
         let mut bytes = Vec::new();
         file.take(64 * 1024 * 1024 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if bytes.len() > 64 * 1024 * 1024 {
-            return Err(Failure::message("CLI archive exceeds 64 MiB"));
+            return Err(Failure::from("CLI archive exceeds 64 MiB"));
         }
         Ok(Self(bytes))
     }

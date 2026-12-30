@@ -50,56 +50,59 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(input: CefDistributionInput<'_>) -> Result<Self> {
-        let mut archives = Vec::new();
-        for entry in ReadDir::try_from(input.cef.join("binary_distrib"))?.0 {
-            let path = entry?.path();
-            let Some(file_name) = path.file_name() else {
-                continue;
-            };
-            let name = file_name.to_string_lossy();
-            if name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2") {
-                archives.push(path);
-            }
-        }
+        let mut archives: Vec<_> = ReadDir::try_from(input.cef.join("binary_distrib"))?
+            .0
+            .into_iter()
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                let name = path.file_name()?.to_string_lossy();
+                (name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2"))
+                    .then_some(path)
+            })
+            .collect();
         archives.sort();
         let archive = archives
             .last()
             .ok_or("CEF produced no minimal distribution")?;
-        let extracted = Temporary::create(&env::temp_dir(), "vmux-cef-distribution")?;
-        NativeRun::try_from((
-            input.native,
-            OsStr::new("tar"),
-            [
-                OsStr::new("-xjf"),
-                archive.as_os_str(),
-                OsStr::new("-C"),
-                extracted.path().as_os_str(),
-            ]
-            .as_slice(),
-        ))?;
-        let mut framework = None;
-        for entry in ReadDir::try_from(extracted.path().to_path_buf())?.0 {
-            let candidate = entry?
-                .path()
-                .join("Release/Chromium Embedded Framework.framework");
-            if candidate.is_dir() {
-                framework = Some(candidate);
-                break;
-            }
-        }
-        let framework = framework.ok_or("CEF distribution has no release framework")?;
-        let manifest = CefManifest(input.native.clone());
-        manifest.validate(&framework)?;
-        input.native.env_set("PATH", input.old_path);
+        let extracted = Temporary::try_from((&env::temp_dir(), "vmux-cef-distribution"))?;
+        let tar_args = [
+            OsStr::new("-xjf"),
+            archive.as_os_str(),
+            OsStr::new("-C"),
+            extracted.path.as_os_str(),
+        ];
+        NativeRun::try_from((input.native, OsStr::new("tar"), tar_args.as_slice()))?;
+        let framework = ReadDir::try_from(extracted.path.to_path_buf())?
+            .0
+            .into_iter()
+            .filter_map(|entry| {
+                let path = entry
+                    .ok()?
+                    .path()
+                    .join("Release/Chromium Embedded Framework.framework");
+                path.is_dir().then_some(path)
+            })
+            .next()
+            .ok_or("CEF distribution has no release framework")?;
+        CefManifest::try_from((input.native, framework.as_path()))?;
+        let mut command = {
+            let mut env = input
+                .native
+                .environment
+                .lock()
+                .unwrap_or_else(|p| p.into_inner());
+            env.set("PATH", input.old_path);
+            env.command("/usr/bin/python3", &input.native.checkout.root)
+        };
         let name = CefManifestValue::try_from((input.native, "artifact_name"))?.0;
         let artifact = input.dist.join(&name);
-        let mut command = input.native.command("/usr/bin/python3");
-        command
-            .arg("-c")
-            .arg(ARCHIVE_SCRIPT)
-            .arg(&framework)
-            .arg(&artifact);
-        Execution::new(command).run()?;
+        command.args([
+            OsStr::new("-c"),
+            OsStr::new(ARCHIVE_SCRIPT),
+            framework.as_os_str(),
+            artifact.as_os_str(),
+        ]);
+        <()>::try_from(Execution::from(command))?;
         let checksum = NativeChecksum::try_from(artifact.as_path())?.0;
         if !input.expected.is_empty() && checksum != input.expected {
             return Err("CEF archive checksum differs from the pinned artifact".into());
@@ -111,13 +114,13 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
         let repository_commit = NativeText::try_from((
             input.native,
             OsStr::new("git"),
-            [OsStr::new("rev-parse"), OsStr::new("HEAD")].as_slice(),
+            &[OsStr::new("rev-parse"), OsStr::new("HEAD")][..],
         ))?
         .0;
         let xcode = NativeText::try_from((
             input.native,
             OsStr::new("xcodebuild"),
-            [OsStr::new("-version")].as_slice(),
+            &[OsStr::new("-version")][..],
         ))?
         .0;
         let metadata = serde_json::json!({
@@ -130,19 +133,15 @@ impl TryFrom<CefDistributionInput<'_>> for CefDistribution {
             "repository_commit": repository_commit.trim(),
             "xcode": xcode.replace('\n', " "),
         });
-        AtomicFile::write(
-            artifact.with_extension("gz.metadata.json"),
-            &serde_json::to_vec_pretty(&metadata)?,
-        )?;
+        let metadata_path = artifact.with_extension("gz.metadata.json");
+        AtomicFile::write(&metadata_path, &serde_json::to_vec_pretty(&metadata)?)?;
         if let Some(path) = NativeEnvValue::from((input.native, "GITHUB_OUTPUT")).0 {
-            let mut output = OpenAppend::try_from(PathBuf::from(path))?.0;
             writeln!(
-                output,
-                "artifact={}\nchecksum={}\nchecksum_file={}\nmetadata={}",
+                OpenAppend::try_from(PathBuf::from(path))?.0,
+                "artifact={}\nchecksum={checksum}\nchecksum_file={}\nmetadata={}",
                 artifact.display(),
-                checksum,
                 artifact.with_extension("gz.sha256").display(),
-                artifact.with_extension("gz.metadata.json").display()
+                metadata_path.display()
             )?;
         }
         Ok(Self)

@@ -116,7 +116,7 @@ fn prepare_cargo(
             Ok(Some(cache)) => {
                 commands.spawn(IoRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::CargoCache),
+                    Purpose::from(PurposeKind::CargoCache),
                     CreateDirectory(cache),
                 )));
             }
@@ -124,7 +124,7 @@ fn prepare_cargo(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         }
@@ -159,7 +159,7 @@ fn probe_cargo(
         let receipt = commands
             .spawn(CaptureRequest::from((
                 entity,
-                Purpose::new(PurposeKind::CargoProbe),
+                Purpose::from(PurposeKind::CargoProbe),
                 checkout,
                 settings,
                 "sccache",
@@ -219,7 +219,7 @@ fn configure_cargo(
             let receipt = commands
                 .spawn(CaptureRequest::from((
                     entity,
-                    Purpose::new(PurposeKind::CargoProbe),
+                    Purpose::from(PurposeKind::CargoProbe),
                     checkout,
                     &*settings,
                     "sccache",
@@ -271,7 +271,7 @@ fn compile(
                 if !output.0.status.success() {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::status(output.0.status)));
+                        .insert(super::state::Failed(Failure::from(output.0.status)));
                     commands.entity(receipt).despawn();
                     *phase = Phase::Done;
                     continue;
@@ -290,12 +290,12 @@ fn compile(
         let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
-        let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
+        let config = match crate::project_config::DxProjectConfig::try_from(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
                 continue;
             }
         };
@@ -326,11 +326,7 @@ fn compile(
             } else {
                 arguments.extend([
                     "--features".into(),
-                    format!(
-                        "{}/{release_feature}",
-                        config.targets.desktop_package(&config.project.name)
-                    )
-                    .into(),
+                    format!("{}/{release_feature}", <(&str, &str)>::from(&config).0).into(),
                 ]);
             }
         }
@@ -344,7 +340,7 @@ fn compile(
             .to_owned();
         commands.spawn(IoRequest::from((
             entity,
-            Purpose::new(PurposeKind::Compile),
+            Purpose::from(PurposeKind::Compile),
             Capture {
                 environment,
                 directory: checkout.root.clone(),

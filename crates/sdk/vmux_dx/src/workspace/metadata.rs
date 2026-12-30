@@ -80,8 +80,8 @@ pub struct Executable {
     _temporary: Arc<Temporary>,
 }
 
-impl Executable {
-    pub fn new(path: PathBuf, temporary: Arc<Temporary>) -> Self {
+impl From<(PathBuf, Arc<Temporary>)> for Executable {
+    fn from((path, temporary): (PathBuf, Arc<Temporary>)) -> Self {
         Self {
             path,
             _temporary: temporary,

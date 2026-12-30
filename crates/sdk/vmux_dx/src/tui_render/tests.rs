@@ -246,7 +246,7 @@ fn desktop_ctrl_b_chords_focus_panes_zoom_and_switch_profiles() {
 #[test]
 fn desktop_themes_round_trip_and_render_cards_cleanly_without_color() {
     for preset in ThemePreset::ALL {
-        assert_eq!(ThemePreset::parse(preset.id()), Some(preset));
+        assert_eq!(preset.as_ref().parse::<ThemePreset>().ok(), Some(preset));
     }
     let mode = TerminalMode {
         interactive: true,
@@ -307,7 +307,7 @@ fn inline_live_box_renders_compact_progress_bar_and_expand_hint() {
         "Compiled vmux_ecs".to_string(),
         "Compiled vmux_desktop".to_string(),
     ];
-    let rendered = progress::LiveBoxRenderer {
+    let rendered = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 2,
         command: "build",
@@ -321,8 +321,7 @@ fn inline_live_box_renders_compact_progress_bar_and_expand_hint() {
         active_banner: None,
         steps: &steps,
         recent_logs: &logs,
-    }
-    .render();
+    });
     let lines: Vec<&str> = rendered.lines().collect();
     assert_eq!(lines.len(), 5);
     assert!(lines.first().unwrap().starts_with('╭'));
@@ -371,7 +370,7 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         "warning: unused item".to_string(),
         "Compiled vmux_desktop".to_string(),
     ];
-    let wide = live_expanded::ExpandedLiveView {
+    let wide = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 112,
         rows: 24,
@@ -389,8 +388,7 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
+    });
     assert!(wide.contains("PIPELINE"));
     assert!(wide.contains("01"));
     assert!(wide.contains("02"));
@@ -412,7 +410,7 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
     );
     assert_eq!(wide.lines().count(), 24);
 
-    let embedded_page = live_expanded::ExpandedLiveView {
+    let embedded_page = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 112,
         rows: 24,
@@ -430,14 +428,13 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (false, false, true, 0, true),
-    }
-    .render();
+    });
     assert!(!embedded_page.contains("PIPELINE"));
     assert!(embedded_page.contains("Pipeline"));
     assert!(!embedded_page.lines().last().unwrap().contains("vmux://"));
     assert_eq!(embedded_page.lines().count(), 24);
 
-    let zoomed_logs = live_expanded::ExpandedLiveView {
+    let zoomed_logs = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 112,
         rows: 24,
@@ -459,13 +456,12 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, true, true, 0, false),
-    }
-    .render();
+    });
     assert!(!zoomed_logs.contains("PIPELINE"));
     assert!(zoomed_logs.contains("ZOOM"));
     assert!(zoomed_logs.contains("Compiled vmux_desktop"));
 
-    let narrow = live_expanded::ExpandedLiveView {
+    let narrow = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 68,
         rows: 20,
@@ -487,14 +483,13 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         logs: &logs,
         log_state: (0, false),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
+    });
     assert!(narrow.contains("Pipeline"));
     assert!(narrow.contains("PAUSED"));
     assert!(narrow.contains("PID 4242: cargo"));
     assert_eq!(narrow.lines().count(), 20);
 
-    let bootstrap_wide = live_expanded::ExpandedLiveView {
+    let bootstrap_wide = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -516,8 +511,7 @@ fn expanded_live_box_renders_desktop_layout_and_narrow_fallback() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
+    });
     assert!(bootstrap_wide.contains("0/1"));
     assert!(bootstrap_wide.contains("6 crates"));
     assert!(bootstrap_wide.contains('%'));
@@ -543,7 +537,7 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
     ));
     let logs = vec!["Compiling vmux_dx v0.0.35".to_string()];
 
-    let inline_f0 = progress::LiveBoxRenderer {
+    let inline_f0 = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 0,
         command: "run",
@@ -557,9 +551,8 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
         active_banner: banner,
         steps: &[],
         recent_logs: &logs,
-    }
-    .render();
-    let inline_f7 = progress::LiveBoxRenderer {
+    });
+    let inline_f7 = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 7,
         command: "run",
@@ -573,10 +566,9 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
         active_banner: banner,
         steps: &[],
         recent_logs: &logs,
-    }
-    .render();
+    });
 
-    let expanded_f0 = live_expanded::ExpandedLiveView {
+    let expanded_f0 = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -594,9 +586,8 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
-    let expanded_f7 = live_expanded::ExpandedLiveView {
+    });
+    let expanded_f7 = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -614,9 +605,8 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
-    let expanded_page = live_expanded::ExpandedLiveView {
+    });
+    let expanded_page = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 72,
         rows: 20,
@@ -634,8 +624,7 @@ fn inline_and_expanded_live_views_match_during_bootstrap_banner() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (false, false, true, 0, true),
-    }
-    .render();
+    });
 
     assert!(inline_f0.contains("18% 0/1 · 1 crates"));
     assert!(inline_f0.contains("Updating development CLI"));
@@ -714,7 +703,7 @@ fn inline_and_expanded_live_views_match_for_multistep_pipeline() {
     ];
     let logs = vec!["Compiling vmux_desktop v0.0.35".to_string()];
 
-    let inline = progress::LiveBoxRenderer {
+    let inline = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 1,
         command: "desktop",
@@ -728,9 +717,8 @@ fn inline_and_expanded_live_views_match_for_multistep_pipeline() {
         active_banner: None,
         steps: &steps,
         recent_logs: &logs,
-    }
-    .render();
-    let expanded = live_expanded::ExpandedLiveView {
+    });
+    let expanded = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -748,9 +736,8 @@ fn inline_and_expanded_live_views_match_for_multistep_pipeline() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
-    let expanded_page = live_expanded::ExpandedLiveView {
+    });
+    let expanded_page = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 72,
         rows: 20,
@@ -768,8 +755,7 @@ fn inline_and_expanded_live_views_match_for_multistep_pipeline() {
         logs: &logs,
         log_state: (0, true),
         layout_state: (false, false, true, 0, true),
-    }
-    .render();
+    });
 
     assert!(inline.contains("36% 1/4 · 4 crates"));
     assert!(inline.contains("Build desktop app"));
@@ -793,7 +779,7 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         width: 96,
         theme: ThemePreset::TokyoNight,
     };
-    let inline_f0 = progress::LiveBoxRenderer {
+    let inline_f0 = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 0,
         command: "build",
@@ -807,9 +793,8 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         active_banner: None,
         steps: &[],
         recent_logs: &[],
-    }
-    .render();
-    let inline_f7 = progress::LiveBoxRenderer {
+    });
+    let inline_f7 = String::from(&progress::LiveBoxRenderer {
         mode,
         frame: 7,
         command: "build",
@@ -823,9 +808,8 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         active_banner: None,
         steps: &[],
         recent_logs: &[],
-    }
-    .render();
-    let expanded_f0 = live_expanded::ExpandedLiveView {
+    });
+    let expanded_f0 = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -843,9 +827,8 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         logs: &[],
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
-    let expanded_f7 = live_expanded::ExpandedLiveView {
+    });
+    let expanded_f7 = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 120,
         rows: 24,
@@ -863,9 +846,8 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         logs: &[],
         log_state: (0, true),
         layout_state: (true, false, true, 0, false),
-    }
-    .render();
-    let expanded_page = live_expanded::ExpandedLiveView {
+    });
+    let expanded_page = String::from(&live_expanded::ExpandedLiveView {
         mode,
         cols: 72,
         rows: 20,
@@ -883,8 +865,7 @@ fn inline_and_expanded_live_views_match_in_empty_preparing_state() {
         logs: &[],
         log_state: (0, true),
         layout_state: (false, false, true, 0, true),
-    }
-    .render();
+    });
 
     assert!(inline_f0.contains("Preparing..."));
     assert!(!inline_f0.contains('%'));

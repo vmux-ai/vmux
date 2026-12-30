@@ -160,7 +160,7 @@ fn plan_desktop_dev(
             continue;
         }
         let config = configs.get(row.entity).cloned().unwrap_or_default();
-        if !config.targets.uses_macos_app_bundle() {
+        if !bool::from(&config.targets) {
             commands.queue(PushStep::from((
                 row.entity,
                 "Build Tailwind stylesheet",
@@ -177,7 +177,7 @@ fn plan_desktop_dev(
             let mut args = vec![
                 "build".into(),
                 "-p".into(),
-                config.targets.desktop_package(&config.project.name).into(),
+                <(&str, &str)>::from(&config).0.into(),
             ];
             if let Some(desktop) = &config.targets.desktop
                 && let Some(bin) = desktop.bin.as_deref()
@@ -235,7 +235,7 @@ fn plan_desktop_package(
             continue;
         }
         let config = configs.get(row.entity).cloned().unwrap_or_default();
-        if !config.targets.uses_macos_app_bundle() {
+        if !bool::from(&config.targets) {
             commands.queue(PushStep::from((
                 row.entity,
                 "Build Tailwind stylesheet",
@@ -248,7 +248,7 @@ fn plan_desktop_package(
                 "build".into(),
                 "--release".into(),
                 "-p".into(),
-                config.targets.desktop_package(&config.project.name).into(),
+                <(&str, &str)>::from(&config).0.into(),
             ];
             if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);

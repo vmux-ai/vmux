@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
@@ -34,6 +35,32 @@ impl TryFrom<&str> for ServePlatform {
                 "Unknown serve platform '{other}'; expected one of: desktop, web, tui, mobile, service"
             )
             .into()),
+        }
+    }
+}
+
+impl TryFrom<(&CliInvocation, &Path)> for ServePlatform {
+    type Error = ();
+
+    fn try_from((invocation, root): (&CliInvocation, &Path)) -> result::Result<Self, ()> {
+        let is_website_serve = invocation.command == "dx.serve"
+            && CliArgValue::from((invocation, "platform")).0.is_none()
+            && !CliFlag::from((invocation, "release")).0
+            && invocation
+                .arguments
+                .get("forward")
+                .is_none_or(Vec::is_empty)
+            && DxProjectConfig::try_from(root).is_ok_and(|config| {
+                config
+                    .targets
+                    .web
+                    .as_ref()
+                    .is_some_and(|web| web.default_serve_website)
+            });
+        if is_website_serve {
+            Ok(Self::Web)
+        } else {
+            Err(())
         }
     }
 }
@@ -247,15 +274,13 @@ impl
             &Environment,
         ),
     ) -> Result<Self> {
-        let project = ProjectKind::detect(dir)?;
-        let work_dir = project.root().to_path_buf();
+        let project = ProjectKind::try_from(dir)?;
+        let work_dir = project.as_ref().to_path_buf();
         let (platform, tailwind, frontend, cargo_args) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
-                let config = DxProjectConfig::load(root)?;
+                let config = DxProjectConfig::try_from(root)?;
                 let platform = platform.unwrap_or(ServePlatform::Desktop);
-                let tailwind = TailwindPlan::detect_workspace(root, platform.as_ref(), release)
-                    .into_iter()
-                    .next();
+                let tailwind = TailwindPlan::try_from((root, platform.as_ref(), release)).ok();
                 let frontend = config
                     .targets
                     .frontend
@@ -270,7 +295,7 @@ impl
             ProjectKind::ExternalVmuxApp {
                 root, bin, has_ui, ..
             } => {
-                let frontend = DxProjectConfig::load(root)
+                let frontend = DxProjectConfig::try_from(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
                     .map(|fe| {
@@ -282,8 +307,8 @@ impl
                 } else {
                     ServePlatform::Service
                 });
-                let tailwind = TailwindPlan::detect(root, release);
-                let declared = project.declared_features();
+                let tailwind = TailwindPlan::try_from((root, release)).ok();
+                let declared = Vec::<String>::from(&project);
                 let candidates: &'static [&'static str] = platform.into();
                 let feature = candidates
                     .iter()
@@ -313,28 +338,9 @@ impl
 impl From<&ServePlan> for Option<Vec<OsString>> {
     fn from(plan: &ServePlan) -> Self {
         let tailwind = plan.tailwind.as_ref()?;
-        let mut args = tailwind.args();
+        let mut args = Vec::<OsString>::from(tailwind);
         args.push(OsString::from("--watch"));
         Some(args)
-    }
-}
-
-impl ServePlan {
-    pub fn is_monorepo_website_serve(invocation: &CliInvocation, root: &Path) -> bool {
-        (invocation.command == "dx.serve")
-            && CliArgValue::from((invocation, "platform")).0.is_none()
-            && !CliFlag::from((invocation, "release")).0
-            && invocation
-                .arguments
-                .get("forward")
-                .is_none_or(Vec::is_empty)
-            && DxProjectConfig::load(root).is_ok_and(|config| {
-                config
-                    .targets
-                    .web
-                    .as_ref()
-                    .is_some_and(|web| web.default_serve_website)
-            })
     }
 }
 

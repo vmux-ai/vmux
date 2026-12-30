@@ -20,9 +20,9 @@ impl From<StagingPath<'_>> for PathBuf {
     }
 }
 
-impl StagingPath<'_> {
-    pub(super) fn is_stale_tmp(&self) -> bool {
-        let Some(name) = self.0.file_name().and_then(|value| value.to_str()) else {
+impl From<StagingPath<'_>> for bool {
+    fn from(path: StagingPath<'_>) -> Self {
+        let Some(name) = path.0.file_name().and_then(|value| value.to_str()) else {
             return false;
         };
         name.ends_with(".tmp")

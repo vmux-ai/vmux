@@ -155,7 +155,7 @@ fn record_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
+            Capture::from((&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"])),
             RecordTreeSlot,
         )));
         commands.entity(entity).insert(Record {
@@ -215,7 +215,7 @@ fn record_write(
             entity,
             &mut *sequence,
             Publish {
-                location: Location::new(&context.root, "ci-check-inputs.json"),
+                location: Location::from((&context.root, "ci-check-inputs.json")),
                 bytes,
                 executable: false,
             },

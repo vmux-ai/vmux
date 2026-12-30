@@ -46,8 +46,10 @@ pub struct Policy {
     pub local_keep: usize,
 }
 
-impl Policy {
-    pub fn configured(environment: &crate::environment::Environment) -> Result<Self> {
+impl TryFrom<&crate::environment::Environment> for Policy {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(environment: &crate::environment::Environment) -> Result<Self> {
         let mut values = [""; 6];
         for (slot, (key, default, label)) in values.iter_mut().zip(ENV_SPECS) {
             *slot = environment
@@ -58,15 +60,10 @@ impl Policy {
         }
         Self::try_from(values)
     }
+}
 
-    pub fn check(&self, free: u64) -> Result<()> {
-        if free < self.minimum {
-            return Err(format!("Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply", self.minimum as f64 / GIB as f64).into());
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl Policy {
     pub fn environment() -> Result<Self> {
         let minimum = env::var("VMUX_BUILD_STORAGE_MIN_GIB").unwrap_or_else(|_| "20".into());
         let warning = env::var("VMUX_BUILD_STORAGE_WARN_GIB").unwrap_or_else(|_| "50".into());
@@ -272,7 +269,7 @@ mod tests {
     #[test]
     fn warning_threshold_does_not_refuse_a_build() {
         let policy = Policy::try_from(["20", "50", "50", "3", "8", "16"]).unwrap();
-        assert!(policy.check(10 * super::GIB).is_err());
-        assert!(policy.check(30 * super::GIB).is_ok());
+        assert!(10 * super::GIB < policy.minimum);
+        assert!(30 * super::GIB >= policy.minimum);
     }
 }

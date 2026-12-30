@@ -31,12 +31,12 @@ impl TryFrom<(Inspect, CancelToken)> for Payload<Option<Metadata>> {
 
     fn try_from((job, cancel): (Inspect, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         match fs::symlink_metadata(job.0) {
             Ok(metadata) => Ok(Self(Some(metadata))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
-            Err(error) => Err(Failure::message(error.to_string())),
+            Err(error) => Err(Failure::from(error.to_string())),
         }
     }
 }
@@ -51,12 +51,12 @@ impl TryFrom<(Canonicalize, CancelToken)> for Payload<PathBuf> {
 
     fn try_from((job, cancel): (Canonicalize, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         job.0
             .canonicalize()
             .map(Self)
-            .map_err(|error| Failure::message(error.to_string()))
+            .map_err(|error| Failure::from(error.to_string()))
     }
 }
 
@@ -70,25 +70,25 @@ impl TryFrom<(ReadDirectory, CancelToken)> for Payload<Vec<(PathBuf, Metadata)>>
 
     fn try_from((job, cancel): (ReadDirectory, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
-        let entries = fs::read_dir(&job.0).map_err(|error| Failure::message(error.to_string()))?;
+        let entries = fs::read_dir(&job.0).map_err(|error| Failure::from(error.to_string()))?;
         let mut observed = Vec::new();
         for entry in entries {
             if cancel.is_canceled() {
-                return Err(Failure::message("Storage IO canceled"));
+                return Err(Failure::from("Storage IO canceled"));
             }
             if observed.len() >= MAX_DIRECTORY_ENTRIES {
-                return Err(Failure::message(format!(
+                return Err(Failure::from(format!(
                     "Storage directory {} exceeds {} entries",
                     job.0.display(),
                     MAX_DIRECTORY_ENTRIES
                 )));
             }
-            let entry = entry.map_err(|error| Failure::message(error.to_string()))?;
+            let entry = entry.map_err(|error| Failure::from(error.to_string()))?;
             let path = entry.path();
             let metadata =
-                fs::symlink_metadata(&path).map_err(|error| Failure::message(error.to_string()))?;
+                fs::symlink_metadata(&path).map_err(|error| Failure::from(error.to_string()))?;
             observed.push((path, metadata));
         }
         Ok(Self(observed))
@@ -118,7 +118,7 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
 
     fn try_from((job, cancel): (ReadDirectoryBatch, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         let mut reader = match job.cursor {
             Some(cursor) => match cursor.try_recv() {
@@ -131,24 +131,24 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
                     }));
                 }
             },
-            None => fs::read_dir(&job.path).map_err(|error| Failure::message(error.to_string()))?,
+            None => fs::read_dir(&job.path).map_err(|error| Failure::from(error.to_string()))?,
         };
         let target = job.batch.max(1);
         let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
         while observed.len() < target {
             if cancel.is_canceled() {
-                return Err(Failure::message("Storage IO canceled"));
+                return Err(Failure::from("Storage IO canceled"));
             }
             match reader.next() {
                 Some(Ok(entry)) => {
                     let path = entry.path();
                     let metadata = fs::symlink_metadata(&path)
-                        .map_err(|error| Failure::message(error.to_string()))?;
+                        .map_err(|error| Failure::from(error.to_string()))?;
                     observed.push((path, metadata));
                 }
                 Some(Err(error)) => {
-                    return Err(Failure::message(error.to_string()));
+                    return Err(Failure::from(error.to_string()));
                 }
                 None => {
                     eof = true;
@@ -181,27 +181,27 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
 
     fn try_from((job, cancel): (ReadFile, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = crate::platform::Nonblock::from(&mut options);
         let file = options
             .open(job.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !file
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .is_file()
         {
-            return Err(Failure::message("Storage input must be a regular file"));
+            return Err(Failure::from("Storage input must be a regular file"));
         }
         let mut bytes = Vec::new();
         file.take(1024 * 1024 + 1)
             .read_to_end(&mut bytes)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if bytes.len() > 1024 * 1024 {
-            return Err(Failure::message("Storage metadata exceeds 1 MiB"));
+            return Err(Failure::from("Storage metadata exceeds 1 MiB"));
         }
         Ok(Self(bytes))
     }
@@ -217,18 +217,18 @@ impl TryFrom<(Open, CancelToken)> for Payload<Arc<File>> {
 
     fn try_from((job, cancel): (Open, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         let file = job
             .1
             .open(job.0)
-            .map_err(|error| Failure::message(error.to_string()))?;
+            .map_err(|error| Failure::from(error.to_string()))?;
         if !file
             .metadata()
-            .map_err(|error| Failure::message(error.to_string()))?
+            .map_err(|error| Failure::from(error.to_string()))?
             .is_file()
         {
-            return Err(Failure::message("Cargo lock must be a regular file"));
+            return Err(Failure::from("Cargo lock must be a regular file"));
         }
         Ok(Self(Arc::new(file)))
     }
@@ -248,7 +248,7 @@ impl TryFrom<(Remove, CancelToken)> for Payload<()> {
 
     fn try_from((job, cancel): (Remove, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         let _lock = job.lock;
         let result = if job.directory {
@@ -258,7 +258,7 @@ impl TryFrom<(Remove, CancelToken)> for Payload<()> {
         };
         result
             .map(Self)
-            .map_err(|error| Failure::message(error.to_string()))
+            .map_err(|error| Failure::from(error.to_string()))
     }
 }
 
@@ -277,15 +277,13 @@ impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
 
     fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
-            return Err(Failure::message("Storage IO canceled"));
+            return Err(Failure::from("Storage IO canceled"));
         }
         let mut command = job.environment.command(job.program, &job.directory);
         command.args(job.arguments);
-        Execution::new(command)
-            .with_cancel(&cancel)
-            .output_any(None)
+        Output::try_from(Execution::from((command, &cancel, false)))
             .map(Self)
-            .map_err(Failure::from_error)
+            .map_err(Failure::from)
     }
 }
 

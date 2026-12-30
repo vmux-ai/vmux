@@ -59,7 +59,7 @@ fn create_keychain(
         else {
             continue;
         };
-        let path = directory.0.path().join("signing.keychain-db");
+        let path = directory.0.path.join("signing.keychain-db");
         let result = (|| -> crate::Result<Vec<OsString>> {
             match *phase {
                 Phase::KeychainCreate => {
@@ -69,9 +69,9 @@ fn create_keychain(
                     settings.0.required("APPLE_SIGNING_IDENTITY")?;
                     commands.spawn(IoRequest::from((
                         entity,
-                        Purpose::new(PurposeKind::Provision),
+                        Purpose::from(PurposeKind::Provision),
                         Write {
-                            path: directory.0.path().join("cert.p12"),
+                            path: directory.0.path.join("cert.p12"),
                             bytes: certificate,
                             mode: 0o600,
                         },
@@ -102,9 +102,9 @@ fn create_keychain(
                 commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
-                        Purpose::new(PurposeKind::Identity)
+                        Purpose::from(PurposeKind::Identity)
                     } else {
-                        Purpose::new(PurposeKind::Provision)
+                        Purpose::from(PurposeKind::Provision)
                     },
                     checkout,
                     settings,
@@ -115,7 +115,7 @@ fn create_keychain(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }
@@ -141,7 +141,7 @@ fn configure_keychain(
         else {
             continue;
         };
-        let path = directory.0.path().join("signing.keychain-db");
+        let path = directory.0.path.join("signing.keychain-db");
         let result = (|| -> crate::Result<Vec<OsString>> {
             match *phase {
                 Phase::KeychainUnlock => {
@@ -157,7 +157,7 @@ fn configure_keychain(
                     *phase = Phase::KeychainPartition;
                     Ok(vec![
                         "import".into(),
-                        directory.0.path().join("cert.p12").into_os_string(),
+                        directory.0.path.join("cert.p12").into_os_string(),
                         "-P".into(),
                         settings
                             .0
@@ -189,9 +189,9 @@ fn configure_keychain(
                 commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
-                        Purpose::new(PurposeKind::Identity)
+                        Purpose::from(PurposeKind::Identity)
                     } else {
-                        Purpose::new(PurposeKind::Provision)
+                        Purpose::from(PurposeKind::Provision)
                     },
                     checkout,
                     settings,
@@ -202,7 +202,7 @@ fn configure_keychain(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }
@@ -227,7 +227,7 @@ fn activate_keychain(
         else {
             continue;
         };
-        let path = directory.0.path().join("signing.keychain-db");
+        let path = directory.0.path.join("signing.keychain-db");
         let result: crate::Result<Vec<OsString>> = {
             match *phase {
                 Phase::KeychainActivate => {
@@ -259,9 +259,9 @@ fn activate_keychain(
                 commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
-                        Purpose::new(PurposeKind::Identity)
+                        Purpose::from(PurposeKind::Identity)
                     } else {
-                        Purpose::new(PurposeKind::Provision)
+                        Purpose::from(PurposeKind::Provision)
                     },
                     checkout,
                     settings,
@@ -272,7 +272,7 @@ fn activate_keychain(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }
@@ -297,7 +297,7 @@ fn confirm_keychain(
         else {
             continue;
         };
-        let path = directory.0.path().join("signing.keychain-db");
+        let path = directory.0.path.join("signing.keychain-db");
         let result: crate::Result<Vec<OsString>> = {
             if *phase == Phase::KeychainIdentity {
                 *phase = Phase::KeychainConfirm;
@@ -325,7 +325,7 @@ fn confirm_keychain(
                 if !String::from_utf8_lossy(&output.0.stdout).contains(&format!("\"{identity}\"")) {
                     commands
                         .entity(entity)
-                        .insert(super::state::Failed(Failure::message(
+                        .insert(super::state::Failed(Failure::from(
                             "APPLE_SIGNING_IDENTITY does not match the imported identity",
                         )));
                 } else {
@@ -348,9 +348,9 @@ fn confirm_keychain(
                 commands.spawn(CaptureRequest::from((
                     entity,
                     if *phase == Phase::KeychainConfirm {
-                        Purpose::new(PurposeKind::Identity)
+                        Purpose::from(PurposeKind::Identity)
                     } else {
-                        Purpose::new(PurposeKind::Provision)
+                        Purpose::from(PurposeKind::Provision)
                     },
                     checkout,
                     settings,
@@ -361,7 +361,7 @@ fn confirm_keychain(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(super::state::Failed(Failure::from_error(error)));
+                    .insert(super::state::Failed(Failure::from(error)));
             }
         }
     }

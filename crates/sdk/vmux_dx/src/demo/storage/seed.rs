@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -59,204 +60,233 @@ const DIFF_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-pub(super) struct WorkspaceSeeder(pub(super) PathBuf);
+const PULSE_SQL: &str = concat!(
+    "CREATE TABLE service_metrics (\n",
+    "  service TEXT NOT NULL,\n",
+    "  region TEXT NOT NULL,\n",
+    "  p95_ms INTEGER NOT NULL,\n",
+    "  rps INTEGER NOT NULL,\n",
+    "  error_rate TEXT NOT NULL,\n",
+    "  status TEXT NOT NULL\n",
+    ");\n",
+    "INSERT INTO service_metrics VALUES\n",
+    "  ('billing-worker', 'us-east-1', 61, 420, '0.14%', 'degraded'),\n",
+    "  ('webhook-relay', 'ap-northeast-1', 44, 680, '0.04%', 'healthy'),\n",
+    "  ('checkout-api', 'us-east-1', 38, 1290, '0.03%', 'healthy'),\n",
+    "  ('invoice-pdf', 'eu-west-1', 31, 210, '0.02%', 'healthy'),\n",
+    "  ('auth-gateway', 'eu-west-1', 24, 3410, '0.01%', 'healthy'),\n",
+    "  ('pulse-api', 'eu-west-1', 18, 4820, '0.02%', 'healthy'),\n",
+    "  ('search-index', 'eu-west-1', 15, 1950, '0.00%', 'healthy'),\n",
+    "  ('token-issuer', 'us-west-2', 12, 2740, '0.00%', 'healthy'),\n",
+    "  ('edge-proxy', 'eu-central-1', 9, 8120, '0.01%', 'healthy'),\n",
+    "  ('cache-shard-01', 'eu-west-1', 4, 9640, '0.00%', 'healthy');\n",
+    "CREATE TABLE deployments (\n",
+    "  id INTEGER PRIMARY KEY,\n",
+    "  service TEXT NOT NULL,\n",
+    "  sha TEXT NOT NULL,\n",
+    "  region TEXT NOT NULL,\n",
+    "  deployed_at TEXT NOT NULL\n",
+    ");\n",
+    "INSERT INTO deployments VALUES\n",
+    "  (1, 'pulse-api', '9f4a21c', 'eu-west-1', '2026-12-13 18:10'),\n",
+    "  (2, 'billing-worker', '7c81e04', 'us-east-1', '2026-12-13 17:45'),\n",
+    "  (3, 'auth-gateway', '3b20d91', 'eu-west-1', '2026-12-13 16:30');\n",
+);
 
-impl WorkspaceSeeder {
-    pub(super) fn seed_git_workspace(&self) -> Result<()> {
-        let repo_dir = &self.0;
-        let _ = fs::remove_dir_all(repo_dir);
-        fs::create_dir_all(repo_dir.join("src"))?;
-        fs::create_dir_all(repo_dir.join("tests"))?;
-        fs::create_dir_all(repo_dir.join(".vmux/workflows"))?;
-        for (rel, body) in INITIAL_FILES {
-            vmux_path::AtomicFile::write_with_mode(repo_dir.join(rel), body.as_bytes(), 0o644)?;
-        }
-        Self::git(repo_dir, &["init", "-b", "main"])?;
-        Self::git(repo_dir, &["config", "user.name", "Gregor"])?;
-        Self::git(repo_dir, &["config", "user.email", "gregor@vmux.ai"])?;
-        Self::git(repo_dir, &["add", "."])?;
-        Self::git(
-            repo_dir,
-            &["commit", "-m", "feat: bootstrap pulse-api router and cache"],
-        )?;
-        if let Some(parent) = repo_dir.parent() {
-            let wt_dir = parent.join("pulse-api-retry");
-            let _ = fs::remove_dir_all(&wt_dir);
-            let wt_arg = wt_dir.display().to_string();
-            Self::git(
-                repo_dir,
-                &[
-                    "worktree",
-                    "add",
-                    "-b",
-                    "feat/retry-policy",
-                    &wt_arg,
-                    "main",
-                ],
-            )?;
-        }
-        for (rel, body) in DIFF_FILES {
-            vmux_path::AtomicFile::write_with_mode(repo_dir.join(rel), body.as_bytes(), 0o644)?;
-        }
-        let _ = Command::new("cargo")
-            .args(["test", "--no-run", "--quiet"])
-            .current_dir(repo_dir)
-            .status();
-        self.seed_sqlite()?;
-        Ok(())
-    }
+pub(super) enum WorkspaceSeeder<'a> {
+    GitWorkspace(&'a Path),
+    Sqlite(&'a Path),
+    Git(&'a Path, &'a [&'a str]),
+}
 
-    fn seed_sqlite(&self) -> Result<()> {
-        let data_dir = self.0.join("data");
-        fs::create_dir_all(&data_dir)?;
-        let db_path = data_dir.join("pulse.sqlite");
-        let _ = fs::remove_file(&db_path);
-        let sql = concat!(
-            "CREATE TABLE service_metrics (\n",
-            "  service TEXT NOT NULL,\n",
-            "  region TEXT NOT NULL,\n",
-            "  p95_ms INTEGER NOT NULL,\n",
-            "  rps INTEGER NOT NULL,\n",
-            "  error_rate TEXT NOT NULL,\n",
-            "  status TEXT NOT NULL\n",
-            ");\n",
-            "INSERT INTO service_metrics VALUES\n",
-            "  ('billing-worker', 'us-east-1', 61, 420, '0.14%', 'degraded'),\n",
-            "  ('webhook-relay', 'ap-northeast-1', 44, 680, '0.04%', 'healthy'),\n",
-            "  ('checkout-api', 'us-east-1', 38, 1290, '0.03%', 'healthy'),\n",
-            "  ('invoice-pdf', 'eu-west-1', 31, 210, '0.02%', 'healthy'),\n",
-            "  ('auth-gateway', 'eu-west-1', 24, 3410, '0.01%', 'healthy'),\n",
-            "  ('pulse-api', 'eu-west-1', 18, 4820, '0.02%', 'healthy'),\n",
-            "  ('search-index', 'eu-west-1', 15, 1950, '0.00%', 'healthy'),\n",
-            "  ('token-issuer', 'us-west-2', 12, 2740, '0.00%', 'healthy'),\n",
-            "  ('edge-proxy', 'eu-central-1', 9, 8120, '0.01%', 'healthy'),\n",
-            "  ('cache-shard-01', 'eu-west-1', 4, 9640, '0.00%', 'healthy');\n",
-            "CREATE TABLE deployments (\n",
-            "  id INTEGER PRIMARY KEY,\n",
-            "  service TEXT NOT NULL,\n",
-            "  sha TEXT NOT NULL,\n",
-            "  region TEXT NOT NULL,\n",
-            "  deployed_at TEXT NOT NULL\n",
-            ");\n",
-            "INSERT INTO deployments VALUES\n",
-            "  (1, 'pulse-api', '9f4a21c', 'eu-west-1', '2026-12-13 18:10'),\n",
-            "  (2, 'billing-worker', '7c81e04', 'us-east-1', '2026-12-13 17:45'),\n",
-            "  (3, 'auth-gateway', '3b20d91', 'eu-west-1', '2026-12-13 16:30');\n",
-        );
-        let out = Command::new("sqlite3").arg(&db_path).arg(sql).output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("sqlite3 seed failed: {}", err.trim()).into());
-        }
-        Ok(())
-    }
+impl TryFrom<WorkspaceSeeder<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn git(dir: &Path, args: &[&str]) -> Result<()> {
-        let out = Command::new("git").args(args).current_dir(dir).output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("git {} failed: {}", args.join(" "), err.trim()).into());
+    fn try_from(seeder: WorkspaceSeeder<'_>) -> Result<Self> {
+        match seeder {
+            WorkspaceSeeder::GitWorkspace(repo_dir) => {
+                let _ = fs::remove_dir_all(repo_dir);
+                for sub in ["src", "tests", ".vmux/workflows"] {
+                    fs::create_dir_all(repo_dir.join(sub))?;
+                }
+                for (rel, body) in INITIAL_FILES {
+                    vmux_path::AtomicFile::write_with_mode(
+                        repo_dir.join(rel),
+                        body.as_bytes(),
+                        0o644,
+                    )?;
+                }
+                for args in [
+                    &["init", "-b", "main"][..],
+                    &["config", "user.name", "Gregor"],
+                    &["config", "user.email", "gregor@vmux.ai"],
+                    &["add", "."],
+                    &["commit", "-m", "feat: bootstrap pulse-api router and cache"],
+                ] {
+                    Self::try_from(WorkspaceSeeder::Git(repo_dir, args))?;
+                }
+                if let Some(parent) = repo_dir.parent() {
+                    let wt_dir = parent.join("pulse-api-retry");
+                    let _ = fs::remove_dir_all(&wt_dir);
+                    let wt_arg = wt_dir.display().to_string();
+                    Self::try_from(WorkspaceSeeder::Git(
+                        repo_dir,
+                        &[
+                            "worktree",
+                            "add",
+                            "-b",
+                            "feat/retry-policy",
+                            &wt_arg,
+                            "main",
+                        ],
+                    ))?;
+                }
+                for (rel, body) in DIFF_FILES {
+                    vmux_path::AtomicFile::write_with_mode(
+                        repo_dir.join(rel),
+                        body.as_bytes(),
+                        0o644,
+                    )?;
+                }
+                let _ = Command::new("cargo")
+                    .args(["test", "--no-run", "--quiet"])
+                    .current_dir(repo_dir)
+                    .status();
+                Self::try_from(WorkspaceSeeder::Sqlite(repo_dir))
+            }
+            WorkspaceSeeder::Sqlite(repo_dir) => {
+                let data_dir = repo_dir.join("data");
+                fs::create_dir_all(&data_dir)?;
+                let db_path = data_dir.join("pulse.sqlite");
+                let _ = fs::remove_file(&db_path);
+                let out = Command::new("sqlite3")
+                    .arg(&db_path)
+                    .arg(PULSE_SQL)
+                    .output()?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    return Err(format!("sqlite3 seed failed: {}", err.trim()).into());
+                }
+                Ok(())
+            }
+            WorkspaceSeeder::Git(dir, args) => {
+                let out = Command::new("git").args(args).current_dir(dir).output()?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    return Err(format!("git {} failed: {}", args.join(" "), err.trim()).into());
+                }
+                Ok(())
+            }
         }
-        Ok(())
     }
 }
 
-pub(super) struct DataDirSeeder(pub(super) PathBuf);
+pub(super) enum DataDirSeeder<'a> {
+    Extensions(&'a Path, &'a str),
+    Vault(&'a Path),
+}
 
-impl DataDirSeeder {
-    pub(super) fn seed_extensions(&self, profile: &str) -> Result<()> {
-        let ext_dir = self.0.join("test/extensions");
-        let mut entries = Vec::with_capacity(DEMO_EXTENSIONS.len());
-        for &(id, name, version, enabled, permissions, host_permissions) in DEMO_EXTENSIONS {
-            let source_dir = ext_dir
-                .join("packages")
-                .join(id)
-                .join(version)
-                .join("source");
-            fs::create_dir_all(&source_dir)?;
-            let manifest = serde_json::json!({
-                "manifest_version": 3,
-                "name": name,
-                "version": version,
-                "permissions": permissions,
-                "host_permissions": host_permissions,
-                "background": { "service_worker": "bg.js" }
-            });
-            vmux_path::AtomicFile::write_encoded_with_mode(
-                source_dir.join("manifest.json"),
-                &manifest,
-                0o644,
-                serde_json::to_string_pretty,
-            )?;
-            vmux_path::AtomicFile::write_with_mode(source_dir.join("bg.js"), b"\n", 0o644)?;
-            let mut profile_enabled = serde_json::Map::new();
-            profile_enabled.insert(profile.to_owned(), serde_json::json!(enabled));
-            let mut approved_grants = serde_json::Map::new();
-            if enabled {
-                approved_grants.insert(
-                    profile.to_owned(),
-                    serde_json::json!({ "permissions": permissions, "host_permissions": host_permissions }),
-                );
+impl TryFrom<DataDirSeeder<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(seeder: DataDirSeeder<'_>) -> Result<Self> {
+        match seeder {
+            DataDirSeeder::Extensions(data_dir, profile) => {
+                let ext_dir = data_dir.join("test/extensions");
+                let mut entries = Vec::with_capacity(DEMO_EXTENSIONS.len());
+                for &(id, name, version, enabled, permissions, host_permissions) in DEMO_EXTENSIONS
+                {
+                    let source_dir = ext_dir
+                        .join("packages")
+                        .join(id)
+                        .join(version)
+                        .join("source");
+                    fs::create_dir_all(&source_dir)?;
+                    let manifest = serde_json::json!({
+                        "manifest_version": 3,
+                        "name": name,
+                        "version": version,
+                        "permissions": permissions,
+                        "host_permissions": host_permissions,
+                        "background": { "service_worker": "bg.js" }
+                    });
+                    vmux_path::AtomicFile::write_encoded_with_mode(
+                        source_dir.join("manifest.json"),
+                        &manifest,
+                        0o644,
+                        serde_json::to_string_pretty,
+                    )?;
+                    vmux_path::AtomicFile::write_with_mode(source_dir.join("bg.js"), b"\n", 0o644)?;
+                    let mut profile_enabled = serde_json::Map::new();
+                    profile_enabled.insert(profile.to_owned(), serde_json::json!(enabled));
+                    let mut approved_grants = serde_json::Map::new();
+                    if enabled {
+                        approved_grants.insert(
+                            profile.to_owned(),
+                            serde_json::json!({ "permissions": permissions, "host_permissions": host_permissions }),
+                        );
+                    }
+                    entries.push(serde_json::json!({
+                        "id": id,
+                        "name": name,
+                        "version": version,
+                        "popup": null,
+                        "icon": null,
+                        "enabled": false,
+                        "profile_enabled": profile_enabled,
+                        "profile_pinned": {},
+                        "permissions": permissions,
+                        "optional_permissions": [],
+                        "host_permissions": host_permissions,
+                        "optional_host_permissions": [],
+                        "approved_grants": approved_grants,
+                        "source_hash": "",
+                        "public_key_b64": null
+                    }));
+                }
+                let index_rel = STORAGE_CATALOG
+                    .iter()
+                    .find(|entry| entry.id == "extensions_index")
+                    .map(|entry| entry.relative_path)
+                    .ok_or("missing extensions_index storage catalog entry")?;
+                let index_path = data_dir.join("test").join(index_rel);
+                let index = serde_json::json!({ "version": 3, "entries": entries });
+                vmux_path::AtomicFile::write_encoded_with_mode(
+                    index_path,
+                    &index,
+                    0o644,
+                    serde_json::to_string_pretty,
+                )?;
+                Ok(())
             }
-            entries.push(serde_json::json!({
-                "id": id,
-                "name": name,
-                "version": version,
-                "popup": null,
-                "icon": null,
-                "enabled": false,
-                "profile_enabled": profile_enabled,
-                "profile_pinned": {},
-                "permissions": permissions,
-                "optional_permissions": [],
-                "host_permissions": host_permissions,
-                "optional_host_permissions": [],
-                "approved_grants": approved_grants,
-                "source_hash": "",
-                "public_key_b64": null
-            }));
+            DataDirSeeder::Vault(data_dir) => {
+                let vault_dir = data_dir.join("test/vault");
+                let _ = fs::remove_dir_all(&vault_dir);
+                fs::create_dir_all(&vault_dir)?;
+                let manifest = "(\n    version: 3,\n    cipher: \"AES-256-GCM\",\n    vault_id: \"demo-vault-01\",\n    index: \"index.enc\",\n)\n";
+                vmux_path::AtomicFile::write_with_mode(
+                    vault_dir.join("vault.ron"),
+                    manifest.as_bytes(),
+                    0o644,
+                )?;
+                for args in [
+                    &["init", "-b", "main"][..],
+                    &["config", "user.name", "Gregor"],
+                    &["config", "user.email", "gregor@vmux.ai"],
+                    &[
+                        "remote",
+                        "add",
+                        "origin",
+                        "https://github.com/gregor-dev/vmux-vault.git",
+                    ],
+                    &["add", "vault.ron"],
+                    &["commit", "-m", "chore: initialize vault"],
+                ] {
+                    Self::try_from(WorkspaceSeeder::Git(&vault_dir, args))?;
+                }
+                Ok(())
+            }
         }
-        let index_rel = STORAGE_CATALOG
-            .iter()
-            .find(|entry| entry.id == "extensions_index")
-            .map(|entry| entry.relative_path)
-            .ok_or("missing extensions_index storage catalog entry")?;
-        let index_path = self.0.join("test").join(index_rel);
-        let index = serde_json::json!({ "version": 3, "entries": entries });
-        vmux_path::AtomicFile::write_encoded_with_mode(
-            index_path,
-            &index,
-            0o644,
-            serde_json::to_string_pretty,
-        )?;
-        Ok(())
-    }
-
-    pub(super) fn seed_vault(&self) -> Result<()> {
-        let vault_dir = self.0.join("test/vault");
-        let _ = fs::remove_dir_all(&vault_dir);
-        fs::create_dir_all(&vault_dir)?;
-        WorkspaceSeeder::git(&vault_dir, &["init", "-b", "main"])?;
-        WorkspaceSeeder::git(&vault_dir, &["config", "user.name", "Gregor"])?;
-        WorkspaceSeeder::git(&vault_dir, &["config", "user.email", "gregor@vmux.ai"])?;
-        WorkspaceSeeder::git(
-            &vault_dir,
-            &[
-                "remote",
-                "add",
-                "origin",
-                "https://github.com/gregor-dev/vmux-vault.git",
-            ],
-        )?;
-        let manifest = "(\n    version: 3,\n    cipher: \"AES-256-GCM\",\n    vault_id: \"demo-vault-01\",\n    index: \"index.enc\",\n)\n";
-        vmux_path::AtomicFile::write_with_mode(
-            vault_dir.join("vault.ron"),
-            manifest.as_bytes(),
-            0o644,
-        )?;
-        WorkspaceSeeder::git(&vault_dir, &["add", "vault.ron"])?;
-        WorkspaceSeeder::git(&vault_dir, &["commit", "-m", "chore: initialize vault"])?;
-        Ok(())
     }
 }
 
@@ -265,11 +295,13 @@ pub(super) struct AgentHomeSeeder {
     pub(super) agent_home: PathBuf,
 }
 
-impl AgentHomeSeeder {
-    pub(super) fn seed(&self) -> Result<()> {
-        let claude_dst = self.agent_home.join(".claude");
-        let codex_dst = self.agent_home.join(".codex");
-        let vibe_dst = self.agent_home.join(".vibe");
+impl TryFrom<&AgentHomeSeeder> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(seeder: &AgentHomeSeeder) -> Result<Self> {
+        let claude_dst = seeder.agent_home.join(".claude");
+        let codex_dst = seeder.agent_home.join(".codex");
+        let vibe_dst = seeder.agent_home.join(".vibe");
         fs::create_dir_all(&claude_dst)?;
         fs::create_dir_all(&codex_dst)?;
         fs::create_dir_all(&vibe_dst)?;
@@ -289,11 +321,11 @@ impl AgentHomeSeeder {
             english_rules,
             0o644,
         );
-        let claude_creds = self.home_dir.join(".claude/.credentials.json");
+        let claude_creds = seeder.home_dir.join(".claude/.credentials.json");
         if claude_creds.is_file() {
             let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
         }
-        let claude_settings = self.home_dir.join(".claude/settings.json");
+        let claude_settings = seeder.home_dir.join(".claude/settings.json");
         if let Ok(raw) =
             vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
             && let Some(cleaned) = Option::<String>::from(CleanClaudeSettings(&raw))
@@ -304,11 +336,11 @@ impl AgentHomeSeeder {
                 0o644,
             );
         }
-        let codex_auth = self.home_dir.join(".codex/auth.json");
+        let codex_auth = seeder.home_dir.join(".codex/auth.json");
         if codex_auth.is_file() {
             let _ = fs::copy(&codex_auth, codex_dst.join("auth.json"));
         }
-        let codex_cfg = self.home_dir.join(".codex/config.toml");
+        let codex_cfg = seeder.home_dir.join(".codex/config.toml");
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 codex_dst.join("config.toml"),
@@ -316,11 +348,11 @@ impl AgentHomeSeeder {
                 0o644,
             );
         }
-        let vibe_env = self.home_dir.join(".vibe/.env");
+        let vibe_env = seeder.home_dir.join(".vibe/.env");
         if vibe_env.is_file() {
             let _ = fs::copy(&vibe_env, vibe_dst.join(".env"));
         }
-        let vibe_cfg = self.home_dir.join(".vibe/config.toml");
+        let vibe_cfg = seeder.home_dir.join(".vibe/config.toml");
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
             vmux_path::AtomicFile::write_with_mode(
                 vibe_dst.join("config.toml"),

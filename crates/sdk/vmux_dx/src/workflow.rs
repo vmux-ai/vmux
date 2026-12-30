@@ -19,7 +19,7 @@ use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
 use crate::storage::Storage;
-use crate::tui::progress_feed::ProgressFeed;
+use crate::tui::progress_feed::AnsiText;
 use crate::workflow_plan::{DiscoveredWorkflows, LoadedWorkflowDag};
 use crate::{
     Accepted, Attempt, ExecuteStep, ExecutionSet, IncomingFilter, IncomingRow, Parallel,
@@ -115,8 +115,8 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
             }
         };
         let environment = Environment::current();
-        let storage = match Policy::configured(&environment) {
-            Ok(policy) => Storage::new(policy),
+        let storage = match Policy::try_from(&environment) {
+            Ok(policy) => Storage::from(policy),
             Err(error) => {
                 commands
                     .entity(entity)
@@ -199,15 +199,14 @@ fn execute_step(
                 for (key, value) in &env_pairs {
                     command.env(key, value);
                 }
-                match Execution::new(command).run() {
+                match <()>::try_from(Execution::from(command)) {
                     Ok(()) => Ok(()),
                     Err(error)
                         if continue_on_error
                             && crate::platform::SignalPending::from(()).0.is_none() =>
                     {
-                        ProgressFeed::global().push_recent_log(&format!(
-                            "! step failed (continue-on-error): {error}"
-                        ));
+                        let () =
+                            AnsiText(&format!("! step failed (continue-on-error): {error}")).into();
                         Ok(())
                     }
                     Err(error) => Err(error),

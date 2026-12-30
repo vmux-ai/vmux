@@ -156,7 +156,7 @@ fn start_internal(
                 },
             }),
             "verify-web-bundle" => {
-                let default_dir = DxProjectConfig::load(&checkout.root)
+                let default_dir = DxProjectConfig::try_from(&checkout.root)
                     .ok()
                     .and_then(|config| config.packaging.and_then(|pkg| pkg.web_bundle_dir))
                     .unwrap_or_else(|| "dist".into());

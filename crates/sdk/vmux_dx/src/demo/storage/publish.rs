@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,8 +63,10 @@ pub(crate) struct R2EnvDefaults<'a> {
     pub(crate) media_base_url: &'a str,
 }
 
-impl R2EnvDefaults<'_> {
-    pub(crate) fn load_credentials(&self, env_config: &DemoEnvConfig) -> Result<R2Credentials> {
+impl TryFrom<(&R2EnvDefaults<'_>, &DemoEnvConfig)> for R2Credentials {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((defaults, env_config): (&R2EnvDefaults<'_>, &DemoEnvConfig)) -> Result<Self> {
         let account_id = env_config
             .r2_account_id
             .as_deref()
@@ -81,16 +84,16 @@ impl R2EnvDefaults<'_> {
             .r2_bucket
             .as_deref()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or(self.bucket);
+            .unwrap_or(defaults.bucket);
         let media_base_url = env_config
             .media_base_url
             .as_deref()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or(self.media_base_url);
+            .unwrap_or(defaults.media_base_url);
         if bucket.trim().is_empty() || media_base_url.trim().is_empty() {
             return Err("R2 bucket and media_base_url must be configured".into());
         }
-        Ok(R2Credentials {
+        Ok(Self {
             account_id: account_id.trim().to_owned(),
             bucket: bucket.trim().to_owned(),
             access_key_id: access_key_id.trim().to_owned(),
@@ -100,19 +103,24 @@ impl R2EnvDefaults<'_> {
     }
 }
 
-pub(crate) struct PublishStore(PathBuf);
+pub(crate) struct PublishStore<'a> {
+    pub(crate) demos_ron_path: &'a Path,
+    pub(crate) manifest_path: &'a Path,
+    pub(crate) creds: &'a R2Credentials,
+    pub(crate) fingerprints: &'a BTreeMap<String, String>,
+}
 
-impl PublishStore {
-    pub(crate) fn new(demos_ron_path: impl Into<PathBuf>) -> Self {
-        Self(demos_ron_path.into())
-    }
+impl TryFrom<PublishStore<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn publish_manifest(
-        &self,
-        manifest_path: &Path,
-        creds: &R2Credentials,
-        fingerprints: &BTreeMap<String, String>,
-    ) -> Result<()> {
+    fn try_from(
+        PublishStore {
+            demos_ron_path,
+            manifest_path,
+            creds,
+            fingerprints,
+        }: PublishStore<'_>,
+    ) -> Result<Self> {
         let mut entries: Vec<RecordedDemo> =
             vmux_path::BoundedFile::read_decoded_str(manifest_path, 4 * 1024 * 1024, |raw| {
                 serde_json::from_str(raw)
@@ -126,59 +134,89 @@ impl PublishStore {
             }
         }
         let base_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
-        let client = R2ObjectClient(creds.media_base_url.clone());
         for entry in &entries {
-            let local_mp4 = base_dir.join(format!("{}.mp4", entry.slug));
-            let mp4 = if local_mp4.is_file() {
-                local_mp4
-            } else {
-                PathBuf::from(&entry.mp4_path)
+            let resolve = |ext: &str, fallback: &str| {
+                let local = base_dir.join(format!("{}.{ext}", entry.slug));
+                if local.is_file() {
+                    local
+                } else {
+                    PathBuf::from(fallback)
+                }
             };
-            let local_jpg = base_dir.join(format!("{}.jpg", entry.slug));
-            let jpg = if local_jpg.is_file() {
-                local_jpg
-            } else {
-                PathBuf::from(&entry.poster_path)
-            };
-            let mp4_bytes = vmux_path::BoundedFile::read_regular(&mp4, 256 * 1024 * 1024)?;
-            let mp4_sha = String::from(Sha256Hex(&mp4_bytes));
-            if !entry.mp4_sha256.is_empty() && mp4_sha != entry.mp4_sha256 {
-                return Err(format!(
-                    "[{}] sha256 mismatch: manifest={} file={}",
-                    entry.slug, entry.mp4_sha256, mp4_sha
-                )
-                .into());
+            let (mp4, jpg) = (
+                resolve("mp4", &entry.mp4_path),
+                resolve("jpg", &entry.poster_path),
+            );
+            let assets = [
+                (
+                    &mp4,
+                    entry.r2_key.as_str(),
+                    "video/mp4",
+                    256 * 1024 * 1024,
+                    entry.mp4_sha256.as_str(),
+                ),
+                (
+                    &jpg,
+                    entry.poster_r2_key.as_str(),
+                    "image/jpeg",
+                    32 * 1024 * 1024,
+                    "",
+                ),
+            ];
+            for (file, key, content_type, limit, expected_sha) in assets {
+                let bytes = vmux_path::BoundedFile::read_regular(file, limit)?;
+                let sha256 = String::from(Sha256Hex(&bytes));
+                if !expected_sha.is_empty() && sha256 != expected_sha {
+                    return Err(format!(
+                        "[{}] sha256 mismatch: manifest={expected_sha} file={sha256}",
+                        entry.slug
+                    )
+                    .into());
+                }
+                Self::try_from(R2ObjectClient::Upload {
+                    creds,
+                    file,
+                    key,
+                    content_type,
+                    sha256: &sha256,
+                })?;
+                Self::try_from(R2ObjectClient::Verify {
+                    base_url: &creds.media_base_url,
+                    key,
+                    expected_type: content_type,
+                })?;
             }
-            R2ObjectClient::upload(creds, &mp4, &entry.r2_key, "video/mp4", &mp4_sha)?;
-            let jpg_bytes = vmux_path::BoundedFile::read_regular(&jpg, 32 * 1024 * 1024)?;
-            let jpg_sha = String::from(Sha256Hex(&jpg_bytes));
-            R2ObjectClient::upload(creds, &jpg, &entry.poster_r2_key, "image/jpeg", &jpg_sha)?;
-            client.verify(&entry.r2_key, "video/mp4")?;
-            client.verify(&entry.poster_r2_key, "image/jpeg")?;
             println!(
                 "  [publish] {} -> {} & {} verified live",
                 entry.slug, entry.r2_key, entry.poster_r2_key
             );
         }
-        <()>::try_from(DemosRonSync {
-            path: &self.0,
+        Self::try_from(DemosRonSync {
+            path: demos_ron_path,
             manifest: &entries,
         })?;
         println!(
             "Published {} demo(s) to R2 and synced {}",
             entries.len(),
-            self.0.display()
+            demos_ron_path.display()
         );
         Ok(())
     }
+}
 
-    pub(crate) fn verify_cdn(&self) -> Result<()> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(&self.0, 4 * 1024 * 1024)?;
-        let manifest: DemoCdnManifest = raw.parse()?;
-        let client = R2ObjectClient(manifest.media_base_url.clone());
+impl TryFrom<&Path> for DemoCdnManifest {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(demos_ron_path: &Path) -> Result<Self> {
+        let raw = vmux_path::BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?;
+        let manifest: Self = raw.parse()?;
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {
-            if let Err(err) = client.verify(key, content_type) {
+            if let Err(err) = <()>::try_from(R2ObjectClient::Verify {
+                base_url: &manifest.media_base_url,
+                key,
+                expected_type: content_type,
+            }) {
                 failures.push(format!("{key}: {err}"));
             }
         }
@@ -195,76 +233,98 @@ impl PublishStore {
             manifest.assets.len(),
             manifest.media_base_url
         );
-        Ok(())
+        Ok(manifest)
     }
 }
 
-struct R2ObjectClient(String);
+enum R2ObjectClient<'a> {
+    Upload {
+        creds: &'a R2Credentials,
+        file: &'a Path,
+        key: &'a str,
+        content_type: &'a str,
+        sha256: &'a str,
+    },
+    Verify {
+        base_url: &'a str,
+        key: &'a str,
+        expected_type: &'a str,
+    },
+}
 
-impl R2ObjectClient {
-    fn upload(
-        creds: &R2Credentials,
-        file: &Path,
-        key: &str,
-        content_type: &str,
-        sha256: &str,
-    ) -> Result<()> {
-        let date_out = Command::new("date")
-            .args(["-u", "+%Y%m%dT%H%M%SZ"])
-            .output()?;
-        if !date_out.status.success() {
-            return Err("failed to read UTC timestamp via date -u".into());
-        }
-        let amz_date = String::from_utf8_lossy(&date_out.stdout).trim().to_owned();
-        let signed = SignedPut::from(SigV4Signer {
-            creds,
-            key,
-            content_type,
-            payload_sha256: sha256,
-            amz_date: &amz_date,
-        });
-        let mut cmd = Command::new("curl");
-        cmd.args(["-fsS", "-X", "PUT", &signed.url]);
-        for (name, value) in &signed.headers {
-            cmd.arg("-H").arg(format!("{name}: {value}"));
-        }
-        cmd.arg("--data-binary").arg(format!("@{}", file.display()));
-        let status = cmd.status()?;
-        if !status.success() {
-            return Err(format!("R2 upload failed for {key}").into());
-        }
-        Ok(())
-    }
+impl TryFrom<R2ObjectClient<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn verify(&self, key: &str, expected_type: &str) -> Result<()> {
-        let url = format!(
-            "{}/{}",
-            self.0.trim_end_matches('/'),
-            key.trim_start_matches('/')
-        );
-        let mut cmd = Command::new("curl");
-        cmd.args([
-            "-sS",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{http_code} %{content_type}",
-        ]);
-        if expected_type == "video/mp4" {
-            cmd.args(["-r", "0-1023"]);
-        } else {
-            cmd.arg("-I");
+    fn try_from(req: R2ObjectClient<'_>) -> Result<Self> {
+        match req {
+            R2ObjectClient::Upload {
+                creds,
+                file,
+                key,
+                content_type,
+                sha256,
+            } => {
+                let date_out = Command::new("date")
+                    .args(["-u", "+%Y%m%dT%H%M%SZ"])
+                    .output()?;
+                if !date_out.status.success() {
+                    return Err("failed to read UTC timestamp via date -u".into());
+                }
+                let amz_date = String::from_utf8_lossy(&date_out.stdout).trim().to_owned();
+                let signed = SignedPut::from(SigV4Signer {
+                    creds,
+                    key,
+                    content_type,
+                    payload_sha256: sha256,
+                    amz_date: &amz_date,
+                });
+                let mut cmd = Command::new("curl");
+                cmd.args(["-fsS", "-X", "PUT", &signed.url]);
+                for (name, value) in &signed.headers {
+                    cmd.arg("-H").arg(format!("{name}: {value}"));
+                }
+                cmd.arg("--data-binary").arg(format!("@{}", file.display()));
+                let status = cmd.status()?;
+                if !status.success() {
+                    return Err(format!("R2 upload failed for {key}").into());
+                }
+                Ok(())
+            }
+            R2ObjectClient::Verify {
+                base_url,
+                key,
+                expected_type,
+            } => {
+                let url = format!(
+                    "{}/{}",
+                    base_url.trim_end_matches('/'),
+                    key.trim_start_matches('/')
+                );
+                let mut cmd = Command::new("curl");
+                cmd.args([
+                    "-sS",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code} %{content_type}",
+                ]);
+                if expected_type == "video/mp4" {
+                    cmd.args(["-r", "0-1023"]);
+                } else {
+                    cmd.arg("-I");
+                }
+                cmd.arg(&url);
+                let output = cmd.output()?;
+                if !output.status.success() {
+                    return Err(format!("curl failed for {url}").into());
+                }
+                let summary = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+                let ok_code = summary.starts_with("200 ") || summary.starts_with("206 ");
+                if !ok_code || !summary.contains(expected_type) {
+                    return Err(format!("unexpected response '{summary}' for {url}").into());
+                }
+                Ok(())
+            }
         }
-        cmd.arg(&url);
-        let output = cmd.output()?;
-        if !output.status.success() {
-            return Err(format!("curl failed for {url}").into());
-        }
-        let summary = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        let ok_code = summary.starts_with("200 ") || summary.starts_with("206 ");
-        if !ok_code || !summary.contains(expected_type) {
-            return Err(format!("unexpected response '{summary}' for {url}").into());
-        }
-        Ok(())
     }
 }

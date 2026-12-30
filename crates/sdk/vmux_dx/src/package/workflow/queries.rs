@@ -59,7 +59,7 @@ impl From<(Entity, PathBuf, Vec<u8>)> for IoRequest<Write> {
     fn from((entity, path, bytes): (Entity, PathBuf, Vec<u8>)) -> Self {
         Self::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             Write {
                 path,
                 bytes,
@@ -73,7 +73,7 @@ impl From<(Entity, PathBuf, PathBuf)> for IoRequest<Copy> {
     fn from((entity, source, destination): (Entity, PathBuf, PathBuf)) -> Self {
         Self::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             Copy {
                 source,
                 destination,
@@ -112,7 +112,7 @@ impl From<(Entity, &Checkout, &Settings, PathBuf)> for IoRequest<Capture> {
     fn from((entity, checkout, settings, path): (Entity, &Checkout, &Settings, PathBuf)) -> Self {
         Self::from((
             entity,
-            Purpose::new(PurposeKind::Copy),
+            Purpose::from(PurposeKind::Copy),
             checkout,
             settings,
             "rm",

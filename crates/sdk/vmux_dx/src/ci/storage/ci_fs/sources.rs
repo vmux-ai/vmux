@@ -99,11 +99,10 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceFile {
         let parent = if parent.as_os_str().is_empty() {
             root.to_path_buf()
         } else {
-            Location {
+            PathBuf::try_from(&Location {
                 root: root.to_path_buf(),
                 relative: parent.into(),
-            }
-            .resolve()?
+            })?
         };
         let path = parent.join(relative.file_name().ok_or("Missing CI source filename")?);
         let metadata = match path.symlink_metadata() {
@@ -164,11 +163,10 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceDirectory {
     type Error = String;
 
     fn try_from((root, cancel, relative): (&Path, &CancelToken, &Path)) -> Result<Self, String> {
-        let path = Location {
+        let path = PathBuf::try_from(&Location {
             root: root.to_path_buf(),
             relative: relative.into(),
-        }
-        .resolve()?;
+        })?;
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
         for entry in ReadDir::try_from(path)
@@ -208,11 +206,10 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceEntries {
     type Error = String;
 
     fn try_from((root, cancel, relative): (&Path, &CancelToken, &Path)) -> Result<Self, String> {
-        let target = Location {
+        let target = PathBuf::try_from(&Location {
             root: root.to_path_buf(),
             relative: relative.into(),
-        }
-        .resolve()?;
+        })?;
         let mut queue = vec![target];
         let mut entries = Vec::new();
         while let Some(path) = queue.pop() {
@@ -222,14 +219,13 @@ impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceEntries {
             if !path.exists() {
                 continue;
             }
-            Location {
+            PathBuf::try_from(&Location {
                 root: root.to_path_buf(),
                 relative: path
                     .strip_prefix(root)
                     .map_err(|error| error.to_string())?
                     .into(),
-            }
-            .resolve()?;
+            })?;
             for entry in ReadDir::try_from(path)
                 .map_err(|error| error.to_string())?
                 .0

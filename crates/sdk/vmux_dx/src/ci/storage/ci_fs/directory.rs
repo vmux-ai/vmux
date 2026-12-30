@@ -1,5 +1,6 @@
 use std::fs;
 use std::io::{self, ErrorKind, Write};
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
@@ -14,7 +15,7 @@ impl TryFrom<(RemoveDirectory, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (RemoveDirectory, CancelToken)) -> Result<Self, String> {
-        let path = job.0.resolve()?;
+        let path = PathBuf::try_from(&job.0)?;
         match fs::remove_dir_all(path) {
             Ok(()) => Ok(Self(())),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(())),
@@ -30,7 +31,7 @@ impl TryFrom<(DirectoryProbe, CancelToken)> for Payload<Option<bool>> {
     type Error = String;
 
     fn try_from((job, _cancel): (DirectoryProbe, CancelToken)) -> Result<Self, String> {
-        let path = job.0.resolve()?;
+        let path = PathBuf::try_from(&job.0)?;
         match path.symlink_metadata() {
             Ok(metadata) => Ok(Self(Some(metadata.is_dir()))),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),

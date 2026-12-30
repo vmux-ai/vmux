@@ -108,12 +108,12 @@ fn capacity(
                         &mut *sequence,
                         entity,
                         None,
-                        CaptureOutput::new(
+                        CaptureOutput::from((
                             &settings.0,
                             &checkout.root,
                             "df".into(),
                             vec!["-Pk".into(), target.0.clone().into_os_string()],
-                        ),
+                        )),
                         CapacitySlot,
                     )));
                 } else if let Some(parent) = target.0.parent() {
@@ -129,7 +129,7 @@ fn capacity(
                 } else {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message("Cannot find target filesystem")));
+                        .insert(Failed(Failure::from("Cannot find target filesystem")));
                 }
             }
             CapacityPhase::Read => {
@@ -151,7 +151,7 @@ fn capacity(
                         commands.entity(entity).insert(Complete);
                     }
                     Some(_) => {
-                        commands.entity(entity).insert(Failed(Failure::message(format!(
+                        commands.entity(entity).insert(Failed(Failure::from(format!(
                             "Insufficient build space: need {} GiB free; stop unused apps/builds and run vmux cache clean --apply",
                             *minimum as f64 / crate::policy::GIB as f64,
                         ))));
@@ -159,7 +159,7 @@ fn capacity(
                     None => {
                         commands
                             .entity(entity)
-                            .insert(Failed(Failure::message("Invalid filesystem capacity")));
+                            .insert(Failed(Failure::from("Invalid filesystem capacity")));
                     }
                 }
             }
@@ -179,24 +179,24 @@ fn clear_start(
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
-        let Ok(config) = DxProjectConfig::load(&checkout.root).map_err(|error| {
+        let Ok(config) = DxProjectConfig::try_from(&checkout.root).map_err(|error| {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
         }) else {
             continue;
         };
-        let alias = if config.targets.uses_macos_app_bundle() {
+        let alias = if bool::from(&config.targets) {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
                     CheckoutDirectory::from((checkout, "release"))
                         .0
-                        .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
+                        .join(format!("{} Dev.app", &product["VMUX_HOST_NAME"])),
                 ),
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     continue;
                 }
             }
@@ -267,24 +267,24 @@ fn clear_finish(
             continue;
         }
         let mut previous = None;
-        let Ok(config) = DxProjectConfig::load(&checkout.root).map_err(|error| {
+        let Ok(config) = DxProjectConfig::try_from(&checkout.root).map_err(|error| {
             commands
                 .entity(entity)
-                .insert(Failed(Failure::message(error.to_string())));
+                .insert(Failed(Failure::from(error.to_string())));
         }) else {
             continue;
         };
-        let alias = if config.targets.uses_macos_app_bundle() {
+        let alias = if bool::from(&config.targets) {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
                     CheckoutDirectory::from((checkout, "release"))
                         .0
-                        .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
+                        .join(format!("{} Dev.app", &product["VMUX_HOST_NAME"])),
                 ),
                 Err(error) => {
                     commands
                         .entity(entity)
-                        .insert(Failed(Failure::message(error.to_string())));
+                        .insert(Failed(Failure::from(error.to_string())));
                     continue;
                 }
             }
@@ -312,7 +312,7 @@ fn clear_finish(
             for (path, metadata) in entries {
                 if metadata.is_file()
                     && !metadata.file_type().is_symlink()
-                    && StagingPath(path).is_stale_tmp()
+                    && bool::from(StagingPath(path))
                 {
                     previous = Some(
                         commands
@@ -358,9 +358,9 @@ fn sign_start(
         }
         let items = (|| -> crate::Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
             let product = settings.0.product(&checkout.root)?;
-            let config = DxProjectConfig::load(&checkout.root)?;
+            let config = DxProjectConfig::try_from(&checkout.root)?;
             let debug_dir = CheckoutDirectory::from((checkout, "debug")).0;
-            let bundle_id = product.value("VMUX_HOST_BUNDLE_ID");
+            let bundle_id = &product["VMUX_HOST_BUNDLE_ID"];
             let mut items = Vec::new();
             if let Some(cef) = config.packaging.as_ref().and_then(|p| p.cef.as_ref()) {
                 let fw = settings
@@ -381,13 +381,13 @@ fn sign_start(
                     None,
                 ));
             }
-            let desktop_bin = config.targets.desktop_bin(&config.project.name);
+            let desktop_bin = <(&str, &str)>::from(&config).1;
             items.push((
                 debug_dir.join(desktop_bin),
                 format!("{bundle_id}.dev"),
                 None,
             ));
-            let ns = product.value("VMUX_HOST_NAMESPACE");
+            let ns = &product["VMUX_HOST_NAMESPACE"];
             for h in config
                 .targets
                 .desktop
@@ -406,7 +406,7 @@ fn sign_start(
             Err(e) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(e.to_string())));
+                    .insert(Failed(Failure::from(e.to_string())));
                 continue;
             }
         };

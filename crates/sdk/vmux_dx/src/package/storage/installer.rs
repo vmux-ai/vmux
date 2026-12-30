@@ -4,6 +4,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::str;
 use std::sync::{
     Arc,
@@ -111,8 +112,8 @@ impl TryFrom<(PathBuf, Preferences)> for SavedPreferences {
         fs::create_dir_all(&root)?;
         crate::platform::PermissionsModeSet::try_from((root.as_ref(), 0o700))
             .map(|value| value.0)?;
-        let temporary = Temporary::create(&root, ".preferences")?;
-        let source = temporary.path().join(PREFERENCES_FILE);
+        let temporary = Temporary::try_from((&root, ".preferences"))?;
+        let source = temporary.path.join(PREFERENCES_FILE);
         let mut file = OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -160,7 +161,7 @@ impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
             "--",
             <&'static str>::from(channel),
         ]);
-        let output = Execution::new(command).output(None)?;
+        let output = Output::try_from(Execution::from(command))?;
         if output.stdout.len() > 1024 * 1024 {
             return Err("CLI release manifest exceeds 1 MiB".into());
         }
@@ -188,8 +189,8 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
             .executable
             .parent()
             .ok_or("Missing CLI installation directory")?;
-        let temporary = Arc::new(Temporary::create(parent, ".vmux-cli-update")?);
-        let archive = temporary.path().join("cli.tar.gz");
+        let temporary = Arc::new(Temporary::try_from((parent, ".vmux-cli-update"))?);
+        let archive = temporary.path.join("cli.tar.gz");
         let curl_bin = if cfg!(any(test, debug_assertions)) {
             installation
                 .environment
@@ -222,7 +223,7 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
             .arg(&archive)
             .args(["--", &download.url]);
         let _ = crate::platform::DownloadRlimits::from(&mut command);
-        Execution::new(command).run()?;
+        <()>::try_from(Execution::from(command))?;
         let mut bytes = Vec::new();
         OpenRead::try_from(archive)?
             .0
@@ -242,13 +243,13 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
             payload: &bytes,
             allow_legacy: false,
         })?;
-        let path = temporary.path().join("vmux");
+        let path = temporary.path.join("vmux");
         ExtractedArchive::try_from((bytes, path.clone()))?;
         crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o755))
             .map(|value| value.0)?;
-        let mut probe = installation.environment.command(&path, temporary.path());
+        let mut probe = installation.environment.command(&path, &temporary.path);
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
-        let output = Execution::new(probe).output(None)?;
+        let output = Output::try_from(Execution::from(probe))?;
         let expected = format!("vmux {}", version.trim_start_matches('v'));
         if str::from_utf8(&output.stdout)?.trim() != expected {
             return Err("CLI archive executable does not match its release version".into());
@@ -306,7 +307,7 @@ impl TryFrom<(Installation, Verified)> for PublishedRelease {
         if fs::symlink_metadata(&installation.executable)?.is_symlink() {
             return Err("CLI installation changed to a symlink during update".into());
         }
-        let backup = verified.temporary.path().join("previous");
+        let backup = verified.temporary.path.join("previous");
         fs::copy(&installation.executable, &backup)?;
         OpenRead::try_from(backup.clone())?.0.sync_all()?;
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
@@ -333,11 +334,11 @@ impl TryFrom<(Installation, Published)> for HandedOffRelease {
         command
             .args(env::args_os().skip(1))
             .env("VMUX_CLI_UPDATE_HANDOFF", "1");
-        let result = Execution::new(command).run();
+        let result = <()>::try_from(Execution::from(command));
         let code = match result {
             Ok(()) => 0,
             Err(error) => match error.downcast::<Failure>() {
-                Ok(error) => error.code() as u8,
+                Ok(error) => error.code as u8,
                 Err(error) => {
                     RestoredRelease::try_from(&published)?;
                     return Err(error);
@@ -380,9 +381,9 @@ impl TryFrom<&Published> for CompletedRelease {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(published: &Published) -> Result<Self> {
-        if let Err(error) = RemoveDirAll::try_from(published.temporary.path().to_path_buf()) {
+        if let Err(error) = RemoveDirAll::try_from(published.temporary.path.to_path_buf()) {
             Arc::<AtomicBool>::from(published.temporary.as_ref()).store(true, Ordering::Release);
-            return Err(format!("{}: {error}", published.temporary.path().display()).into());
+            return Err(format!("{}: {error}", published.temporary.path.display()).into());
         }
         Ok(Self)
     }
@@ -461,8 +462,8 @@ mod tests {
             key: String::new(),
             environment: Environment::current(),
         };
-        let temporary = Arc::new(Temporary::create(directory.path(), ".verified").unwrap());
-        let source = temporary.path().join("vmux");
+        let temporary = Arc::new(Temporary::try_from((directory.path(), ".verified")).unwrap());
+        let source = temporary.path.join("vmux");
         fs::write(&source, b"verified new CLI").unwrap();
         let verified = Verified {
             path: source,
@@ -477,7 +478,7 @@ mod tests {
         RestoredRelease::try_from(&published).unwrap();
         assert_eq!(fs::read(&executable).unwrap(), b"original CLI");
 
-        let source = temporary.path().join("next");
+        let source = temporary.path.join("next");
         fs::write(&source, b"verified next CLI").unwrap();
         let verified = Verified {
             path: source,

@@ -11,9 +11,11 @@ use tempfile::TempDir;
 #[cfg(not(feature = "ci-syntax"))]
 use vmux_dx::ci::architecture::{
     ArchitectureRule, ForbidBuildScriptCfgsScanner, ForbidDepsScan, ForbidDepsScanner, Ratchet,
-    RatchetConfig,
+    RatchetConfig, RatchetOutcome,
 };
-use vmux_dx::ci::architecture::{RatchetViolationKind, WorkspaceAuditor};
+use vmux_dx::ci::architecture::{
+    AuditReport, RatchetViolation, RatchetViolationKind, WorkspaceAuditor,
+};
 
 struct WorkspaceRoot(PathBuf);
 
@@ -77,11 +79,11 @@ impl FixtureRepo {
 #[test]
 fn workspace_matches_root_architecture_ron() {
     let root = WorkspaceRoot::current().0;
-    let report = WorkspaceAuditor::verify_workspace(&root).expect("audit workspace");
+    let report = AuditReport::try_from(root.as_path()).expect("audit workspace");
     assert!(
-        report.is_ok(),
+        bool::from(&report),
         "root architecture.ron violations:\n{}",
-        report.format_summary()
+        report
     );
     assert_eq!(report.outcomes.len(), 16);
 }
@@ -90,25 +92,33 @@ fn workspace_matches_root_architecture_ron() {
 #[test]
 fn workspace_non_syntax_rules_match_root_architecture_ron() {
     let root = WorkspaceRoot::current().0;
-    let auditor = WorkspaceAuditor::load(&root).expect("load root architecture.ron");
-    let spec = auditor.spec();
+    let auditor = WorkspaceAuditor::try_from(root.as_path()).expect("load root architecture.ron");
+    let spec = &auditor.spec;
     assert!(!spec.forbid_deps.is_empty());
 
     let dep_scanner =
         ForbidDepsScanner::try_from((root.as_path(), &spec.layers)).expect("dep scanner");
     for rule in &spec.forbid_deps {
-        let ratchet = Ratchet::new(RatchetConfig {
+        let dir = spec.baselines_dir.trim().trim_end_matches('/');
+        let ratchet = Ratchet::from(RatchetConfig {
             rule_id: rule.rule_id.clone(),
-            baseline_rel_path: rule
-                .baseline
-                .as_deref()
-                .map(|file| spec.resolve_baseline_path(file)),
+            baseline_rel_path: rule.baseline.as_deref().map(|file| {
+                let file = file.trim().trim_start_matches('/');
+                if dir.is_empty() {
+                    file.to_string()
+                } else {
+                    format!("{dir}/{file}")
+                }
+            }),
             retired: rule.retired,
         });
         let found =
             BTreeSet::try_from(ForbidDepsScan(&dep_scanner, rule)).expect("scan forbid_deps");
-        let outcome = ratchet.evaluate_workspace(&root, |_| found);
-        assert!(outcome.is_ok(), "forbid_deps violation: {outcome:?}");
+        let outcome = RatchetOutcome::from((&ratchet, root.as_path(), &found));
+        assert!(
+            outcome.violations.is_empty(),
+            "forbid_deps violation: {outcome:?}"
+        );
     }
 
     for rule in &spec.architecture_rules {
@@ -116,17 +126,23 @@ fn workspace_non_syntax_rules_match_root_architecture_ron() {
             let scanner =
                 ForbidBuildScriptCfgsScanner::try_from((root.as_path(), &spec.layers, build_rule))
                     .expect("build script scanner");
-            let ratchet = Ratchet::new(RatchetConfig {
+            let dir = spec.baselines_dir.trim().trim_end_matches('/');
+            let ratchet = Ratchet::from(RatchetConfig {
                 rule_id: build_rule.rule_id.clone(),
-                baseline_rel_path: build_rule
-                    .baseline
-                    .as_deref()
-                    .map(|file| spec.resolve_baseline_path(file)),
+                baseline_rel_path: build_rule.baseline.as_deref().map(|file| {
+                    let file = file.trim().trim_start_matches('/');
+                    if dir.is_empty() {
+                        file.to_string()
+                    } else {
+                        format!("{dir}/{file}")
+                    }
+                }),
                 retired: build_rule.retired,
             });
-            let outcome = ratchet.evaluate_workspace(&root, |_| BTreeSet::from(&scanner));
+            let outcome =
+                RatchetOutcome::from((&ratchet, root.as_path(), &BTreeSet::from(&scanner)));
             assert!(
-                outcome.is_ok(),
+                outcome.violations.is_empty(),
                 "forbid_build_script_cfgs violation: {outcome:?}"
             );
         }
@@ -178,8 +194,8 @@ acme_core = { path = "../../core/acme_core" }
 "#,
     );
 
-    let clean = WorkspaceAuditor::verify_workspace(repo.root()).expect("clean audit");
-    assert!(clean.is_ok(), "{}", clean.format_summary());
+    let clean = AuditReport::try_from(repo.root()).expect("clean audit");
+    assert!(bool::from(&clean), "{}", clean);
 
     repo.write(
         "crates/core/acme_core/Cargo.toml",
@@ -193,9 +209,9 @@ edition = "2024"
 acme_feature = { path = "../../product/acme_feature" }
 "#,
     );
-    let broken = WorkspaceAuditor::verify_workspace(repo.root()).expect("broken audit");
-    assert!(!broken.is_ok());
-    let violations = broken.violations();
+    let broken = AuditReport::try_from(repo.root()).expect("broken audit");
+    assert!(!bool::from(&broken));
+    let violations = Vec::<&RatchetViolation>::from(&broken);
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].kind, RatchetViolationKind::RetiredNotEmpty);
     assert_eq!(
@@ -257,12 +273,10 @@ standard = []
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/core/acme_clean/Cargo.toml",
@@ -276,15 +290,13 @@ edition = "2024"
 forwarded = ["acme_legacy/enterprise"]
 "#,
     );
-    let new_violation = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify new violation");
-    assert!(!new_violation.is_ok());
-    assert_eq!(new_violation.violations().len(), 1);
+    let new_violation =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify new violation");
+    assert!(!bool::from(&new_violation));
+    assert_eq!(Vec::<&RatchetViolation>::from(&new_violation).len(), 1);
     assert_eq!(
-        new_violation.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&new_violation)[0].kind,
         RatchetViolationKind::NewViolation
     );
 
@@ -292,15 +304,13 @@ forwarded = ["acme_legacy/enterprise"]
         ".arch/cfg_manifests.baseline",
         "crates/core/acme_clean/Cargo.toml\ncrates/core/acme_legacy/Cargo.toml\n",
     );
-    let baseline_growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline growth");
-    assert!(!baseline_growth.is_ok());
-    assert_eq!(baseline_growth.violations().len(), 1);
+    let baseline_growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline growth");
+    assert!(!bool::from(&baseline_growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&baseline_growth).len(), 1);
     assert_eq!(
-        baseline_growth.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&baseline_growth)[0].kind,
         RatchetViolationKind::BaselineGrowth
     );
 }
@@ -348,12 +358,10 @@ mod tests {
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/core/acme_api/src/lib.rs",
@@ -366,15 +374,13 @@ pub fn sneaky() -> bool {
 }
 "#,
     );
-    let regression = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify regression");
-    assert!(!regression.is_ok());
-    assert_eq!(regression.violations().len(), 1);
+    let regression =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify regression");
+    assert!(!bool::from(&regression));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regression).len(), 1);
     assert_eq!(
-        regression.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regression)[0].kind,
         RatchetViolationKind::NewViolation
     );
 
@@ -382,15 +388,13 @@ pub fn sneaky() -> bool {
         ".arch/cfg_sources.baseline",
         "crates/core/acme_api/src/lib.rs|2\n",
     );
-    let growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify growth");
-    assert!(!growth.is_ok());
-    assert_eq!(growth.violations().len(), 1);
+    let growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify growth");
+    assert!(!bool::from(&growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&growth).len(), 1);
     assert_eq!(
-        growth.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&growth)[0].kind,
         RatchetViolationKind::BaselineGrowth
     );
 }
@@ -442,12 +446,10 @@ fn main() {
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/core/acme_clean/build.rs",
@@ -459,19 +461,17 @@ fn main() {
 }
 "#,
     );
-    let regression = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify regression");
-    assert!(!regression.is_ok());
-    assert_eq!(regression.violations().len(), 1);
+    let regression =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify regression");
+    assert!(!bool::from(&regression));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regression).len(), 1);
     assert_eq!(
-        regression.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regression)[0].kind,
         RatchetViolationKind::NewViolation
     );
     assert_eq!(
-        regression.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regression)[0].key,
         "crates/core/acme_clean/build.rs"
     );
 
@@ -479,15 +479,13 @@ fn main() {
         ".arch/build_cfgs.baseline",
         "crates/core/acme_clean/build.rs\ncrates/core/acme_legacy/build.rs\n",
     );
-    let growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify growth");
-    assert!(!growth.is_ok());
-    assert_eq!(growth.violations().len(), 1);
+    let growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify growth");
+    assert!(!bool::from(&growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&growth).len(), 1);
     assert_eq!(
-        growth.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&growth)[0].kind,
         RatchetViolationKind::BaselineGrowth
     );
 }
@@ -560,12 +558,10 @@ pub fn register() {
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/modules/acme_browser/src/present.rs",
@@ -575,19 +571,17 @@ pub fn draw() {
 }
 "#,
     );
-    let regression = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify regression");
-    assert!(!regression.is_ok());
-    assert_eq!(regression.violations().len(), 1);
+    let regression =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify regression");
+    assert!(!bool::from(&regression));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regression).len(), 1);
     assert_eq!(
-        regression.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regression)[0].kind,
         RatchetViolationKind::NewViolation
     );
     assert_eq!(
-        regression.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regression)[0].key,
         "crates/modules/acme_browser/src/present.rs -> acme_layout::LayoutPhaseSet"
     );
 
@@ -596,15 +590,13 @@ pub fn draw() {
         "crates/modules/acme_browser/src/lib.rs -> acme_layout::LayoutSyncSet\n\
          crates/modules/acme_browser/src/present.rs -> acme_layout::LayoutPhaseSet\n",
     );
-    let growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify growth");
-    assert!(!growth.is_ok());
-    assert_eq!(growth.violations().len(), 1);
+    let growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify growth");
+    assert!(!bool::from(&growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&growth).len(), 1);
     assert_eq!(
-        growth.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&growth)[0].kind,
         RatchetViolationKind::BaselineGrowth
     );
 }
@@ -673,12 +665,10 @@ pub struct LegacyEntityMap {
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/modules/acme_party/src/extra.rs",
@@ -692,16 +682,13 @@ pub struct SneakyLink {
 pub struct SneakyCache(BTreeSet<Entity>);
 "#,
     );
-    let regression = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify regression");
-    assert!(!regression.is_ok());
-    assert_eq!(regression.violations().len(), 2);
+    let regression =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify regression");
+    assert!(!bool::from(&regression));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regression).len(), 2);
     assert!(
-        regression
-            .violations()
+        Vec::<&RatchetViolation>::from(&regression)
             .iter()
             .all(|v| v.kind == RatchetViolationKind::NewViolation)
     );
@@ -716,16 +703,13 @@ pub struct SneakyCache(BTreeSet<Entity>);
         "crates/modules/acme_party/src/extra.rs|SneakyCache\n\
          crates/modules/acme_party/src/lib.rs|LegacyEntityMap\n",
     );
-    let growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify growth");
-    assert!(!growth.is_ok());
-    assert_eq!(growth.violations().len(), 2);
+    let growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify growth");
+    assert!(!bool::from(&growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&growth).len(), 2);
     assert!(
-        growth
-            .violations()
+        Vec::<&RatchetViolation>::from(&growth)
             .iter()
             .all(|v| v.kind == RatchetViolationKind::BaselineGrowth)
     );
@@ -780,12 +764,10 @@ edition = "2024"
     );
     repo.init_git_with_base_commit();
 
-    let baseline_ok = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify baseline");
-    assert!(baseline_ok.is_ok(), "{}", baseline_ok.format_summary());
+    let baseline_ok =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify baseline");
+    assert!(bool::from(&baseline_ok), "{}", baseline_ok);
 
     repo.write(
         "crates/modules/acme_clean/Cargo.toml",
@@ -799,19 +781,17 @@ edition = "2024"
 reg = { package = "inventory", version = "0.3" }
 "#,
     );
-    let regression = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify regression");
-    assert!(!regression.is_ok());
-    assert_eq!(regression.violations().len(), 1);
+    let regression =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify regression");
+    assert!(!bool::from(&regression));
+    assert_eq!(Vec::<&RatchetViolation>::from(&regression).len(), 1);
     assert_eq!(
-        regression.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&regression)[0].kind,
         RatchetViolationKind::NewViolation
     );
     assert_eq!(
-        regression.violations()[0].key,
+        Vec::<&RatchetViolation>::from(&regression)[0].key,
         "crates/modules/acme_clean/Cargo.toml"
     );
 
@@ -819,15 +799,13 @@ reg = { package = "inventory", version = "0.3" }
         ".arch/inventory_manifests.baseline",
         "crates/modules/acme_clean/Cargo.toml\ncrates/modules/acme_legacy/Cargo.toml\n",
     );
-    let growth = WorkspaceAuditor::load(repo.root())
-        .expect("load")
-        .with_base_ref("main")
-        .verify()
-        .expect("verify growth");
-    assert!(!growth.is_ok());
-    assert_eq!(growth.violations().len(), 1);
+    let growth =
+        AuditReport::try_from(&WorkspaceAuditor::try_from((repo.root(), "main")).expect("load"))
+            .expect("verify growth");
+    assert!(!bool::from(&growth));
+    assert_eq!(Vec::<&RatchetViolation>::from(&growth).len(), 1);
     assert_eq!(
-        growth.violations()[0].kind,
+        Vec::<&RatchetViolation>::from(&growth)[0].kind,
         RatchetViolationKind::BaselineGrowth
     );
 }
