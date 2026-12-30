@@ -116,54 +116,60 @@ impl ProcessSampler {
     const PROCESS_TREE_LIMIT: usize = 4096;
     const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
     const CPU_WARMUP_INTERVAL: Duration = Duration::from_millis(250);
+}
 
-    pub fn refresh(
-        &mut self,
-        now: Instant,
-        immediate: bool,
-        rediscover: bool,
-        service_roots: impl IntoIterator<Item = u32>,
-    ) -> Option<ProcessSnapshot> {
-        let _ = SamplerNeedsDiscovery::from((&mut self.discovery, now, rediscover, None));
+impl TryFrom<(&mut ProcessSampler, Instant, bool, bool, Vec<u32>)> for ProcessSnapshot {
+    type Error = ();
+
+    fn try_from(
+        (sampler, now, immediate, rediscover, service_roots): (
+            &mut ProcessSampler,
+            Instant,
+            bool,
+            bool,
+            Vec<u32>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let _ = SamplerNeedsDiscovery::from((&mut sampler.discovery, now, rediscover, None));
         if immediate {
-            self.last_sample = Some(now);
+            sampler.last_sample = Some(now);
         } else {
             let mut trailing = None;
-            let _ = self.last_sample.get_or_insert(now);
+            let _ = sampler.last_sample.get_or_insert(now);
             let decision = ThrottleDecision::from((
-                ThrottlePolicy::leading_only(self.sample_interval),
+                ThrottlePolicy::leading_only(sampler.sample_interval),
                 now,
-                &mut self.last_sample,
+                &mut sampler.last_sample,
                 &mut trailing,
             ));
             if !decision.should_fire() {
-                return None;
+                return Err(());
             }
         }
         if SamplerNeedsDiscovery::from((
-            &mut self.discovery,
+            &mut sampler.discovery,
             now,
             false,
-            Some(SamplerNeedsDiscovery::from(&self.backend).0),
+            Some(SamplerNeedsDiscovery::from(&sampler.backend).0),
         ))
         .0
         {
-            let _ = SamplerDiscovered::from(&mut self.backend);
+            let _ = SamplerDiscovered::from(&mut sampler.backend);
         }
         let mut snapshot = ProcessSnapshot::from(SamplerSnapshotRequest {
-            backend: &mut self.backend,
-            service_roots: service_roots.into_iter().collect(),
-            tree_limit: Self::PROCESS_TREE_LIMIT,
+            backend: &mut sampler.backend,
+            service_roots,
+            tree_limit: ProcessSampler::PROCESS_TREE_LIMIT,
             now,
         });
-        snapshot.cpu_ready = self.sampled;
-        self.sample_interval = if self.sampled {
-            Self::SAMPLE_INTERVAL
+        snapshot.cpu_ready = sampler.sampled;
+        sampler.sample_interval = if sampler.sampled {
+            ProcessSampler::SAMPLE_INTERVAL
         } else {
-            Self::CPU_WARMUP_INTERVAL
+            ProcessSampler::CPU_WARMUP_INTERVAL
         };
-        self.sampled = true;
-        Some(snapshot)
+        sampler.sampled = true;
+        Ok(snapshot)
     }
 }
 

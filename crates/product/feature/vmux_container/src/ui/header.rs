@@ -102,11 +102,12 @@ pub(super) fn Header(
                     label: first.project.clone(),
                     icon: Some(BuiltinIcon::Layers),
                     intent: Some(AddressIntent::Navigate {
-                        url: Location {
-                            selection: format!("project:{}", first.project),
-                            panel: "info".into(),
-                        }
-                        .url(&snapshot.containers),
+                        url: Location::from((
+                            format!("project:{}", first.project),
+                            "info".into(),
+                            snapshot.containers.as_slice(),
+                        ))
+                        .to_string(),
                     }),
                     ..Default::default()
                 },
@@ -129,11 +130,12 @@ pub(super) fn Header(
                 }),
                 title: first.name.clone(),
                 intent: Some(AddressIntent::Navigate {
-                    url: Location {
-                        selection: selection.clone(),
-                        panel: "info".into(),
-                    }
-                    .url(&snapshot.containers),
+                    url: Location::from((
+                        selection.clone(),
+                        "info".into(),
+                        snapshot.containers.as_slice(),
+                    ))
+                    .to_string(),
                 }),
                 ..Default::default()
             },

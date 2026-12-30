@@ -12,7 +12,7 @@ use crate::event::{
 };
 use crate::host::{EngineView, Observed, PageView};
 
-use super::{Catalog, Entry, EntryRow};
+use super::{Entry, EntryRow};
 
 pub(super) struct InventoryControlPlugin;
 
@@ -40,7 +40,10 @@ fn start(
         return;
     };
     for id in &event.payload.ids {
-        if !Catalog(&entries).contains(entity, id) {
+        if !entries
+            .iter()
+            .any(|row| row.parent.parent() == entity && row.id.0 == *id)
+        {
             commands.trigger(Finished::<Changed> {
                 entity,
                 result: Err(format!("container {id} is no longer present")),
@@ -87,7 +90,10 @@ fn stop(
         return;
     }
     for id in &event.payload.ids {
-        if !Catalog(&entries).contains(entity, id) {
+        if !entries
+            .iter()
+            .any(|row| row.parent.parent() == entity && row.id.0 == *id)
+        {
             commands.trigger(Finished::<Changed> {
                 entity,
                 result: Err(format!("container {id} is no longer present")),
@@ -134,7 +140,10 @@ fn restart(
         return;
     }
     for id in &event.payload.ids {
-        if !Catalog(&entries).contains(entity, id) {
+        if !entries
+            .iter()
+            .any(|row| row.parent.parent() == entity && row.id.0 == *id)
+        {
             commands.trigger(Finished::<Changed> {
                 entity,
                 result: Err(format!("container {id} is no longer present")),
@@ -181,7 +190,10 @@ fn remove(
         return;
     }
     for id in &event.payload.ids {
-        if !Catalog(&entries).contains(entity, id) {
+        if !entries
+            .iter()
+            .any(|row| row.parent.parent() == entity && row.id.0 == *id)
+        {
             commands.trigger(Finished::<Changed> {
                 entity,
                 result: Err(format!("container {id} is no longer present")),

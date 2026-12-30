@@ -14,9 +14,9 @@ use vmux_api::HostEvent;
 #[derive(Clone, Debug, Default)]
 pub struct BinHostEmitReceipt(Arc<AtomicBool>);
 
-impl BinHostEmitReceipt {
-    pub fn delivered(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+impl From<&BinHostEmitReceipt> for bool {
+    fn from(receipt: &BinHostEmitReceipt) -> Self {
+        receipt.0.load(Ordering::Acquire)
     }
 }
 

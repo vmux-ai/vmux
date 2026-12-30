@@ -50,12 +50,12 @@ fn fuzzy_matcher_scores_exact_prefix_boundary_and_subsequence_in_deterministic_o
 fn fuzzy_matcher_returns_accurate_highlight_indices_and_score_parity() {
     let matcher = FuzzyMatcher::new("cmd bar");
     let path = "crates/vmux_command/src/command_bar.rs";
-    let indexed = IndexedPath::new(path.to_string(), false);
+    let indexed = IndexedPath::from((path.to_string(), false));
     let folded = indexed
         .folded
         .as_deref()
         .unwrap_or(indexed.relative.as_str());
-    let fast_score = FuzzyMatch::try_from((&matcher, folded, indexed.mask()))
+    let fast_score = FuzzyMatch::try_from((&matcher, folded, indexed.mask))
         .expect("fast path matches")
         .score;
     let full = matcher.match_text(path).expect("full path matches");
@@ -94,12 +94,12 @@ fn fuzzy_matcher_prefilter_never_rejects_unicode_or_ascii_matches() {
     for query in queries {
         let matcher = FuzzyMatcher::new(query);
         for path in paths {
-            let indexed = IndexedPath::new(path.to_string(), false);
+            let indexed = IndexedPath::from((path.to_string(), false));
             let folded = indexed
                 .folded
                 .as_deref()
                 .unwrap_or(indexed.relative.as_str());
-            let fast = FuzzyMatch::try_from((&matcher, folded, indexed.mask()))
+            let fast = FuzzyMatch::try_from((&matcher, folded, indexed.mask))
                 .ok()
                 .map(|hit| hit.score);
             let full = matcher.match_text(path).map(|hit| hit.score);
@@ -116,7 +116,9 @@ fn fuzzy_matcher_tie_breaks_deterministically_by_length_then_lexicographically()
     let matcher = FuzzyMatcher::new("main");
     let mut index = WorkspaceFileIndex::default();
     for path in ["b/main.rs", "a/main.rs", "deep/dir/main.rs"] {
-        index.paths.push(IndexedPath::new(path.to_string(), false));
+        index
+            .paths
+            .push(IndexedPath::from((path.to_string(), false)));
     }
     let (hits, total) = index.search(&matcher, 10);
     assert_eq!(total, 3);

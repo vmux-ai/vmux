@@ -56,7 +56,7 @@ impl Probe {
     }
 
     pub(super) fn transport(&self) -> Transport {
-        Transport::new(self.handle())
+        Transport::from(self.handle())
     }
 
     fn drain(&self) {

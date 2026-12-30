@@ -76,7 +76,7 @@ impl WalkFixture {
         for path in paths {
             result
                 .paths
-                .push(IndexedPath::new((*path).to_string(), false));
+                .push(IndexedPath::from(((*path).to_string(), false)));
         }
         RootWalkOutcome(result)
     }
@@ -110,12 +110,12 @@ impl WalkFixture {
             let module = (at / 7) % 60;
             let kind = kinds[(at / 3) % kinds.len()];
             let extension = extensions[(at / 11) % extensions.len()];
-            result.paths.push(IndexedPath::new(
+            result.paths.push(IndexedPath::from((
                 format!(
                     "{area}/pkg_{package:03}/src/module_{module:02}/{kind}Impl{at}.{extension}"
                 ),
                 false,
-            ));
+            )));
             at += 1;
         }
         RootWalkOutcome(result)
@@ -169,13 +169,13 @@ fn the_prefilter_never_rejects_a_path_the_scorer_would_have_matched() {
     ];
     for term in terms {
         let matcher = FuzzyMatcher::new(term);
-        let needed = matcher.mask();
+        let needed = matcher.mask;
         for path in &walked.0.paths {
             if matcher.match_text(&path.relative).is_none() {
                 continue;
             }
             assert_eq!(
-                path.mask() & needed,
+                path.mask & needed,
                 needed,
                 "{term:?} matched {:?} but the prefilter rejected it",
                 path.relative
@@ -190,7 +190,7 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
     walked
         .0
         .paths
-        .push(IndexedPath::new("handler.rs".to_string(), false));
+        .push(IndexedPath::from(("handler.rs".to_string(), false)));
     let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
         .rank(None, &[], "handler", 1)
         .unwrap()
@@ -207,15 +207,15 @@ fn a_monorepo_sized_index_ranks_a_late_best_hit_over_the_matches_before_it() {
 fn the_ranker_reports_how_many_matched_even_though_it_ships_only_the_best() {
     let mut walked = RootWalkOutcome::default();
     for at in 0..(CompletionRanker::MAX_RESULTS + 25) {
-        walked
-            .0
-            .paths
-            .push(IndexedPath::new(format!("src/dir_{at:03}/main.rs"), false));
+        walked.0.paths.push(IndexedPath::from((
+            format!("src/dir_{at:03}/main.rs"),
+            false,
+        )));
     }
     walked
         .0
         .paths
-        .push(IndexedPath::new("docs/readme.md".to_string(), false));
+        .push(IndexedPath::from(("docs/readme.md".to_string(), false)));
 
     let ranked = CompletionRanker(&[(Path::new("/code/monorepo"), &walked)])
         .rank(None, &[], "main.rs", 1)
@@ -403,10 +403,10 @@ fn ranked_entries_carry_an_absolute_path_for_opening() {
 fn a_folder_named_by_the_query_outranks_every_file_inside_it() {
     let walked = RootWalkOutcome(WorkspaceFileIndex {
         paths: vec![
-            IndexedPath::new("apps/mobile".to_string(), true),
-            IndexedPath::new("apps/mobile/index.ts".to_string(), false),
-            IndexedPath::new("apps/mobile/src/mobile_shell.ts".to_string(), false),
-            IndexedPath::new("apps/web/mobile_breakpoints.css".to_string(), false),
+            IndexedPath::from(("apps/mobile".to_string(), true)),
+            IndexedPath::from(("apps/mobile/index.ts".to_string(), false)),
+            IndexedPath::from(("apps/mobile/src/mobile_shell.ts".to_string(), false)),
+            IndexedPath::from(("apps/web/mobile_breakpoints.css".to_string(), false)),
         ],
         partial: false,
         canceled: false,

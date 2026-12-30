@@ -83,7 +83,7 @@ impl CompletionRanker<'_> {
                 };
                 for path in &walked.0.paths {
                     let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
-                    let Ok(hit) = FuzzyMatch::try_from((&matcher, folded, path.mask())) else {
+                    let Ok(hit) = FuzzyMatch::try_from((&matcher, folded, path.mask)) else {
                         continue;
                     };
                     Self::offer(&mut best, &mut seen, (hit.score + lift, *root, path));

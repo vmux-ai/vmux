@@ -52,7 +52,17 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     let rows = app
         .world_mut()
         .run_system_once(move |entries: Query<EntryRow, With<Entry>>| {
-            Catalog(&entries).snapshot(engine)
+            let mut rows: Vec<ContainerEntry> = entries
+                .iter()
+                .filter(|row| row.parent.parent() == engine)
+                .map(ContainerEntry::from)
+                .collect();
+            rows.sort_by(|left, right| {
+                left.project
+                    .cmp(&right.project)
+                    .then_with(|| left.name.cmp(&right.name))
+            });
+            rows
         })
         .unwrap();
     assert_eq!(rows.len(), 1);
@@ -270,7 +280,17 @@ fn stopping_an_engine_retains_known_container_configuration() {
     let rows = app
         .world_mut()
         .run_system_once(move |entries: Query<EntryRow, With<Entry>>| {
-            Catalog(&entries).snapshot(engine)
+            let mut rows: Vec<ContainerEntry> = entries
+                .iter()
+                .filter(|row| row.parent.parent() == engine)
+                .map(ContainerEntry::from)
+                .collect();
+            rows.sort_by(|left, right| {
+                left.project
+                    .cmp(&right.project)
+                    .then_with(|| left.name.cmp(&right.name))
+            });
+            rows
         })
         .unwrap();
     assert_eq!(rows.len(), 1);

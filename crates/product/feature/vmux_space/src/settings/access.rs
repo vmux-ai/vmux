@@ -21,7 +21,35 @@ impl SpaceProjectRecord {
         if self.project.id.is_empty() {
             self.project.id = uuid::Uuid::new_v4().to_string();
         }
-        let known = Self::remember_known(config, &self.project);
+        let known = match config
+            .projects
+            .iter()
+            .position(|p| p.path == self.project.path)
+        {
+            Some(0) => false,
+            Some(at) => {
+                let existing = config.projects.remove(at);
+                config.projects.insert(0, existing);
+                true
+            }
+            None => {
+                config.projects.insert(0, self.project.clone());
+                let mut removable = 0;
+                let referenced: HashSet<&str> = config
+                    .spaces
+                    .values()
+                    .flat_map(|space| space.projects.iter().map(|p| p.path.as_str()))
+                    .collect();
+                config.projects.retain(|project| {
+                    if project.label.is_some() || referenced.contains(project.path.as_str()) {
+                        return true;
+                    }
+                    removable += 1;
+                    removable <= KNOWN_PROJECT_LIMIT
+                });
+                true
+            }
+        };
         let key = SpaceKey(self.space_id.clone())
             .find_key(&config.spaces)
             .unwrap_or_else(|| self.space_id.clone());
@@ -59,33 +87,5 @@ impl SpaceProjectRecord {
             overrides.active_project = Some(in_use);
         }
         known || listed || promoted || folded
-    }
-
-    fn remember_known(config: &mut SpaceConfig, project: &SpaceProject) -> bool {
-        match config.projects.iter().position(|p| p.path == project.path) {
-            Some(0) => false,
-            Some(at) => {
-                let existing = config.projects.remove(at);
-                config.projects.insert(0, existing);
-                true
-            }
-            None => {
-                config.projects.insert(0, project.clone());
-                let mut removable = 0;
-                let referenced: HashSet<&str> = config
-                    .spaces
-                    .values()
-                    .flat_map(|space| space.projects.iter().map(|p| p.path.as_str()))
-                    .collect();
-                config.projects.retain(|project| {
-                    if project.label.is_some() || referenced.contains(project.path.as_str()) {
-                        return true;
-                    }
-                    removable += 1;
-                    removable <= KNOWN_PROJECT_LIMIT
-                });
-                true
-            }
-        }
     }
 }

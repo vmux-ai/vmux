@@ -261,17 +261,16 @@ fn begin(
     let name = pending.name.clone();
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let result =
-            ExplorerFs::new(&root).and_then(|filesystem| filesystem.rename(&old_path, &name));
+        let result = ExplorerFs::try_from((root.as_path(), old_path.as_path(), name.as_str()));
         if let Some(wake) = wake {
             wake.wake();
         }
-        let (new_path, was_dir) = result?;
+        let renamed = result?;
         Ok(ExplorerRenameOutcome {
             old_path,
-            new_path,
+            new_path: renamed.path,
             parent,
-            was_dir,
+            was_dir: renamed.is_dir,
         })
     });
     commands

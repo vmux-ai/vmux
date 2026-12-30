@@ -13,7 +13,9 @@ use vmux_ecs::{
 };
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::contract::{ProjectDetailView, ProjectUiState, ProjectView};
-use vmux_project::{ProjectId, ProjectRoute, RegistrationData, RegistrationFilter};
+use vmux_project::{
+    ProjectId, ProjectRoute, RecordLookup, RegistrationData, RegistrationFilter, RootReady,
+};
 
 use super::{
     Choices, ProjectCatalogTask, ProjectPageCatalog, ProjectPageRevision, ProjectUpdateSet,
@@ -76,7 +78,11 @@ fn queue(
             continue;
         }
         if let Some(root) = projects.single().ok().and_then(|item| item.path().ok()) {
-            match ProjectRegistrations(&registrations).ready(root) {
+            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            match RootReady::try_from((&registrations, resolved_root.as_path()))
+                .map(|ready| ready.0)
+                .map_err(ProjectRegistrations::localize_error)
+            {
                 Ok(false) => continue,
                 Ok(true) => {}
                 Err(error) => {
@@ -183,27 +189,28 @@ fn apply_queued_pages(
                 ),
                 None => continue,
             };
-            let state = state.identified();
+            let mut state = state;
+            let seed = if let ProjectView::Detail(detail) = &mut state.view {
+                detail.identity = detail.id.0.clone();
+                for entry in &mut detail.choices {
+                    entry.identity = entry.id.0.clone();
+                }
+                page.title.clone_from(&detail.name);
+                if detail.identity.is_empty() {
+                    detail.path.clone()
+                } else {
+                    detail.identity.clone()
+                }
+            } else {
+                commands.entity(entity).remove::<ProjectId>();
+                url.clone()
+            };
             commands
                 .entity(entity)
                 .remove::<(ProjectPageCatalog, ProjectCatalogTask)>()
-                .insert(Choices(state.choices()));
-            let seed = match &state.view {
-                ProjectView::Detail(detail) => {
-                    page.title.clone_from(&detail.name);
-                    if detail.identity.is_empty() {
-                        detail.path.as_str()
-                    } else {
-                        detail.identity.as_str()
-                    }
-                }
-                _ => {
-                    commands.entity(entity).remove::<ProjectId>();
-                    url.as_str()
-                }
-            };
+                .insert(Choices::from(&state));
             page.icon = PageIcon::from(IdenticonSpec::favicon_with_variant(
-                seed,
+                &seed,
                 settings.project_icon,
             ));
             commands.trigger(ScopeProjectionRequest {
@@ -243,7 +250,21 @@ fn sync_icons(
         let Some(current) = state.retained.as_ref() else {
             continue;
         };
-        let next = current.clone().identified();
+        let mut next = current.clone();
+        match &mut next.view {
+            ProjectView::Catalog(catalog) => {
+                for entry in &mut catalog.entries {
+                    entry.identity = entry.id.0.clone();
+                }
+            }
+            ProjectView::Detail(detail) => {
+                detail.identity = detail.id.0.clone();
+                for entry in &mut detail.choices {
+                    entry.identity = entry.id.0.clone();
+                }
+            }
+            ProjectView::Loading | ProjectView::Error(_) => {}
+        }
         if let ProjectView::Detail(detail) = &next.view {
             page.title.clone_from(&detail.name);
             let seed = if detail.identity.is_empty() {
@@ -325,7 +346,9 @@ fn finish_catalogs(
             let Some(id) = id else {
                 continue;
             };
-            let registered = registrations.get(root, &id.0);
+            let resolved_root = vmux_path::PathIdentity::resolve(root);
+            let registered =
+                RecordLookup::from((registrations.0, resolved_root.as_path(), id.0.as_str())).0;
             let path = match &registered {
                 Some(record) => record.directory.clone(),
                 None => match registrations.resolve(&id.0, root) {
@@ -357,13 +380,27 @@ fn finish_catalogs(
                 entry.archived = snapshot.archived.contains(&entry.url);
             }
         }
-        finished.push((entity, state.identified()));
+        finished.push((entity, state));
     }
     finished
 }
 
 fn publish_finished(In(finished): In<Vec<(Entity, ProjectUiState)>>, mut commands: Commands) {
-    for (entity, state) in finished {
+    for (entity, mut state) in finished {
+        match &mut state.view {
+            ProjectView::Catalog(catalog) => {
+                for entry in &mut catalog.entries {
+                    entry.identity = entry.id.0.clone();
+                }
+            }
+            ProjectView::Detail(detail) => {
+                detail.identity = detail.id.0.clone();
+                for entry in &mut detail.choices {
+                    entry.identity = entry.id.0.clone();
+                }
+            }
+            ProjectView::Loading | ProjectView::Error(_) => {}
+        }
         if let ProjectView::Catalog(catalog) = &state.view {
             commands.entity(entity).insert(ProjectPageCatalog {
                 entries: catalog.entries.clone(),
@@ -372,7 +409,7 @@ fn publish_finished(In(finished): In<Vec<(Entity, ProjectUiState)>>, mut command
         } else {
             commands.entity(entity).remove::<ProjectPageCatalog>();
         }
-        commands.entity(entity).insert(Choices(state.choices()));
+        commands.entity(entity).insert(Choices::from(&state));
         commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &state));
     }
 }

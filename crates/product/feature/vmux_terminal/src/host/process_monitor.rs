@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn sparkline_uses_the_visible_sample_range() {
-        let graph = Sparkline::plot(&[19.0, 19.5, 20.0], 5.0);
+        let graph = Sparkline::from((&[19.0, 19.5, 20.0][..], 5.0));
 
         assert_eq!(
             graph.line,
@@ -184,10 +184,13 @@ mod tests {
 
     #[test]
     fn process_memory_uses_readable_units() {
-        assert_eq!(ProcessMemory(0).label(), "—");
-        assert_eq!(ProcessMemory(512 * 1024).label(), "<1 MB");
-        assert_eq!(ProcessMemory(332 * 1024 * 1024).label(), "332 MB");
-        assert_eq!(ProcessMemory(3 * 1024 * 1024 * 1024 / 2).label(), "1.5 GB");
+        assert_eq!(ProcessMemory(0).to_string(), "—");
+        assert_eq!(ProcessMemory(512 * 1024).to_string(), "<1 MB");
+        assert_eq!(ProcessMemory(332 * 1024 * 1024).to_string(), "332 MB");
+        assert_eq!(
+            ProcessMemory(3 * 1024 * 1024 * 1024 / 2).to_string(),
+            "1.5 GB"
+        );
     }
 
     fn process_id(byte: u8) -> ProcessId {
@@ -277,7 +280,7 @@ mod tests {
                 mem: 999,
             },
         );
-        let u = Usage::subtree(1, &procs);
+        let u = Usage::from((1, &procs));
         assert_eq!(u.cpu_percent, 16.0);
         assert_eq!(u.mem_bytes, 350);
     }
@@ -285,6 +288,6 @@ mod tests {
     #[test]
     fn subtree_usage_missing_root_is_zero() {
         let procs = HashMap::new();
-        assert_eq!(Usage::subtree(5, &procs), Usage::default());
+        assert_eq!(Usage::from((5, &procs)), Usage::default());
     }
 }

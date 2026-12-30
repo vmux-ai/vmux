@@ -178,28 +178,6 @@ struct LegacyArchive {
     projects: BTreeSet<String>,
 }
 
-struct FileWakePoller<'a>(Option<&'a FileWake>);
-
-impl FileWakePoller<'_> {
-    fn poll_waker<T>(waker: &Waker, task: &mut Task<T>) -> Option<T> {
-        let mut context = Context::from_waker(waker);
-        match Future::poll(Pin::new(task), &mut context) {
-            Poll::Ready(value) => Some(value),
-            Poll::Pending => None,
-        }
-    }
-
-    #[cfg(test)]
-    fn poll_with<T>(wake: &FileWake, task: &mut Task<T>) -> Option<T> {
-        Self::poll_waker(&wake.0, task)
-    }
-
-    fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
-        let waker = self.0.map_or(Waker::noop(), |wake| &wake.0);
-        Self::poll_waker(waker, task)
-    }
-}
-
 fn start_reads(
     reads: Query<(Entity, &Cwd, &QueuedRead)>,
     active: Query<&Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>,
@@ -364,9 +342,10 @@ fn finish_reads(
     wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
-    let poller = FileWakePoller(wake.as_deref());
+    let waker = wake.as_deref().map_or(Waker::noop(), |wake| &wake.0);
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poller.poll(&mut task.task) else {
+        let mut context = Context::from_waker(waker);
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         results.write(LoadCompleted {
@@ -383,9 +362,10 @@ fn finish_writes(
     wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
-    let poller = FileWakePoller(wake.as_deref());
+    let waker = wake.as_deref().map_or(Waker::noop(), |wake| &wake.0);
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poller.poll(&mut task.task) else {
+        let mut context = Context::from_waker(waker);
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         results.write(WriteResult {
@@ -402,9 +382,10 @@ fn finish_aliases(
     wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
-    let poller = FileWakePoller(wake.as_deref());
+    let waker = wake.as_deref().map_or(Waker::noop(), |wake| &wake.0);
     for (entity, mut task) in &mut tasks {
-        let Some(result) = poller.poll(&mut task.task) else {
+        let mut context = Context::from_waker(waker);
+        let Poll::Ready(result) = Future::poll(Pin::new(&mut task.task), &mut context) else {
             continue;
         };
         results.write(AliasCompleted {

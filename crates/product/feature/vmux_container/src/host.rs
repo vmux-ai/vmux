@@ -16,10 +16,10 @@ use vmux_vm::{Phase, Settings, Status};
 use crate::ContainerPlugin;
 use crate::control::{Busy, ControlPlugin, ControlSet};
 use crate::event::{
-    ContainerLogsRequest, ContainerSettingsRequest, ContainerStartRequest, ContainerStopRequest,
-    ContainerUiState,
+    ContainerEntry, ContainerLogsRequest, ContainerSettingsRequest, ContainerStartRequest,
+    ContainerStopRequest, ContainerUiState,
 };
-use crate::inventory::{Catalog, Entry, EntryRow, Inventory, InventoryPlugin, Output};
+use crate::inventory::{Entry, EntryRow, Inventory, InventoryPlugin, Output};
 use crate::platform::{
     ContainerEnvConfig, DiscoveredContainerRuntime, PlatformContainerUiPlugin,
     SUPPORTS_CONTAINER_VM,
@@ -278,7 +278,16 @@ fn project(
         Phase::Stopped => "stopped",
         Phase::Failed => "failed",
     };
-    let mut containers = Catalog(&entries).snapshot(engine);
+    let mut containers: Vec<ContainerEntry> = entries
+        .iter()
+        .filter(|row| row.parent.parent() == engine)
+        .map(ContainerEntry::from)
+        .collect();
+    containers.sort_by(|left, right| {
+        left.project
+            .cmp(&right.project)
+            .then_with(|| left.name.cmp(&right.name))
+    });
     if !(observed.0.docker_ready || observed.0.running && observed.0.phase == Phase::Ready) {
         for container in &mut containers {
             container.state = "exited".into();

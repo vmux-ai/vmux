@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::TypeRegistry;
@@ -12,8 +10,6 @@ use vmux_contract::store::WorkspaceStore;
 use vmux_contract::workspace::{TabWorkspace, TabWorktree};
 use vmux_ecs::{CreatedAt, PageMetadata};
 use vmux_store::{Save, TrackDomainPlugin, With};
-
-use crate::platform::{StoreText, WrittenStoreFile};
 
 pub(super) const STORE_SCHEMA_VERSION: u32 = 4;
 
@@ -58,34 +54,17 @@ pub(super) struct SnapshotFilter {
     pub(super) components: WorldFilter,
 }
 
-pub(super) struct WorkspaceStoreSource<'a>(pub(super) &'a str);
+pub(super) struct WorkspaceStoreSource<'a>(pub(super) &'a str, pub(super) Option<&'a TypeRegistry>);
 
-impl WorkspaceStoreSource<'_> {
-    pub(super) fn normalize_if_needed(path: &Path) {
-        let Ok(StoreText(body)) = StoreText::try_from(path) else {
-            return;
-        };
-        let Some(normalized) = WorkspaceStoreSource(&body).without_resources() else {
-            return;
-        };
-        if let Err(error) = WrittenStoreFile::try_from((path, normalized.as_str())) {
-            tracing::warn!(
-                "Failed to remove legacy workspace resources from {:?}: {error}",
-                path
-            );
-        } else {
-            tracing::info!("Removed legacy workspace resources from {:?}", path);
-        }
-    }
-
-    pub(super) fn without_resources(&self) -> Option<String> {
-        let marker = self.0.find("resources:")? + "resources:".len();
-        let open = marker + self.0.get(marker..)?.find('{')?;
+impl From<WorkspaceStoreSource<'_>> for Option<String> {
+    fn from(WorkspaceStoreSource(source, _): WorkspaceStoreSource<'_>) -> Self {
+        let marker = source.find("resources:")? + "resources:".len();
+        let open = marker + source.get(marker..)?.find('{')?;
         let mut depth = 0usize;
         let mut quoted = false;
         let mut escaped = false;
         let mut close = None;
-        for (offset, character) in self.0.get(open..)?.char_indices() {
+        for (offset, character) in source.get(open..)?.char_indices() {
             if quoted {
                 if escaped {
                     escaped = false;
@@ -110,15 +89,20 @@ impl WorkspaceStoreSource<'_> {
             }
         }
         let close = close?;
-        if self.0.get(open + 1..close)?.trim().is_empty() {
+        if source.get(open + 1..close)?.trim().is_empty() {
             return None;
         }
-        let mut normalized = self.0.to_string();
+        let mut normalized = source.to_string();
         normalized.replace_range(open + 1..close, "");
         Some(normalized)
     }
+}
 
-    pub(super) fn has_unregistered_types(body: &str, registry: &TypeRegistry) -> bool {
+impl From<WorkspaceStoreSource<'_>> for bool {
+    fn from(WorkspaceStoreSource(body, registry): WorkspaceStoreSource<'_>) -> Self {
+        let Some(registry) = registry else {
+            return false;
+        };
         body.lines()
             .filter_map(|line| {
                 let rest = line.trim_start().strip_prefix('"')?;

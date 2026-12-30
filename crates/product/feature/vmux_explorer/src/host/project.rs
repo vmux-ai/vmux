@@ -87,6 +87,16 @@ impl Plugin for ProjectPagePlugin {
 #[derive(Component)]
 struct Choices(Vec<ProjectEntry>);
 
+impl From<&ProjectUiState> for Choices {
+    fn from(state: &ProjectUiState) -> Self {
+        Self(match &state.view {
+            ProjectView::Catalog(catalog) => catalog.entries.clone(),
+            ProjectView::Detail(detail) => detail.choices.clone(),
+            ProjectView::Loading | ProjectView::Error(_) => Vec::new(),
+        })
+    }
+}
+
 #[derive(Component, Clone, Default)]
 struct ProjectPageCatalog {
     entries: Vec<ProjectEntry>,
@@ -188,12 +198,6 @@ pub(super) struct ProjectImport<'a>(pub(super) &'a Path);
 
 impl ProjectImport<'_> {
     fn save_selected(&self, selected: &Path) -> Result<ProjectSaved, String> {
-        self.register(selected)?;
-        let directory = selected.canonicalize().map_err(|error| error.to_string())?;
-        Ok(PendingSource::from((self.0, directory.as_path(), None)).0)
-    }
-
-    pub(super) fn register(&self, selected: &Path) -> Result<PathBuf, String> {
         let selected = selected.canonicalize().map_err(|error| error.to_string())?;
         if !selected.join(".git").exists() {
             return Err(vmux_i18n::translate("project-import-not-repository"));
@@ -203,7 +207,8 @@ impl ProjectImport<'_> {
             .map_err(ProjectRegistrations::localize_error)?;
         ProjectRoute(&url)
             .route_path(self.0)
-            .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))?
+            .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??;
+        Ok(PendingSource::from((self.0, selected.as_path(), None)).0)
     }
 }
 

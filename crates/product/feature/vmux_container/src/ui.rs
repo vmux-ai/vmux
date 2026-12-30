@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::address::PageAddressUiState;
+use vmux_api::command_bar::OpenRequest;
+use vmux_api::open_target::OpenTarget;
 use vmux_ui::components::button::{Button, ButtonSize};
 use vmux_ui::components::manager::WorkspaceLayout;
 use vmux_ui::components::motion::ContentTransition;
@@ -14,7 +16,7 @@ use self::controls::{Controls, Intent};
 use self::details::{Details, Empty, ErrorText, Overview};
 use self::dialogs::{DeleteDialog, Preferences};
 use self::header::Header;
-use self::navigation::{Catalog, Level, Location};
+use self::navigation::{Level, Location};
 use self::sidebar::ContainerSheet;
 
 mod controls;
@@ -35,9 +37,36 @@ pub(crate) struct VmPage;
 pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<ContainerUiState>().state;
-    let controls = Controls::use_state(state);
+    let mut controls = Controls {
+        state,
+        pending: use_signal(|| None),
+        error: use_signal(String::new),
+    };
     use_context_provider(|| controls);
-    use_effect(move || controls.reconcile());
+    use_effect(move || {
+        let snapshot = (controls.state)();
+        let done = controls.pending.peek().as_ref().is_some_and(|pending| {
+            if snapshot.control_revision == pending.revision {
+                return false;
+            }
+            if !snapshot.control_error.is_empty() || !snapshot.inventory_error.is_empty() {
+                return true;
+            }
+            match &pending.intent {
+                Intent::Start => snapshot.ready,
+                Intent::Stop => !snapshot.running,
+                Intent::Containers { .. } => {
+                    !snapshot.available()
+                        || (snapshot.inventory_ready
+                            && snapshot.inventory_error.is_empty()
+                            && snapshot.inventory_revision == snapshot.engine_revision)
+                }
+            }
+        });
+        if done {
+            controls.pending.set(None);
+        }
+    });
     let mut selected = use_signal(String::new);
     let mut settings_open = use_signal(|| false);
     let mut deleting = use_signal(Vec::<String>::new);
@@ -58,7 +87,7 @@ pub fn Page() -> Element {
         if *observed_route.peek() == current {
             return;
         }
-        let Some(location) = Location::parse(&current) else {
+        let Ok(location) = current.parse::<Location>() else {
             return;
         };
         observed_route.set(current);
@@ -69,19 +98,42 @@ pub fn Page() -> Element {
     let onselect = EventHandler::new(move |id: String| {
         requested_level.set(Some(Level::Containers));
         selected.set(id.clone());
-        let _ = Location {
-            selection: id,
-            panel: panel(),
-        }
-        .open(&state().containers);
+        let _ = send(&OpenRequest {
+            value: Location::from((id, panel(), state().containers.as_slice())).to_string(),
+            open: Some(OpenTarget::InPlace),
+        });
     });
     use_effect(move || {
         let snapshot = state();
-        let catalog = Catalog(&snapshot.containers);
-        let explicit = catalog.selection(&selected());
-        let level = requested_level().unwrap_or_else(|| Level::of(address.read().address.as_ref()));
+        let current_selected = selected();
+        let explicit = if let Some(project) = current_selected.strip_prefix("project:") {
+            if snapshot
+                .containers
+                .iter()
+                .any(|entry| entry.project == project)
+            {
+                current_selected
+            } else {
+                String::new()
+            }
+        } else if snapshot
+            .containers
+            .iter()
+            .any(|entry| entry.id == current_selected)
+        {
+            current_selected
+        } else {
+            String::new()
+        };
+        let level =
+            requested_level().unwrap_or_else(|| Level::from(address.read().address.as_ref()));
         let selection = if explicit.is_empty() && level == Level::Containers {
-            catalog.active_default()
+            snapshot
+                .containers
+                .iter()
+                .find(|entry| entry.state == "running")
+                .map(|entry| entry.id.clone())
+                .unwrap_or_default()
         } else {
             explicit
         };
@@ -101,17 +153,40 @@ pub fn Page() -> Element {
         });
     });
     let snapshot = controls.snapshot();
-    let catalog = Catalog(&snapshot.containers);
-    let explicit = catalog.selection(&selected());
+    let current_selected = selected();
+    let explicit = if let Some(project) = current_selected.strip_prefix("project:") {
+        if snapshot
+            .containers
+            .iter()
+            .any(|entry| entry.project == project)
+        {
+            current_selected
+        } else {
+            String::new()
+        }
+    } else if snapshot
+        .containers
+        .iter()
+        .any(|entry| entry.id == current_selected)
+    {
+        current_selected
+    } else {
+        String::new()
+    };
     let level = if let Some(level) = requested_level() {
         level
     } else if explicit.is_empty() {
-        Level::of(address.read().address.as_ref())
+        Level::from(address.read().address.as_ref())
     } else {
         Level::Containers
     };
     let selection = if explicit.is_empty() && level == Level::Containers {
-        catalog.active_default()
+        snapshot
+            .containers
+            .iter()
+            .find(|entry| entry.state == "running")
+            .map(|entry| entry.id.clone())
+            .unwrap_or_default()
     } else {
         explicit
     };
@@ -127,7 +202,15 @@ pub fn Page() -> Element {
                         onlevel: move |level: Level| {
                             requested_level.set(Some(level));
                             selected.set(String::new());
-                            let _ = level.open();
+                            let url = match level {
+                                Level::Vm => VmPage::url(),
+                                Level::Docker => VmPage::url_for("docker"),
+                                Level::Containers => VmPage::url_for("containers"),
+                            };
+                            let _ = send(&OpenRequest {
+                                value: url.into(),
+                                open: Some(OpenTarget::InPlace),
+                            });
                         },
                         onsettings: move |_| settings_open.set(true),
                     }
@@ -138,11 +221,15 @@ pub fn Page() -> Element {
                         onpanel: move |value: String| {
                             panel.set(value.clone());
                             selected.set(panel_selection.clone());
-                            let _ = Location {
-                                selection: panel_selection.clone(),
-                                panel: value,
-                            }
-                            .open(&state().containers);
+                            let _ = send(&OpenRequest {
+                                value: Location::from((
+                                    panel_selection.clone(),
+                                    value,
+                                    state().containers.as_slice(),
+                                ))
+                                .to_string(),
+                                open: Some(OpenTarget::InPlace),
+                            });
                         },
                         ondelete: move |ids| deleting.set(ids),
                     }

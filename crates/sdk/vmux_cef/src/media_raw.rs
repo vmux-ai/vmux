@@ -15,21 +15,21 @@ pub struct MediaAllowlistPermissions {
 }
 
 #[cfg(feature = "browser-process")]
-impl MediaAllowlistPermissions {
-    pub fn replace_all(&mut self, paths: HashSet<PathBuf>) {
-        self.paths.clear();
-        self.order.clear();
+impl From<HashSet<PathBuf>> for MediaAllowlistPermissions {
+    fn from(paths: HashSet<PathBuf>) -> Self {
+        let mut allowlist = Self::default();
         for path in paths {
             let canon = crate::storage::canonicalize_or_self(&path);
-            if self.paths.insert(canon.clone()) {
-                self.order.push_back(canon);
-                if self.order.len() > MAX_MEDIA_ALLOWLIST_PATHS
-                    && let Some(evicted) = self.order.pop_front()
+            if allowlist.paths.insert(canon.clone()) {
+                allowlist.order.push_back(canon);
+                if allowlist.order.len() > MAX_MEDIA_ALLOWLIST_PATHS
+                    && let Some(evicted) = allowlist.order.pop_front()
                 {
-                    self.paths.remove(&evicted);
+                    allowlist.paths.remove(&evicted);
                 }
             }
         }
+        allowlist
     }
 }
 

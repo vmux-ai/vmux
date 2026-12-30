@@ -116,7 +116,7 @@ fn sync_allowlist(
             paths.insert(PathBuf::from(&entry.path));
         }
     }
-    allowlist.replace_all(paths);
+    *allowlist = MediaAllowlistPermissions::from(paths);
 }
 
 fn send_initial(

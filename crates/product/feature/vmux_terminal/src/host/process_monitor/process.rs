@@ -32,8 +32,8 @@ pub struct Usage {
     pub mem_bytes: u64,
 }
 
-impl Usage {
-    pub(super) fn subtree(root: u32, processes: &HashMap<u32, ProcSample>) -> Self {
+impl From<(u32, &HashMap<u32, ProcSample>)> for Usage {
+    fn from((root, processes): (u32, &HashMap<u32, ProcSample>)) -> Self {
         let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
         for (&pid, sample) in processes {
             if let Some(parent) = sample.parent {

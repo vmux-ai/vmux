@@ -112,10 +112,10 @@ fn server_start_completion_and_stop_use_current_launch_identity() {
     let launch = &launches[0];
     app.world_mut()
         .entity_mut(launch.operation)
-        .insert(ServerCompleted::new(
+        .insert(ServerCompleted::from((
             launch.clone(),
             Ok(Probe::default().transport()),
-        ));
+        )));
     app.update();
     assert!(app.world().get::<Transport>(server).is_some());
     Driver(&mut app).assert_operation(launch.operation, OperationState::Succeeded);
@@ -154,10 +154,10 @@ fn root_change_discards_startup_and_keeps_another_root_running() {
         .app
         .world_mut()
         .entity_mut(launches[0].operation)
-        .insert(ServerCompleted::new(
+        .insert(ServerCompleted::from((
             launches[0].clone(),
             Ok(Probe::default().transport()),
-        ));
+        )));
     harness
         .app
         .world_mut()
@@ -216,10 +216,10 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
         let new_operation = new.operation;
         app.world_mut()
             .entity_mut(new_operation)
-            .insert(ServerCompleted::new(
+            .insert(ServerCompleted::from((
                 old.clone(),
                 Ok(Probe::default().transport()),
-            ));
+            )));
         app.update();
         assert!(app.world().get::<Transport>(server).is_none());
         assert_eq!(
@@ -230,10 +230,13 @@ fn canceled_startup_can_retry_without_completion_and_cannot_replace_the_new_star
         let identity = transport.identity;
         app.world_mut()
             .entity_mut(new_operation)
-            .insert(ServerCompleted::new(new, Ok(transport)));
+            .insert(ServerCompleted::from((new, Ok(transport))));
         app.world_mut()
             .entity_mut(old_operation)
-            .insert(ServerCompleted::new(old, Ok(Probe::default().transport())));
+            .insert(ServerCompleted::from((
+                old,
+                Ok(Probe::default().transport()),
+            )));
         app.update();
         assert_eq!(
             app.world().get::<Transport>(server).unwrap().identity,

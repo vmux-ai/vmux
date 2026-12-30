@@ -7,8 +7,8 @@ use vmux_profile::ProjectsRoot;
 use vmux_project::contract::{ProjectDetailView, ProjectEntry};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{
-    DirectoryLookup, ProjectId, ProjectPlugin, ProjectRoute, Record, RecordLookup,
-    RegistrationData, RegistrationFilter, Root, RootReady, UrlLookup,
+    DirectoryLookup, ProjectId, ProjectPlugin, ProjectRoute, RecordLookup, RegistrationData,
+    RegistrationFilter, Root, UrlLookup,
 };
 
 pub(super) use vmux_project::{
@@ -66,19 +66,8 @@ impl ProjectRegistrations<'_, '_, '_> {
         vmux_i18n::translate(key)
     }
 
-    pub(super) fn ready(&self, root: &Path) -> Result<bool, String> {
-        RootReady::try_from((self.0, vmux_path::PathIdentity::resolve(root).as_path()))
-            .map(|ready| ready.0)
-            .map_err(Self::localize_error)
-    }
-
     pub(super) fn snapshot(&self, root: &Path) -> Snapshot {
         Snapshot::from((self.0, vmux_path::PathIdentity::resolve(root).as_path()))
-    }
-
-    pub(super) fn get(&self, root: &Path, url: &str) -> Option<Record> {
-        let root = vmux_path::PathIdentity::resolve(root);
-        RecordLookup::from((self.0, root.as_path(), url)).0
     }
 
     pub(super) fn resolve(&self, url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
@@ -102,19 +91,19 @@ impl ProjectRegistrations<'_, '_, '_> {
 
     pub(super) fn canonical_id(&self, root: &Path, url: &str) -> Option<ProjectId> {
         let path = self.resolve(url, root)?.ok()?;
-        let id = if self.get(root, url).is_some() {
+        let resolved_root = vmux_path::PathIdentity::resolve(root);
+        let id = if RecordLookup::from((self.0, resolved_root.as_path(), url))
+            .0
+            .is_some()
+        {
             url.to_string()
         } else {
-            self.url_for_directory(root, &path)
+            let dir = vmux_path::PathIdentity::resolve(&path);
+            UrlLookup::from((self.0, resolved_root.as_path(), dir.as_path()))
+                .0
                 .unwrap_or_else(|| url.to_string())
         };
         Some(ProjectId(id))
-    }
-
-    pub(super) fn url_for_directory(&self, root: &Path, directory: &Path) -> Option<String> {
-        let root = vmux_path::PathIdentity::resolve(root);
-        let dir = vmux_path::PathIdentity::resolve(directory);
-        UrlLookup::from((self.0, root.as_path(), dir.as_path())).0
     }
 
     pub(super) fn detail_view(
@@ -130,7 +119,8 @@ impl ProjectRegistrations<'_, '_, '_> {
         let id = self
             .canonical_id(root, url)
             .unwrap_or_else(|| ProjectId(url.to_string()));
-        let reg = self.get(root, &id.0);
+        let resolved_root = vmux_path::PathIdentity::resolve(root);
+        let reg = RecordLookup::from((self.0, resolved_root.as_path(), id.0.as_str())).0;
         let name = reg.as_ref().map_or_else(
             || {
                 path.file_name()

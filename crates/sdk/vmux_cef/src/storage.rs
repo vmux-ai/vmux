@@ -61,14 +61,14 @@ mod tests {
         let file = dir.join("sample.bin");
         fs::write(&file, b"0123456789").unwrap();
 
-        let mut allowlist = MediaAllowlistPermissions::default();
+        let allowlist = MediaAllowlistPermissions::default();
         let denied = build_raw_media_response(&file, &allowlist);
         assert_eq!(denied.status, 404);
         assert!(denied.file.is_none());
 
         let mut set = HashSet::new();
         set.insert(file.clone());
-        allowlist.replace_all(set);
+        let allowlist = MediaAllowlistPermissions::from(set);
 
         let full = build_raw_media_response(&file, &allowlist);
         assert_eq!(full.status, 200);
@@ -77,7 +77,7 @@ mod tests {
         full.file.unwrap().read_to_end(&mut buf).unwrap();
         assert_eq!(buf, b"0123456789");
 
-        allowlist.replace_all(HashSet::new());
+        let _ = MediaAllowlistPermissions::from(HashSet::new());
         let _ = fs::remove_dir_all(&dir);
     }
 }

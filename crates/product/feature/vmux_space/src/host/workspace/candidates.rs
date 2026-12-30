@@ -80,27 +80,25 @@ impl ExistingWorktreeCandidates {
         match self.0.len() {
             0 => Ok(None),
             1 => Ok(self.0.pop()),
-            _ => Err(self.ambiguous_message()),
+            _ => {
+                let existing = self
+                    .0
+                    .iter()
+                    .enumerate()
+                    .map(|(index, candidate)| {
+                        format!(
+                            "{}. {} — {}",
+                            index + 2,
+                            candidate.branch,
+                            candidate.execution_dir.display()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Err(format!(
+                    "Multiple existing worktrees match this repository. Ask the user with request_user_choice using these options, then call create_worktree again with create=true or the selected path:\n1. Create new worktree\n{existing}"
+                ))
+            }
         }
-    }
-
-    pub(super) fn ambiguous_message(&self) -> String {
-        let existing = self
-            .0
-            .iter()
-            .enumerate()
-            .map(|(index, candidate)| {
-                format!(
-                    "{}. {} — {}",
-                    index + 2,
-                    candidate.branch,
-                    candidate.execution_dir.display()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        format!(
-            "Multiple existing worktrees match this repository. Ask the user with request_user_choice using these options, then call create_worktree again with create=true or the selected path:\n1. Create new worktree\n{existing}"
-        )
     }
 }

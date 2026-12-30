@@ -149,77 +149,57 @@ pub(crate) struct Entry;
 
 #[derive(Component)]
 #[component(immutable)]
-pub(crate) struct Id(String);
+pub(crate) struct Id(pub(crate) String);
 
 #[derive(Component)]
-pub(crate) struct Image(String);
+pub(crate) struct Image(pub(crate) String);
 
 #[derive(Component)]
 pub(crate) struct State {
-    state: String,
-    status: String,
+    pub(crate) state: String,
+    pub(crate) status: String,
 }
 
 #[derive(Component)]
 pub(crate) struct Compose {
-    project: String,
-    service: String,
+    pub(crate) project: String,
+    pub(crate) service: String,
 }
 
 #[derive(Component)]
-pub(crate) struct Ports(Vec<DockerPort>);
+pub(crate) struct Ports(pub(crate) Vec<DockerPort>);
 
 #[derive(QueryData)]
 pub(crate) struct EntryRow {
-    id: &'static Id,
-    name: &'static Name,
-    image: &'static Image,
-    state: &'static State,
-    compose: &'static Compose,
-    ports: &'static Ports,
-    parent: &'static ChildOf,
+    pub(crate) id: &'static Id,
+    pub(crate) name: &'static Name,
+    pub(crate) image: &'static Image,
+    pub(crate) state: &'static State,
+    pub(crate) compose: &'static Compose,
+    pub(crate) ports: &'static Ports,
+    pub(crate) parent: &'static ChildOf,
 }
 
-pub(crate) struct Catalog<'a, 'w, 's>(pub(crate) &'a Query<'w, 's, EntryRow, With<Entry>>);
-
-impl Catalog<'_, '_, '_> {
-    pub(crate) fn snapshot(&self, engine: Entity) -> Vec<ContainerEntry> {
-        let mut rows = Vec::new();
-        for row in self.0 {
-            if row.parent.parent() != engine {
-                continue;
-            }
-            let mut bindings = Vec::new();
-            for port in &row.ports.0 {
-                bindings.push(ContainerPort {
-                    host: port.host,
-                    guest: port.guest,
-                    protocol: port.protocol.clone(),
-                });
-            }
-            rows.push(ContainerEntry {
-                id: row.id.0.clone(),
-                name: row.name.as_str().to_string(),
-                image: row.image.0.clone(),
-                state: row.state.state.clone(),
-                status: row.state.status.clone(),
-                project: row.compose.project.clone(),
-                service: row.compose.service.clone(),
-                ports: bindings,
+impl From<EntryRowItem<'_, '_>> for ContainerEntry {
+    fn from(row: EntryRowItem<'_, '_>) -> Self {
+        let mut bindings = Vec::new();
+        for port in &row.ports.0 {
+            bindings.push(ContainerPort {
+                host: port.host,
+                guest: port.guest,
+                protocol: port.protocol.clone(),
             });
         }
-        rows.sort_by(|left, right| {
-            left.project
-                .cmp(&right.project)
-                .then_with(|| left.name.cmp(&right.name))
-        });
-        rows
-    }
-
-    pub(crate) fn contains(&self, engine: Entity, id: &str) -> bool {
-        self.0
-            .iter()
-            .any(|row| row.parent.parent() == engine && row.id.0 == id)
+        Self {
+            id: row.id.0.clone(),
+            name: row.name.as_str().to_string(),
+            image: row.image.0.clone(),
+            state: row.state.state.clone(),
+            status: row.state.status.clone(),
+            project: row.compose.project.clone(),
+            service: row.compose.service.clone(),
+            ports: bindings,
+        }
     }
 }
 

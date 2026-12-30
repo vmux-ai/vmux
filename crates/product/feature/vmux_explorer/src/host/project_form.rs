@@ -9,16 +9,17 @@ use vmux_ecs::UiEventPlugin;
 use vmux_git::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
-use vmux_project::ProjectId;
 use vmux_project::contract::{
     ProjectActionMenuRequest, ProjectDeleteConfirmRequest, ProjectFolderPickRequest,
     ProjectFormCloseRequest, ProjectFormNameRequest, ProjectFormOpenRequest,
     ProjectFormRepositoryRequest, ProjectFormSourceRequest, ProjectFormUiState, ProjectSaveRequest,
     ProjectSessionsViewRequest, ProjectSource,
 };
+use vmux_project::{AttachedProjectRoute, ProjectId, ProjectRoute};
 use vmux_window::dialog::NativeDialogPlugin;
 
-use super::project::{GitHubRepository, ProjectImport, ProjectName};
+use super::project::{GitHubRepository, ProjectName};
+use super::project_store::ProjectRegistrations;
 
 mod draft;
 mod intake;
@@ -110,13 +111,24 @@ struct SavePlan {
     provision: Option<RepositoryProvisionOperation>,
 }
 
-impl SavePlan {
-    fn prepare(
-        root: PathBuf,
-        request: ProjectSaveRequest,
-        selected: Option<PathBuf>,
-        current: Option<PathBuf>,
-    ) -> Result<Self, String> {
+impl
+    TryFrom<(
+        PathBuf,
+        ProjectSaveRequest,
+        Option<PathBuf>,
+        Option<PathBuf>,
+    )> for SavePlan
+{
+    type Error = String;
+
+    fn try_from(
+        (root, request, selected, current): (
+            PathBuf,
+            ProjectSaveRequest,
+            Option<PathBuf>,
+            Option<PathBuf>,
+        ),
+    ) -> Result<Self, Self::Error> {
         let name = request.name.trim();
         if name.is_empty() || name.len() > 256 || name.contains(['\0', '\n', '\r']) {
             return Err(vmux_i18n::translate("project-name-invalid"));
@@ -127,12 +139,16 @@ impl SavePlan {
                 if current.is_some() {
                     return Err(vmux_i18n::translate("project-name-invalid"));
                 }
-                let operation = ProjectName::parse(name)?.provision(&root)?;
-                let RepositoryProvisionOperation::Initialize { destination, .. } = &operation
-                else {
-                    unreachable!()
+                let parsed = ProjectName::try_from(name)?;
+                let destination = root.join(&parsed.0);
+                if destination.exists() {
+                    return Err(vmux_i18n::translate("project-already-exists"));
+                }
+                let operation = RepositoryProvisionOperation::Initialize {
+                    destination: destination.clone(),
+                    initial_branch: "main".to_string(),
                 };
-                (destination.clone(), None, Some(operation))
+                (destination, None, Some(operation))
             }
             ProjectSource::Local(path) => {
                 let directory = PathBuf::from(path);
@@ -140,20 +156,50 @@ impl SavePlan {
                     return Err(vmux_i18n::translate("agent-project-choose"));
                 }
                 let alias = if current.is_none() {
-                    ProjectImport(&root).register(&directory)?
+                    let selected = directory
+                        .canonicalize()
+                        .map_err(|error| error.to_string())?;
+                    if !selected.join(".git").exists() {
+                        return Err(vmux_i18n::translate("project-import-not-repository"));
+                    }
+                    let url = AttachedProjectRoute::try_from((
+                        "vmux",
+                        root.as_path(),
+                        selected.as_path(),
+                    ))
+                    .map(|route| route.0)
+                    .map_err(ProjectRegistrations::localize_error)?;
+                    ProjectRoute(&url)
+                        .route_path(&root)
+                        .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))??
                 } else {
                     directory
                 };
                 (alias, None, None)
             }
             ProjectSource::Github(value) => {
-                let repository = GitHubRepository::parse(value)?;
-                let directory = repository.destination(&root);
-                let remote = repository.remote().to_string();
+                let repository = GitHubRepository::try_from(value.as_str())?;
+                let directory = root
+                    .join("github.com")
+                    .join(&repository.owner)
+                    .join(&repository.name);
+                let remote = repository.remote;
                 if current.as_ref() == Some(&directory) {
                     (directory, Some(remote), None)
                 } else {
-                    let operation = repository.provision(&root)?;
+                    if !vmux_path::PathIdentity::resolve(&directory)
+                        .as_path()
+                        .starts_with(vmux_path::PathIdentity::resolve(&root).as_path())
+                    {
+                        return Err(vmux_i18n::translate("project-clone-invalid"));
+                    }
+                    if directory.exists() {
+                        return Err(vmux_i18n::translate("project-already-exists"));
+                    }
+                    let operation = RepositoryProvisionOperation::Clone {
+                        remote: remote.clone(),
+                        destination: directory.clone(),
+                    };
                     (directory, Some(remote), Some(operation))
                 }
             }
@@ -170,17 +216,6 @@ impl SavePlan {
             repository,
             provision,
         })
-    }
-
-    fn validate(mut self) -> Result<Self, String> {
-        self.directory = self
-            .directory
-            .canonicalize()
-            .map_err(|error| error.to_string())?;
-        if !self.directory.join(".git").exists() {
-            return Err(vmux_i18n::translate("project-import-not-repository"));
-        }
-        Ok(self)
     }
 }
 
