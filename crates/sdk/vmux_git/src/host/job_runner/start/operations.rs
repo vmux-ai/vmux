@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::Lane;
 
-use crate::core::repository::operations::{CreatedBranch, GitOperationOutput};
+use crate::core::repository::operations::GitOperationOutput;
 
 use super::super::super::job::{
     AmendJob, CheckoutCommitJob, CherryPickJob, CreateBranchJob, DeleteBranchJob, FastForwardJob,
@@ -61,7 +61,7 @@ fn amend(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "amend",
                     GitOperationOutput::try_from((
@@ -69,7 +69,7 @@ fn amend(
                         ["commit", "--amend", "--no-edit"].as_slice(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -100,7 +100,7 @@ fn checkout_commit(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "checkout commit",
                     GitOperationOutput::try_from((
@@ -109,7 +109,7 @@ fn checkout_commit(
                         job.commit.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -140,7 +140,7 @@ fn cherry_pick(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "cherry-pick",
                     GitOperationOutput::try_from((
@@ -149,7 +149,7 @@ fn cherry_pick(
                         job.commit.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -180,16 +180,16 @@ fn create_branch(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "new branch",
-                    CreatedBranch::try_from((
+                    GitOperationOutput::try_from((
                         repository.0.as_path(),
                         job.branch.as_str(),
                         job.start_point.as_str(),
                     ))
                     .map(|created| created.0),
-                )
+                ))
             },
         });
     }
@@ -220,7 +220,7 @@ fn delete_branch(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "delete branch",
                     GitOperationOutput::try_from((
@@ -228,7 +228,7 @@ fn delete_branch(
                         ["branch", "-d", "--", job.branch.as_str()].as_slice(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -259,7 +259,7 @@ fn fast_forward(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "fast-forward",
                     GitOperationOutput::try_from((
@@ -268,7 +268,7 @@ fn fast_forward(
                         job.branch.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -299,7 +299,7 @@ fn merge(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "merge",
                     GitOperationOutput::try_from((
@@ -308,7 +308,7 @@ fn merge(
                         job.branch.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -339,7 +339,7 @@ fn rebase(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "rebase",
                     GitOperationOutput::try_from((
@@ -348,7 +348,7 @@ fn rebase(
                         job.branch.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -379,7 +379,7 @@ fn revert(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "revert",
                     GitOperationOutput::try_from((
@@ -388,7 +388,7 @@ fn revert(
                         job.commit.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -419,7 +419,7 @@ fn stash_drop(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "stash drop",
                     GitOperationOutput::try_from((
@@ -428,7 +428,7 @@ fn stash_drop(
                         job.reference.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -459,7 +459,7 @@ fn stash_pop(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "stash pop",
                     GitOperationOutput::try_from((
@@ -468,7 +468,7 @@ fn stash_pop(
                         job.reference.as_str(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }
@@ -499,7 +499,7 @@ fn stash_push(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || {
-                OperationOutput::from_result(
+                OperationOutput::from((
                     &repository,
                     "stash",
                     GitOperationOutput::try_from((
@@ -507,7 +507,7 @@ fn stash_push(
                         ["stash", "push", "--include-untracked"].as_slice(),
                     ))
                     .map(|output| output.0),
-                )
+                ))
             },
         });
     }

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::Lane;
 
-use crate::core::repository::{BranchFiles, WorkingTreeOperations};
+use crate::core::repository::{BranchFilesCatalog, WorkingTreeOperations};
 use crate::event::GitOperationError;
 
 use super::super::super::job::{
@@ -67,9 +67,11 @@ fn branch_files(
             run: move || BranchFilesOutput {
                 generation: job.generation,
                 reference: job.reference.clone(),
-                result: BranchFiles(&repository.0)
-                    .catalog(&job.reference)
-                    .map_err(|error| GitOperationError { message: error.0 }),
+                result: BranchFilesCatalog::try_from((
+                    repository.0.as_path(),
+                    job.reference.as_str(),
+                ))
+                .map_err(|error| GitOperationError { message: error.0 }),
             },
         });
     }
@@ -133,10 +135,8 @@ fn stage(
                 ["add", "--"].as_slice(),
                 job.path.as_path(),
             )) {
-                Ok(_) => {
-                    OperationOutput::success_with_status(&repository, &job.path, "stage", "ok")
-                }
-                Err(error) => OperationOutput::failure(&repository.0, "stage", error),
+                Ok(_) => OperationOutput::from((&repository, job.path.as_path(), "stage", "ok")),
+                Err(error) => OperationOutput::from((&repository.0, "stage", error)),
             },
         });
     }
@@ -170,10 +170,8 @@ fn unstage(
                 repository.0.as_path(),
                 job.path.as_path(),
             )) {
-                Ok(_) => {
-                    OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok")
-                }
-                Err(error) => OperationOutput::failure(&repository.0, "unstage", error),
+                Ok(_) => OperationOutput::from((&repository, job.path.as_path(), "unstage", "ok")),
+                Err(error) => OperationOutput::from((&repository.0, "unstage", error)),
             },
         });
     }
@@ -208,10 +206,8 @@ fn discard(
                 ["restore", "--"].as_slice(),
                 job.path.as_path(),
             )) {
-                Ok(_) => {
-                    OperationOutput::success_with_status(&repository, &job.path, "discard", "ok")
-                }
-                Err(error) => OperationOutput::failure(&repository.0, "discard", error),
+                Ok(_) => OperationOutput::from((&repository, job.path.as_path(), "discard", "ok")),
+                Err(error) => OperationOutput::from((&repository.0, "discard", error)),
             },
         });
     }
@@ -241,20 +237,20 @@ fn stage_all(
             entity,
             lane: Lane::Short,
             wrap: OperationTask,
-            run: move || match Repository::discover(&job.path) {
+            run: move || match Repository::try_from(job.path.as_path()) {
                 Ok(repository) => match WorkingTreeOperations::try_from((
                     repository.0.as_path(),
                     ["add", "--all"].as_slice(),
                 )) {
-                    Ok(_) => OperationOutput::success_with_status(
+                    Ok(_) => OperationOutput::from((
                         &repository,
-                        &job.path,
+                        job.path.as_path(),
                         "stage all",
                         "staged",
-                    ),
-                    Err(error) => OperationOutput::failure(&repository.0, "stage all", error),
+                    )),
+                    Err(error) => OperationOutput::from((&repository.0, "stage all", error)),
                 },
-                Err(error) => OperationOutput::failure(job.path, "stage all", error),
+                Err(error) => OperationOutput::from((job.path, "stage all", error)),
             },
         });
     }
@@ -290,13 +286,13 @@ fn hunk(
                 job.hunk,
                 job.accept,
             )) {
-                Ok(_) => OperationOutput::success_with_status(
+                Ok(_) => OperationOutput::from((
                     &repository,
-                    &job.path,
+                    job.path.as_path(),
                     if job.accept { "accept" } else { "reject" },
                     "ok",
-                ),
-                Err(error) => OperationOutput::failure(&repository.0, "hunk", error),
+                )),
+                Err(error) => OperationOutput::from((&repository.0, "hunk", error)),
             },
         });
     }
@@ -326,20 +322,20 @@ fn commit(
             entity,
             lane: Lane::Process,
             wrap: OperationTask,
-            run: move || match Repository::discover(&job.path) {
+            run: move || match Repository::try_from(job.path.as_path()) {
                 Ok(repository) => match WorkingTreeOperations::try_from((
                     repository.0.as_path(),
                     ["commit", "-m", job.message.as_str()].as_slice(),
                 )) {
-                    Ok(_) => OperationOutput::success_with_status(
+                    Ok(_) => OperationOutput::from((
                         &repository,
-                        &job.path,
+                        job.path.as_path(),
                         "commit",
                         "committed",
-                    ),
-                    Err(error) => OperationOutput::failure(&repository.0, "commit", error),
+                    )),
+                    Err(error) => OperationOutput::from((&repository.0, "commit", error)),
                 },
-                Err(error) => OperationOutput::failure(job.path, "commit", error),
+                Err(error) => OperationOutput::from((job.path, "commit", error)),
             },
         });
     }
@@ -369,20 +365,17 @@ fn fetch(
             entity,
             lane: Lane::Process,
             wrap: OperationTask,
-            run: move || match Repository::discover(&job.path) {
+            run: move || match Repository::try_from(job.path.as_path()) {
                 Ok(repository) => match WorkingTreeOperations::try_from((
                     repository.0.as_path(),
                     ["fetch", "--prune"].as_slice(),
                 )) {
-                    Ok(_) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "fetch",
-                        "fetched",
-                    ),
-                    Err(error) => OperationOutput::failure(&repository.0, "fetch", error),
+                    Ok(_) => {
+                        OperationOutput::from((&repository, job.path.as_path(), "fetch", "fetched"))
+                    }
+                    Err(error) => OperationOutput::from((&repository.0, "fetch", error)),
                 },
-                Err(error) => OperationOutput::failure(job.path, "fetch", error),
+                Err(error) => OperationOutput::from((job.path, "fetch", error)),
             },
         });
     }
@@ -412,20 +405,17 @@ fn pull(
             entity,
             lane: Lane::Process,
             wrap: OperationTask,
-            run: move || match Repository::discover(&job.path) {
+            run: move || match Repository::try_from(job.path.as_path()) {
                 Ok(repository) => match WorkingTreeOperations::try_from((
                     repository.0.as_path(),
                     ["pull", "--ff-only"].as_slice(),
                 )) {
-                    Ok(_) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "pull",
-                        "pulled",
-                    ),
-                    Err(error) => OperationOutput::failure(&repository.0, "pull", error),
+                    Ok(_) => {
+                        OperationOutput::from((&repository, job.path.as_path(), "pull", "pulled"))
+                    }
+                    Err(error) => OperationOutput::from((&repository.0, "pull", error)),
                 },
-                Err(error) => OperationOutput::failure(job.path, "pull", error),
+                Err(error) => OperationOutput::from((job.path, "pull", error)),
             },
         });
     }
@@ -455,20 +445,17 @@ fn push(
             entity,
             lane: Lane::Process,
             wrap: OperationTask,
-            run: move || match Repository::discover(&job.path) {
+            run: move || match Repository::try_from(job.path.as_path()) {
                 Ok(repository) => match WorkingTreeOperations::try_from((
                     repository.0.as_path(),
                     ["push"].as_slice(),
                 )) {
-                    Ok(_) => OperationOutput::success_with_status(
-                        &repository,
-                        &job.path,
-                        "push",
-                        "pushed",
-                    ),
-                    Err(error) => OperationOutput::failure(&repository.0, "push", error),
+                    Ok(_) => {
+                        OperationOutput::from((&repository, job.path.as_path(), "push", "pushed"))
+                    }
+                    Err(error) => OperationOutput::from((&repository.0, "push", error)),
                 },
-                Err(error) => OperationOutput::failure(job.path, "push", error),
+                Err(error) => OperationOutput::from((job.path, "push", error)),
             },
         });
     }

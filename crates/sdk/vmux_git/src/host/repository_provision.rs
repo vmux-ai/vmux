@@ -8,7 +8,7 @@ use vmux_ecs::JobWake;
 
 use crate::platform::{ExclusiveRename, StagingDir};
 
-use super::repository::GitCommand;
+use super::repository::{CommandText, GitError};
 use super::runtime::{GitTask, Runtime};
 
 pub(super) struct RepositoryProvisionPlugin;
@@ -62,12 +62,13 @@ impl TryFrom<RepositoryProvisionOperation> for () {
                     return Err("invalid initial branch name".to_string());
                 }
                 let branch_arg = format!("--initial-branch={initial_branch}");
-                let (stdout, stderr, ok) = GitCommand::run_with_timeout(
+                let (stdout, stderr, ok) = CommandText::try_from((
                     staging.directory.path(),
-                    &["init", "--quiet", &branch_arg],
+                    ["init", "--quiet", &branch_arg].as_slice(),
                     PROVISION_TIMEOUT,
-                )
-                .map_err(|error| error.0)?;
+                ))
+                .map_err(|error| error.0)?
+                .0;
                 (staging, stdout, stderr, ok)
             }
             RepositoryProvisionOperation::Clone {
@@ -75,17 +76,18 @@ impl TryFrom<RepositoryProvisionOperation> for () {
                 destination,
             } => {
                 let staging = RepositoryStaging::try_from(destination.as_path())?;
-                let (stdout, stderr, ok) = GitCommand::run_with_timeout(
+                let (stdout, stderr, ok) = CommandText::try_from((
                     staging.directory.path(),
-                    &["clone", "--", &remote, "."],
+                    ["clone", "--", &remote, "."].as_slice(),
                     PROVISION_TIMEOUT,
-                )
-                .map_err(|error| error.0)?;
+                ))
+                .map_err(|error| error.0)?
+                .0;
                 (staging, stdout, stderr, ok)
             }
         };
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr).0);
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())).0);
         }
         ExclusiveRename::try_from((staging.directory.path(), staging.destination.as_path()))
             .map_err(|error| error.to_string())?;

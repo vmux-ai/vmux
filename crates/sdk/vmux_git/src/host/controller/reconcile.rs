@@ -4,7 +4,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::page_location::{PageLocationUiState, PageLocationUrl};
 
-use crate::state::{BranchCollection, OperationEligibility, PageControllerState, Panel};
+use crate::state::{
+    BranchCheckout, BranchCollection, OperationEligibility, PageControllerState, Panel,
+};
 
 use super::super::state::{GitCatalogRevision, GitRepositoryRevision, GitState};
 use super::{ControllerSet, GitCommitResultSequence, GitPageController, LocationCursor};
@@ -256,10 +258,12 @@ fn operations(
                 .iter()
                 .any(|entry| entry.reference == controller.selected_stash);
         let staged = repository.files.iter().any(|entry| entry.staged);
-        let branch_checkout = super::ControllerBranchCatalog(repository).eligible_branch_checkout(
+        let branch_checkout = BranchCheckout::try_from((
+            repository,
             controller.selected_branch_collection,
-            &controller.selected_branch,
-        );
+            controller.selected_branch.as_str(),
+        ))
+        .ok();
         let branch_selected = branch.is_some();
         let branch_mutable = branch.is_some_and(|branch| !branch.current);
         let next = OperationEligibility {

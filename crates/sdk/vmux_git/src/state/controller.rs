@@ -51,19 +51,25 @@ impl Panel {
             _ => None,
         }
     }
+}
 
-    pub fn from_key(key: &str) -> Option<Self> {
+impl TryFrom<&str> for Panel {
+    type Error = ();
+
+    fn try_from(key: &str) -> Result<Self, Self::Error> {
         match key {
-            "0" | "1" => Some(Self::Files),
-            "2" => Some(Self::Branches),
-            "3" => Some(Self::Commits),
-            "4" => Some(Self::Stash),
-            _ => None,
+            "0" | "1" => Ok(Self::Files),
+            "2" => Ok(Self::Branches),
+            "3" => Ok(Self::Commits),
+            "4" => Ok(Self::Stash),
+            _ => Err(()),
         }
     }
+}
 
-    pub fn next(self, reverse: bool) -> Self {
-        match (self, reverse) {
+impl From<(Self, bool)> for Panel {
+    fn from((panel, reverse): (Self, bool)) -> Self {
+        match (panel, reverse) {
             (Self::Files, false) => Self::Branches,
             (Self::Branches, false) => Self::Commits,
             (Self::Commits, false) => Self::Stash,

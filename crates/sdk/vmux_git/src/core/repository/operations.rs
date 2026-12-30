@@ -1,12 +1,15 @@
 use std::path::Path;
 
-use crate::core::command::GitCommand;
+#[cfg(any(feature = "ui", test))]
+use vmux_job::blocking::CancelToken;
+
+use crate::core::command::{CommandOutput, CommandText, GitCommand};
 use crate::core::parse;
 #[cfg(any(feature = "ui", test))]
 use crate::core::worktree::CheckoutInfo;
 
 use super::diff_spool::DiffText;
-use super::{GitError, GitRepositoryCmd};
+use super::{GitError, ResolvedRepoPath};
 
 #[derive(Clone, Copy)]
 pub struct WorkingTreeOperations<'a>(pub &'a Path);
@@ -17,7 +20,7 @@ impl<'a> TryFrom<(&'a Path, &Path, u32, bool)> for WorkingTreeOperations<'a> {
     fn try_from(
         (root, file, index, accept): (&'a Path, &Path, u32, bool),
     ) -> Result<Self, Self::Error> {
-        let target = GitRepositoryCmd(root).relative_path(file);
+        let target = ResolvedRepoPath::from((root, file)).0;
         let diff = DiffText::try_from((root, target.as_path(), false, 0))?.0;
         if diff.trim().is_empty() {
             return Err(GitError("no unstaged changes for this file".into()));
@@ -26,7 +29,18 @@ impl<'a> TryFrom<(&'a Path, &Path, u32, bool)> for WorkingTreeOperations<'a> {
         let body = hunks
             .get(index as usize)
             .ok_or_else(|| GitError("hunk index out of range".into()))?;
-        GitRepositoryCmd(root).apply_patch(&format!("{header}{body}"), !accept)?;
+        let patch = format!("{header}{body}");
+        let mut args = vec!["apply"];
+        if !accept {
+            args.push("-R");
+        } else {
+            args.push("--cached");
+        }
+        args.push("--unidiff-zero");
+        let output = CommandOutput::try_from((root, args.as_slice(), patch.as_bytes()))?.0;
+        if !output.status.success() {
+            return Err(GitError::from(&output));
+        }
         Ok(Self(root))
     }
 }
@@ -35,15 +49,18 @@ impl<'a> TryFrom<(&'a Path, &Path)> for WorkingTreeOperations<'a> {
     type Error = GitError;
 
     fn try_from((root, file): (&'a Path, &Path)) -> Result<Self, Self::Error> {
-        match GitRepositoryCmd(root).file_operation(file, &["restore", "--staged", "--"]) {
-            Ok(()) => Ok(Self(root)),
+        match Self::try_from((root, ["restore", "--staged", "--"].as_slice(), file)) {
+            Ok(done) => Ok(done),
             Err(error) => {
-                let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
+                let (_, _, has_head) = CommandText::from(CommandOutput::try_from((
+                    root,
+                    ["rev-parse", "--verify", "HEAD"].as_slice(),
+                ))?)
+                .0;
                 if has_head {
                     return Err(error);
                 }
-                GitRepositoryCmd(root).file_operation(file, &["rm", "--cached", "--"])?;
-                Ok(Self(root))
+                Self::try_from((root, ["rm", "--cached", "--"].as_slice(), file))
             }
         }
     }
@@ -53,7 +70,16 @@ impl<'a> TryFrom<(&'a Path, &[&str], &Path)> for WorkingTreeOperations<'a> {
     type Error = GitError;
 
     fn try_from((root, verb, file): (&'a Path, &[&str], &Path)) -> Result<Self, Self::Error> {
-        GitRepositoryCmd(root).file_operation(file, verb)?;
+        let target = ResolvedRepoPath::from((root, file)).0;
+        let mut command = GitCommand::from(root).0;
+        command
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .args(verb)
+            .arg(&target);
+        let output = CommandOutput::try_from(&mut command)?.0;
+        if !output.status.success() {
+            return Err(GitError::from(&output));
+        }
         Ok(Self(root))
     }
 }
@@ -62,8 +88,13 @@ impl<'a> TryFrom<(&'a Path, &[&str])> for WorkingTreeOperations<'a> {
     type Error = GitError;
 
     fn try_from((root, args): (&'a Path, &[&str])) -> Result<Self, Self::Error> {
-        GitRepositoryCmd(root).run(args)?;
-        Ok(Self(root))
+        let (stdout, stderr, ok) =
+            CommandText::try_from((root, args, GitCommand::OPERATION_TIMEOUT))?.0;
+        if ok {
+            Ok(Self(root))
+        } else {
+            Err(GitError::from((stdout.as_str(), stderr.as_str())))
+        }
     }
 }
 
@@ -75,7 +106,23 @@ impl TryFrom<(&Path, &[&str])> for GitOperationOutput {
     type Error = GitError;
 
     fn try_from((root, args): (&Path, &[&str])) -> Result<Self, Self::Error> {
-        GitRepositoryCmd(root).operation(args).map(Self)
+        let mut command = GitCommand::from(root).0;
+        command.args(args);
+        let (stdout, stderr, ok) =
+            CommandText::try_from((command, CancelToken::none(), GitCommand::OPERATION_TIMEOUT))?.0;
+        if !ok {
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
+        }
+        let message = if stdout.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        Ok(Self(if message.is_empty() {
+            "ok".to_string()
+        } else {
+            message.to_string()
+        }))
     }
 }
 
@@ -84,19 +131,23 @@ impl TryFrom<(&Path, &[&str], &str)> for GitOperationOutput {
     type Error = GitError;
 
     fn try_from((root, args, rev): (&Path, &[&str], &str)) -> Result<Self, Self::Error> {
-        let rev = GitRepositoryCmd(root).revision(rev)?;
+        if rev.is_empty()
+            || rev.starts_with('-')
+            || rev
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
+        }
         let mut full = Vec::with_capacity(args.len() + 1);
         full.extend_from_slice(args);
         full.push(rev);
-        GitRepositoryCmd(root).operation(&full).map(Self)
+        Self::try_from((root, full.as_slice()))
     }
 }
 
 #[cfg(any(feature = "ui", test))]
-pub(crate) struct CreatedBranch(pub(crate) String);
-
-#[cfg(any(feature = "ui", test))]
-impl TryFrom<(&Path, &str, &str)> for CreatedBranch {
+impl TryFrom<(&Path, &str, &str)> for GitOperationOutput {
     type Error = GitError;
 
     fn try_from((root, branch, start_point): (&Path, &str, &str)) -> Result<Self, Self::Error> {
@@ -106,15 +157,23 @@ impl TryFrom<(&Path, &str, &str)> for CreatedBranch {
                 "branch name is empty or has surrounding whitespace".to_string(),
             ));
         }
-        let (stdout, stderr, ok) =
-            GitCommand::run(&checkout.root, &["check-ref-format", "--branch", branch])?;
+        let (stdout, stderr, ok) = CommandText::try_from((
+            checkout.root.as_path(),
+            ["check-ref-format", "--branch", branch].as_slice(),
+        ))?
+        .0;
         if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
+            return Err(GitError::from((stdout.as_str(), stderr.as_str())));
         }
-        let start_point = GitRepositoryCmd(root).revision(start_point)?;
-        GitRepositoryCmd(root)
-            .operation(&["branch", "--", branch, start_point])
-            .map(Self)
+        if start_point.is_empty()
+            || start_point.starts_with('-')
+            || start_point
+                .chars()
+                .any(|character| character.is_whitespace() || character.is_control())
+        {
+            return Err(GitError("invalid Git revision".to_string()));
+        }
+        Self::try_from((root, ["branch", "--", branch, start_point].as_slice()))
     }
 }
 
@@ -161,7 +220,7 @@ impl GitRepositoryActions<'_> {
         branch: &str,
         start_point: &str,
     ) -> Result<String, GitError> {
-        CreatedBranch::try_from((self.0, branch, start_point)).map(|created| created.0)
+        GitOperationOutput::try_from((self.0, branch, start_point)).map(|created| created.0)
     }
 
     pub(crate) fn delete_branch(&self, branch: &str) -> Result<String, GitError> {

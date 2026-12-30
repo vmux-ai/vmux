@@ -4,14 +4,15 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, GitCommand, SpoolAppend};
 use crate::core::parse::DiffHeaderPath;
-use crate::platform::SeparatedDiffSpool;
+use crate::platform::{PlatformPathBytes, SeparatedDiffSpool};
 
 use super::branch_diff::{BranchBase, BranchDiffContext};
 use super::branch_highlight::BranchCheckout;
 use super::branch_spool::BranchDiffCommandSpec;
-use super::{GitError, GitRepositoryCmd};
+use super::review_diff::DiffFileContent;
+use super::{GitError, Repository};
 
 pub(super) struct BranchPathsSpool;
 
@@ -39,7 +40,7 @@ impl TryFrom<BranchPathsSpoolRequest<'_>> for BranchPathsSpool {
         let merge_base = match merge_base {
             Some(merge_base) => merge_base.to_string(),
             None => {
-                if let Some(checkout) = BranchCheckout(root).worktree_for(reference) {
+                if let Ok(checkout) = Repository::try_from((BranchCheckout(root), reference)) {
                     return Self::try_from(BranchPathsSpoolRequest {
                         root: &checkout.0,
                         reference,
@@ -52,13 +53,21 @@ impl TryFrom<BranchPathsSpoolRequest<'_>> for BranchPathsSpool {
                 BranchBase::try_from((root, reference))?.merge_base
             }
         };
-        let reference = GitRepositoryCmd(root).revision(reference)?;
-        let merge_base = GitRepositoryCmd(root).revision(&merge_base)?;
-        let branch = BranchDiffContext::from((root, reference, merge_base.to_string()));
+        for value in [reference, merge_base.as_str()] {
+            if value.is_empty()
+                || value.starts_with('-')
+                || value
+                    .chars()
+                    .any(|character| character.is_whitespace() || character.is_control())
+            {
+                return Err(GitError("invalid Git revision".to_string()));
+            }
+        }
+        let branch = BranchDiffContext::from((root, reference, merge_base));
         let mut root_paths = Vec::new();
         let mut nested_paths = vec![Vec::new(); branch.submodules.len()];
         for path in paths {
-            if !BranchCheckout::safe_relative_path(path) {
+            if !bool::from(BranchCheckout(path)) {
                 return Err(GitError("invalid branch diff path".to_string()));
             }
             let mut nested = false;
@@ -79,19 +88,19 @@ impl TryFrom<BranchPathsSpoolRequest<'_>> for BranchPathsSpool {
         }
         if !root_paths.is_empty() {
             SeparatedDiffSpool::try_from(&mut *output)?;
-            let mut command = Command::from(BranchDiffCommandSpec {
+            let command = Command::from(BranchDiffCommandSpec {
                 root,
                 branch: &branch,
                 context: 3,
                 prefix,
                 targets: &root_paths,
             });
-            GitCommand::spool_into(&mut command, output)?;
+            let _ = SpoolAppend::try_from((&command, &mut *output))?;
         }
         if branch.selected.is_none() && !root_paths.is_empty() {
             let untracked = UntrackedBranchPaths::try_from((root, root_paths.as_slice()))?.0;
             for path in &root_paths {
-                if untracked.contains(&GitCommand::path_bytes(path)) {
+                if untracked.contains(&PlatformPathBytes::from(path.as_path()).0) {
                     UntrackedDiffSpool::try_from((root, &mut *output, prefix, path.as_path()))?;
                 }
             }
@@ -122,17 +131,14 @@ impl TryFrom<(&Path, &[PathBuf])> for UntrackedBranchPaths {
         if paths.is_empty() {
             return Ok(Self(HashSet::new()));
         }
-        let mut command = GitCommand::command(root);
+        let mut command = GitCommand::from(root).0;
         command
             .env("GIT_LITERAL_PATHSPECS", "1")
             .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
             .args(paths);
-        let output = GitCommand::output(&mut command)?;
+        let output = CommandOutput::try_from(&mut command)?.0;
         if !output.status.success() {
-            return Err(GitCommand::error(
-                &String::from_utf8_lossy(&output.stdout),
-                &String::from_utf8_lossy(&output.stderr),
-            ));
+            return Err(GitError::from(&output));
         }
         Ok(Self(
             output
@@ -154,7 +160,7 @@ impl TryFrom<(&Path, &mut File, &Path, &Path)> for UntrackedDiffSpool {
         (root, output, prefix, path): (&Path, &mut File, &Path, &Path),
     ) -> Result<Self, Self::Error> {
         SeparatedDiffSpool::try_from(&mut *output)?;
-        let content = BranchCheckout(root).read_diff_file(path)?;
+        let content = DiffFileContent::try_from((BranchCheckout(root), path))?;
         let display = prefix.join(path).to_string_lossy().into_owned();
         let left = DiffHeaderPath::format_segment("a/", &display);
         let right = DiffHeaderPath::format_segment("b/", &display);

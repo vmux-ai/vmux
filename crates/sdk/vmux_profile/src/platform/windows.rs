@@ -24,7 +24,7 @@ use super::{
 };
 use crate::account_credentials::AccountCredentialsError;
 use crate::safe_storage::{
-    ProtectedFileBytes, ProtectedFileSaved, SafeStorageContext, SafeStorageError,
+    ProtectedFile, ProtectedFileBytes, ProtectedFileSaved, SafeStorageContext, SafeStorageError,
 };
 use crate::windows_layout::WindowsDataBase;
 use crate::{Product, RemoteAppPaths};
@@ -131,8 +131,8 @@ struct DpapiEnvelope {
 impl Default for DpapiEnvelope {
     fn default() -> Self {
         Self {
-            entropy: Product::keychain_service().as_bytes().to_vec(),
-            description: WideNullString::from(Product::keychain_label()),
+            entropy: Product::KEYCHAIN_SERVICE.as_bytes().to_vec(),
+            description: WideNullString::from(Product::KEYCHAIN_LABEL),
         }
     }
 }
@@ -263,7 +263,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
         let home = NativeHome::from(()).0;
         let base = PathBuf::from(DataBase(home.as_path()));
-        Ok(Self::at(base.join(Product::remote_data_name())))
+        Ok(Self::from(base.join(Product::REMOTE_DATA_NAME)))
     }
 }
 
@@ -413,8 +413,8 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
     type Error = SafeStorageError;
 
     fn try_from((context, _silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
-        let file = context.protected_file(DPAPI_ROOT_FILE);
+        <()>::try_from(context)?;
+        let file = ProtectedFile::from((context, DPAPI_ROOT_FILE));
         let Some(ciphertext) = ProtectedFileBytes::try_from(&file)?.0 else {
             return Ok(Self(None));
         };
@@ -428,10 +428,10 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
     type Error = SafeStorageError;
 
     fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
+        <()>::try_from(context)?;
         let envelope = DpapiEnvelope::default();
         let ciphertext = Vec::<u8>::try_from(DpapiProtect(&envelope, payload))?;
-        let file = context.protected_file(DPAPI_ROOT_FILE);
+        let file = ProtectedFile::from((context, DPAPI_ROOT_FILE));
         let _ = ProtectedFileSaved::try_from((&file, ciphertext.as_slice()))?;
         Ok(Self(()))
     }

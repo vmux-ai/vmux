@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use tempfile::NamedTempFile;
 
 use crate::core::highlight::{FileHighlight, HighlightedLine};
-use crate::core::parse::{DiffWindowSlice, HunkRange, ParsedDiffLines};
+use crate::core::parse::{DiffWindowSlice, HunkRange};
 use crate::event::{DiffKind, DiffLine};
 
 use super::branch_highlight::BranchCheckout;
@@ -106,11 +106,9 @@ impl From<(&Path, &mut [DiffLine], &mut PathBuf)> for HighlightedDiffSlice {
     }
 }
 
-pub(super) struct HighlightedDiff(pub(super) Vec<DiffLine>);
-
-impl From<(&Path, &str)> for HighlightedDiff {
+impl From<(&Path, &str)> for crate::DiffLines {
     fn from((root, stdout): (&Path, &str)) -> Self {
-        let mut lines = ParsedDiffLines::from((stdout, true)).0;
+        let mut lines = Self::from((stdout, true)).0;
         let mut path = PathBuf::new();
         let _ = HighlightedDiffSlice::from((root, lines.as_mut_slice(), &mut path));
         Self(lines)
@@ -126,12 +124,11 @@ impl TryFrom<(&Path, &Path, &Path, HashSet<u32>)> for StagedDiffSource {
         (repository, file, target, staged): (&Path, &Path, &Path, HashSet<u32>),
     ) -> Result<Self, Self::Error> {
         let staged_diff = DiffSpoolFile::try_from((repository, target, true, 100_000))?.0;
-        let document = ReviewDiffDocument::read(staged_diff, true)?;
+        let document = ReviewDiffDocument::try_from((staged_diff, true))?;
         if document.entries.is_empty() {
             return Ok(Self(DiffSource::Review(Arc::new(document))));
         }
-        let Some(content) = BranchCheckout(repository)
-            .read_diff_file(target)
+        let Some(content) = DiffFileContent::try_from((BranchCheckout(repository), target))
             .ok()
             .and_then(|file_content| file_content.text)
         else {
@@ -158,39 +155,35 @@ pub(crate) enum DiffSource {
     Review(Arc<ReviewDiffDocument>),
 }
 
-impl DiffSource {
-    #[cfg(all(feature = "ui", test))]
-    pub(crate) fn shared_source_lines(lines: Arc<Vec<DiffLine>>) -> Self {
-        Self::SourceLines(lines)
-    }
+impl TryFrom<(&DiffSource, &Repository, u32, u32)> for ReviewDiffWindow {
+    type Error = GitError;
 
-    pub(crate) fn window(
-        &self,
-        repository: &Repository,
-        top_line: u32,
-        rows: u32,
-    ) -> Result<(u32, Vec<DiffLine>), GitError> {
-        match self {
-            Self::ReadyLines(lines) => {
+    fn try_from(
+        (source, repository, top_line, rows): (&DiffSource, &Repository, u32, u32),
+    ) -> Result<Self, Self::Error> {
+        match source {
+            DiffSource::ReadyLines(lines) => {
                 let DiffWindowSlice(total, slice) =
                     DiffWindowSlice::from((lines.as_slice(), top_line, rows));
-                Ok((total, slice))
+                #[cfg(not(any(feature = "ui", test)))]
+                let _ = total;
+                Ok(Self {
+                    #[cfg(any(feature = "ui", test))]
+                    total,
+                    lines: slice,
+                })
             }
             #[cfg(all(feature = "ui", test))]
-            Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
-                &repository.0,
-                lines,
-                top_line,
-                rows,
-            )),
-            Self::Review(document) => {
-                let ReviewDiffWindow(total, lines) = ReviewDiffWindow::try_from((
-                    document.as_ref(),
-                    repository.0.as_path(),
-                    top_line,
-                    rows,
-                ))?;
-                Ok((total, lines))
+            DiffSource::SourceLines(lines) => {
+                let (total, slice) =
+                    DiffSource::highlight_diff_window(&repository.0, lines, top_line, rows);
+                Ok(Self {
+                    total,
+                    lines: slice,
+                })
+            }
+            DiffSource::Review(document) => {
+                Self::try_from((document.as_ref(), repository.0.as_path(), top_line, rows))
             }
         }
     }
@@ -198,6 +191,11 @@ impl DiffSource {
 
 #[cfg(test)]
 impl DiffSource {
+    #[cfg(feature = "ui")]
+    pub(crate) fn shared_source_lines(lines: Arc<Vec<DiffLine>>) -> Self {
+        Self::SourceLines(lines)
+    }
+
     #[cfg(feature = "ui")]
     fn highlight_diff_window(
         root: &Path,
@@ -287,8 +285,10 @@ impl
     }
 }
 
-impl ReviewDiffDocument {
-    pub(super) fn read(file: NamedTempFile, include_single_file: bool) -> Result<Self, GitError> {
+impl TryFrom<(NamedTempFile, bool)> for ReviewDiffDocument {
+    type Error = GitError;
+
+    fn try_from((file, include_single_file): (NamedTempFile, bool)) -> Result<Self, Self::Error> {
         let mut reader = BufReader::new(
             file.reopen()
                 .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?,

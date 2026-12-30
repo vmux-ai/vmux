@@ -362,9 +362,10 @@ mod tests {
 
     #[test]
     fn a_page_served_from_another_host_can_load_its_own_favicon() {
-        let page = Page::pane("vmux://projects/", || unreachable!())
-            .titled("Projects")
-            .served_from("vmux://files/");
+        let page = Page {
+            document_url: Some("vmux://files/"),
+            ..Page::pane("vmux://projects/", || unreachable!()).titled("Projects")
+        };
 
         assert!(matches!(
             Route::try_from(("vmux://projects/assets/favicons/projects.svg", &page)),
@@ -452,7 +453,10 @@ mod tests {
 
     #[test]
     fn git_documents_assets_and_event_routes_share_the_git_origin() {
-        let page = Page::pane("git://", || unreachable!()).served_from("git://git/");
+        let page = Page {
+            document_url: Some("git://git/"),
+            ..Page::pane("git://", || unreachable!())
+        };
         assert!(serves_document("git://git/", &page));
         assert!(matches!(
             Route::try_from(("git://git/assets/index.css", &page)),
@@ -497,7 +501,10 @@ mod tests {
             &layout
         ));
 
-        let git = Page::pane("git://", || unreachable!()).served_from("git://git/");
+        let git = Page {
+            document_url: Some("git://git/"),
+            ..Page::pane("git://", || unreachable!())
+        };
         assert_eq!(
             NormalizedWebView2Url::from(("http://git.git/", git.document_url())).0,
             "git://git/"

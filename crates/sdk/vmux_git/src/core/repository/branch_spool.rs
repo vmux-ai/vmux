@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, GitCommand};
 
 use super::GitError;
 use super::branch_diff::{BranchDiff, BranchDiffContext};
@@ -17,7 +17,7 @@ pub(super) struct BranchDiffCommandSpec<'a> {
 impl From<BranchDiffCommandSpec<'_>> for Command {
     fn from(spec: BranchDiffCommandSpec<'_>) -> Self {
         let unified = format!("--unified={}", spec.context);
-        let mut command = GitCommand::command(spec.root);
+        let mut command = GitCommand::from(spec.root).0;
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -64,12 +64,9 @@ impl TryFrom<BranchDiffCommandSpec<'_>> for BranchDiffText {
         let prefix = spec.prefix;
         let targets = spec.targets;
         let mut command = Command::from(spec);
-        let output = GitCommand::output(&mut command)?;
+        let output = CommandOutput::try_from(&mut command)?.0;
         if !output.status.success() {
-            return Err(GitCommand::error(
-                &String::from_utf8_lossy(&output.stdout),
-                &String::from_utf8_lossy(&output.stderr),
-            ));
+            return Err(GitError::from(&output));
         }
         let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         if !targets.is_empty() {
@@ -77,7 +74,13 @@ impl TryFrom<BranchDiffCommandSpec<'_>> for BranchDiffText {
         }
         for (path, repository, reference) in &branch.submodules {
             let nested_prefix = prefix.join(path);
-            let nested = BranchDiff(&repository.0).text(reference, context, &nested_prefix)?;
+            let nested = Self::try_from((
+                BranchDiff(&repository.0),
+                reference.as_str(),
+                context,
+                nested_prefix.as_path(),
+            ))?
+            .0;
             if nested.trim().is_empty() {
                 continue;
             }

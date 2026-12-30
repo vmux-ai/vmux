@@ -91,7 +91,7 @@ fn apply_navigation(
             }
             "git_next_panel" | "git_previous_panel" => {
                 if let Ok((_, Some(mut controller), _)) = pages.get_mut(page) {
-                    let next = controller.focused_panel.next(id == "git_previous_panel");
+                    let next = Panel::from((controller.focused_panel, id == "git_previous_panel"));
                     controller.focused_panel = next;
                     if next != Panel::Commits {
                         controller.selected_commit.clear();

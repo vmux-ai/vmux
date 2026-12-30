@@ -244,8 +244,7 @@ fn read_refs(
     for (entity, discovered) in &reads {
         let checkout = discovered.checkout.clone();
         let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
-            checkout
-                .local_branches()
+            Vec::<String>::try_from(&checkout)
                 .map(RefsOutput)
                 .map_err(|error| error.0)
         }) else {

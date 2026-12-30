@@ -298,7 +298,7 @@ fn place(
                     item.generation.0,
                     surface.navigation_revision(),
                     next,
-                    native.bounds(),
+                    Option::<wry::Rect>::from(native),
                 )
             });
         let previous = item.history.applied;
@@ -438,7 +438,7 @@ fn confirm(
                 && entry.frame == frame
         });
         if !remembered
-            && SurfacePresentation::frame_matches(frame, native.bounds())
+            && SurfacePresentation::frame_matches(frame, Option::<wry::Rect>::from(native))
             && native.presentation_settled(1.0)
         {
             history.cached = Some(CachedNativeFrame {

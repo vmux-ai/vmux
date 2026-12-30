@@ -215,7 +215,7 @@ fn poll_pages(
         {
             continue;
         }
-        let current = state.snapshot.catalog(fetch.catalog);
+        let current = state.snapshot[fetch.catalog];
         let (entries, progress, message) = match result {
             Ok(Ok(page)) => {
                 let UnpackedCatalogPage(entries, has_more) = UnpackedCatalogPage::from(page);

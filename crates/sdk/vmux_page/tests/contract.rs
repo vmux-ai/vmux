@@ -237,9 +237,10 @@ mod host_tests {
 
     #[test]
     fn page_plugin_builder_with_contract_authorizes_plain_page_document_and_alias() {
-        static PLAIN_PAGE: Page = Page::pane("app://plain/", empty_view)
-            .served_from("app://plain-doc/")
-            .owning_subtree();
+        static PLAIN_PAGE: Page = Page {
+            document_url: Some("app://plain-doc/"),
+            ..Page::pane("app://plain/", empty_view).owning_subtree()
+        };
         static ALIAS_PAGE: Page = Page::pane("app://plain-alias/", empty_view);
 
         let mut app = App::new();

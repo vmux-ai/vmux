@@ -66,7 +66,14 @@ impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct WindowsWebView<'a>(pub &'a WebView);
+
+impl From<WindowsWebView<'_>> for Option<wry::Rect> {
+    fn from(view: WindowsWebView<'_>) -> Self {
+        view.0.bounds().ok()
+    }
+}
 
 impl WindowsWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {
@@ -74,10 +81,6 @@ impl WindowsWebView<'_> {
             .reload()
             .inspect_err(|e| error!("vmux_page: reload failed on Windows: {e}"))
             .is_ok()
-    }
-
-    pub fn bounds(&self) -> Option<wry::Rect> {
-        self.0.bounds().ok()
     }
 
     pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {

@@ -41,22 +41,6 @@ pub(super) enum SelectionDirection {
     Previous,
 }
 
-impl SelectionDirection {
-    pub(super) fn fallback(self, len: usize) -> usize {
-        match self {
-            Self::Next => len - 1,
-            Self::Previous => 0,
-        }
-    }
-
-    pub(super) fn index(self, current: usize, len: usize) -> usize {
-        match self {
-            Self::Next => (current + 1) % len,
-            Self::Previous => (current + len - 1) % len,
-        }
-    }
-}
-
 impl TryFrom<&KeyRequest> for SelectionDirection {
     type Error = ();
 
@@ -107,9 +91,13 @@ impl
                 let current = repository
                     .files
                     .iter()
-                    .position(|entry| entry.path_bytes == controller.selected_path_bytes)
-                    .unwrap_or(direction.fallback(len));
-                let index = direction.index(current, len);
+                    .position(|entry| entry.path_bytes == controller.selected_path_bytes);
+                let index = match (direction, current) {
+                    (SelectionDirection::Next, Some(current)) => (current + 1) % len,
+                    (SelectionDirection::Next, None) => 0,
+                    (SelectionDirection::Previous, Some(current)) => (current + len - 1) % len,
+                    (SelectionDirection::Previous, None) => len - 1,
+                };
                 let entry = &repository.files[index];
                 controller.selected_path.clone_from(&entry.path);
                 controller.selected_path_bytes.clone_from(&entry.path_bytes);
@@ -128,16 +116,20 @@ impl
                 }
                 let current = files
                     .iter()
-                    .position(|entry| entry.path_bytes == controller.selected_branch_path_bytes)
-                    .unwrap_or(direction.fallback(len));
-                let index = direction.index(current, len);
+                    .position(|entry| entry.path_bytes == controller.selected_branch_path_bytes);
+                let index = match (direction, current) {
+                    (SelectionDirection::Next, Some(current)) => (current + 1) % len,
+                    (SelectionDirection::Next, None) => 0,
+                    (SelectionDirection::Previous, Some(current)) => (current + len - 1) % len,
+                    (SelectionDirection::Previous, None) => len - 1,
+                };
                 controller
                     .selected_branch_path
                     .clone_from(&files[index].path);
                 controller
                     .selected_branch_path_bytes
                     .clone_from(&files[index].path_bytes);
-                files[index].row_id()
+                String::from(&files[index])
             }
             Panel::Commits | Panel::Stash => {
                 return Self::try_from((controller, direction, repository, revision));
@@ -448,12 +440,12 @@ fn key_request(
     } else if request.key == "?" {
         current.shortcut_help_visible = !current.shortcut_help_visible;
     } else if request.key == "Tab" {
-        let next = current.focused_panel.next(request.modifiers.shift);
+        let next = Panel::from((current.focused_panel, request.modifiers.shift));
         current.focused_panel = next;
         if next != Panel::Commits {
             current.selected_commit.clear();
         }
-    } else if let Some(panel) = Panel::from_key(&request.key) {
+    } else if let Ok(panel) = Panel::try_from(request.key.as_str()) {
         current.focused_panel = panel;
         if panel != Panel::Commits {
             current.selected_commit.clear();

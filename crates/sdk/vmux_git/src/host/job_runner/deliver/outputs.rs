@@ -19,10 +19,9 @@ use super::super::super::read::PageRepositorySource;
 use super::super::super::state::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
     GitRepositoryRevision, GitState, RepositoryFailed, RepositoryRequestedAt,
-    WorkspaceErrorApplied,
 };
 use super::super::super::status::{FileGit, FileGitDiffApplied};
-use super::super::super::watch::GitWatch;
+use super::super::super::watch::{GitSubscriptionKind, GitWatch, SubscribedRepoRoot};
 use super::super::{BranchFilesOutput, DiffOutput, GitJob, RepositoryOutput};
 use super::DeliverPhase;
 
@@ -94,10 +93,14 @@ fn repository(
                 snapshot.path = request.path.to_string_lossy().into_owned();
                 if presented.contains(webview)
                     && let Some(watch) = watch.as_deref_mut()
-                    && let Err(error) =
-                        watch.subscribe_page(webview, &request.path, event.watch.clone())
                 {
-                    let _ = WorkspaceErrorApplied::from((&mut *state, error.0));
+                    let _ = SubscribedRepoRoot::from((
+                        watch,
+                        webview,
+                        request.path.as_path(),
+                        GitSubscriptionKind::Page,
+                        event.watch.clone(),
+                    ));
                 }
                 if let Ok(mut page) = pages.get_mut(webview)
                     && crate::RouteMatch::from((routes, page.url.as_str())).0

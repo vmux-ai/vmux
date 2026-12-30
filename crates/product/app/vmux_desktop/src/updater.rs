@@ -58,11 +58,11 @@ impl Default for UpdatePlugin {
             endpoints: BTreeMap::from([
                 (
                     STABLE_CHANNEL.to_string(),
-                    vmux_profile::Product::stable_endpoint().to_string(),
+                    vmux_profile::Product::STABLE_ENDPOINT.to_string(),
                 ),
                 (
                     PREVIEW_CHANNEL.to_string(),
-                    vmux_profile::Product::preview_endpoint().to_string(),
+                    vmux_profile::Product::PREVIEW_ENDPOINT.to_string(),
                 ),
             ]),
             initial_delay: Duration::from_secs(5),

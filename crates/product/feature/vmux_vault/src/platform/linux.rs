@@ -4,9 +4,10 @@ use std::process::{Command, Stdio};
 
 use ring::rand::{SecureRandom, SystemRandom};
 use vmux_path::UserHome;
+use vmux_profile::Product;
 use vmux_profile::linux_secrets::{
-    LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
-    LinuxKeyringTarget, LinuxSecretText,
+    LinuxKeyringBackend, LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError,
+    LinuxKeyringOutput, LinuxKeyringTarget, LinuxSecretText,
 };
 use zeroize::Zeroizing;
 
@@ -61,7 +62,7 @@ impl TryFrom<LinuxKeyringProcess<'_>> for LinuxKeyringOutput {
                 )));
             };
             stdin
-                .write_all(secret.as_str().as_bytes())
+                .write_all(secret.as_ref().as_bytes())
                 .and_then(|()| stdin.write_all(b"\n"))
                 .map_err(|error| {
                     LinuxKeyringError::LockedOrDenied(format!(
@@ -101,17 +102,13 @@ impl<'a> TryFrom<(&str, &'a str)> for LinuxCredentialStore<'a> {
             vault_id: vault_id.to_string(),
         };
         let account = String::try_from(&target)?;
-        let label = format!(
-            "{} ({})",
-            vmux_profile::Product::keychain_label(),
-            target.vault_id.trim()
-        );
-        let keyring_target =
-            LinuxKeyringTarget::new(service, account, label).map_err(|error| error.to_string())?;
+        let label = format!("{} ({})", Product::KEYCHAIN_LABEL, target.vault_id.trim());
+        let keyring_target = LinuxKeyringTarget::try_from((service, account, label))
+            .map_err(|error| error.to_string())?;
         Ok(Self {
             vault_id,
             target: keyring_target,
-            env: LinuxKeyringEnvironment::from_env(),
+            env: LinuxKeyringEnvironment::from(()),
         })
     }
 }
@@ -120,22 +117,22 @@ impl TryFrom<&LinuxCredentialStore<'_>> for Option<Zeroizing<Vec<u8>>> {
     type Error = LinuxKeyringError;
 
     fn try_from(store: &LinuxCredentialStore<'_>) -> Result<Self, Self::Error> {
-        let backends = store.env.planned_backends()?;
+        let backends = Vec::<LinuxKeyringBackend>::try_from(&store.env)?;
         let mut last_unavailable = None;
         for backend in backends {
-            let command = store.target.lookup_command(backend);
+            let command = LinuxKeyringCommand::from((&store.target, backend));
             match LinuxKeyringOutput::try_from(LinuxKeyringProcess {
                 command: &command,
                 stdin_secret: None,
             })
-            .and_then(|output| output.parse_lookup())
+            .and_then(|output| Self::try_from(&output))
             {
-                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
+                Err(LinuxKeyringError::Unavailable(message)) => last_unavailable = Some(message),
                 result => return result,
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(store.env.unavailable_diagnostic(&detail))
+        Err(LinuxKeyringError::from((&store.env, detail.as_str())))
     }
 }
 
@@ -160,7 +157,7 @@ impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
 impl From<PathBuf> for CreatedVaultKeyContext {
     fn from(_application_data: PathBuf) -> Self {
         Self(LinuxKeyContext {
-            service: vmux_profile::Product::keychain_service().to_string(),
+            service: Product::KEYCHAIN_SERVICE.to_string(),
         })
     }
 }
@@ -186,7 +183,11 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
         let raw = match Option::<Zeroizing<Vec<u8>>>::try_from(&store) {
             Ok(Some(raw)) => raw,
             Ok(None) => return Ok(Self(None)),
-            Err(error) if error.is_locked_or_unavailable() => return Ok(Self(None)),
+            Err(
+                LinuxKeyringError::Headless(_)
+                | LinuxKeyringError::Unavailable(_)
+                | LinuxKeyringError::LockedOrDenied(_),
+            ) => return Ok(Self(None)),
             Err(error) => return Err(error.to_string()),
         };
         let blob = VaultKeyBlob::try_from(raw.as_slice())?;
@@ -216,23 +217,21 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
         let created = Option::<Zeroizing<Vec<u8>>>::try_from(&store)
             .map_err(|error| error.to_string())?
             .is_none();
-        let backends = store
-            .env
-            .planned_backends()
-            .map_err(|error| error.to_string())?;
+        let backends =
+            Vec::<LinuxKeyringBackend>::try_from(&store.env).map_err(|error| error.to_string())?;
         let secret = LinuxSecretText::from(encoded.as_slice());
         let mut last_unavailable = None;
         let mut written = false;
         for backend in backends {
-            let command = store.target.store_command(backend);
+            let command = LinuxKeyringCommand::from((&store.target, backend, true));
             match LinuxKeyringOutput::try_from(LinuxKeyringProcess {
                 command: &command,
                 stdin_secret: Some(&secret),
             })
-            .and_then(|output| output.parse_write())
+            .and_then(|output| <()>::try_from(&output))
             {
-                Err(error) if error.is_unavailable() => {
-                    last_unavailable = Some(error.to_string());
+                Err(LinuxKeyringError::Unavailable(message)) => {
+                    last_unavailable = Some(message);
                 }
                 Ok(()) => {
                     written = true;
@@ -244,7 +243,7 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
         if !written {
             let detail =
                 last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-            return Err(store.env.unavailable_diagnostic(&detail).to_string());
+            return Err(LinuxKeyringError::from((&store.env, detail.as_str())).to_string());
         }
         Ok(Self(KeyWriteReceipt { created }))
     }

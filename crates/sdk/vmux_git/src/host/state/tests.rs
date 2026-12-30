@@ -8,8 +8,8 @@ use super::super::diff::{GitBranchFilesQuery, GitDiffQuery};
 use super::*;
 use crate::event::{DiffKind, DiffLine};
 use crate::host::job_runner::GitJob;
-use crate::host::repository::{RepositorySnapshot as SnapshotLoader, test_repo};
-use crate::host::watch::{GitWatch, GitWatchSubscription};
+use crate::host::repository::{RepositorySnapshot as SnapshotLoader, RepositorySummary, test_repo};
+use crate::host::watch::{GitSubscriptionKind, GitWatch, GitWatchSubscription, SubscribedRepoRoot};
 use crate::state::CatalogProgress;
 
 fn line(kind: DiffKind, number: u32) -> DiffLine {
@@ -32,7 +32,9 @@ impl CachedPages {
     }
 
     fn state(path: &Path) -> GitState {
-        let repository = SnapshotLoader(path).load_summary().unwrap().snapshot;
+        let repository = RepositorySummary::try_from(SnapshotLoader(path))
+            .unwrap()
+            .snapshot;
         GitState {
             snapshot: PageSnapshot {
                 workspace: path.to_string_lossy().into_owned(),
@@ -100,13 +102,14 @@ fn removed_git_page_moves_its_watch_subscription_into_retention() {
         .world_mut()
         .spawn(CachedPages::state(repo.path()))
         .id();
-    let prepared = GitWatchSubscription::read(repo.path()).unwrap();
-    pages
-        .0
-        .world_mut()
-        .non_send_mut::<GitWatch>()
-        .subscribe_page(page, repo.path(), prepared)
-        .unwrap();
+    let prepared = GitWatchSubscription::try_from(repo.path()).unwrap();
+    let _ = SubscribedRepoRoot::from((
+        &mut *pages.0.world_mut().non_send_mut::<GitWatch>(),
+        page,
+        repo.path(),
+        GitSubscriptionKind::Page,
+        prepared,
+    ));
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
 
     let restored = pages.restore(repo.path()).unwrap().0;
@@ -334,7 +337,9 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = SnapshotLoader(repo.path()).load_summary().unwrap().snapshot;
+    let repository = RepositorySummary::try_from(SnapshotLoader(repo.path()))
+        .unwrap()
+        .snapshot;
     let mut state = GitState {
         snapshot: PageSnapshot {
             nonce: 7,
@@ -346,7 +351,7 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
             ..Default::default()
         },
     };
-    let next = SnapshotLoader(repo.path()).load_summary().unwrap();
+    let next = RepositorySummary::try_from(SnapshotLoader(repo.path())).unwrap();
 
     let _ = RepositoryPatch::from((&mut state.snapshot, next.snapshot, false));
 
@@ -360,7 +365,9 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = SnapshotLoader(repo.path()).load_summary().unwrap().snapshot;
+    let repository = RepositorySummary::try_from(SnapshotLoader(repo.path()))
+        .unwrap()
+        .snapshot;
     let mut state = GitState {
         snapshot: PageSnapshot {
             repository: Some(repository),
@@ -372,7 +379,7 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
             ..Default::default()
         },
     };
-    let next = SnapshotLoader(repo.path()).load_summary().unwrap();
+    let next = RepositorySummary::try_from(SnapshotLoader(repo.path())).unwrap();
 
     let _ = RepositoryPatch::from((&mut state.snapshot, next.snapshot, true));
 

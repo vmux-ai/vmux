@@ -308,7 +308,7 @@ fn reuse_or_queue_wanted(
             same_page && route_changed && current.url.split('#').next() == url.split('#').next();
         if fragment_only && !item.reactivating && !item.instance_changed {
             if let Some(surface) = state.p1().0.active.get(&entity) {
-                surface.set_url(url);
+                surface.outbox.set_page(url);
             }
         } else if same_document || route_changed || item.reactivating || item.instance_changed {
             let instance = {

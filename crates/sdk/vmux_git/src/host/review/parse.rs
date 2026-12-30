@@ -96,7 +96,7 @@ impl TryFrom<(&Path, Option<u64>, CancelToken)> for SyncedGitHubPr {
         (root, pr, cancel): (&Path, Option<u64>, CancelToken),
     ) -> Result<Self, Self::Error> {
         let mut view =
-            crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
+            crate::storage::LocalCommand::from(GhExecutable::from(PlatformQuery(())).0).0;
         let _ = ConfiguredCommand::from(&mut view);
         view.current_dir(root)
             .env("GH_PROMPT_DISABLED", "1")
@@ -114,7 +114,7 @@ impl TryFrom<(&Path, Option<u64>, CancelToken)> for SyncedGitHubPr {
             header.pr_number
         );
         let mut comments =
-            crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
+            crate::storage::LocalCommand::from(GhExecutable::from(PlatformQuery(())).0).0;
         let _ = ConfiguredCommand::from(&mut comments);
         comments
             .current_dir(root)

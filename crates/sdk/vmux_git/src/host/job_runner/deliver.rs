@@ -55,7 +55,7 @@ mod tests {
 
     use super::super::super::diff::{FileDiffIdentity, GitDiffQuery, GitDiffTarget};
     use super::super::super::job::{CommitJob, DiffJob, DiffScope};
-    use super::super::super::repository::{Repository, RepositorySnapshot};
+    use super::super::super::repository::{Repository, RepositorySnapshot, RepositorySummary};
     use super::super::super::status::FileGit;
     use super::super::{DiffOutput, FailureOutput, GitJob};
     use super::*;
@@ -72,8 +72,7 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let repo_root = dir.path().canonicalize().unwrap();
-        let snapshot = RepositorySnapshot(&repo_root)
-            .load_summary()
+        let snapshot = RepositorySummary::try_from(RepositorySnapshot(&repo_root))
             .unwrap()
             .snapshot;
 

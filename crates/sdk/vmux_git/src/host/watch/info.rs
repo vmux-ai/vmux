@@ -6,8 +6,10 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
+use super::super::repository::Repository;
 use super::super::runtime::GitTask;
 use super::super::worktree::RepoInfo;
+use super::WatchDirty;
 
 #[derive(Clone, Copy)]
 pub(super) struct RepoInfoEntryState {
@@ -24,29 +26,10 @@ pub(super) struct RepoInfoIndex {
     pub(super) repositories: HashMap<PathBuf, PathBuf>,
 }
 
+#[cfg(test)]
 impl RepoInfoIndex {
     pub(super) fn entry_path(&mut self, path: &Path) -> PathBuf {
-        let requested = path.to_path_buf();
-        let path = PathBuf::from(PathIdentity::resolve(path));
-        if self.canonical.len() >= RepoInfoCache::CANONICAL_CAP
-            && !self.canonical.contains_key(&requested)
-        {
-            self.canonical.clear();
-        }
-        self.canonical.insert(requested, path.clone());
-        self.repositories.get(&path).cloned().unwrap_or(path)
-    }
-
-    pub(super) fn canonical_path(&mut self, path: &Path) -> PathBuf {
-        if let Some(known) = self.canonical.get(path) {
-            return known.clone();
-        }
-        if self.canonical.len() >= RepoInfoCache::CANONICAL_CAP {
-            self.canonical.clear();
-        }
-        let resolved = PathBuf::from(PathIdentity::lexical(path));
-        self.canonical.insert(path.to_path_buf(), resolved.clone());
-        resolved
+        Repository::from((self, path)).0
     }
 
     pub(super) fn remember_repository(
@@ -54,23 +37,54 @@ impl RepoInfoIndex {
         path: PathBuf,
         info: &RepoInfo,
     ) -> Option<PathBuf> {
+        Repository::try_from((self, path, info))
+            .ok()
+            .map(|repo| repo.0)
+    }
+}
+
+impl From<(&mut RepoInfoIndex, &Path)> for Repository {
+    fn from((index, path): (&mut RepoInfoIndex, &Path)) -> Self {
+        let requested = path.to_path_buf();
+        let resolved = PathBuf::from(PathIdentity::resolve(path));
+        if index.canonical.len() >= RepoInfoCache::CANONICAL_CAP
+            && !index.canonical.contains_key(&requested)
+        {
+            index.canonical.clear();
+        }
+        index.canonical.insert(requested, resolved.clone());
+        Self(
+            index
+                .repositories
+                .get(&resolved)
+                .cloned()
+                .unwrap_or(resolved),
+        )
+    }
+}
+
+impl TryFrom<(&mut RepoInfoIndex, PathBuf, &RepoInfo)> for Repository {
+    type Error = ();
+
+    fn try_from((index, path, info): (&mut RepoInfoIndex, PathBuf, &RepoInfo)) -> Result<Self, ()> {
         let root = info.repo_root.clone();
-        let entry = self
+        let entry = index
             .repositories
             .get(&root)
             .cloned()
             .unwrap_or_else(|| path.clone());
         let replaced = (entry != path).then_some(entry.clone());
         if replaced.is_some() {
-            self.canonical.retain(|_, canonical| canonical != &path);
-            self.repositories.retain(|_, entry| entry != &path);
+            index.canonical.retain(|_, canonical| canonical != &path);
+            index.repositories.retain(|_, entry| entry != &path);
         }
-        self.canonical.insert(path.clone(), info.identity.clone());
-        self.repositories.insert(path, entry.clone());
-        self.repositories
+        index.canonical.insert(path.clone(), info.identity.clone());
+        index.repositories.insert(path, entry.clone());
+        index
+            .repositories
             .insert(info.identity.clone(), entry.clone());
-        self.repositories.entry(root).or_insert(entry);
-        replaced
+        index.repositories.entry(root).or_insert(entry);
+        replaced.map(Self).ok_or(())
     }
 }
 
@@ -104,7 +118,7 @@ impl From<(&mut RepoInfoStore, PathBuf, bool)> for RepoInfoLookup {
                 else {
                     return Self(None);
                 };
-                store.remove(&expired);
+                let _ = WatchDirty::from((&mut *store, expired.as_path()));
             }
             store.maintenance_dirty = true;
             store.dirty.insert(path.clone());
@@ -130,34 +144,60 @@ impl From<(&mut RepoInfoStore, PathBuf, bool)> for RepoInfoLookup {
     }
 }
 
+impl From<(&mut RepoInfoStore, &Path)> for WatchDirty {
+    fn from((store, path): (&mut RepoInfoStore, &Path)) -> Self {
+        let removed = store.entries.remove(path).is_some();
+        store.infos.remove(path);
+        store.pending_tasks.remove(path);
+        store.dirty.remove(path);
+        store.pending.remove(path);
+        store
+            .index
+            .canonical
+            .retain(|_, canonical| canonical != path);
+        store.index.repositories.retain(|_, entry| entry != path);
+        Self(removed)
+    }
+}
+
+impl TryFrom<(&mut RepoInfoStore, Entity, &Path, bool)> for RepoInfo {
+    type Error = ();
+
+    fn try_from(
+        (store, owner, path, active_only): (&mut RepoInfoStore, Entity, &Path, bool),
+    ) -> Result<Self, ()> {
+        let path = Repository::from((&mut store.index, path)).0;
+        let lease = (HashSet::from([path.clone()]), active_only);
+        if store.leases.get(&owner) != Some(&lease) {
+            store.maintenance_dirty = true;
+        }
+        store.leases.insert(owner, lease);
+        RepoInfoLookup::from((store, path, true)).0.ok_or(())
+    }
+}
+
+impl TryFrom<(&RepoInfoStore, &Path)> for Repository {
+    type Error = ();
+
+    fn try_from((store, path): (&RepoInfoStore, &Path)) -> Result<Self, ()> {
+        store
+            .infos
+            .values()
+            .filter(|info| path.starts_with(&info.repo_root))
+            .max_by_key(|info| info.repo_root.as_os_str().len())
+            .map(|info| Self(info.main_worktree_root().to_path_buf()))
+            .ok_or(())
+    }
+}
+
 impl RepoInfoStore {
-    pub fn observe(&mut self, owner: Entity, path: &Path) -> Option<RepoInfo> {
-        let path = self.index.entry_path(path);
-        let lease = (HashSet::from([path.clone()]), false);
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
-        }
-        self.leases.insert(owner, lease);
-        RepoInfoLookup::from((self, path, true)).0
-    }
-
-    pub fn observe_active(&mut self, owner: Entity, path: &Path) -> Option<RepoInfo> {
-        let path = self.index.entry_path(path);
-        let lease = (HashSet::from([path.clone()]), true);
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
-        }
-        self.leases.insert(owner, lease);
-        RepoInfoLookup::from((self, path, true)).0
-    }
-
     pub fn snapshot(&mut self, path: &Path) -> Option<RepoInfo> {
-        let entry = self.index.entry_path(path);
+        let entry = Repository::from((&mut self.index, path)).0;
         RepoInfoLookup::from((self, entry, true)).0
     }
 
     pub fn cached(&mut self, path: &Path) -> Option<RepoInfo> {
-        let path = self.index.entry_path(path);
+        let path = Repository::from((&mut self.index, path)).0;
         RepoInfoLookup::from((self, path, false)).0
     }
 
@@ -168,7 +208,7 @@ impl RepoInfoStore {
     ) {
         let mut observed = HashSet::new();
         for path in paths {
-            observed.insert(self.index.entry_path(&path));
+            observed.insert(Repository::from((&mut self.index, path.as_path())).0);
             if observed.len() >= RepoInfoCache::OWNER_PATH_LIMIT {
                 break;
             }
@@ -187,26 +227,6 @@ impl RepoInfoStore {
         if self.leases.remove(&owner).is_some() {
             self.maintenance_dirty = true;
         }
-    }
-
-    pub fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
-        self.infos
-            .values()
-            .filter(|info| path.starts_with(&info.repo_root))
-            .max_by_key(|info| info.repo_root.as_os_str().len())
-            .map(|info| info.main_worktree_root().to_path_buf())
-    }
-
-    pub(super) fn remove(&mut self, path: &Path) {
-        self.entries.remove(path);
-        self.infos.remove(path);
-        self.pending_tasks.remove(path);
-        self.dirty.remove(path);
-        self.pending.remove(path);
-        self.index
-            .canonical
-            .retain(|_, canonical| canonical != path);
-        self.index.repositories.retain(|_, entry| entry != path);
     }
 }
 
@@ -229,14 +249,16 @@ impl RepoInfoCache {
     pub(super) const WATCH_MAX_LATENCY: Duration = Duration::from_secs(2);
     pub(super) const WATCH_TARGET_LIMIT: usize = 128;
     pub(super) const CANONICAL_CAP: usize = 4096;
+}
 
-    pub(super) fn new(wake: Option<Waker>) -> Self {
+impl From<Option<Waker>> for RepoInfoCache {
+    fn from(wake: Option<Waker>) -> Self {
         Self {
             store: RepoInfoStore {
                 maintenance_dirty: true,
                 ..Default::default()
             },
-            next_gc: Instant::now() + RepoInfoCache::IDLE_TTL,
+            next_gc: Instant::now() + Self::IDLE_TTL,
             watch_cursor: 0,
             wake,
         }

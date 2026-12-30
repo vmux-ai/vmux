@@ -21,7 +21,7 @@ use super::job::RepositoryJob;
 #[cfg(feature = "ui")]
 use super::job_runner::{GitJob, GitJobRunning, RepositoryOutput, RetirementSet};
 #[cfg(feature = "ui")]
-use super::repository::{Repository, RepositoryQuery, RepositorySnapshot};
+use super::repository::{Repository, RepositoryQuery, RepositorySnapshot, RepositorySummary};
 #[cfg(feature = "ui")]
 use super::runtime::{GitTask, Runtime};
 #[cfg(feature = "ui")]
@@ -96,7 +96,7 @@ struct DiscoveryTask(GitTask<Result<RepositoryDiscovery, GitOperationError>>);
 #[cfg(feature = "ui")]
 #[derive(Component)]
 struct RepositoryDiscovery {
-    repository: Repository,
+    repo_root: PathBuf,
     is_worktree: bool,
     source: SourceIdentity,
 }
@@ -133,11 +133,10 @@ fn request(
     let Some(task) = runtime
         .interactive
         .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
-            RepositoryQuery(&path)
-                .discover_with_worktree()
+            <(Repository, bool)>::try_from(RepositoryQuery(&path))
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
                     source: SourceIdentity::from(repository.0.as_path()),
-                    repository,
+                    repo_root: repository.0,
                     is_worktree,
                 })
                 .map_err(|error| GitOperationError { message: error.0 })
@@ -238,7 +237,7 @@ fn join(
                 selected = Some(read_entity);
                 break;
             }
-            if running && read.source.path == PathIdentity::resolve(&discovery.repository.0) {
+            if running && read.source.path == PathIdentity::resolve(&discovery.repo_root) {
                 waiting = true;
             }
         }
@@ -263,10 +262,13 @@ fn join(
             .interactive
             .try_spawn(wake.as_deref().map(|wake| wake.0.clone()), move || {
                 RepositoryOutput(
-                    RepositorySnapshot(&repository.0)
-                        .load_discovered_summary(&repository, is_worktree)
-                        .map(Arc::new)
-                        .map_err(|error| GitOperationError { message: error.0 }),
+                    RepositorySummary::try_from((
+                        RepositorySnapshot(&repository.0),
+                        &repository,
+                        is_worktree,
+                    ))
+                    .map(Arc::new)
+                    .map_err(|error| GitOperationError { message: error.0 }),
                 )
             })
             .ok()

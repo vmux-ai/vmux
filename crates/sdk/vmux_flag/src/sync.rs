@@ -159,7 +159,13 @@ fn bind_profile_override_store(
     let (Ok(mut store), Ok(mut state)) = (stores.single_mut(), states.single_mut()) else {
         return;
     };
-    let next = Some(profile.directories.0.storage().flag_overrides());
+    let next = Some(
+        profile
+            .directories
+            .0
+            .profile()
+            .join(vmux_profile::Storage::FLAG_OVERRIDES),
+    );
     if store.path.is_none() || store.path == state.bound_profile_path {
         if store.path != next {
             store.path = next.clone();

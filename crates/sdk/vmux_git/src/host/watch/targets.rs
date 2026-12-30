@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 #[cfg(any(feature = "ui", test))]
 use bevy_ecs::prelude::Entity;
+#[cfg(any(feature = "ui", test))]
+use vmux_job::blocking::CancelToken;
 use vmux_path::PathIdentity;
 
 use crate::core::repository::RepoRelativePath;
@@ -10,8 +12,9 @@ use crate::core::repository::RepoRelativePath;
 #[cfg(test)]
 use super::super::repository::Repository;
 #[cfg(any(feature = "ui", test))]
-use super::super::repository::{GitCommand, GitError};
+use super::super::repository::{CommandText, GitError};
 use super::super::worktree::RepoInfo;
+use super::WatchDirty;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(in crate::host) struct GitWatchTarget {
@@ -26,83 +29,95 @@ pub(super) enum GitWatchKind {
     Metadata,
 }
 
-#[cfg(any(feature = "ui", test))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct GitWatchSubscription {
+    #[cfg(any(feature = "ui", test))]
     pub(super) repo_root: PathBuf,
     pub(super) targets: Vec<GitWatchTarget>,
 }
 
+#[cfg(test)]
 impl GitWatchTarget {
-    #[cfg(test)]
     pub(super) fn for_checkout(file: &Path) -> Result<(PathBuf, Vec<Self>), GitError> {
-        let repository = Repository::discover(file)?;
-        let subscription = GitWatchSubscription::read(&repository.0)?;
+        let repository = Repository::try_from(file)?;
+        let subscription = GitWatchSubscription::try_from(repository.0.as_path())?;
         Ok((subscription.repo_root, subscription.targets))
     }
+}
 
-    pub(super) fn for_repo_info(path: &Path, info: Option<&RepoInfo>) -> Vec<Self> {
+impl From<(&Path, Option<&RepoInfo>)> for GitWatchSubscription {
+    fn from((path, info): (&Path, Option<&RepoInfo>)) -> Self {
         let Some(info) = info else {
-            return vec![Self {
-                path: PathBuf::from(PathIdentity::lexical(path)),
-                recursive: true,
-                kind: GitWatchKind::Worktree,
-            }];
+            return Self {
+                #[cfg(any(feature = "ui", test))]
+                repo_root: PathBuf::from(PathIdentity::lexical(path)),
+                targets: vec![GitWatchTarget {
+                    path: PathBuf::from(PathIdentity::lexical(path)),
+                    recursive: true,
+                    kind: GitWatchKind::Worktree,
+                }],
+            };
         };
         let repo_root = info.repo_root.clone();
         let git_dir = info.git_dir.clone();
         let common_dir = info.common_dir.clone();
         let mut targets = vec![
-            Self {
-                path: repo_root,
+            GitWatchTarget {
+                path: repo_root.clone(),
                 recursive: true,
                 kind: GitWatchKind::Worktree,
             },
-            Self {
+            GitWatchTarget {
                 path: git_dir.clone(),
                 recursive: false,
                 kind: GitWatchKind::Metadata,
             },
         ];
         if common_dir != git_dir {
-            targets.push(Self {
+            targets.push(GitWatchTarget {
                 path: common_dir.clone(),
                 recursive: false,
                 kind: GitWatchKind::Metadata,
             });
         }
-        targets.push(Self {
+        targets.push(GitWatchTarget {
             path: common_dir.join("refs"),
             recursive: true,
             kind: GitWatchKind::Metadata,
         });
         if let Some(worktrees) = &info.worktrees_dir {
-            targets.push(Self {
+            targets.push(GitWatchTarget {
                 path: worktrees.clone(),
                 recursive: true,
                 kind: GitWatchKind::Metadata,
             });
         }
-        targets
+        Self {
+            #[cfg(any(feature = "ui", test))]
+            repo_root,
+            targets,
+        }
     }
+}
 
-    pub(super) fn matches(&self, changed: &Path) -> bool {
-        let matches = changed == self.path
-            || if self.recursive {
-                changed.starts_with(&self.path)
+impl From<(&GitWatchTarget, &Path)> for WatchDirty {
+    fn from((target, changed): (&GitWatchTarget, &Path)) -> Self {
+        let matches = changed == target.path
+            || if target.recursive {
+                changed.starts_with(&target.path)
             } else {
-                changed.parent() == Some(self.path.as_path())
+                changed.parent() == Some(target.path.as_path())
             };
         if !matches {
-            return false;
+            return Self(false);
         }
-        match self.kind {
+        Self(match target.kind {
             GitWatchKind::Metadata => !changed
                 .file_name()
                 .is_some_and(|name| name.to_string_lossy().ends_with(".lock")),
             GitWatchKind::Worktree => {
                 changed
-                    .strip_prefix(&self.path)
+                    .strip_prefix(&target.path)
                     .ok()
                     .is_none_or(|relative| {
                         !relative
@@ -110,33 +125,39 @@ impl GitWatchTarget {
                             .any(|component| component.as_os_str() == ".git")
                     })
             }
-        }
+        })
     }
+}
 
-    pub(super) fn branches_changed(&self, changed: &Path) -> bool {
-        if self.kind != GitWatchKind::Metadata || !self.matches(changed) {
-            return false;
+impl From<(&GitWatchTarget, &Path, GitWatchKind)> for WatchDirty {
+    fn from((target, changed, kind): (&GitWatchTarget, &Path, GitWatchKind)) -> Self {
+        if target.kind != kind || !Self::from((target, changed)).0 {
+            return Self(false);
         }
         if matches!(
-            self.path.file_name().and_then(|name| name.to_str()),
+            target.path.file_name().and_then(|name| name.to_str()),
             Some("refs" | "worktrees")
         ) {
-            return true;
+            return Self(true);
         }
-        matches!(
+        Self(matches!(
             changed.file_name().and_then(|name| name.to_str()),
             Some("HEAD" | "packed-refs" | "refs" | "worktrees")
-        )
+        ))
     }
 }
 
 #[cfg(any(feature = "ui", test))]
-impl GitWatchSubscription {
-    pub(crate) fn read(root: &Path) -> Result<Self, GitError> {
+impl TryFrom<&Path> for GitWatchSubscription {
+    type Error = GitError;
+
+    fn try_from(root: &Path) -> Result<Self, Self::Error> {
+        let cancel = CancelToken::none();
         let read_path = |argument: &str| -> Result<PathBuf, GitError> {
-            let (stdout, stderr, ok) = GitCommand::run(root, &["rev-parse", argument])?;
+            let (stdout, stderr, ok) =
+                CommandText::try_from((root, ["rev-parse", argument].as_slice(), &cancel))?.0;
             if !ok {
-                return Err(GitCommand::error(&stdout, &stderr));
+                return Err(GitError::from((stdout.as_str(), stderr.as_str())));
             }
             let value = stdout.strip_suffix('\n').unwrap_or(&stdout);
             if value.is_empty() {
@@ -191,16 +212,14 @@ impl GitWatchSubscription {
     }
 }
 
-#[derive(Clone, Default)]
-pub(super) struct GitWatchRelevanceBatch(HashMap<PathBuf, GitWatchRelevanceRoot>);
+#[cfg(any(feature = "ui", test))]
+type RelevanceEntry = (HashSet<PathBuf>, HashSet<Entity>, HashSet<PathBuf>);
+
+#[cfg(not(any(feature = "ui", test)))]
+type RelevanceEntry = (HashSet<PathBuf>, HashSet<PathBuf>);
 
 #[derive(Clone, Default)]
-struct GitWatchRelevanceRoot {
-    changed: HashSet<PathBuf>,
-    #[cfg(any(feature = "ui", test))]
-    entities: HashSet<Entity>,
-    repo_info: HashSet<PathBuf>,
-}
+pub(super) struct GitWatchRelevanceBatch(pub(super) HashMap<PathBuf, RelevanceEntry>);
 
 #[derive(Clone, Default)]
 pub(super) struct GitWatchRelevanceOutput {
@@ -209,102 +228,108 @@ pub(super) struct GitWatchRelevanceOutput {
     pub(super) repo_info: HashSet<PathBuf>,
 }
 
-impl GitWatchRelevanceBatch {
-    #[cfg(any(feature = "ui", test))]
-    pub(super) fn add_entity(
+#[cfg(any(feature = "ui", test))]
+impl<'a> Extend<(Entity, &'a [GitWatchTarget], &'a HashSet<PathBuf>)> for GitWatchRelevanceBatch {
+    fn extend<T: IntoIterator<Item = (Entity, &'a [GitWatchTarget], &'a HashSet<PathBuf>)>>(
         &mut self,
-        entity: Entity,
-        targets: &[GitWatchTarget],
-        changed: &HashSet<PathBuf>,
+        iter: T,
     ) {
-        for target in targets {
-            if target.kind != GitWatchKind::Worktree {
-                continue;
+        for (entity, targets, changed) in iter {
+            for target in targets {
+                if target.kind != GitWatchKind::Worktree {
+                    continue;
+                }
+                let matching = changed
+                    .iter()
+                    .filter(|path| WatchDirty::from((target, path.as_path())).0)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if matching.is_empty() {
+                    continue;
+                }
+                let root = self.0.entry(target.path.clone()).or_default();
+                root.0.extend(matching);
+                root.1.insert(entity);
             }
-            let matching = changed
-                .iter()
-                .filter(|path| target.matches(path))
-                .cloned()
-                .collect::<Vec<_>>();
-            if matching.is_empty() {
-                continue;
-            }
-            let root = self.0.entry(target.path.clone()).or_default();
-            root.changed.extend(matching);
-            root.entities.insert(entity);
         }
     }
+}
 
-    pub(super) fn add_repo_info(
+impl<'a> Extend<(&'a Path, &'a [GitWatchTarget], &'a HashSet<PathBuf>)> for GitWatchRelevanceBatch {
+    fn extend<T: IntoIterator<Item = (&'a Path, &'a [GitWatchTarget], &'a HashSet<PathBuf>)>>(
         &mut self,
-        path: &Path,
-        targets: &[GitWatchTarget],
-        changed: &HashSet<PathBuf>,
+        iter: T,
     ) {
-        for target in targets {
-            if target.kind != GitWatchKind::Worktree {
-                continue;
+        for (path, targets, changed) in iter {
+            for target in targets {
+                if target.kind != GitWatchKind::Worktree {
+                    continue;
+                }
+                let matching = changed
+                    .iter()
+                    .filter(|changed_path| WatchDirty::from((target, changed_path.as_path())).0)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                if matching.is_empty() {
+                    continue;
+                }
+                let root = self.0.entry(target.path.clone()).or_default();
+                root.0.extend(matching);
+                #[cfg(any(feature = "ui", test))]
+                root.2.insert(path.to_path_buf());
+                #[cfg(not(any(feature = "ui", test)))]
+                root.1.insert(path.to_path_buf());
             }
-            let matching = changed
-                .iter()
-                .filter(|path| target.matches(path))
-                .cloned()
-                .collect::<Vec<_>>();
-            if matching.is_empty() {
-                continue;
-            }
-            let root = self.0.entry(target.path.clone()).or_default();
-            root.changed.extend(matching);
-            root.repo_info.insert(path.to_path_buf());
         }
     }
+}
 
-    pub(super) fn read(self) -> GitWatchRelevanceOutput {
-        let mut output = GitWatchRelevanceOutput::default();
-        for (root, candidates) in self.0 {
-            if !RepoRelativePath(&root)
-                .has_unignored_changes(candidates.changed.iter().map(PathBuf::as_path))
-            {
+impl From<GitWatchRelevanceBatch> for GitWatchRelevanceOutput {
+    fn from(batch: GitWatchRelevanceBatch) -> Self {
+        let mut output = Self::default();
+        for (root, candidates) in batch.0 {
+            if !bool::from(RepoRelativePath(
+                &root,
+                candidates.0.iter().map(PathBuf::as_path),
+            )) {
                 continue;
             }
             #[cfg(any(feature = "ui", test))]
-            for entity in candidates.entities {
-                output
-                    .entities
-                    .entry(entity)
-                    .or_default()
-                    .insert(root.clone());
+            {
+                for entity in candidates.1 {
+                    output
+                        .entities
+                        .entry(entity)
+                        .or_default()
+                        .insert(root.clone());
+                }
+                output.repo_info.extend(candidates.2);
             }
-            output.repo_info.extend(candidates.repo_info);
+            #[cfg(not(any(feature = "ui", test)))]
+            output.repo_info.extend(candidates.1);
         }
         output
     }
+}
 
-    pub(super) fn all(&self) -> GitWatchRelevanceOutput {
-        let mut output = GitWatchRelevanceOutput::default();
+impl From<&GitWatchRelevanceBatch> for GitWatchRelevanceOutput {
+    fn from(batch: &GitWatchRelevanceBatch) -> Self {
+        let mut output = Self::default();
         #[cfg(any(feature = "ui", test))]
-        for (root, candidates) in &self.0 {
-            for entity in &candidates.entities {
+        for (root, candidates) in &batch.0 {
+            for entity in &candidates.1 {
                 output
                     .entities
                     .entry(*entity)
                     .or_default()
                     .insert(root.clone());
             }
-            output
-                .repo_info
-                .extend(candidates.repo_info.iter().cloned());
+            output.repo_info.extend(candidates.2.iter().cloned());
         }
         #[cfg(not(any(feature = "ui", test)))]
-        for candidates in self.0.values() {
-            output
-                .repo_info
-                .extend(candidates.repo_info.iter().cloned());
+        for candidates in batch.0.values() {
+            output.repo_info.extend(candidates.1.iter().cloned());
         }
         output
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.0.is_empty()
     }
 }

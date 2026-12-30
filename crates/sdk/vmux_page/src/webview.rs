@@ -278,7 +278,7 @@ pub struct WryWebViews {
 pub struct WryWebView {
     pub raw: wry::WebView,
     pub(crate) dom: Dom,
-    pub(crate) outbox: Outbox,
+    pub outbox: Outbox,
     pub(crate) waker: Waker,
     pub(crate) load_events: Rc<RefCell<Vec<WebViewLoadEvent>>>,
     pub(crate) mirror: CallbackMirror,
@@ -315,10 +315,6 @@ impl WryWebView {
 
     pub fn navigation_revision(&self) -> u64 {
         self.dom.navigation_revision.get()
-    }
-
-    pub fn set_url(&self, url: &str) {
-        self.outbox.set_page(url);
     }
 
     pub fn flush_dom(&self) {

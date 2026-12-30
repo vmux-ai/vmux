@@ -24,7 +24,10 @@ pub(crate) fn expand(
         page_expr = quote!(#page_expr.owning_subtree());
     }
     if args.no_favicon {
-        page_expr = quote!(#page_expr.without_favicon());
+        page_expr = quote!(#page_path::Page {
+            favicon: false,
+            ..#page_expr
+        });
     }
     let mut perms: Vec<TokenStream> = Vec::new();
     for state in &args.states {

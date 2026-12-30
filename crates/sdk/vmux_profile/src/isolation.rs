@@ -75,9 +75,11 @@ impl Paths {
             .filter(|dir| !dir.as_os_str().is_empty())
             .unwrap_or_else(|| NativeHome::from(()).0.join(name))
     }
+}
 
-    pub fn cef_cache(&self) -> Option<String> {
-        let dir = CefDirectory::from(self).0;
+impl From<&Paths> for Option<String> {
+    fn from(paths: &Paths) -> Self {
+        let dir = CefDirectory::from(paths).0;
         let resolved = dir.canonicalize().unwrap_or(dir);
         resolved.to_str().map(str::to_owned)
     }

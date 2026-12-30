@@ -50,10 +50,6 @@ impl Page {
         }
     }
 
-    pub const fn served_from(mut self, url: &'static str) -> Self {
-        self.document_url = Some(url);
-        self
-    }
     pub const fn owning_subtree(mut self) -> Self {
         self.owns_subtree = true;
         self
@@ -98,11 +94,6 @@ impl Page {
                 app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
             });
         }
-        self
-    }
-
-    pub const fn without_favicon(mut self) -> Self {
-        self.favicon = false;
         self
     }
 }
@@ -168,9 +159,10 @@ mod shell_tests {
     use super::*;
 
     fn page() -> Page {
-        Page::pane("file://", || unreachable!())
-            .served_from("vmux://files/")
-            .titled("Files")
+        Page {
+            document_url: Some("vmux://files/"),
+            ..Page::pane("file://", || unreachable!()).titled("Files")
+        }
     }
 
     #[test]
@@ -293,9 +285,11 @@ mod tests {
 
     #[test]
     fn a_logical_route_change_preserves_the_matching_document_dom() {
-        let mut directory = Page::pane("vmux://knowledge/", first).served_from("vmux://files/");
+        let mut directory = Page::pane("vmux://knowledge/", first);
+        directory.document_url = Some("vmux://files/");
         directory.dom_group = Some("editor");
-        let mut file = Page::pane("file://", second).served_from("vmux://files/");
+        let mut file = Page::pane("file://", second);
+        file.document_url = Some("vmux://files/");
         file.dom_group = Some("editor");
 
         assert!(directory.preserves_dom_for(&file));
@@ -315,7 +309,8 @@ mod tests {
         let unshared = Page::pane("file://", first);
         let mut other_group = Page::pane("file://", first);
         other_group.dom_group = Some("other");
-        let mut document_changed = Page::pane("file://", first).served_from("vmux://files/");
+        let mut document_changed = Page::pane("file://", first);
+        document_changed.document_url = Some("vmux://files/");
         document_changed.dom_group = Some("editor");
 
         assert!(!current.preserves_dom_for(&unshared));

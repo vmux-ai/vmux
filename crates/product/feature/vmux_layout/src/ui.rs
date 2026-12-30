@@ -112,7 +112,7 @@ pub fn Page() -> Element {
             for slot in overlays {
                 if renderers
                     .as_ref()
-                    .and_then(|map| map.get(slot))
+                    .and_then(|map| map.0.borrow().get(slot).copied())
                     .is_some()
                 {
                     LayoutOverlayHost {
@@ -143,8 +143,8 @@ fn LayoutOverlayHost(
     frame: LayoutOverlayFrame,
     on_overlay_active: EventHandler<bool>,
 ) -> Element {
-    let Some(render) =
-        try_consume_context::<LayoutOverlayRenderers>().and_then(|map| map.get(slot))
+    let Some(render) = try_consume_context::<LayoutOverlayRenderers>()
+        .and_then(|map| map.0.borrow().get(slot).copied())
     else {
         return rsx! {};
     };

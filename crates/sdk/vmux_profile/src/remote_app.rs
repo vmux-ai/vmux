@@ -4,28 +4,20 @@ use crate::platform::CurrentRemoteApp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteAppPaths {
-    root: PathBuf,
+    pub root: PathBuf,
 }
 
-impl RemoteAppPaths {
-    pub fn current() -> Option<Self> {
-        Self::try_from(CurrentRemoteApp).ok()
-    }
-
-    pub fn at(root: PathBuf) -> Self {
+impl From<PathBuf> for RemoteAppPaths {
+    fn from(root: PathBuf) -> Self {
         Self { root }
     }
+}
 
-    pub fn log_dir(&self) -> PathBuf {
-        self.root.join("logs")
-    }
+impl TryFrom<()> for RemoteAppPaths {
+    type Error = ();
 
-    pub fn pairing_file(&self) -> PathBuf {
-        self.root.join("pairing.ron")
-    }
-
-    pub fn panic_log(&self) -> PathBuf {
-        self.log_dir().join("vmux-mobile-panic.log")
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        Self::try_from(CurrentRemoteApp)
     }
 }
 
@@ -37,15 +29,18 @@ mod tests {
 
     #[test]
     fn remote_app_paths_nest_under_data_dir() {
-        let paths = RemoteAppPaths::at(PathBuf::from("/tmp/Vmux Remote"));
+        let paths = RemoteAppPaths::from(PathBuf::from("/tmp/Vmux Remote"));
         assert_eq!(paths.root, PathBuf::from("/tmp/Vmux Remote"));
-        assert_eq!(paths.log_dir(), PathBuf::from("/tmp/Vmux Remote/logs"));
         assert_eq!(
-            paths.pairing_file(),
+            paths.root.join("logs"),
+            PathBuf::from("/tmp/Vmux Remote/logs")
+        );
+        assert_eq!(
+            paths.root.join("pairing.ron"),
             PathBuf::from("/tmp/Vmux Remote/pairing.ron")
         );
         assert_eq!(
-            paths.panic_log(),
+            paths.root.join("logs").join("vmux-mobile-panic.log"),
             PathBuf::from("/tmp/Vmux Remote/logs/vmux-mobile-panic.log")
         );
     }
@@ -53,9 +48,9 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     #[test]
     fn current_uses_product_remote_data_name_under_application_support() {
-        if let Some(paths) = RemoteAppPaths::current() {
+        if let Ok(paths) = RemoteAppPaths::try_from(()) {
             assert!(paths.root.ends_with(
-                PathBuf::from("Library/Application Support").join(Product::remote_data_name())
+                PathBuf::from("Library/Application Support").join(Product::REMOTE_DATA_NAME)
             ));
         }
     }

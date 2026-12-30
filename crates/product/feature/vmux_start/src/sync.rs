@@ -286,7 +286,7 @@ fn prepare_launchers(
                 return None;
             }
             if keyboard_target {
-                cache.store.observe_active(entity, Path::new(&input.cwd))
+                RepoInfo::try_from((&mut cache.store, entity, Path::new(&input.cwd), true)).ok()
             } else {
                 cache.store.release(entity);
                 cache.store.snapshot(Path::new(&input.cwd))

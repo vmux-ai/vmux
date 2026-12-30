@@ -289,10 +289,10 @@ pub struct BranchFileEntry {
     pub change: PathChange,
 }
 
-impl BranchFileEntry {
-    pub fn row_id(&self) -> String {
-        let mut id = String::from("git-branch-file-row-");
-        for byte in &self.path_bytes {
+impl From<&BranchFileEntry> for String {
+    fn from(entry: &BranchFileEntry) -> Self {
+        let mut id = Self::from("git-branch-file-row-");
+        for byte in &entry.path_bytes {
             let _ = write!(id, "{byte:02x}");
         }
         id
@@ -419,17 +419,6 @@ impl RepositorySnapshot {
             remote_branches: Vec::new(),
             tags: Vec::new(),
             stashes: Vec::new(),
-        }
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn catalog_len(&self, catalog: GitCatalog) -> usize {
-        match catalog {
-            GitCatalog::LocalBranches => self.branches.len(),
-            GitCatalog::RemoteBranches => self.remote_branches.len(),
-            GitCatalog::Tags => self.tags.len(),
-            GitCatalog::Commits => self.commits.len(),
-            GitCatalog::Stashes => self.stashes.len(),
         }
     }
 }

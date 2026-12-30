@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use std::os::fd::AsRawFd;
 
 use super::*;
+use crate::core::command::CommandText;
 use crate::core::repository::test_repo;
 
 fn commit_initial(repo: &Path) {
@@ -75,11 +76,12 @@ fn add_creates_worktree_on_new_branch_and_lists_it() {
             .any(|p| p.canonicalize().ok() == wt.canonicalize().ok()),
         "worktree appears in list: {listed:?}"
     );
-    let (base, _, ok) = GitCommand::run(
+    let (base, _, ok) = CommandText::try_from((
         repo.path(),
-        &["config", "--get", "branch.vmux/feat.vmux-base"],
-    )
-    .unwrap();
+        ["config", "--get", "branch.vmux/feat.vmux-base"].as_slice(),
+    ))
+    .unwrap()
+    .0;
     assert!(ok);
     assert_eq!(base.trim(), "main");
 }
@@ -97,9 +99,9 @@ fn base_ref_defaults_to_main_without_configuration() {
     test_repo::run(repo.path(), &["add", "child.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "child"]);
 
-    let base = BaseRef::resolve(repo.path()).unwrap();
+    let base = BaseRef::try_from(repo.path()).unwrap();
 
-    assert_eq!(base.branch(), "main");
+    assert_eq!(String::from(&base), "main");
 }
 
 #[test]
@@ -118,8 +120,12 @@ fn remove_deletes_worktree_and_branch() {
             .iter()
             .any(|p| p.canonicalize().ok() == wt.canonicalize().ok())
     );
-    let (_, _, branch_exists) =
-        GitCommand::run(repo.path(), &["rev-parse", "--verify", "-q", "vmux/feat"]).unwrap();
+    let (_, _, branch_exists) = CommandText::try_from((
+        repo.path(),
+        ["rev-parse", "--verify", "-q", "vmux/feat"].as_slice(),
+    ))
+    .unwrap()
+    .0;
     assert!(!branch_exists, "branch deleted");
 }
 
@@ -348,11 +354,18 @@ fn initial_snapshot_commits_existing_files_once() {
     checkout.ensure_initial_snapshot("Initialize").unwrap();
     checkout.ensure_initial_snapshot("Ignored").unwrap();
 
-    let (count, _, ok) =
-        GitCommand::run(repository.path(), &["rev-list", "--count", "HEAD"]).unwrap();
+    let (count, _, ok) = CommandText::try_from((
+        repository.path(),
+        ["rev-list", "--count", "HEAD"].as_slice(),
+    ))
+    .unwrap()
+    .0;
     assert!(ok);
     assert_eq!(count.trim(), "1");
-    let (tracked, _, ok) = GitCommand::run(repository.path(), &["ls-files", "note.md"]).unwrap();
+    let (tracked, _, ok) =
+        CommandText::try_from((repository.path(), ["ls-files", "note.md"].as_slice()))
+            .unwrap()
+            .0;
     assert!(ok);
     assert_eq!(tracked.trim(), "note.md");
 }
@@ -366,7 +379,7 @@ fn branch_holders_name_the_checkout_that_has_each_branch() {
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
     test_repo::run(repo.path(), &["branch", "spare", "main"]);
 
-    let holders = checkout.branch_holders().unwrap();
+    let holders = Vec::<BranchHolder>::try_from(&checkout).unwrap();
     let held = |branch: &str| {
         holders
             .iter()
@@ -397,8 +410,7 @@ fn branch_holders_ignore_deleted_worktree_checkouts() {
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
     fs::remove_dir_all(&wt).unwrap();
 
-    let holder = checkout
-        .branch_holders()
+    let holder = Vec::<BranchHolder>::try_from(&checkout)
         .unwrap()
         .into_iter()
         .find(|holder| holder.branch == "vmux/feat")
@@ -439,7 +451,7 @@ fn a_held_branch_reports_what_it_changed_since_the_base() {
     assert_eq!(info.deletions, 0);
 
     assert_eq!(
-        BranchChange::for_branch(repo.path(), &wt, "vmux/feat"),
+        BranchChange::from((repo.path(), wt.as_path(), "vmux/feat")),
         BranchChange {
             changed_files: 2,
             insertions: 3,
@@ -448,7 +460,7 @@ fn a_held_branch_reports_what_it_changed_since_the_base() {
         "a worktree branch is measured from where it left the base, in that direction"
     );
     assert_eq!(
-        BranchChange::for_branch(repo.path(), repo.path(), "main"),
+        BranchChange::from((repo.path(), repo.path(), "main")),
         BranchChange::default(),
         "the base branch has nothing to report against itself"
     );
@@ -464,7 +476,7 @@ fn a_worktree_counts_the_work_it_has_not_committed_yet() {
     test_repo::write(&wt, "seed.txt", "seed\nscratch\n");
 
     assert_eq!(
-        BranchChange::for_branch(repo.path(), &wt, "vmux/feat"),
+        BranchChange::from((repo.path(), wt.as_path(), "vmux/feat")),
         BranchChange {
             changed_files: 1,
             insertions: 1,
@@ -484,10 +496,8 @@ fn an_unheld_branch_is_left_unmeasured() {
     test_repo::run(repo.path(), &["commit", "-qm", "later"]);
     test_repo::run(repo.path(), &["branch", "-f", "spare", "HEAD"]);
 
-    let holders = CheckoutInfo::try_from(repo.path())
-        .unwrap()
-        .branch_holders()
-        .unwrap();
+    let holders =
+        Vec::<BranchHolder>::try_from(&CheckoutInfo::try_from(repo.path()).unwrap()).unwrap();
     let spare = holders
         .iter()
         .find(|holder| holder.branch == "spare")
@@ -506,9 +516,7 @@ fn local_branches_lists_main_and_worktree_branches() {
     let repo = test_repo::init();
     commit_initial(repo.path());
     assert!(
-        CheckoutInfo::try_from(repo.path())
-            .unwrap()
-            .local_branches()
+        Vec::<String>::try_from(&CheckoutInfo::try_from(repo.path()).unwrap())
             .unwrap()
             .iter()
             .any(|b| b == "main")
@@ -517,8 +525,7 @@ fn local_branches_lists_main_and_worktree_branches() {
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
     assert!(
-        checkout
-            .local_branches()
+        Vec::<String>::try_from(&checkout)
             .unwrap()
             .iter()
             .any(|b| b == "vmux/feat"),
@@ -687,11 +694,12 @@ fn checkout_info_rejects_root_outside_input_directory() {
     commit_initial(repo.path());
     let outside = tempfile::tempdir().unwrap();
     let outside_path = outside.path().to_string_lossy();
-    let (_, stderr, ok) = GitCommand::run(
+    let (_, stderr, ok) = CommandText::try_from((
         repo.path(),
-        &["config", "core.worktree", outside_path.as_ref()],
-    )
-    .unwrap();
+        ["config", "core.worktree", outside_path.as_ref()].as_slice(),
+    ))
+    .unwrap()
+    .0;
     assert!(ok, "git config failed: {stderr}");
 
     assert!(CheckoutInfo::try_from(repo.path()).is_err());

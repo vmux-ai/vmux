@@ -13,7 +13,7 @@ use vmux_flag::{
     Source, Spec, Value,
 };
 use vmux_path::{AtomicFile, BoundedFile, DirectoryEntries};
-use vmux_profile::{Paths, Profile};
+use vmux_profile::{Paths, Profile, Storage};
 
 use crate::platform::{CliEnvConfig, ProcessCliEnv};
 
@@ -272,7 +272,7 @@ impl TryFrom<(&CliEnvConfig, Option<&str>)> for LoadedFlagOverrides {
             Some(name) => Paths::for_profile(Profile::named(name)),
             None => Paths::current(),
         };
-        let path = paths.storage().flag_overrides();
+        let path = paths.profile().join(Storage::FLAG_OVERRIDES);
         let local = LocalOverrides::try_from(path.as_path()).map_err(|error| error.to_string())?;
         let env = match env_config.flag_overrides_raw.as_deref() {
             Some(raw) if !raw.trim().is_empty() => EnvOverrides::try_from(raw)

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
-use vmux_app::host::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError};
+use vmux_app::host::safe_storage::{SafeStorageContext, SafeStorageError, WrappedVaultKey};
 use vmux_app::host::{Paths, ServicePaths};
 
 #[test]
@@ -53,9 +53,9 @@ fn compiled_product_namespaces_control_config_data_and_runtime_paths() {
 #[test]
 fn importing_host_metadata_does_not_grant_desktop_credential_access() {
     let directory = tempfile::tempdir().unwrap();
-    let context = SafeStorageContext::at(directory.path().to_path_buf());
+    let context = SafeStorageContext::from(directory.path().to_path_buf());
     assert!(matches!(
-        SafeStorage::wrap_vault_key(&context, "host-probe", &[7; 32]),
+        WrappedVaultKey::try_from((&context, "host-probe", &[7; 32][..])),
         Err(SafeStorageError::DesktopProcessRequired)
     ));
     assert_eq!(directory.path().read_dir().unwrap().count(), 0);

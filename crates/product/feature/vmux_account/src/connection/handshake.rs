@@ -304,7 +304,20 @@ fn register(
                 session_token: token.0.clone(),
                 device_id: key.id.to_string(),
                 kind: "desktop".into(),
-                name: vmux_profile::Product::display_name(),
+                name: match vmux_profile::BUILD_PROFILE {
+                    "release" => vmux_profile::Product::name().into(),
+                    "local" => format!(
+                        "{} ({})",
+                        vmux_profile::Product::name(),
+                        vmux_profile::GIT_HASH
+                    ),
+                    "dev" => format!(
+                        "{} Dev ({})",
+                        vmux_profile::Product::name(),
+                        vmux_profile::GIT_HASH
+                    ),
+                    other => format!("{} ({other})", vmux_profile::Product::name()),
+                },
                 public_key,
             },
         });

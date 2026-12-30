@@ -8,7 +8,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
 use vmux_ecs::{JobWake, UiEvent, UiPlugin};
 
-use super::repository::RepositorySnapshot;
+use super::repository::{RepositorySnapshot, RepositorySummary as LoadedRepositorySummary};
 use super::runtime::{GitTask, Runtime};
 use crate::event::{
     RepositorySummary, RepositorySummaryRequest, RepositorySummaryResult, RepositorySummaryUiState,
@@ -60,9 +60,9 @@ impl TryFrom<SummaryRoot> for RepositorySummary {
     type Error = String;
 
     fn try_from(root: SummaryRoot) -> Result<Self, Self::Error> {
-        let snapshot = RepositorySnapshot(Path::new(&root.0))
-            .summary()
-            .map_err(|error| error.0)?;
+        let snapshot = LoadedRepositorySummary::try_from(RepositorySnapshot(Path::new(&root.0)))
+            .map_err(|error| error.0)?
+            .snapshot;
         Ok(Self {
             root: snapshot.repo_root,
             name: snapshot.repo_name,

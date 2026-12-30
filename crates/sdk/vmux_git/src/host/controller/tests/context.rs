@@ -15,7 +15,7 @@ use crate::host::read::SourceIdentity;
 use crate::host::repository::{RepositoryQuery, test_repo};
 use crate::host::runtime::Runtime;
 use crate::host::state::{GitState, StatePlugin};
-use crate::host::watch::{GitWatch, GitWatchSubscription};
+use crate::host::watch::{GitSubscriptionKind, GitWatch, GitWatchSubscription, SubscribedRepoRoot};
 use crate::state::{PageContext, PageControllerState, Panel, RepositoryUiState, WorkspaceChanged};
 
 use super::super::ControllerPlugin;
@@ -487,11 +487,14 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
             },
         ))
         .id();
-    let prepared = GitWatchSubscription::read(repo.path()).unwrap();
-    app.world_mut()
-        .non_send_mut::<GitWatch>()
-        .subscribe_page(source, repo.path(), prepared)
-        .unwrap();
+    let prepared = GitWatchSubscription::try_from(repo.path()).unwrap();
+    let _ = SubscribedRepoRoot::from((
+        &mut *app.world_mut().non_send_mut::<GitWatch>(),
+        source,
+        repo.path(),
+        GitSubscriptionKind::Page,
+        prepared,
+    ));
     app.world_mut().entity_mut(source).remove::<GitState>();
     let target = app
         .world_mut()

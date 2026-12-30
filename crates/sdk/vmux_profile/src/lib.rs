@@ -182,8 +182,10 @@ impl Profile {
     pub fn id(&self) -> &str {
         &self.id
     }
+}
 
-    pub fn cef_keychain_switches(&self) -> &'static [&'static str] {
+impl From<&Profile> for &'static [&'static str] {
+    fn from(_profile: &Profile) -> Self {
         CefKeychainSwitches::from(SessionEnvironment::is_test()).0
     }
 }

@@ -270,9 +270,9 @@ mod tests {
     static TEST_PAGE: Page = Page::pane("vmux://test/", TestPage);
     static SESSION_PAGE: Page = Page {
         reports_title: false,
+        document_url: Some("vmux://start/"),
+        favicon: false,
         ..Page::pane("vmux://sessions/", TestPage)
-            .served_from("vmux://start/")
-            .without_favicon()
     };
 
     fn emitted(id: &str) -> String {

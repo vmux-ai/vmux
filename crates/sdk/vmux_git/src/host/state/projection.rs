@@ -28,7 +28,7 @@ use super::super::job_runner::{CancelQueuedGitJobs, GitJob, RepositoryOutput};
 use super::super::read::{
     PageRepositorySource, RepositoryAlias, RepositoryRead, RepositoryRequestIdentity,
 };
-use super::super::watch::GitWatch;
+use super::super::watch::{GitWatch, WatchDirty};
 use super::{GitState, RepositoryLoadingRequest, RepositoryStarted};
 
 const MAX_REVEAL_RANGES: usize = 256;
@@ -408,7 +408,7 @@ fn repository_request(
     )>();
     commands.queue(CancelQueuedGitJobs::<GitJob>::from(webview));
     if let Some(mut watch) = watch {
-        watch.release_subscription(webview);
+        let _ = WatchDirty::from((&mut *watch, webview));
     }
     commands.spawn((
         GitJob::new(webview),

@@ -114,11 +114,11 @@ fn workspace(
     mut commands: Commands,
 ) {
     for event in reader.read() {
-        let Ok(validated) = ValidatedLinkedWorkspace::new(
+        let Ok(validated) = ValidatedLinkedWorkspace::try_from((
             Path::new(&event.cwd),
             Path::new(&event.workspace_cwd),
-            &event.branch,
-        ) else {
+            event.branch.as_str(),
+        )) else {
             tracing::warn!(sid = %event.sid, "ignored invalid ACP worktree metadata");
             continue;
         };

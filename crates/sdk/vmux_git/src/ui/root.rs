@@ -111,19 +111,19 @@ mod tests {
 
     #[test]
     fn number_keys_select_panels() {
-        assert_eq!(Panel::from_key("0"), Some(Panel::Files));
-        assert_eq!(Panel::from_key("1"), Some(Panel::Files));
-        assert_eq!(Panel::from_key("2"), Some(Panel::Branches));
-        assert_eq!(Panel::from_key("3"), Some(Panel::Commits));
-        assert_eq!(Panel::from_key("4"), Some(Panel::Stash));
-        assert_eq!(Panel::from_key("5"), None);
+        assert_eq!(Panel::try_from("0"), Ok(Panel::Files));
+        assert_eq!(Panel::try_from("1"), Ok(Panel::Files));
+        assert_eq!(Panel::try_from("2"), Ok(Panel::Branches));
+        assert_eq!(Panel::try_from("3"), Ok(Panel::Commits));
+        assert_eq!(Panel::try_from("4"), Ok(Panel::Stash));
+        assert_eq!(Panel::try_from("5"), Err(()));
     }
 
     #[test]
     fn tab_cycles_panels_in_both_directions() {
-        assert_eq!(Panel::Commits.next(false), Panel::Stash);
-        assert_eq!(Panel::Stash.next(false), Panel::Files);
-        assert_eq!(Panel::Stash.next(true), Panel::Commits);
-        assert_eq!(Panel::Files.next(true), Panel::Stash);
+        assert_eq!(Panel::from((Panel::Commits, false)), Panel::Stash);
+        assert_eq!(Panel::from((Panel::Stash, false)), Panel::Files);
+        assert_eq!(Panel::from((Panel::Stash, true)), Panel::Commits);
+        assert_eq!(Panel::from((Panel::Files, true)), Panel::Stash);
     }
 }

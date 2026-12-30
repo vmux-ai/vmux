@@ -235,7 +235,7 @@ impl From<CloudStorageQuery<'_>> for Vec<PathBuf> {
 impl From<PathBuf> for CreatedVaultKeyContext {
     fn from(_application_data: PathBuf) -> Self {
         Self(WindowsKeyContext {
-            service: vmux_profile::Product::keychain_service().to_string(),
+            service: vmux_profile::Product::KEYCHAIN_SERVICE.to_string(),
         })
     }
 }

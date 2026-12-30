@@ -76,7 +76,7 @@ fn complete_session(
 }
 
 fn open_scan(mut opened: MessageReader<ScanOpened>, mut completed: MessageWriter<ScanCompleted>) {
-    let permitted = Product::camera();
+    let permitted = Product::CAMERA;
     for event in opened.read() {
         let copy = QrScannerCopy::default();
         let message = if permitted {

@@ -353,7 +353,7 @@ fn on_submit(
         .try_spawn_with_cancel(wake, move |cancel| {
             let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews");
             let mut command =
-                crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
+                crate::storage::LocalCommand::from(GhExecutable::from(PlatformQuery(())).0).0;
             let _ = ConfiguredCommand::from(&mut command);
             command
                 .current_dir(&submit_root)

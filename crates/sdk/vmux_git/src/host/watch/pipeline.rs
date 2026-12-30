@@ -12,6 +12,7 @@ use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchCoalesce, WatchMode};
 #[cfg(feature = "ui")]
 use vmux_ecs::{PagePresented, PageTransition};
+use vmux_path::PathIdentity;
 
 #[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
@@ -28,8 +29,10 @@ use super::super::status::{FileGit, GitStatusRefresh, STATUS_DEBOUNCE};
 use super::GitSubscriptionKind;
 use super::deadline::{SubscriptionDeadline, SubscriptionRetryDeadline};
 use super::info::RepoInfoCache;
-use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
-use super::{GitWatch, GitWatchOwners, WatchDirty, WatchPhaseSet};
+use super::targets::{
+    GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput, GitWatchTarget,
+};
+use super::{GitWatch, WatchDirty, WatchPhaseSet};
 
 pub(super) struct WatchPipelinePlugin;
 
@@ -196,19 +199,15 @@ fn sync_page_subscriptions(
             continue;
         };
         active_pages.insert(entity);
-        if !presented.is_added() {
-            continue;
-        }
         let path = PathBuf::from(&state.snapshot.workspace);
-        if path.as_os_str().is_empty()
+        if !presented.is_added()
+            || path.as_os_str().is_empty()
             || WatchDirty::from((&*watch_handle, entity, path.as_path())).0
+            || repository_jobs.iter().any(|job| job.webview == entity)
         {
             continue;
         }
-        if repository_jobs.iter().any(|job| job.webview == entity) {
-            continue;
-        }
-        watch_handle.release_subscription(entity);
+        let _ = WatchDirty::from((&mut *watch_handle, entity));
         state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
         revision.0 = revision.0.wrapping_add(1).max(1);
         commands.spawn((
@@ -226,37 +225,35 @@ fn sync_page_subscriptions(
             && watch_handle
                 .subscriptions
                 .get(&entity)
-                .is_some_and(|subscription| subscription.kind == GitSubscriptionKind::File)
+                .is_some_and(|s| s.kind == GitSubscriptionKind::File)
         {
-            watch_handle.release_subscription(entity);
+            let _ = WatchDirty::from((&mut *watch_handle, entity));
         }
     }
-    let inactive = watch_handle
+    let inactive: Vec<_> = watch_handle
         .subscriptions
         .iter()
-        .filter_map(|(entity, subscription)| {
-            (subscription.kind == GitSubscriptionKind::Page && !active_pages.contains(entity))
-                .then_some(*entity)
+        .filter_map(|(e, s)| {
+            (s.kind == GitSubscriptionKind::Page && !active_pages.contains(e)).then_some(*e)
         })
-        .collect::<Vec<_>>();
+        .collect();
     for entity in inactive {
-        watch_handle.release_subscription(entity);
+        let _ = WatchDirty::from((&mut *watch_handle, entity));
     }
-    let retry = watch_handle
+    let retry: Vec<_> = watch_handle
         .subscriptions
         .iter()
-        .filter_map(|(entity, subscription)| {
-            (!subscription.complete
-                && match subscription.kind {
-                    GitSubscriptionKind::Page => active_pages.contains(entity),
-                    GitSubscriptionKind::File => files.contains(*entity),
-                })
-            .then_some(*entity)
+        .filter_map(|(e, s)| {
+            let active = match s.kind {
+                GitSubscriptionKind::Page => active_pages.contains(e),
+                GitSubscriptionKind::File => files.contains(*e),
+            };
+            (!s.complete && active).then_some(*e)
         })
-        .collect::<Vec<_>>();
+        .collect();
     let now = Instant::now();
     for entity in retry {
-        watch_handle.retry_subscription(entity, now);
+        let _ = WatchDirty::from((&mut *watch_handle, entity, now));
     }
     watch_handle.dirty_retry_deadline = true;
 }
@@ -273,14 +270,13 @@ fn sync_retry_deadline(
     let Ok(deadline_entity) = deadlines.single() else {
         return;
     };
+    let mut target = commands.entity(deadline_entity);
     match Deadline::<SubscriptionRetryDeadline>::try_from(&*watch) {
         Ok(deadline) => {
-            commands.entity(deadline_entity).try_insert(deadline);
+            target.try_insert(deadline);
         }
         Err(()) => {
-            commands
-                .entity(deadline_entity)
-                .try_remove::<Deadline<SubscriptionRetryDeadline>>();
+            target.try_remove::<Deadline<SubscriptionRetryDeadline>>();
         }
     }
 }
@@ -315,11 +311,8 @@ fn reconcile_targets(
     let mut kept = HashSet::new();
     for (entity, current) in &existing {
         let path = current.path.clone();
-        match desired.get(&path).copied() {
-            Some(mode) if current.mode == mode && kept.insert(path) => {}
-            _ => {
-                commands.entity(entity).despawn();
-            }
+        if desired.get(&path).copied() != Some(current.mode) || !kept.insert(path) {
+            commands.entity(entity).despawn();
         }
     }
     for (path, mode) in desired {
@@ -366,74 +359,84 @@ fn drain(
             continue;
         }
         for (path, _) in &batch.changes {
-            if WatchDirty::from((&*watch, path.as_path())).0 {
-                changed.insert(repo_info.store.index.canonical_path(path));
+            if !WatchDirty::from((&*watch, path.as_path())).0 {
+                continue;
             }
+            let canonical = &mut repo_info.store.index.canonical;
+            if !canonical.contains_key(path) {
+                if canonical.len() >= RepoInfoCache::CANONICAL_CAP {
+                    canonical.clear();
+                }
+                canonical.insert(path.clone(), PathBuf::from(PathIdentity::lexical(path)));
+            }
+            changed.insert(canonical[path].clone());
         }
     }
     if changed.is_empty() && !overflow {
         return;
     }
-    let owners = if overflow {
-        GitWatchOwners {
-            #[cfg(any(feature = "ui", test))]
-            entities: watch.subscriptions.keys().copied().collect(),
-            repo_info: watch.repo_info_subscriptions.keys().cloned().collect(),
-        }
-    } else {
-        watch.matching_owners(&changed)
+    let has_changed =
+        |t: &GitWatchTarget| changed.iter().any(|p| WatchDirty::from((t, p.as_path())).0);
+    let has_metadata = |targets: &[GitWatchTarget]| {
+        targets.iter().any(|t| {
+            changed
+                .iter()
+                .any(|p| WatchDirty::from((t, p.as_path(), GitWatchKind::Metadata)).0)
+        })
     };
     let mut relevance = GitWatchRelevanceBatch::default();
     #[cfg(feature = "ui")]
-    for entity in owners.entities {
-        if !active.contains(entity) {
-            continue;
-        }
-        let Some(subscription) = watch.subscriptions.get(&entity) else {
+    let mut entities = HashSet::new();
+    let mut repo_infos = HashSet::new();
+    if overflow {
+        #[cfg(feature = "ui")]
+        entities.extend(watch.subscriptions.keys().copied());
+        repo_infos.extend(watch.repo_info_subscriptions.keys().cloned());
+    } else {
+        #[cfg(feature = "ui")]
+        watch
+            .subscription_owners
+            .iter()
+            .filter(|(t, _)| has_changed(t))
+            .for_each(|(_, o)| entities.extend(o.iter().copied()));
+        watch
+            .repo_info_owners
+            .iter()
+            .filter(|(t, _)| has_changed(t))
+            .for_each(|(_, o)| repo_infos.extend(o.iter().cloned()));
+    }
+    #[cfg(feature = "ui")]
+    for entity in entities {
+        let Some(sub) = watch
+            .subscriptions
+            .get(&entity)
+            .filter(|_| active.contains(entity))
+        else {
             continue;
         };
-        let metadata = subscription.targets.iter().any(|target| {
-            target.kind == GitWatchKind::Metadata && changed.iter().any(|path| target.matches(path))
-        });
-        if overflow || metadata {
-            let refresh_catalogs = overflow
-                || subscription
-                    .targets
-                    .iter()
-                    .any(|target| changed.iter().any(|path| target.branches_changed(path)));
+        if overflow || has_metadata(&sub.targets) {
             commands.queue(RequestWatchRefresh {
                 entity,
-                refresh_catalogs,
+                refresh_catalogs: true,
             });
         } else {
-            relevance.add_entity(entity, &subscription.targets, &changed);
+            relevance.extend([(entity, sub.targets.as_slice(), &changed)]);
         }
     }
-    for path in owners.repo_info {
+    for path in repo_infos {
         let Some(targets) = watch.repo_info_subscriptions.get(&path) else {
             continue;
         };
-        let metadata = targets.iter().any(|target| {
-            target.kind == GitWatchKind::Metadata
-                && changed.iter().any(|changed| target.matches(changed))
-        });
-        if overflow || metadata {
-            let branches_dirty = overflow
-                || targets
-                    .iter()
-                    .any(|target| changed.iter().any(|path| target.branches_changed(path)));
-            if let Some(entry) = repo_info.store.entries.get_mut(&path) {
-                entry.dirty = true;
-                entry.branches_dirty |= branches_dirty;
-                if !repo_info.store.pending_tasks.contains_key(&path) {
-                    repo_info.store.dirty.insert(path.clone());
-                }
+        if !overflow && !has_metadata(targets) {
+            relevance.extend([(path.as_path(), targets.as_slice(), &changed)]);
+        } else if let Some(entry) = repo_info.store.entries.get_mut(&path) {
+            (entry.dirty, entry.branches_dirty) = (true, true);
+            if !repo_info.store.pending_tasks.contains_key(&path) {
+                repo_info.store.dirty.insert(path);
             }
-        } else {
-            relevance.add_repo_info(&path, targets, &changed);
         }
     }
-    if !relevance.is_empty() {
+    if !relevance.0.is_empty() {
         commands.spawn(PendingGitWatchRelevance(relevance));
     }
 }
@@ -447,10 +450,10 @@ fn start_relevance_tasks(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let batch = pending.0.clone();
-        let fallback = batch.all();
+        let fallback = GitWatchRelevanceOutput::from(&batch);
         let Ok(task) = runtime
             .interactive
-            .try_spawn(wake.clone(), move || batch.read())
+            .try_spawn(wake.clone(), move || GitWatchRelevanceOutput::from(batch))
         else {
             break;
         };
@@ -477,14 +480,11 @@ fn poll_relevance_tasks(
         #[cfg(feature = "ui")]
         for (entity, roots) in output.entities {
             let current = active.contains(entity)
-                && watch
-                    .subscriptions
-                    .get(&entity)
-                    .is_some_and(|subscription| {
-                        subscription.targets.iter().any(|target| {
-                            target.kind == GitWatchKind::Worktree && roots.contains(&target.path)
-                        })
-                    });
+                && watch.subscriptions.get(&entity).is_some_and(|sub| {
+                    sub.targets
+                        .iter()
+                        .any(|t| t.kind == GitWatchKind::Worktree && roots.contains(&t.path))
+                });
             if current {
                 commands.queue(RequestWatchRefresh {
                     entity,

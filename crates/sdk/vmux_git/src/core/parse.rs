@@ -1,4 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+#[cfg(test)]
+use std::collections::HashSet;
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) use vmux_diff::GitDiffPath as DiffHeaderPath;
@@ -30,7 +32,7 @@ pub struct ParsedStatuses {
     pub behind: u32,
     pub has_upstream: bool,
     pub staged_count: u32,
-    file_statuses: HashMap<Vec<u8>, FileStatus>,
+    pub file_statuses: HashMap<Vec<u8>, FileStatus>,
     file_entries: Vec<FileEntry>,
 }
 
@@ -112,15 +114,8 @@ impl From<(&mut ParsedStatuses, TrackedPorcelainRecord<'_>)> for RecordedPorcela
     }
 }
 
-impl ParsedStatuses {
-    pub fn file_status(&self, target_rel: &[u8]) -> FileStatus {
-        self.file_statuses
-            .get(target_rel)
-            .copied()
-            .unwrap_or(FileStatus::Clean)
-    }
-
-    pub fn parse(out: &[u8]) -> Self {
+impl From<&[u8]> for ParsedStatuses {
+    fn from(out: &[u8]) -> Self {
         let mut parsed = Self::default();
         let mut records = out.split(|byte| *byte == 0);
         while let Some(record) = records.next() {
@@ -188,19 +183,17 @@ impl ParsedStatuses {
         }
         parsed
     }
-
-    pub fn changed_paths(out: &[u8]) -> HashSet<String> {
-        HashMap::<String, FileStatus>::from(Self::parse(out))
-            .into_keys()
-            .collect()
-    }
 }
 
 #[cfg(test)]
 impl ParsedStatus {
     pub fn parse(out: &[u8], target_rel: &[u8]) -> Self {
-        let parsed = ParsedStatuses::parse(out);
-        let file_status = parsed.file_status(target_rel);
+        let parsed = ParsedStatuses::from(out);
+        let file_status = parsed
+            .file_statuses
+            .get(target_rel)
+            .copied()
+            .unwrap_or(FileStatus::Clean);
         Self {
             branch: parsed.branch,
             ahead: parsed.ahead,
@@ -259,9 +252,7 @@ impl From<(&[HunkRange], DiffKind, Option<u32>, Option<u32>)> for HunkIndex {
     }
 }
 
-pub(crate) struct ParsedDiffLines(pub(crate) Vec<DiffLine>);
-
-impl From<(&str, bool)> for ParsedDiffLines {
+impl From<(&str, bool)> for crate::DiffLines {
     fn from((text, include_single_file): (&str, bool)) -> Self {
         Self(
             UnifiedDiff::from((text, include_single_file))
@@ -330,7 +321,7 @@ mod diff_tests {
 
     #[test]
     fn skips_file_headers() {
-        let lines = ParsedDiffLines::from((DIFF, false)).0;
+        let lines = crate::DiffLines::from((DIFF, false)).0;
         assert!(
             !lines
                 .iter()
@@ -341,7 +332,7 @@ mod diff_tests {
 
     #[test]
     fn classifies_kinds_and_numbers() {
-        let lines = ParsedDiffLines::from((DIFF, false)).0;
+        let lines = crate::DiffLines::from((DIFF, false)).0;
         let hunk = &lines[0];
         assert!(matches!(hunk.kind, DiffKind::Hunk));
 
@@ -363,13 +354,13 @@ mod diff_tests {
 
     #[test]
     fn empty_diff_yields_no_lines() {
-        assert!(ParsedDiffLines::from(("", false)).0.is_empty());
+        assert!(crate::DiffLines::from(("", false)).0.is_empty());
     }
 
     #[test]
     fn separates_multiple_files_without_rendering_git_headers_as_code() {
         let diff = format!("{DIFF}{}", DIFF.replace("f.rs", "g.rs"));
-        let lines = ParsedDiffLines::from((diff.as_str(), false)).0;
+        let lines = crate::DiffLines::from((diff.as_str(), false)).0;
         let files = lines
             .iter()
             .filter(|line| matches!(line.kind, DiffKind::Hunk))
@@ -387,7 +378,7 @@ mod diff_tests {
 
     #[test]
     fn review_diff_identifies_its_only_file() {
-        let lines = ParsedDiffLines::from((DIFF, true)).0;
+        let lines = crate::DiffLines::from((DIFF, true)).0;
         assert_eq!(lines[0].file_path(), Some("f.rs"));
     }
 }
@@ -470,7 +461,10 @@ mod porcelain_tests {
 2 R. N... 100644 100644 100644 eee fff R100 new.rs\0old.rs\0\
 u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
 ? notes.txt\0";
-        let set = ParsedStatuses::changed_paths(out);
+        let set: HashSet<String> =
+            HashMap::<String, FileStatus>::from(ParsedStatuses::from(out.as_slice()))
+                .into_keys()
+                .collect();
         assert!(set.contains("src/main.rs"));
         assert!(set.contains("src/lib.rs"));
         assert!(set.contains("new.rs"));
@@ -485,7 +479,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         let path = "dir/tab\tline\nquote\"slash\\name ";
         let previous = "old\tname\n";
         let out = format!("2 R. N... 100644 100644 100644 aaa bbb R100 {path}\0{previous}\0");
-        let entries = Vec::<FileEntry>::from(ParsedStatuses::parse(out.as_bytes()));
+        let entries = Vec::<FileEntry>::from(ParsedStatuses::from(out.as_bytes()));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, path);
@@ -504,7 +498,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         out.extend_from_slice(path);
         out.push(0);
 
-        let entries = Vec::<FileEntry>::from(ParsedStatuses::parse(&out));
+        let entries = Vec::<FileEntry>::from(ParsedStatuses::from(out.as_slice()));
 
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path_bytes, path);

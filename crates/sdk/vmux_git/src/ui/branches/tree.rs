@@ -225,7 +225,7 @@ fn BranchFileRow(
     let status_code = status.code;
     let status_class = status.class;
     rsx! {
-        div { id: "{entry.row_id()}",
+        div { id: "{String::from(&entry)}",
             FileTreeRowGroup {
                 FileTreeRow {
                     path: entry.path.clone(),

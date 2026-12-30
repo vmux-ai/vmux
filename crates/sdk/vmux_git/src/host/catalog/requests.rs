@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
-use crate::event::{CatalogNextRequest, CatalogRetryRequest};
+use crate::event::{CatalogNextRequest, CatalogRetryRequest, GitCatalog};
 use crate::host::state::GitState;
 use crate::state::{CatalogPatch, CatalogProgress, RepositoryUiState};
 
@@ -30,7 +30,7 @@ fn load_next(
     let Ok((mut state, mut sync_state)) = pages.get_mut(webview) else {
         return;
     };
-    let progress = state.snapshot.catalog(catalog);
+    let progress = state.snapshot[catalog];
     let slot = CatalogSlot::from(catalog).0;
     if !progress.loaded || progress.loading || !progress.has_more || !sync_state.active[slot] {
         return;
@@ -55,7 +55,13 @@ fn load_next(
         .snapshot
         .repository
         .as_ref()
-        .map_or(0, |repo| repo.catalog_len(catalog));
+        .map_or(0, |repo| match catalog {
+            GitCatalog::LocalBranches => repo.branches.len(),
+            GitCatalog::RemoteBranches => repo.remote_branches.len(),
+            GitCatalog::Tags => repo.tags.len(),
+            GitCatalog::Commits => repo.commits.len(),
+            GitCatalog::Stashes => repo.stashes.len(),
+        });
     let patch = CatalogPatch {
         catalog,
         offset: u32::try_from(offset).unwrap_or(u32::MAX),
@@ -86,7 +92,7 @@ fn retry(
     let Ok((mut state, mut sync_state)) = pages.get_mut(webview) else {
         return;
     };
-    let progress = state.snapshot.catalog(catalog);
+    let progress = state.snapshot[catalog];
     let slot = CatalogSlot::from(catalog).0;
     if !progress.failed || progress.loading || !sync_state.active[slot] {
         return;
@@ -123,7 +129,13 @@ fn retry(
         .snapshot
         .repository
         .as_ref()
-        .map_or(0, |repo| repo.catalog_len(catalog));
+        .map_or(0, |repo| match catalog {
+            GitCatalog::LocalBranches => repo.branches.len(),
+            GitCatalog::RemoteBranches => repo.remote_branches.len(),
+            GitCatalog::Tags => repo.tags.len(),
+            GitCatalog::Commits => repo.commits.len(),
+            GitCatalog::Stashes => repo.stashes.len(),
+        });
     let patch = CatalogPatch {
         catalog,
         offset: u32::try_from(offset).unwrap_or(u32::MAX),

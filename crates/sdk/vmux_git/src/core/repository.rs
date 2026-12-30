@@ -1,18 +1,20 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 
+#[cfg(test)]
 pub(crate) use crate::core::command::GitCommand;
+pub(crate) use crate::core::command::{CommandOutput, CommandText};
 use crate::core::parse;
-use crate::core::worktree::CheckoutInfo;
+use crate::core::worktree::{BranchHolder, CheckoutInfo};
 #[cfg(any(feature = "ui", test))]
 use crate::event::{BranchFileEntry, PathChange};
 use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
-use crate::platform::IndexPathSpec;
-
 #[cfg(any(feature = "ui", test))]
-pub(crate) use branch_files::BranchFiles;
+use crate::platform::PlatformPath;
+use crate::platform::PlatformPathBytes;
+
 pub(crate) use catalog::CatalogPage;
 #[cfg(feature = "ui")]
 pub(crate) use catalog::{BranchFilesCatalog, GitCatalogPage, RepositorySummary};
@@ -23,7 +25,7 @@ pub(crate) use review_diff::DiffSource;
 pub(crate) use review_index::ContentDiff;
 pub use review_window::RepositoryDiff;
 #[cfg(any(feature = "ui", test))]
-pub(crate) use review_window::ReviewWindow;
+pub(crate) use review_window::{ReviewDiffWindow, ReviewWindow};
 pub use snapshot::RepositorySnapshot;
 #[cfg(any(feature = "ui", test))]
 pub(crate) use snapshot::RequestPath;
@@ -55,11 +57,13 @@ impl Repository {
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self(root.into())
     }
+}
 
-    pub fn discover(file: &Path) -> Result<Self, GitError> {
-        RepositoryQuery(file)
-            .discover_with_worktree()
-            .map(|(repository, _)| repository)
+impl TryFrom<&Path> for Repository {
+    type Error = GitError;
+
+    fn try_from(file: &Path) -> Result<Self, Self::Error> {
+        <(Self, bool)>::try_from(RepositoryQuery(file)).map(|(repository, _)| repository)
     }
 }
 
@@ -72,18 +76,22 @@ impl AsRef<Path> for Repository {
 #[derive(Clone, Copy)]
 pub struct RepositoryQuery<'a>(pub &'a Path);
 
-impl RepositoryQuery<'_> {
-    pub fn discover_with_worktree(self) -> Result<(Repository, bool), GitError> {
-        let (stdout, stderr, ok) = GitCommand::run(
-            &PathBuf::from(StartDir(self.0)),
-            &[
+impl TryFrom<RepositoryQuery<'_>> for (Repository, bool) {
+    type Error = GitError;
+
+    fn try_from(query: RepositoryQuery<'_>) -> Result<Self, Self::Error> {
+        let (stdout, stderr, ok) = CommandText::try_from((
+            PathBuf::from(StartDir(query.0)).as_path(),
+            [
                 "rev-parse",
                 "--path-format=absolute",
                 "--show-toplevel",
                 "--git-dir",
                 "--git-common-dir",
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         if !ok {
             return Err(GitError(stderr.trim().to_string()));
         }
@@ -98,13 +106,6 @@ impl RepositoryQuery<'_> {
             return Err(GitError("missing common git directory".into()));
         };
         Ok((Repository(repo_root), git_dir != common_dir))
-    }
-
-    pub fn status(self, file: &Path) -> Result<GitFileStatus, GitError> {
-        CatalogPage::<GitFileStatus>::try_from((self.0, [file.to_path_buf()].as_slice()))?
-            .entries
-            .pop()
-            .ok_or_else(|| GitError("missing git status result".into()))
     }
 }
 
@@ -135,17 +136,22 @@ impl TryFrom<RepositoryQuery<'_>> for Vec<FileGitBranch> {
     type Error = GitError;
 
     fn try_from(query: RepositoryQuery<'_>) -> Result<Self, Self::Error> {
-        Ok(CheckoutInfo::try_from(query.0)?
-            .branch_holders()?
-            .into_iter()
-            .map(|branch| {
-                let checkout = branch.checkout_path();
-                FileGitBranch {
-                    name: branch.branch,
-                    checkout,
-                }
-            })
-            .collect())
+        Ok(
+            Vec::<BranchHolder>::try_from(&CheckoutInfo::try_from(query.0)?)?
+                .into_iter()
+                .map(|branch| {
+                    let checkout = branch
+                        .checkout
+                        .as_deref()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    FileGitBranch {
+                        name: branch.branch,
+                        checkout,
+                    }
+                })
+                .collect(),
+        )
     }
 }
 
@@ -153,108 +159,23 @@ impl TryFrom<RepositoryQuery<'_>> for HashSet<String> {
     type Error = GitError;
 
     fn try_from(query: RepositoryQuery<'_>) -> Result<Self, Self::Error> {
-        let (stdout, stderr, ok) = GitCommand::read_bytes(
+        let output = CommandOutput::try_from((
             query.0,
-            &["status", "--porcelain=v2", "-z", "--untracked-files=all"],
-        )?;
-        if !ok {
-            return Err(GitError(stderr.trim().to_string()));
+            ["status", "--porcelain=v2", "-z", "--untracked-files=all"].as_slice(),
+        ))?
+        .0;
+        if !output.status.success() {
+            return Err(GitError(
+                String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            ));
         }
-        Ok(parse::ParsedStatuses::changed_paths(&stdout))
-    }
-}
-
-#[derive(Clone, Copy)]
-struct GitRepositoryCmd<'a>(&'a Path);
-
-impl GitRepositoryCmd<'_> {
-    fn run(self, args: &[&str]) -> Result<String, GitError> {
-        let (stdout, stderr, ok) =
-            GitCommand::run_with_timeout(self.0, args, GitCommand::OPERATION_TIMEOUT)?;
-        if ok {
-            Ok(stdout)
-        } else {
-            Err(GitCommand::error(&stdout, &stderr))
-        }
-    }
-
-    fn revision(self, value: &str) -> Result<&str, GitError> {
-        if value.is_empty()
-            || value.starts_with('-')
-            || value
-                .chars()
-                .any(|character| character.is_whitespace() || character.is_control())
-        {
-            return Err(GitError("invalid Git revision".to_string()));
-        }
-        Ok(value)
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn operation(self, args: &[&str]) -> Result<String, GitError> {
-        let (stdout, stderr, ok) =
-            GitCommand::run_with_timeout(self.0, args, GitCommand::OPERATION_TIMEOUT)?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        let message = if stdout.trim().is_empty() {
-            stderr.trim()
-        } else {
-            stdout.trim()
-        };
-        Ok(if message.is_empty() {
-            "ok".to_string()
-        } else {
-            message.to_string()
-        })
-    }
-
-    fn relative_path(self, file: &Path) -> PathBuf {
-        ResolvedRepoPath::from((self.0, file)).0
-    }
-
-    fn apply_patch(self, patch: &str, reverse: bool) -> Result<(), GitError> {
-        let mut args = vec!["apply"];
-        if reverse {
-            args.push("-R");
-        } else {
-            args.push("--cached");
-        }
-        args.push("--unidiff-zero");
-        let output = GitCommand::output_with_input(self.0, &args, patch.as_bytes())?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(GitCommand::error(
-            &String::from_utf8_lossy(&output.stdout),
-            &String::from_utf8_lossy(&output.stderr),
-        ))
-    }
-
-    fn file_operation(self, file: &Path, verb: &[&str]) -> Result<(), GitError> {
-        let target = self.relative_path(file);
-        let mut command = GitCommand::literal(self.0);
-        command.args(verb).arg(&target);
-        let output = GitCommand::output(&mut command)?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(GitCommand::error(
-            &String::from_utf8_lossy(&output.stdout),
-            &String::from_utf8_lossy(&output.stderr),
-        ))
-    }
-
-    fn index_text(self, target: &Path) -> Result<String, GitError> {
-        let spec = IndexPathSpec::from(target).0;
-
-        let mut command = GitCommand::command(self.0);
-        command.arg("show").arg(spec);
-        let output = GitCommand::output(&mut command)?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Ok(String::new())
+        Ok(
+            HashMap::<String, FileStatus>::from(parse::ParsedStatuses::from(
+                output.stdout.as_slice(),
+            ))
+            .into_keys()
+            .collect(),
+        )
     }
 }
 
@@ -262,9 +183,13 @@ pub(super) struct BranchIsCurrent(pub(super) bool);
 
 impl From<(&Path, &str)> for BranchIsCurrent {
     fn from((root, reference): (&Path, &str)) -> Self {
-        let Ok((branch, _, true)) =
-            GitCommand::read(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        else {
+        let Ok(output) = CommandOutput::try_from((
+            root,
+            ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
+        )) else {
+            return Self(false);
+        };
+        let (branch, _, true) = CommandText::from(output).0 else {
             return Self(false);
         };
         let branch = branch.trim();
@@ -316,9 +241,9 @@ impl From<(&Path, &[u8])> for GitBranchFileEntries {
 #[cfg(any(feature = "ui", test))]
 impl From<(&Path, &[u8], Option<&[u8]>, PathChange)> for BranchFileEntry {
     fn from((prefix, path, previous, change): (&Path, &[u8], Option<&[u8]>, PathChange)) -> Self {
-        let path = prefix.join(GitCommand::path_from_bytes(path));
-        let encoded_path = GitCommand::path_bytes(&path);
-        let previous = previous.map(|previous| prefix.join(GitCommand::path_from_bytes(previous)));
+        let path = prefix.join(PlatformPath::from(path).0);
+        let encoded_path = PlatformPathBytes::from(path.as_path()).0;
+        let previous = previous.map(|previous| prefix.join(PlatformPath::from(previous).0));
         Self {
             path: path.to_string_lossy().into_owned(),
             path_bytes: encoded_path,
@@ -327,7 +252,7 @@ impl From<(&Path, &[u8], Option<&[u8]>, PathChange)> for BranchFileEntry {
                 .map(|previous| previous.to_string_lossy().into_owned()),
             previous_path_bytes: previous
                 .as_ref()
-                .map(|previous| GitCommand::path_bytes(previous)),
+                .map(|previous| PlatformPathBytes::from(previous.as_path()).0),
             change,
         }
     }
@@ -365,22 +290,19 @@ impl From<(&Path, &Path)> for ResolvedRepoPath {
     }
 }
 
-pub(crate) struct RepoRelativePath<'a>(pub(crate) &'a Path);
+pub(crate) struct RepoRelativePath<'a, I>(pub(crate) &'a Path, pub(crate) I);
 
-impl RepoRelativePath<'_> {
-    pub(crate) fn has_unignored_changes<'a>(
-        self,
-        paths: impl IntoIterator<Item = &'a Path>,
-    ) -> bool {
+impl<'a, I: IntoIterator<Item = &'a Path>> From<RepoRelativePath<'_, I>> for bool {
+    fn from(RepoRelativePath(root, paths): RepoRelativePath<'_, I>) -> Self {
         let mut candidates = Vec::new();
         for path in paths {
-            let Ok(relative) = path.strip_prefix(self.0) else {
+            let Ok(relative) = path.strip_prefix(root) else {
                 return true;
             };
             if relative.as_os_str().is_empty() {
                 return true;
             }
-            candidates.push(GitCommand::path_bytes(relative));
+            candidates.push(PlatformPathBytes::from(relative).0);
         }
         if candidates.is_empty() {
             return false;
@@ -391,9 +313,11 @@ impl RepoRelativePath<'_> {
             input.extend_from_slice(candidate);
             input.push(0);
         }
-        let Ok(output) =
-            GitCommand::output_with_input(self.0, &["check-ignore", "--stdin", "-z"], &input)
-        else {
+        let Ok(CommandOutput(output)) = CommandOutput::try_from((
+            root,
+            ["check-ignore", "--stdin", "-z"].as_slice(),
+            input.as_slice(),
+        )) else {
             return true;
         };
         if !matches!(output.status.code(), Some(0 | 1)) {
@@ -418,7 +342,8 @@ pub(crate) mod test_repo {
     use super::*;
 
     pub fn run(dir: &Path, args: &[&str]) {
-        let status = GitCommand::command(dir)
+        let status = GitCommand::from(dir)
+            .0
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_SYSTEM", "/dev/null")

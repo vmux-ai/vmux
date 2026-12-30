@@ -1,7 +1,7 @@
 use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
-use super::file::ProtectedFileSaved;
+use super::file::{ProtectedFile, ProtectedFileSaved};
 use super::{ROOT_KEY_LENGTH, RootKey, SafeStorageContext, SafeStorageError};
 use crate::platform::{
     DirectoryHasEntries, RootLock, SafeStorageRootData, SafeStorageRootExistsSilently,
@@ -80,16 +80,17 @@ struct SafeStorageInitialized(bool);
 
 impl From<&SafeStorageContext> for SafeStorageInitialized {
     fn from(context: &SafeStorageContext) -> Self {
-        if context.protected_file("version").as_ref().is_file() {
+        if ProtectedFile::from((context, "version")).as_ref().is_file() {
             return Self(true);
         }
-        for directory in [
-            context.directory().join("mcp"),
-            context.directory().join("vault"),
-            context.directory().join("account"),
-            context.directory().join("credentials"),
+        let directory = context.as_ref();
+        for subdir in [
+            directory.join("mcp"),
+            directory.join("vault"),
+            directory.join("account"),
+            directory.join("credentials"),
         ] {
-            if DirectoryHasEntries::from(directory.as_path()).0 {
+            if DirectoryHasEntries::from(subdir.as_path()).0 {
                 return Self(true);
             }
         }
@@ -106,7 +107,7 @@ impl TryFrom<&SafeStorageContext> for SafeStorageStateRecorded {
         if SafeStorageInitialized::from(context).0 {
             return Ok(Self(()));
         }
-        let file = context.protected_file("version");
+        let file = ProtectedFile::from((context, "version"));
         ProtectedFileSaved::try_from((&file, STATE_VERSION)).map(|_| Self(()))
     }
 }
@@ -117,7 +118,7 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
     type Error = SafeStorageError;
 
     fn try_from((context, create): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
+        <()>::try_from(context)?;
         #[cfg(any(test, debug_assertions))]
         if context.access.test_session {
             return Ok(Self(RootKey(Zeroizing::new([0x56; ROOT_KEY_LENGTH]))));
@@ -131,7 +132,7 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
         if let Some(key) = cached.as_ref() {
             return Ok(Self(key.clone()));
         }
-        let _io = RootLock::try_from(context.directory())?.0;
+        let _io = RootLock::try_from(context.as_ref())?.0;
         if let Some(payload) = ReadRootPayload::try_from((context, false))?.0 {
             let key = RootKey::try_from(payload.as_slice())?;
             let _ = SafeStorageStateRecorded::try_from(context)?;
@@ -149,13 +150,13 @@ impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
     }
 }
 
-pub(crate) struct SilentRootKey(pub(crate) Option<RootKey>);
+pub struct SilentRootKey(pub Option<RootKey>);
 
 impl TryFrom<&SafeStorageContext> for SilentRootKey {
     type Error = SafeStorageError;
 
     fn try_from(context: &SafeStorageContext) -> Result<Self, Self::Error> {
-        context.require_desktop_process()?;
+        <()>::try_from(context)?;
         #[cfg(any(test, debug_assertions))]
         if context.access.test_session {
             return Ok(Self(Some(RootKey(Zeroizing::new([0x56; ROOT_KEY_LENGTH])))));
@@ -169,7 +170,7 @@ impl TryFrom<&SafeStorageContext> for SilentRootKey {
         if let Some(key) = cached.as_ref() {
             return Ok(Self(Some(key.clone())));
         }
-        let _io = RootLock::try_from(context.directory())?.0;
+        let _io = RootLock::try_from(context.as_ref())?.0;
         let Some(payload) = ReadRootPayload::try_from((context, true))?.0 else {
             if RootPresentSilently::from(context).0 {
                 return Ok(Self(None));

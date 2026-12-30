@@ -12,7 +12,7 @@ use vmux_ecs::watch::{
 };
 
 use super::pipeline::TargetRegistration;
-use super::targets::{GitWatchKind, GitWatchRelevanceBatch};
+use super::targets::{GitWatchKind, GitWatchRelevanceBatch, GitWatchRelevanceOutput};
 use super::*;
 use crate::host::repository::test_repo;
 
@@ -67,9 +67,11 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
         kind: GitWatchKind::Worktree,
     };
     assert!(
-        app.world_mut()
-            .non_send_mut::<GitWatch>()
-            .acquire_targets(slice::from_ref(&target))
+        WatchDirty::from((
+            &mut *app.world_mut().non_send_mut::<GitWatch>(),
+            slice::from_ref(&target),
+        ))
+        .0
     );
     app.update();
     while wake_rx.try_recv().is_ok() {}
@@ -103,9 +105,11 @@ fn failed_watch_batches_preserve_previously_registered_files() {
         kind: GitWatchKind::Worktree,
     };
     assert!(
-        app.world_mut()
-            .non_send_mut::<GitWatch>()
-            .acquire_targets(slice::from_ref(&previous))
+        WatchDirty::from((
+            &mut *app.world_mut().non_send_mut::<GitWatch>(),
+            slice::from_ref(&previous),
+        ))
+        .0
     );
     app.update();
 
@@ -122,9 +126,11 @@ fn failed_watch_batches_preserve_previously_registered_files() {
         },
     ];
     assert!(
-        app.world_mut()
-            .non_send_mut::<GitWatch>()
-            .acquire_targets(&targets)
+        WatchDirty::from((
+            &mut *app.world_mut().non_send_mut::<GitWatch>(),
+            targets.as_slice(),
+        ))
+        .0
     );
     app.update();
 
@@ -254,7 +260,7 @@ fn watch_subscription_preserves_newlines_in_repository_paths() {
     fs::create_dir(&repo).unwrap();
     test_repo::run(&repo, &["init", "-q", "-b", "main"]);
 
-    let subscription = GitWatchSubscription::read(&repo).unwrap();
+    let subscription = GitWatchSubscription::try_from(repo.as_path()).unwrap();
     let git_dir = PathBuf::from(PathIdentity::resolve(repo.join(".git")));
 
     assert!(subscription.targets.contains(&GitWatchTarget {
@@ -277,7 +283,7 @@ fn replacing_subscription_releases_only_unshared_watch_targets() {
     let mut watch = GitWatch::test();
 
     watch.subscribe_file_now(entity, &first_file).unwrap();
-    assert!(watch.subscribe_repo_info(first.path(), Some(&first_info)));
+    assert!(WatchDirty::from((&mut watch, first.path(), Some(&first_info))).0);
     assert!(first_targets.iter().all(|target| {
         watch
             .watch_references
@@ -308,29 +314,40 @@ fn changed_paths_select_only_matching_subscription_owners() {
     let first_entity = Entity::from_bits(1);
     let second_entity = Entity::from_bits(2);
     let mut watch = GitWatch::test();
-    watch
-        .subscribe_page(
-            first_entity,
-            first.path(),
-            GitWatchSubscription::read(first.path()).unwrap(),
-        )
-        .unwrap();
-    watch
-        .subscribe_page(
-            second_entity,
-            second.path(),
-            GitWatchSubscription::read(second.path()).unwrap(),
-        )
-        .unwrap();
+    let _ = SubscribedRepoRoot::from((
+        &mut watch,
+        first_entity,
+        first.path(),
+        GitSubscriptionKind::Page,
+        GitWatchSubscription::try_from(first.path()).unwrap(),
+    ));
+    let _ = SubscribedRepoRoot::from((
+        &mut watch,
+        second_entity,
+        second.path(),
+        GitSubscriptionKind::Page,
+        GitWatchSubscription::try_from(second.path()).unwrap(),
+    ));
 
     let changed = HashSet::from([PathBuf::from(PathIdentity::resolve(
         first.path().join("a.txt"),
     ))]);
-    let owners = watch.matching_owners(&changed);
+    let matching = |watch: &GitWatch| -> HashSet<Entity> {
+        watch
+            .subscription_owners
+            .iter()
+            .filter(|(t, _)| {
+                changed
+                    .iter()
+                    .any(|p| WatchDirty::from((*t, p.as_path())).0)
+            })
+            .flat_map(|(_, entities)| entities.iter().copied())
+            .collect()
+    };
 
-    assert_eq!(owners.entities, HashSet::from([first_entity]));
-    watch.release_subscription(first_entity);
-    assert!(watch.matching_owners(&changed).entities.is_empty());
+    assert_eq!(matching(&watch), HashSet::from([first_entity]));
+    let _ = WatchDirty::from((&mut watch, first_entity));
+    assert!(matching(&watch).is_empty());
 }
 
 #[test]
@@ -352,7 +369,7 @@ fn watch_target_limit_rejects_new_targets() {
         kind: GitWatchKind::Metadata,
     };
 
-    assert!(!watch.acquire_targets(slice::from_ref(&target)));
+    assert!(!WatchDirty::from((&mut watch, slice::from_ref(&target))).0);
     assert_eq!(
         watch.watch_references.len(),
         RepoInfoCache::WATCH_TARGET_LIMIT
@@ -380,21 +397,25 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
         kind: GitWatchKind::Metadata,
     };
     let entity = Entity::from_bits(1);
-    watch
-        .subscribe_page(
-            entity,
-            repository.path(),
-            GitWatchSubscription {
-                repo_root: repository.path().to_path_buf(),
-                targets: vec![target.clone()],
-            },
-        )
-        .unwrap();
+    let _ = SubscribedRepoRoot::from((
+        &mut watch,
+        entity,
+        repository.path(),
+        GitSubscriptionKind::Page,
+        GitWatchSubscription {
+            repo_root: repository.path().to_path_buf(),
+            targets: vec![target.clone()],
+        },
+    ));
     assert!(!watch.subscriptions[&entity].complete);
 
     let released = watch.watch_references.keys().next().cloned().unwrap();
     watch.watch_references.remove(&released);
-    watch.retry_subscription(entity, Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY);
+    let _ = WatchDirty::from((
+        &mut watch,
+        entity,
+        Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY,
+    ));
 
     assert!(watch.subscriptions[&entity].complete);
     assert_eq!(watch.watch_references.get(&target), Some(&1));
@@ -419,7 +440,7 @@ fn event_burst_collapses_to_one_overflow_refresh() {
             .single_mut(app.world_mut())
             .unwrap();
         let entry_path = cache.store.index.entry_path(&root);
-        let _ = cache.store.observe(owner, &root);
+        let _ = RepoInfo::try_from((&mut cache.store, owner, root.as_path(), false));
         if let Some(entry) = cache.store.entries.get_mut(&entry_path) {
             entry.loaded = true;
             entry.dirty = false;
@@ -429,9 +450,12 @@ fn event_burst_collapses_to_one_overflow_refresh() {
         cache.store.maintenance_dirty = false;
     }
     assert!(
-        app.world_mut()
-            .non_send_mut::<GitWatch>()
-            .subscribe_repo_info(&root, Some(&info))
+        WatchDirty::from((
+            &mut *app.world_mut().non_send_mut::<GitWatch>(),
+            root.as_path(),
+            Some(&info),
+        ))
+        .0
     );
     app.update();
 
@@ -487,12 +511,22 @@ fn relevance_batch_ignores_ignored_worktree_paths() {
     };
     let entity = Entity::from_bits(1);
     let mut ignored_batch = GitWatchRelevanceBatch::default();
-    ignored_batch.add_entity(entity, slice::from_ref(&target), &HashSet::from([ignored]));
+    let ignored_set = HashSet::from([ignored]);
+    ignored_batch.extend([(entity, slice::from_ref(&target), &ignored_set)]);
     let mut source_batch = GitWatchRelevanceBatch::default();
-    source_batch.add_entity(entity, slice::from_ref(&target), &HashSet::from([source]));
+    let source_set = HashSet::from([source]);
+    source_batch.extend([(entity, slice::from_ref(&target), &source_set)]);
 
-    assert!(!ignored_batch.read().entities.contains_key(&entity));
-    assert!(source_batch.read().entities.contains_key(&entity));
+    assert!(
+        !GitWatchRelevanceOutput::from(ignored_batch)
+            .entities
+            .contains_key(&entity)
+    );
+    assert!(
+        GitWatchRelevanceOutput::from(source_batch)
+            .entities
+            .contains_key(&entity)
+    );
 }
 
 #[test]
@@ -509,19 +543,19 @@ fn watch_target_matching_respects_recursion() {
         kind: GitWatchKind::Metadata,
     };
 
-    assert!(direct.matches(&root.join("index")));
-    assert!(!direct.matches(&root.join("index.lock")));
-    assert!(!direct.matches(&root.join("refs/heads/main")));
-    assert!(recursive.matches(&root.join("refs/heads/main")));
-    assert!(!recursive.matches(&root.join("refs/heads/main.lock")));
+    assert!(WatchDirty::from((&direct, root.join("index").as_path())).0);
+    assert!(!WatchDirty::from((&direct, root.join("index.lock").as_path())).0);
+    assert!(!WatchDirty::from((&direct, root.join("refs/heads/main").as_path())).0);
+    assert!(WatchDirty::from((&recursive, root.join("refs/heads/main").as_path())).0);
+    assert!(!WatchDirty::from((&recursive, root.join("refs/heads/main.lock").as_path())).0);
 
     let worktree = GitWatchTarget {
         path: root.clone(),
         recursive: true,
         kind: GitWatchKind::Worktree,
     };
-    assert!(worktree.matches(&root.join("Cargo.lock")));
-    assert!(!worktree.matches(&root.join(".git/index")));
+    assert!(WatchDirty::from((&worktree, root.join("Cargo.lock").as_path())).0);
+    assert!(!WatchDirty::from((&worktree, root.join(".git/index").as_path())).0);
 }
 
 #[test]
@@ -531,13 +565,25 @@ fn repo_info_targets_cover_the_checkout_and_git_metadata() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
-    let targets = GitWatchTarget::for_repo_info(repo.path(), Some(&info));
+    let targets = GitWatchSubscription::from((repo.path(), Some(&info))).targets;
 
     let file = PathBuf::from(PathIdentity::resolve(&file));
     let head = PathBuf::from(PathIdentity::resolve(info.git_dir.join("HEAD")));
     let lock = PathBuf::from(PathIdentity::resolve(info.git_dir.join("index.lock")));
 
-    assert!(targets.iter().any(|target| target.matches(&file)));
-    assert!(targets.iter().any(|target| target.matches(&head)));
-    assert!(targets.iter().all(|target| !target.matches(&lock)));
+    assert!(
+        targets
+            .iter()
+            .any(|target| WatchDirty::from((target, file.as_path())).0)
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| WatchDirty::from((target, head.as_path())).0)
+    );
+    assert!(
+        targets
+            .iter()
+            .all(|target| !WatchDirty::from((target, lock.as_path())).0)
+    );
 }

@@ -96,7 +96,7 @@ fn discover_local_sockets(
     let dir = config
         .sockets_dir
         .clone()
-        .unwrap_or_else(ServicePaths::inspect_sockets_dir);
+        .unwrap_or_else(|| ServicePaths::dir().join("inspect"));
     if let Ok(bundle) = OperationBundle::try_new("inspector.socket.discover") {
         commands.spawn((bundle, PendingSocketDiscovery { dir }));
     }

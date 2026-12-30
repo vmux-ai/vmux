@@ -48,7 +48,7 @@ impl TryFrom<(String, &CheckoutInfo)> for CheckoutIdentity {
         Ok(Self {
             startup_dir,
             info: info.clone(),
-            fingerprint: CheckoutFingerprint::read(info).ok_or(())?,
+            fingerprint: CheckoutFingerprint::try_from(info)?,
         })
     }
 }
@@ -101,7 +101,8 @@ fn rebind_directories(
             .and_then(|obs| obs.0.as_ref())
             .filter(|obs| {
                 obs.startup_dir == current
-                    && CheckoutFingerprint::read(&obs.info).as_ref() == Some(&obs.fingerprint)
+                    && CheckoutFingerprint::try_from(&obs.info).ok().as_ref()
+                        == Some(&obs.fingerprint)
             })
             .map(|obs| obs.info.clone());
         let current_info = cached.or_else(|| {

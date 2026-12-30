@@ -88,8 +88,8 @@ impl From<(Option<&str>, Option<&str>, Option<&str>, Option<&str>)> for LinuxPro
             data_base,
             config_base,
             runtime_base,
-            app_dir_name: Product::runtime_stem().to_string(),
-            remote_data_name: Product::remote_data_name().to_string(),
+            app_dir_name: Product::RUNTIME_STEM.to_string(),
+            remote_data_name: Product::REMOTE_DATA_NAME.to_string(),
         }
     }
 }
@@ -117,22 +117,22 @@ mod tests {
         let data_dir = layout.data_base.join(&layout.app_dir_name);
         assert_eq!(
             data_dir,
-            PathBuf::from("/srv/alice/data").join(Product::runtime_stem())
+            PathBuf::from("/srv/alice/data").join(Product::RUNTIME_STEM)
         );
         assert_eq!(
             layout.config_base.join(&layout.app_dir_name),
-            PathBuf::from("/srv/alice/config").join(Product::runtime_stem())
+            PathBuf::from("/srv/alice/config").join(Product::RUNTIME_STEM)
         );
         assert_eq!(
             layout
                 .runtime_base
                 .as_ref()
                 .map(|base| base.join(&layout.app_dir_name)),
-            Some(PathBuf::from("/run/user/1000").join(Product::runtime_stem()))
+            Some(PathBuf::from("/run/user/1000").join(Product::RUNTIME_STEM))
         );
         assert_eq!(
             layout.data_base.join(&layout.remote_data_name),
-            PathBuf::from("/srv/alice/data").join(Product::remote_data_name())
+            PathBuf::from("/srv/alice/data").join(Product::REMOTE_DATA_NAME)
         );
         assert_eq!(
             data_dir
@@ -160,11 +160,11 @@ mod tests {
         assert_eq!(layout.runtime_base, None);
         assert_eq!(
             layout.data_base.join(&layout.app_dir_name),
-            PathBuf::from("/home/bob/.local/share").join(Product::runtime_stem())
+            PathBuf::from("/home/bob/.local/share").join(Product::RUNTIME_STEM)
         );
         assert_eq!(
             layout.config_base.join(&layout.app_dir_name),
-            PathBuf::from("/home/bob/.config").join(Product::runtime_stem())
+            PathBuf::from("/home/bob/.config").join(Product::RUNTIME_STEM)
         );
 
         let fallback = LinuxProfileLayout::from((None, None, None, None));

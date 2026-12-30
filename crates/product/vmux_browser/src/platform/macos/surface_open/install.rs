@@ -82,7 +82,7 @@ fn attach_built_surfaces(
         let ipc_epoch = webview_state.interactive.ipc_epoch;
         let navigation_revision = surface.navigation_revision();
         if PaintsInFront::from(placement).0 {
-            PlatformWebView(&surface.raw).raise_above_layers();
+            let () = PlatformWebView(&surface.raw).into();
         }
         browsers.set_externally_hosted(entity);
         info!(

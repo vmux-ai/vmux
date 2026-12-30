@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, GitCommand};
 use crate::event::{BranchFileEntry, PathChange};
 
 use super::branch_diff::BranchBase;
@@ -9,14 +9,12 @@ use super::branch_highlight::BranchCheckout;
 use super::catalog::{BranchFilesCatalog, BranchFilesCatalogData};
 use super::{BranchIsCurrent, GitBranchFileEntries, GitError, Repository};
 
-#[derive(Clone, Copy)]
-pub(crate) struct BranchFiles<'a>(pub(crate) &'a Path);
+impl TryFrom<(&Path, &str)> for BranchFilesCatalog {
+    type Error = GitError;
 
-impl BranchFiles<'_> {
-    pub(crate) fn catalog(self, reference: &str) -> Result<BranchFilesCatalog, GitError> {
-        let repository = BranchCheckout(self.0)
-            .worktree_for(reference)
-            .unwrap_or_else(|| Repository::at(self.0));
+    fn try_from((root, reference): (&Path, &str)) -> Result<Self, Self::Error> {
+        let repository = Repository::try_from((BranchCheckout(root), reference))
+            .unwrap_or_else(|()| Repository::at(root));
         let base = BranchBase::try_from((repository.0.as_path(), reference))?;
         let mut files = BranchFileEntries::try_from((
             repository.0.as_path(),
@@ -27,7 +25,7 @@ impl BranchFiles<'_> {
         .0;
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
         files.dedup_by(|left, right| left.path_bytes == right.path_bytes);
-        Ok(BranchFilesCatalog(Arc::new(BranchFilesCatalogData {
+        Ok(Self(Arc::new(BranchFilesCatalogData {
             files,
             #[cfg(feature = "ui")]
             source: repository.0,
@@ -49,11 +47,11 @@ impl TryFrom<(&Path, &str, &Path, &str)> for BranchFileEntries {
     ) -> Result<Self, Self::Error> {
         let current = BranchIsCurrent::from((root, reference)).0;
         let submodules = if current {
-            BranchCheckout(root).submodules()
+            Vec::from(BranchCheckout(root))
         } else {
             Vec::new()
         };
-        let mut command = GitCommand::command(root);
+        let mut command = GitCommand::from(root).0;
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .arg("diff")
@@ -72,26 +70,22 @@ impl TryFrom<(&Path, &str, &Path, &str)> for BranchFileEntries {
                 command.arg(format!(":(exclude,literal){}", path.to_string_lossy()));
             }
         }
-        let output = GitCommand::output(&mut command)?;
+        let output = CommandOutput::try_from(&mut command)?.0;
         if !output.status.success() {
-            return Err(GitCommand::error(
-                &String::from_utf8_lossy(&output.stdout),
-                &String::from_utf8_lossy(&output.stderr),
-            ));
+            return Err(GitError::from(&output));
         }
         let mut files = GitBranchFileEntries::from((prefix, output.stdout.as_slice())).0;
         if current {
-            let (untracked, stderr, ok) = GitCommand::read_bytes(
+            let untracked = CommandOutput::try_from((
                 root,
-                &["ls-files", "--others", "--exclude-standard", "-z"],
-            )?;
-            if !ok {
-                return Err(GitCommand::error(
-                    &String::from_utf8_lossy(&untracked),
-                    &stderr,
-                ));
+                ["ls-files", "--others", "--exclude-standard", "-z"].as_slice(),
+            ))?
+            .0;
+            if !untracked.status.success() {
+                return Err(GitError::from(&untracked));
             }
             for path in untracked
+                .stdout
                 .split(|byte| *byte == 0)
                 .filter(|path| !path.is_empty())
             {
@@ -103,9 +97,9 @@ impl TryFrom<(&Path, &str, &Path, &str)> for BranchFileEntries {
                 )));
             }
             for (path, repository, branch) in submodules {
-                let checkout = BranchCheckout(&repository.0)
-                    .worktree_for(&branch)
-                    .unwrap_or(repository);
+                let checkout =
+                    Repository::try_from((BranchCheckout(&repository.0), branch.as_str()))
+                        .unwrap_or(repository);
                 let base = BranchBase::try_from((checkout.0.as_path(), branch.as_str()))?;
                 let nested = Self::try_from((
                     checkout.0.as_path(),

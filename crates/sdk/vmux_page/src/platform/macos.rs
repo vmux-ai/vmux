@@ -106,7 +106,39 @@ impl<'a> From<(&'a str, &str)> for NormalizedWebViewUrl<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct MacosWebView<'a>(pub &'a WebView);
+
+impl From<MacosWebView<'_>> for Option<wry::Rect> {
+    fn from(view: MacosWebView<'_>) -> Self {
+        let wk = view.0.webview();
+        let view: &NSView = &wk;
+        let parent = unsafe { view.superview() }?;
+        let frame = view.frame();
+        let top = if parent.isFlipped() {
+            frame.origin.y
+        } else {
+            parent.frame().size.height - frame.origin.y - frame.size.height
+        };
+        Some(wry::Rect {
+            position: LogicalPosition::new(frame.origin.x, top).into(),
+            size: LogicalSize::new(frame.size.width, frame.size.height).into(),
+        })
+    }
+}
+
+impl From<MacosWebView<'_>> for () {
+    fn from(view: MacosWebView<'_>) -> Self {
+        let wk = view.0.webview();
+        let view: &NSView = &wk;
+        view.setWantsLayer(true);
+        let Some(layer) = view.layer() else {
+            error!("vmux_page: the view has no layer, it will paint under its siblings");
+            return;
+        };
+        layer.setZPosition(500.0);
+    }
+}
 
 impl MacosWebView<'_> {
     pub fn reload_ignore_cache(&self) -> bool {
@@ -146,22 +178,6 @@ impl MacosWebView<'_> {
         }
     }
 
-    pub fn bounds(&self) -> Option<wry::Rect> {
-        let wk = self.0.webview();
-        let view: &NSView = &wk;
-        let parent = unsafe { view.superview() }?;
-        let frame = view.frame();
-        let top = if parent.isFlipped() {
-            frame.origin.y
-        } else {
-            parent.frame().size.height - frame.origin.y - frame.size.height
-        };
-        Some(wry::Rect {
-            position: LogicalPosition::new(frame.origin.x, top).into(),
-            size: LogicalSize::new(frame.size.width, frame.size.height).into(),
-        })
-    }
-
     pub fn set_opacity(&self, opacity: f32) {
         let wk = self.0.webview();
         let view: &NSView = &wk;
@@ -191,17 +207,6 @@ impl MacosWebView<'_> {
             SiblingOrder::Back => NSWindowOrderingMode::Below,
         };
         parent.addSubview_positioned_relativeTo(view, mode, None);
-    }
-
-    pub fn raise_above_layers(&self) {
-        let wk = self.0.webview();
-        let view: &NSView = &wk;
-        view.setWantsLayer(true);
-        let Some(layer) = view.layer() else {
-            error!("vmux_page: the view has no layer, it will paint under its siblings");
-            return;
-        };
-        layer.setZPosition(500.0);
     }
 
     pub fn set_corner_radius(&self, radius: f64, all_corners: bool) {

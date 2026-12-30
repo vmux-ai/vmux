@@ -19,8 +19,8 @@ use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::read::{ReadPlugin, ReadSet};
 use super::repository::{
-    BranchFilesCatalog, ContentDiff, DiffSource, GitError, Repository, RepositoryQuery,
-    RepositorySummary, ReviewWindow,
+    BranchFilesCatalog, CatalogPage, ContentDiff, DiffSource, GitError, Repository,
+    RepositoryQuery, RepositorySummary, ReviewDiffWindow, ReviewWindow,
 };
 use super::runtime::Runtime;
 use deliver::DeliverPlugin;
@@ -206,19 +206,21 @@ impl TryFrom<(&Repository, &DiffJob)> for DiffSource {
     fn try_from((repository, job): (&Repository, &DiffJob)) -> Result<Self, Self::Error> {
         match job.scope.kind {
             super::job::DiffScopeKind::File => match job.content.as_deref() {
-                Some(content) => ContentDiff(&repository.0).source_with_content(&job.path, content),
-                None => ReviewWindow(&repository.0).file_source(&job.path),
+                Some(content) => {
+                    Self::try_from((ContentDiff(&repository.0), job.path.as_path(), content))
+                }
+                None => Self::try_from((ReviewWindow(&repository.0), job.path.as_path())),
             },
             super::job::DiffScopeKind::Branch => {
                 if !job.branch_source.as_os_str().is_empty() && !job.branch_merge_base.is_empty() {
-                    DiffSource::try_from((
+                    Self::try_from((
                         job.branch_source.as_path(),
                         job.scope.reference.as_str(),
                         Some(job.branch_merge_base.as_str()),
                         job.branch_paths.as_slice(),
                     ))
                 } else {
-                    DiffSource::try_from((
+                    Self::try_from((
                         repository.0.as_path(),
                         job.scope.reference.as_str(),
                         None,
@@ -227,11 +229,13 @@ impl TryFrom<(&Repository, &DiffJob)> for DiffSource {
                 }
             }
             super::job::DiffScopeKind::Commit => {
-                ReviewWindow(&repository.0).commit_source(&job.scope.reference)
+                Self::try_from((ReviewWindow(&repository.0), job.scope.reference.as_str()))
             }
-            super::job::DiffScopeKind::Stash => {
-                ReviewWindow(&repository.0).stash_source(&job.scope.reference)
-            }
+            super::job::DiffScopeKind::Stash => Self::try_from((
+                ReviewWindow(&repository.0),
+                job.scope.reference.as_str(),
+                true,
+            )),
         }
     }
 }
@@ -269,7 +273,10 @@ impl From<(&Repository, DiffJob)> for DiffOutput {
         } else {
             job.top_line
         };
-        let (source_total, lines) = match source.window(repository, window_top, job.rows) {
+        let ReviewDiffWindow {
+            total: source_total,
+            lines,
+        } = match ReviewDiffWindow::try_from((&source, repository, window_top, job.rows)) {
             Ok(window) => window,
             Err(error) => return Self::from((&job, error)),
         };
@@ -442,13 +449,8 @@ struct OperationOutput {
     status: Option<Result<GitFileStatus, GitOperationError>>,
 }
 
-impl OperationOutput {
-    fn success_with_status(
-        repository: &Repository,
-        path: &Path,
-        operation: &str,
-        message: &str,
-    ) -> Self {
+impl From<(&Repository, &Path, &str, &str)> for OperationOutput {
+    fn from((repository, path, operation, message): (&Repository, &Path, &str, &str)) -> Self {
         Self {
             repository: repository.0.clone(),
             result: GitOperationResult {
@@ -457,17 +459,24 @@ impl OperationOutput {
                 message: message.to_string(),
             },
             status: Some(
-                RepositoryQuery(&repository.0)
-                    .status(path)
-                    .map_err(|error| GitOperationError { message: error.0 }),
+                CatalogPage::<GitFileStatus>::try_from((
+                    repository.0.as_path(),
+                    [path.to_path_buf()].as_slice(),
+                ))
+                .and_then(|mut page| {
+                    page.entries
+                        .pop()
+                        .ok_or_else(|| GitError("missing git status result".into()))
+                })
+                .map_err(|error| GitOperationError { message: error.0 }),
             ),
         }
     }
+}
 
-    fn from_result(
-        repository: &Repository,
-        operation: &str,
-        result: Result<String, GitError>,
+impl From<(&Repository, &str, Result<String, GitError>)> for OperationOutput {
+    fn from(
+        (repository, operation, result): (&Repository, &str, Result<String, GitError>),
     ) -> Self {
         match result {
             Ok(message) => Self {
@@ -479,11 +488,13 @@ impl OperationOutput {
                 },
                 status: None,
             },
-            Err(error) => Self::failure(&repository.0, operation, error),
+            Err(error) => Self::from((&repository.0, operation, error)),
         }
     }
+}
 
-    fn failure(repository: impl Into<PathBuf>, operation: &str, error: GitError) -> Self {
+impl<P: Into<PathBuf>> From<(P, &str, GitError)> for OperationOutput {
+    fn from((repository, operation, error): (P, &str, GitError)) -> Self {
         Self {
             repository: repository.into(),
             result: GitOperationResult {

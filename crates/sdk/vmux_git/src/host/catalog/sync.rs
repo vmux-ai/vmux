@@ -72,7 +72,7 @@ fn retry_focused(
         let mut patches = Vec::new();
         let mut retried = false;
         for catalog in catalogs {
-            let current = state.snapshot.catalog(catalog);
+            let current = state.snapshot[catalog];
             if !current.failed {
                 continue;
             }
@@ -93,7 +93,13 @@ fn retry_focused(
                     .snapshot
                     .repository
                     .as_ref()
-                    .map_or(0, |repo| repo.catalog_len(catalog));
+                    .map_or(0, |repo| match catalog {
+                        GitCatalog::LocalBranches => repo.branches.len(),
+                        GitCatalog::RemoteBranches => repo.remote_branches.len(),
+                        GitCatalog::Tags => repo.tags.len(),
+                        GitCatalog::Commits => repo.commits.len(),
+                        GitCatalog::Stashes => repo.stashes.len(),
+                    });
                 commands.queue(SpawnCatalogFetch {
                     page: entity,
                     catalog,
@@ -191,7 +197,7 @@ fn update_active(
                 sync_state.active[slot] = false;
                 continue;
             }
-            let progress = state.snapshot.catalog(catalog);
+            let progress = state.snapshot[catalog];
             let refreshed = sync_state.initialized[slot]
                 && !progress.loaded
                 && !progress.loading
@@ -245,7 +251,7 @@ fn enqueue_missing(
             if !sync_state.active[slot] {
                 continue;
             }
-            let progress = state.snapshot.catalog(catalog);
+            let progress = state.snapshot[catalog];
             if !progress.loaded && !progress.loading && !progress.failed {
                 let next_progress = CatalogProgress {
                     loading: true,

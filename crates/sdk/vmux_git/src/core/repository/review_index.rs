@@ -6,13 +6,14 @@ use std::sync::Arc;
 use tempfile::NamedTempFile;
 use vmux_diff::{GitDiffPath, HunkRange, PatchSplit};
 
-use crate::core::command::GitCommand;
+use crate::core::command::{CommandOutput, GitCommand};
 use crate::core::highlight::FileHighlight;
 use crate::event::DiffKind;
+use crate::platform::IndexPathSpec;
 
 use super::diff_spool::StagedDiffLines;
 use super::review_diff::{DiffSource, ReviewDiffDocument, ReviewDiffEntry};
-use super::{GitError, GitRepositoryCmd};
+use super::{GitError, ResolvedRepoPath};
 
 #[derive(Default)]
 pub(super) struct ReviewDiffIndex {
@@ -109,7 +110,7 @@ impl TryFrom<(&Path, &Path, &str, &str, HashSet<u32>)> for ContentDiffSource {
     fn try_from(
         (root, file, content, baseline, staged): (&Path, &Path, &str, &str, HashSet<u32>),
     ) -> Result<Self, Self::Error> {
-        let target = GitRepositoryCmd(root).relative_path(file);
+        let target = ResolvedRepoPath::from((root, file)).0;
         let mut spool = NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();
@@ -129,7 +130,7 @@ impl TryFrom<(&Path, &Path, &str, &str, HashSet<u32>)> for ContentDiffSource {
             None
         };
         let document = ReviewDiffDocument::from((
-            ReviewDiffDocument::read(spool, false)?,
+            ReviewDiffDocument::try_from((spool, false))?,
             Vec::new(),
             staged,
             highlight,
@@ -141,15 +142,23 @@ impl TryFrom<(&Path, &Path, &str, &str, HashSet<u32>)> for ContentDiffSource {
 #[derive(Clone, Copy)]
 pub(crate) struct ContentDiff<'a>(pub(crate) &'a Path);
 
-impl ContentDiff<'_> {
-    pub(crate) fn source_with_content(
-        self,
-        file: &Path,
-        content: &str,
-    ) -> Result<DiffSource, GitError> {
-        let target = GitRepositoryCmd(self.0).relative_path(file);
-        let baseline = GitRepositoryCmd(self.0).index_text(&target)?;
-        let staged = StagedDiffLines::from((self.0, target.as_path())).0;
-        Ok(ContentDiffSource::try_from((self.0, file, content, baseline.as_str(), staged))?.0)
+impl TryFrom<(ContentDiff<'_>, &Path, &str)> for DiffSource {
+    type Error = GitError;
+
+    fn try_from(
+        (diff, file, content): (ContentDiff<'_>, &Path, &str),
+    ) -> Result<Self, Self::Error> {
+        let target = ResolvedRepoPath::from((diff.0, file)).0;
+        let spec = IndexPathSpec::from(target.as_path()).0;
+        let mut command = GitCommand::from(diff.0).0;
+        command.arg("show").arg(spec);
+        let output = CommandOutput::try_from(&mut command)?.0;
+        let baseline = if output.status.success() {
+            String::from_utf8_lossy(&output.stdout).into_owned()
+        } else {
+            String::new()
+        };
+        let staged = StagedDiffLines::from((diff.0, target.as_path())).0;
+        Ok(ContentDiffSource::try_from((diff.0, file, content, baseline.as_str(), staged))?.0)
     }
 }

@@ -59,9 +59,9 @@ impl
         Self {
             local_app_data: resolved_local,
             home: resolved_home,
-            product_data_name: Product::data_name().to_string(),
+            product_data_name: Product::DATA_NAME.to_string(),
             product_config_name: Product::config_name().to_string(),
-            remote_data_name: Product::remote_data_name().to_string(),
+            remote_data_name: Product::REMOTE_DATA_NAME.to_string(),
         }
     }
 }
@@ -162,12 +162,12 @@ mod tests {
         let data_dir = layout.local_app_data.join(&layout.product_data_name);
         assert_eq!(
             data_dir,
-            PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::data_name())
+            PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::DATA_NAME)
         );
         assert_eq!(
             data_dir.join("cache"),
             PathBuf::from(r"C:\Users\alice\AppData\Local")
-                .join(Product::data_name())
+                .join(Product::DATA_NAME)
                 .join("cache")
         );
         assert_eq!(
@@ -176,7 +176,7 @@ mod tests {
         );
         assert_eq!(
             layout.local_app_data.join(&layout.remote_data_name),
-            PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::remote_data_name())
+            PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::REMOTE_DATA_NAME)
         );
         assert_eq!(
             data_dir

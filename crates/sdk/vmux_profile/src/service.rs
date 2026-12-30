@@ -14,7 +14,7 @@ pub struct ServiceLogPrefix(pub String);
 
 impl From<&ServicePaths> for ServiceLogPrefix {
     fn from(paths: &ServicePaths) -> Self {
-        let product = Product::runtime_stem();
+        let product = Product::RUNTIME_STEM;
         if paths.profile == "personal" {
             Self(format!("{product}-{}", paths.build))
         } else {
@@ -59,10 +59,6 @@ impl ServicePaths {
 
     pub fn dir() -> PathBuf {
         RuntimeData::from(&Paths::current()).0.join("services")
-    }
-
-    pub fn inspect_sockets_dir() -> PathBuf {
-        Self::dir().join("inspect")
     }
 
     pub fn log_dir() -> PathBuf {
@@ -298,7 +294,7 @@ mod tests {
             let path = paths.current_log();
             let after = CivilDate::from(CivilDateTime::from(Utc(WallClock)));
             let name = path.file_name().unwrap().to_str().unwrap();
-            let prefix = format!("{}-dev{suffix}.", Product::runtime_stem());
+            let prefix = format!("{}-dev{suffix}.", Product::RUNTIME_STEM);
             let date = name
                 .strip_prefix(&prefix)
                 .unwrap()
