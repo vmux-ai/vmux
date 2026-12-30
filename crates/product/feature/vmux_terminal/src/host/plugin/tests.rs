@@ -1,7 +1,7 @@
 use bevy_app::{App, TaskPoolPlugin, Update};
 use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::Messages;
-use bevy_input::keyboard::Key;
+use bevy_input::keyboard::{Key, NativeKeyCode};
 use bevy_input::prelude::KeyCode;
 use vmux_api::input::{KeyModifiers, KeyStroke};
 use vmux_api::protocol::{ClientMessage, CopyModeKey as K, ProcessId};
@@ -19,7 +19,7 @@ fn map_key_with_state(input: &mut CopyModeInputState, key: &Key, ctrl: bool) -> 
     input
         .map_keys(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })

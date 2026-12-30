@@ -198,13 +198,13 @@ struct Port {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, Read, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     use std::os::unix::net::UnixListener;
     use std::sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     };
-    use std::thread::JoinHandle;
+    use std::thread::{self, JoinHandle};
     use std::time::Duration;
 
     #[derive(Default)]
@@ -236,7 +236,7 @@ mod tests {
                 listener.set_nonblocking(true).unwrap();
                 let state = state.clone();
                 let alive = alive.clone();
-                threads.push(std::thread::spawn(move || {
+                threads.push(thread::spawn(move || {
                     Self::serve(listener, state, alive, name == "docker")
                 }));
             }
@@ -265,7 +265,7 @@ mod tests {
                 let (mut stream, _) = match listener.accept() {
                     Ok(stream) => stream,
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1));
+                        thread::sleep(Duration::from_millis(1));
                         continue;
                     }
                     Err(error) => panic!("{error}"),
@@ -274,7 +274,7 @@ mod tests {
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
-                let mut reader = std::io::BufReader::new(&mut stream);
+                let mut reader = BufReader::new(&mut stream);
                 let mut request = String::new();
                 reader.read_line(&mut request).unwrap();
                 let mut length = 0;

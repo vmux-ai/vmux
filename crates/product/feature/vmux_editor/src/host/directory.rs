@@ -13,7 +13,7 @@ use vmux_contract::event::{
     FileDirectoryToggleHiddenRequest,
 };
 
-use crate::host::editor::FileView;
+use crate::host::editor::{FileView, FileViewPath};
 use crate::host::file_lifecycle::FileDir;
 use crate::platform::{DirectoryEntries, FileMetadata};
 
@@ -103,7 +103,7 @@ impl From<(&FileDirectoryNavigation, &FileView, &FileDir)> for DirectoryStateSna
         (navigation, file, directory): (&FileDirectoryNavigation, &FileView, &FileDir),
     ) -> Self {
         Self(FileDirectoryState {
-            path: crate::host::editor::FileViewPath(&file.path).directory_title(),
+            path: FileViewPath(&file.path).directory_title(),
             abs_path: file.path.to_string_lossy().into_owned(),
             entries: VisibleDirEntries::from((
                 directory.entries.as_slice(),
@@ -240,7 +240,10 @@ impl DirectoryPath<'_> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
     use vmux_cef::prelude::Browsers;
+    use vmux_contract::event::FileUiState;
     use vmux_ecs::{AsyncTask, TaskOutcome, TaskToken};
 
     struct BreadcrumbFixture {
@@ -258,7 +261,7 @@ mod tests {
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 DirectoryPlugin,
-                vmux_ecs::UiStatePlugin::<vmux_contract::event::FileUiState>::default(),
+                vmux_ecs::UiStatePlugin::<FileUiState>::default(),
             ))
             .insert_non_send(Browsers::default())
             .add_observer(Self::deliver);
@@ -305,13 +308,13 @@ mod tests {
         }
 
         fn wait(&mut self, path: &Path) -> FileBreadcrumbState {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(3);
             loop {
                 self.app.update();
                 if let Some(state) = self
                     .app
                     .world()
-                    .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(self.entity)
+                    .get::<vmux_ecs::UiState<FileUiState>>(self.entity)
                     .and_then(|state| state.retained.as_ref())
                 {
                     let state = &state.document.breadcrumb;
@@ -319,8 +322,8 @@ mod tests {
                         return state.clone();
                     }
                 }
-                assert!(std::time::Instant::now() < deadline);
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
             }
         }
         fn deliver(event: On<vmux_ecs::UiEmitEvent>) {
@@ -372,7 +375,7 @@ mod tests {
             let state = fixture
                 .app
                 .world()
-                .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(fixture.entity)
+                .get::<vmux_ecs::UiState<FileUiState>>(fixture.entity)
                 .and_then(|state| state.retained.as_ref());
             if changed == 0 {
                 let state = &state.unwrap().document.breadcrumb;
@@ -441,7 +444,7 @@ mod tests {
         let state = fixture
             .app
             .world()
-            .get::<vmux_ecs::UiState<vmux_contract::event::FileUiState>>(fixture.entity)
+            .get::<vmux_ecs::UiState<FileUiState>>(fixture.entity)
             .and_then(|state| state.retained.as_ref())
             .unwrap();
         assert!(state.document.breadcrumb.entries.is_empty());

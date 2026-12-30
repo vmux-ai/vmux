@@ -458,7 +458,7 @@ mod tests {
                 .0;
 
         assert!(rewrote, "expected reconcile to report write");
-        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        let on_disk = fs::read_to_string(&plist).expect("plist exists");
         assert_eq!(on_disk, agent.plist_xml(bin.as_path(), log.as_path()));
     }
 
@@ -482,7 +482,7 @@ mod tests {
                 .0;
 
         assert!(rewrote, "expected reconcile to rewrite drifted plist");
-        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        let on_disk = fs::read_to_string(&plist).expect("plist exists");
         assert!(
             on_disk.contains("/new/worktree/target/debug/vmux_service"),
             "expected new binary path in {on_disk}"
@@ -515,7 +515,7 @@ mod tests {
             rewrote,
             "expected reconcile to rewrite legacy env-var plist"
         );
-        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        let on_disk = fs::read_to_string(&plist).expect("plist exists");
         assert!(
             on_disk.contains("<key>VMUX_BUILD_PROFILE</key>"),
             "expected new env var key in {on_disk}"
@@ -536,19 +536,19 @@ mod tests {
         let plist = directory
             .write_file("service.plist", &xml)
             .expect("seed matching plist");
-        let mtime_before = std::fs::metadata(&plist)
+        let mtime_before = fs::metadata(&plist)
             .expect("metadata")
             .modified()
             .expect("mtime");
 
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
         let rewrote =
             ReconciledPlist::try_from((&agent, plist.as_path(), bin.as_path(), log.as_path()))
                 .expect("reconcile")
                 .0;
 
         assert!(!rewrote, "expected reconcile to skip matching plist");
-        let mtime_after = std::fs::metadata(&plist)
+        let mtime_after = fs::metadata(&plist)
             .expect("metadata")
             .modified()
             .expect("mtime");

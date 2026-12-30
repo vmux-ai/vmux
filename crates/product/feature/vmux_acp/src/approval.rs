@@ -4,7 +4,7 @@ use bevy_ecs::schedule::ScheduleLabel;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::result::Result;
-use vmux_contract::session::{AgentId, Session};
+use vmux_contract::session::{AgentId, ApprovalCount, Session};
 use vmux_ecs::{
     Active, BaseRevision, Cwd, OperationBundle, OperationError, OperationState, Revision,
 };
@@ -413,7 +413,7 @@ fn sync_session_grants(
             &Cwd,
             Option<&Binding>,
             Option<&SessionGrantKeys>,
-            Option<&vmux_contract::session::ApprovalCount>,
+            Option<&ApprovalCount>,
         ),
         With<Session>,
     >,
@@ -466,9 +466,7 @@ fn sync_session_grants(
             commands.entity(session).insert(next_keys);
         }
         if previous_count.is_none_or(|previous| previous.0 != count) {
-            commands
-                .entity(session)
-                .insert(vmux_contract::session::ApprovalCount(count));
+            commands.entity(session).insert(ApprovalCount(count));
         }
     }
 }

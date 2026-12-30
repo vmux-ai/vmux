@@ -1,3 +1,5 @@
+use std::mem;
+
 use agent_client_protocol::schema::v1::SessionUpdate;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -326,7 +328,7 @@ fn resolve_approval_details(
         }
     }
     let resolved = query.resolve(projected);
-    let response = std::mem::replace(
+    let response = mem::replace(
         &mut trigger.event_mut().request.response,
         oneshot::channel().0,
     );

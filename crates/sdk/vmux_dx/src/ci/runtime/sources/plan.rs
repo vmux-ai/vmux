@@ -10,7 +10,7 @@ use serde_json::Value;
 use super::super::{
     Completed, Context, EnvText, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence,
 };
-use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
+use super::{FactsSlot, Inputs, ListedSlot, NullSeparatedPaths, PrintSlot, SourceStep};
 use crate::Settings;
 use crate::ci::runtime::io::fs::{
     Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
@@ -165,7 +165,7 @@ fn inputs_capture(
             continue;
         };
         let mut paths = match listed {
-            Ok(value) => crate::ci::runtime::sources::NullSeparatedPaths::from(value).0,
+            Ok(value) => NullSeparatedPaths::from(value).0,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
                 continue;

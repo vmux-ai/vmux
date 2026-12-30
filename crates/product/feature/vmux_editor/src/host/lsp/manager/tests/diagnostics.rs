@@ -1,5 +1,9 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
 use super::*;
-use vmux_contract::event::DiagSeverity;
+use crate::host::editor::{Edit, EditorBundle};
+use vmux_contract::event::{DiagSeverity, FileDiagnostic};
 use vmux_ecs::OperationState;
 use vmux_lsp::lsp_types::{self, HoverContents, MarkedString};
 
@@ -27,10 +31,7 @@ fn replacing_a_transport_clears_only_its_retained_diagnostics() {
         .unwrap()
         .path
         .clone();
-    let text = (crate::host::editor::Edit::read(fixture.app.world(), owner)
-        .unwrap()
-        .core
-        .buffer)
+    let text = (Edit::read(fixture.app.world(), owner).unwrap().core.buffer)
         .rope
         .to_string();
     fixture
@@ -235,7 +236,7 @@ fn request_timeout_channel_failure_and_rpc_error_leave_observable_failures() {
                     .query::<&mut vmux_lsp::RequestPolicy>()
                     .single_mut(world)
                     .unwrap()
-                    .timeout = std::time::Duration::ZERO;
+                    .timeout = Duration::ZERO;
             }
             1 => {
                 drop(sender);
@@ -319,7 +320,7 @@ fn request_results_only_reach_the_current_document_server_and_view_binding() {
                 fixture.app.world_mut().spawn((Server, fixture.key.clone()));
             }
             5 => {
-                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
+                Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("unsent".into()));
@@ -375,7 +376,7 @@ fn a_language_string_hover_survives_as_a_highlighted_code_block() {
         panic!("one block, got {}", blocks.len());
     };
     assert!(block.code, "a language string is code, not prose");
-    let colours: std::collections::HashSet<_> = block
+    let colours: HashSet<_> = block
         .lines
         .iter()
         .flat_map(|line| line.spans.iter().map(|span| span.fg))
@@ -528,7 +529,7 @@ fn diagnostics_map_through_editor() {
         .world_mut()
         .spawn((
             FileView { path: path.clone() },
-            crate::host::editor::EditorBundle::new(core, hl, crate::fold::FoldState::default()),
+            EditorBundle::new(core, hl, crate::fold::FoldState::default()),
             DocumentBinding::new(document),
             ServerBinding::new(server),
         ))
@@ -590,7 +591,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let view = app.world_mut().spawn(FileView { path: path.clone() }).id();
 
     let (wake, wakes) = vmux_test::JobWake::channel(4);
-    let diag = vmux_contract::event::FileDiagnostic {
+    let diag = FileDiagnostic {
         line: 0,
         start_col: 0,
         end_col: 6,

@@ -18,7 +18,9 @@ use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::error::Error;
 use std::ffi::OsStr;
+use std::io::Cursor;
 use std::path::PathBuf;
 
 pub(super) struct HelperAppPlugin;
@@ -298,7 +300,7 @@ impl
         &crate::product::ProductMetadata,
     )> for ServicePlistTemplate
 {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (template, environment, product): (
@@ -342,7 +344,7 @@ impl
         info.insert("LSUIElement".into(), plist::Value::Boolean(true));
         let mut info_bytes = Vec::new();
         plist::Value::Dictionary(info).to_writer_xml(&mut info_bytes)?;
-        let mut launch = plist::Value::from_reader(std::io::Cursor::new(template))?;
+        let mut launch = plist::Value::from_reader(Cursor::new(template))?;
         let dictionary = launch
             .as_dictionary_mut()
             .ok_or("Invalid service launch plist")?;

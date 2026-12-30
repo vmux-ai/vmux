@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use tokio::sync::oneshot;
-use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
+use vmux_api::protocol::{AcpSpawnWithMcp, AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteSession;
 use vmux_process::Runtime as ProcessRuntime;
 
@@ -14,35 +14,32 @@ use crate::acp::transport::AcpMcpServers;
 impl AcpSessions {
     pub async fn spawn_with_mcp(
         &self,
-        spawn: vmux_api::protocol::AcpSpawnWithMcp,
+        spawn: AcpSpawnWithMcp,
         processes: ProcessRuntime,
     ) -> Result<(), String> {
-        let cwd = PathBuf::from(spawn.cwd);
         let mcp_servers = AcpMcpServers::from_sources(
             spawn.mcp_command,
             spawn.mcp_args,
             spawn.managed_mcp_servers,
-            cwd.clone(),
+            PathBuf::from(&spawn.cwd),
         );
         let (response, receiver) = oneshot::channel();
-        self.spawns
-            .send(SpawnAcpSession {
-                sid: spawn.sid,
-                agent_id: spawn.agent_id,
-                command: spawn.command,
-                args: spawn.args,
-                env: spawn.env,
-                cwd,
-                anchor: spawn.anchor,
-                processes,
-                mcp_servers,
-                resume: spawn.resume_acp_session_id,
-                response: Some(response),
-            })
-            .map_err(|_| "ACP session runtime unavailable".to_string())?;
-        receiver
-            .await
-            .map_err(|_| "ACP session spawn was cancelled".to_string())
+        let sent = self.spawns.send(SpawnAcpSession {
+            sid: spawn.sid,
+            agent_id: spawn.agent_id,
+            command: spawn.command,
+            args: spawn.args,
+            env: spawn.env,
+            cwd: PathBuf::from(spawn.cwd),
+            anchor: spawn.anchor,
+            processes,
+            mcp_servers,
+            resume: spawn.resume_acp_session_id,
+            response: Some(response),
+        });
+        sent.map_err(|_| "ACP session runtime unavailable".to_string())?;
+        let outcome = receiver.await;
+        outcome.map_err(|_| "ACP session spawn was cancelled".to_string())
     }
 
     pub async fn send_prompt(

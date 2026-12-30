@@ -1,7 +1,8 @@
 use std::io::{self, BufReader, Read};
 use std::sync::Arc;
 
-use http::{HeaderMap, Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode, header};
+use rustls::crypto::ring;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig as TlsClientConfig, RootCertStore};
 use url::Url;
@@ -94,7 +95,7 @@ impl TryFrom<TlsStore<'_>> for Arc<TlsClientConfig> {
                 .add(CertificateDer::from(der.clone()))
                 .map_err(|error| HttpClientError::InvalidRootCertificate(error.to_string()))?;
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(ring::default_provider());
         let config = TlsClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|error| HttpClientError::TlsConfig(error.to_string()))?
@@ -140,11 +141,11 @@ impl TryFrom<ClientWire<'_>> for ClientResponse {
         let mut reader = BufReader::new(stream);
         let (status, response_headers) = HeaderReader(&mut reader).read_head()?;
         let content_length = response_headers
-            .get(http::header::CONTENT_LENGTH)
+            .get(header::CONTENT_LENGTH)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.trim().parse::<u64>().ok());
         let chunked = response_headers
-            .get_all(http::header::TRANSFER_ENCODING)
+            .get_all(header::TRANSFER_ENCODING)
             .iter()
             .filter_map(|value| value.to_str().ok())
             .any(|value| value.to_ascii_lowercase().contains("chunked"));

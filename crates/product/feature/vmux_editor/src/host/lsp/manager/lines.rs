@@ -165,6 +165,8 @@ impl From<LspFoldsParser<'_>> for Vec<crate::fold::FoldRegion> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -194,7 +196,7 @@ mod tests {
     fn lsp_line_read_strips_crlf_from_disk_files() {
         let temp = vmux_test::TempDir::new("vmux-ed-c-host-lsp-manager-lines").unwrap();
         let file = temp.path().join("crlf.rs");
-        std::fs::write(&file, "fn a() {}\r\nlet 😀 = 1;\r\n").unwrap();
+        fs::write(&file, "fn a() {}\r\nlet 😀 = 1;\r\n").unwrap();
         let line0 = LspLine::read(&file, 0);
         let line1 = LspLine::read(&file, 1);
         assert_eq!(line0.as_ref(), "fn a() {}");

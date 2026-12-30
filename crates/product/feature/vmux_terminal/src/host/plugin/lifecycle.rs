@@ -1,13 +1,15 @@
-use crate::settings::{TerminalSettings, TerminalTheme};
+use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings, TerminalTheme};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{Stack, StackBundle};
+use vmux_contract::layout::surface::WarmPageSpare;
 use vmux_contract::page::PaneRestartRequest;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_transport::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
@@ -56,15 +58,11 @@ fn prewarm(settings: Query<&TerminalSettings, Added<TerminalSettings>>, mut comm
         return;
     };
     vmux_process::LoginShellEnvironment::prewarm(DefaultTerminalShell::from(settings).0);
-    commands.spawn(vmux_ecs::page::PrewarmPage::renderer(
-        TerminalPlugin::url(),
-        "Terminal",
-        2,
-    ));
+    commands.spawn(PrewarmPage::renderer(TerminalPlugin::url(), "Terminal", 2));
 }
 
 fn seed_renderer(
-    added: On<Add<vmux_contract::layout::surface::WarmPageSpare>>,
+    added: On<Add<WarmPageSpare>>,
     pages: Query<&PageMetadata, Without<Terminal>>,
     mut commands: Commands,
 ) {
@@ -386,11 +384,7 @@ fn restart_pty(
     if is_connected {
         let mut process_env = env.clone();
         process_env.push(("VMUX_PROCESS_ID".into(), new_id.to_string()));
-        let history_limit = Some(
-            settings
-                .history_limit
-                .min(crate::settings::MAX_HISTORY_LIMIT) as u32,
-        );
+        let history_limit = Some(settings.history_limit.min(MAX_HISTORY_LIMIT) as u32);
         service_requests.write(ServiceRequest(ClientMessage::CreateProcess {
             process_id: new_id,
             command: command.clone(),
@@ -427,7 +421,7 @@ mod tests {
     use bevy_ecs::message::Messages;
 
     use super::super::tests::test_settings;
-    use crate::host::input_queue::InputQueuePlugin;
+    use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe};
     use vmux_test::Driver;
 
     #[test]
@@ -492,7 +486,7 @@ mod tests {
         assert!(app.world().get::<ShellOutputSeen>(entity).is_none());
         assert!(app.world().get::<AwaitingProcessCreated>(entity).is_some());
         assert_eq!(
-            crate::host::input_queue::PendingInputProbe::pending_input(app.world_mut(), entity),
+            PendingInputProbe::pending_input(app.world_mut(), entity),
             [b"queued\r".to_vec()]
         );
     }

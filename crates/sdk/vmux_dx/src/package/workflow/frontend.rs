@@ -34,6 +34,7 @@ use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::str;
 use vmux_ecs::Cwd;
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -191,7 +192,7 @@ fn scan_web(
                     continue;
                 };
                 let mut expected = BTreeSet::new();
-                if let Ok(text) = std::str::from_utf8(&bytes.0) {
+                if let Ok(text) = str::from_utf8(&bytes.0) {
                     for line in text.lines() {
                         let Some((hash, name)) = line.split_once("  ") else {
                             valid = false;

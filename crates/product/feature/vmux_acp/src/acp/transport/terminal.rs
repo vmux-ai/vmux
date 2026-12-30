@@ -7,6 +7,8 @@ use agent_client_protocol::schema::v1::{
     TerminalOutputRequest, TerminalOutputResponse, WaitForTerminalExitRequest,
     WaitForTerminalExitResponse,
 };
+use tokio::runtime::Handle;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
 use vmux_api::protocol::ServiceMessage;
 use vmux_ecs::ProcessId;
@@ -152,7 +154,7 @@ impl Drop for TerminalCleanupGuard {
             return;
         }
         let processes = self.0.processes.clone();
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if let Ok(handle) = Handle::try_current() {
             handle.spawn(async move {
                 for process_id in process_ids {
                     let _ = processes.remove(process_id).await;
@@ -268,14 +270,14 @@ impl From<TerminalExitWatcher> for watch::Receiver<AcpTerminalExit> {
                         break;
                     }
                     Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                    Err(RecvError::Lagged(_)) => {
                         let recorded = watcher.processes.exit_code(watcher.id).await.ok();
                         if let Ok(exit) = AcpTerminalExit::try_from(recorded) {
                             let _ = exit_tx.send(exit);
                             break;
                         }
                     }
-                    Err(broadcast::error::RecvError::Closed) => {
+                    Err(RecvError::Closed) => {
                         let _ = exit_tx.send(AcpTerminalExit::Removed);
                         break;
                     }

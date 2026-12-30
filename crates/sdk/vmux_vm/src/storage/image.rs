@@ -1,5 +1,5 @@
 use std::fmt::Write;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
@@ -23,7 +23,7 @@ impl TryFrom<(&Path, u64)> for GuestArchive {
     type Error = io::Error;
 
     fn try_from((path, max_bytes): (&Path, u64)) -> io::Result<Self> {
-        let meta = std::fs::symlink_metadata(path)?;
+        let meta = fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -96,7 +96,7 @@ impl TryFrom<(&Path, &Path, &Preparation<'_>)> for GuestArchive {
             .and_then(|file| Self::try_from((file, IMAGE_SHA256)).ok())
             .is_some();
         if !valid {
-            let _ = std::fs::remove_file(archive_path);
+            let _ = fs::remove_file(archive_path);
             let temporary = tempfile::NamedTempFile::new_in(directory)?;
             let status = preparation.run(
                 Command::new("curl")
@@ -139,7 +139,7 @@ impl TryFrom<(&Settings, &Preparation<'_>)> for GuestDisk {
         preparation.check()?;
         let disk_path = SettingsPaths::from(settings).disk;
         let marker = settings.directory.join("data.new");
-        match std::fs::metadata(&disk_path) {
+        match fs::metadata(&disk_path) {
             Ok(metadata) if metadata.len() > 0 => {
                 if metadata.blocks() == 0 && !marker.exists() {
                     let mut pending = tempfile::NamedTempFile::new_in(&settings.directory)?;
@@ -192,8 +192,7 @@ impl GuestImage {
                     .flatten()
             })
             .is_some_and(|text| text.trim() == IMAGE_SHA256);
-        let image_ready = std::fs::symlink_metadata(&rootfs)
-            .is_ok_and(|meta| meta.file_type().is_dir())
+        let image_ready = fs::symlink_metadata(&rootfs).is_ok_and(|meta| meta.file_type().is_dir())
             && marker_matches;
         if !image_ready {
             let archive_path = self.0.directory.join("alpine.tar.gz");
@@ -214,14 +213,14 @@ impl GuestImage {
                 staging.path().join(".vmux-image"),
                 IMAGE_SHA256.as_bytes(),
             )?;
-            if let Ok(meta) = std::fs::symlink_metadata(&rootfs) {
+            if let Ok(meta) = fs::symlink_metadata(&rootfs) {
                 if meta.file_type().is_dir() {
-                    std::fs::remove_dir_all(&rootfs)?;
+                    fs::remove_dir_all(&rootfs)?;
                 } else {
-                    std::fs::remove_file(&rootfs)?;
+                    fs::remove_file(&rootfs)?;
                 }
             }
-            std::fs::rename(staging.path(), &rootfs)?;
+            fs::rename(staging.path(), &rootfs)?;
             let _ = staging.keep();
         }
         preparation.check()?;
@@ -254,18 +253,18 @@ mod tests {
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();
         let marker = settings.directory.join("data.new");
-        std::fs::create_dir(&marker).unwrap();
+        fs::create_dir(&marker).unwrap();
         assert!(GuestDisk::try_from((&settings, &Preparation::new(None))).is_err());
         assert!(!SettingsPaths::from(&settings).disk.exists());
-        std::fs::remove_dir(&marker).unwrap();
+        fs::remove_dir(&marker).unwrap();
         GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
-            std::fs::metadata(SettingsPaths::from(&settings).disk)
+            fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
                 .len(),
             1024 * 1024 * 1024
         );
-        assert_eq!(std::fs::read(marker).unwrap(), b"new");
+        assert_eq!(fs::read(marker).unwrap(), b"new");
     }
 
     #[test]
@@ -274,23 +273,23 @@ mod tests {
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();
-        std::fs::write(SettingsPaths::from(&settings).disk, b"").unwrap();
+        fs::write(SettingsPaths::from(&settings).disk, b"").unwrap();
         GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
-            std::fs::metadata(SettingsPaths::from(&settings).disk)
+            fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
                 .len(),
             1024 * 1024 * 1024
         );
-        std::fs::write(
+        fs::write(
             SettingsPaths::from(&settings).disk,
             b"existing disk contents",
         )
         .unwrap();
-        std::fs::remove_file(settings.directory.join("data.new")).unwrap();
+        fs::remove_file(settings.directory.join("data.new")).unwrap();
         GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
-            std::fs::read(SettingsPaths::from(&settings).disk).unwrap(),
+            fs::read(SettingsPaths::from(&settings).disk).unwrap(),
             b"existing disk contents"
         );
         assert!(!settings.directory.join("data.new").exists());

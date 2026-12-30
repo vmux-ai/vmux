@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
@@ -6,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_profile::{GIT_HASH, Product};
 
+use crate::storage::pairing::{ProcessServiceEnv, ServiceEnvConfig};
 use crate::storage::service::ServiceFs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,7 +35,7 @@ impl fmt::Display for ServiceUnitError {
     }
 }
 
-impl std::error::Error for ServiceUnitError {}
+impl Error for ServiceUnitError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ServiceUnitSpec {
@@ -271,10 +273,7 @@ impl TryFrom<(Option<&OsStr>, Option<&OsStr>)> for SystemdUserDir {
 impl SystemdUserDir {
     pub(super) fn current() -> io::Result<Self> {
         let home = vmux_path::UserHome::current().map(PathBuf::from);
-        let xdg_config_home = crate::storage::pairing::ServiceEnvConfig::from(
-            crate::storage::pairing::ProcessServiceEnv,
-        )
-        .xdg_config_home;
+        let xdg_config_home = ServiceEnvConfig::from(ProcessServiceEnv).xdg_config_home;
         Self::try_from((
             xdg_config_home.as_deref(),
             home.as_deref().map(Path::as_os_str),
@@ -322,6 +321,10 @@ impl SystemdUnitFile {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -475,7 +478,7 @@ mod tests {
         let missing = SystemdUserDir::try_from((None, None)).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
 
-        if std::env::var_os("HOME").is_some() || std::env::var_os("XDG_CONFIG_HOME").is_some() {
+        if env::var_os("HOME").is_some() || env::var_os("XDG_CONFIG_HOME").is_some() {
             let current = SystemdUserDir::current().unwrap();
             assert!(current.0.ends_with(Path::new("systemd/user")));
         }
@@ -499,7 +502,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), unit_v1.as_ref());
 
         let mtime_before = fs::metadata(&path).unwrap().modified().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
         assert!(!file.reconcile(&unit_v1).unwrap());
         let mtime_after = fs::metadata(&path).unwrap().modified().unwrap();
         assert_eq!(mtime_before, mtime_after);

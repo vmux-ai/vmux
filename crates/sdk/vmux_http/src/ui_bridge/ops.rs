@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::{Component, Entity};
 use http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
-    CACHE_CONTROL, VARY,
+    AUTHORIZATION, CACHE_CONTROL, HOST, ORIGIN, VARY,
 };
 use serde::Deserialize;
 
@@ -126,11 +126,7 @@ impl TryFrom<(&WebSession, &Request)> for AllowedWebHost {
         if request.remote_addr.is_some_and(|a| !a.ip().is_loopback()) {
             return Err("forbidden host");
         }
-        let Some(host_header) = request
-            .headers
-            .get(http::header::HOST)
-            .and_then(|v| v.to_str().ok())
-        else {
+        let Some(host_header) = request.headers.get(HOST).and_then(|v| v.to_str().ok()) else {
             return if request.remote_addr.is_none() {
                 Ok(Self)
             } else {
@@ -179,8 +175,8 @@ impl TryFrom<(&WebSession, &Request)> for VerifiedToken {
             return Err("unauthorized");
         }
         let header_str = |name| request.headers.get(name).and_then(|v| v.to_str().ok());
-        let candidate = header_str(http::header::HeaderName::from_static(TOKEN_HEADER))
-            .or_else(|| header_str(http::header::AUTHORIZATION)?.strip_prefix("Bearer "));
+        let candidate = header_str(HeaderName::from_static(TOKEN_HEADER))
+            .or_else(|| header_str(AUTHORIZATION)?.strip_prefix("Bearer "));
         let Some(candidate) = candidate else {
             return Err("unauthorized");
         };
@@ -203,7 +199,7 @@ impl TryFrom<(&WebSession, &Request)> for ResolvedOrigin {
     type Error = &'static str;
 
     fn try_from((session, request): (&WebSession, &Request)) -> Result<Self, Self::Error> {
-        let mut origins = request.headers.get_all(http::header::ORIGIN).iter();
+        let mut origins = request.headers.get_all(ORIGIN).iter();
         let Some(first) = origins.next() else {
             return Ok(Self(None));
         };
@@ -221,7 +217,7 @@ impl TryFrom<(&WebSession, &Request)> for ResolvedOrigin {
         if !session.allow_remote {
             let host = request
                 .headers
-                .get(http::header::HOST)
+                .get(HOST)
                 .and_then(|v| v.to_str().ok())
                 .map(str::trim);
             if host.is_some_and(|h| {

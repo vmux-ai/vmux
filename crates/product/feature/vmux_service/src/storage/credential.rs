@@ -1,6 +1,8 @@
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::Component;
@@ -90,7 +92,7 @@ impl TryFrom<Duration> for WaitedAccountRelayCredential {
                     "Sign in to your Vmux account in the desktop app before enabling Live",
                 ));
             }
-            std::thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -138,9 +140,9 @@ pub(crate) struct CurrentAccountRelayCredentialCleared;
 impl From<()> for CurrentAccountRelayCredentialCleared {
     fn from((): ()) -> Self {
         let paths = RemotePaths::current();
-        let _ = std::fs::remove_file(paths.relay_assertion());
-        let _ = std::fs::remove_file(paths.relay_token());
-        let _ = std::fs::remove_file(paths.relay_device());
+        let _ = fs::remove_file(paths.relay_assertion());
+        let _ = fs::remove_file(paths.relay_token());
+        let _ = fs::remove_file(paths.relay_device());
         Self
     }
 }

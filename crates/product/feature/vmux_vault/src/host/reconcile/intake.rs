@@ -12,8 +12,11 @@ use super::{
 use crate::storage::{EntryKind, LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use ron::ser::{self, PrettyConfig};
+use serde::de::IgnoredAny;
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::str;
 use std::sync::atomic::Ordering;
 use std::task::Waker;
 use vmux_ecs::OperationTarget;
@@ -163,9 +166,9 @@ fn classify_entries(
                         .filter(|entry| entry.kind == EntryKind::File)
                         .map(|entry| entry.data.as_slice())
                         .unwrap_or_default();
-                    let utf8 = std::str::from_utf8(baseline_bytes).is_ok()
-                        && std::str::from_utf8(&local_entry.data).is_ok()
-                        && std::str::from_utf8(&remote_entry.data).is_ok();
+                    let utf8 = str::from_utf8(baseline_bytes).is_ok()
+                        && str::from_utf8(&local_entry.data).is_ok()
+                        && str::from_utf8(&remote_entry.data).is_ok();
                     let extension = Path::new(&path.0)
                         .extension()
                         .and_then(|ext| ext.to_str())
@@ -234,13 +237,13 @@ fn start_ron_merge(
             None => b"{}".as_slice(),
         };
         let parsed = (
-            std::str::from_utf8(baseline_bytes)
+            str::from_utf8(baseline_bytes)
                 .ok()
                 .and_then(|s| ron::from_str::<ron::Value>(s).ok()),
-            std::str::from_utf8(&local_entry.data)
+            str::from_utf8(&local_entry.data)
                 .ok()
                 .and_then(|s| ron::from_str::<ron::Value>(s).ok()),
-            std::str::from_utf8(&remote_entry.data)
+            str::from_utf8(&remote_entry.data)
                 .ok()
                 .and_then(|s| ron::from_str::<ron::Value>(s).ok()),
         );
@@ -398,12 +401,12 @@ fn finish_ron_merge(
             continue;
         };
         let serialized = resolved.0.as_ref().and_then(|value| {
-            let mut bytes = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::new())
+            let mut bytes = ser::to_string_pretty(value, PrettyConfig::new())
                 .ok()?
                 .into_bytes();
             bytes.push(b'\n');
-            let source = std::str::from_utf8(&bytes).ok()?;
-            ron::from_str::<serde::de::IgnoredAny>(source).ok()?;
+            let source = str::from_utf8(&bytes).ok()?;
+            ron::from_str::<IgnoredAny>(source).ok()?;
             Some(bytes)
         });
         match serialized {

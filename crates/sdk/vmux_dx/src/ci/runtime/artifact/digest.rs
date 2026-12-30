@@ -10,9 +10,9 @@ use super::super::{
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::Settings;
 use crate::ci::runtime::io::fs::{
-    Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written,
+    Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
 };
-use crate::ci::runtime::io::process::{Captured, CapturedText};
+use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct DigestPlugin;
 
@@ -67,21 +67,14 @@ fn key_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["rev-parse", "HEAD^{tree}"],
-            ),
+            Capture::git(&context.root, &settings.0, &["rev-parse", "HEAD^{tree}"]),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
             ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    "rust-toolchain.toml",
-                ),
+                location: Location::new(&context.root, "rust-toolchain.toml"),
                 limit: 4096,
             },
             ToolchainSlot,
@@ -89,22 +82,13 @@ fn key_start(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::process(
-                &context.root,
-                &settings.0,
-                "rustc",
-                &["-vV"],
-            ),
+            Capture::process(&context.root, &settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            crate::ci::runtime::io::process::Capture::git(
-                &context.root,
-                &settings.0,
-                &["ls-files", "-z"],
-            ),
+            Capture::git(&context.root, &settings.0, &["ls-files", "-z"]),
             FilesSlot,
         )));
         commands
@@ -157,12 +141,7 @@ fn key_capture(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                crate::ci::runtime::io::process::Capture::process(
-                    &context.root,
-                    &settings.0,
-                    "cargo",
-                    &["-V"],
-                ),
+                Capture::process(&context.root, &settings.0, "cargo", &["-V"]),
                 CargoSlot,
             )));
             let args = [
@@ -182,12 +161,7 @@ fn key_capture(
                 "--format",
                 "{p}",
             ];
-            let tree = crate::ci::runtime::io::process::Capture::process(
-                &context.root,
-                &settings.0,
-                "cargo",
-                &args,
-            );
+            let tree = Capture::process(&context.root, &settings.0, "cargo", &args);
             commands.spawn(IoRequest::from((entity, &mut *sequence, tree, GraphSlot)));
             *phase = KeyPhase::Probes;
             continue;
@@ -331,10 +305,7 @@ fn key_encode(
             entity,
             &mut *sequence,
             Publish {
-                location: crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    ".vmux/cli-inputs.json",
-                ),
+                location: Location::new(&context.root, ".vmux/cli-inputs.json"),
                 bytes,
                 executable: false,
             },

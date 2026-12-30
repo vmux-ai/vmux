@@ -2,7 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 
@@ -97,10 +98,10 @@ impl From<(Runtime, mpsc::UnboundedSender<ServiceMessage>, ProcessId)> for Strea
                                 break;
                             }
                         }
-                        Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                        Err(RecvError::Lagged(dropped)) => {
                             tracing::warn!(dropped, "service stream lagged; frames were dropped");
                         }
-                        Err(broadcast::error::RecvError::Closed) => break,
+                        Err(RecvError::Closed) => break,
                     }
                 }
             }))
@@ -142,10 +143,10 @@ impl
                                 break;
                             }
                         }
-                        Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                        Err(RecvError::Lagged(dropped)) => {
                             tracing::warn!(dropped, "process output stream lagged; chunks dropped");
                         }
-                        Err(broadcast::error::RecvError::Closed) => break,
+                        Err(RecvError::Closed) => break,
                     }
                 }
             }))

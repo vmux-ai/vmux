@@ -1,5 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -7,6 +8,7 @@ use bevy_app::{App, AppExit, Plugin, PostUpdate, ScheduleRunnerPlugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_job::process::ProcessGroup;
 
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
@@ -274,7 +276,7 @@ fn launch(
                     configuration.as_path(),
                 ))?
                 .0;
-                command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
+                command.env("VMUX_ENGINE_PARENT", process::id().to_string());
                 Process::new(&mut command, false)
             });
         match machine {
@@ -359,7 +361,7 @@ fn retire(
         if let Some(terminating) = terminating {
             if Instant::now() >= terminating.0 {
                 let result = if process.supervised {
-                    vmux_job::process::ProcessGroup::of(process.child.id())
+                    ProcessGroup::of(process.child.id())
                         .and_then(|group| group.kill())
                         .and_then(|()| process.child.wait().map(|_| ()))
                 } else {
@@ -527,6 +529,7 @@ fn release(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::process::Command;
 
     use vmux_test::{Driver, TempDir};
@@ -614,7 +617,7 @@ mod tests {
         let directory = TempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
-        std::fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
+        fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
         let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
         let mut app = App::new();
         app.add_plugins(EnginePlugin);

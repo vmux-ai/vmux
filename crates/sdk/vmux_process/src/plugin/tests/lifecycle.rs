@@ -1,4 +1,8 @@
+use std::env;
+use std::fs;
+use std::process;
 use std::sync::atomic::Ordering;
+use std::thread;
 
 use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
@@ -51,7 +55,7 @@ fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
                 );
             }
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     dir.ready(&target);
 
@@ -197,14 +201,14 @@ fn pty_reader_notifies_when_output_arrives() {
             Instant::now() < deadline,
             "timed out waiting for PTY wake notification"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
 #[test]
 fn process_starts_in_requested_cwd_without_typing_cd() {
-    let temp = std::env::temp_dir().join(format!("vmux-process-cwd-{}", std::process::id()));
-    std::fs::create_dir_all(&temp).unwrap();
+    let temp = env::temp_dir().join(format!("vmux-process-cwd-{}", process::id()));
+    fs::create_dir_all(&temp).unwrap();
     let cwd = temp.to_string_lossy().into_owned();
     let home = temp.join("home-marker").to_string_lossy().into_owned();
     let mut fixture = ProcessFixture::new();
@@ -234,7 +238,7 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
         .unwrap();
     let text = fixture.wait_for_snapshot_text(id, &cwd);
     fixture.shutdown();
-    let _ = std::fs::remove_dir_all(&temp);
+    let _ = fs::remove_dir_all(&temp);
 
     assert!(text.contains(&cwd));
     assert!(text.contains(&format!("HOME={home}")));
@@ -244,9 +248,9 @@ fn process_starts_in_requested_cwd_without_typing_cd() {
 #[test]
 fn process_rejects_invalid_cwd_at_spawn() {
     let mut fixture = ProcessFixture::new();
-    let cwd = std::env::temp_dir().join(format!(
+    let cwd = env::temp_dir().join(format!(
         "vmux-process-missing-cwd-{}-{}",
-        std::process::id(),
+        process::id(),
         ProcessId::default()
     ));
     let result = fixture.spawn(Launch {
@@ -264,12 +268,12 @@ fn process_rejects_invalid_cwd_at_spawn() {
     let runtime = fixture.runtime.clone();
     assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
 
-    let file = std::env::temp_dir().join(format!(
+    let file = env::temp_dir().join(format!(
         "vmux-process-file-cwd-{}-{}",
-        std::process::id(),
+        process::id(),
         ProcessId::default()
     ));
-    std::fs::write(&file, b"not a directory").expect("write cwd file");
+    fs::write(&file, b"not a directory").expect("write cwd file");
     let result = fixture.spawn(Launch {
         id: ProcessId::default(),
         command: "/bin/sh".into(),
@@ -281,7 +285,7 @@ fn process_rejects_invalid_cwd_at_spawn() {
         keep_after_exit: false,
         history_limit: None,
     });
-    let _ = std::fs::remove_file(file);
+    let _ = fs::remove_file(file);
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
     assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
@@ -290,12 +294,12 @@ fn process_rejects_invalid_cwd_at_spawn() {
 #[test]
 fn process_with_cwd_rejects_missing_executable_at_spawn() {
     let mut fixture = ProcessFixture::new();
-    let cwd = std::env::temp_dir().join(format!(
+    let cwd = env::temp_dir().join(format!(
         "vmux-process-command-cwd-{}-{}",
-        std::process::id(),
+        process::id(),
         ProcessId::default()
     ));
-    std::fs::create_dir_all(&cwd).expect("create cwd");
+    fs::create_dir_all(&cwd).expect("create cwd");
 
     let result = fixture.spawn(Launch {
         id: ProcessId::default(),
@@ -313,7 +317,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
     assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
 
     let command = cwd.join("not-executable");
-    std::fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
+    fs::write(&command, b"#!/bin/sh\nexit 0\n").expect("write command");
     let result = fixture.spawn(Launch {
         id: ProcessId::default(),
         command: command.to_string_lossy().into_owned(),
@@ -325,7 +329,7 @@ fn process_with_cwd_rejects_missing_executable_at_spawn() {
         keep_after_exit: false,
         history_limit: None,
     });
-    let _ = std::fs::remove_dir_all(cwd);
+    let _ = fs::remove_dir_all(cwd);
     assert!(result.is_err());
     let runtime = fixture.runtime.clone();
     assert_eq!(fixture.run(async move { runtime.count().await }), Ok(0));
@@ -492,7 +496,7 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
                 "-c".into(),
                 "exec 0>&- 1>&- 2>&-; sleep 0.08; exit 7".into(),
             ],
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            cwd: env::temp_dir().to_string_lossy().into_owned(),
             env: Vec::new(),
             cols: 80,
             rows: 24,
@@ -519,7 +523,7 @@ fn pty_eof_before_process_exit_schedules_retry_wake_and_reaps() {
         if observed_exit.is_some() && fixture.entity(id).is_none() {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     fixture.shutdown();
 
@@ -538,7 +542,7 @@ fn subscribe_replays_current_terminal_mode_immediately() {
                 "-c".into(),
                 "printf '\\033[?1049h\\033[?1000h\\033[?1004h'; sleep 5".into(),
             ],
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            cwd: env::temp_dir().to_string_lossy().into_owned(),
             env: Vec::new(),
             cols: 80,
             rows: 24,
@@ -569,7 +573,7 @@ fn subscribe_replays_current_terminal_mode_immediately() {
         if active_mode.is_some() {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert!(
         active_mode.is_some(),

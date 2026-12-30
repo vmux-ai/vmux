@@ -1,9 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::task::{Wake as TaskWake, Waker};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use vmux_api::remote::{Live, LiveDecisionSet, Observation as RemoteObservation, RemotePhase};
 use vmux_contract::service::Remote;
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
@@ -120,9 +121,9 @@ struct RemoteSession;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct SessionId(usize);
 
-struct DialerWaker(tokio::sync::mpsc::UnboundedSender<()>);
+struct DialerWaker(mpsc::UnboundedSender<()>);
 
-impl std::task::Wake for DialerWaker {
+impl TaskWake for DialerWaker {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }
@@ -172,7 +173,7 @@ fn retire(
         }
         let finished = match wake {
             Some(wake) => {
-                let waker = std::task::Waker::from(Arc::new(DialerWaker(wake.0.clone())));
+                let waker = Waker::from(Arc::new(DialerWaker(wake.0.clone())));
                 task.poll_outcome(&waker).is_some()
             }
             None => task.is_finished(),

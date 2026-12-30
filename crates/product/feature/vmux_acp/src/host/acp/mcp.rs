@@ -1,4 +1,4 @@
-use std::env;
+use std::env::{self, consts};
 use std::path::{Path, PathBuf};
 
 use vmux_contract::agent::McpServerConfig;
@@ -53,7 +53,7 @@ impl McpLaunchSpec {
     pub fn sidecar_dir() -> Option<PathBuf> {
         let current = env::current_exe().ok()?;
         let dir = current.parent()?;
-        let sidecar = dir.join(format!("vmux{}", env::consts::EXE_SUFFIX));
+        let sidecar = dir.join(format!("vmux{}", consts::EXE_SUFFIX));
         Executable::at(&sidecar)?;
         sidecar.parent().map(Path::to_path_buf)
     }
@@ -93,7 +93,7 @@ impl TryFrom<McpLaunchSpec> for McpServerConfig {
                 let Some(dir) = current.parent() else {
                     return Err("current executable has no parent directory".to_string());
                 };
-                dir.join(format!("vmux{}", env::consts::EXE_SUFFIX))
+                dir.join(format!("vmux{}", consts::EXE_SUFFIX))
             }
         };
         #[cfg(not(test))]
@@ -103,7 +103,7 @@ impl TryFrom<McpLaunchSpec> for McpServerConfig {
             let Some(dir) = current.parent() else {
                 return Err("current executable has no parent directory".to_string());
             };
-            dir.join(format!("vmux{}", env::consts::EXE_SUFFIX))
+            dir.join(format!("vmux{}", consts::EXE_SUFFIX))
         };
         #[cfg(test)]
         let profile = spec
@@ -168,6 +168,9 @@ impl TryFrom<McpLaunchSpec> for McpServerConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::process;
+
     use super::*;
 
     #[test]
@@ -201,15 +204,15 @@ mod tests {
 
     #[test]
     fn falls_back_to_cargo_run_when_sidecar_is_missing() {
-        let temp = std::env::temp_dir().join(format!("vmux-agent-mcp-{}", std::process::id()));
+        let temp = env::temp_dir().join(format!("vmux-agent-mcp-{}", process::id()));
         let workspace = temp.join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
         let config = McpLaunchSpec::proxy(&workspace)
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();
-        let _ = std::fs::remove_dir_all(&temp);
+        let _ = fs::remove_dir_all(&temp);
 
         assert_eq!(config.command, "cargo");
         assert_eq!(
@@ -231,16 +234,16 @@ mod tests {
 
     #[test]
     fn explicit_builtin_mcp_resolve_appends_anchor_to_args() {
-        let temp = std::env::temp_dir().join(format!("vmux-anchor-{}", std::process::id()));
+        let temp = env::temp_dir().join(format!("vmux-anchor-{}", process::id()));
         let workspace = temp.join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        std::fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+        fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
         let anchor = ProcessId::default();
         let config = McpLaunchSpec::acp(&workspace, anchor, "/bin/zsh")
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();
-        let _ = std::fs::remove_dir_all(&temp);
+        let _ = fs::remove_dir_all(&temp);
 
         assert!(config.args.windows(2).any(|w| w[0] == "--anchor"));
         assert!(config.args.iter().any(|a| a == &anchor.to_string()));

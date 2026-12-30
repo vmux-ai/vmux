@@ -1,3 +1,5 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -13,7 +15,7 @@ use interact::InteractPlugin;
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::platform::{DrainedPtyReader, KilledPty, PtyReaderDrainRequest, ScheduledWake};
-use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
+use crate::pty::{ProcessPty, PtyInputWriter, PtySpawnSpec, SpawnedPty};
 use crate::run_marker::RunMarker;
 use crate::runtime::{self, Created, ProcessRuntimeError, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
@@ -109,7 +111,7 @@ struct ProcessExit {
     code: Option<i32>,
     reported: bool,
     drain_quiet_since: Option<Instant>,
-    wake_scheduled: Option<(Instant, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    wake_scheduled: Option<(Instant, Arc<AtomicBool>)>,
 }
 
 #[derive(Component)]
@@ -150,7 +152,7 @@ fn create(
         } else {
             SpawnedPty::try_from((
                 &runtime.handle,
-                crate::pty::PtySpawnSpec {
+                PtySpawnSpec {
                     command: &launch.command,
                     args: launch.args,
                     cwd: &launch.cwd,
@@ -290,13 +292,11 @@ fn poll(
                             .wake_scheduled
                             .as_ref()
                             .is_none_or(|(until, busy)| {
-                                !busy.load(std::sync::atomic::Ordering::Acquire)
-                                    || now >= *until
-                                    || target < *until
+                                !busy.load(Ordering::Acquire) || now >= *until || target < *until
                             });
                     if needs_schedule {
-                        let busy = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-                        process.exit.wake_scheduled = Some((target, std::sync::Arc::clone(&busy)));
+                        let busy = Arc::new(AtomicBool::new(true));
+                        process.exit.wake_scheduled = Some((target, Arc::clone(&busy)));
                         let _ = ScheduledWake::from((&runtime.handle, delay, tx.clone(), busy));
                     }
                 }

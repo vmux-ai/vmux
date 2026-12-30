@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::env;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -60,7 +61,7 @@ impl From<PipePathSpec<'_>> for PathBuf {
         let Some(raw) = spec.0.map(str::trim).filter(|s| !s.is_empty()) else {
             let id = spec.1.to_string();
             let short = id.get(..8).unwrap_or(&id);
-            return std::env::temp_dir().join(format!("vmux-pipe-{short}.log"));
+            return env::temp_dir().join(format!("vmux-pipe-{short}.log"));
         };
         if let Some(rest) = raw.strip_prefix("~/")
             && let Some(home) = vmux_path::UserHome::current()
@@ -245,6 +246,7 @@ fn cleanup(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use super::*;
@@ -295,12 +297,12 @@ mod tests {
 
         Driver(&mut app)
             .drive_until(Duration::from_secs(2), |_| {
-                std::fs::read_to_string(&file_path)
+                fs::read_to_string(&file_path)
                     .map(|s| s.contains("hello pipe"))
                     .unwrap_or(false)
             })
             .expect("pipe output should flush to log file");
-        assert_eq!(std::fs::read_to_string(&file_path).unwrap(), "hello pipe\n");
+        assert_eq!(fs::read_to_string(&file_path).unwrap(), "hello pipe\n");
 
         app.world_mut()
             .write_message(PipePaneRequest { path: None });

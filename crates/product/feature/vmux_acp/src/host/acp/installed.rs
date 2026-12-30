@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -163,7 +164,7 @@ fn invalidate_packages(
         .and_then(|((current, catalog), policy)| {
             Checked::try_from((current.entity, &current.directories.0, catalog, policy)).ok()
         });
-    let mut changed = std::collections::BTreeSet::new();
+    let mut changed = BTreeSet::new();
     for package in packages.read() {
         changed.insert(package.agent_id.clone());
     }

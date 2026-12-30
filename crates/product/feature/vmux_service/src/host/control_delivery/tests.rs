@@ -1,14 +1,21 @@
+use std::env;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use tokio::net::UnixListener;
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio::time;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_flag::clock::ClockPlugin;
+use vmux_flag::flag::Context;
+use vmux_test::TempDir;
+use vmux_transport::service::ServiceConnection;
+use vmux_transport::{Executor, Wake};
+
 use super::super::server::{
     Daemon, ExitSignal, ServiceDaemonPlugin, SocketListener, TrustedDesktop,
 };
 use super::*;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::net::UnixListener;
-use tokio::sync::mpsc;
-use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_test::TempDir;
-use vmux_transport::service::ServiceConnection;
-use vmux_transport::{Executor, Wake};
 
 struct Fixture {
     sender: App,
@@ -27,21 +34,21 @@ impl Fixture {
         let directory = TempDir::new("vmux-svc-delivery").unwrap();
         let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let binary = std::env::current_exe().unwrap();
+        let binary = env::current_exe().unwrap();
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, exited) = mpsc::channel(1);
         let installation = Uuid::new_v4();
         let mut daemon = App::new();
         daemon.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
+            (vmux_flag::RuntimePlugin, ClockPlugin),
             ServiceDaemonPlugin,
         ));
         daemon.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),
             ExitSignal(exit),
-            Executor(tokio::runtime::Handle::current()),
+            Executor(Handle::current()),
             Wake(wake),
             TrustedDesktop::for_binary(&binary).unwrap(),
         ));
@@ -53,7 +60,7 @@ impl Fixture {
         daemon.world_mut().spawn((
             Name::new("Daemon installation"),
             InstallationScope,
-            vmux_flag::flag::Context::installation(&installation.to_string()),
+            Context::installation(&installation.to_string()),
         ));
         daemon.update();
         let mut sender = App::new();
@@ -77,7 +84,7 @@ impl Fixture {
         sender.world_mut().spawn((
             Name::new("Sender installation"),
             InstallationScope,
-            vmux_flag::flag::Context::installation(&installation.to_string()),
+            Context::installation(&installation.to_string()),
         ));
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -136,7 +143,7 @@ impl Fixture {
                 Instant::now() < until,
                 "production credential delivery did not settle"
             );
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
     }
 
@@ -153,7 +160,7 @@ impl Fixture {
         let result = tokio::spawn(async move { connection.recv().await.unwrap().unwrap() });
         while !result.is_finished() {
             self.daemon.update();
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         assert!(matches!(
             result.await.unwrap(),

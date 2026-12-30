@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -210,7 +211,7 @@ fn authenticate_devices(
     let (authority_entity, authority) = *authority;
     for (request_entity, mut request) in &mut device_auths {
         let outcome = if let Some(error) = &authority.last_sync_error {
-            Err(std::io::Error::other(error.clone()))
+            Err(io::Error::other(error.clone()))
         } else {
             let matched = devices.iter().any(|(parent, id, hash)| {
                 parent.parent() == authority_entity
@@ -250,7 +251,7 @@ fn pair_devices(
     for (request_entity, mut request) in &mut pairings {
         let mut reconciled: Option<Vec<StoredDevice>> = None;
         let outcome = if let Some(error) = &authority.last_sync_error {
-            Err(std::io::Error::other(error.clone()))
+            Err(io::Error::other(error.clone()))
         } else if pairing.0.is_empty() || !Token::secure_eq(&request.pairing_token, &pairing.0) {
             Ok(None)
         } else {
@@ -346,7 +347,7 @@ fn revalidate_authorizations(
     let (authority_entity, authority) = *authority;
     for (request_entity, mut request) in &mut revalidations {
         let outcome = if let Some(error) = &authority.last_sync_error {
-            Err(std::io::Error::other(error.clone()))
+            Err(io::Error::other(error.clone()))
         } else {
             Ok(devices.iter().any(|(parent, id, hash)| {
                 parent.parent() == authority_entity
@@ -363,6 +364,8 @@ fn revalidate_authorizations(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use tokio::sync::{mpsc, oneshot};
     use vmux_test::TempDir;
 
@@ -438,7 +441,7 @@ mod tests {
             &mut self,
             client_id: DeviceId,
             pairing_token: String,
-        ) -> std::io::Result<Option<AuthorizationOutcome>> {
+        ) -> io::Result<Option<AuthorizationOutcome>> {
             let (response, mut receiver) = oneshot::channel();
             self.app.world_mut().spawn(PairDevice {
                 client_id,
@@ -449,7 +452,7 @@ mod tests {
             receiver.try_recv().unwrap()
         }
 
-        fn authorizes(&mut self, client_id: DeviceId, device_token: &str) -> std::io::Result<bool> {
+        fn authorizes(&mut self, client_id: DeviceId, device_token: &str) -> io::Result<bool> {
             let (response, mut receiver) = oneshot::channel();
             self.app.world_mut().spawn(RevalidateAuthorization {
                 client_id,
@@ -460,7 +463,7 @@ mod tests {
             receiver.try_recv().unwrap()
         }
 
-        fn revoke(&mut self, client_id: DeviceId) -> std::io::Result<bool> {
+        fn revoke(&mut self, client_id: DeviceId) -> io::Result<bool> {
             RemoteAuthorizationStoreIo(&self.store).revoke(&client_id)
         }
     }
@@ -564,7 +567,7 @@ mod tests {
         assert_eq!(fixture.pairing_token(), rotated.pairing_token);
 
         let before_delete = fixture.pairing_token();
-        std::fs::remove_file(&path).unwrap();
+        fs::remove_file(&path).unwrap();
         assert_eq!(
             fixture
                 .pair(DeviceId::new("phone-deleted"), before_delete.clone())

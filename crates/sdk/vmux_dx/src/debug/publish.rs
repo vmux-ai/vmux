@@ -443,6 +443,8 @@ mod tests {
     use crate::debug::tests::Fixture;
     use std::fs;
     use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::task::Waker;
     use vmux_job::CancelToken;
 
     #[test]
@@ -461,8 +463,8 @@ mod tests {
         let guard = Arc::new(Guard::new(
             None,
             Vec::new(),
-            Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            std::task::Waker::noop().clone(),
+            Arc::new(AtomicBool::new(false)),
+            Waker::noop().clone(),
             None,
         ));
         let _first_lease = Payload::<Arc<Pending>>::try_from((

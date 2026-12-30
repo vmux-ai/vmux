@@ -1,13 +1,15 @@
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process;
+use vmux_job::blocking::BlockingTask;
 
 pub(super) struct StagingPath<'a>(pub(super) &'a Path);
 
 impl From<StagingPath<'_>> for PathBuf {
     fn from(path: StagingPath<'_>) -> Self {
         let sequence = vmux_path::AtomicFile::next_temp_sequence();
-        let pid = std::process::id();
+        let pid = process::id();
         let name = path
             .0
             .file_name()
@@ -46,7 +48,7 @@ pub(super) struct OutputsDropped;
 pub(super) struct CleanupWitness;
 
 #[derive(Component)]
-pub(super) struct Reaping(pub(super) vmux_job::blocking::BlockingTask<()>);
+pub(super) struct Reaping(pub(super) BlockingTask<()>);
 
 #[derive(Component, Clone)]
 pub(super) struct After(pub(super) Option<Entity>);

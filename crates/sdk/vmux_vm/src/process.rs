@@ -1,13 +1,17 @@
+use std::env;
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, parent_id};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{self, Child, Command, Stdio};
 use std::sync::mpsc::{self, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Resource};
+use vmux_job::process::{Descriptors, ProcessGroup};
 
+use crate::control::GuestControl;
 use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsPaths};
 
@@ -22,7 +26,7 @@ pub(crate) struct ProcessVmEnv;
 impl From<ProcessVmEnv> for EnvConfig {
     fn from(_: ProcessVmEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "VMUX_ENGINE_OWNER" {
                 config.engine_owner = Some(PathBuf::from(value));
             } else if key == "VMUX_ENGINE_PARENT" {
@@ -63,7 +67,7 @@ pub(crate) struct Process {
 
 impl Process {
     pub(crate) fn new(command: &mut Command, supervised: bool) -> io::Result<Self> {
-        vmux_job::process::Descriptors::isolate(command)?;
+        Descriptors::isolate(command)?;
         if supervised {
             command.process_group(0);
             Ok(Self {
@@ -93,7 +97,7 @@ impl<R: Read + Send + 'static> TryFrom<(Child, R)> for Process {
 
     fn try_from((child, mut input): (Child, R)) -> io::Result<Self> {
         let (mut process, (tx, rx)) = (Self::from(child), mpsc::channel());
-        let builder = std::thread::Builder::new().name("vmux-network-parent".into());
+        let builder = thread::Builder::new().name("vmux-network-parent".into());
         builder.spawn(move || _ = (io::copy(&mut input, &mut io::sink()), tx.send(())))?;
         loop {
             if let Some(status) = process.child.try_wait()? {
@@ -107,7 +111,7 @@ impl<R: Read + Send + 'static> TryFrom<(Child, R)> for Process {
                 process.child.wait()?;
                 return Ok(process);
             }
-            std::thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -123,11 +127,11 @@ impl Drop for Process {
                     exited = true;
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(10));
+                thread::sleep(Duration::from_millis(10));
             }
         }
         if self.supervised {
-            if let Ok(group) = vmux_job::process::ProcessGroup::of(self.child.id()) {
+            if let Ok(group) = ProcessGroup::of(self.child.id()) {
                 let _ = group.kill();
             }
             let _ = self.child.wait();
@@ -156,7 +160,7 @@ impl NetworkProxy {
     pub fn run(self) -> io::Result<()> {
         let _lease = Lease::new(&self.settings.directory, "network.lock")?;
         let mut command = LocalCommand::command(PathBuf::from(Executable::try_from("gvproxy")?));
-        vmux_job::process::Descriptors::isolate(&mut command)?;
+        Descriptors::isolate(&mut command)?;
         let paths = SettingsPaths::from(&self.settings);
         let sock = format!("unixgram://{}", paths.network_socket.display());
         let api = format!("unix://{}", paths.network_api.display());
@@ -181,18 +185,18 @@ impl TryFrom<Settings> for ParentWatch {
         };
         let parent = parent.parse::<u32>().map_err(io::Error::other)?;
         let watched = settings.clone();
-        std::thread::Builder::new()
+        thread::Builder::new()
             .name("vmux-machine-parent".into())
             .spawn(move || {
-                while std::os::unix::process::parent_id() == parent {
-                    std::thread::sleep(Duration::from_millis(100));
+                while parent_id() == parent {
+                    thread::sleep(Duration::from_millis(100));
                 }
                 let deadline = Instant::now() + Duration::from_secs(60);
                 while Instant::now() < deadline {
-                    let _ = crate::control::GuestControl::for_settings(&watched).stop();
-                    std::thread::sleep(Duration::from_secs(1));
+                    let _ = GuestControl::for_settings(&watched).stop();
+                    thread::sleep(Duration::from_secs(1));
                 }
-                std::process::exit(1);
+                process::exit(1);
             })?;
         Ok(Self(settings))
     }
@@ -207,8 +211,9 @@ impl Drop for Lease {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::os::unix::net::UnixStream;
-    use vmux_job::process::ProcessGroup;
+    use std::str;
     use vmux_path::SecurePath;
 
     #[test]
@@ -216,19 +221,19 @@ mod tests {
         let directory = vmux_test::TempDir::new("vm").unwrap();
         let settings = Settings::new(directory.path().join("Docker"), directory.path());
         let source = directory.path().join("helper");
-        std::fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
+        fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
         SecurePath::set_mode(&source, 0o755).unwrap();
         let helper = ProcessFs::new(&settings.directory)
             .named_helper(&source, " - Linux")
             .unwrap();
-        std::fs::write(&helper, b"obsolete helper").unwrap();
+        fs::write(&helper, b"obsolete helper").unwrap();
         let helper = ProcessFs::new(&settings.directory)
             .named_helper(&source, " - Linux")
             .unwrap();
         let result = Command::new(&helper).output().unwrap();
         assert!(result.status.success());
         assert_eq!(
-            Path::new(std::str::from_utf8(&result.stdout).unwrap())
+            Path::new(str::from_utf8(&result.stdout).unwrap())
                 .file_name()
                 .unwrap(),
             "Vmux VM (Docker) - Linux"
@@ -254,7 +259,7 @@ mod tests {
         let (input, parent) = UnixStream::pair().unwrap();
         let child = Command::new("sleep").arg("60").spawn().unwrap();
         let pid = child.id();
-        let watcher = std::thread::spawn(move || Process::try_from((child, input)));
+        let watcher = thread::spawn(move || Process::try_from((child, input)));
         drop(parent);
         watcher.join().unwrap().unwrap();
         assert!(!ProcessGroup::alive(pid as i32));

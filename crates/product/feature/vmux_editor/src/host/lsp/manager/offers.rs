@@ -1,3 +1,5 @@
+use std::mem;
+
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::explorer::OutlineRows;
 use crate::host::feedback::EditFailure;
@@ -243,7 +245,7 @@ fn offer(
     {
         return;
     }
-    let actions = std::mem::take(&mut request.event_mut().actions);
+    let actions = mem::take(&mut request.event_mut().actions);
     commands.entity(origin.owner).insert((
         OfferedCodeActions(actions, origin),
         CodeActionSelection::default(),

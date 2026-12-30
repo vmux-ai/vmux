@@ -1,14 +1,17 @@
-use std::io::Read;
+use std::io::{self, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(feature = "client-async")]
 use bytes::Bytes;
-use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 #[cfg(feature = "client-async")]
 use http_body_util::BodyExt;
+#[cfg(feature = "client-async")]
+use hyper::body::Incoming;
 use serde::Serialize;
 pub use url::Url;
+use url::form_urlencoded;
 
 pub use error::HttpClientError;
 #[cfg(feature = "client-async")]
@@ -103,7 +106,7 @@ impl Client {
             }
             let Some(location) = response
                 .headers
-                .get(http::header::LOCATION)
+                .get(header::LOCATION)
                 .and_then(|value| value.to_str().ok())
             else {
                 return Ok(response);
@@ -131,8 +134,8 @@ impl Client {
                 && current_url.host_str() == next_url.host_str()
                 && current_url.port_or_known_default() == next_url.port_or_known_default();
             if !same_origin {
-                current_headers.remove(http::header::AUTHORIZATION);
-                current_headers.remove(http::header::COOKIE);
+                current_headers.remove(header::AUTHORIZATION);
+                current_headers.remove(header::COOKIE);
             }
             if response.status == StatusCode::SEE_OTHER
                 || ((response.status == StatusCode::MOVED_PERMANENTLY
@@ -141,8 +144,8 @@ impl Client {
             {
                 current_method = Method::GET;
                 current_body.clear();
-                current_headers.remove(http::header::CONTENT_TYPE);
-                current_headers.remove(http::header::CONTENT_LENGTH);
+                current_headers.remove(header::CONTENT_TYPE);
+                current_headers.remove(header::CONTENT_LENGTH);
             }
             current_url = next_url;
         }
@@ -194,7 +197,7 @@ impl ClientRequest {
         let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|_| HttpClientError::InvalidBearerAuth)?;
         value.set_sensitive(true);
-        Ok(self.header(http::header::AUTHORIZATION, value))
+        Ok(self.header(header::AUTHORIZATION, value))
     }
 
     pub fn body(mut self, body: Vec<u8>) -> Self {
@@ -207,20 +210,20 @@ impl ClientRequest {
             .map_err(|error| HttpClientError::JsonSerialize(error.to_string()))?;
         Ok(self
             .header(
-                http::header::CONTENT_TYPE,
+                header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
             )
             .body(body))
     }
 
     pub fn form<K: AsRef<str>, V: AsRef<str>>(self, pairs: &[(K, V)]) -> Self {
-        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
         for (key, value) in pairs {
             serializer.append_pair(key.as_ref(), value.as_ref());
         }
         let body = serializer.finish().into_bytes();
         self.header(
-            http::header::CONTENT_TYPE,
+            header::CONTENT_TYPE,
             HeaderValue::from_static("application/x-www-form-urlencoded"),
         )
         .body(body)
@@ -283,7 +286,7 @@ impl ClientResponse {
 }
 
 impl Read for ClientResponse {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.body.read(buf)
     }
 }
@@ -329,7 +332,7 @@ impl AsyncHttpClient {
 pub struct AsyncHttpResponse {
     status: StatusCode,
     pub headers: HeaderMap,
-    body: hyper::body::Incoming,
+    body: Incoming,
 }
 
 #[cfg(feature = "client-async")]

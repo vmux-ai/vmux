@@ -1,9 +1,12 @@
 use std::fmt;
 use std::future::{Future, IntoFuture};
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::mpsc;
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_api::terminal::{
     FLAG_BOLD, FLAG_DIM, FLAG_INVERSE, FLAG_ITALIC, FLAG_STRIKETHROUGH, FLAG_UNDERLINE, TermColor,
@@ -30,7 +33,7 @@ impl TryFrom<()> for AttachStdin {
 impl Drop for AttachStdin {
     fn drop(&mut self) {
         self.guard.take();
-        let mut stdout = std::io::stdout().lock();
+        let mut stdout = io::stdout().lock();
         let _ = stdout.write_all(b"\x1b[0m\x1b[?25h");
         let _ = stdout.flush();
     }
@@ -40,7 +43,7 @@ struct StdoutWritten;
 
 impl From<&[u8]> for StdoutWritten {
     fn from(bytes: &[u8]) -> Self {
-        let mut stdout = std::io::stdout().lock();
+        let mut stdout = io::stdout().lock();
         let _ = stdout.write_all(bytes);
         let _ = stdout.flush();
         Self
@@ -60,8 +63,8 @@ impl IntoFuture for AttachSession {
         Box::pin(async move {
             let stdin = AttachStdin::try_from(())?;
             let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-            let conn = std::sync::Arc::new(
-                tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+            let conn = Arc::new(
+                time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
                     .await
                     .map_err(|_| "timed out connecting to vmux_service".to_string())?
                     .map_err(|e| format!("cannot connect to vmux_service: {e}"))?,
@@ -79,8 +82,8 @@ impl IntoFuture for AttachSession {
                     .await
                     .map_err(|e| format!("cannot attach session: {e}"))?;
             }
-            let (msg_tx, mut msg_rx) = tokio::sync::mpsc::unbounded_channel();
-            let recv_conn = std::sync::Arc::clone(&conn);
+            let (msg_tx, mut msg_rx) = mpsc::unbounded_channel();
+            let recv_conn = Arc::clone(&conn);
             let recv_task = tokio::spawn(async move {
                 while let Ok(Some(message)) = recv_conn.recv().await {
                     if msg_tx.send(message).is_err() {

@@ -1,22 +1,19 @@
 use std::collections::VecDeque;
+use std::io;
+use std::path::PathBuf;
+use std::process::Child;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::{Real, Time, Timer, TimerMode};
-use tokio::sync::oneshot;
-
-use crate::DaemonBinary;
-#[cfg(test)]
-use crate::platform::UnmanagedAgent;
-use crate::platform::{
-    DefaultManagedAgent, DetachedServiceChild, ManagedAgent, ManagedAgentBootedOut,
-    ServiceRegistered,
-};
-use crate::registry::Backend;
+use tokio::sync::oneshot::{self, error::TryRecvError};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_job::process::Reaper;
 use vmux_transport::{
     Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent,
     ServiceRequest, ServiceUnavailable, ShutdownSet,
@@ -26,6 +23,15 @@ use super::client::{
     ConnectedServiceHandle, ServiceClient, ServiceDrain, ServiceHandle, ServiceRunning, ServiceWake,
 };
 use super::retry::ServiceConnectRetry;
+use crate::DaemonBinary;
+#[cfg(test)]
+use crate::platform::UnmanagedAgent;
+use crate::platform::{
+    DefaultManagedAgent, DetachedServiceChild, ManagedAgent, ManagedAgentBootedOut,
+    ServiceRegistered,
+};
+use crate::registry::Backend;
+use crate::storage::handoff::RuntimeShutdown;
 
 #[derive(Component)]
 struct ServiceWakeCallback(Option<ServiceWake>);
@@ -54,9 +60,9 @@ pub struct ServicePlugin;
 
 #[derive(Component)]
 struct Lifetime {
-    socket: std::path::PathBuf,
-    lock: std::path::PathBuf,
-    child: Option<std::process::Child>,
+    socket: PathBuf,
+    lock: PathBuf,
+    child: Option<Child>,
     launched: bool,
     managed: ManagedAgent,
 }
@@ -77,7 +83,7 @@ impl Default for Lifetime {
 impl Drop for Lifetime {
     fn drop(&mut self) {
         if let Some(child) = self.child.take() {
-            let _ = vmux_job::process::Reaper::start(child);
+            let _ = Reaper::start(child);
         }
     }
 }
@@ -145,7 +151,7 @@ fn shutdown(
     if restarting.is_some() {
         return;
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while lifetime.launched && (!lifetime.socket.exists() || !lifetime.lock.exists()) {
         if let Some(child) = &mut lifetime.child
             && matches!(child.try_wait(), Ok(Some(_)))
@@ -153,22 +159,22 @@ fn shutdown(
             lifetime.child = None;
             return;
         }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+        thread::sleep(Duration::from_millis(25));
     }
     let ready = lifetime.socket.exists() && lifetime.lock.exists();
     let result = if lifetime.launched && !ready {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
             "Vmux service did not finish startup before shutdown",
         ))
     } else {
-        crate::storage::handoff::RuntimeShutdown::try_from((
+        RuntimeShutdown::try_from((
             lifetime.socket.as_path(),
             lifetime.lock.as_path(),
-            deadline.saturating_duration_since(std::time::Instant::now()),
+            deadline.saturating_duration_since(Instant::now()),
         ))
         .map(|_| ())
     };
@@ -176,16 +182,16 @@ fn shutdown(
         && let Err(error) = &result
         && matches!(
             error.kind(),
-            std::io::ErrorKind::TimedOut
-                | std::io::ErrorKind::WouldBlock
-                | std::io::ErrorKind::ConnectionReset
-                | std::io::ErrorKind::BrokenPipe
+            io::ErrorKind::TimedOut
+                | io::ErrorKind::WouldBlock
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::BrokenPipe
         ) {
         match ManagedAgentBootedOut::try_from(&lifetime.managed).map(|booted| booted.0) {
-            Ok(true) => crate::storage::handoff::RuntimeShutdown::try_from((
+            Ok(true) => RuntimeShutdown::try_from((
                 lifetime.socket.as_path(),
                 lifetime.lock.as_path(),
-                std::time::Duration::from_secs(3),
+                Duration::from_secs(3),
             ))
             .map(|_| ()),
             Ok(false) => result,
@@ -195,8 +201,8 @@ fn shutdown(
         result
     };
     if let Some(mut child) = lifetime.child.take() {
-        while matches!(child.try_wait(), Ok(None)) && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(25));
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(25));
         }
         if !matches!(child.try_wait(), Ok(Some(_))) {
             let _ = child.kill();
@@ -317,7 +323,7 @@ fn start_connection(
 ) {
     let mut lifetime = lifetimes.single_mut().ok();
     let delta = real_time.map_or_else(
-        || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
+        || virtual_time.map_or(Duration::ZERO, |time| time.delta()),
         |time| time.delta(),
     );
     for (entity, mut retry, wake, binary, has_deadline) in &mut runtimes {
@@ -344,7 +350,7 @@ fn start_connection(
         if crate::ServicePaths::current().socket().exists() {
             let (sender, receiver) = oneshot::channel();
             let wake = wake.0.clone();
-            if std::thread::Builder::new()
+            if thread::Builder::new()
                 .name("service-connect-worker".into())
                 .spawn(move || {
                     let _ = sender.send(ConnectedServiceHandle::from(wake.clone()).0);
@@ -382,7 +388,7 @@ fn start_connection(
                 "vmux service unavailable — run `vmux service logs` for details."
             });
         retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
-        let delay = std::time::Duration::from_millis(retry.next_delay_ms);
+        let delay = Duration::from_millis(retry.next_delay_ms);
         retry.timer = Timer::new(delay, TimerMode::Once);
         if let Some(clock) = clock.as_deref() {
             commands
@@ -416,8 +422,8 @@ fn finish_connection(
                     )>()
                     .insert((ServiceClient(handle), ServiceConnected, ServicePersistent));
             }
-            Err(oneshot::error::TryRecvError::Empty) => {}
-            Ok(None) | Err(oneshot::error::TryRecvError::Closed) => {
+            Err(TryRecvError::Empty) => {}
+            Ok(None) | Err(TryRecvError::Closed) => {
                 commands.entity(entity).remove::<ServiceConnectTask>();
                 retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
                 let unavailable = (retry.remaining_attempts == 0 && !retry.reported_unavailable)
@@ -426,7 +432,7 @@ fn finish_connection(
                         "vmux service unavailable — run `vmux service logs` for details."
                     });
                 retry.next_delay_ms = (retry.next_delay_ms * 2).min(1600);
-                let delay = std::time::Duration::from_millis(retry.next_delay_ms);
+                let delay = Duration::from_millis(retry.next_delay_ms);
                 retry.timer = Timer::new(delay, TimerMode::Once);
                 if let Some(clock) = clock.as_deref() {
                     commands
@@ -521,7 +527,16 @@ fn reconnect_disconnected(
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::ffi::OsString;
+    use std::fs::{self, File};
+    use std::os::unix::net::UnixListener;
+    use std::path::Path;
+    use std::process::Command;
+
+    use rkyv::rancor;
     use vmux_test::{JobWake as TestJobWake, TempDir};
+    use vmux_transport::service::ServiceCodec;
 
     use super::*;
 
@@ -530,10 +545,7 @@ mod tests {
         let directory = TempDir::new("vmux-svc-startup-quit").unwrap();
         let socket = directory.path().join("own.sock");
         let lock = directory.path().join("own.lock");
-        let child = std::process::Command::new("/bin/sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let pid = child.id();
         let mut app = App::new();
         app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
@@ -548,18 +560,18 @@ mod tests {
             launched: true,
             managed: UnmanagedAgent::from(()).0,
         };
-        let server = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            let lease = std::fs::File::create(lock).unwrap();
+        let server = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            let lease = File::create(lock).unwrap();
             lease.lock().unwrap();
-            let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+            let listener = UnixListener::bind(socket).unwrap();
             let (mut stream, _) = listener.accept().unwrap();
-            let payload = vmux_transport::service::ServiceCodec::default()
+            let payload = ServiceCodec::default()
                 .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
             assert!(matches!(
-                rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap(),
+                rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap(),
                 ClientMessage::Shutdown
             ));
             assert_eq!(
@@ -589,24 +601,24 @@ mod tests {
         for restarting in [false, true] {
             let directory = TempDir::new("vmux-svc-final-frame").unwrap();
             let socket = directory.path().join("own.sock");
-            let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+            let listener = UnixListener::bind(&socket).unwrap();
             if restarting {
                 listener.set_nonblocking(true).unwrap();
             }
-            let server = std::thread::spawn(move || {
+            let server = thread::spawn(move || {
                 if restarting {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    thread::sleep(Duration::from_millis(50));
                     assert!(
-                        matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+                        matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
                     );
                 } else {
                     let (mut stream, _) = listener.accept().unwrap();
-                    let payload = vmux_transport::service::ServiceCodec::default()
+                    let payload = ServiceCodec::default()
                         .read_raw_blocking(&mut stream)
                         .unwrap()
                         .unwrap();
                     let message =
-                        rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
+                        rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
                     assert!(matches!(message, ClientMessage::Shutdown));
                 }
             });
@@ -666,12 +678,12 @@ mod tests {
         );
     }
 
-    struct DataDirGuard(Option<std::ffi::OsString>);
+    struct DataDirGuard(Option<OsString>);
 
     impl DataDirGuard {
-        fn set(path: &std::path::Path) -> Self {
-            let previous = std::env::var_os("VMUX_DATA_DIR");
-            unsafe { std::env::set_var("VMUX_DATA_DIR", path) };
+        fn set(path: &Path) -> Self {
+            let previous = env::var_os("VMUX_DATA_DIR");
+            unsafe { env::set_var("VMUX_DATA_DIR", path) };
             Self(previous)
         }
     }
@@ -679,8 +691,8 @@ mod tests {
     impl Drop for DataDirGuard {
         fn drop(&mut self) {
             match self.0.take() {
-                Some(previous) => unsafe { std::env::set_var("VMUX_DATA_DIR", previous) },
-                None => unsafe { std::env::remove_var("VMUX_DATA_DIR") },
+                Some(previous) => unsafe { env::set_var("VMUX_DATA_DIR", previous) },
+                None => unsafe { env::remove_var("VMUX_DATA_DIR") },
             }
         }
     }
@@ -691,14 +703,14 @@ mod tests {
         let directory = TempDir::new("vmux-svc-connect-wake").unwrap();
         let _guard = DataDirGuard::set(directory.path());
         let socket = crate::ServicePaths::current().socket();
-        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
-        std::fs::write(&socket, b"").unwrap();
+        fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        fs::write(&socket, b"").unwrap();
 
         let (wake, wake_rx) = TestJobWake::channel(4);
 
         let mut app = App::new();
         let mut time = Time::<()>::default();
-        time.advance_by(std::time::Duration::from_millis(100));
+        time.advance_by(Duration::from_millis(100));
         app.insert_resource(time)
             .add_systems(Update, (finish_connection, start_connection).chain());
         let initial_retry = ServiceConnectRetry::default();
@@ -712,12 +724,12 @@ mod tests {
         assert!(app.world().get::<ServiceConnectTask>(runtime).is_some());
 
         wake_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(Duration::from_secs(2))
             .expect("connect worker must wake Bevy after sending result");
 
         app.world_mut()
             .resource_mut::<Time<()>>()
-            .advance_by(std::time::Duration::ZERO);
+            .advance_by(Duration::ZERO);
         app.update();
         assert!(app.world().get::<ServiceConnectTask>(runtime).is_none());
         assert_eq!(
@@ -737,7 +749,7 @@ mod tests {
 
         let mut app = App::new();
         let mut time = Time::<()>::default();
-        time.advance_by(std::time::Duration::from_millis(60));
+        time.advance_by(Duration::from_millis(60));
         app.insert_resource(time)
             .add_systems(Update, start_connection);
         app.world_mut().spawn(Lifetime {
@@ -752,7 +764,7 @@ mod tests {
             .spawn((
                 ServiceConnectRetry::default(),
                 ServiceWakeCallback(None),
-                DaemonBinary(std::path::PathBuf::from("/usr/bin/false")),
+                DaemonBinary(PathBuf::from("/usr/bin/false")),
             ))
             .id();
 
@@ -770,7 +782,7 @@ mod tests {
                 .remove::<(DetachedServiceLaunch, ServiceRegistration)>();
             app.world_mut()
                 .resource_mut::<Time<()>>()
-                .advance_by(std::time::Duration::from_millis(delay + 1));
+                .advance_by(Duration::from_millis(delay + 1));
         }
 
         assert_eq!(delays, vec![100, 200, 400, 800, 1600, 1600]);

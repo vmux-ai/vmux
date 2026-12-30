@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::mem;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use bevy_ecs::prelude::{
     ApplyDeferred, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Single,
     SystemSet, Without,
 };
+use tokio::process::Command;
 use tokio::runtime::Handle;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision, ServiceMessage};
@@ -294,7 +296,7 @@ fn spawn(
             let (projection, projection_inboxes) =
                 AcpProjectionSenders::open_with_waker(wake.0.clone());
             let (stream_tx, _) = broadcast::channel(256);
-            let cwd = std::mem::take(&mut request.cwd);
+            let cwd = mem::take(&mut request.cwd);
             let shared = Arc::new(AcpShared::from((
                 request.sid.clone(),
                 cwd.clone(),
@@ -304,18 +306,18 @@ fn spawn(
                 projection,
             )));
             let replay_pending = request.resume.is_some();
-            let env = std::mem::take(&mut request.env);
-            let mcp_servers = std::mem::take(&mut request.mcp_servers);
+            let env = mem::take(&mut request.env);
+            let mcp_servers = mem::take(&mut request.mcp_servers);
             let profile = mcp_servers.profile.clone().or_else(|| {
                 env.iter()
                     .rev()
                     .find(|(key, _)| key == "VMUX_PROFILE")
                     .map(|(_, value)| value.clone())
             });
-            let command = std::mem::take(&mut request.command);
-            let args = std::mem::take(&mut request.args);
+            let command = mem::take(&mut request.command);
+            let args = mem::take(&mut request.args);
             let std_cmd = AgentCommand::from((command.as_str(), args.as_slice(), env.as_slice())).0;
-            let mut launch = tokio::process::Command::from(std_cmd);
+            let mut launch = Command::from(std_cmd);
             vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
             launch
                 .envs(env)

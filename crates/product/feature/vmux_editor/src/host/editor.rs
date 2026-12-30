@@ -1,10 +1,18 @@
+use std::env;
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
+use vmux_api::editor::WordWrap;
+use vmux_contract::event::FileDocumentKind;
+#[cfg(feature = "ui")]
+use vmux_ui::file_icon::FilePath;
 
 use super::wrap::WrapView;
+use crate::host::config_form::ConfigPath;
 use crate::host::edit::EditCore;
 use crate::host::edit::highlight_cache::HighlightCache;
+use crate::host::fold::FoldView;
 use crate::host::markdown::ParsedNote;
 use crate::host::viewport::FileViewport;
 use crate::rope::LineCount;
@@ -68,12 +76,12 @@ impl FileViewPath<'_> {
     }
 
     pub(crate) fn display_path(self) -> String {
-        if let Ok(cwd) = std::env::current_dir()
+        if let Ok(cwd) = env::current_dir()
             && let Ok(relative) = self.0.strip_prefix(&cwd)
         {
             return relative.to_string_lossy().to_string();
         }
-        if let Some(home) = std::env::home_dir()
+        if let Some(home) = env::home_dir()
             && let Ok(relative) = self.0.strip_prefix(&home)
         {
             return format!("~/{}", relative.to_string_lossy());
@@ -82,7 +90,7 @@ impl FileViewPath<'_> {
     }
 
     pub(crate) fn directory_title(self) -> String {
-        if let Some(home) = std::env::home_dir()
+        if let Some(home) = env::home_dir()
             && let Ok(relative) = self.0.strip_prefix(&home)
         {
             return Path::new("~").join(relative).to_string_lossy().into_owned();
@@ -104,11 +112,7 @@ impl FileViewPath<'_> {
         #[cfg(feature = "ui")]
         {
             let path = self.0.to_string_lossy();
-            vmux_api::PageIcon::from(
-                vmux_ui::file_icon::FilePath(&path)
-                    .icon(self.0.is_dir())
-                    .favicon(),
-            )
+            vmux_api::PageIcon::from(FilePath(&path).icon(self.0.is_dir()).favicon())
         }
         #[cfg(not(feature = "ui"))]
         {
@@ -126,16 +130,13 @@ impl FileViewPath<'_> {
         url
     }
 
-    pub(crate) fn document_kind(self) -> vmux_contract::event::FileDocumentKind {
+    pub(crate) fn document_kind(self) -> FileDocumentKind {
         if ParsedNote::supports(self.0) {
-            vmux_contract::event::FileDocumentKind::Markdown
-        } else if crate::host::config_form::ConfigPath(self.0)
-            .format()
-            .is_some()
-        {
-            vmux_contract::event::FileDocumentKind::Config
+            FileDocumentKind::Markdown
+        } else if ConfigPath(self.0).format().is_some() {
+            FileDocumentKind::Config
         } else {
-            vmux_contract::event::FileDocumentKind::Text
+            FileDocumentKind::Text
         }
     }
 }
@@ -147,7 +148,7 @@ impl From<(&mut FileView, &mut FileDocumentRevision, PathBuf)> for FilePathRepla
         if view.path != path {
             revision.0 = revision.0.wrapping_add(1).max(1);
         }
-        Self(std::mem::replace(&mut view.path, path))
+        Self(mem::replace(&mut view.path, path))
     }
 }
 
@@ -245,7 +246,7 @@ impl EditItem<'_, '_> {
         });
         if stale {
             let total = LineCount::from(&self.core.buffer.rope).0 as u32;
-            let folds = crate::host::fold::FoldView::from((&*self.folds, total));
+            let folds = FoldView::from((&*self.folds, total));
             self.cache.wrap_cache = Some(CachedWrapView {
                 generation: self.cache.wrap_generation,
                 mode: viewport.word_wrap,
@@ -265,7 +266,7 @@ impl EditItem<'_, '_> {
 
     pub(crate) fn sync_fold_view(&mut self) {
         let total = LineCount::from(&self.core.buffer.rope).0 as u32;
-        self.core.viewport.fold_view = crate::host::fold::FoldView::from((&*self.folds, total));
+        self.core.viewport.fold_view = FoldView::from((&*self.folds, total));
         self.cache.wrap_generation = self.cache.wrap_generation.wrapping_add(1);
     }
 
@@ -291,7 +292,7 @@ impl EditReadOnlyItem<'_, '_> {
 
 struct CachedWrapView {
     generation: u64,
-    mode: vmux_api::editor::WordWrap,
+    mode: WordWrap,
     viewport_columns: u16,
     word_wrap_column: u16,
     view: WrapView,

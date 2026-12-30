@@ -1,12 +1,15 @@
+use std::env;
 use std::path::Path;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use serde_json::json;
-use tokio::sync::oneshot;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot::{self, error::TryRecvError};
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
+use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation, CliOutcome, CliWake};
 
 use super::attach::AttachSession;
 use super::daemon_client::{
@@ -14,6 +17,7 @@ use super::daemon_client::{
     SessionListFormatter,
 };
 use crate::platform::StdinIsTty;
+use crate::storage::pairing::{ProcessServiceEnv, ServiceEnvConfig};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServiceCliEnvConfig {
@@ -25,10 +29,7 @@ struct ProcessServiceCliEnv;
 impl From<ProcessServiceCliEnv> for ServiceCliEnvConfig {
     fn from(_: ProcessServiceCliEnv) -> Self {
         Self {
-            shell: crate::storage::pairing::ServiceEnvConfig::from(
-                crate::storage::pairing::ProcessServiceEnv,
-            )
-            .shell,
+            shell: ServiceEnvConfig::from(ProcessServiceEnv).shell,
         }
     }
 }
@@ -50,7 +51,7 @@ impl Plugin for SessionCliPlugin {
 }
 
 #[derive(Component, Clone)]
-struct SessionCliRuntime(tokio::runtime::Handle);
+struct SessionCliRuntime(Handle);
 
 struct SessionCliOutcome {
     text: String,
@@ -65,7 +66,7 @@ struct SessionCliTask {
 }
 
 fn spawn_runtime(world: &mut World) {
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+    if let Ok(handle) = Handle::try_current() {
         world.spawn(SessionCliRuntime(handle));
     } else {
         let runtime = vmux_ecs::TokioRuntime::new();
@@ -102,8 +103,8 @@ fn list(
         if invocation.command != "agent.session.ls" {
             continue;
         }
-        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+        let json_out = CliFlag::from((invocation, "json")).0;
+        let profile = CliArgValue::from((invocation, "profile"))
             .0
             .map(str::trim)
             .filter(|v| !v.is_empty())
@@ -154,14 +155,14 @@ fn create(
         if invocation.command != "agent.session.new" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let json_out = CliFlag::from((invocation, "json")).0;
         let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string);
         let dir = value("dir").map(str::trim).map(str::to_string);
-        let command_args: Vec<String> = vmux_ecs::cli::CliArgValues::from((invocation, "command"))
+        let command_args: Vec<String> = CliArgValues::from((invocation, "command"))
             .0
             .into_iter()
             .map(str::to_string)
@@ -198,11 +199,11 @@ fn create(
         drop(runtime.0.spawn(async move {
             let outcome = async move {
                 let cwd = match dir.as_deref() {
-                    None => std::env::current_dir()
+                    None => env::current_dir()
                         .ok()
                         .map_or_else(|| "/".to_string(), |p| p.to_string_lossy().into_owned()),
                     Some(d) if d.is_empty() || Path::new(d).is_absolute() => d.to_string(),
-                    Some(d) => std::env::current_dir()
+                    Some(d) => env::current_dir()
                         .map(|base| base.join(d).to_string_lossy().into_owned())
                         .map_err(|error| format!("cannot resolve current directory: {error}"))?,
                 };
@@ -258,8 +259,8 @@ fn attach(
         if invocation.command != "agent.session.attach" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let json_out = CliFlag::from((invocation, "json")).0;
         let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
@@ -331,8 +332,8 @@ fn kill(
         if invocation.command != "agent.session.kill" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         let json_out = flag("json");
         let profile = value("profile")
             .map(str::trim)
@@ -383,7 +384,7 @@ fn kill(
                         .map_err(|error| format!("cannot send KillProcess: {error}"))?;
                 }
                 let _ = conn.send(&ClientMessage::ListProcesses).await;
-                let _ = tokio::time::timeout(Duration::from_secs(2), conn.recv()).await;
+                let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
                 let killed: Vec<String> = ids.iter().map(ToString::to_string).collect();
                 let text = if json_out {
                     json!({ "ok": true, "killed": killed }).to_string()
@@ -416,8 +417,8 @@ fn check_exists(
         if invocation.command != "agent.session.has" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let json_out = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let json_out = CliFlag::from((invocation, "json")).0;
         let profile = value("profile")
             .map(str::trim)
             .filter(|v| !v.is_empty())
@@ -481,8 +482,8 @@ fn poll_tasks(mut tasks: Populated<(Entity, &mut SessionCliTask)>, mut commands:
     for (entity, mut task) in &mut tasks {
         let outcome = match task.receiver.try_recv() {
             Ok(outcome) => outcome,
-            Err(oneshot::error::TryRecvError::Empty) => continue,
-            Err(oneshot::error::TryRecvError::Closed) => {
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => {
                 Err("CLI session task stopped before producing a response".to_string())
             }
         };

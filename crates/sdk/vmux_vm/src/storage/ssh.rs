@@ -1,3 +1,4 @@
+use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -30,7 +31,7 @@ impl SshConfig {
         let public = self.directory.join("ssh-key.pub");
         let derived = tempfile::NamedTempFile::new_in(&self.directory)?;
         if key.exists() {
-            let metadata = std::fs::symlink_metadata(&key)?;
+            let metadata = fs::symlink_metadata(&key)?;
             if !metadata.is_file() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -77,7 +78,7 @@ impl SshConfig {
                 return Err(io::Error::other(format!("create engine SSH key: {status}")));
             }
             preparation.check()?;
-            std::fs::rename(staged_key, &key)?;
+            fs::rename(staged_key, &key)?;
             derived.as_file().set_len(0)?;
         }
         preparation.check()?;
@@ -122,23 +123,23 @@ mod tests {
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
         let rootfs = SettingsPaths::from(&settings).rootfs;
-        std::fs::create_dir(&rootfs).unwrap();
+        fs::create_dir(&rootfs).unwrap();
         let ssh = SshConfig::new(&settings);
         ssh.prepare(&Preparation::new(None)).unwrap();
-        let private = std::fs::read(settings.directory.join("ssh-key")).unwrap();
-        let public = std::fs::read(settings.directory.join("ssh-key.pub")).unwrap();
-        std::fs::write(settings.directory.join("ssh-key.pub"), b"stale public key").unwrap();
+        let private = fs::read(settings.directory.join("ssh-key")).unwrap();
+        let public = fs::read(settings.directory.join("ssh-key.pub")).unwrap();
+        fs::write(settings.directory.join("ssh-key.pub"), b"stale public key").unwrap();
         ssh.prepare(&Preparation::new(None)).unwrap();
         assert_eq!(
-            std::fs::read(settings.directory.join("ssh-key")).unwrap(),
+            fs::read(settings.directory.join("ssh-key")).unwrap(),
             private
         );
         assert_eq!(
-            std::fs::read(settings.directory.join("ssh-key.pub")).unwrap(),
+            fs::read(settings.directory.join("ssh-key.pub")).unwrap(),
             public
         );
         assert_eq!(
-            std::fs::read(rootfs.join("root/.ssh/authorized_keys")).unwrap(),
+            fs::read(rootfs.join("root/.ssh/authorized_keys")).unwrap(),
             public
         );
     }
@@ -149,9 +150,9 @@ mod tests {
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
         let rootfs = SettingsPaths::from(&settings).rootfs;
-        std::fs::create_dir(&rootfs).unwrap();
+        fs::create_dir(&rootfs).unwrap();
         let key = settings.directory.join("ssh-key");
-        std::fs::write(&key, "incomplete private key").unwrap();
+        fs::write(&key, "incomplete private key").unwrap();
         SshConfig::new(&settings)
             .prepare(&Preparation::new(None))
             .unwrap();
@@ -161,7 +162,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(output.status.success());
-        let authorized = std::fs::read(rootfs.join("root/.ssh/authorized_keys")).unwrap();
+        let authorized = fs::read(rootfs.join("root/.ssh/authorized_keys")).unwrap();
         let derived = String::from_utf8(output.stdout).unwrap();
         assert!(
             String::from_utf8(authorized)

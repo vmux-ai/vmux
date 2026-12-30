@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use serde_json::json;
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId, ProcessInfo, ServiceMessage};
 use vmux_transport::service::ServiceConnection;
 
@@ -18,7 +19,7 @@ impl IntoFuture for DaemonConnect {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-            tokio::time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
+            time::timeout(Duration::from_secs(15), ServiceConnection::connect(&socket))
                 .await
                 .map_err(|_| "timed out connecting to vmux_service".to_string())?
                 .map_err(|error| format!("cannot connect to vmux_service: {error}"))
@@ -41,12 +42,12 @@ impl IntoFuture for DaemonProcessList {
             }
             .await?;
             let timeout = Duration::from_secs(15);
-            tokio::time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
+            time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
                 .await
                 .map_err(|_| "timed out sending ListProcesses".to_string())?
                 .map_err(|error| format!("cannot send ListProcesses: {error}"))?;
             loop {
-                let msg = tokio::time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, conn.recv())
                     .await
                     .map_err(|_| "timed out waiting for daemon session list".to_string())?
                     .map_err(|error| format!("cannot read daemon session list: {error}"))?
@@ -78,12 +79,12 @@ impl IntoFuture for DaemonProcessCreate {
             }
             .await?;
             let timeout = Duration::from_secs(15);
-            tokio::time::timeout(timeout, conn.send(&self.request))
+            time::timeout(timeout, conn.send(&self.request))
                 .await
                 .map_err(|_| "timed out sending CreateProcess".to_string())?
                 .map_err(|error| format!("cannot send CreateProcess: {error}"))?;
             let pid = loop {
-                let msg = tokio::time::timeout(timeout, conn.recv())
+                let msg = time::timeout(timeout, conn.recv())
                     .await
                     .map_err(|_| "timed out waiting for ProcessCreated".to_string())?
                     .map_err(|error| format!("cannot read ProcessCreated: {error}"))?
@@ -107,7 +108,7 @@ impl IntoFuture for DaemonProcessCreate {
                 })
                 .await;
             let _ = conn.send(&ClientMessage::ListProcesses).await;
-            let _ = tokio::time::timeout(Duration::from_secs(2), conn.recv()).await;
+            let _ = time::timeout(Duration::from_secs(2), conn.recv()).await;
             Ok(pid)
         })
     }

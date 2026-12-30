@@ -1,10 +1,13 @@
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
 use std::future::IntoFuture;
 use std::sync::Arc;
+use std::task::{Wake as TaskWake, Waker};
 use std::time::Instant;
-use tokio::net::UnixListener;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
+use vmux_api::control::ControlCredentialSet;
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::TokioTask;
 use vmux_process::{Runtime, RuntimeHandle, Service};
@@ -17,6 +20,7 @@ use crate::remote::authorization::{
     AuthorizationAuthorityBundle, RemoteAuthorizationStore, RemoteAuthorizations,
 };
 use crate::remote::client_operation::ClientOperations;
+use crate::remote::server::ObservationSource;
 use crate::wake::ServiceWake;
 use connection::{Connection, ConnectionRuntime};
 use listener::Listener as ListenerDriver;
@@ -46,7 +50,7 @@ struct Launch;
 struct StartedAt(Instant);
 
 #[derive(Component)]
-struct ConnectionInbox(mpsc::UnboundedReceiver<tokio::net::UnixStream>);
+struct ConnectionInbox(mpsc::UnboundedReceiver<UnixStream>);
 
 #[derive(Component, Clone)]
 struct Shutdown(mpsc::Sender<()>);
@@ -78,7 +82,7 @@ impl Plugin for ServiceDaemonPlugin {
             Update,
             reap_clients
                 .after(dispatch_clients)
-                .after(vmux_api::control::ControlCredentialSet),
+                .after(ControlCredentialSet),
         );
     }
 }
@@ -219,7 +223,7 @@ fn dispatch_clients(
         ),
         With<Daemon>,
     >,
-    observations: Query<&crate::remote::server::ObservationSource>,
+    observations: Query<&ObservationSource>,
     mut commands: Commands,
 ) {
     for (entity, parent, peer, mut pending, admitted) in &mut clients {
@@ -270,7 +274,7 @@ fn dispatch_clients(
 
 struct DaemonWaker(mpsc::UnboundedSender<()>);
 
-impl std::task::Wake for DaemonWaker {
+impl TaskWake for DaemonWaker {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }
@@ -289,7 +293,7 @@ fn reap_clients(
         let waker = wakes
             .get(parent.parent())
             .ok()
-            .map(|wake| std::task::Waker::from(Arc::new(DaemonWaker(wake.0.clone()))));
+            .map(|wake| Waker::from(Arc::new(DaemonWaker(wake.0.clone()))));
         let finished = match waker.as_ref() {
             Some(waker) => task.poll_outcome(waker).is_some(),
             None => task.is_finished(),

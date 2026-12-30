@@ -3,20 +3,29 @@ use std::path::Path;
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::agent::SwapStackSession;
-use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
+use vmux_contract::agent::{AgentSessionRoot, SwapStackSession};
+use vmux_contract::launcher::{HostsLauncher, StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree};
 use vmux_contract::session::event::ChatRetrySession;
+use vmux_contract::session::preferences::RetryPreferences;
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
-use vmux_contract::session::surface::{ImportedConversation, SessionManagerView, SessionView};
-use vmux_contract::session::{AgentId, Cleanup, PromptQueue, Route, Session, SessionId};
+use vmux_contract::session::surface::{
+    HandoffEventBatch, ImportedConversation, SessionManagerView, SessionView,
+};
+use vmux_contract::session::{
+    AgentId, AgentTurnMeta, Cleanup, PromptQueue, Route, RunState, Session, SessionId,
+};
 use vmux_contract::space::RepositoryNeedsWorktree;
+use vmux_contract::team;
 use vmux_contract::{PageOpenDeferred, PageOpenError, PageOpenHandled};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     Cwd, EntityTarget, PageMetadata, PageOpenSet, UiIpcEventPlugin, UiState, UiStateWriter,
 };
+use vmux_git::worktree::CheckoutInfo;
 
 pub(super) use self::transition::InlineTransitionSnapshot;
+use super::acp::installed::InstalledSet;
 use super::acp::registry::RegistryAgent;
 use super::attach::AcpAgentAttachment;
 use crate::AcpSessionId;
@@ -60,7 +69,7 @@ pub(super) struct NavigationPlugin;
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<vmux_git::Runtime>()
-            .add_message::<vmux_contract::session::preferences::RetryPreferences>()
+            .add_message::<RetryPreferences>()
             .add_observer(cleanup)
             .add_plugins((
                 UiIpcEventPlugin::<(ChatRetrySession,)>::default(),
@@ -79,7 +88,7 @@ impl Plugin for NavigationPlugin {
                 )
                     .chain()
                     .in_set(PageOpenSet::HandleKnownPages)
-                    .after(super::acp::installed::InstalledSet)
+                    .after(InstalledSet)
                     .after(vmux_ecs::LayoutSet::PrewarmPageOpen),
             )
             .configure_sets(
@@ -139,12 +148,8 @@ fn start_workspace_checks(
                     .map(Path::new)
                     .and_then(|path| path.canonicalize().ok())
                     .as_deref()
-                    .is_some_and(vmux_git::worktree::CheckoutInfo::is_linked);
-                !linked
-                    && vmux_git::worktree::CheckoutInfo::try_from(Path::new(
-                        &worker_request.project_dir,
-                    ))
-                    .is_ok()
+                    .is_some_and(CheckoutInfo::is_linked);
+                !linked && CheckoutInfo::try_from(Path::new(&worker_request.project_dir)).is_ok()
             })
             .ok()
         else {
@@ -257,14 +262,14 @@ fn discard_stale_inline_transitions(
             entity.remove::<StartInlineTransitionView>();
         }
         if snapshot.hosts_launcher {
-            entity.insert(vmux_contract::launcher::HostsLauncher);
+            entity.insert(HostsLauncher);
         } else {
-            entity.remove::<vmux_contract::launcher::HostsLauncher>();
+            entity.remove::<HostsLauncher>();
         }
         if snapshot.page_ready {
-            entity.insert(vmux_ecs::page::PageReady);
+            entity.insert(PageReady);
         } else {
-            entity.remove::<vmux_ecs::page::PageReady>();
+            entity.remove::<PageReady>();
         }
         entity.remove::<(PreparingAgentChatView, InlineTransitionSnapshot)>();
     }
@@ -320,14 +325,14 @@ fn swap(
             AcpSpawnQueued,
             AcpSessionConfigState,
             ErrorSurfaced,
-            vmux_contract::session::RunState,
-            vmux_contract::session::AgentTurnMeta,
+            RunState,
+            AgentTurnMeta,
             ImportedConversation,
             super::handoff::HandoffSaved,
             super::handoff::PendingHandoff,
-            vmux_contract::agent::AgentSessionRoot,
-            vmux_contract::team::Agent,
-            vmux_contract::team::Profile,
+            AgentSessionRoot,
+            team::Agent,
+            team::Profile,
         )>();
         let cwd = if ev.cwd.as_os_str().is_empty() {
             cwd.0.clone()
@@ -367,10 +372,7 @@ fn swap(
         ));
         if let Some((imported, messages, pending)) = imported {
             commands.entity(session_entity).insert((imported, pending));
-            for event in
-                vmux_contract::session::surface::HandoffEventBatch::from((session_entity, messages))
-                    .0
-            {
+            for event in HandoffEventBatch::from((session_entity, messages)).0 {
                 commands.spawn(event);
             }
         }
@@ -391,14 +393,14 @@ fn cleanup(
         AcpSpawnQueued,
         AcpSessionConfigState,
         ErrorSurfaced,
-        vmux_contract::session::RunState,
-        vmux_contract::session::AgentTurnMeta,
+        RunState,
+        AgentTurnMeta,
         ImportedConversation,
         super::handoff::HandoffSaved,
         super::handoff::PendingHandoff,
-        vmux_contract::agent::AgentSessionRoot,
-        vmux_contract::team::Agent,
-        vmux_contract::team::Profile,
+        AgentSessionRoot,
+        team::Agent,
+        team::Profile,
         PromptQueue,
     )>();
     for (stack, target) in &stacks {

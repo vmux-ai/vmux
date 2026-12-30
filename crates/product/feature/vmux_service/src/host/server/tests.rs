@@ -1,12 +1,33 @@
-use super::*;
+#[cfg(target_os = "macos")]
+use std::env;
+use std::fs;
+use std::path::Path;
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::process;
+use std::sync::mpsc as std_mpsc;
+use std::thread;
+use std::time::Duration;
 
-use crate::platform::{
-    ProcessKilled, TestProcessAlive, TestProcessIdentity, TestProcessStateLabel,
-};
+use rkyv::rancor;
+use tokio::io::AsyncWriteExt;
+#[cfg(target_os = "macos")]
+use tokio::runtime::Handle;
+#[cfg(target_os = "macos")]
+use tokio::sync::oneshot;
+use tokio::task::JoinSet;
+use tokio::time;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
+use vmux_flag::clock::ClockPlugin;
 use vmux_process::Service;
 use vmux_test::TempDir;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolHandle};
+
+use super::*;
+use crate::platform::{
+    ProcessKilled, TestProcessAlive, TestProcessIdentity, TestProcessStateLabel,
+};
 
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -16,31 +37,31 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = if trusted {
-            std::env::current_exe().unwrap()
+            env::current_exe().unwrap()
         } else {
-            std::path::PathBuf::from("/bin/ls")
+            PathBuf::from("/bin/ls")
         };
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, mut exited) = mpsc::channel(1);
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
+            (vmux_flag::RuntimePlugin, ClockPlugin),
             ServiceDaemonPlugin,
         ));
         app.world_mut().spawn((
             Daemon,
             SocketListener(Some(listener)),
             ExitSignal(exit),
-            Executor(tokio::runtime::Handle::current()),
+            Executor(Handle::current()),
             Wake(wake),
             TrustedDesktop::for_binary(&binary).unwrap(),
         ));
         app.update();
-        let (release, held) = tokio::sync::oneshot::channel();
+        let (release, held) = oneshot::channel();
         let path = socket.clone();
         let client = tokio::spawn(async move {
-            let stream = tokio::net::UnixStream::connect(path).await.unwrap();
+            let stream = UnixStream::connect(path).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
             ServiceCodec::default()
                 .write_client(&mut writer, &ClientMessage::Status)
@@ -54,7 +75,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
             let _ = held.await;
             response
         });
-        let until = Instant::now() + std::time::Duration::from_secs(5);
+        let until = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             let world = app.world_mut();
@@ -63,7 +84,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 .single(world)
             {
                 assert_eq!(peer.0.uid(), EffectiveUid::from(()).0);
-                assert_eq!(peer.0.pid(), Some(std::process::id()));
+                assert_eq!(peer.0.pid(), Some(process::id()));
                 assert_eq!(peer.0.verified_code(), trusted);
                 assert_eq!(admitted, trusted);
                 break;
@@ -72,13 +93,13 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 Instant::now() < until,
                 "native peer facts were not materialized"
             );
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         release.send(()).unwrap();
         while !client.is_finished() {
             app.update();
             assert!(Instant::now() < until, "legacy Status did not complete");
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         assert!(matches!(
             client.await.unwrap(),
@@ -88,7 +109,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
             }
         ));
         let shutdown = tokio::spawn(async move {
-            let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+            let stream = UnixStream::connect(socket).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
             ServiceCodec::default()
                 .write_client(&mut writer, &ClientMessage::Shutdown)
@@ -99,7 +120,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 .await
                 .unwrap()
         });
-        let until = Instant::now() + std::time::Duration::from_secs(5);
+        let until = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             if exited.try_recv().is_ok() && shutdown.is_finished() {
@@ -118,7 +139,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 Instant::now() < until,
                 "owned local peer fixture did not shut down"
             );
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         assert!(
             matches!(shutdown.await.unwrap(), Some(ServiceMessage::ProcessList { processes }) if processes.is_empty())
@@ -127,16 +148,16 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
 }
 
 struct ProcessAppThread {
-    stop: Option<std::sync::mpsc::Sender<()>>,
-    handle: Option<std::thread::JoinHandle<()>>,
+    stop: Option<std_mpsc::Sender<()>>,
+    handle: Option<thread::JoinHandle<()>>,
 }
 
 #[cfg(test)]
 impl ProcessAppThread {
     fn start(wake: mpsc::UnboundedSender<()>) -> (Self, Runtime) {
         let (processes, runtime) = Runtime::new(wake);
-        let (stop, stopped) = std::sync::mpsc::channel();
-        let handle = std::thread::spawn(move || {
+        let (stop, stopped) = std_mpsc::channel();
+        let handle = thread::spawn(move || {
             let mut app = App::new();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -146,9 +167,9 @@ impl ProcessAppThread {
                 .spawn((Name::new("vmux process runtime"), runtime));
             loop {
                 app.update();
-                match stopped.recv_timeout(std::time::Duration::from_millis(1)) {
-                    Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                match stopped.recv_timeout(Duration::from_millis(1)) {
+                    Ok(()) | Err(std_mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std_mpsc::RecvTimeoutError::Timeout) => {}
                 }
             }
         });
@@ -190,7 +211,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let listener = tokio::spawn(
         ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),
     );
-    let mut clients = tokio::task::JoinSet::new();
+    let mut clients = JoinSet::new();
     loop {
         tokio::select! {
             Some(stream) = connection_inbox.recv() => {
@@ -207,20 +228,20 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
 async fn shutdown_message_breaks_run_server() {
     let dir = TempDir::new("vmux-svc-shutdown").unwrap();
     let sock = dir.join("test.sock");
-    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
     let server = tokio::spawn(run_test_server(listener, wake_tx));
 
-    let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let stream = UnixStream::connect(&sock).await.unwrap();
     let (_r, mut w) = stream.into_split();
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&ClientMessage::Shutdown).expect("serialize");
+    let bytes = rkyv::to_bytes::<rancor::Error>(&ClientMessage::Shutdown).expect("serialize");
     ServiceCodec::default()
         .write_raw(&mut w, &bytes)
         .await
         .expect("write shutdown");
 
-    let res = tokio::time::timeout(std::time::Duration::from_secs(3), server).await;
+    let res = time::timeout(Duration::from_secs(3), server).await;
     assert!(res.is_ok(), "run_server did not exit after Shutdown");
 }
 
@@ -236,15 +257,15 @@ fn proc_state_label(pid: u32) -> String {
     TestProcessStateLabel::from(pid).0
 }
 
-async fn await_child_pid(pidfile: &std::path::Path) -> Option<u32> {
+async fn await_child_pid(pidfile: &Path) -> Option<u32> {
     for _ in 0..200 {
-        if let Ok(s) = std::fs::read_to_string(pidfile)
+        if let Ok(s) = fs::read_to_string(pidfile)
             && let Ok(pid) = s.trim().parse::<u32>()
             && pid > 0
         {
             return Some(pid);
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        time::sleep(Duration::from_millis(25)).await;
     }
     None
 }
@@ -254,12 +275,12 @@ async fn client_disconnect_reaps_created_processes() {
     let dir = TempDir::new("vmux-svc-reap").unwrap();
     let sock = dir.join("reap.sock");
     let pidfile = dir.join("child.pid");
-    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
     let server = tokio::spawn(run_test_server(listener, wake_tx));
 
-    let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let stream = UnixStream::connect(&sock).await.unwrap();
     let (r, mut w) = stream.into_split();
 
     let create = ClientMessage::CreateProcess {
@@ -276,7 +297,7 @@ async fn client_disconnect_reaps_created_processes() {
         persistent: false,
         history_limit: None,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
+    let bytes = rkyv::to_bytes::<rancor::Error>(&create).expect("serialize");
     ServiceCodec::default()
         .write_raw(&mut w, &bytes)
         .await
@@ -294,9 +315,9 @@ async fn client_disconnect_reaps_created_processes() {
     drop(w);
     drop(r);
 
-    let reaped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let reaped = time::timeout(Duration::from_secs(5), async {
         while process_alive(pid, &identity) {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
@@ -317,12 +338,12 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
     let dir = TempDir::new("vmux-svc-torn").unwrap();
     let sock = dir.join("torn.sock");
     let pidfile = dir.join("child.pid");
-    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
     let server = tokio::spawn(run_test_server(listener, wake_tx));
 
-    let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let stream = UnixStream::connect(&sock).await.unwrap();
     let (r, mut w) = stream.into_split();
 
     let create = ClientMessage::CreateProcess {
@@ -339,7 +360,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         persistent: false,
         history_limit: None,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
+    let bytes = rkyv::to_bytes::<rancor::Error>(&create).expect("serialize");
     ServiceCodec::default()
         .write_raw(&mut w, &bytes)
         .await
@@ -350,18 +371,18 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         .expect("child process should report its pid");
     let identity = proc_identity(pid);
 
-    tokio::io::AsyncWriteExt::write_all(&mut w, &1024u32.to_le_bytes())
+    w.write_all(&1024u32.to_le_bytes())
         .await
         .expect("write prefix");
-    tokio::io::AsyncWriteExt::write_all(&mut w, b"only a few bytes")
+    w.write_all(b"only a few bytes")
         .await
         .expect("write partial body");
     drop(w);
     drop(r);
 
-    let reaped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let reaped = time::timeout(Duration::from_secs(5), async {
         while process_alive(pid, &identity) {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
@@ -383,7 +404,7 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_flag::RuntimePlugin,
-        vmux_flag::clock::ClockPlugin,
+        ClockPlugin,
         ServiceDaemonPlugin,
     ));
     app.update();
@@ -394,14 +415,14 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
     let dir = TempDir::new("vmux-svc-persist").unwrap();
     let sock = dir.join("persist.sock");
     let pidfile = dir.join("child.pid");
-    let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+    let listener = UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
     let server = tokio::spawn(run_test_server(listener, wake_tx));
 
     let process_id = ProcessId::default();
     {
-        let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+        let stream = UnixStream::connect(&sock).await.unwrap();
         let (mut r, mut w) = stream.into_split();
         let create = ClientMessage::CreateProcess {
             process_id,
@@ -436,13 +457,13 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
         .expect("child process should report its pid");
     let identity = proc_identity(pid);
 
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    time::sleep(Duration::from_millis(200)).await;
     assert!(
         process_alive(pid, &identity),
         "persistent child pid {pid} must survive client disconnect"
     );
 
-    let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
+    let stream = UnixStream::connect(&sock).await.unwrap();
     let (mut r, mut w) = stream.into_split();
     ServiceCodec::default()
         .write_client(&mut w, &ClientMessage::ListProcesses)
@@ -467,9 +488,9 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
         .write_client(&mut w, &ClientMessage::KillProcess { process_id })
         .await
         .expect("write kill");
-    let reaped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let reaped = time::timeout(Duration::from_secs(5), async {
         while process_alive(pid, &identity) {
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            time::sleep(Duration::from_millis(50)).await;
         }
     })
     .await;
