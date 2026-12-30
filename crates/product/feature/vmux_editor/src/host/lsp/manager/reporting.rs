@@ -54,50 +54,48 @@ impl Plugin for DiagnosticsPlugin {
     }
 }
 
+#[cfg(test)]
 pub(super) struct LspDiagnosticsMapper<'a>(pub(super) &'a [lsp_types::Diagnostic]);
 
+#[cfg(test)]
 impl LspDiagnosticsMapper<'_> {
-    #[cfg(test)]
     pub(super) fn map_lines(self, lines: &[FileLine]) -> Vec<FileDiagnostic> {
-        self.map(|line| {
-            lines
-                .get(line as usize)
-                .map(LspLine::from_file_line)
-                .unwrap_or_default()
-        })
-    }
-
-    fn map(self, line_text: impl Fn(u32) -> LspLine) -> Vec<FileDiagnostic> {
         self.0
             .iter()
             .map(|diagnostic| {
                 let line = diagnostic.range.start.line;
-                let text = line_text(line);
+                let text = lines
+                    .get(line as usize)
+                    .map(LspLine::from_file_line)
+                    .unwrap_or_default();
                 let start_col = text.char_col(diagnostic.range.start.character);
                 let end_col = if diagnostic.range.end.line == line {
                     text.char_col(diagnostic.range.end.character).max(start_col)
                 } else {
-                    text.as_str().chars().count() as u32
+                    text.as_ref().chars().count() as u32
+                };
+                let severity = match diagnostic.severity {
+                    Some(value) if value == lsp_types::DiagnosticSeverity::ERROR => {
+                        DiagSeverity::Error
+                    }
+                    Some(value) if value == lsp_types::DiagnosticSeverity::WARNING => {
+                        DiagSeverity::Warning
+                    }
+                    Some(value) if value == lsp_types::DiagnosticSeverity::HINT => {
+                        DiagSeverity::Hint
+                    }
+                    _ => DiagSeverity::Info,
                 };
                 FileDiagnostic {
                     line,
                     start_col,
                     end_col,
-                    severity: Self::severity(diagnostic.severity),
+                    severity,
                     message: diagnostic.message.clone(),
                     source: diagnostic.source.clone(),
                 }
             })
             .collect()
-    }
-
-    fn severity(severity: Option<lsp_types::DiagnosticSeverity>) -> DiagSeverity {
-        match severity {
-            Some(value) if value == lsp_types::DiagnosticSeverity::ERROR => DiagSeverity::Error,
-            Some(value) if value == lsp_types::DiagnosticSeverity::WARNING => DiagSeverity::Warning,
-            Some(value) if value == lsp_types::DiagnosticSeverity::HINT => DiagSeverity::Hint,
-            _ => DiagSeverity::Info,
-        }
     }
 }
 
@@ -192,8 +190,40 @@ fn drain_diagnostics(
         {
             continue;
         }
-        let mapped = LspDiagnosticsMapper(&diagnostics.0)
-            .map(|line| LspLine::from_rope(&editor.core.buffer.rope, line));
+        let mapped = diagnostics
+            .0
+            .iter()
+            .map(|diagnostic| {
+                let line = diagnostic.range.start.line;
+                let text = LspLine::from_rope(&editor.core.buffer.rope, line);
+                let start_col = text.char_col(diagnostic.range.start.character);
+                let end_col = if diagnostic.range.end.line == line {
+                    text.char_col(diagnostic.range.end.character).max(start_col)
+                } else {
+                    text.as_ref().chars().count() as u32
+                };
+                let severity = match diagnostic.severity {
+                    Some(value) if value == lsp_types::DiagnosticSeverity::ERROR => {
+                        DiagSeverity::Error
+                    }
+                    Some(value) if value == lsp_types::DiagnosticSeverity::WARNING => {
+                        DiagSeverity::Warning
+                    }
+                    Some(value) if value == lsp_types::DiagnosticSeverity::HINT => {
+                        DiagSeverity::Hint
+                    }
+                    _ => DiagSeverity::Info,
+                };
+                FileDiagnostic {
+                    line,
+                    start_col,
+                    end_col,
+                    severity,
+                    message: diagnostic.message.clone(),
+                    source: diagnostic.source.clone(),
+                }
+            })
+            .collect();
         commands.entity(owner).insert(LspDiagnostics {
             mapped,
             source: Some(source),

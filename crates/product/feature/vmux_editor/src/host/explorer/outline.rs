@@ -28,8 +28,8 @@ impl Plugin for OutlinePlugin {
 
 pub(crate) struct OutlineRows(Vec<OutlineRow>);
 
-impl OutlineRows {
-    pub(crate) fn from_markdown(text: &str) -> Self {
+impl From<&str> for OutlineRows {
+    fn from(text: &str) -> Self {
         let document = vmux_markdown::Parser::parse_document(text);
         let mut rows = Vec::with_capacity(document.headings.len());
         for heading in document.headings {
@@ -43,68 +43,58 @@ impl OutlineRows {
         }
         Self(rows)
     }
+}
 
-    pub(crate) fn from_lsp(value: &serde_json::Value) -> Self {
+impl From<&serde_json::Value> for OutlineRows {
+    fn from(value: &serde_json::Value) -> Self {
         let mut rows = Vec::new();
-        if let Some(items) = value.as_array() {
-            for item in items {
-                Self::push_lsp(item, 0, &mut rows);
+        let Some(items) = value.as_array() else {
+            return Self(rows);
+        };
+        let mut stack: Vec<(&serde_json::Value, u16)> =
+            items.iter().rev().map(|item| (item, 0u16)).collect();
+        while let Some((item, depth)) = stack.pop() {
+            let name = item
+                .get("name")
+                .and_then(|value| value.as_str())
+                .unwrap_or("")
+                .to_string();
+            if name.is_empty() {
+                continue;
             }
-        }
-        Self(rows)
-    }
-
-    fn push_lsp(item: &serde_json::Value, depth: u16, rows: &mut Vec<OutlineRow>) {
-        let name = item
-            .get("name")
-            .and_then(|value| value.as_str())
-            .unwrap_or("")
-            .to_string();
-        if name.is_empty() {
-            return;
-        }
-        let kind = item
-            .get("kind")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(0) as u8;
-        let (line, end_line) = Self::symbol_span(item);
-        rows.push(OutlineRow {
-            name,
-            kind,
-            line,
-            end_line,
-            depth,
-        });
-        if let Some(children) = item.get("children").and_then(|value| value.as_array()) {
-            for child in children {
-                Self::push_lsp(child, depth + 1, rows);
-            }
-        }
-    }
-
-    fn symbol_span(item: &serde_json::Value) -> (u32, u32) {
-        let line = Self::pick_line(
-            item,
-            &[
+            let kind = item
+                .get("kind")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(0) as u8;
+            let line = [
                 "/selectionRange/start/line",
                 "/range/start/line",
                 "/location/range/start/line",
-            ],
-        )
-        .unwrap_or(0);
-        let end_line = Self::pick_line(item, &["/range/end/line", "/location/range/end/line"])
-            .filter(|end_line| *end_line >= line)
-            .unwrap_or(OutlineRow::OPEN_END);
-        (line, end_line)
-    }
-
-    fn pick_line(item: &serde_json::Value, paths: &[&str]) -> Option<u32> {
-        for path in paths {
-            if let Some(found) = item.pointer(path).and_then(|value| value.as_u64()) {
-                return Some(found as u32);
+            ]
+            .into_iter()
+            .find_map(|path| item.pointer(path).and_then(|value| value.as_u64()))
+            .map(|value| value as u32)
+            .unwrap_or(0);
+            let end_line = ["/range/end/line", "/location/range/end/line"]
+                .into_iter()
+                .find_map(|path| item.pointer(path).and_then(|value| value.as_u64()))
+                .map(|value| value as u32)
+                .filter(|end_line| *end_line >= line)
+                .unwrap_or(OutlineRow::OPEN_END);
+            rows.push(OutlineRow {
+                name,
+                kind,
+                line,
+                end_line,
+                depth,
+            });
+            if let Some(children) = item.get("children").and_then(|value| value.as_array()) {
+                for child in children.iter().rev() {
+                    stack.push((child, depth + 1));
+                }
             }
         }
-        None
+        Self(rows)
     }
 }
 
@@ -137,8 +127,8 @@ fn emit_markdown(
         {
             continue;
         }
-        let items = Vec::from(OutlineRows::from_markdown(
-            &edit.core.buffer.rope.to_string(),
+        let items = Vec::from(OutlineRows::from(
+            edit.core.buffer.rope.to_string().as_str(),
         ));
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
@@ -299,7 +289,7 @@ mod tests {
     #[test]
     fn markdown_outline_tracks_heading_ranges() {
         let markdown = "# One\na\n## Sub\nb\n## Sub2\nc\n# Two\nd\n";
-        let rows = Vec::from(OutlineRows::from_markdown(markdown));
+        let rows = Vec::from(OutlineRows::from(markdown));
         let actual = rows
             .into_iter()
             .map(|row| (row.name, row.line, row.end_line))
@@ -317,9 +307,7 @@ mod tests {
 
     #[test]
     fn markdown_outline_ignores_fenced_headings() {
-        let rows = Vec::from(OutlineRows::from_markdown(
-            "# Real\n```\n# Fake\n```\n## After\n",
-        ));
+        let rows = Vec::from(OutlineRows::from("# Real\n```\n# Fake\n```\n## After\n"));
         let names = rows.into_iter().map(|row| row.name).collect::<Vec<_>>();
         assert_eq!(names, vec!["Real".to_string(), "After".to_string()]);
     }
@@ -337,7 +325,7 @@ mod tests {
                 ]
             }
         ]);
-        let rows = Vec::from(OutlineRows::from_lsp(&value));
+        let rows = Vec::from(OutlineRows::from(&value));
         let actual = rows
             .iter()
             .map(|row| {
@@ -366,7 +354,7 @@ mod tests {
                 "selectionRange": { "start": { "line": 3 } }
             }
         ]);
-        let rows = Vec::from(OutlineRows::from_lsp(&value));
+        let rows = Vec::from(OutlineRows::from(&value));
         assert_eq!(rows[0].line, 3);
         assert_eq!(rows[0].end_line, OutlineRow::OPEN_END);
     }

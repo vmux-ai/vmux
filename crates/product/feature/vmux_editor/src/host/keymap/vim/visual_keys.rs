@@ -67,10 +67,12 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionKey {
     }
 }
 
-impl VimInput<'_> {
-    pub(super) fn visual_op(&mut self, operator: Operator) -> Vec<EditCommand> {
-        self.mode = EditMode::Normal;
-        let cmd = self.op(operator, Target::Selection);
-        vec![cmd, EditCommand::SetMode(EditMode::Normal)]
+pub(super) struct VisualOp(pub(super) Vec<EditCommand>);
+
+impl From<(&mut VimInput<'_>, Operator)> for VisualOp {
+    fn from((input, operator): (&mut VimInput<'_>, Operator)) -> Self {
+        input.mode = EditMode::Normal;
+        let cmd = input.op(operator, Target::Selection);
+        Self(vec![cmd, EditCommand::SetMode(EditMode::Normal)])
     }
 }

@@ -26,8 +26,10 @@ pub(crate) struct HighlightedFile {
     pub encoding: FileEncoding,
 }
 
-impl HighlightedFile {
-    pub(crate) fn load(path: &Path, dark: bool) -> Result<Self, LoadError> {
+impl TryFrom<(&Path, bool)> for HighlightedFile {
+    type Error = LoadError;
+
+    fn try_from((path, dark): (&Path, bool)) -> Result<Self, Self::Error> {
         let bytes = match BoundedRegularFile::try_from((path, Highlighter::MAX_VIEW_BYTES))
             .map(|file| file.0)
         {
@@ -54,33 +56,40 @@ impl HighlightedFile {
         let Ok(decoded) = crate::encoding::DecodedText::try_from(bytes.as_slice()) else {
             return Err(LoadError::Binary);
         };
-        let mut out = match bytes.len() as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
-            true => Self::plain(&decoded.text, dark),
-            false => Highlighter::highlight(&decoded.text, path, dark),
+        let mut out = if bytes.len() as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
+            let theme = Highlighter::theme(dark);
+            let fg = Highlighter::foreground(theme, dark);
+            let mut lines = Vec::new();
+            for (idx, line) in LinesWithEndings::from(decoded.text.as_str()).enumerate() {
+                lines.push(FileLine {
+                    line_no: idx as u32,
+                    fold: FoldGutter::None,
+                    indent_levels: 0,
+                    spans: vec![StyledSpan {
+                        text: line.trim_end_matches(['\n', '\r']).to_string(),
+                        fg,
+                        bold: false,
+                        italic: false,
+                    }],
+                });
+            }
+            Self {
+                lines,
+                encoding: FileEncoding::Utf8,
+            }
+        } else {
+            Self::from((decoded.text.as_str(), path, dark))
         };
         out.encoding = decoded.encoding;
         Ok(out)
     }
+}
 
-    fn plain(content: &str, dark: bool) -> Self {
-        let theme = Highlighter::theme(dark);
-        let fg = Highlighter::foreground(theme, dark);
-        let mut lines = Vec::new();
-        for (idx, line) in LinesWithEndings::from(content).enumerate() {
-            lines.push(FileLine {
-                line_no: idx as u32,
-                fold: FoldGutter::None,
-                indent_levels: 0,
-                spans: vec![StyledSpan {
-                    text: line.trim_end_matches(['\n', '\r']).to_string(),
-                    fg,
-                    bold: false,
-                    italic: false,
-                }],
-            });
-        }
+impl From<(&str, &Path, bool)> for HighlightedFile {
+    fn from((content, path, dark): (&str, &Path, bool)) -> Self {
         Self {
-            lines,
+            lines: RenderedLines::from((Highlighter { dark }, Highlighter::syntax(path), content))
+                .0,
             encoding: FileEncoding::Utf8,
         }
     }
@@ -142,38 +151,48 @@ impl Highlighter {
             italic: span.italic,
         }
     }
+}
 
-    pub(crate) fn snippet(code: &str, lang_token: &str, dark: bool) -> Vec<FileLine> {
-        Self { dark }.render_lines(ResolvedGrammar::from(lang_token).0, code)
+pub(crate) struct HighlightedSnippet(pub(crate) Vec<FileLine>);
+
+impl From<(&str, &str, bool)> for HighlightedSnippet {
+    fn from((code, lang_token, dark): (&str, &str, bool)) -> Self {
+        Self(
+            RenderedLines::from((
+                Highlighter { dark },
+                ResolvedGrammar::from(lang_token).0,
+                code,
+            ))
+            .0,
+        )
     }
+}
 
-    pub(crate) fn highlight(content: &str, path: &Path, dark: bool) -> HighlightedFile {
-        HighlightedFile {
-            lines: Self { dark }.render_lines(Self::syntax(path), content),
-            encoding: FileEncoding::Utf8,
-        }
-    }
+struct RenderedLines(Vec<FileLine>);
 
-    fn render_lines(&self, syntax: &'static SyntaxReference, content: &str) -> Vec<FileLine> {
-        HighlightedLines::from((syntax, content, self.dark))
-            .0
-            .into_iter()
-            .enumerate()
-            .map(|(index, line)| FileLine {
-                line_no: index as u32,
-                fold: FoldGutter::None,
-                indent_levels: 0,
-                spans: line
-                    .into_iter()
-                    .map(|span| StyledSpan {
-                        text: span.text,
-                        fg: span.fg,
-                        bold: span.bold,
-                        italic: span.italic,
-                    })
-                    .collect(),
-            })
-            .collect()
+impl From<(Highlighter, &'static SyntaxReference, &str)> for RenderedLines {
+    fn from((highlighter, syntax, content): (Highlighter, &'static SyntaxReference, &str)) -> Self {
+        Self(
+            HighlightedLines::from((syntax, content, highlighter.dark))
+                .0
+                .into_iter()
+                .enumerate()
+                .map(|(index, line)| FileLine {
+                    line_no: index as u32,
+                    fold: FoldGutter::None,
+                    indent_levels: 0,
+                    spans: line
+                        .into_iter()
+                        .map(|span| StyledSpan {
+                            text: span.text,
+                            fg: span.fg,
+                            bold: span.bold,
+                            italic: span.italic,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        )
     }
 }
 
@@ -183,7 +202,7 @@ mod tests {
 
     #[test]
     fn highlights_rust_keywords_distinctly() {
-        let out = Highlighter::highlight("fn main() {}\n", Path::new("a.rs"), true);
+        let out = HighlightedFile::from(("fn main() {}\n", Path::new("a.rs"), true));
         assert_eq!(Highlighter::syntax(Path::new("a.rs")).name, "Rust");
         assert_eq!(out.lines.len(), 1);
         assert_eq!(out.lines[0].line_no, 0);
@@ -200,7 +219,7 @@ mod tests {
     #[test]
     fn recognizes_toml() {
         let out =
-            Highlighter::highlight("[package]\nname = \"x\"\n", Path::new("Cargo.toml"), true);
+            HighlightedFile::from(("[package]\nname = \"x\"\n", Path::new("Cargo.toml"), true));
         assert_eq!(Highlighter::syntax(Path::new("Cargo.toml")).name, "TOML");
         let colors: std::collections::HashSet<_> = out
             .lines
@@ -221,11 +240,11 @@ mod tests {
                 "{file} not recognized"
             );
         }
-        let ron = Highlighter::highlight(
+        let ron = HighlightedFile::from((
             "(\n    version: 1,\n    url: \"https://example.com\",\n)\n",
             Path::new("mcp.ron"),
             false,
-        );
+        ));
         let colors: std::collections::HashSet<_> = ron
             .lines
             .iter()
@@ -239,7 +258,7 @@ mod tests {
 
     #[test]
     fn unknown_extension_is_plaintext_single_span() {
-        let out = Highlighter::highlight("just text\n", Path::new("notes.xyzzy"), true);
+        let out = HighlightedFile::from(("just text\n", Path::new("notes.xyzzy"), true));
         assert_eq!(
             Highlighter::syntax(Path::new("notes.xyzzy")).name,
             "Plain Text"
@@ -249,21 +268,21 @@ mod tests {
 
     #[test]
     fn line_count_matches_input() {
-        let out = Highlighter::highlight("a\nb\nc\n", Path::new("a.txt"), true);
+        let out = HighlightedFile::from(("a\nb\nc\n", Path::new("a.txt"), true));
         assert_eq!(out.lines.len(), 3);
         assert_eq!(out.lines[2].line_no, 2);
     }
 
     #[test]
     fn load_rejects_missing_file() {
-        let err = HighlightedFile::load(Path::new("/no/such/file.rs"), true).unwrap_err();
+        let err = HighlightedFile::try_from((Path::new("/no/such/file.rs"), true)).unwrap_err();
         assert!(err.to_string().contains("/no/such/file.rs"), "got: {err}");
     }
 
     #[test]
     fn load_rejects_directory() {
         let dir = vmux_test::TempDir::new("vmux-ed-hl-dir").unwrap();
-        let err = HighlightedFile::load(dir.path(), true).unwrap_err();
+        let err = HighlightedFile::try_from((dir.path(), true)).unwrap_err();
         assert!(
             err.to_string().to_lowercase().contains("not a file"),
             "got: {err}"
@@ -280,7 +299,7 @@ mod tests {
                 line.repeat(1 + Highlighter::MAX_HIGHLIGHT_BYTES as usize / line.len()),
             )
             .unwrap();
-        let out = HighlightedFile::load(&p, true).unwrap();
+        let out = HighlightedFile::try_from((p.as_path(), true)).unwrap();
         assert_eq!(
             Highlighter::syntax(&p).name,
             "Rust",
@@ -296,7 +315,7 @@ mod tests {
     fn load_reads_and_highlights() {
         let dir = vmux_test::TempDir::new("vmux-ed-hl-read").unwrap();
         let p = dir.write_file("sample.rs", "fn x() {}\n").unwrap();
-        let out = HighlightedFile::load(&p, true).unwrap();
+        let out = HighlightedFile::try_from((p.as_path(), true)).unwrap();
         assert_eq!(Highlighter::syntax(&p).name, "Rust");
         assert_eq!(out.lines.len(), 1);
     }
@@ -308,7 +327,7 @@ mod tests {
         let fifo = dir.join("pipe.rs");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        let err = HighlightedFile::load(&fifo, true).unwrap_err();
+        let err = HighlightedFile::try_from((fifo.as_path(), true)).unwrap_err();
         assert!(err.to_string().contains("not a file"), "got: {err}");
     }
 }

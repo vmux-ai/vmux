@@ -157,11 +157,11 @@ struct AddressHeaderDraft<'a> {
     absolute: &'a str,
 }
 
-impl AddressHeaderDraft<'_> {
-    fn build(&self) -> PageAddress {
-        let knowledge = self.workspace == Some(&vmux_contract::WorkspaceKind::Knowledge)
-            || self.metadata.url.starts_with("vmux://knowledge");
-        let file_url = vmux_path::FileUrl::from_path(&self.view.path, None, None, None);
+impl From<AddressHeaderDraft<'_>> for PageAddress {
+    fn from(draft: AddressHeaderDraft<'_>) -> Self {
+        let knowledge = draft.workspace == Some(&vmux_contract::WorkspaceKind::Knowledge)
+            || draft.metadata.url.starts_with("vmux://knowledge");
+        let file_url = vmux_path::FileUrl::from_path(&draft.view.path, None, None, None);
         let (label_key, icon, nav_url) = if knowledge {
             (
                 "layout-knowledge",
@@ -175,10 +175,10 @@ impl AddressHeaderDraft<'_> {
                 file_url.clone(),
             )
         };
-        let mut result = PageAddress {
-            owner: self.owner.to_bits(),
-            revision: self.revision.0,
-            url: self.metadata.url.clone(),
+        let mut result = Self {
+            owner: draft.owner.to_bits(),
+            revision: draft.revision.0,
+            url: draft.metadata.url.clone(),
             current: AddressOption {
                 label_key: label_key.to_string(),
                 icon: Some(icon),
@@ -193,7 +193,7 @@ impl AddressHeaderDraft<'_> {
             intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) = BuiltGitPageUrl::from(Path::new(&self.source.repo_root)).0 {
+        if let Some(url) = BuiltGitPageUrl::from(Path::new(&draft.source.repo_root)).0 {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
@@ -201,16 +201,16 @@ impl AddressHeaderDraft<'_> {
                 ..Default::default()
             });
         }
-        if let Some((path, repository, checkout, read_only)) = &self.source.checkout
+        if let Some((path, repository, checkout, read_only)) = &draft.source.checkout
             && *read_only
-            && path == self.absolute
+            && path == draft.absolute
         {
             result.checkout = Some(AddressOption {
                 label_key: "git-checkout".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
                 intent: Some(AddressIntent::Checkout {
                     repository: repository.clone(),
-                    branch: self.source.branch.clone(),
+                    branch: draft.source.branch.clone(),
                     checkout: checkout.clone(),
                 }),
                 ..Default::default()
@@ -226,12 +226,16 @@ struct SymbolCrumbs<'a> {
     hidden: bool,
 }
 
-impl SymbolCrumbs<'_> {
-    fn build(&self) -> Vec<AddressCrumb> {
-        let rows = if self.hidden { &[][..] } else { self.outline };
+impl From<SymbolCrumbs<'_>> for Vec<AddressCrumb> {
+    fn from(crumbs: SymbolCrumbs<'_>) -> Self {
+        let rows = if crumbs.hidden {
+            &[][..]
+        } else {
+            crumbs.outline
+        };
         let mut chain: Vec<usize> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !(row.line <= self.line && self.line <= row.end_line) {
+            if !(row.line <= crumbs.line && crumbs.line <= row.end_line) {
                 continue;
             }
             while let Some(&open) = chain.last() {
@@ -291,7 +295,7 @@ fn publish(
     for (entity, source, view, revision, metadata, current, workspace) in &sources {
         let absolute = view.path.to_string_lossy().into_owned();
         let is_dir = source.directory_abs_path.as_deref() == Some(absolute.as_str());
-        let mut next = AddressHeaderDraft {
+        let mut next = PageAddress::from(AddressHeaderDraft {
             owner: entity,
             source,
             view,
@@ -299,8 +303,7 @@ fn publish(
             metadata,
             workspace,
             absolute: absolute.as_str(),
-        }
-        .build();
+        });
         let root = source
             .project_roots
             .iter()
@@ -348,12 +351,11 @@ fn publish(
             && source
                 .view_mode
                 .is_none_or(|mode| mode == FileViewMode::Note);
-        next.symbols = SymbolCrumbs {
+        next.symbols = Vec::from(SymbolCrumbs {
             outline: source.outline.as_slice(),
             line: source.line,
             hidden: reading_note || is_dir,
-        }
-        .build();
+        });
         next.search_active = source.search_active;
         next.search_available = true;
         if current.is_some_and(|current| current.0 == next) {

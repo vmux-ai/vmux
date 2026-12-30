@@ -71,80 +71,94 @@ pub(super) struct LspResponseReady {
 
 pub(super) struct LspResponseDecoder<'a>(pub(super) &'a serde_json::Value);
 
-impl LspResponseDecoder<'_> {
-    pub(super) fn loc_tuple(
-        uri: &lsp_types::Uri,
-        pos: lsp_types::Position,
-    ) -> Option<(PathBuf, u32, u32)> {
-        let path = ServerClient::path_from_uri(uri.as_str())?;
-        Some((path, pos.line, pos.character))
-    }
+struct DecodedLocation(Option<(PathBuf, u32, u32)>);
 
-    pub(super) fn parse_semantic_tokens(
-        self,
-        legend: Option<&SemanticLegend>,
-    ) -> Vec<crate::lsp::semantic::SemanticToken> {
+impl From<(&lsp_types::Uri, lsp_types::Position)> for DecodedLocation {
+    fn from((uri, pos): (&lsp_types::Uri, lsp_types::Position)) -> Self {
+        let Some(path) = ServerClient::path_from_uri(uri.as_str()) else {
+            return Self(None);
+        };
+        Self(Some((path, pos.line, pos.character)))
+    }
+}
+
+struct DecodedSemanticTokens(Vec<crate::lsp::semantic::SemanticToken>);
+
+impl From<(&serde_json::Value, Option<&SemanticLegend>)> for DecodedSemanticTokens {
+    fn from((value, legend): (&serde_json::Value, Option<&SemanticLegend>)) -> Self {
         let (Some(legend), Some(data)) = (
             legend,
-            self.0.pointer("/result/data").and_then(|d| d.as_array()),
+            value.pointer("/result/data").and_then(|d| d.as_array()),
         ) else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let data: Vec<u32> = data
             .iter()
             .filter_map(|n| n.as_u64().and_then(|n| u32::try_from(n).ok()))
             .collect();
-        Vec::from(crate::lsp::semantic::DeltaTokens {
+        Self(Vec::from(crate::lsp::semantic::DeltaTokens {
             legend,
             data: &data,
-        })
+        }))
     }
+}
 
-    pub(super) fn one_document_edit(
-        path: &Path,
-        edits: Vec<lsp_types::TextEdit>,
-    ) -> Option<lsp_types::WorkspaceEdit> {
-        let uri: lsp_types::Uri = LspFileUri::try_from(path).ok()?.0.parse().ok()?;
+struct SingleDocumentEdit(Option<lsp_types::WorkspaceEdit>);
+
+impl From<(&Path, Vec<lsp_types::TextEdit>)> for SingleDocumentEdit {
+    fn from((path, edits): (&Path, Vec<lsp_types::TextEdit>)) -> Self {
+        let Ok(file_uri) = LspFileUri::try_from(path) else {
+            return Self(None);
+        };
+        let Ok(uri) = file_uri.0.parse::<lsp_types::Uri>() else {
+            return Self(None);
+        };
         let text_document = OptionalVersionedTextDocumentIdentifier { uri, version: None };
         let edits = edits.into_iter().map(OneOf::Left).collect();
         let edits = vec![TextDocumentEdit {
             text_document,
             edits,
         }];
-        Some(lsp_types::WorkspaceEdit {
+        Self(Some(lsp_types::WorkspaceEdit {
             document_changes: Some(DocumentChanges::Edits(edits)),
             ..Default::default()
-        })
+        }))
     }
+}
 
-    pub(super) fn parse_definition(self) -> Option<(PathBuf, u32, u32)> {
-        let result = self.0.get("result").filter(|v| !v.is_null())?;
+impl From<LspResponseDecoder<'_>> for Option<(PathBuf, u32, u32)> {
+    fn from(decoder: LspResponseDecoder<'_>) -> Self {
+        let result = decoder.0.get("result").filter(|v| !v.is_null())?;
         match serde_json::from_value::<lsp_types::GotoDefinitionResponse>(result.clone()).ok()? {
-            Scalar(l) => Self::loc_tuple(&l.uri, l.range.start),
+            Scalar(l) => DecodedLocation::from((&l.uri, l.range.start)).0,
             Array(ls) => ls
                 .into_iter()
-                .find_map(|l| Self::loc_tuple(&l.uri, l.range.start)),
+                .find_map(|l| DecodedLocation::from((&l.uri, l.range.start)).0),
             Link(lls) => lls
                 .into_iter()
-                .find_map(|l| Self::loc_tuple(&l.target_uri, l.target_range.start)),
+                .find_map(|l| DecodedLocation::from((&l.target_uri, l.target_range.start)).0),
         }
     }
+}
 
-    pub(super) fn parse_references(self) -> Vec<(PathBuf, u32, u32)> {
-        let Some(result) = self.0.get("result") else {
+impl From<LspResponseDecoder<'_>> for Vec<(PathBuf, u32, u32)> {
+    fn from(decoder: LspResponseDecoder<'_>) -> Self {
+        let Some(result) = decoder.0.get("result") else {
             return Vec::new();
         };
         serde_json::from_value::<Vec<lsp_types::Location>>(result.clone())
             .map(|ls| {
                 ls.into_iter()
-                    .filter_map(|l| Self::loc_tuple(&l.uri, l.range.start))
+                    .filter_map(|l| DecodedLocation::from((&l.uri, l.range.start)).0)
                     .collect()
             })
             .unwrap_or_default()
     }
+}
 
-    pub(super) fn parse_completion(self) -> Vec<CompletionItem> {
-        let Some(result) = self.0.get("result").filter(|v| !v.is_null()) else {
+impl From<LspResponseDecoder<'_>> for Vec<CompletionItem> {
+    fn from(decoder: LspResponseDecoder<'_>) -> Self {
+        let Some(result) = decoder.0.get("result").filter(|v| !v.is_null()) else {
             return Vec::new();
         };
         let items = match serde_json::from_value::<lsp_types::CompletionResponse>(result.clone()) {
@@ -165,14 +179,6 @@ impl LspResponseDecoder<'_> {
                 }
             })
             .collect()
-    }
-
-    pub(super) fn ref_display(path: &Path, line: u32) -> String {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.to_string_lossy().into_owned());
-        format!("{}:{}", name, line + 1)
     }
 }
 
@@ -338,9 +344,7 @@ fn publish_message_response(
     let origin = event.origin;
     match &event.kind {
         ReqKind::Definition => {
-            if let Some((path, line, utf16_col)) =
-                LspResponseDecoder(&event.value).parse_definition()
-            {
+            if let Some((path, line, utf16_col)) = Option::from(LspResponseDecoder(&event.value)) {
                 goto.write(LspGoto {
                     entity: event.target,
                     path,
@@ -377,7 +381,8 @@ fn publish_message_response(
             let payload = event.value.get("result").cloned().unwrap_or_default();
             let result = match serde_json::from_value::<Vec<lsp_types::TextEdit>>(payload) {
                 Ok(edits) if edits.is_empty() => return,
-                Ok(edits) => LspResponseDecoder::one_document_edit(path, edits)
+                Ok(edits) => SingleDocumentEdit::from((path.as_path(), edits))
+                    .0
                     .ok_or_else(|| format!("{} has no URI to format", path.display())),
                 Err(_) => Err("the language server would not format this".to_string()),
             };
@@ -396,7 +401,7 @@ fn publish_message_response(
             folds.write(LspFolds {
                 entity: event.target,
                 path: path.clone(),
-                regions: LspFoldsParser(result).regions(),
+                regions: Vec::from(LspFoldsParser(result)),
                 origin: Some(origin),
             });
         }
@@ -408,7 +413,7 @@ fn publish_message_response(
             semantic.write(LspSemantic {
                 entity: event.target,
                 path: path.clone(),
-                tokens: LspResponseDecoder(&event.value).parse_semantic_tokens(legend.as_ref()),
+                tokens: DecodedSemanticTokens::from((&event.value, legend.as_ref())).0,
                 origin: Some(origin),
             });
         }

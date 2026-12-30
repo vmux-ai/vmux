@@ -10,15 +10,17 @@ struct MockLsp {
     severity: DiagSeverity,
 }
 
-impl MockLsp {
-    fn diagnostic(&self, uri: &str, message: String) -> Value {
-        let severity = match self.severity {
+struct MockDiagnostic(Value);
+
+impl From<(DiagSeverity, &str, String)> for MockDiagnostic {
+    fn from((severity, uri, message): (DiagSeverity, &str, String)) -> Self {
+        let severity = match severity {
             DiagSeverity::Error => 1,
             DiagSeverity::Warning => 2,
             DiagSeverity::Info => 3,
             DiagSeverity::Hint => 4,
         };
-        json!({
+        Self(json!({
             "jsonrpc": "2.0",
             "method": "textDocument/publishDiagnostics",
             "params": {
@@ -31,16 +33,20 @@ impl MockLsp {
                     "source": "mock"
                 }]
             }
-        })
+        }))
     }
+}
 
-    fn handle(&mut self, msg: Value, stdout: &mut io::Stdout) -> bool {
+struct MockLspStep(bool);
+
+impl From<(&mut MockLsp, Value, &mut io::Stdout)> for MockLspStep {
+    fn from((server, msg, stdout): (&mut MockLsp, Value, &mut io::Stdout)) -> Self {
         let method = msg.get("method").and_then(Value::as_str).unwrap_or("");
         let id = msg.get("id").cloned();
         match method {
             "initialize" => {
                 let mut capabilities = json!({"foldingRangeProvider": true});
-                if self.recording {
+                if server.recording {
                     capabilities["documentSymbolProvider"] = json!(true);
                     capabilities["semanticTokensProvider"] = json!({
                         "legend": {"tokenTypes": ["type"], "tokenModifiers": []},
@@ -58,7 +64,7 @@ impl MockLsp {
                 let resp = json!({
                     "jsonrpc": "2.0",
                     "id": id,
-                    "result": if self.recording { json!([]) } else { json!([{"startLine": 0, "endLine": 2}]) }
+                    "result": if server.recording { json!([]) } else { json!([{"startLine": 0, "endLine": 2}]) }
                 });
                 let _ = Frame::new(resp).write(stdout);
             }
@@ -69,20 +75,24 @@ impl MockLsp {
                 let _ = Frame::new(json!({"jsonrpc":"2.0", "id":id, "result":{"data":[]}}))
                     .write(stdout);
             }
-            "textDocument/didOpen" if !self.recording => {
+            "textDocument/didOpen" if !server.recording => {
                 let uri = msg
                     .pointer("/params/textDocument/uri")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                let _ = Frame::new(self.diagnostic(&uri, "mock diagnostic".into())).write(stdout);
+                let _ = Frame::new(
+                    MockDiagnostic::from((server.severity, uri.as_str(), "mock diagnostic".into()))
+                        .0,
+                )
+                .write(stdout);
                 if uri.contains("probe-requests") {
-                    self.probe_uri = uri;
+                    server.probe_uri = uri;
                     let _ = Frame::new(json!({
                         "jsonrpc": "2.0",
                         "id": 1000,
                         "method": "window/showDocument",
-                        "params": {"uri": self.probe_uri},
+                        "params": {"uri": server.probe_uri},
                     }))
                     .write(stdout);
                 }
@@ -91,19 +101,26 @@ impl MockLsp {
                 let resp = json!({"jsonrpc": "2.0", "id": id, "result": null});
                 let _ = Frame::new(resp).write(stdout);
             }
-            "exit" => return false,
+            "exit" => return Self(false),
             "" if id.is_some() => {
                 let code = msg
                     .pointer("/error/code")
                     .and_then(Value::as_i64)
                     .map(|c| c.to_string())
                     .unwrap_or_else(|| "ok".to_string());
-                let _ = Frame::new(self.diagnostic(&self.probe_uri, format!("answered {code}")))
-                    .write(stdout);
+                let _ = Frame::new(
+                    MockDiagnostic::from((
+                        server.severity,
+                        server.probe_uri.as_str(),
+                        format!("answered {code}"),
+                    ))
+                    .0,
+                )
+                .write(stdout);
             }
             _ => {}
         }
-        true
+        Self(true)
     }
 }
 
@@ -135,7 +152,7 @@ fn main() {
             line.push(b'\n');
             record.write_all(&line).expect("record LSP message");
         }
-        if !server.handle(msg, &mut stdout) {
+        if !MockLspStep::from((&mut server, msg, &mut stdout)).0 {
             break;
         }
         let _ = stdout.flush();

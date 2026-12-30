@@ -1,7 +1,7 @@
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::explorer::OutlineRows;
 use crate::host::feedback::EditFailure;
-use crate::host::highlight::{HighlightScheme, Highlighter};
+use crate::host::highlight::{HighlightScheme, HighlightedSnippet};
 use crate::host::panel::{CompletionResult, ReferencesResult};
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiEvent;
@@ -47,7 +47,7 @@ fn project_ui_response(
     let origin = event.origin;
     match &event.kind {
         ReqKind::Hover { line, col } => {
-            let blocks = HoverMarkdown::parse_hover(&event.value, dark);
+            let blocks = ParsedHover::from((&event.value, dark)).0;
             if !blocks.is_empty() && ready {
                 commands.queue(GuardedResponse {
                     origin,
@@ -102,7 +102,7 @@ fn project_ui_response(
             });
         }
         ReqKind::References => {
-            let items = LspReferencesParser(&event.value).items();
+            let items = Vec::from(LspReferencesParser(&event.value));
             commands.queue(GuardedResponse {
                 origin,
                 event: ReferencesResult::new(event.target, items).with_origin(origin),
@@ -112,7 +112,7 @@ fn project_ui_response(
             line,
             replace_from_col,
         } => {
-            let items = LspResponseDecoder(&event.value).parse_completion();
+            let items = Vec::from(LspResponseDecoder(&event.value));
             commands.queue(GuardedResponse {
                 origin,
                 event: CompletionResult::new(event.target, items, *replace_from_col, *line)
@@ -124,7 +124,7 @@ fn project_ui_response(
                 .value
                 .get("result")
                 .unwrap_or(&serde_json::Value::Null);
-            let items = Vec::from(OutlineRows::from_lsp(result));
+            let items = Vec::from(OutlineRows::from(result));
             let write = FileUiStateWrite::from_event(event.target, &OutlineEvent { items });
             commands.queue(GuardedResponse {
                 origin,
@@ -140,15 +140,17 @@ pub(super) struct HoverMarkdown<'a> {
     pub(super) dark: bool,
 }
 
-impl HoverMarkdown<'_> {
-    pub(super) fn hover_contents_to_string(c: HoverContents) -> String {
+pub(super) struct HoverContentsText(pub(super) String);
+
+impl From<HoverContents> for HoverContentsText {
+    fn from(contents: HoverContents) -> Self {
         let marked = |m: MarkedString| match m {
             MarkedString::String(s) => s,
             MarkedString::LanguageString(ls) => {
                 format!("```{}\n{}\n```", ls.language, ls.value)
             }
         };
-        match c {
+        Self(match contents {
             HoverContents::Scalar(m) => marked(m),
             HoverContents::Array(items) => items
                 .into_iter()
@@ -156,20 +158,24 @@ impl HoverMarkdown<'_> {
                 .collect::<Vec<_>>()
                 .join("\n\n"),
             HoverContents::Markup(mc) => mc.value,
-        }
+        })
     }
+}
 
-    pub(super) fn parse_hover(value: &serde_json::Value, dark: bool) -> Vec<HoverBlock> {
+struct ParsedHover(Vec<HoverBlock>);
+
+impl From<(&serde_json::Value, bool)> for ParsedHover {
+    fn from((value, dark): (&serde_json::Value, bool)) -> Self {
         let Some(result) = value.get("result") else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         if result.is_null() {
-            return Vec::new();
+            return Self(Vec::new());
         }
         let md = serde_json::from_value::<lsp_types::Hover>(result.clone())
-            .map(|h| Self::hover_contents_to_string(h.contents))
+            .map(|h| HoverContentsText::from(h.contents).0)
             .unwrap_or_default();
-        Vec::from(HoverMarkdown { text: &md, dark })
+        Self(Vec::from(HoverMarkdown { text: &md, dark }))
     }
 }
 
@@ -194,7 +200,7 @@ impl From<HoverMarkdown<'_>> for Vec<HoverBlock> {
                     blocks.push(HoverBlock {
                         code: true,
                         text: String::new(),
-                        lines: Highlighter::snippet(&code.code, lang, hover.dark),
+                        lines: HighlightedSnippet::from((code.code.as_str(), lang, hover.dark)).0,
                     });
                 }
                 _ => {

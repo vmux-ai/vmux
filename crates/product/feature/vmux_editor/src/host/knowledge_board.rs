@@ -67,12 +67,12 @@ struct KanbanBoard<'a> {
     board_mode: bool,
 }
 
-impl KanbanBoard<'_> {
-    fn build(&self) -> KnowledgeKanbanState {
+impl From<KanbanBoard<'_>> for KnowledgeKanbanState {
+    fn from(board: KanbanBoard<'_>) -> Self {
         let mut grouped: BTreeMap<String, (String, Vec<KnowledgeKanbanCard>)> = BTreeMap::new();
         let mut tagged_count = 0usize;
         let mut md_count = 0usize;
-        for entry in self.entries {
+        for entry in board.entries {
             if entry.is_dir {
                 continue;
             }
@@ -154,10 +154,10 @@ impl KanbanBoard<'_> {
                 .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
         });
         let available = md_count > 0 && tagged_count > 0;
-        KnowledgeKanbanState {
-            folder: self.folder.to_string_lossy().into_owned(),
+        Self {
+            folder: board.folder.to_string_lossy().into_owned(),
             available,
-            board_mode: available && self.board_mode,
+            board_mode: available && board.board_mode,
             columns: columns
                 .into_iter()
                 .map(|(_, status, cards)| KnowledgeKanbanColumn { status, cards })
@@ -286,12 +286,11 @@ fn publish_board(
             continue;
         }
         let enabled = mode.as_ref().is_some_and(|mode| mode.enabled);
-        let state = KanbanBoard {
+        let state = KnowledgeKanbanState::from(KanbanBoard {
             folder: &file.path,
             entries: &directory.entries,
             board_mode: enabled,
-        }
-        .build();
+        });
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &state));
         if let Some(mut mode) = mode {
             mode.folder.clone_from(&file.path);
@@ -334,12 +333,11 @@ mod tests {
         .unwrap();
 
         let entries = crate::host::directory::DirectoryPath(dir.path()).read();
-        let state = KanbanBoard {
+        let state = KnowledgeKanbanState::from(KanbanBoard {
             folder: dir.path(),
             entries: &entries,
             board_mode: true,
-        }
-        .build();
+        });
 
         assert!(state.available);
         assert!(state.board_mode);

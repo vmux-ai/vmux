@@ -14,13 +14,17 @@ impl VimInput<'_> {
         self.parser.last_find = Some((ch, forward, till));
         self.motion_command(Motion::FindChar { ch, forward, till })
     }
+}
 
-    pub(super) fn repeat_find(&mut self, reverse: bool) -> Vec<EditCommand> {
-        let Some((ch, forward, till)) = self.parser.last_find else {
-            return vec![];
+pub(super) struct RepeatedFind(pub(super) Vec<EditCommand>);
+
+impl From<(&mut VimInput<'_>, bool)> for RepeatedFind {
+    fn from((input, reverse): (&mut VimInput<'_>, bool)) -> Self {
+        let Some((ch, forward, till)) = input.parser.last_find else {
+            return Self(vec![]);
         };
         let forward = if reverse { !forward } else { forward };
-        self.motion_command(Motion::FindChar { ch, forward, till })
+        Self(input.motion_command(Motion::FindChar { ch, forward, till }))
     }
 }
 

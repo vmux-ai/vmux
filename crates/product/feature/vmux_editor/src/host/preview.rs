@@ -53,7 +53,7 @@ impl PreviewSource<'_> {
                 native: NativeVideoSupport::from(path_string.as_ref()).0,
             };
         }
-        match HighlightedFile::load(path, dark) {
+        match HighlightedFile::try_from((path, dark)) {
             Ok(output) => PreviewKind::Text(
                 output
                     .lines

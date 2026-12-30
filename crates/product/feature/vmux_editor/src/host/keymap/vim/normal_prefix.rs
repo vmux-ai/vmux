@@ -1,4 +1,4 @@
-use super::operator::PendingTarget;
+use super::operator::{PendingTarget, RepeatedFind};
 use super::*;
 
 impl VimInput<'_> {
@@ -42,7 +42,7 @@ impl VimInput<'_> {
                 return Some(vec![]);
             }
             if key == ";" || key == "," {
-                return Some(self.repeat_find(key == ","));
+                return Some(RepeatedFind::from((&mut *self, key == ",")).0);
             }
         }
 
