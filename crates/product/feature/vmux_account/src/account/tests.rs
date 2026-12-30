@@ -13,7 +13,9 @@ use crate::{
     Binding, CancelConnectRequest, ConnectRequest, Connection, DisconnectRequest, Disconnecting,
     LinkRequest, Phase, Server, SyncEnabled, SyncRequest,
 };
-use crate::{CreateRequest, Error, Failure, MutationCompleted, RenameRequest, RootBundle};
+use crate::{
+    CreateRequest, Error, Failure, FailureKind, MutationCompleted, RenameRequest, RootBundle,
+};
 use crate::{Owner, Profile};
 #[cfg(feature = "profile-sync")]
 use bevy_ecs::system::RunSystemOnce;

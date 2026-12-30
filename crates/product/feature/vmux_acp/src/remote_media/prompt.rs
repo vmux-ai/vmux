@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::media::MediaKind;
 use vmux_api::protocol::{AgentAttachment, SharedFailure, SharedResponse};
 use vmux_contract::session::SessionId;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
@@ -8,7 +9,9 @@ use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
+use crate::service::task::{
+    Accepted, Joined, JoinedResult, Loan, Output, RemoteBlockingTask, RemoteNativeTask,
+};
 
 pub(super) struct PromptPlugin;
 
@@ -67,14 +70,14 @@ fn submit_file(
         let path = prompt.paths[prompt.attachments.len()].clone();
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || FileFacts::read(path),
-                ),
+                    move || FileFacts::from(path),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -115,7 +118,7 @@ fn collect_file(
                 prompt.total = total;
                 prompt.attachments.push(AgentAttachment {
                     name: name.to_string_lossy().into_owned(),
-                    mime_type: FileFacts::mime(&path),
+                    mime_type: MediaKind::attachment_mime(&path.to_string_lossy()).to_string(),
                     path: path.to_string_lossy().into_owned(),
                     size: metadata.len(),
                 });

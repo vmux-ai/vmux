@@ -271,7 +271,9 @@ fn owned_conversation_rejects_submit_without_spending_the_draft_or_attachments()
             .app
             .world()
             .get::<crate::RunError>(fixture.session)
-            .is_some_and(|error| crate::Failure(&error.0).in_use())
+            .is_some_and(|error| {
+                crate::FailureKind::from(&crate::Failure(&error.0)) == crate::FailureKind::Busy
+            })
     );
     assert!(
         fixture

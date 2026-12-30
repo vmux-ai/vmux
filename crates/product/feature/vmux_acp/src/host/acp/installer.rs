@@ -137,8 +137,8 @@ impl SpawnMessage {
     }
 }
 
-impl InstallState {
-    pub(super) fn from_phase(phase: InstallPhase, pct: Option<u8>, message: &str) -> Self {
+impl From<(InstallPhase, Option<u8>, &str)> for InstallState {
+    fn from((phase, pct, message): (InstallPhase, Option<u8>, &str)) -> Self {
         if matches!(phase, InstallPhase::Done) {
             Self {
                 pct: None,
@@ -150,6 +150,13 @@ impl InstallState {
                 message: message.to_string(),
             }
         }
+    }
+}
+
+#[cfg(test)]
+impl InstallState {
+    pub(super) fn from_phase(phase: InstallPhase, pct: Option<u8>, message: &str) -> Self {
+        Self::from((phase, pct, message))
     }
 
     pub(super) fn preparing() -> Self {

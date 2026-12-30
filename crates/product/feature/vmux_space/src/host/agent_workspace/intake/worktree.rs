@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::AgentRequestGate;
@@ -79,9 +81,9 @@ fn create(
         let node = nodes.get(tab).ok();
         let tab_ref = node.and_then(|(_, tab, _, _)| tab);
         let current = tab_ref.and_then(|t| {
-            WorkspaceCwd::from_tab(t.startup_dir.as_deref())
+            WorkspaceCwd::try_from(t.startup_dir.as_deref())
                 .ok()
-                .flatten()
+                .and_then(Option::<PathBuf>::from)
         });
         if node.is_some_and(|(_, _, has_wt, _)| has_wt)
             || current.as_ref().is_some_and(|c| CheckoutInfo::is_linked(c))
@@ -101,11 +103,13 @@ fn create(
             .or_else(|| active.id().map(str::to_string));
         let configured = space_id
             .as_deref()
-            .and_then(|space| StartupDir::resolve(spaces, global, space, None))
+            .and_then(|space| StartupDir::try_from((spaces, global, space, None)).ok())
             .map(|dir| dir.path);
-        let selected = node
-            .and_then(|(_, _, _, ws)| ws)
-            .and_then(|ws| WorkspaceCwd::from_tab(Some(&ws.project_dir)).ok().flatten());
+        let selected = node.and_then(|(_, _, _, ws)| ws).and_then(|ws| {
+            WorkspaceCwd::try_from(Some(ws.project_dir.as_str()))
+                .ok()
+                .and_then(Option::<PathBuf>::from)
+        });
         let Some(current) = current.or(configured).or_else(|| selected.clone()) else {
             commands
                 .entity(operation)
@@ -200,22 +204,26 @@ fn named(
             .0
             .project
             .as_deref()
-            .and_then(|path| WorkspaceCwd::from_tab(Some(path)).ok().flatten())
+            .and_then(|path| {
+                WorkspaceCwd::try_from(Some(path))
+                    .ok()
+                    .and_then(Option::<PathBuf>::from)
+            })
             .or_else(|| tab_data.and_then(|(_, _, _, pending)| pending.map(|p| p.0.clone())))
             .or_else(|| {
                 tab_data
                     .and_then(|(_, _, workspace, _)| workspace)
                     .and_then(|workspace| {
-                        WorkspaceCwd::from_tab(Some(&workspace.project_dir))
+                        WorkspaceCwd::try_from(Some(workspace.project_dir.as_str()))
                             .ok()
-                            .flatten()
+                            .and_then(Option::<PathBuf>::from)
                     })
             })
             .or_else(|| {
                 tab_data.and_then(|(tab, _, _, _)| {
-                    WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
+                    WorkspaceCwd::try_from(tab.startup_dir.as_deref())
                         .ok()
-                        .flatten()
+                        .and_then(Option::<PathBuf>::from)
                 })
             });
         match project {

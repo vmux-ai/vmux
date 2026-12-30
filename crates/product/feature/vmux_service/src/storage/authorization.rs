@@ -1,8 +1,10 @@
 use std::fmt::Write;
 use std::fs;
+use std::future::{Future, IntoFuture};
 use std::hash::{DefaultHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::str;
 
 use bevy_ecs::prelude::Component;
@@ -35,63 +37,82 @@ pub(crate) struct RemoteAuthorizations {
 
 pub(crate) struct RemoteAuthorizationClient<'a>(pub(crate) &'a RemoteAuthorizations);
 
-impl RemoteAuthorizationClient<'_> {
-    pub(crate) async fn authenticate(
-        &self,
-        client_id: DeviceId,
-        credential: ClientCredential,
-    ) -> io::Result<Option<AuthorizationOutcome>> {
-        let unavailable = || {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "remote authorization runtime unavailable",
-            )
-        };
-        let (response, receiver) = oneshot::channel();
-        match credential {
-            ClientCredential::Device(device_token) => self
-                .0
-                .authenticate_device
-                .send(AuthenticateDevice {
-                    client_id,
-                    device_token,
-                    response: Some(response),
-                })
-                .map_err(|_| unavailable())?,
-            ClientCredential::Pairing(pairing_token) => self
-                .0
-                .pair_device
-                .send(PairDevice {
-                    client_id,
-                    pairing_token,
-                    response: Some(response),
-                })
-                .map_err(|_| unavailable())?,
-        }
-        receiver.await.map_err(|_| unavailable())?
-    }
+pub(crate) struct AuthenticateRequest<'a> {
+    pub(crate) client: RemoteAuthorizationClient<'a>,
+    pub(crate) client_id: DeviceId,
+    pub(crate) credential: ClientCredential,
+}
 
-    pub(crate) async fn authorizes(
-        &self,
-        client_id: DeviceId,
-        device_token: String,
-    ) -> io::Result<bool> {
-        let unavailable = || {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "remote authorization runtime unavailable",
-            )
-        };
-        let (response, receiver) = oneshot::channel();
-        self.0
-            .revalidate
-            .send(RevalidateAuthorization {
-                client_id,
-                device_token,
-                response: Some(response),
-            })
-            .map_err(|_| unavailable())?;
-        receiver.await.map_err(|_| unavailable())?
+impl<'a> IntoFuture for AuthenticateRequest<'a> {
+    type Output = io::Result<Option<AuthorizationOutcome>>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let unavailable = || {
+                io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "remote authorization runtime unavailable",
+                )
+            };
+            let (response, receiver) = oneshot::channel();
+            match self.credential {
+                ClientCredential::Device(device_token) => self
+                    .client
+                    .0
+                    .authenticate_device
+                    .send(AuthenticateDevice {
+                        client_id: self.client_id,
+                        device_token,
+                        response: Some(response),
+                    })
+                    .map_err(|_| unavailable())?,
+                ClientCredential::Pairing(pairing_token) => self
+                    .client
+                    .0
+                    .pair_device
+                    .send(PairDevice {
+                        client_id: self.client_id,
+                        pairing_token,
+                        response: Some(response),
+                    })
+                    .map_err(|_| unavailable())?,
+            }
+            receiver.await.map_err(|_| unavailable())?
+        })
+    }
+}
+
+pub(crate) struct RevalidateRequest<'a> {
+    pub(crate) client: RemoteAuthorizationClient<'a>,
+    pub(crate) client_id: DeviceId,
+    pub(crate) device_token: String,
+}
+
+impl<'a> IntoFuture for RevalidateRequest<'a> {
+    type Output = io::Result<bool>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let unavailable = || {
+                io::Error::new(
+                    io::ErrorKind::BrokenPipe,
+                    "remote authorization runtime unavailable",
+                )
+            };
+            let (response, receiver) = oneshot::channel();
+            self.client
+                .0
+                .revalidate
+                .send(RevalidateAuthorization {
+                    client_id: self.client_id,
+                    device_token: self.device_token,
+                    response: Some(response),
+                })
+                .map_err(|_| unavailable())?;
+            receiver.await.map_err(|_| unavailable())?
+        })
     }
 }
 
@@ -133,17 +154,35 @@ impl RemoteAuthorizationStore {
 
 pub struct RemoteAuthorizationStoreIo<'a>(pub &'a RemoteAuthorizationStore);
 
+impl TryFrom<&RemoteAuthorizationStoreIo<'_>> for StoredAuthorizations {
+    type Error = io::Error;
+
+    fn try_from(store: &RemoteAuthorizationStoreIo<'_>) -> io::Result<Self> {
+        AuthorizationFile::with_lock(&store.0.path, || {
+            Self::try_from(&AuthorizationFile(store.0.path.clone()))
+        })
+    }
+}
+
 impl RemoteAuthorizationStoreIo<'_> {
+    #[cfg(test)]
     pub fn ensure(&self) -> io::Result<()> {
-        self.load_or_create().map(|_| ())
+        StoredAuthorizations::try_from(self).map(|_| ())
     }
 
     pub fn pairing_token(&self) -> io::Result<String> {
-        Ok(self.load_or_create()?.pairing_token)
+        Ok(StoredAuthorizations::try_from(self)?.pairing_token)
     }
 
     pub fn devices(&self) -> io::Result<Vec<AuthorizedDevice>> {
-        let file = self.load_or_create()?;
+        let file = AuthorizationFile::with_lock(&self.0.path, || {
+            if let Some((_, file)) = AuthorizationFile::read_or_migrate_locked(&self.0.path)? {
+                return Ok(file);
+            }
+            let file = StoredAuthorizations::new();
+            AuthorizationFile::write(&self.0.path, &file)?;
+            Ok(file)
+        })?;
         let mut devices = Vec::with_capacity(file.devices.len());
         for device in file.devices {
             devices.push(AuthorizedDevice {
@@ -156,7 +195,7 @@ impl RemoteAuthorizationStoreIo<'_> {
 
     pub fn revoke(&self, client_id: &DeviceId) -> io::Result<bool> {
         AuthorizationFile::with_lock(&self.0.path, || {
-            let mut file = self.load_or_create_unlocked()?;
+            let mut file = StoredAuthorizations::try_from(&AuthorizationFile(self.0.path.clone()))?;
             let before = file.devices.len();
             file.devices.retain(|device| device.id != *client_id);
             if file.devices.len() == before {
@@ -168,24 +207,45 @@ impl RemoteAuthorizationStoreIo<'_> {
     }
 
     pub fn reset(&self) -> io::Result<()> {
-        AuthorizationFile::with_lock(&self.0.path, || AuthorizationFile::remove(&self.0.path))
-    }
-
-    fn load_or_create(&self) -> io::Result<StoredAuthorizations> {
-        AuthorizationFile::with_lock(&self.0.path, || self.load_or_create_unlocked())
-    }
-
-    fn load_or_create_unlocked(&self) -> io::Result<StoredAuthorizations> {
-        if let Some((_, file)) = AuthorizationFile::read_or_migrate_locked(&self.0.path)? {
-            return Ok(file);
-        }
-        let file = StoredAuthorizations::new();
-        AuthorizationFile::write(&self.0.path, &file)?;
-        Ok(file)
+        AuthorizationFile::with_lock(&self.0.path, || {
+            <()>::try_from(&AuthorizationFile(self.0.path.clone()))
+        })
     }
 }
 
 pub(crate) struct AuthorizationFile(PathBuf);
+
+impl TryFrom<&AuthorizationFile> for StoredAuthorizations {
+    type Error = io::Error;
+
+    fn try_from(target: &AuthorizationFile) -> io::Result<Self> {
+        if let Some((_, file)) = AuthorizationFile::read_or_migrate_locked(&target.0)? {
+            return Ok(file);
+        }
+        let file = Self::new();
+        AuthorizationFile::write(&target.0, &file)?;
+        Ok(file)
+    }
+}
+
+impl TryFrom<&AuthorizationFile> for () {
+    type Error = io::Error;
+
+    fn try_from(target: &AuthorizationFile) -> io::Result<Self> {
+        for candidate in [
+            target.0.clone(),
+            target.0.with_extension(""),
+            target.0.with_extension("json"),
+        ] {
+            if let Err(error) = fs::remove_file(&candidate)
+                && error.kind() != io::ErrorKind::NotFound
+            {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+}
 
 impl AuthorizationFile {
     pub(crate) fn with_lock<T>(
@@ -204,7 +264,9 @@ impl AuthorizationFile {
                 str::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             let parsed =
                 ron::from_str(text).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-            Ok((Self::fingerprint(bytes), parsed))
+            let mut hasher = DefaultHasher::new();
+            hasher.write(bytes);
+            Ok((hasher.finish(), parsed))
         })
         .map_err(|error| match error {
             FileCodecError::Io(error)
@@ -256,29 +318,9 @@ impl AuthorizationFile {
             ser::to_string_pretty(file, pretty).map_err(io::Error::other)?
         );
         let _ = PrivateFileWritten::try_from((target.0.as_path(), text.as_bytes()))?;
-        Ok(Self::fingerprint(text.as_bytes()))
-    }
-
-    pub(crate) fn remove(path: &Path) -> io::Result<()> {
-        let target = Self(path.to_path_buf());
-        for candidate in [
-            target.0.clone(),
-            target.0.with_extension(""),
-            target.0.with_extension("json"),
-        ] {
-            if let Err(error) = fs::remove_file(&candidate)
-                && error.kind() != io::ErrorKind::NotFound
-            {
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-
-    fn fingerprint(bytes: &[u8]) -> u64 {
         let mut hasher = DefaultHasher::new();
-        hasher.write(bytes);
-        hasher.finish()
+        hasher.write(text.as_bytes());
+        Ok(hasher.finish())
     }
 }
 

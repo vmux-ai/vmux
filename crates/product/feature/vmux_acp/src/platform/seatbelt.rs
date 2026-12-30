@@ -41,6 +41,7 @@ impl SeatbeltProfile<'_> {
         String::from(self)
     }
 
+    #[cfg(test)]
     pub(crate) fn args(&self, command: String, args: Vec<String>) -> Vec<String> {
         let mut wrapped = Vec::with_capacity(self.0.len() * 2 + args.len() + 4);
         wrapped.push("-p".to_string());

@@ -21,7 +21,9 @@ use crate::DaemonBinary;
 #[cfg(target_os = "linux")]
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
 #[cfg(target_os = "linux")]
-use systemd_ctl::SystemdAgent;
+use systemd_ctl::{
+    SystemdAgent, SystemdInstalled, SystemdRunning, SystemdStopped, SystemdUninstalled,
+};
 
 #[cfg(target_os = "linux")]
 mod systemd_ctl;
@@ -39,7 +41,7 @@ impl From<()> for DefaultManagedAgent {
         if ServicePaths::build_profile() == "release"
             && !SessionEnvironment::requires_inherited_service_environment()
         {
-            Self(ManagedAgent(Some(SystemdAgent::for_profile("release"))))
+            Self(ManagedAgent(Some(SystemdAgent::from("release"))))
         } else {
             Self(ManagedAgent(None))
         }
@@ -61,7 +63,7 @@ impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
         let Some(agent) = &agent.0 else {
             return Ok(Self(false));
         };
-        agent.stop()?;
+        let _ = SystemdStopped::try_from(agent)?;
         Ok(Self(true))
     }
 }
@@ -80,8 +82,8 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         for step in backend.registration_steps() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
-                SystemdAgent::for_profile(ServicePaths::build_profile())
-                    .ensure_running(&binary.0)
+                let agent = SystemdAgent::from(ServicePaths::build_profile());
+                let _ = SystemdRunning::try_from((&agent, binary.0.as_path()))
                     .map_err(RegistrationError::from)?;
             }
         }
@@ -104,7 +106,7 @@ impl TryFrom<()> for CliBeforeStop {
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if !detached {
-            SystemdAgent::current().stop()?;
+            let _ = SystemdStopped::try_from(&SystemdAgent::default())?;
         }
         Ok(Self(()))
     }
@@ -124,7 +126,8 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
         if detached {
             Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         } else {
-            SystemdAgent::current().ensure_running(&binary.0)?;
+            let agent = SystemdAgent::default();
+            let _ = SystemdRunning::try_from((&agent, binary.0.as_path()))?;
         }
         wait_live()?;
         Ok(Self(0))
@@ -137,7 +140,8 @@ impl TryFrom<()> for CliInstallService {
 
     fn try_from((): ()) -> io::Result<Self> {
         let binary = DaemonBinary::current()?;
-        let path = SystemdAgent::current().install(&binary.0)?;
+        let agent = SystemdAgent::default();
+        let path = SystemdInstalled::try_from((&agent, binary.0.as_path()))?.0;
         println!("installed: {}", path.display());
         Ok(Self(0))
     }
@@ -148,7 +152,7 @@ impl TryFrom<()> for CliUninstallService {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let path = SystemdAgent::current().uninstall()?;
+        let path = SystemdUninstalled::try_from(&SystemdAgent::default())?.0;
         println!("uninstalled: {}", path.display());
         Ok(Self(0))
     }

@@ -131,13 +131,13 @@ fn observe_archive(
 ) {
     if observed
         .get(event.entity)
-        .is_ok_and(|old| old.0 > event.state.updated_at())
+        .is_ok_and(|old| old.0 > i64::from(event.state))
     {
         return;
     }
     commands
         .entity(event.entity)
-        .insert(ArchiveObservedAt(event.state.updated_at()));
+        .insert(ArchiveObservedAt(i64::from(event.state)));
     match event.state {
         ArchiveState::Active(_) => {
             commands.entity(event.entity).remove::<ArchivedAt>();
@@ -456,7 +456,7 @@ fn written(
         }
         commands.entity(entity).insert((
             ArchiveWrittenAt(completed_at),
-            ArchiveObservedAt(receipt.state.updated_at()),
+            ArchiveObservedAt(i64::from(receipt.state)),
         ));
         match receipt.state {
             ArchiveState::Active(_) => {

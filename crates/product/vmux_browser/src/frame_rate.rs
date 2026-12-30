@@ -165,7 +165,7 @@ fn refresh_active_windowed_hover(
             continue;
         };
         let rect = vmux_flex::NodeRect::from(frame);
-        if OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input()
+        if overlay_surfaces.iter().collect::<OverlayState>() != OverlayState::Closed
             || capture.claim.owner.is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
             || rect.is_empty()

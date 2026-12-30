@@ -107,7 +107,7 @@ impl From<Option<u64>> for conversation::ReadResult {
         Self {
             path: None,
             watch_paths: Vec::new(),
-            history: HistoryReceived::messages(Vec::new(), cursor.is_none()),
+            history: HistoryReceived::from((Vec::new(), cursor.is_none())),
             cursor: cursor.unwrap_or_default(),
             complete: true,
         }
@@ -121,30 +121,33 @@ pub(in crate::host::external) enum SourceKind {
     Vibe,
 }
 
+#[derive(Bundle)]
+pub(in crate::host::external) struct SourceBundle {
+    source: CatalogSource,
+    origin: CatalogOrigin,
+    capability: CatalogCapability,
+    generation: CatalogGeneration,
+    agent_id: AgentId,
+    name: Name,
+    kind: SourceKind,
+}
+
 impl SourceKind {
     pub(super) const ALL: [Self; 3] = [Self::Codex, Self::Claude, Self::Vibe];
+}
 
-    pub(super) fn bundle(
-        self,
-    ) -> (
-        CatalogSource,
-        CatalogOrigin,
-        CatalogCapability,
-        CatalogGeneration,
-        AgentId,
-        Name,
-        Self,
-    ) {
-        let id = <&str>::from(self);
-        (
-            CatalogSource,
-            CatalogOrigin::Native,
-            CatalogCapability::Unprobed,
-            CatalogGeneration(0),
-            AgentId(id.into()),
-            Name::new(AgentFamily::from(self).name(id)),
-            self,
-        )
+impl From<SourceKind> for SourceBundle {
+    fn from(kind: SourceKind) -> Self {
+        let id = <&str>::from(kind);
+        Self {
+            source: CatalogSource,
+            origin: CatalogOrigin::Native,
+            capability: CatalogCapability::Unprobed,
+            generation: CatalogGeneration(0),
+            agent_id: AgentId(id.into()),
+            name: Name::new(AgentFamily::from(kind).name(id)),
+            kind,
+        }
     }
 }
 

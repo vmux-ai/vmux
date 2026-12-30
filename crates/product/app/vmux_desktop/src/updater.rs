@@ -139,21 +139,34 @@ fn project_status(
             check_status.0 = UpdateCheckStatus::Downloading {
                 version: version.clone(),
             };
-            **state = UpdateState::downloading(version, status.downloaded, status.total);
+            **state = UpdateState {
+                stage: UpdateStage::Downloading,
+                version,
+                downloaded: status.downloaded,
+                total: status.total,
+            };
         }
         UpdatePhase::Installing => {
             let version = status.version.clone().unwrap_or_default();
             check_status.0 = UpdateCheckStatus::Installing {
                 version: version.clone(),
             };
-            **state = UpdateState::installing(version);
+            **state = UpdateState {
+                stage: UpdateStage::Installing,
+                version,
+                ..Default::default()
+            };
         }
         UpdatePhase::ReadyToRestart => {
             let version = status.version.clone().unwrap_or_default();
             check_status.0 = UpdateCheckStatus::Ready {
                 version: version.clone(),
             };
-            **state = UpdateState::ready(version);
+            **state = UpdateState {
+                stage: UpdateStage::Ready,
+                version,
+                ..Default::default()
+            };
         }
         UpdatePhase::UpToDate => {
             check_status.0 = UpdateCheckStatus::UpToDate;
@@ -165,7 +178,7 @@ fn project_status(
                 UpdateCheckStatus::Failed
             };
             if state.stage != UpdateStage::Idle && state.stage != UpdateStage::Ready {
-                **state = UpdateState::idle();
+                **state = UpdateState::default();
             }
         }
         UpdatePhase::Unavailable => {
@@ -284,7 +297,12 @@ mod tests {
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(
             *states.single(app.world()).unwrap(),
-            UpdateState::downloading("2.0.0".into(), 42, 100)
+            UpdateState {
+                stage: UpdateStage::Downloading,
+                version: "2.0.0".into(),
+                downloaded: 42,
+                total: 100,
+            }
         );
         let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
         assert_eq!(
@@ -323,7 +341,11 @@ mod tests {
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(
             *states.single(app.world()).unwrap(),
-            UpdateState::ready("2.0.0".into())
+            UpdateState {
+                stage: UpdateStage::Ready,
+                version: "2.0.0".into(),
+                ..Default::default()
+            }
         );
         let mut statuses = app.world_mut().query::<&CurrentUpdateCheckStatus>();
         assert_eq!(

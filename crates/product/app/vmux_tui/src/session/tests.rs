@@ -416,7 +416,8 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
         .and_then(|doc| doc.values.get("terminal"))
         .and_then(|terminal| terminal.get("startup_dir"))
         .and_then(serde_json::Value::as_str);
-    let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None);
+    let resolved =
+        vmux_space::StartupDir::try_from((&spaces.spaces, global_dir, "mistral", None)).ok();
     assert_eq!(
         resolved.and_then(|d| d.path.canonicalize().ok()),
         Some(proj.path().canonicalize().unwrap()),

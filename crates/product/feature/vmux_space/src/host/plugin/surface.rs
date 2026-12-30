@@ -237,16 +237,18 @@ fn sync_rows(
                 }
                 continue;
             }
-            let startup_dir = StartupDir::resolve(configured_spaces, global_dir, &row.id.0, None)
-                .map(|dir| {
-                    if let Some(home) = &home
-                        && let Ok(relative) = dir.path.strip_prefix(home)
-                    {
-                        return format!("~/{}", relative.to_string_lossy());
-                    }
-                    dir.path.to_string_lossy().to_string()
-                })
-                .unwrap_or_default();
+            let startup_dir =
+                StartupDir::try_from((configured_spaces, global_dir, &row.id.0, None))
+                    .ok()
+                    .map(|dir| {
+                        if let Some(home) = &home
+                            && let Ok(relative) = dir.path.strip_prefix(home)
+                        {
+                            return format!("~/{}", relative.to_string_lossy());
+                        }
+                        dir.path.to_string_lossy().to_string()
+                    })
+                    .unwrap_or_default();
             rows.push((
                 row.order.map(|order| order.0).unwrap_or(u32::MAX),
                 SpaceRow {
@@ -402,8 +404,8 @@ fn project_activate(
     let Some(in_use) = overrides
         .projects
         .iter()
-        .find(|p| p.in_use() == path || p.path == path)
-        .map(|p| p.in_use().to_string())
+        .find(|p| p.as_ref() == path || p.path == path)
+        .map(|p| p.as_ref().to_string())
     else {
         return;
     };
@@ -435,10 +437,29 @@ fn project_forget(
         return;
     };
     let inner = config.bypass_change_detection();
+    let target = trigger.event().payload.path.trim();
     let changed = SpaceKey(space_id.0.clone())
         .find_key(&inner.spaces)
         .and_then(|key| inner.spaces.get_mut(&key))
-        .is_some_and(|overrides| overrides.forget_project(trigger.event().payload.path.trim()));
+        .is_some_and(|overrides| {
+            let Some(at) = overrides
+                .projects
+                .iter()
+                .position(|p| p.as_ref() == target || p.path == target)
+            else {
+                return false;
+            };
+            let removed = overrides.projects.remove(at);
+            if overrides
+                .active_project
+                .as_deref()
+                .is_some_and(|a| a == removed.as_ref() || a == removed.path)
+            {
+                overrides.active_project =
+                    overrides.projects.first().map(|p| p.as_ref().to_string());
+            }
+            true
+        });
     if changed {
         config.set_changed();
         saves.write(SettingsSaveRequest);

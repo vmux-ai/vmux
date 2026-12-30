@@ -91,7 +91,7 @@ fn synchronized_names_refuse_oversized_utf8_without_losing_offline_edits() {
         .result
         .unwrap();
     assert_eq!(
-        fixture.select(profile, true).result.unwrap_err().kind(),
+        fixture.select(profile, true).result.unwrap_err().kind,
         crate::FailureKind::InvalidName
     );
     let boundary_name = format!("{}a", "日".repeat(85));
@@ -106,7 +106,7 @@ fn synchronized_names_refuse_oversized_utf8_without_losing_offline_edits() {
             .rename(Uuid::new_v4(), profile, &long_name)
             .result
             .unwrap_err()
-            .kind(),
+            .kind,
         crate::FailureKind::InvalidName
     );
     assert_eq!(fixture.profile("personal"), committed);

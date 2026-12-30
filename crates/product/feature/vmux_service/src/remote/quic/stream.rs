@@ -5,7 +5,6 @@ use std::time::Duration;
 use rkyv::rancor;
 use rkyv::util::AlignedVec;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::task::JoinSet;
 use tokio::time;
 use vmux_api::protocol::{ServiceMessage, SharedMessage};
 use vmux_transport::framing::{Frame, FrameStream};
@@ -14,28 +13,21 @@ use vmux_transport::quic::MessageType;
 use super::{CloseCode, Rejection, RemoteState};
 
 pub(super) struct ControlStream {
-    send: quinn::SendStream,
-    recv: quinn::RecvStream,
+    pub(super) send: quinn::SendStream,
+    pub(super) recv: quinn::RecvStream,
+    pub(super) state: RemoteState,
 }
 
-impl ControlStream {
-    pub(super) fn new(send: quinn::SendStream, recv: quinn::RecvStream) -> Self {
-        Self { send, recv }
-    }
+impl IntoFuture for ControlStream {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
-    pub(super) fn spawn_bounded(mut self, streams: &mut JoinSet<()>, state: &RemoteState) {
-        if streams.len() >= 128 {
-            let code = CloseCode::ProtocolError.as_u32().into();
-            let _ = self.send.reset(code);
-            let _ = self.recv.stop(code);
-            return;
-        }
-        let state = state.clone();
-        streams.spawn(async move {
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
             let refuse = |send: &mut quinn::SendStream,
                           recv: &mut quinn::RecvStream,
                           rejection: Rejection| {
-                let code = quinn::VarInt::from(rejection.close_code().as_u32());
+                let code = quinn::VarInt::from(CloseCode::from(rejection).as_u32());
                 let _ = send.reset(code);
                 let _ = recv.stop(code);
             };
@@ -75,13 +67,13 @@ impl ControlStream {
             };
 
             if frame.message_type == MessageType::SESSION_EVENTS {
-                if let Ok(events) = SessionEvents::try_from((state, request, self.send)) {
+                if let Ok(events) = SessionEvents::try_from((self.state, request, self.send)) {
                     events.await;
                 }
                 return;
             }
 
-            let response = state.remote.dispatch(request).await;
+            let response = self.state.remote.dispatch(request).await;
             let Ok(encoded) = rkyv::to_bytes::<rancor::Error>(&response) else {
                 refuse(&mut self.send, &mut self.recv, Rejection::Malformed);
                 return;
@@ -94,7 +86,7 @@ impl ControlStream {
             {
                 let _ = self.send.finish();
             }
-        });
+        })
     }
 }
 

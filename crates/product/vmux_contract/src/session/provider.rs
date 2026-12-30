@@ -127,10 +127,10 @@ pub struct Destination {
 #[derive(Clone, Copy)]
 pub struct DestinationOps(pub Destination);
 
-impl DestinationOps {
-    pub fn opens_in_place(self) -> bool {
+impl From<DestinationOps> for bool {
+    fn from(destination: DestinationOps) -> Self {
         matches!(
-            self.0.open,
+            destination.0.open,
             OpenTarget::InPlace
                 | OpenTarget::InPane {
                     mode: PaneOpenMode::InPlace,

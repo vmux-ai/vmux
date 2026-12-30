@@ -1,3 +1,5 @@
+use std::future::IntoFuture;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
@@ -10,6 +12,7 @@ use vmux_contract::service::Operations;
 use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};
+use super::service::broker::DispatchCommand;
 use super::service::runtime::AcpService;
 use super::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
 
@@ -182,7 +185,13 @@ fn submit<T>(
                         owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    async move { broker.command(AgentRequestId::new(), None, request).await },
+                    DispatchCommand {
+                        broker,
+                        request_id: AgentRequestId::new(),
+                        anchor: None,
+                        request,
+                    }
+                    .into_future(),
                 )),
                 OperationTarget::new(entity),
             ))

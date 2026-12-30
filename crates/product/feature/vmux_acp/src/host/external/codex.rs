@@ -9,6 +9,7 @@ use vmux_contract::session::SourceUpdatedAt;
 
 pub(super) use self::archive::{ArchiveFailure, CodexArchiveWriteJob};
 pub(super) use self::reader::Reader;
+pub(super) use self::rollout::RolloutLocator;
 use super::conversation::JsonText;
 
 mod archive;

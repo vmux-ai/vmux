@@ -1,8 +1,11 @@
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 use crate::AuthorizationOutcome;
+use crate::storage::authorization::{AuthenticateRequest, RevalidateRequest};
 #[cfg(test)]
 pub(crate) use session::RegistrationLease;
 use session::SessionLease;
@@ -48,13 +51,20 @@ pub enum Rejection {
     UnsupportedFraming,
 }
 
+impl From<Rejection> for CloseCode {
+    fn from(rejection: Rejection) -> Self {
+        match rejection {
+            Rejection::Unauthorized => Self::Unauthorized,
+            Rejection::RemoteDisabled => Self::RemoteDisabled,
+            Rejection::Malformed | Rejection::UnsupportedFraming => Self::ProtocolError,
+        }
+    }
+}
+
+#[cfg(test)]
 impl Rejection {
     pub fn close_code(self) -> CloseCode {
-        match self {
-            Self::Unauthorized => CloseCode::Unauthorized,
-            Self::RemoteDisabled => CloseCode::RemoteDisabled,
-            Self::Malformed | Self::UnsupportedFraming => CloseCode::ProtocolError,
-        }
+        CloseCode::from(self)
     }
 }
 
@@ -72,62 +82,101 @@ struct ActiveAuthorization {
     device_token: String,
 }
 
-impl ActiveAuthorization {
-    async fn admit(
-        state: &RemoteState,
-        stream: &mut quinn::RecvStream,
-        remote_enabled: bool,
-    ) -> Result<(SessionAccepted, Self), Rejection> {
-        let frame = FrameStream::SETUP.accept(stream).await?;
-        let setup = frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?;
-        if !remote_enabled {
-            return Err(Rejection::RemoteDisabled);
-        }
-        let credential = setup.credential.clone();
-        let outcome = RemoteAuthorizationClient(&state.authorizations)
-            .authenticate(setup.client_id.clone(), credential.clone())
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "remote quic: authorization store failed");
-                Rejection::Unauthorized
-            })?
-            .ok_or(Rejection::Unauthorized)?;
-        match outcome {
-            AuthorizationOutcome::Accepted => {
-                let ClientCredential::Device(device_token) = credential else {
-                    return Err(Rejection::Unauthorized);
-                };
-                Ok((
-                    SessionAccepted::default(),
-                    Self {
-                        client_id: setup.client_id,
-                        device_token,
-                    },
-                ))
-            }
-            AuthorizationOutcome::Paired { device_token } => Ok((
-                SessionAccepted {
-                    device_token: Some(device_token.clone()),
-                },
-                Self {
-                    client_id: setup.client_id,
-                    device_token,
-                },
-            )),
-        }
-    }
+struct AdmitConnection<'a> {
+    connection: &'a quinn::Connection,
+    state: &'a RemoteState,
+    liveness: &'a watch::Receiver<bool>,
+}
 
-    async fn is_current(&self, state: &RemoteState) -> bool {
-        match RemoteAuthorizationClient(&state.authorizations)
-            .authorizes(self.client_id.clone(), self.device_token.clone())
-            .await
-        {
-            Ok(authorized) => authorized,
-            Err(error) => {
-                tracing::warn!(%error, "remote quic: authorization revalidation failed");
-                false
+impl<'a> IntoFuture for AdmitConnection<'a> {
+    type Output = Option<ActiveAuthorization>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut stopped = self.liveness.clone();
+            let pre_auth = time::timeout(Duration::from_secs(10), async {
+                let (send, mut recv) = self
+                    .connection
+                    .accept_bi()
+                    .await
+                    .map_err(|_| Rejection::Malformed)?;
+                let frame = FrameStream::SETUP.accept(&mut recv).await?;
+                let setup = frame.read_json::<ClientSetup>(MessageType::CLIENT_SETUP)?;
+                if !*self.liveness.borrow() {
+                    return Err(Rejection::RemoteDisabled);
+                }
+                let credential = setup.credential.clone();
+                let outcome = AuthenticateRequest {
+                    client: RemoteAuthorizationClient(&self.state.authorizations),
+                    client_id: setup.client_id.clone(),
+                    credential: credential.clone(),
+                }
+                .await
+                .map_err(|error| {
+                    tracing::warn!(%error, "remote quic: authorization store failed");
+                    Rejection::Unauthorized
+                })?
+                .ok_or(Rejection::Unauthorized)?;
+                let admitted = match outcome {
+                    AuthorizationOutcome::Accepted => {
+                        let ClientCredential::Device(device_token) = credential else {
+                            return Err(Rejection::Unauthorized);
+                        };
+                        (
+                            SessionAccepted::default(),
+                            ActiveAuthorization {
+                                client_id: setup.client_id,
+                                device_token,
+                            },
+                        )
+                    }
+                    AuthorizationOutcome::Paired { device_token } => (
+                        SessionAccepted {
+                            device_token: Some(device_token.clone()),
+                        },
+                        ActiveAuthorization {
+                            client_id: setup.client_id,
+                            device_token,
+                        },
+                    ),
+                };
+                Ok::<_, Rejection>((send, admitted))
+            });
+            let admitted = tokio::select! {
+                result = pre_auth => match result {
+                    Ok(inner) => inner,
+                    Err(_) => Err(Rejection::Malformed),
+                },
+                _ = stopped.wait_for(|live| !*live) => {
+                    self.connection.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                    return None;
+                }
+            };
+            if !*self.liveness.borrow() {
+                self.connection
+                    .close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                return None;
             }
-        }
+            let (mut send, (accepted, authorization)) = match admitted {
+                Ok(admitted) => admitted,
+                Err(rejection) => {
+                    tracing::info!(?rejection, "remote quic: connection refused");
+                    self.connection
+                        .close(CloseCode::from(rejection).as_u32().into(), b"refused");
+                    return None;
+                }
+            };
+            let Ok(frame) = Frame::json(MessageType::SESSION_ACCEPTED, &accepted) else {
+                self.connection
+                    .close(CloseCode::ProtocolError.as_u32().into(), b"setup");
+                return None;
+            };
+            if FrameStream::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
+                return None;
+            }
+            Some(authorization)
+        })
     }
 }
 
@@ -140,6 +189,7 @@ struct RemoteConnection {
 impl RemoteConnection {
     const AUTHORIZATION_POLL: Duration = Duration::from_secs(1);
 
+    #[cfg(test)]
     fn new(
         connection: quinn::Connection,
         state: RemoteState,
@@ -152,92 +202,89 @@ impl RemoteConnection {
         }
     }
 
-    async fn serve(mut self) {
-        let mut stopped = self.liveness.clone();
-        let pre_auth = time::timeout(Duration::from_secs(10), async {
-            let (send, mut recv) = self
-                .connection
-                .accept_bi()
-                .await
-                .map_err(|_| Rejection::Malformed)?;
-            let enabled = *self.liveness.borrow();
-            let admitted = ActiveAuthorization::admit(&self.state, &mut recv, enabled).await?;
-            Ok::<_, Rejection>((send, admitted))
-        });
-        let admitted = tokio::select! {
-            result = pre_auth => match result {
-                Ok(inner) => inner,
-                Err(_) => Err(Rejection::Malformed),
-            },
-            _ = stopped.wait_for(|live| !*live) => {
-                self.connection.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-                return;
-            }
-        };
-        if !*self.liveness.borrow() {
-            self.connection
-                .close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-            return;
-        }
-
-        let (mut send, (accepted, authorization)) = match admitted {
-            Ok(admitted) => admitted,
-            Err(rejection) => {
-                tracing::info!(?rejection, "remote quic: connection refused");
-                self.connection
-                    .close(rejection.close_code().as_u32().into(), b"refused");
-                return;
-            }
-        };
-
-        let Ok(frame) = Frame::json(MessageType::SESSION_ACCEPTED, &accepted) else {
-            self.connection
-                .close(CloseCode::ProtocolError.as_u32().into(), b"setup");
-            return;
-        };
-        if FrameStream::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
-            return;
-        }
-        let _session = SessionLease::from((
-            &self.state.sessions,
-            self.connection.stable_id(),
-            authorization.client_id.clone(),
-        ));
-        let mut authorization_poll = time::interval(Self::AUTHORIZATION_POLL);
-        authorization_poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        authorization_poll.tick().await;
-        let mut streams = JoinSet::new();
-
-        loop {
-            tokio::select! {
-                changed = self.liveness.changed() => {
-                    if changed.is_err() || !*self.liveness.borrow() {
-                        self.close_streams(&mut streams, CloseCode::RemoteDisabled).await;
-                        return;
-                    }
-                }
-                _ = authorization_poll.tick() => {
-                    if !authorization.is_current(&self.state).await {
-                        self.close_streams(&mut streams, CloseCode::Unauthorized).await;
-                        return;
-                    }
-                }
-                accepted = self.connection.accept_bi() => {
-                    match accepted {
-                        Ok((send, recv)) => ControlStream::new(send, recv).spawn_bounded(&mut streams, &self.state),
-                        Err(_) => { self.close_streams(&mut streams, CloseCode::ProtocolError).await; return; },
-                    }
-                }
-                _ = streams.join_next(), if !streams.is_empty() => {}
-            }
-        }
+    #[cfg(test)]
+    async fn serve(self) {
+        self.await;
     }
+}
 
-    async fn close_streams(&self, streams: &mut JoinSet<()>, code: CloseCode) {
-        self.connection
-            .close(code.as_u32().into(), b"remote closed");
-        streams.abort_all();
-        while streams.join_next().await.is_some() {}
+impl IntoFuture for RemoteConnection {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Some(authorization) = (AdmitConnection {
+                connection: &self.connection,
+                state: &self.state,
+                liveness: &self.liveness,
+            })
+            .await
+            else {
+                return;
+            };
+            let _session = SessionLease::from((
+                &self.state.sessions,
+                self.connection.stable_id(),
+                authorization.client_id.clone(),
+            ));
+            let mut authorization_poll = time::interval(Self::AUTHORIZATION_POLL);
+            authorization_poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            authorization_poll.tick().await;
+            let mut streams = JoinSet::new();
+            let close_code = loop {
+                tokio::select! {
+                    changed = self.liveness.changed() => {
+                        if changed.is_err() || !*self.liveness.borrow() {
+                            break CloseCode::RemoteDisabled;
+                        }
+                    }
+                    _ = authorization_poll.tick() => {
+                        let current = match (RevalidateRequest {
+                            client: RemoteAuthorizationClient(&self.state.authorizations),
+                            client_id: authorization.client_id.clone(),
+                            device_token: authorization.device_token.clone(),
+                        })
+                        .await
+                        {
+                            Ok(authorized) => authorized,
+                            Err(error) => {
+                                tracing::warn!(%error, "remote quic: authorization revalidation failed");
+                                false
+                            }
+                        };
+                        if !current {
+                            break CloseCode::Unauthorized;
+                        }
+                    }
+                    accepted = self.connection.accept_bi() => {
+                        match accepted {
+                            Ok((mut send, mut recv)) if streams.len() >= 128 => {
+                                let code = CloseCode::ProtocolError.as_u32().into();
+                                let _ = send.reset(code);
+                                let _ = recv.stop(code);
+                            }
+                            Ok((send, recv)) => {
+                                streams.spawn(
+                                    ControlStream {
+                                        send,
+                                        recv,
+                                        state: self.state.clone(),
+                                    }
+                                    .into_future(),
+                                );
+                            }
+                            Err(_) => break CloseCode::ProtocolError,
+                        }
+                    }
+                    _ = streams.join_next(), if !streams.is_empty() => {}
+                }
+            };
+            self.connection
+                .close(close_code.as_u32().into(), b"remote closed");
+            streams.abort_all();
+            while streams.join_next().await.is_some() {}
+        })
     }
 }
 
@@ -284,7 +331,7 @@ impl InnerEndpoint {
                         let stopped = liveness.clone();
                         tokio::select! {
                             connected = time::timeout(Duration::from_secs(10), incoming) => match connected {
-                                Ok(Ok(connection)) => RemoteConnection::new(connection, state, liveness).serve().await,
+                                Ok(Ok(connection)) => RemoteConnection { connection, state, liveness }.await,
                                 Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
                                 Err(_) => tracing::debug!("remote quic: handshake timed out"),
                             },

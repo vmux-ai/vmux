@@ -309,13 +309,12 @@ impl ResizeControl<'_, '_> {
         let blocked = window.is_some_and(|w| {
             scene.overlay_owners.iter().any(|(owner, node, vis, k, i)| {
                 !owner.is_some_and(|o| o.0 != w)
-                    && OverlayState::resolve(
+                    && OverlayState::from((
                         node.map_or(Display::Flex, |n| n.display),
                         vis.copied().unwrap_or_default(),
                         k,
                         i,
-                    )
-                    .owns_input()
+                    )) != OverlayState::Closed
             })
         });
         let tab = scene.active.get();
@@ -485,13 +484,12 @@ fn drag(
     };
     let overlay_owns = scene.overlay_owners.iter().any(|(owner, node, vis, k, i)| {
         !owner.is_some_and(|o| o.0 != window)
-            && OverlayState::resolve(
+            && OverlayState::from((
                 node.map_or(Display::Flex, |n| n.display),
                 vis.copied().unwrap_or_default(),
                 k,
                 i,
-            )
-            .owns_input()
+            )) != OverlayState::Closed
     });
     if !native.focused || overlay_owns {
         for (split, _) in &control.drags {

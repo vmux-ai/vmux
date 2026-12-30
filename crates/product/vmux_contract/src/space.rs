@@ -44,29 +44,6 @@ pub struct SpaceProject {
 }
 
 impl SpaceProject {
-    pub fn from_parts(
-        id: String,
-        path: String,
-        checkout: Option<String>,
-        label: Option<String>,
-    ) -> Self {
-        Self {
-            id,
-            path,
-            checkout,
-            parent: None,
-            label,
-        }
-    }
-
-    pub fn identity(&self) -> &str {
-        if self.id.is_empty() {
-            &self.path
-        } else {
-            &self.id
-        }
-    }
-
     pub fn at(path: impl Into<String>) -> Self {
         Self {
             id: String::new(),
@@ -76,8 +53,10 @@ impl SpaceProject {
             label: None,
         }
     }
+}
 
-    pub fn checked_out(path: impl Into<String>, checkout: impl Into<String>) -> Self {
+impl<P: Into<String>, C: Into<String>> From<(P, C)> for SpaceProject {
+    fn from((path, checkout): (P, C)) -> Self {
         let path = path.into();
         let checkout = checkout.into();
         Self {
@@ -88,31 +67,24 @@ impl SpaceProject {
             label: None,
         }
     }
+}
 
-    pub fn in_use(&self) -> &str {
+impl AsRef<str> for SpaceProject {
+    fn as_ref(&self) -> &str {
         self.checkout.as_deref().unwrap_or(self.path.as_str())
     }
+}
 
-    pub fn display_label(&self) -> &str {
-        if let Some(label) = self.label.as_deref() {
+impl<'a> From<&'a SpaceProject> for &'a str {
+    fn from(project: &'a SpaceProject) -> Self {
+        if let Some(label) = project.label.as_deref() {
             return label;
         }
-        let trimmed = self.path.trim_end_matches('/');
+        let trimmed = project.path.trim_end_matches('/');
         match trimmed.rsplit('/').next() {
             Some(name) if !name.is_empty() => name,
-            _ => self.path.as_str(),
+            _ => project.path.as_str(),
         }
-    }
-
-    pub fn find_in<'a>(
-        spaces: &'a BTreeMap<String, SpaceOverrides>,
-        projects: &'a [SpaceProject],
-        path: &str,
-    ) -> Option<&'a SpaceProject> {
-        projects
-            .iter()
-            .chain(spaces.values().flat_map(|s| &s.projects))
-            .find(|p| p.path == path || p.in_use() == path || p.id == path)
     }
 }
 
@@ -167,7 +139,7 @@ impl SpaceOverrides {
                         held.checkout = Some(project.path);
                     }
                 }
-                None => roots.push(SpaceProject::checked_out(root, project.path)),
+                None => roots.push(SpaceProject::from((root, project.path))),
             }
         }
         self.projects = roots;
@@ -175,66 +147,49 @@ impl SpaceOverrides {
 
     pub fn active_dir(&self) -> Option<&str> {
         if let Some(active) = self.active_project.as_deref()
-            && self.projects.iter().any(|held| held.in_use() == active)
+            && self.projects.iter().any(|held| held.as_ref() == active)
         {
             return Some(active);
         }
         self.projects
             .first()
-            .map(SpaceProject::in_use)
+            .map(AsRef::as_ref)
             .or(self.startup_dir.as_deref())
-    }
-
-    pub fn forget_project(&mut self, path: &str) -> bool {
-        let Some(at) = self
-            .projects
-            .iter()
-            .position(|p| p.in_use() == path || p.path == path)
-        else {
-            return false;
-        };
-        let removed = self.projects.remove(at);
-        if self
-            .active_project
-            .as_deref()
-            .is_some_and(|a| a == removed.in_use() || a == removed.path)
-        {
-            self.active_project = self.projects.first().map(|p| p.in_use().to_string());
-        }
-        true
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpaceKey(pub String);
 
-impl SpaceKey {
-    pub fn normalized(&self) -> String {
-        self.0
+impl From<&SpaceKey> for String {
+    fn from(key: &SpaceKey) -> Self {
+        key.0
             .chars()
             .map(|c| if c == '/' { '-' } else { c })
             .collect::<String>()
             .to_lowercase()
     }
+}
 
+impl SpaceKey {
     pub fn find_in<'a>(
         &self,
         spaces: &'a BTreeMap<String, SpaceOverrides>,
     ) -> Option<&'a SpaceOverrides> {
         spaces.get(&self.0).or_else(|| {
-            let target = self.normalized();
+            let target = String::from(self);
             spaces
                 .iter()
-                .find(|(k, _)| Self((*k).clone()).normalized() == target)
+                .find(|(k, _)| String::from(&Self((*k).clone())) == target)
                 .map(|(_, v)| v)
         })
     }
 
     pub fn find_key(&self, spaces: &BTreeMap<String, SpaceOverrides>) -> Option<String> {
-        let target = self.normalized();
+        let target = String::from(self);
         spaces
             .keys()
-            .find(|k| Self((*k).clone()).normalized() == target)
+            .find(|k| String::from(&Self((*k).clone())) == target)
             .cloned()
     }
 
@@ -314,20 +269,32 @@ pub struct StartupDir {
     pub source: DirSource,
 }
 
-impl StartupDir {
-    pub fn resolve(
-        spaces: &BTreeMap<String, SpaceOverrides>,
-        global_startup_dir: Option<&str>,
-        space_id: &str,
-        tab_dir: Option<&str>,
-    ) -> Option<Self> {
+impl<S: AsRef<str>>
+    TryFrom<(
+        &BTreeMap<String, SpaceOverrides>,
+        Option<&str>,
+        S,
+        Option<&str>,
+    )> for StartupDir
+{
+    type Error = ();
+
+    fn try_from(
+        (spaces, global_startup_dir, space_id, tab_dir): (
+            &BTreeMap<String, SpaceOverrides>,
+            Option<&str>,
+            S,
+            Option<&str>,
+        ),
+    ) -> Result<Self, ()> {
+        let space_id = space_id.as_ref();
         let existing = |dir: Option<&str>| {
             let trimmed = dir.map(str::trim).filter(|s| !s.is_empty())?;
             let path = PathBuf::from(trimmed);
             path.is_dir().then_some(path)
         };
         if let Some(path) = existing(tab_dir) {
-            return Some(Self {
+            return Ok(Self {
                 path,
                 source: DirSource::Tab,
             });
@@ -335,7 +302,7 @@ impl StartupDir {
         if let Some(space) = SpaceKey(space_id.to_string()).find_in(spaces) {
             if let Some(active) = space.active_dir() {
                 if let Some(path) = existing(Some(active)) {
-                    return Some(Self {
+                    return Ok(Self {
                         path,
                         source: DirSource::Space,
                     });
@@ -343,48 +310,50 @@ impl StartupDir {
                 if let Some(project) = space
                     .projects
                     .iter()
-                    .find(|project| project.in_use() == active || project.path == active)
+                    .find(|project| project.as_ref() == active || project.path == active)
                     && let Some(path) = existing(Some(project.path.as_str()))
                 {
-                    return Some(Self {
+                    return Ok(Self {
                         path,
                         source: DirSource::Space,
                     });
                 }
             }
             for project in &space.projects {
-                if let Some(path) = existing(Some(project.in_use()))
+                if let Some(path) = existing(Some(project.as_ref()))
                     .or_else(|| existing(Some(project.path.as_str())))
                 {
-                    return Some(Self {
+                    return Ok(Self {
                         path,
                         source: DirSource::Space,
                     });
                 }
             }
             if let Some(path) = existing(space.startup_dir.as_deref()) {
-                return Some(Self {
+                return Ok(Self {
                     path,
                     source: DirSource::Space,
                 });
             }
         }
         if let Some(path) = existing(global_startup_dir) {
-            return Some(Self {
+            return Ok(Self {
                 path,
                 source: DirSource::Global,
             });
         }
-        None
+        Err(())
     }
 }
 
 pub struct WorkspaceCwd(Option<PathBuf>);
 
-impl WorkspaceCwd {
-    pub fn from_tab(tab_cwd: Option<&str>) -> Result<Option<PathBuf>, WorkspaceDirError> {
+impl TryFrom<Option<&str>> for WorkspaceCwd {
+    type Error = WorkspaceDirError;
+
+    fn try_from(tab_cwd: Option<&str>) -> Result<Self, Self::Error> {
         let Some(tab_cwd) = tab_cwd else {
-            return Ok(None);
+            return Ok(Self(None));
         };
         let trimmed = tab_cwd.trim();
         if trimmed.is_empty() {
@@ -400,9 +369,11 @@ impl WorkspaceCwd {
         if !path.is_dir() {
             return Err(WorkspaceDirError::TabPathNotDirectory(path));
         }
-        Ok(Some(path))
+        Ok(Self(Some(path)))
     }
+}
 
+impl WorkspaceCwd {
     pub fn startup_dir(
         workspaces: Option<&SpaceWorkspaces>,
         global: Option<&GlobalStartupDir>,
@@ -411,7 +382,9 @@ impl WorkspaceCwd {
         let empty = BTreeMap::new();
         let spaces = workspaces.map_or(&empty, |config| &config.spaces);
         let global = global.and_then(|dir| dir.0.as_deref());
-        StartupDir::resolve(spaces, global, space_id, None).map(|dir| dir.path)
+        StartupDir::try_from((spaces, global, space_id, None))
+            .ok()
+            .map(|dir| dir.path)
     }
 
     pub fn workspace_dir(
@@ -421,7 +394,7 @@ impl WorkspaceCwd {
         tab_dir: Option<&str>,
     ) -> Result<Option<PathBuf>, WorkspaceDirError> {
         match tab_dir {
-            Some(tab_dir) => Self::from_tab(Some(tab_dir)),
+            Some(tab_dir) => Self::try_from(Some(tab_dir)).map(Option::<PathBuf>::from),
             None => Ok(Self::startup_dir(workspaces, global, space_id)),
         }
     }
@@ -430,7 +403,7 @@ impl WorkspaceCwd {
         tab_cwd: Option<&str>,
         launch_cwd: Option<&str>,
     ) -> Result<PathBuf, WorkspaceDirError> {
-        if let Some(path) = Self::from_tab(tab_cwd)? {
+        if let Some(path) = Option::<PathBuf>::from(Self::try_from(tab_cwd)?) {
             return Ok(path);
         }
         if let Some(cwd) = launch_cwd

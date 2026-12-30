@@ -107,7 +107,9 @@ fn retire(
             broker
                 .remove::<Credential>()
                 .remove::<NextAt>()
-                .insert(Unavailable(crate::Failure::not_authenticated()));
+                .insert(Unavailable(crate::Failure::from(
+                    crate::FailureKind::NotAuthenticated,
+                )));
         }
     }
 }
@@ -210,13 +212,18 @@ fn stored(
             Ok(None) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::not_authenticated()));
+                    .insert(Rejected(crate::Failure::from(
+                        crate::FailureKind::NotAuthenticated,
+                    )));
                 continue;
             }
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                    .insert(Rejected(crate::Failure::from((
+                        crate::FailureKind::Storage,
+                        error,
+                    ))));
                 continue;
             }
         };
@@ -291,7 +298,10 @@ fn handshake(
                     Err(error) => {
                         commands
                             .entity(entity)
-                            .insert(Rejected(crate::Failure::storage(error)));
+                            .insert(Rejected(crate::Failure::from((
+                                crate::FailureKind::Storage,
+                                error,
+                            ))));
                     }
                 }
             }
@@ -310,12 +320,17 @@ fn handshake(
             (_, Err(error)) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                    .insert(Rejected(crate::Failure::from((
+                        crate::FailureKind::Storage,
+                        error,
+                    ))));
             }
             _ => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::not_authenticated()));
+                    .insert(Rejected(crate::Failure::from(
+                        crate::FailureKind::NotAuthenticated,
+                    )));
             }
         }
         commands.entity(entity).remove::<Reply>();

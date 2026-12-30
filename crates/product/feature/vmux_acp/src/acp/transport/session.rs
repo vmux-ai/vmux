@@ -212,7 +212,11 @@ impl<'a> IntoFuture for SessionEstablishment<'a> {
                 };
                 match response {
                     Ok(Ok((id, config))) => {
-                        self.shared.projection.config_state(config);
+                        let _ = self
+                            .shared
+                            .projection
+                            .events
+                            .send(AcpProjectionEvent::ConfigState(config));
                         finish_replay(true);
                         self.shared.emit(ServiceMessage::AcpSessionCreated {
                             sid: self.shared.sid.clone(),

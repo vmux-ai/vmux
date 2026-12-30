@@ -215,7 +215,7 @@ fn query_pairing(
     let mut wrote = false;
     for request in requests.read() {
         let relay = match &request.relay_url {
-            Some(url) => Relay::new(url),
+            Some(url) => Relay::from(url.clone()),
             None => RelayStorage::configured(),
         };
         let result = RelayStorage(relay).pairing(&request.relay_token, &request.pairing_token);

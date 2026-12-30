@@ -99,13 +99,12 @@ fn publish_region(
                 .iter()
                 .any(|(entity, node, visibility, keyboard, inline)| {
                     !hierarchy.get(entity).is_some_and(|owner| owner != window)
-                        && OverlayState::resolve(
+                        && OverlayState::from((
                             node.map_or(Display::Flex, |node| node.display),
                             visibility.copied().unwrap_or_default(),
                             keyboard,
                             inline,
-                        )
-                        .owns_input()
+                        )) != OverlayState::Closed
                 });
         if blocked {
             continue;

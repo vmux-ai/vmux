@@ -18,7 +18,7 @@ use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::platform::{
     AccountCredentialMaterial, ExistingAccountCredential, SUPPORTS_SECURE_CREDENTIALS,
 };
-use crate::{Connection, Failure, Root, Set};
+use crate::{Connection, Failure, FailureKind, Root, Set};
 
 pub(crate) struct CredentialsPlugin;
 
@@ -277,9 +277,10 @@ fn read(
         if !SUPPORTS_SECURE_CREDENTIALS {
             commands
                 .entity(request.entity)
-                .insert(Rejected(Failure::storage(
+                .insert(Rejected(Failure::from((
+                    FailureKind::Storage,
                     "secure account credentials are unavailable on this platform".into(),
-                )));
+                ))));
             continue;
         }
         commands.entity(request.entity).insert(ReadKey {
@@ -327,9 +328,10 @@ fn receive(
                 commands.entity(entity).insert(KeyPrepared(Some(value)));
             }
             (None, Some(failed)) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(Failure::storage(failed.error.to_string())));
+                commands.entity(entity).insert(Rejected(Failure::from((
+                    FailureKind::Storage,
+                    failed.error.to_string(),
+                ))));
             }
             (None, None) => {}
         }

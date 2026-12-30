@@ -795,7 +795,8 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .and_then(|doc| doc.values.get("terminal"))
         .and_then(|terminal| terminal.get("startup_dir"))
         .and_then(serde_json::Value::as_str);
-    let resolved = StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None)
+    let resolved = StartupDir::try_from((&spaces.spaces, global_dir, "mistral", None))
+        .ok()
         .and_then(|dir| dir.path.canonicalize().ok());
     assert_eq!(resolved, proj_dir.canonicalize().ok());
 

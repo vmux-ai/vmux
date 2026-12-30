@@ -15,7 +15,7 @@ use vmux_project::{
     RecordLookup, RegistrationData, RegistrationFilter, RootReady, StoreSet, UrlLookup,
 };
 
-use crate::settings::{SpaceConfig, SpaceProject};
+use crate::settings::SpaceConfig;
 use vmux_ui::i18n::translate;
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
@@ -266,16 +266,21 @@ fn finish_picks(
                     id
                 } else {
                     let id = format!("{}{}", super::PROJECTS_ROOT, uuid::Uuid::new_v4());
+                    let path_text = path.to_string_lossy();
                     let name = config
                         .as_deref()
                         .and_then(|config| {
-                            SpaceProject::find_in(
-                                &config.spaces,
-                                &config.projects,
-                                &path.to_string_lossy(),
-                            )
+                            config
+                                .projects
+                                .iter()
+                                .chain(config.spaces.values().flat_map(|s| &s.projects))
+                                .find(|p| {
+                                    p.path == path_text.as_ref()
+                                        || p.as_ref() == path_text.as_ref()
+                                        || p.id == path_text.as_ref()
+                                })
                         })
-                        .map(|project| project.display_label().to_string())
+                        .map(|project| <&str>::from(project).to_string())
                         .unwrap_or_else(|| {
                             path.file_name()
                                 .unwrap_or_default()

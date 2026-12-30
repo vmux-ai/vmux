@@ -21,7 +21,11 @@ mod tests {
             ("Invalid request: session_busy", true),
             ("Invalid request: unknown session", false),
         ] {
-            assert_eq!(Failure(message).in_use(), expected, "{message}");
+            assert_eq!(
+                FailureKind::from(&Failure(message)) == FailureKind::Busy,
+                expected,
+                "{message}"
+            );
         }
     }
 
@@ -36,7 +40,7 @@ mod tests {
             ("agent command not found", FailureKind::Setup),
             ("operation failed unexpectedly", FailureKind::Other),
         ] {
-            assert!(Failure(message).kind() == kind, "{message}");
+            assert!(FailureKind::from(&Failure(message)) == kind, "{message}");
         }
     }
 
@@ -54,18 +58,18 @@ mod tests {
     #[test]
     fn model_errors_extract_provider_message_without_misclassifying_as_setup() {
         let vibe = r#"API error occurred: Status 400. Body: {"object":"error","message":"Invalid model: glm-5-2","type":"invalid_model","code":"1500"}"#;
-        assert!(Failure(vibe).kind() == FailureKind::Other);
+        assert!(FailureKind::from(&Failure(vibe)) == FailureKind::Other);
         assert!(!Failure(vibe).needs_credentials());
         assert_eq!(
-            Failure(vibe).provider_message().as_deref(),
+            Option::<String>::from(&Failure(vibe)).as_deref(),
             Some("Invalid model: glm-5-2")
         );
 
         let gemini = r#"{"error":{"message":"The requested model 'gemini-2.5-pro' is not available for this API key.","type":"team_model_access_denied","code":"403"}}"#;
-        assert!(Failure(gemini).kind() == FailureKind::Other);
+        assert!(FailureKind::from(&Failure(gemini)) == FailureKind::Other);
         assert!(!Failure(gemini).needs_credentials());
         assert_eq!(
-            Failure(gemini).provider_message().as_deref(),
+            Option::<String>::from(&Failure(gemini)).as_deref(),
             Some("The requested model 'gemini-2.5-pro' is not available for this API key.")
         );
     }

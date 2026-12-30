@@ -429,9 +429,8 @@ pub(super) fn HandoffDivider(source: String, truncated: bool) -> Element {
 #[component]
 fn ErrorReply(agent_name: String, error: String) -> Element {
     let failure = Failure(&error);
-    let summary = failure
-        .provider_message()
-        .unwrap_or_else(|| match failure.kind() {
+    let summary =
+        Option::<String>::from(&failure).unwrap_or_else(|| match FailureKind::from(&failure) {
             FailureKind::Busy => translate("sessions-busy-detail"),
             FailureKind::MissingHistory => translate("sessions-history-unavailable"),
             FailureKind::Connection => translate("sessions-connection-interrupted"),

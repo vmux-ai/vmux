@@ -81,10 +81,12 @@ impl AcpProjectionSenders {
         let _ = self.events.send(AcpProjectionEvent::AgentInfo(name));
     }
 
+    #[cfg(test)]
     pub(super) fn config_state(&self, input: AcpConfigStateInput) {
         let _ = self.events.send(AcpProjectionEvent::ConfigState(input));
     }
 
+    #[cfg(test)]
     pub(super) fn selected_config(&self, input: AcpSelectedConfigInput) {
         let _ = self.events.send(AcpProjectionEvent::SelectedConfig(input));
     }

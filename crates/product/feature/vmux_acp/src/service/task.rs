@@ -27,26 +27,36 @@ pub(crate) struct Joined(pub Result<(), String>);
 #[derive(Component)]
 pub(crate) struct Output<T: Send + Sync + 'static>(oneshot::Receiver<T>);
 
-impl<T: Send + Sync + 'static> Output<T> {
-    pub(crate) fn spawn_blocking(
-        loan: &Loan,
-        accepted: Accepted,
-        operation: impl FnOnce() -> T + Send + 'static,
-    ) -> impl Bundle {
+#[derive(Bundle)]
+pub(crate) struct RemoteBlockingTask<T: Send + Sync + 'static> {
+    name: Name,
+    output: Output<T>,
+    task: TokioTask,
+    accepted: Accepted,
+    loan: Loan,
+    wake: CompletionWake,
+}
+
+impl<T, F> From<(&Loan, Accepted, F)> for RemoteBlockingTask<T>
+where
+    T: Send + Sync + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    fn from((loan, accepted, operation): (&Loan, Accepted, F)) -> Self {
         let (sender, receiver) = oneshot::channel();
         let task = loan.executor.spawn_blocking(move || {
             let result = operation();
             let _ = sender.send(result);
         });
         let notify = Waker::from(Arc::new(Notify(loan.wake.0.clone())));
-        (
-            Name::new("Remote blocking IO"),
-            Self(receiver),
-            TokioTask::new(task),
+        Self {
+            name: Name::new("Remote blocking IO"),
+            output: Output(receiver),
+            task: TokioTask::new(task),
             accepted,
-            loan.clone(),
-            CompletionWake(notify),
-        )
+            loan: loan.clone(),
+            wake: CompletionWake(notify),
+        }
     }
 }
 

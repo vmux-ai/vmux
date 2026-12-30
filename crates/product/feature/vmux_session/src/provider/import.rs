@@ -124,7 +124,7 @@ fn import(
     {
         let changed = destination != Some(dest);
         commands.entity(operation).insert(bundle);
-        if super::types::DestinationOps(dest).opens_in_place() {
+        if bool::from(super::types::DestinationOps(dest)) {
             if changed || !opened {
                 commands.entity(operation).insert(Opened);
                 commands.trigger(Opening { entity: operation });
@@ -205,7 +205,7 @@ fn begin(
         }
     };
     commands.entity(operation).insert(create.id.clone());
-    if super::types::DestinationOps(event.destination).opens_in_place() {
+    if bool::from(super::types::DestinationOps(event.destination)) {
         commands.entity(operation).insert(Opened);
         commands.trigger(Opening { entity: operation });
     }

@@ -11,6 +11,7 @@ use super::{Context, ControlBroker, NextAt, Peer, Phase, ProvenDevice, Step, Una
 use crate::cloud::transport::{CloseRequest, Reply};
 use crate::connection::{PollReady, PollRequest, Rejected, SendRequest};
 use crate::wire::{Request, Response};
+use crate::{Failure, FailureKind};
 
 pub(super) struct LeasePlugin;
 
@@ -61,30 +62,27 @@ fn receive(
                 expires_at,
             ),
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                let err = Failure::from((FailureKind::Storage, error));
+                commands.entity(entity).insert(Rejected(err));
                 continue;
             }
             _ => {
-                commands
-                    .entity(entity)
-                    .insert(Rejected(crate::Failure::access_denied()));
+                let err = Failure::from(FailureKind::AccessDenied);
+                commands.entity(entity).insert(Rejected(err));
                 continue;
             }
         };
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(u64::MAX, |elapsed| elapsed.as_secs());
+        let unauth = Failure::from(FailureKind::NotAuthenticated);
         if account_id != context.remote
             || device_id != device.0
             || environment != context.environment
             || expires_at <= now
             || expires_at > now.saturating_add(300)
         {
-            commands
-                .entity(entity)
-                .insert(Rejected(crate::Failure::not_authenticated()));
+            commands.entity(entity).insert(Rejected(unauth));
             continue;
         }
         let Ok(credential) = Credential::from_lease(ControlLease {
@@ -95,18 +93,14 @@ fn receive(
             environment,
             expires_at,
         }) else {
-            commands
-                .entity(entity)
-                .insert(Rejected(crate::Failure::not_authenticated()));
+            commands.entity(entity).insert(Rejected(unauth));
             continue;
         };
         let Ok(mut revision) = sources.get_mut(owner.parent()) else {
             continue;
         };
         let Some(next) = revision.0.checked_add(1) else {
-            commands
-                .entity(entity)
-                .insert(Rejected(crate::Failure::not_authenticated()));
+            commands.entity(entity).insert(Rejected(unauth));
             continue;
         };
         revision.0 = next;
@@ -273,7 +267,10 @@ mod tests {
                     environment: "prod".into(),
                 },
                 Step::Lease,
-                Rejected(crate::Failure::storage("boom".into())),
+                Rejected(crate::Failure::from((
+                    crate::FailureKind::Storage,
+                    "boom".into(),
+                ))),
                 PollReady,
             ))
             .id();

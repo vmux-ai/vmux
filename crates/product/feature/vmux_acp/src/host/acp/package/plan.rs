@@ -62,7 +62,10 @@ fn select(
             continue;
         }
         let mut entity = commands.entity(entity);
-        entity.insert(InstallState::preparing());
+        entity.insert(InstallState {
+            pct: None,
+            message: vmux_i18n::translate("agent-preparing"),
+        });
         match request.agent.distribution.preferred_runtime() {
             Runtime::None => {
                 entity.insert(Binary);

@@ -1,7 +1,7 @@
 use vmux_api::session::{AssistantBlock, Message, ToolKind};
 use vmux_contract::session::history::Received;
 
-pub(super) use self::file::FileConversation;
+pub(super) use self::file::{FileConversation, FilePagination, FileReadOpen};
 pub(super) use self::process::{ProcessReader, ReadResult, SessionFileId, SessionFiles};
 
 mod file;
@@ -209,9 +209,9 @@ impl From<ChatJson<'_>> for Vec<Message> {
 impl From<ChatJson<'_>> for Received {
     fn from(json: ChatJson<'_>) -> Self {
         let Some(entries) = json.0.as_array() else {
-            return Received::messages(Vec::new(), false);
+            return Received::from((Vec::new(), false));
         };
-        let mut history = Received::messages(Vec::new(), false);
+        let mut history = Received::from((Vec::new(), false));
         for entry in entries {
             let Some(id) = entry.get("id").and_then(serde_json::Value::as_str) else {
                 continue;

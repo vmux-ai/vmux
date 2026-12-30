@@ -15,13 +15,16 @@ pub(super) struct Reader {
 
 impl Reader {
     const MAX_SESSIONS: usize = 50_000;
+}
 
-    pub(super) fn conversation(
-        root: &Path,
-        sid: &str,
-        readers: &super::NativeReaders,
-        spawn: impl FnOnce(&Path, &[&str]) -> io::Result<Child>,
-    ) -> Result<super::conversation::ReadResult, String> {
+impl<F: FnOnce(&Path, &[&str]) -> io::Result<Child>>
+    TryFrom<(&Path, &str, &super::NativeReaders, F)> for super::conversation::ReadResult
+{
+    type Error = String;
+
+    fn try_from(
+        (root, sid, readers, spawn): (&Path, &str, &super::NativeReaders, F),
+    ) -> Result<Self, Self::Error> {
         if !bool::from(super::conversation::SessionFileId(sid)) {
             return Err("invalid session history identifier".into());
         }
@@ -75,7 +78,7 @@ impl Reader {
         let history = Received::from(super::conversation::ChatJson(
             value.get("history").unwrap_or(&serde_json::Value::Null),
         ));
-        Ok(super::conversation::ReadResult {
+        Ok(Self {
             path: watch_paths.first().cloned(),
             watch_paths,
             history,

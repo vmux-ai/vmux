@@ -62,7 +62,8 @@ fn sync_keyboard_context(
     >,
     mut context: Single<&mut KeyboardContext>,
 ) {
-    let overlay_owns_input = OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input();
+    let overlay_owns_input =
+        overlay_surfaces.iter().collect::<OverlayState>() != OverlayState::Closed;
     **context = KeyboardContext {
         page_owns_escape: !terminal_focus_q.is_empty() || overlay_owns_input,
         text_entry_owns_keys: overlay_owns_input,
@@ -119,14 +120,13 @@ fn compute_intent(
             if host.is_some_and(|host| Some(host.0) != focused_window.entity()) {
                 return None;
             }
-            OverlayState::resolve(
+            (OverlayState::from((
                 node.display,
                 visibility.copied().unwrap_or_default(),
                 keyboard_target,
                 shown_inline,
-            )
-            .owns_input()
-            .then_some((entity, windowed, shown_inline))
+            )) != OverlayState::Closed)
+                .then_some((entity, windowed, shown_inline))
         },
     ) {
         if shown_inline {

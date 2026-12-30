@@ -314,7 +314,7 @@ fn request_conversation_refreshes(
         let archive = match archive_override {
             Some((source_updated_at, override_archived_at))
                 if source_archive
-                    .is_none_or(|archive| *source_updated_at >= archive.updated_at()) =>
+                    .is_none_or(|archive| *source_updated_at >= i64::from(archive)) =>
             {
                 Some(match override_archived_at {
                     Some(archived_at) => ArchiveState::Archived(*archived_at),

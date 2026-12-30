@@ -1,9 +1,8 @@
 use std::fs::{DirEntry, FileType, Metadata, ReadDir};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bevy_ecs::prelude::Component;
-use vmux_api::media::MediaKind;
 
 #[derive(Component, Clone)]
 pub(crate) struct Home {
@@ -11,8 +10,10 @@ pub(crate) struct Home {
     pub canonical: PathBuf,
 }
 
-impl Home {
-    pub(crate) fn read() -> Result<Self, String> {
+impl TryFrom<()> for Home {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
         let raw = vmux_path::UserHome::current()
             .map(PathBuf::from)
             .ok_or("HOME is unavailable")?;
@@ -27,8 +28,8 @@ pub(crate) struct FileFacts {
     pub metadata: Option<Metadata>,
 }
 
-impl FileFacts {
-    pub(crate) fn read(requested: PathBuf) -> Self {
+impl From<PathBuf> for FileFacts {
+    fn from(requested: PathBuf) -> Self {
         let canonical = requested.canonicalize().ok();
         let metadata = canonical.as_ref().and_then(|path| path.metadata().ok());
         Self {
@@ -36,10 +37,6 @@ impl FileFacts {
             canonical,
             metadata,
         }
-    }
-
-    pub(crate) fn mime(path: &Path) -> String {
-        MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
 }
 

@@ -178,61 +178,6 @@ impl AgentBroker {
         }
     }
 
-    pub async fn command(
-        &self,
-        request_id: AgentRequestId,
-        anchor: Option<ProcessId>,
-        request: AgentRequest,
-    ) -> Result<AgentCommandResult, String> {
-        if let Some(browser) = AgentPayload::<Option<AgentOpenBrowser>>::try_from(&request)?.0 {
-            let target = {
-                let mut browsers = self.browsers.0.lock().await;
-                if let Some(source) = browser.source.as_deref() {
-                    browsers
-                        .1
-                        .get_mut(source)
-                        .and_then(Option::<mpsc::UnboundedSender<ServiceMessage>>::from)
-                        .ok_or_else(|| {
-                            "browser source conversation is not attached to a desktop".to_string()
-                        })?
-                } else {
-                    Option::<mpsc::UnboundedSender<ServiceMessage>>::from(&mut browsers.0)
-                        .ok_or_else(|| NO_AGENT_SUBSCRIBER.to_string())?
-                }
-            };
-            return PendingRequest {
-                pending: self.commands.clone(),
-                id: request_id,
-                timeout: AGENT_REQUEST_TIMEOUT,
-                publish: move || {
-                    target
-                        .send(ServiceMessage::AgentRequest {
-                            request_id,
-                            anchor,
-                            request,
-                        })
-                        .is_ok()
-                },
-                unavailable: "browser client disconnected",
-                timed_out: "browser opening timed out",
-            }
-            .await;
-        }
-        BroadcastRequest {
-            pending: self.commands.clone(),
-            outbound: self.outbound.clone(),
-            id: request_id,
-            timeout: AGENT_REQUEST_TIMEOUT,
-            message: ServiceMessage::AgentRequest {
-                request_id,
-                anchor,
-                request,
-            },
-            timed_out: "agent command timed out",
-        }
-        .await
-    }
-
     pub async fn query(
         &self,
         request_id: AgentRequestId,
@@ -247,6 +192,73 @@ impl AgentBroker {
             timed_out: "agent query timed out",
         }
         .await
+    }
+}
+
+pub(crate) struct DispatchCommand {
+    pub(crate) broker: AgentBroker,
+    pub(crate) request_id: AgentRequestId,
+    pub(crate) anchor: Option<ProcessId>,
+    pub(crate) request: AgentRequest,
+}
+
+impl IntoFuture for DispatchCommand {
+    type Output = Result<AgentCommandResult, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if let Some(browser) =
+                AgentPayload::<Option<AgentOpenBrowser>>::try_from(&self.request)?.0
+            {
+                let target = {
+                    let mut browsers = self.broker.browsers.0.lock().await;
+                    if let Some(source) = browser.source.as_deref() {
+                        browsers
+                            .1
+                            .get_mut(source)
+                            .and_then(Option::<mpsc::UnboundedSender<ServiceMessage>>::from)
+                            .ok_or_else(|| {
+                                "browser source conversation is not attached to a desktop"
+                                    .to_string()
+                            })?
+                    } else {
+                        Option::<mpsc::UnboundedSender<ServiceMessage>>::from(&mut browsers.0)
+                            .ok_or_else(|| NO_AGENT_SUBSCRIBER.to_string())?
+                    }
+                };
+                return PendingRequest {
+                    pending: self.broker.commands,
+                    id: self.request_id,
+                    timeout: AGENT_REQUEST_TIMEOUT,
+                    publish: move || {
+                        target
+                            .send(ServiceMessage::AgentRequest {
+                                request_id: self.request_id,
+                                anchor: self.anchor,
+                                request: self.request,
+                            })
+                            .is_ok()
+                    },
+                    unavailable: "browser client disconnected",
+                    timed_out: "browser opening timed out",
+                }
+                .await;
+            }
+            BroadcastRequest {
+                pending: self.broker.commands,
+                outbound: self.broker.outbound,
+                id: self.request_id,
+                timeout: AGENT_REQUEST_TIMEOUT,
+                message: ServiceMessage::AgentRequest {
+                    request_id: self.request_id,
+                    anchor: self.anchor,
+                    request: self.request,
+                },
+                timed_out: "agent command timed out",
+            }
+            .await
+        })
     }
 }
 
@@ -442,7 +454,15 @@ mod tests {
         }))
         .unwrap();
         let sender = broker.clone();
-        let task = tokio::spawn(async move { sender.command(request_id, None, request).await });
+        let task = tokio::spawn(async move {
+            DispatchCommand {
+                broker: sender,
+                request_id,
+                anchor: None,
+                request,
+            }
+            .await
+        });
         let received = owner_receiver.recv().await.unwrap();
         assert!(
             matches!(received, ServiceMessage::AgentRequest { request_id: received, .. } if received == request_id)
@@ -475,7 +495,13 @@ mod tests {
             source: Some("missing".into()),
         }))
         .unwrap();
-        let result = broker.command(AgentRequestId::new(), None, request).await;
+        let result = DispatchCommand {
+            broker,
+            request_id: AgentRequestId::new(),
+            anchor: None,
+            request,
+        }
+        .await;
         assert!(
             matches!(result, Err(error) if error == "browser source conversation is not attached to a desktop")
         );
@@ -522,7 +548,15 @@ mod tests {
         }))
         .unwrap();
         let sender = broker.clone();
-        let task = tokio::spawn(async move { sender.command(request_id, None, request).await });
+        let task = tokio::spawn(async move {
+            DispatchCommand {
+                broker: sender,
+                request_id,
+                anchor: None,
+                request,
+            }
+            .await
+        });
         assert!(
             matches!(second_receiver.recv().await.unwrap(), ServiceMessage::AgentRequest { request_id: received, .. } if received == request_id)
         );

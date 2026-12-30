@@ -118,8 +118,8 @@ impl From<&FileHistory> for FileFacts {
     }
 }
 
-impl Received {
-    pub fn messages(messages: Vec<Message>, tail: bool) -> Self {
+impl From<(Vec<Message>, bool)> for Received {
+    fn from((messages, tail): (Vec<Message>, bool)) -> Self {
         let mut entries = Vec::with_capacity(messages.len());
         for message in messages {
             entries.push((None, message));

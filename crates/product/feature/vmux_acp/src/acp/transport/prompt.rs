@@ -182,10 +182,14 @@ impl IntoFuture for PromptDispatch {
                 match self.cx.send_request(new_session).block_task().await {
                     Ok(response) => {
                         let config_options = response.config_options.as_deref().unwrap_or_default();
-                        self.shared.projection.config_state(AcpConfigStateInput {
-                            config_options: config_options.to_vec(),
-                            modes: response.modes.clone(),
-                        });
+                        let _ =
+                            self.shared
+                                .projection
+                                .events
+                                .send(AcpProjectionEvent::ConfigState(AcpConfigStateInput {
+                                    config_options: config_options.to_vec(),
+                                    modes: response.modes.clone(),
+                                }));
                         (response.session_id, true)
                     }
                     Err(err) => {
@@ -292,13 +296,15 @@ impl IntoFuture for PreferredModeDispatch {
                 .await
                 {
                     Ok(Ok(response)) => {
-                        self.shared
-                            .projection
-                            .selected_config(AcpSelectedConfigInput {
-                                config_id: Some(config_id.clone()),
-                                value: mode_id,
-                                config_options: response.config_options,
-                            });
+                        let _ =
+                            self.shared
+                                .projection
+                                .events
+                                .send(AcpProjectionEvent::SelectedConfig(AcpSelectedConfigInput {
+                                    config_id: Some(config_id.clone()),
+                                    value: mode_id,
+                                    config_options: response.config_options,
+                                }));
                     }
                     Ok(Err(error)) => {
                         tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
@@ -320,13 +326,15 @@ impl IntoFuture for PreferredModeDispatch {
                 .await
                 {
                     Ok(Ok(_)) => {
-                        self.shared
-                            .projection
-                            .selected_config(AcpSelectedConfigInput {
-                                config_id: None,
-                                value: mode_id,
-                                config_options: Vec::new(),
-                            });
+                        let _ =
+                            self.shared
+                                .projection
+                                .events
+                                .send(AcpProjectionEvent::SelectedConfig(AcpSelectedConfigInput {
+                                    config_id: None,
+                                    value: mode_id,
+                                    config_options: Vec::new(),
+                                }));
                     }
                     Ok(Err(error)) => {
                         tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
@@ -394,13 +402,15 @@ impl IntoFuture for SessionConfigDispatch {
             };
             match result {
                 Ok(config_options) => {
-                    self.shared
+                    let _ = self
+                        .shared
                         .projection
-                        .selected_config(AcpSelectedConfigInput {
+                        .events
+                        .send(AcpProjectionEvent::SelectedConfig(AcpSelectedConfigInput {
                             config_id: self.config_id.clone(),
                             value: self.value.clone(),
                             config_options,
-                        });
+                        }));
                     self.shared.events.publish_config_selection_result(
                         self.request_id,
                         self.config_id.as_deref(),

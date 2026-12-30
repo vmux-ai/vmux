@@ -15,7 +15,9 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Error, Root};
-use crate::profile::{Account, Binding, Failure, Owner, Profile, ProfileBundle, SyncEnabled};
+use crate::profile::{
+    Account, Binding, Failure, FailureKind, Owner, Profile, ProfileBundle, SyncEnabled,
+};
 #[cfg(feature = "profile-sync")]
 use crate::sync::{CheckpointChange, ExpectedScope};
 
@@ -105,7 +107,7 @@ fn validate_scope(
                 .ok()
                 .filter(|s| s.connection.is_some() && s.scope.as_ref() == Some(scope));
             let result = match session {
-                None => Err(Failure::account_mismatch()),
+                None => Err(Failure::from(FailureKind::AccountMismatch)),
                 Some(session) => {
                     let current_revision = input.target.and_then(|target| {
                         profiles
@@ -120,7 +122,7 @@ fn validate_scope(
                             current_revision != Some(change.through_local_revision)
                         })
                     {
-                        Err(Failure::conflict())
+                        Err(Failure::from(FailureKind::Conflict))
                     } else {
                         Ok(())
                     }
@@ -191,7 +193,7 @@ fn validate_name(
             replies.write(MutationCompleted::from((
                 root,
                 input.id,
-                Failure::invalid_name(),
+                Failure::from(FailureKind::InvalidName),
                 false,
             )));
             commands.entity(input.entity).despawn();
@@ -255,7 +257,7 @@ fn select(
             replies.write(MutationCompleted::from((
                 root,
                 id,
-                Failure::account_mismatch(),
+                Failure::from(FailureKind::AccountMismatch),
                 false,
             )));
             commands.entity(operation).despawn();
@@ -268,7 +270,7 @@ fn select(
             replies.write(MutationCompleted::from((
                 root,
                 id,
-                Failure::not_linked(),
+                Failure::from(FailureKind::NotLinked),
                 false,
             )));
             commands.entity(operation).despawn();
@@ -322,7 +324,7 @@ fn prepare_binding(
             replies.write(MutationCompleted::from((
                 root,
                 input.id,
-                Failure::not_ready(),
+                Failure::from(FailureKind::NotReady),
                 false,
             )));
             commands.entity(operation).despawn();
@@ -397,7 +399,7 @@ fn prepare(
         };
         let resolved = if input.creation {
             match input.name {
-                None => Err(Failure::not_ready()),
+                None => Err(Failure::from(FailureKind::NotReady)),
                 Some(label) => {
                     let base = String::from(Directory::named(label.as_str()));
                     let mut dir = base.clone();
@@ -421,10 +423,10 @@ fn prepare(
         }) {
             match rev.0.checked_add(1).filter(|r| *r <= i64::MAX as u64) {
                 Some(next) => Ok((tid, dir.0.clone(), next)),
-                None => Err(Failure::not_ready()),
+                None => Err(Failure::from(FailureKind::NotReady)),
             }
         } else {
-            Err(Failure::unknown_profile())
+            Err(Failure::from(FailureKind::UnknownProfile))
         };
         let (target_id, dir, rev) = match resolved {
             Ok(parts) => parts,

@@ -1,7 +1,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::io;
-use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use super::credential::WaitedAccountRelayCredential;
@@ -16,8 +16,10 @@ impl PreparedPairing {
     ) -> io::Result<Self> {
         let _credential = WaitedAccountRelayCredential::try_from(timeout)?.0;
         let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
-        let relay = RelayStorage::from_env();
-        RelayStorage(relay.clone()).persist()?;
+        let relay = Relay::from(RelayEnv::default().0.as_deref());
+        let path = RemotePaths::current().relay_url();
+        let persisted = PersistedRelay::from(&relay).to_string();
+        let _ = PrivateFileWritten::try_from((path.as_path(), persisted.as_bytes()))?;
         Ok(Self {
             relay,
             pairing_token,
@@ -68,20 +70,16 @@ impl Default for RelayEnv {
 pub(crate) struct RelayStorage(pub(crate) Relay);
 
 impl RelayStorage {
-    pub(crate) fn from_env() -> Relay {
-        Relay::resolve(RelayEnv::default().0.as_deref())
-    }
-
     pub(crate) fn configured() -> Relay {
         let path = RemotePaths::current().relay_url();
         let persisted = RemoteFileText::try_from(path.as_path())
             .ok()
             .map(|text| text.0);
-        let relay = Relay::configured_from(RelayEnv::default().0.as_deref(), persisted.as_deref());
+        let relay = Relay::from((RelayEnv::default().0.as_deref(), persisted.as_deref()));
 
         if let Some(recorded) = &persisted
             && !recorded.trim().is_empty()
-            && PersistedRelay::parse(recorded).is_none()
+            && PersistedRelay::try_from(recorded.as_str()).is_err()
         {
             tracing::warn!(
                 recorded = %recorded.trim(),
@@ -93,40 +91,26 @@ impl RelayStorage {
         relay
     }
 
-    pub(crate) fn persist(&self) -> io::Result<()> {
-        let path = RemotePaths::current().relay_url();
-        let _ = PrivateFileWritten::try_from((
-            path.as_path(),
-            PersistedRelay::from(&self.0).contents().as_bytes(),
-        ))?;
-        Ok(())
-    }
-
-    pub(crate) fn base_url(&self) -> Result<Option<String>, String> {
-        if RemoteRegistration::current().device().is_none() {
-            return Ok(None);
-        }
-        let parsed = url::Url::parse(self.0.url()).map_err(|error| error.to_string())?;
-        let host = parsed.host_str().ok_or("relay url has no host")?;
-        let scheme = parsed.scheme();
-        match parsed.port() {
-            Some(port) => Ok(Some(format!("{scheme}://{host}:{port}"))),
-            None => Ok(Some(format!("{scheme}://{host}"))),
-        }
-    }
-
     pub(crate) fn pairing(
         &self,
         relay_token: &str,
         pairing_token: &str,
     ) -> Result<Option<PairingInfo>, String> {
-        let registration = RemoteRegistration::current();
-        let (Some(base_url), Some(device), Some(fingerprint)) = (
-            self.base_url()?,
-            registration.device(),
-            registration.fingerprint(),
-        ) else {
+        let paths = RemotePaths::current();
+        let Some(device) = Option::<String>::from(RemoteRegistration(paths.relay_registration()))
+        else {
             return Ok(None);
+        };
+        let Some(fingerprint) = Option::<String>::from(RemoteRegistration(paths.fingerprint()))
+        else {
+            return Ok(None);
+        };
+        let parsed = url::Url::parse(self.0.url()).map_err(|error| error.to_string())?;
+        let host = parsed.host_str().ok_or("relay url has no host")?;
+        let scheme = parsed.scheme();
+        let base_url = match parsed.port() {
+            Some(port) => format!("{scheme}://{host}:{port}"),
+            None => format!("{scheme}://{host}"),
         };
         PairingInfo::try_from(&vmux_transport::PairingLink {
             base_url,
@@ -140,23 +124,11 @@ impl RelayStorage {
     }
 }
 
-struct RemoteRegistration(RemotePaths);
+struct RemoteRegistration(PathBuf);
 
-impl RemoteRegistration {
-    fn current() -> Self {
-        Self(RemotePaths::current())
-    }
-
-    fn device(&self) -> Option<String> {
-        Self::read(&self.0.relay_registration())
-    }
-
-    fn fingerprint(&self) -> Option<String> {
-        Self::read(&self.0.fingerprint())
-    }
-
-    fn read(path: &Path) -> Option<String> {
-        let contents = RemoteFileText::try_from(path).ok()?.0;
+impl From<RemoteRegistration> for Option<String> {
+    fn from(registration: RemoteRegistration) -> Self {
+        let contents = RemoteFileText::try_from(registration.0.as_path()).ok()?.0;
         let trimmed = contents.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }

@@ -12,8 +12,15 @@ pub struct SpaceProjectRecord {
 
 impl SpaceProjectRecord {
     pub fn remember_into(mut self, config: &mut SpaceConfig) -> bool {
-        if let Some(known) =
-            SpaceProject::find_in(&config.spaces, &config.projects, &self.project.path)
+        if let Some(known) = config
+            .projects
+            .iter()
+            .chain(config.spaces.values().flat_map(|s| &s.projects))
+            .find(|p| {
+                p.path == self.project.path
+                    || p.as_ref() == self.project.path
+                    || p.id == self.project.path
+            })
         {
             self.project.id.clone_from(&known.id);
             self.project.label.clone_from(&known.label);
@@ -54,7 +61,7 @@ impl SpaceProjectRecord {
             .find_key(&config.spaces)
             .unwrap_or_else(|| self.space_id.clone());
         let overrides = config.spaces.entry(key).or_default();
-        let in_use = self.project.in_use().to_string();
+        let in_use = self.project.as_ref().to_string();
         let mut folded = false;
         if self.project.checkout.is_some()
             && let Some(at) = overrides

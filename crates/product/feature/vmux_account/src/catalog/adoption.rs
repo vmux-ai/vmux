@@ -10,7 +10,7 @@ use vmux_profile::Profile as Directory;
 use super::{Error, Fresh, Load, Observed, ReadGeneration, Root, Selection};
 use crate::account::Set;
 use crate::mutations::{EnsureDirectory, Initializing, Proposal, Target, Writing};
-use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
+use crate::profile::{Account, Binding, Failure, FailureKind, Owner, Profile, SyncEnabled};
 
 pub(super) struct AdoptionPlugin;
 
@@ -44,7 +44,7 @@ fn validate(
         let Ok(entities) = restored.0.as_ref() else {
             commands
                 .entity(root)
-                .insert(Error(Failure::invalid_store()))
+                .insert(Error(Failure::from(FailureKind::InvalidStore)))
                 .remove::<Loading>();
             commands.entity(operation).despawn();
             continue;
@@ -53,16 +53,19 @@ fn validate(
             let mut found = None;
             for &entity in entities {
                 if let Ok((entity, id, scope, binding)) = accounts.get(entity) {
-                    let id: Uuid = id.0.parse().map_err(|_| Failure::invalid_store())?;
+                    let id: Uuid =
+                        id.0.parse()
+                            .map_err(|_| Failure::from(FailureKind::InvalidStore))?;
                     if found.is_some() || scope.0 != id {
-                        return Err(Failure::invalid_store());
+                        return Err(Failure::from(FailureKind::InvalidStore));
                     }
                     found = Some((entity, id, binding));
                 }
             }
-            let (account, scope, binding) = found.ok_or(Failure::invalid_store())?;
+            let (account, scope, binding) =
+                found.ok_or(Failure::from(FailureKind::InvalidStore))?;
             if binding.is_some_and(|binding| !crate::BindingState::from(binding).valid) {
-                return Err(Failure::invalid_store());
+                return Err(Failure::from(FailureKind::InvalidStore));
             }
             let linked = binding.is_some_and(|binding| crate::BindingState::from(binding).linked);
             let mut directories = HashSet::new();
@@ -71,7 +74,7 @@ fn validate(
                     continue;
                 }
                 let Ok((directory, owner, stored_scope, consent)) = profiles.get(entity) else {
-                    return Err(Failure::invalid_store());
+                    return Err(Failure::from(FailureKind::InvalidStore));
                 };
                 if owner.0 != account
                     || (consent.is_some_and(|c| c.0) && !linked)
@@ -79,13 +82,13 @@ fn validate(
                     || Directory::named(&directory.0).id() != directory.0
                     || !directories.insert(&directory.0)
                 {
-                    return Err(Failure::invalid_store());
+                    return Err(Failure::from(FailureKind::InvalidStore));
                 }
             }
             for (owner, directory, _) in &observations {
                 if owner.parent() == operation && Directory::named(&directory.0).id() != directory.0
                 {
-                    return Err(Failure::invalid_store());
+                    return Err(Failure::from(FailureKind::InvalidStore));
                 }
             }
             Ok((account, scope))

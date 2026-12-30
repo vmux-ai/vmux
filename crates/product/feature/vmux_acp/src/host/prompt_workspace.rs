@@ -355,7 +355,7 @@ mod tests {
             None,
             Some(AcpWorkspaceState::Bound),
             false,
-            Some(LiveViewPolicy::quiet()),
+            Some(LiveViewPolicy::default()),
         ))
         .0;
         assert!(quiet.is_none());
@@ -367,7 +367,7 @@ mod tests {
             false,
             Some(LiveViewPolicy {
                 editor: true,
-                ..LiveViewPolicy::quiet()
+                ..LiveViewPolicy::default()
             }),
         ))
         .0;
@@ -380,7 +380,7 @@ mod tests {
             false,
             Some(LiveViewPolicy {
                 terminal: true,
-                ..LiveViewPolicy::quiet()
+                ..LiveViewPolicy::default()
             }),
         ))
         .0

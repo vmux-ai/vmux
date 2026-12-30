@@ -280,7 +280,7 @@ impl CatalogSources<'_, '_> {
         ) in &self.sessions
         {
             let conversation = self.transcripts.read(entity, |transcript| {
-                ConversationPreview::from(conversation_title, &transcript.messages)
+                ConversationPreview::from((conversation_title, transcript.messages.as_slice()))
             });
             let agent_name = agent
                 .map(|agent| {
@@ -436,8 +436,7 @@ impl CatalogSources<'_, '_> {
             .get(&key)
             .filter(|(source_updated_at, _)| {
                 archive.is_none()
-                    || *source_updated_at
-                        >= archive.map(ArchiveState::updated_at).unwrap_or_default()
+                    || *source_updated_at >= archive.map(i64::from).unwrap_or_default()
             });
         let archived_at =
             if let Some(pending) = PendingArchiveAt::from((&self.pending_archives, &key)).0 {

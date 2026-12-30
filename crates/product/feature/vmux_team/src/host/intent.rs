@@ -386,7 +386,7 @@ fn complete_profile(
                         form.0.error = None;
                     }
                     Err(failure) => {
-                        form.0.error = Some(match failure.kind() {
+                        form.0.error = Some(match failure.kind {
                             FailureKind::InvalidName => TeamProfileError::InvalidName,
                             FailureKind::Conflict => TeamProfileError::Conflict,
                             FailureKind::UnknownProfile | FailureKind::NotReady => {

@@ -752,7 +752,7 @@ fn live_view_editor_policy_gates_file_follow_over_global_setting() {
             Session,
             SessionId("s1".into()),
             vmux_ecs::ProcessAnchor(anchor),
-            LiveViewPolicy::quiet(),
+            LiveViewPolicy::default(),
         ))
         .id();
     send_file_read(&mut app, anchor, "/repo/new.rs");
@@ -770,7 +770,7 @@ fn live_view_editor_policy_gates_file_follow_over_global_setting() {
         .follow_files = false;
     app.world_mut().entity_mut(session).insert(LiveViewPolicy {
         editor: true,
-        ..LiveViewPolicy::quiet()
+        ..LiveViewPolicy::default()
     });
     send_file_read(&mut app, anchor, "/repo/live.rs");
     app.update();
@@ -798,7 +798,11 @@ fn live_view_terminal_policy_gates_process_presentation() {
     );
     let quiet_session = app
         .world_mut()
-        .spawn((Session, SessionId("quiet".into()), LiveViewPolicy::quiet()))
+        .spawn((
+            Session,
+            SessionId("quiet".into()),
+            LiveViewPolicy::default(),
+        ))
         .id();
     let live_session = app
         .world_mut()
@@ -807,7 +811,7 @@ fn live_view_terminal_policy_gates_process_presentation() {
             SessionId("live".into()),
             LiveViewPolicy {
                 terminal: true,
-                ..LiveViewPolicy::quiet()
+                ..LiveViewPolicy::default()
             },
         ))
         .id();

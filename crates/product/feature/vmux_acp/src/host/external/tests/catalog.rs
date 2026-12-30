@@ -539,7 +539,7 @@ fn native_scan_intents_are_canceled_when_their_runtime_is_absent() {
     let source = fixture
         .app
         .world_mut()
-        .spawn((SourceKind::Codex.bundle(), ScanRequested))
+        .spawn((SourceBundle::from(SourceKind::Codex), ScanRequested))
         .id();
     fixture
         .app

@@ -69,14 +69,14 @@ pub enum FailureKind {
     Other,
 }
 
-impl Failure<'_> {
-    pub fn provider_message(&self) -> Option<String> {
-        let start = self.0.find('{')?;
-        let end = self.0.rfind('}')?;
+impl From<&Failure<'_>> for Option<String> {
+    fn from(failure: &Failure<'_>) -> Self {
+        let start = failure.0.find('{')?;
+        let end = failure.0.rfind('}')?;
         if end <= start {
             return None;
         }
-        let slice = self.0.get(start..=end)?;
+        let slice = failure.0.get(start..=end)?;
         let parsed = serde_json::from_str::<serde_json::Value>(slice).ok()?;
         let text = parsed
             .get("error")
@@ -86,7 +86,56 @@ impl Failure<'_> {
             .trim();
         (!text.is_empty()).then(|| text.to_string())
     }
+}
 
+impl From<&Failure<'_>> for FailureKind {
+    fn from(failure: &Failure<'_>) -> Self {
+        let message = failure.0.to_ascii_lowercase();
+        if message.contains("thread_active_writer")
+            || message.contains("already has an active writer")
+            || message.contains("session is in use")
+            || message.contains("session_busy")
+            || message.contains("session is already open")
+        {
+            return Self::Busy;
+        }
+        if message.contains("invalid_model")
+            || message.contains("invalid model")
+            || message.contains("team_model_access_denied")
+            || message.contains("model_not_found")
+            || message.contains("model not found")
+            || message.contains("not available for this api key")
+        {
+            return Self::Other;
+        }
+        if message.contains("no rollout found") || message.contains("thread not found") {
+            return Self::MissingHistory;
+        }
+        if message.contains("timed out")
+            || message.contains("timeout")
+            || message.contains("connection refused")
+            || message.contains("connection closed")
+        {
+            return Self::Connection;
+        }
+        if message.contains("command not found")
+            || message.contains("acp installation failed")
+            || message.contains("acp setup cancelled")
+            || message.contains("authentication")
+            || message.contains("api key")
+            || message.contains("unauthorized")
+            || message.contains("401")
+            || message.contains("not installed")
+            || message.contains("unsupported version")
+            || message.contains("package version")
+        {
+            return Self::Setup;
+        }
+        Self::Other
+    }
+}
+
+impl Failure<'_> {
     pub fn needs_credentials(&self) -> bool {
         let message = self.0.to_ascii_lowercase();
         let model_error = message.contains("invalid_model")
@@ -100,55 +149,6 @@ impl Failure<'_> {
                 || message.contains("api key")
                 || message.contains("unauthorized")
                 || message.contains("401"))
-    }
-
-    pub fn kind(&self) -> FailureKind {
-        if self.in_use() {
-            return FailureKind::Busy;
-        }
-        let message = self.0.to_ascii_lowercase();
-        if message.contains("invalid_model")
-            || message.contains("invalid model")
-            || message.contains("team_model_access_denied")
-            || message.contains("model_not_found")
-            || message.contains("model not found")
-            || message.contains("not available for this api key")
-        {
-            return FailureKind::Other;
-        }
-        if message.contains("no rollout found") || message.contains("thread not found") {
-            return FailureKind::MissingHistory;
-        }
-        if message.contains("timed out")
-            || message.contains("timeout")
-            || message.contains("connection refused")
-            || message.contains("connection closed")
-        {
-            return FailureKind::Connection;
-        }
-        if message.contains("command not found")
-            || message.contains("acp installation failed")
-            || message.contains("acp setup cancelled")
-            || message.contains("authentication")
-            || message.contains("api key")
-            || message.contains("unauthorized")
-            || message.contains("401")
-            || message.contains("not installed")
-            || message.contains("unsupported version")
-            || message.contains("package version")
-        {
-            return FailureKind::Setup;
-        }
-        FailureKind::Other
-    }
-
-    pub fn in_use(&self) -> bool {
-        let message = self.0.to_ascii_lowercase();
-        message.contains("thread_active_writer")
-            || message.contains("already has an active writer")
-            || message.contains("session is in use")
-            || message.contains("session_busy")
-            || message.contains("session is already open")
     }
 }
 

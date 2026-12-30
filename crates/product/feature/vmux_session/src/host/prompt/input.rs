@@ -142,7 +142,10 @@ fn submit(
         return;
     }
     if matches!(*state, RunState::Errored)
-        && error.is_some_and(|error| vmux_session::Failure(&error.0).in_use())
+        && error.is_some_and(|error| {
+            vmux_session::FailureKind::from(&vmux_session::Failure(&error.0))
+                == vmux_session::FailureKind::Busy
+        })
     {
         return;
     }

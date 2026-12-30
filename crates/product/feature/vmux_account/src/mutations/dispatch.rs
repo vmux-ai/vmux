@@ -13,7 +13,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Error, Root};
-use crate::profile::{Binding, Failure, SyncEnabled};
+use crate::profile::{Binding, Failure, FailureKind, SyncEnabled};
 #[cfg(feature = "profile-sync")]
 use crate::sync::{CheckpointChange, ExpectedScope};
 
@@ -144,7 +144,7 @@ fn write(
             replies.write(MutationCompleted::from((
                 root,
                 id,
-                Failure::account_mismatch(),
+                Failure::from(FailureKind::AccountMismatch),
                 creation,
             )));
             commands.entity(root).remove::<Writing>();
@@ -177,7 +177,7 @@ fn write(
                     (records, operation_id, intent, directory)
                 }
                 (Err(error), ..) => {
-                    let failure = Failure::storage(error);
+                    let failure = Failure::from((FailureKind::Storage, error));
                     if initializing {
                         commands.entity(root).insert(Error(failure));
                     } else {
@@ -188,7 +188,8 @@ fn write(
                     continue;
                 }
                 _ => {
-                    let failure = Failure::storage("incomplete mutation payload".into());
+                    let failure =
+                        Failure::from((FailureKind::Storage, "incomplete mutation payload".into()));
                     replies.write(MutationCompleted::from((root, id, failure, creation)));
                     commands.entity(root).remove::<(Writing, Loading)>();
                     commands.entity(entity).despawn();

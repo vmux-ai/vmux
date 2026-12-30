@@ -5,7 +5,9 @@ use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedFailure, SharedRespo
 use vmux_transport::service::RemoteDriverHandle;
 
 use crate::acp::AcpSessions;
-use crate::remote::{Inbox, Received};
+#[cfg(test)]
+use crate::remote::Inbox;
+use crate::remote::Received;
 
 pub(crate) struct AuthenticateSession {
     pub(crate) sessions: AcpSessions,
@@ -46,11 +48,12 @@ pub(crate) struct RebindSessionCwd {
 
 #[derive(Clone)]
 pub struct AgentRemoteBridge {
-    sessions: AcpSessions,
-    requests: mpsc::UnboundedSender<Received>,
-    wake: mpsc::UnboundedSender<()>,
+    pub(crate) sessions: AcpSessions,
+    pub(crate) requests: mpsc::UnboundedSender<Received>,
+    pub(crate) wake: mpsc::UnboundedSender<()>,
 }
 
+#[cfg(test)]
 impl AgentRemoteBridge {
     pub(crate) fn new(sessions: AcpSessions, wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
         let (requests, receiver) = mpsc::unbounded_channel();

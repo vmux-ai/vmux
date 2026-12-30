@@ -43,7 +43,7 @@ pub(super) struct CodexMeta {
     pub updated_at: i64,
 }
 
-pub(super) struct RolloutLocator<'a, F> {
+pub(in crate::host::external) struct RolloutLocator<'a, F> {
     pub sessions: &'a Path,
     pub sid: &'a str,
     pub created_at: i64,

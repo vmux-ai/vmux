@@ -14,7 +14,7 @@ use crate::connection::{
     SessionToken, Slowed, TransportReady, Verified, Waiting,
 };
 use crate::wire::Response;
-use crate::{Connection, Failure};
+use crate::{Connection, Failure, FailureKind};
 
 pub(super) struct ApplyPlugin;
 
@@ -65,7 +65,7 @@ fn receive_open(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))));
             }
         }
     }
@@ -126,7 +126,7 @@ fn translate(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)))
+                    .insert(Rejected(Failure::from((FailureKind::Storage, error))))
                     .remove::<Reply>();
                 continue;
             }
@@ -141,7 +141,7 @@ fn translate(
                 interval_seconds,
             } => {
                 if expires_in_seconds == 0 || expires_in_seconds > 900 {
-                    target.insert(Rejected(Failure::invalid_store()));
+                    target.insert(Rejected(Failure::from(FailureKind::InvalidStore)));
                 } else {
                     target.insert((
                         Authorized,
@@ -164,10 +164,10 @@ fn translate(
                 target.insert(Slowed);
             }
             Response::ExpiredToken => {
-                target.insert(Rejected(Failure::authorization_expired()));
+                target.insert(Rejected(Failure::from(FailureKind::AuthorizationExpired)));
             }
             Response::AccessDenied => {
-                target.insert(Rejected(Failure::access_denied()));
+                target.insert(Rejected(Failure::from(FailureKind::AccessDenied)));
             }
             Response::SignedIn { session_token } => {
                 target.insert(SessionToken(session_token));
@@ -182,28 +182,31 @@ fn translate(
                 target.insert(Verified);
             }
             Response::NotAuthenticated => {
-                target.insert(Rejected(Failure::not_authenticated()));
+                target.insert(Rejected(Failure::from(FailureKind::NotAuthenticated)));
             }
             Response::Account { id } => {
                 target.insert(RemoteAccount(id));
             }
             Response::RegistrationRefused => {
-                target.insert(Rejected(Failure::account_mismatch()));
+                target.insert(Rejected(Failure::from(FailureKind::AccountMismatch)));
             }
             Response::Entities { .. }
             | Response::Committed(_)
             | Response::Conflict { .. }
             | Response::ProfileRefused => {
-                target.insert(Rejected(Failure::invalid_store()));
+                target.insert(Rejected(Failure::from(FailureKind::InvalidStore)));
             }
             Response::Asserted { .. }
             | Response::ControlAccess { .. }
             | Response::ControlRefused
             | Response::ControlUnavailable => {
-                target.insert(Rejected(Failure::invalid_store()));
+                target.insert(Rejected(Failure::from(FailureKind::InvalidStore)));
             }
             Response::Busy | Response::Failed | Response::Malformed => {
-                target.insert(Rejected(Failure::storage("account request refused".into())));
+                target.insert(Rejected(Failure::from((
+                    FailureKind::Storage,
+                    "account request refused".into(),
+                ))));
             }
         }
         target.remove::<Reply>();
@@ -226,9 +229,10 @@ fn closed(peers: Populated<(Entity, &Transport), With<NativePeer>>, mut commands
             commands
                 .entity(entity)
                 .remove::<Transport>()
-                .insert(Rejected(Failure::storage(
+                .insert(Rejected(Failure::from((
+                    FailureKind::Storage,
                     "account connection closed".into(),
-                )));
+                ))));
         }
     }
 }

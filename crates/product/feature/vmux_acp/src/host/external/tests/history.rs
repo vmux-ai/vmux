@@ -588,7 +588,7 @@ impl FailedReadFixture {
             .run_system_once(move |versions: HistoryVersions| versions.capture(session, false))
             .unwrap()
             .unwrap();
-        let mut history = HistoryReceived::messages(Vec::new(), false);
+        let mut history = HistoryReceived::from((Vec::new(), false));
         history.entries.push((Some("stable".into()), message));
         let operation = self
             .app

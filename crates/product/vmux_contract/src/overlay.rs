@@ -33,12 +33,9 @@ pub enum OverlayState {
     Shown,
 }
 
-impl OverlayState {
-    pub fn resolve(
-        display: Display,
-        visibility: Visibility,
-        has_keyboard_target: bool,
-        shown_inline: bool,
+impl From<(Display, Visibility, bool, bool)> for OverlayState {
+    fn from(
+        (display, visibility, has_keyboard_target, shown_inline): (Display, Visibility, bool, bool),
     ) -> Self {
         if shown_inline {
             return Self::Shown;
@@ -51,28 +48,20 @@ impl OverlayState {
             Self::Shown
         }
     }
+}
 
-    pub fn from_surfaces<'a>(
-        surfaces: impl Iterator<Item = (&'a Node, &'a Visibility, bool, bool)>,
-    ) -> Self {
+impl<'a> FromIterator<(&'a Node, &'a Visibility, bool, bool)> for OverlayState {
+    fn from_iter<T: IntoIterator<Item = (&'a Node, &'a Visibility, bool, bool)>>(iter: T) -> Self {
         let mut state = Self::Closed;
-        for (node, visibility, has_keyboard_target, shown_inline) in surfaces {
-            state = state.max(Self::resolve(
+        for (node, visibility, has_keyboard_target, shown_inline) in iter {
+            state = state.max(Self::from((
                 node.display,
                 *visibility,
                 has_keyboard_target,
                 shown_inline,
-            ));
+            )));
         }
         state
-    }
-
-    pub fn owns_input(self) -> bool {
-        !matches!(self, Self::Closed)
-    }
-
-    pub fn is_shown(self) -> bool {
-        matches!(self, Self::Shown)
     }
 }
 
@@ -83,7 +72,7 @@ mod tests {
     #[test]
     fn missing_keyboard_target_is_closed() {
         assert_eq!(
-            OverlayState::resolve(Display::Flex, Visibility::Visible, false, false),
+            OverlayState::from((Display::Flex, Visibility::Visible, false, false)),
             OverlayState::Closed
         );
     }
@@ -91,39 +80,39 @@ mod tests {
     #[test]
     fn display_none_is_closed_even_with_keyboard_target() {
         assert_eq!(
-            OverlayState::resolve(Display::None, Visibility::Visible, true, false),
+            OverlayState::from((Display::None, Visibility::Visible, true, false)),
             OverlayState::Closed
         );
     }
 
     #[test]
     fn hidden_surface_with_keyboard_target_still_owns_input() {
-        let state = OverlayState::resolve(Display::Flex, Visibility::Hidden, true, false);
+        let state = OverlayState::from((Display::Flex, Visibility::Hidden, true, false));
 
         assert_eq!(state, OverlayState::Revealing);
-        assert!(state.owns_input());
-        assert!(!state.is_shown());
+        assert!(state != OverlayState::Closed);
+        assert!(state != OverlayState::Shown);
     }
 
     #[test]
     fn visible_surface_with_keyboard_target_is_shown() {
-        let state = OverlayState::resolve(Display::Flex, Visibility::Visible, true, false);
+        let state = OverlayState::from((Display::Flex, Visibility::Visible, true, false));
 
         assert_eq!(state, OverlayState::Shown);
-        assert!(state.owns_input());
-        assert!(state.is_shown());
+        assert!(state != OverlayState::Closed);
+        assert!(state == OverlayState::Shown);
     }
 
     #[test]
     fn closed_owns_nothing() {
-        assert!(!OverlayState::Closed.owns_input());
-        assert!(!OverlayState::Closed.is_shown());
+        assert!(!(OverlayState::Closed != OverlayState::Closed));
+        assert!(OverlayState::Closed != OverlayState::Shown);
     }
 
     #[test]
     fn an_inline_surface_is_shown_however_the_overlay_node_looks() {
         assert_eq!(
-            OverlayState::resolve(Display::None, Visibility::Hidden, false, true),
+            OverlayState::from((Display::None, Visibility::Hidden, false, true)),
             OverlayState::Shown
         );
     }

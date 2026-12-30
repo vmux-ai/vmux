@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::media::MediaKind;
 use vmux_api::protocol::SharedResponse;
 use vmux_api::session::RemoteMediaEntry;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
@@ -16,7 +17,7 @@ use super::{
 };
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteBlockingTask};
 
 pub(super) struct BrowsePlugin;
 
@@ -67,14 +68,14 @@ fn submit_file(
         };
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || FileFacts::read(path),
-                ),
+                    move || FileFacts::from(path),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -162,7 +163,7 @@ fn submit_directory(
         };
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
@@ -177,7 +178,7 @@ fn submit_directory(
                             .0;
                         Ok(Directory::from((path, entries)))
                     },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -247,14 +248,14 @@ fn submit_batch(
         let directory = directory.0.clone();
         let native = commands
             .spawn((
-                Output::spawn_blocking(
+                RemoteBlockingTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || DirectoryBatch::try_from((directory.as_ref(), 256)),
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -297,7 +298,7 @@ fn collect_batch(
                     let mime_type = if is_dir {
                         String::new()
                     } else {
-                        FileFacts::mime(&entry.path)
+                        MediaKind::attachment_mime(&entry.path.to_string_lossy()).to_string()
                     };
                     if !is_dir
                         && !mime_type.starts_with("image/")

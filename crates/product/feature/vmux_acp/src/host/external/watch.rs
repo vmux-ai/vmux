@@ -22,8 +22,8 @@ use super::archive;
 use super::catalog::CatalogControl;
 use super::codex;
 use super::state::{
-    ActivationDirty, ConversationFile, ConversationWatchPaths, Runtime, ScanRequested, SourceKind,
-    SourceWatch,
+    ActivationDirty, ConversationFile, ConversationWatchPaths, Runtime, ScanRequested,
+    SourceBundle, SourceKind, SourceWatch,
 };
 use super::watch_state::{
     ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange, SourceChanges,
@@ -188,7 +188,7 @@ fn apply_activation(
                     .iter()
                     .find(|(_, found)| **found == kind)
                     .map(|(entity, _)| entity)
-                    .unwrap_or_else(|| commands.spawn(kind.bundle()).id());
+                    .unwrap_or_else(|| commands.spawn(SourceBundle::from(kind)).id());
                 commands
                     .entity(entity)
                     .insert((ScanRequested, CatalogCapability::Pending));
@@ -229,7 +229,7 @@ fn apply_activation(
             .iter()
             .find(|(_, found)| **found == kind)
             .map(|(entity, _)| entity)
-            .unwrap_or_else(|| commands.spawn(kind.bundle()).id());
+            .unwrap_or_else(|| commands.spawn(SourceBundle::from(kind)).id());
         commands
             .entity(entity)
             .insert((ScanRequested, CatalogCapability::Pending));
@@ -419,7 +419,7 @@ fn watch(
     if changes.codex_archives && runtime.manager && runtime.sources.contains(&SourceKind::Codex) {
         let entity = *spawned
             .entry(SourceKind::Codex)
-            .or_insert_with(|| commands.spawn(SourceKind::Codex.bundle()).id());
+            .or_insert_with(|| commands.spawn(SourceBundle::from(SourceKind::Codex)).id());
         commands.entity(entity).insert(archive::RefreshRequested);
     }
     runtime.watches_dirty = true;
@@ -455,7 +455,7 @@ fn watch(
     for source in changes.scans {
         let entity = *spawned
             .entry(source)
-            .or_insert_with(|| commands.spawn(source.bundle()).id());
+            .or_insert_with(|| commands.spawn(SourceBundle::from(source)).id());
         commands
             .entity(entity)
             .insert((ScanRequested, CatalogCapability::Pending));

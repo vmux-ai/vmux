@@ -609,8 +609,8 @@ fn published_route_is_the_only_source_of_command_bar_hit_state() {
 
 #[test]
 fn revealing_command_bar_owns_input_while_its_view_stays_parked() {
-    let revealing = OverlayState::resolve(Display::Flex, Visibility::Hidden, true, false);
+    let revealing = OverlayState::from((Display::Flex, Visibility::Hidden, true, false));
 
-    assert!(revealing.owns_input());
-    assert!(!revealing.is_shown());
+    assert!(revealing != OverlayState::Closed);
+    assert!(revealing != OverlayState::Shown);
 }

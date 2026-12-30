@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_contract::session::Session;
-use vmux_contract::session::{Failure, RunError, RunState, SessionId};
+use vmux_contract::session::{Failure, FailureKind, RunError, RunState, SessionId};
 use vmux_ecs::UiIpcEventPlugin;
 
 pub(super) struct ToastPlugin;
@@ -61,7 +61,7 @@ fn surface_errors(
             continue;
         }
         commands.entity(entity).insert(ErrorSurfaced);
-        if Failure(&error.0).in_use() {
+        if FailureKind::from(&Failure(&error.0)) == FailureKind::Busy {
             continue;
         }
         writer.write(AgentToast {

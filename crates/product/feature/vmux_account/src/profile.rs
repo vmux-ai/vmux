@@ -66,7 +66,7 @@ impl TryFrom<ProfileName<'_>> for String {
     fn try_from(profile_name: ProfileName<'_>) -> Result<Self, Self::Error> {
         let name = profile_name.0.trim();
         if name.is_empty() || name.chars().count() > 256 || name.chars().any(char::is_control) {
-            return Err(Failure::invalid_name());
+            return Err(Failure::from(FailureKind::InvalidName));
         }
         Ok(name.to_string())
     }

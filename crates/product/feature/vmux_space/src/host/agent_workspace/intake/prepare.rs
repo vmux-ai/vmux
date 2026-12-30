@@ -1,6 +1,8 @@
 use std::path::Path;
 
 use bevy_app::prelude::*;
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::AgentRequestGate;
@@ -65,9 +67,9 @@ fn resolve(
         };
         let tab_data = tabs.get(tab).ok();
         let current = tab_data.and_then(|(tab, _, _)| {
-            WorkspaceCwd::from_tab(tab.startup_dir.as_deref())
+            WorkspaceCwd::try_from(tab.startup_dir.as_deref())
                 .ok()
-                .flatten()
+                .and_then(Option::<PathBuf>::from)
         });
         if let Some(current) = &current
             && CheckoutInfo::is_linked(current)
@@ -83,9 +85,9 @@ fn resolve(
         let project = tab_data
             .and_then(|(_, workspace, _)| workspace)
             .and_then(|workspace| {
-                WorkspaceCwd::from_tab(Some(&workspace.project_dir))
+                WorkspaceCwd::try_from(Some(workspace.project_dir.as_str()))
                     .ok()
-                    .flatten()
+                    .and_then(Option::<PathBuf>::from)
             })
             .or_else(|| tab_data.and_then(|(_, _, pending)| pending.map(|p| p.0.clone())))
             .or(current);

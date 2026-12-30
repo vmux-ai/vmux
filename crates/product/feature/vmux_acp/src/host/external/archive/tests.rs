@@ -15,7 +15,7 @@ use vmux_test::{Driver, TempDir};
 use super::refresh::ArchiveRefreshOutcome;
 use super::write::{ArchiveRetryDeadline, ArchiveWriteOutcome, WriteAttempt, WriteInFlight};
 use super::*;
-use crate::host::external::{SourceKind, SourcePaths};
+use crate::host::external::{SourceBundle, SourceKind, SourcePaths};
 
 fn archive_app() -> App {
     let mut app = App::new();
@@ -106,7 +106,10 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
 #[test]
 fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     let mut app = archive_app();
-    let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
+    let source = app
+        .world_mut()
+        .spawn(SourceBundle::from(SourceKind::Codex))
+        .id();
     let (started_send, started) = mpsc::channel();
     let (release, released) = mpsc::channel();
     let operation = app
@@ -202,7 +205,10 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
 #[test]
 fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     let mut app = archive_app();
-    let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
+    let source = app
+        .world_mut()
+        .spawn(SourceBundle::from(SourceKind::Codex))
+        .id();
     let (release, released) = mpsc::channel();
     let operation = app
         .world_mut()
@@ -296,7 +302,10 @@ fn removing_the_storage_owner_acknowledges_active_archive_writes() {
             ProviderPlugin,
             ArchivePlugin,
         ));
-        let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
+        let source = app
+            .world_mut()
+            .spawn(SourceBundle::from(SourceKind::Codex))
+            .id();
         app.world_mut().spawn((
             ArchiveWrite {
                 archived: true,

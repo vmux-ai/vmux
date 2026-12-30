@@ -11,7 +11,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::catalog::{Error, Root, Selection};
-use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
+use crate::profile::{Account, Binding, Failure, FailureKind, Owner, Profile, SyncEnabled};
 
 pub(super) struct FinalizePlugin;
 
@@ -76,8 +76,8 @@ fn collect(
             Ok(commit) => commit,
             Err(error) => {
                 let failure = match error {
-                    WriteFailure::Conflict => Failure::conflict(),
-                    WriteFailure::Storage(error) => Failure::storage(error),
+                    WriteFailure::Conflict => Failure::from(FailureKind::Conflict),
+                    WriteFailure::Storage(error) => Failure::from((FailureKind::Storage, error)),
                 };
                 if !initializing {
                     replies.write(MutationCompleted::from((
@@ -88,7 +88,7 @@ fn collect(
                     )));
                 }
                 commands.entity(root).remove::<Writing>();
-                if failure == Failure::conflict() {
+                if failure == Failure::from(FailureKind::Conflict) {
                     commands.entity(root).remove::<Ready>().remove::<Loading>();
                 } else if initializing {
                     commands
@@ -106,12 +106,12 @@ fn collect(
             || (!commit.replayed && commit.receipt.entity_id != target.0)
         {
             if !initializing {
-                let failure = Failure::invalid_store();
+                let failure = Failure::from(FailureKind::InvalidStore);
                 replies.write(MutationCompleted::from((root, id, failure, creation)));
             }
             commands
                 .entity(root)
-                .insert(Error(Failure::invalid_store()))
+                .insert(Error(Failure::from(FailureKind::InvalidStore)))
                 .remove::<Writing>()
                 .remove::<Loading>();
             commands.entity(event.entity).despawn();

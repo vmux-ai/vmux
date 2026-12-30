@@ -1,8 +1,10 @@
 use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::prompt_media::InlineMediaQuery;
+use vmux_ecs::UiEvent;
 
 use super::types::{ActiveChatList, ChatLists};
 use crate::event::{ChatComposerMenuKind, ChatListKind, SetLiveViewPolicy};
+use crate::{LiveViewPolicy, LiveViewPolicyOps};
 
 impl ChatLists<'_, '_> {
     pub(super) fn active(&self, webview: Entity, draft: &str) -> Option<ActiveChatList> {
@@ -78,26 +80,22 @@ impl ChatLists<'_, '_> {
                     roots + 1
                 })
                 .unwrap_or_default(),
-            ChatComposerMenuKind::Branch => self
-                .branches
-                .get(webview)
-                .map(|projection| projection.0.branches.len())
-                .unwrap_or_default(),
+            ChatComposerMenuKind::Branch => {
+                self.branches.get(webview).map_or(0, |p| p.0.branches.len())
+            }
             ChatComposerMenuKind::LiveView => 4,
         }
     }
 
-    pub(super) fn choose_live_view(&self, caller: Entity, row: usize, cmd: &mut Commands) -> bool {
-        let cur = self
-            .views
-            .session(caller)
-            .and_then(|s| self.live_views.get(s).ok().copied())
-            .unwrap_or_default();
-        let Some(next) = crate::LiveViewPolicyOps(cur).toggle_row(row) else {
+    pub(super) fn choose_live_view(&self, page: Entity, row: usize, cmd: &mut Commands) -> bool {
+        let session = self.views.session(page);
+        let cur = session.and_then(|s| self.live_views.get(s).ok()).copied();
+        let Ok(next) = LiveViewPolicy::try_from((LiveViewPolicyOps(cur.unwrap_or_default()), row))
+        else {
             return false;
         };
-        cmd.trigger(vmux_ecs::UiEvent {
-            page: caller,
+        cmd.trigger(UiEvent {
+            page,
             payload: SetLiveViewPolicy::from(next),
         });
         true
