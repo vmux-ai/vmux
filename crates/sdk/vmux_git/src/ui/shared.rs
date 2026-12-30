@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::mem;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -237,9 +238,22 @@ pub fn DiffView(
         let layout = viewed_layout_cache.borrow();
         let mut viewed = viewed_files.write();
         let mut collapsed = viewed_collapsed_files.write();
-        viewed.reconcile(&viewed_identity, &layout.layout, &mut collapsed);
+        *viewed = ViewedFiles::from((
+            mem::take(&mut *viewed),
+            viewed_identity.as_str(),
+            &layout.layout,
+            &mut *collapsed,
+        ));
         if let Some(handler) = onviewedchange {
-            handler.call(viewed.count(&viewed_identity, layout.layout.file_paths()));
+            let count = layout
+                .layout
+                .sections
+                .iter()
+                .filter(|section| !section.placeholder)
+                .filter_map(|section| section.file_path.as_deref())
+                .filter(|path| viewed.0.contains_key(&format!("{viewed_identity}\0{path}")))
+                .count();
+            handler.call(count);
         }
     }));
 
@@ -333,7 +347,7 @@ pub fn DiffView(
                 let ctx = load_more_state.range_context.borrow().clone();
                 if !ctx.has_placeholders
                     && let Some(key) = ctx.next_request_key
-                    && load_more_state.next_request.claim(key)
+                    && load_more_state.next_request.next.replace(Some(key)) != Some(key)
                     && send(&DiffNextEvent {
                         generation: key.generation,
                         revision: key.revision,
@@ -447,7 +461,7 @@ pub fn DiffView(
                     && range.end >= count
                     && count > 0
                     && let Some(key) = ctx.next_request_key
-                    && range_state.next_request.claim(key)
+                    && range_state.next_request.next.replace(Some(key)) != Some(key)
                     && send(&DiffNextEvent {
                         generation: key.generation,
                         revision: key.revision,

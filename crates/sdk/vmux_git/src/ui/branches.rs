@@ -88,7 +88,7 @@ pub(super) fn BranchesCard(
         .into_iter()
         .filter(|entry| query.is_empty() || entry.path.to_lowercase().contains(&query))
         .collect::<Vec<_>>();
-    let tree = BranchFileTree::from_files(visible_files);
+    let tree = BranchFileTree::from(visible_files);
     let has_error = !files_error.is_empty();
     let empty = if !files_loading && has_error {
         Some(rsx! {
@@ -117,7 +117,7 @@ pub(super) fn BranchesCard(
     } else {
         None
     };
-    let footer = (has_error && !tree.is_empty()).then(|| {
+    let footer = (has_error && !tree.roots.is_empty()).then(|| {
         rsx! {
             ErrorState {
                 class: "min-h-24".to_string(),

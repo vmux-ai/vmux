@@ -226,17 +226,14 @@ pub(super) struct DiffGapRange {
     pub(super) total: u32,
 }
 
-impl DiffGapRange {
-    pub(super) fn previous(&self) -> Option<(u32, u32)> {
-        let hidden = self.end.saturating_sub(self.start);
+impl From<DiffGapRange> for (Option<(u32, u32)>, Option<(u32, u32)>) {
+    fn from(range: DiffGapRange) -> Self {
+        let hidden = range.end.saturating_sub(range.start);
         let chunk = hidden.min(DiffRevealRequest::CHUNK);
-        (hidden > chunk && self.end < self.total).then(|| (self.end - chunk, self.end))
-    }
-
-    pub(super) fn next(&self) -> Option<(u32, u32)> {
-        let hidden = self.end.saturating_sub(self.start);
-        let chunk = hidden.min(DiffRevealRequest::CHUNK);
-        (hidden > chunk && self.start > 0).then(|| (self.start, self.start + chunk))
+        let previous =
+            (hidden > chunk && range.end < range.total).then(|| (range.end - chunk, range.end));
+        let next = (hidden > chunk && range.start > 0).then(|| (range.start, range.start + chunk));
+        (previous, next)
     }
 }
 
@@ -252,8 +249,7 @@ pub(super) fn DiffGap(
     let range = DiffGapRange { start, end, total };
     let hidden = end.saturating_sub(start);
     let chunk = hidden.min(DiffRevealRequest::CHUNK);
-    let previous = range.previous();
-    let next = range.next();
+    let (previous, next) = <(Option<(u32, u32)>, Option<(u32, u32)>)>::from(range);
     let show_all = translate_with(
         "git-show-unchanged-lines",
         &[("count", TranslationValue::Number(hidden as i64))],

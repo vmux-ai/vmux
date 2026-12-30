@@ -1,10 +1,11 @@
 use std::fs::{File, Metadata};
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Command, Output};
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::GitError;
+use crate::storage::{CheckoutRegularFile, CheckoutStorage};
 use crate::worktree::{CheckoutInfo, WorktreeCommand};
 use bevy_app::prelude::*;
 use bevy_ecs::lifecycle::HookContext;
@@ -15,8 +16,6 @@ use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, Pr
 use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
-
-use crate::storage::CheckoutStorage;
 
 use super::{PendingIoData, PendingIoFilter};
 
@@ -139,7 +138,8 @@ fn submit_references(
             entity,
             Lane::Process,
             move |cancel: CancelToken| {
-                let command = CheckoutStorage::lsof_command(&job.directory, &job.arguments);
+                let mut command = Command::from(CheckoutStorage(job.directory));
+                command.args(&job.arguments);
                 let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
                     .with_grace(Duration::ZERO);
                 let output = BoundedProcess::run(command, options, cancel.checker())
@@ -247,7 +247,7 @@ fn submit_create(
             move |_| {
                 let guard = job.command.guard.clone();
                 let command = job.command.run().map_err(|error| error.0);
-                let directory = CheckoutStorage::open_directory(&job.destination);
+                let directory = <(Arc<File>, Metadata)>::try_from(CheckoutStorage(job.destination));
                 drop(guard);
                 CreateOutcome(Created { command, directory })
             },
@@ -279,7 +279,7 @@ fn submit_acquire(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| AcquireOutcome(CheckoutStorage::acquire_lock(&path)),
+            move |_| AcquireOutcome(Option::<Arc<File>>::try_from(CheckoutStorage(path))),
         ))
         .0
         {
@@ -309,7 +309,12 @@ fn submit_write_journal(
             entity,
             Lane::Short,
             move |_| {
-                let result = CheckoutStorage::write_journal(&job.path, &job.staging, &job.bytes);
+                let result = CheckoutRegularFile::try_from((
+                    job.path.as_path(),
+                    job.staging.as_path(),
+                    job.bytes.as_slice(),
+                ))
+                .map(|_| ());
                 drop(job.guard);
                 WriteJournalOutcome(result)
             },
@@ -341,7 +346,7 @@ fn submit_remove_journal(
             &mut commands,
             entity,
             Lane::Short,
-            move |_| RemoveJournalOutcome(CheckoutStorage::remove_file_if_exists(&path)),
+            move |_| RemoveJournalOutcome(<()>::try_from(CheckoutStorage(path))),
         ))
         .0
         {

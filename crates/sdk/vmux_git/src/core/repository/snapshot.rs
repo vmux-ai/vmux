@@ -214,7 +214,8 @@ impl RepositorySnapshot<'_> {
         let mut snapshot = self.load_summary()?.snapshot;
         let root = Path::new(&snapshot.repo_root);
         snapshot.commits = CatalogPage::<CommitEntry>::try_from((root, 0, 50))?.entries;
-        snapshot.branches = BranchEntry::local(root, &snapshot.branch)?;
+        snapshot.branches =
+            CatalogPage::<BranchEntry>::try_from((root, snapshot.branch.as_str()))?.entries;
         snapshot.remote_branches = RemoteBranches::try_from(root)?.0;
         snapshot.tags = RepositoryTags::try_from(root)?.0;
         snapshot.stashes = RepositoryStashes::try_from(root)?.0;

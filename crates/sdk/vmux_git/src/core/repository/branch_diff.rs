@@ -9,9 +9,9 @@ use crate::event::DiffLine;
 use crate::platform::SeparatedDiffSpool;
 
 use super::branch_highlight::BranchCheckout;
-#[cfg(test)]
-use super::branch_paths::BranchPaths;
 use super::branch_spool::{BranchDiffCommandSpec, BranchDiffText};
+#[cfg(test)]
+use super::review_diff::DiffSource;
 use super::{BranchIsCurrent, GitError, GitRepositoryCmd, Repository};
 
 pub(super) struct BranchDiffContext {
@@ -80,7 +80,7 @@ impl BranchDiff<'_> {
         reference: &str,
         paths: &[Vec<u8>],
     ) -> Result<Vec<DiffLine>, GitError> {
-        let source = BranchPaths(self.0).diff_source(reference, paths)?;
+        let source = DiffSource::try_from((self.0, reference, None, paths))?;
         source
             .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)

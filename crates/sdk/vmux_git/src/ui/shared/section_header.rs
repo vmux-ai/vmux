@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
-use vmux_ui::animation::Height;
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::sheet::SheetHeaderChevron;
@@ -14,9 +13,6 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
 
 use crate::event::{FileGitState, PushRequest};
-
-use super::DiffViewState;
-use super::layout_update::DiffFingerprint;
 
 #[component]
 pub fn GitFooter(
@@ -80,36 +76,6 @@ pub fn GitFooter(
                 }
             }
             {children}
-        }
-    }
-}
-
-impl DiffViewState {
-    pub(super) fn toggle_viewed(
-        &self,
-        key: String,
-        fingerprint: Option<DiffFingerprint>,
-        checked: bool,
-        height_element: &str,
-        identity: &str,
-        onviewedchange: Option<EventHandler<usize>>,
-    ) {
-        Height::transition(height_element);
-        let (mut viewed_files, mut collapsed_files) = (self.viewed_files, self.collapsed_files);
-        let mut viewed = viewed_files.write();
-        let mut collapsed = collapsed_files.write();
-        viewed.toggle(key, fingerprint, checked, &mut collapsed);
-        if let Some(handler) = onviewedchange {
-            handler.call(viewed.count(identity, self.layout_cache.borrow().layout.file_paths()));
-        }
-    }
-
-    pub(super) fn toggle_collapsed(&self, key: &str, height_element: &str) {
-        Height::transition(height_element);
-        let mut collapsed_files = self.collapsed_files;
-        let mut files = collapsed_files.write();
-        if !files.remove(key) {
-            files.insert(key.to_string());
         }
     }
 }

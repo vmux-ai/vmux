@@ -33,7 +33,9 @@ pub(super) fn GitDashboard() -> Element {
     let navigation = SectionNavigation::with_active(state.active_branch_file);
     let file_query = use_signal(String::new);
     let viewed_count = use_signal(|| 0usize);
-    let empty = use_memo(move || RepositoryEmpty::of(&snapshot.read(), &state.controller.read()));
+    let empty = use_memo(move || {
+        RepositoryEmpty::try_from((&*snapshot.read(), &*state.controller.read())).ok()
+    });
 
     if !repository_loaded() {
         return rsx! {};

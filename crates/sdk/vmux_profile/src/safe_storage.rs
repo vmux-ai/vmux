@@ -4,13 +4,11 @@ use std::fmt::{self, Display, Formatter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use cipher::{
-    OpenedAccount, OpenedMcp, SafeStorageCipher, SealedAccount, SealedMcp, UnwrappedVaultKey,
-    WrappedVaultKey,
-};
+pub(crate) use cipher::{OpenedAccount, SafeStorageCipher, SealedAccount};
+use cipher::{OpenedMcp, SealedMcp, UnwrappedVaultKey, WrappedVaultKey};
 pub use file::{ProtectedFile, ProtectedFileBytes, ProtectedFileRemoved, ProtectedFileSaved};
 use ring::digest;
-use root::{ResolvedRootKey, SilentRootKey};
+pub(crate) use root::{ResolvedRootKey, SilentRootKey};
 use zeroize::Zeroizing;
 
 mod cipher;
@@ -71,6 +69,7 @@ impl Display for SafeStorageError {
 
 impl Error for SafeStorageError {}
 
+#[derive(Clone)]
 pub struct RootKey(Zeroizing<[u8; ROOT_KEY_LENGTH]>);
 
 pub struct BrowserKey(Zeroizing<[u8; BROWSER_KEY_LENGTH]>);
@@ -79,46 +78,8 @@ pub struct DataKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
 pub struct VaultWrappingKey(Zeroizing<[u8; DATA_KEY_LENGTH]>);
 
-impl RootKey {
-    fn new(bytes: [u8; ROOT_KEY_LENGTH]) -> Self {
-        Self(Zeroizing::new(bytes))
-    }
-
-    fn duplicate(&self) -> Self {
-        Self::new(*self.0)
-    }
-
-    fn as_bytes(&self) -> &[u8; ROOT_KEY_LENGTH] {
-        &self.0
-    }
-}
-
 impl BrowserKey {
-    fn new(bytes: [u8; BROWSER_KEY_LENGTH]) -> Self {
-        Self(Zeroizing::new(bytes))
-    }
-
     pub fn as_bytes(&self) -> &[u8; BROWSER_KEY_LENGTH] {
-        &self.0
-    }
-}
-
-impl DataKey {
-    fn new(bytes: [u8; DATA_KEY_LENGTH]) -> Self {
-        Self(Zeroizing::new(bytes))
-    }
-
-    fn as_bytes(&self) -> &[u8; DATA_KEY_LENGTH] {
-        &self.0
-    }
-}
-
-impl VaultWrappingKey {
-    fn new(bytes: [u8; DATA_KEY_LENGTH]) -> Self {
-        Self(Zeroizing::new(bytes))
-    }
-
-    fn as_bytes(&self) -> &[u8; DATA_KEY_LENGTH] {
         &self.0
     }
 }
@@ -217,7 +178,8 @@ pub struct SafeStorage(SafeStorageContext);
 
 impl SafeStorage {
     pub fn browser_key() -> Result<BrowserKey, SafeStorageError> {
-        let cipher = Self(SafeStorageContext::current()).cipher(true)?;
+        let storage = Self(SafeStorageContext::current());
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
         BrowserKey::try_from(&cipher)
     }
 
@@ -226,7 +188,8 @@ impl SafeStorage {
         account: &str,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(true)?;
+        let storage = Self(context.clone());
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
         SealedMcp::try_from((&cipher, account, plaintext)).map(|sealed| sealed.0)
     }
 
@@ -235,37 +198,9 @@ impl SafeStorage {
         account: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(false)?;
+        let storage = Self(context.clone());
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, false))?.0);
         OpenedMcp::try_from((&cipher, account, ciphertext)).map(|opened| opened.0)
-    }
-
-    pub(crate) fn seal_account(
-        context: &SafeStorageContext,
-        scope: &str,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(true)?;
-        SealedAccount::try_from((&cipher, scope, plaintext)).map(|sealed| sealed.0)
-    }
-
-    pub(crate) fn open_account(
-        context: &SafeStorageContext,
-        scope: &str,
-        ciphertext: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(false)?;
-        OpenedAccount::try_from((&cipher, scope, ciphertext)).map(|opened| opened.0)
-    }
-
-    pub(crate) fn open_account_silent(
-        context: &SafeStorageContext,
-        scope: &str,
-        ciphertext: &[u8],
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let Some(cipher) = Self(context.clone()).cipher_silent()? else {
-            return Ok(None);
-        };
-        OpenedAccount::try_from((&cipher, scope, ciphertext)).map(|opened| Some(opened.0))
     }
 
     pub fn wrap_vault_key(
@@ -273,7 +208,8 @@ impl SafeStorage {
         vault_id: &str,
         key: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(true)?;
+        let storage = Self(context.clone());
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, true))?.0);
         WrappedVaultKey::try_from((&cipher, vault_id, key)).map(|wrapped| wrapped.0)
     }
 
@@ -282,7 +218,8 @@ impl SafeStorage {
         vault_id: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let cipher = Self(context.clone()).cipher(false)?;
+        let storage = Self(context.clone());
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&storage.0, false))?.0);
         UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext)).map(|unwrapped| unwrapped.0)
     }
 
@@ -291,20 +228,13 @@ impl SafeStorage {
         vault_id: &str,
         ciphertext: &[u8],
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
-        let Some(cipher) = Self(context.clone()).cipher_silent()? else {
+        let storage = Self(context.clone());
+        let Some(root) = SilentRootKey::try_from(&storage.0)?.0 else {
             return Ok(None);
         };
+        let cipher = SafeStorageCipher::from(root);
         UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext))
             .map(|unwrapped| Some(unwrapped.0))
-    }
-
-    fn cipher(&self, create: bool) -> Result<SafeStorageCipher, SafeStorageError> {
-        let root = ResolvedRootKey::try_from((&self.0, create))?.0;
-        Ok(SafeStorageCipher::from(root))
-    }
-
-    fn cipher_silent(&self) -> Result<Option<SafeStorageCipher>, SafeStorageError> {
-        SilentRootKey::try_from(&self.0).map(|root| root.0.map(SafeStorageCipher::from))
     }
 }
 

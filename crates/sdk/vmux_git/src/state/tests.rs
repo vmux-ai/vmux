@@ -32,7 +32,10 @@ fn repository_selection_replaces_stale_content_immediately() {
     request.request_id = 7;
 
     state.snapshot.begin_repository(&request);
-    state.controller = PageControllerState::for_repository(request.branch.clone());
+    state.controller = PageControllerState {
+        selected_branch: request.branch.clone(),
+        ..Default::default()
+    };
     state.diff_updates.clear();
 
     let repository = state.snapshot.repository.as_ref().unwrap();
@@ -310,7 +313,12 @@ fn diff_pages_append_without_discarding_loaded_lines() {
         error: String::new(),
     };
 
-    assert!(snapshot.append_diff(&next));
+    assert!(
+        snapshot
+            .diff_viewport
+            .as_mut()
+            .is_some_and(|current| current.append(&next))
+    );
     let viewport = snapshot.diff_viewport.unwrap();
     assert_eq!(viewport.lines.len(), 4);
     assert_eq!(viewport.revision, 2);
@@ -335,31 +343,39 @@ fn incremental_diff_projection_matches_full_projection() {
         }),
         ..Default::default()
     };
-    snapshot.project_diff_rows(&[], PageSnapshot::DIFF_CONTEXT_LINES);
+    snapshot.diff_rows = DiffRowsPatch::from((
+        snapshot.diff_viewport.as_ref().unwrap().lines.as_slice(),
+        &[][..],
+        PageSnapshot::DIFF_CONTEXT_LINES,
+        0,
+    ))
+    .rows;
 
-    let update = snapshot
-        .append_diff_patch(
-            GitDiffViewport {
-                generation: 5,
-                revision: 2,
-                first_line: 70,
-                total_lines: 120,
-                has_more: false,
-                lines: lines[70..].to_vec(),
-                markers: Vec::new(),
-                error: String::new(),
-            },
-            &[],
-        )
-        .unwrap();
-    let mut expected = PageSnapshot {
-        diff_viewport: snapshot.diff_viewport.clone(),
-        ..Default::default()
-    };
-    expected.project_diff_rows(&[], PageSnapshot::DIFF_CONTEXT_LINES);
+    let update = DiffAppend::try_from((
+        &mut snapshot,
+        GitDiffViewport {
+            generation: 5,
+            revision: 2,
+            first_line: 70,
+            total_lines: 120,
+            has_more: false,
+            lines: lines[70..].to_vec(),
+            markers: Vec::new(),
+            error: String::new(),
+        },
+        &[][..],
+    ))
+    .unwrap();
+    let expected_rows = DiffRowsPatch::from((
+        snapshot.diff_viewport.as_ref().unwrap().lines.as_slice(),
+        &[][..],
+        PageSnapshot::DIFF_CONTEXT_LINES,
+        0,
+    ))
+    .rows;
 
-    assert_eq!(snapshot.diff_rows, expected.diff_rows);
-    assert!(update.rows.len() < expected.diff_rows.len());
+    assert_eq!(snapshot.diff_rows, expected_rows);
+    assert!(update.rows.len() < expected_rows.len());
 }
 
 #[test]

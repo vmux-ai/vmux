@@ -44,21 +44,28 @@ pub(in crate::host) struct GitDiffTarget {
     pub(in crate::host) scope: DiffScope,
 }
 
-impl GitDiffTarget {
-    pub(super) fn for_page(state: &GitState, controller: &PageControllerState) -> Option<Self> {
-        state.snapshot.repository.as_ref()?;
+impl TryFrom<(&GitState, &PageControllerState)> for GitDiffTarget {
+    type Error = ();
+
+    fn try_from(
+        (state, controller): (&GitState, &PageControllerState),
+    ) -> Result<Self, Self::Error> {
+        state.snapshot.repository.as_ref().ok_or(())?;
         let repo_root = PathBuf::from(&state.snapshot.workspace);
         if repo_root.as_os_str().is_empty() {
-            return None;
+            return Err(());
         }
         match controller.focused_panel {
-            Panel::Branches if !controller.selected_branch.is_empty() => Some(Self {
+            Panel::Branches if !controller.selected_branch.is_empty() => Ok(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
-                scope: DiffScope::branch(controller.selected_branch.clone()),
+                scope: DiffScope {
+                    kind: DiffScopeKind::Branch,
+                    reference: controller.selected_branch.clone(),
+                },
             }),
-            Panel::Commits if !controller.selected_commit.is_empty() => Some(Self {
+            Panel::Commits if !controller.selected_commit.is_empty() => Ok(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
@@ -67,7 +74,7 @@ impl GitDiffTarget {
                     reference: controller.selected_commit.clone(),
                 },
             }),
-            Panel::Stash if !controller.selected_stash.is_empty() => Some(Self {
+            Panel::Stash if !controller.selected_stash.is_empty() => Ok(Self {
                 repo_root,
                 path: PathBuf::new(),
                 path_bytes: Vec::new(),
@@ -76,13 +83,13 @@ impl GitDiffTarget {
                     reference: controller.selected_stash.clone(),
                 },
             }),
-            Panel::Files if !controller.selected_abs_path.is_empty() => Some(Self {
+            Panel::Files if !controller.selected_abs_path.is_empty() => Ok(Self {
                 repo_root,
                 path: PathBuf::from(&controller.selected_abs_path),
                 path_bytes: controller.selected_path_bytes.clone(),
-                scope: DiffScope::file(),
+                scope: DiffScope::FILE,
             }),
-            _ => None,
+            _ => Err(()),
         }
     }
 }
@@ -130,13 +137,10 @@ impl PrefetchBudget {
     pub(super) const WINDOW_ROWS: u32 = 640;
     const BATCHES: u8 = 4;
     const ROWS: u32 = Self::WINDOW_ROWS * Self::BATCHES as u32;
-
-    pub(super) fn fresh() -> Self {
-        Self {
-            batches: Self::BATCHES,
-            rows: Self::ROWS,
-        }
-    }
+    pub(super) const FRESH: Self = Self {
+        batches: Self::BATCHES,
+        rows: Self::ROWS,
+    };
 }
 
 impl GitDiffQuery {
@@ -147,7 +151,7 @@ impl GitDiffQuery {
                 repo_root: PathBuf::from("/repo"),
                 path: PathBuf::from("/repo/file.rs"),
                 path_bytes: Vec::new(),
-                scope: DiffScope::file(),
+                scope: DiffScope::FILE,
             },
             generation,
             revision: 0,
@@ -280,11 +284,11 @@ fn load_next(
     match budget {
         Some(mut budget) => {
             if budget.batches == 0 || budget.rows == 0 {
-                *budget = PrefetchBudget::fresh();
+                *budget = PrefetchBudget::FRESH;
             }
         }
         None => {
-            commands.entity(entity).insert(PrefetchBudget::fresh());
+            commands.entity(entity).insert(PrefetchBudget::FRESH);
         }
     }
     query.loading = true;
@@ -325,17 +329,14 @@ fn seek(
     {
         return;
     }
-    let mut path_bytes = None;
-    for index in 0..cursor.catalog.len() {
-        let Some(path) = cursor.catalog.path(index) else {
-            break;
-        };
-        if String::from_utf8_lossy(path) == request.path {
-            path_bytes = Some(path.to_vec());
-            break;
-        }
-    }
-    let Some(path_bytes) = path_bytes else {
+    let Some(path_bytes) = cursor
+        .catalog
+        .0
+        .files
+        .iter()
+        .find(|entry| String::from_utf8_lossy(&entry.path_bytes) == request.path)
+        .map(|entry| entry.path_bytes.clone())
+    else {
         return;
     };
     if cursor.loaded.contains(&path_bytes) {
@@ -375,7 +376,7 @@ fn file_refresh(trigger: On<FileDiffRefresh>, files: Query<&FileGit>, mut comman
         repo_root: PathBuf::from(&file.state.repo_root),
         path: PathBuf::from(&file.state.path),
         path_bytes: Vec::new(),
-        scope: DiffScope::file(),
+        scope: DiffScope::FILE,
     };
     commands.entity(trigger.entity).insert(PendingGitDiff {
         target,

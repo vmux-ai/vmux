@@ -41,51 +41,10 @@ impl TryFrom<(&Path, usize)> for CheckoutRegularFile {
     }
 }
 
-pub(crate) struct CheckoutStorage(PathBuf);
+impl TryFrom<(&Path, &Path, &[u8])> for CheckoutRegularFile {
+    type Error = String;
 
-impl CheckoutStorage {
-    pub(crate) fn lsof_command(directory: impl AsRef<Path>, arguments: &[String]) -> Command {
-        let target = Self(directory.as_ref().to_path_buf());
-        let mut command = Command::new("lsof");
-        command.current_dir(&target.0).args(arguments);
-        command
-    }
-
-    pub(crate) fn open_directory(path: impl AsRef<Path>) -> Result<(Arc<File>, Metadata), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        OpenOptions::new()
-            .read(true)
-            .open(&target.0)
-            .and_then(|file| file.metadata().map(|metadata| (Arc::new(file), metadata)))
-            .map_err(|error| error.to_string())
-    }
-
-    pub(crate) fn acquire_lock(path: impl AsRef<Path>) -> Result<Option<Arc<File>>, String> {
-        let target = Self(path.as_ref().join("vmux-worktrees.lock"));
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(&target.0)
-            .map_err(|error| error.to_string())?;
-        if ExclusiveLockAttempt::try_from(&file)
-            .map_err(|error| error.to_string())?
-            .0
-        {
-            Ok(Some(Arc::new(file)))
-        } else {
-            Ok(None)
-        }
-    }
-
-    pub(crate) fn write_journal(
-        path: impl AsRef<Path>,
-        staging: impl AsRef<Path>,
-        bytes: &[u8],
-    ) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
-        let staging = staging.as_ref();
+    fn try_from((path, staging, bytes): (&Path, &Path, &[u8])) -> Result<Self, Self::Error> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -100,23 +59,71 @@ impl CheckoutStorage {
             let _ = fs::remove_file(staging);
             return Err(error.to_string());
         }
-        if let Err(error) = fs::rename(staging, &target.0) {
+        if let Err(error) = fs::rename(staging, path) {
             let _ = fs::remove_file(staging);
             return Err(error.to_string());
         }
-        let directory = target
-            .0
+        let directory = path
             .parent()
             .ok_or_else(|| "journal has no parent directory".to_string())?;
         OpenOptions::new()
             .read(true)
             .open(directory)
             .and_then(|directory| directory.sync_all())
+            .map_err(|error| error.to_string())?;
+        Ok(Self(Vec::new()))
+    }
+}
+
+pub(crate) struct CheckoutStorage(pub(crate) PathBuf);
+
+impl From<CheckoutStorage> for Command {
+    fn from(target: CheckoutStorage) -> Self {
+        let mut command = Self::new("lsof");
+        command.current_dir(&target.0);
+        command
+    }
+}
+
+impl TryFrom<CheckoutStorage> for (Arc<File>, Metadata) {
+    type Error = String;
+
+    fn try_from(target: CheckoutStorage) -> Result<Self, Self::Error> {
+        OpenOptions::new()
+            .read(true)
+            .open(&target.0)
+            .and_then(|file| file.metadata().map(|metadata| (Arc::new(file), metadata)))
             .map_err(|error| error.to_string())
     }
+}
 
-    pub(crate) fn remove_file_if_exists(path: impl AsRef<Path>) -> Result<(), String> {
-        let target = Self(path.as_ref().to_path_buf());
+impl TryFrom<CheckoutStorage> for Option<Arc<File>> {
+    type Error = String;
+
+    fn try_from(target: CheckoutStorage) -> Result<Self, Self::Error> {
+        let lock_path = target.0.join("vmux-worktrees.lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(&lock_path)
+            .map_err(|error| error.to_string())?;
+        if ExclusiveLockAttempt::try_from(&file)
+            .map_err(|error| error.to_string())?
+            .0
+        {
+            Ok(Some(Arc::new(file)))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+impl TryFrom<CheckoutStorage> for () {
+    type Error = String;
+
+    fn try_from(target: CheckoutStorage) -> Result<Self, Self::Error> {
         match fs::remove_file(&target.0) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),

@@ -149,6 +149,7 @@ fn CachedDiffPreview() -> Element {
     rsx! { div {
         "data-revision": viewport.as_ref().map(|viewport| viewport.revision).unwrap_or_default(),
         "data-lines": viewport.as_ref().map(|viewport| viewport.lines.len()).unwrap_or_default(),
+        "data-rows": rows.len(),
         if viewport.is_some() && !rows.is_empty() { "populated diff" } else { "empty diff" }
     } }
 }
@@ -286,139 +287,28 @@ fn line(number: u32) -> DiffLine {
     }
 }
 
-fn append(generation: u64, revision: u64) -> DiffAppend {
-    DiffAppend {
-        viewport: GitDiffViewport {
-            generation,
-            revision,
-            first_line: 0,
-            total_lines: 0,
-            has_more: false,
-            lines: Vec::new(),
-            markers: Vec::new(),
-            error: String::new(),
+#[test]
+fn diff_updates_append_and_ignore_stale_generations() {
+    let mut preview = DiffPreview::new();
+    preview.publish(RepositoryUiState {
+        snapshot: PageSnapshot {
+            workspace: "/repo".to_string(),
+            diff_viewport: Some(GitDiffViewport {
+                generation: 8,
+                revision: 1,
+                first_line: 0,
+                total_lines: 3,
+                has_more: true,
+                lines: vec![line(1)],
+                markers: Vec::new(),
+                error: String::new(),
+            }),
+            diff_rows: vec![GitDiffRow::Line(0)],
+            ..Default::default()
         },
-        rows_from: 0,
-        rows: Vec::new(),
-    }
-}
-
-#[test]
-fn diff_update_cursor_processes_only_unseen_updates() {
-    let mut cursor = DiffUpdateCursor::default();
-    let mut updates = vec![append(3, 1), append(3, 2)];
-
-    assert_eq!(cursor.start(&updates), 0);
-    cursor.capture(&updates);
-    assert_eq!(cursor.start(&updates), 2);
-
-    updates.push(append(3, 3));
-    assert_eq!(cursor.start(&updates), 2);
-
-    let replaced = vec![append(4, 1), append(4, 2)];
-    assert_eq!(cursor.start(&replaced), 0);
-}
-
-#[test]
-fn diff_updates_append_without_replacing_the_loaded_buffer() {
-    let mut viewport = Some(GitDiffViewport {
-        generation: 7,
-        revision: 1,
-        first_line: 0,
-        total_lines: 4,
-        has_more: true,
-        lines: vec![line(1), line(2)],
-        markers: Vec::new(),
-        error: String::new(),
+        ..Default::default()
     });
-    let mut rows = vec![GitDiffRow::Line(0), GitDiffRow::Line(1)];
-    let update = DiffAppend {
-        viewport: GitDiffViewport {
-            generation: 7,
-            revision: 2,
-            first_line: 2,
-            total_lines: 4,
-            has_more: false,
-            lines: vec![line(3), line(4)],
-            markers: Vec::new(),
-            error: String::new(),
-        },
-        rows_from: 1,
-        rows: vec![
-            GitDiffRow::Line(1),
-            GitDiffRow::Line(2),
-            GitDiffRow::Line(3),
-        ],
-    };
-
-    assert_eq!(
-        DiffState::append_to(&mut viewport, &mut rows, &update),
-        Some(1)
-    );
-    let viewport = viewport.unwrap();
-    assert_eq!(viewport.lines.len(), 4);
-    assert_eq!(viewport.revision, 2);
-    assert_eq!(
-        rows,
-        [
-            GitDiffRow::Line(0),
-            GitDiffRow::Line(1),
-            GitDiffRow::Line(2),
-            GitDiffRow::Line(3)
-        ]
-    );
-}
-
-#[test]
-fn stale_diff_updates_are_ignored() {
-    let mut viewport = Some(GitDiffViewport {
-        generation: 8,
-        revision: 1,
-        first_line: 0,
-        total_lines: 2,
-        has_more: false,
-        lines: vec![line(1)],
-        markers: Vec::new(),
-        error: String::new(),
-    });
-    let mut rows = vec![GitDiffRow::Line(0)];
-    let update = DiffAppend {
-        viewport: GitDiffViewport {
-            generation: 7,
-            revision: 2,
-            first_line: 1,
-            total_lines: 2,
-            has_more: false,
-            lines: vec![line(2)],
-            markers: Vec::new(),
-            error: String::new(),
-        },
-        rows_from: 0,
-        rows: vec![GitDiffRow::Line(1)],
-    };
-
-    assert_eq!(
-        DiffState::append_to(&mut viewport, &mut rows, &update),
-        None
-    );
-    assert_eq!(viewport.unwrap().lines.len(), 1);
-    assert_eq!(rows, [GitDiffRow::Line(0)]);
-}
-
-#[test]
-fn stale_diff_update_does_not_block_a_following_current_update() {
-    let mut viewport = Some(GitDiffViewport {
-        generation: 8,
-        revision: 1,
-        first_line: 0,
-        total_lines: 3,
-        has_more: true,
-        lines: vec![line(1)],
-        markers: Vec::new(),
-        error: String::new(),
-    });
-    let mut rows = vec![GitDiffRow::Line(0)];
-    let updates = [
+    preview.receive(vmux_api::UiStateFrame::Updates(vec![
         DiffAppend {
             viewport: GitDiffViewport {
                 generation: 7,
@@ -432,7 +322,8 @@ fn stale_diff_update_does_not_block_a_following_current_update() {
             },
             rows_from: 0,
             rows: vec![GitDiffRow::Line(1)],
-        },
+        }
+        .into(),
         DiffAppend {
             viewport: GitDiffViewport {
                 generation: 8,
@@ -450,114 +341,63 @@ fn stale_diff_update_does_not_block_a_following_current_update() {
                 GitDiffRow::Line(1),
                 GitDiffRow::Line(2),
             ],
-        },
-    ];
+        }
+        .into(),
+    ]));
 
-    assert_eq!(
-        DiffState::append_all_to(&mut viewport, &mut rows, &updates),
-        Some(0)
-    );
-    let viewport = viewport.unwrap();
-    assert_eq!(viewport.lines.len(), 3);
-    assert_eq!(viewport.revision, 2);
-    assert_eq!(
-        rows,
-        [
-            GitDiffRow::Line(0),
-            GitDiffRow::Line(1),
-            GitDiffRow::Line(2)
-        ]
-    );
+    let rendered = preview.render();
+    assert!(rendered.contains("data-revision=2"), "{rendered}");
+    assert!(rendered.contains("data-lines=3"), "{rendered}");
+    assert!(rendered.contains("data-rows=3"), "{rendered}");
 }
 
 #[test]
-fn a_full_projection_replaces_rows_for_the_same_loaded_lines() {
-    let viewport = GitDiffViewport {
+fn full_projection_replaces_rows_and_does_not_rewind_appended_diff() {
+    let mut preview = DiffPreview::new();
+    let initial = GitDiffViewport {
         generation: 9,
         revision: 1,
-        first_line: 0,
-        total_lines: 2,
-        has_more: false,
-        lines: vec![line(1), line(2)],
-        markers: Vec::new(),
-        error: String::new(),
-    };
-    let snapshot = PageSnapshot {
-        diff_viewport: Some(viewport.clone()),
-        diff_rows: vec![GitDiffRow::Line(0), GitDiffRow::Line(1)],
-        ..Default::default()
-    };
-
-    assert!(DiffState::replaces(
-        Some(&viewport),
-        &[GitDiffRow::Line(0)],
-        &snapshot,
-    ));
-}
-
-#[test]
-fn a_full_projection_replaces_same_sized_stale_content() {
-    let current = GitDiffViewport {
-        generation: 9,
-        revision: 1,
-        first_line: 0,
-        total_lines: 2,
-        has_more: false,
-        lines: vec![line(1), line(2)],
-        markers: Vec::new(),
-        error: String::new(),
-    };
-    let mut incoming = current.clone();
-    incoming.revision = 2;
-    incoming.has_more = true;
-    incoming.lines[1] = line(3);
-    let snapshot = PageSnapshot {
-        diff_viewport: Some(incoming),
-        diff_rows: vec![GitDiffRow::Line(0), GitDiffRow::Line(1)],
-        ..Default::default()
-    };
-
-    assert!(DiffState::replaces(
-        Some(&current),
-        &[GitDiffRow::Line(0), GitDiffRow::Line(1)],
-        &snapshot,
-    ));
-}
-
-#[test]
-fn an_older_base_projection_does_not_rewind_appended_diff() {
-    let current = GitDiffViewport {
-        generation: 9,
-        revision: 3,
         first_line: 0,
         total_lines: 3,
-        has_more: false,
-        lines: vec![line(1), line(2), line(3)],
+        has_more: true,
+        lines: vec![line(1), line(2)],
         markers: Vec::new(),
         error: String::new(),
     };
-    let snapshot = PageSnapshot {
-        diff_viewport: Some(GitDiffViewport {
-            generation: 9,
-            revision: 1,
-            first_line: 0,
-            total_lines: 3,
-            has_more: true,
-            lines: vec![line(1)],
-            markers: Vec::new(),
-            error: String::new(),
-        }),
-        diff_rows: vec![GitDiffRow::Line(0)],
+    preview.publish(RepositoryUiState {
+        snapshot: PageSnapshot {
+            workspace: "/repo".to_string(),
+            diff_viewport: Some(initial.clone()),
+            diff_rows: vec![GitDiffRow::Line(0)],
+            ..Default::default()
+        },
         ..Default::default()
-    };
+    });
+    let replaced = preview.publish(RepositoryUiState {
+        snapshot: PageSnapshot {
+            workspace: "/repo".to_string(),
+            diff_viewport: Some(GitDiffViewport {
+                revision: 2,
+                lines: vec![line(1), line(3)],
+                ..initial.clone()
+            }),
+            diff_rows: vec![GitDiffRow::Line(0), GitDiffRow::Line(1)],
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(replaced.contains("data-revision=2"), "{replaced}");
+    assert!(replaced.contains("data-rows=2"), "{replaced}");
 
-    assert!(!DiffState::replaces(
-        Some(&current),
-        &[
-            GitDiffRow::Line(0),
-            GitDiffRow::Line(1),
-            GitDiffRow::Line(2),
-        ],
-        &snapshot,
-    ));
+    let rewound = preview.publish(RepositoryUiState {
+        snapshot: PageSnapshot {
+            workspace: "/repo".to_string(),
+            diff_viewport: Some(initial),
+            diff_rows: vec![GitDiffRow::Line(0)],
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    assert!(rewound.contains("data-revision=2"), "{rewound}");
+    assert!(rewound.contains("data-rows=2"), "{rewound}");
 }

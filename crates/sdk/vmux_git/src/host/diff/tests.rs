@@ -9,7 +9,7 @@ use vmux_ecs::UiEvent;
 use crate::event::{
     DiffKind, DiffLine, DiffNextRequest, DiffSeekRequest, GitDiffViewport, StyledSpan,
 };
-use crate::host::job::{DiffJob, DiffScope};
+use crate::host::job::{DiffJob, DiffScope, DiffScopeKind};
 use crate::host::repository::{BranchFilesCatalog, DiffSource};
 use crate::host::state::GitState;
 use crate::state::{PageControllerState, RepositoryUiState};
@@ -49,7 +49,7 @@ impl BranchReads {
 
     fn with_paths(paths: Vec<Vec<u8>>, seed_partial_first: bool) -> Self {
         let catalog = BranchFilesCatalog::for_paths(paths);
-        let mut cursor = BranchDiffCursor::new(catalog.clone());
+        let mut cursor = BranchDiffCursor::from(catalog.clone());
         let priority = BranchDiffPriority::default();
         let mut first_paths = Vec::new();
         if seed_partial_first {
@@ -57,7 +57,10 @@ impl BranchReads {
         }
         let mut query = GitDiffQuery::for_test(1);
         query.target.path = PathBuf::new();
-        query.target.scope = DiffScope::branch("feature".to_string());
+        query.target.scope = DiffScope {
+            kind: DiffScopeKind::Branch,
+            reference: "feature".to_string(),
+        };
         query.page_revision = Some(1);
         query.revision = 4;
         let request = crate::event::RepositoryRequest::project(
@@ -97,7 +100,7 @@ impl BranchReads {
                     },
                 },
                 query,
-                PrefetchBudget::fresh(),
+                PrefetchBudget::FRESH,
                 cursor,
                 priority,
                 GitBranchFilesQuery {

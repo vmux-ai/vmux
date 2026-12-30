@@ -54,8 +54,8 @@ pub(super) struct Identity {
     inode: u64,
 }
 
-impl Identity {
-    pub(super) fn from_metadata(metadata: &Metadata) -> Self {
+impl From<&Metadata> for Identity {
+    fn from(metadata: &Metadata) -> Self {
         let (device, inode) = FileIdentity::from(metadata).0.unwrap_or((0, 0));
         Self { device, inode }
     }

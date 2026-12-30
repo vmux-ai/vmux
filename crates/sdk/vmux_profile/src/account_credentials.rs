@@ -5,7 +5,8 @@ use zeroize::Zeroizing;
 
 use crate::platform::{AccountLock, ExistingAccountEnvelope};
 use crate::safe_storage::{
-    ProtectedFileSaved, SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName,
+    OpenedAccount, ProtectedFileSaved, ResolvedRootKey, SafeStorageCipher, SafeStorageContext,
+    SafeStorageError, SafeStorageName, SealedAccount, SilentRootKey,
 };
 
 #[derive(Debug)]
@@ -86,10 +87,11 @@ impl AccountCredentials {
         else {
             return Ok(None);
         };
-        let opened = SafeStorage::open_account_silent(&self.context, &self.scope, &envelope)?;
-        let Some(bytes) = opened else {
+        let Some(root) = SilentRootKey::try_from(&self.context)?.0 else {
             return Ok(None);
         };
+        let cipher = SafeStorageCipher::from(root);
+        let bytes = OpenedAccount::try_from((&cipher, self.scope.as_str(), envelope.as_slice()))?.0;
         if bytes.len() != 48 {
             return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
@@ -115,13 +117,17 @@ impl AccountCredentials {
         if let Some(envelope) =
             ExistingAccountEnvelope::try_from((self.context.directory(), file.as_ref()))?.0
         {
-            let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)?;
+            let cipher =
+                SafeStorageCipher::from(ResolvedRootKey::try_from((&self.context, false))?.0);
+            let bytes =
+                OpenedAccount::try_from((&cipher, self.scope.as_str(), envelope.as_slice()))?.0;
             if bytes.len() != 48 {
                 return Err(AccountCredentialsError::InvalidDeviceKeyLength);
             }
             return Ok((bytes, true));
         }
-        let encrypted = SafeStorage::seal_account(&self.context, &self.scope, proposed)?;
+        let cipher = SafeStorageCipher::from(ResolvedRootKey::try_from((&self.context, true))?.0);
+        let encrypted = SealedAccount::try_from((&cipher, self.scope.as_str(), proposed))?.0;
         let _ = ProtectedFileSaved::try_from((&file, encrypted.as_slice()))?;
         Ok((Zeroizing::new(proposed.to_vec()), false))
     }

@@ -19,7 +19,7 @@ use super::super::diff::{
 use super::super::directory::GitDirectoryNavigation;
 use super::super::job_runner::{GitJob, GitJobRunning};
 use super::super::read::{PageRepositorySource, SourceIdentity, SourceMatch};
-use super::super::watch::{GitWatch, GitWatchSubscription};
+use super::super::watch::{GitWatch, GitWatchSubscription, TakenPageSubscription};
 use super::GitState;
 use super::projection::{GitDiffProjectionState, GitDiffRevealRanges};
 
@@ -73,7 +73,7 @@ impl
                 let identity = match source {
                     Some(source) if lexical == source.requested => source.request.clone(),
                     Some(source) => source.root.clone(),
-                    None => SourceIdentity::capture(Path::new(path)),
+                    None => SourceIdentity::from(Path::new(path)),
                 };
                 aliases.push((lexical, identity));
             }
@@ -157,7 +157,7 @@ impl RetainedPages<'_, '_, '_> {
                     .cached
                     .aliases
                     .iter()
-                    .any(|(alias, id)| *alias == requested && id.matches(Path::new(path)));
+                    .any(|(alias, id)| *alias == requested && *id == *Path::new(path));
             if !matches {
                 continue;
             }
@@ -235,7 +235,7 @@ fn cache_removed_page(
     let owner = trigger.event_target();
     let subscription = watch
         .as_deref_mut()
-        .and_then(|watch| watch.take_page_subscription(owner));
+        .and_then(|watch| TakenPageSubscription::from((watch, owner)).0);
     if let Ok((mut state, controller, source)) = pages.get_mut(owner) {
         let (diff, branch_files, budget) = queries.get(owner).unwrap_or_default();
         let retain_diff = !state.snapshot.diff_loading;

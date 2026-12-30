@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::event::DiffKind;
+use crate::host::job::DiffScopeKind;
 use crate::host::repository::DiffSource;
 use crate::state::PageControllerState;
 
@@ -174,7 +175,7 @@ fn completed_file_diff_releases_cached_source_lines() {
 
     query.cached_source = Some(DiffSource::shared_source_lines(Arc::clone(&lines)));
     assert!(query.cached_source.is_some());
-    if !query.target.scope.is_branch() {
+    if query.target.scope.kind != DiffScopeKind::Branch {
         query.cached_source = false
             .then_some(Some(DiffSource::shared_source_lines(lines)))
             .flatten();

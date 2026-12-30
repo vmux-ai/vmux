@@ -51,9 +51,9 @@ fn next_diff_request_is_claimed_once_per_loaded_window() {
         revision: 2,
     };
 
-    assert!(request.claim(first));
-    assert!(!request.claim(first));
-    assert!(request.claim(appended));
+    assert_ne!(request.next.replace(Some(first)), Some(first));
+    assert_eq!(request.next.replace(Some(first)), Some(first));
+    assert_ne!(request.next.replace(Some(appended)), Some(appended));
 }
 
 #[test]
@@ -274,8 +274,10 @@ fn large_middle_gap_offers_both_chunk_directions() {
         total: 200,
     };
 
-    assert_eq!(gap.previous(), Some((120, 140)));
-    assert_eq!(gap.next(), Some((40, 60)));
+    assert_eq!(
+        <(Option<(u32, u32)>, Option<(u32, u32)>)>::from(gap),
+        (Some((120, 140)), Some((40, 60)))
+    );
 }
 
 #[test]
@@ -291,10 +293,14 @@ fn edge_gap_only_expands_toward_the_file_edge() {
         total: 200,
     };
 
-    assert_eq!(top.previous(), Some((80, 100)));
-    assert_eq!(top.next(), None);
-    assert_eq!(bottom.previous(), None);
-    assert_eq!(bottom.next(), Some((100, 120)));
+    assert_eq!(
+        <(Option<(u32, u32)>, Option<(u32, u32)>)>::from(top),
+        (Some((80, 100)), None)
+    );
+    assert_eq!(
+        <(Option<(u32, u32)>, Option<(u32, u32)>)>::from(bottom),
+        (None, Some((100, 120)))
+    );
 }
 
 #[test]
@@ -362,14 +368,16 @@ fn changed_diff_invalidates_viewed_and_expands_the_file() {
     let key = "branch\0src/lib.rs".to_string();
     let mut viewed = ViewedFiles::default();
     let mut collapsed = HashSet::from([key.clone()]);
-    viewed.insert(key.clone(), initial.fingerprint());
+    if let Some(fp) = initial.fingerprint() {
+        viewed.0.insert(key.clone(), fp);
+    }
 
-    viewed.reconcile("branch", &unchanged.layout, &mut collapsed);
-    assert!(viewed.contains(&key, unchanged.fingerprint()));
+    viewed = ViewedFiles::from((viewed, "branch", &unchanged.layout, &mut collapsed));
+    assert_eq!(viewed.0.get(&key).copied(), unchanged.fingerprint());
     assert!(collapsed.contains(&key));
 
-    viewed.reconcile("branch", &changed.layout, &mut collapsed);
-    assert!(!viewed.contains(&key, changed.fingerprint()));
+    viewed = ViewedFiles::from((viewed, "branch", &changed.layout, &mut collapsed));
+    assert_ne!(viewed.0.get(&key).copied(), changed.fingerprint());
     assert!(!collapsed.contains(&key));
 }
 

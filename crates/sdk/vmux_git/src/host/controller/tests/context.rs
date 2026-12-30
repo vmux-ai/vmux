@@ -82,7 +82,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
         .try_spawn(None, move || {
             started_tx.send(()).unwrap();
             release_rx.recv().unwrap();
-            RepositoryQuery(Path::new(&input)).has_repository()
+            bool::from(RepositoryQuery(Path::new(&input)))
         })
         .ok()
         .unwrap();
@@ -94,7 +94,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
                 owner: page,
                 path,
                 revision: 0,
-                source: SourceIdentity::capture(repo.path()),
+                source: SourceIdentity::from(repo.path()),
             },
             RepositoryProbeTask(task),
         ))
@@ -280,7 +280,10 @@ fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
                     ..Default::default()
                 },
             },
-            PageControllerState::for_repository("main".to_string()),
+            PageControllerState {
+                selected_branch: "main".to_string(),
+                ..Default::default()
+            },
         ))
         .id();
     app.world_mut().entity_mut(source).remove::<GitState>();
@@ -323,7 +326,10 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
         app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin, ControllerPlugin));
         let path = "/tmp/cached";
         let request = RepositoryRequest::at(path);
-        let mut controller = PageControllerState::for_repository("main".into());
+        let mut controller = PageControllerState {
+            selected_branch: "main".into(),
+            ..Default::default()
+        };
         controller.focused_panel = Panel::Branches;
         let source = app
             .world_mut()
@@ -475,7 +481,10 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
                     ..Default::default()
                 },
             },
-            PageControllerState::for_repository("main".to_string()),
+            PageControllerState {
+                selected_branch: "main".to_string(),
+                ..Default::default()
+            },
         ))
         .id();
     let prepared = GitWatchSubscription::read(repo.path()).unwrap();

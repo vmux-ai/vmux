@@ -19,8 +19,8 @@ use super::GitUpdateSet;
 use super::job::DiffJob;
 use super::read::{ReadPlugin, ReadSet};
 use super::repository::{
-    BranchFilesCatalog, BranchPaths, ContentDiff, DiffSource, GitError, Repository,
-    RepositoryQuery, RepositorySummary, ReviewWindow,
+    BranchFilesCatalog, ContentDiff, DiffSource, GitError, Repository, RepositoryQuery,
+    RepositorySummary, ReviewWindow,
 };
 use super::runtime::Runtime;
 use deliver::DeliverPlugin;
@@ -211,13 +211,19 @@ impl TryFrom<(&Repository, &DiffJob)> for DiffSource {
             },
             super::job::DiffScopeKind::Branch => {
                 if !job.branch_source.as_os_str().is_empty() && !job.branch_merge_base.is_empty() {
-                    BranchPaths(&job.branch_source).diff_source_against(
-                        &job.scope.reference,
-                        &job.branch_merge_base,
-                        &job.branch_paths,
-                    )
+                    DiffSource::try_from((
+                        job.branch_source.as_path(),
+                        job.scope.reference.as_str(),
+                        Some(job.branch_merge_base.as_str()),
+                        job.branch_paths.as_slice(),
+                    ))
                 } else {
-                    BranchPaths(&repository.0).diff_source(&job.scope.reference, &job.branch_paths)
+                    DiffSource::try_from((
+                        repository.0.as_path(),
+                        job.scope.reference.as_str(),
+                        None,
+                        job.branch_paths.as_slice(),
+                    ))
                 }
             }
             super::job::DiffScopeKind::Commit => {
@@ -232,7 +238,7 @@ impl TryFrom<(&Repository, &DiffJob)> for DiffSource {
 
 impl From<(&Repository, DiffJob)> for DiffOutput {
     fn from((repository, job): (&Repository, DiffJob)) -> Self {
-        if !RepositoryQuery(&repository.0).has_repository() {
+        if !bool::from(RepositoryQuery(&repository.0)) {
             return Self {
                 viewport: GitDiffViewport {
                     generation: job.generation,
@@ -258,7 +264,7 @@ impl From<(&Repository, DiffJob)> for DiffOutput {
             Ok(source) => source,
             Err(error) => return Self::from((&job, error)),
         };
-        let window_top = if job.scope.is_branch() {
+        let window_top = if job.scope.kind == super::job::DiffScopeKind::Branch {
             job.branch_top_line
         } else {
             job.top_line
@@ -268,26 +274,27 @@ impl From<(&Repository, DiffJob)> for DiffOutput {
             Err(error) => return Self::from((&job, error)),
         };
         let count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
-        let (first_line, total_lines, has_more, branch_page_complete) = if job.scope.is_branch() {
-            let branch_loaded = job.branch_top_line.saturating_add(count);
-            let branch_page_complete = branch_loaded >= source_total;
-            (
-                job.top_line,
-                job.top_line.saturating_add(count),
-                !branch_page_complete || job.branch_has_more,
-                branch_page_complete,
-            )
-        } else {
-            let loaded = job.top_line.saturating_add(count);
-            (
-                job.top_line.min(source_total),
-                source_total,
-                loaded < source_total,
-                true,
-            )
-        };
-        let markers = if job.scope.is_file() {
-            DiffLineMarkers(&lines).collect()
+        let (first_line, total_lines, has_more, branch_page_complete) =
+            if job.scope.kind == super::job::DiffScopeKind::Branch {
+                let branch_loaded = job.branch_top_line.saturating_add(count);
+                let branch_page_complete = branch_loaded >= source_total;
+                (
+                    job.top_line,
+                    job.top_line.saturating_add(count),
+                    !branch_page_complete || job.branch_has_more,
+                    branch_page_complete,
+                )
+            } else {
+                let loaded = job.top_line.saturating_add(count);
+                (
+                    job.top_line.min(source_total),
+                    source_total,
+                    loaded < source_total,
+                    true,
+                )
+            };
+        let markers = if job.scope.kind == super::job::DiffScopeKind::File {
+            Vec::<GitLineMarker>::from(DiffLineMarkers(&lines))
         } else {
             Vec::new()
         };
@@ -333,9 +340,9 @@ impl From<(&DiffJob, GitError)> for DiffOutput {
 
 struct DiffLineMarkers<'a>(&'a [DiffLine]);
 
-impl DiffLineMarkers<'_> {
-    fn collect(&self) -> Vec<GitLineMarker> {
-        let lines = self.0;
+impl From<DiffLineMarkers<'_>> for Vec<GitLineMarker> {
+    fn from(source: DiffLineMarkers<'_>) -> Self {
+        let lines = source.0;
         let mut hunk_kinds = HashMap::<u32, (bool, bool)>::new();
         for line in lines {
             if let Some(hunk) = line.hunk {

@@ -89,18 +89,16 @@ impl TryFrom<(&[u8], &[u8])> for SyncedGitHubPr {
     }
 }
 
-pub(super) struct GitHubPrSync<'a>(pub(super) &'a Path);
+impl TryFrom<(&Path, Option<u64>, CancelToken)> for SyncedGitHubPr {
+    type Error = String;
 
-impl GitHubPrSync<'_> {
-    pub(super) fn run(
-        &self,
-        pr: Option<u64>,
-        cancel: CancelToken,
-    ) -> Result<SyncedGitHubPr, String> {
+    fn try_from(
+        (root, pr, cancel): (&Path, Option<u64>, CancelToken),
+    ) -> Result<Self, Self::Error> {
         let mut view =
             crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
         let _ = ConfiguredCommand::from(&mut view);
-        view.current_dir(self.0)
+        view.current_dir(root)
             .env("GH_PROMPT_DISABLED", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .arg("pr")
@@ -109,8 +107,8 @@ impl GitHubPrSync<'_> {
             view.arg(num.to_string());
         }
         view.args(["--json", "number,title,url,state"]);
-        let view_bytes = GitHubCli::run_with_stdin(view, None, GitHubCli::TIMEOUT, &cancel)?;
-        let header = SyncedGitHubPr::try_from((view_bytes.as_slice(), &[][..]))?;
+        let view_bytes = GitHubCli::try_from((view, None, GitHubCli::TIMEOUT, &cancel))?.0;
+        let header = Self::try_from((view_bytes.as_slice(), &[][..]))?;
         let endpoint = format!(
             "repos/{{owner}}/{{repo}}/pulls/{}/comments",
             header.pr_number
@@ -119,13 +117,12 @@ impl GitHubPrSync<'_> {
             crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
         let _ = ConfiguredCommand::from(&mut comments);
         comments
-            .current_dir(self.0)
+            .current_dir(root)
             .env("GH_PROMPT_DISABLED", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(["api", &endpoint, "--paginate"]);
-        let comments_bytes =
-            GitHubCli::run_with_stdin(comments, None, GitHubCli::TIMEOUT, &cancel)?;
-        SyncedGitHubPr::try_from((view_bytes.as_slice(), comments_bytes.as_slice()))
+        let comments_bytes = GitHubCli::try_from((comments, None, GitHubCli::TIMEOUT, &cancel))?.0;
+        Self::try_from((view_bytes.as_slice(), comments_bytes.as_slice()))
     }
 }
 

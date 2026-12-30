@@ -75,9 +75,7 @@ fn start_branch_tasks(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                RepositoryQuery(&root)
-                    .file_branches()
-                    .map_err(|error| error.0)
+                Vec::try_from(RepositoryQuery(&root)).map_err(|error| error.0)
             })
             .ok()
         else {

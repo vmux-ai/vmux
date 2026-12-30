@@ -8,11 +8,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::core::worktree::CheckoutInfo;
-use crate::event::{BranchEntry, DiffKind, FileStatus};
+use crate::event::{BranchEntry, DiffKind, FileStatus, GitFileStatus};
 
 use super::super::operations::GitRepositoryActions;
 use super::super::{
-    GitCatalogPage, GitCommand, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
+    CatalogPage, GitCommand, Repository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
     RequestPath, ReviewWindow, WorkingTreeOperations, test_repo,
 };
 
@@ -40,8 +40,9 @@ fn branch_operations_create_and_delete_a_branch() {
         .create_branch("feature", "main")
         .unwrap();
     assert!(
-        BranchEntry::local(repo.path(), "main")
+        CatalogPage::<BranchEntry>::try_from((repo.path(), "main"))
             .unwrap()
+            .entries
             .iter()
             .any(|branch| branch.name == "feature")
     );
@@ -50,8 +51,9 @@ fn branch_operations_create_and_delete_a_branch() {
         .delete_branch("feature")
         .unwrap();
     assert!(
-        BranchEntry::local(repo.path(), "main")
+        CatalogPage::<BranchEntry>::try_from((repo.path(), "main"))
             .unwrap()
+            .entries
             .iter()
             .all(|branch| branch.name != "feature")
     );
@@ -69,7 +71,9 @@ fn local_branches_put_current_and_checked_out_branches_first() {
         .unwrap();
     test_repo::run(repo.path(), &["branch", "loose", "main"]);
 
-    let branches = BranchEntry::local(repo.path(), "main").unwrap();
+    let branches = CatalogPage::<BranchEntry>::try_from((repo.path(), "main"))
+        .unwrap()
+        .entries;
     let names = branches
         .iter()
         .map(|branch| branch.name.as_str())
@@ -274,7 +278,10 @@ fn status_batch_reports_each_requested_path() {
     let modified_path = modified.to_string_lossy().into_owned();
     let staged_path = staged.to_string_lossy().into_owned();
 
-    let events = GitCatalogPage::statuses(repo.path(), &[modified, staged]).unwrap();
+    let events =
+        CatalogPage::<GitFileStatus>::try_from((repo.path(), [modified, staged].as_slice()))
+            .unwrap()
+            .entries;
 
     assert_eq!(events.len(), 2);
     assert_eq!(events[0].path, modified_path);

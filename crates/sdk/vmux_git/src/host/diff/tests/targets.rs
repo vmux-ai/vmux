@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
 
 use crate::event::{DiffKind, DiffNextRequest, GitDiffViewport};
-use crate::host::job::{BranchFilesJob, DiffJob, DiffScope, GitForegroundRead};
+use crate::host::job::{BranchFilesJob, DiffJob, DiffScope, DiffScopeKind, GitForegroundRead};
 use crate::host::job_runner::GitJob;
 use crate::host::repository::{Repository, test_repo};
 use crate::host::runtime::Runtime;
@@ -24,7 +24,10 @@ fn a_new_diff_request_replaces_the_queued_request() {
         repo_root: repo.path().to_path_buf(),
         path: PathBuf::new(),
         path_bytes: Vec::new(),
-        scope: DiffScope::branch("feature".into()),
+        scope: DiffScope {
+            kind: DiffScopeKind::Branch,
+            reference: "feature".into(),
+        },
     };
     let mut app = App::new();
     app.add_plugins((
@@ -146,7 +149,10 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
                     repo_root: repo_root.clone(),
                     path: PathBuf::new(),
                     path_bytes: Vec::new(),
-                    scope: DiffScope::branch("old".to_string()),
+                    scope: DiffScope {
+                        kind: DiffScopeKind::Branch,
+                        reference: "old".to_string(),
+                    },
                 },
                 generation: 1,
                 revision: 1,
@@ -164,7 +170,10 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
             Repository::at(repo_root),
             DiffJob {
                 path: PathBuf::new(),
-                scope: DiffScope::branch("old".to_string()),
+                scope: DiffScope {
+                    kind: DiffScopeKind::Branch,
+                    reference: "old".to_string(),
+                },
                 branch_paths: Vec::new(),
                 cached_source: None,
                 branch_source: PathBuf::new(),
@@ -201,7 +210,7 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
         repo_root: repo.path().to_path_buf(),
         path: file.clone(),
         path_bytes: b"file.rs".to_vec(),
-        scope: DiffScope::file(),
+        scope: DiffScope::FILE,
     };
     let mut app = App::new();
     app.add_plugins((
@@ -371,7 +380,7 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
                             repo_root: "/repo".into(),
                             path: "/repo/a.rs".into(),
                             path_bytes: Vec::new(),
-                            scope: DiffScope::file(),
+                            scope: DiffScope::FILE,
                         },
                         file: None,
                         page_revision: None,
@@ -393,7 +402,7 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
                     repo_root: "/repo".into(),
                     path: "/repo/b.rs".into(),
                     path_bytes: Vec::new(),
-                    scope: DiffScope::file(),
+                    scope: DiffScope::FILE,
                 },
                 file: None,
                 page_revision: None,
@@ -444,7 +453,7 @@ fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
                     repo_root: "/repo".into(),
                     path: "/repo/a.rs".into(),
                     path_bytes: Vec::new(),
-                    scope: DiffScope::file(),
+                    scope: DiffScope::FILE,
                 },
                 file: None,
                 page_revision: None,

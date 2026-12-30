@@ -6,15 +6,15 @@ use bevy_ecs::prelude::*;
 
 use crate::event::{DiffNextRequest, GitDiffViewport};
 use crate::state::{
-    BranchFilesPagePatch, BranchFilesPatch, PageControllerState, Panel, RepositoryPatch,
-    RepositoryUiState,
+    BranchFilesPagePatch, BranchFilesPatch, DiffAppend, PageControllerState, Panel,
+    RepositoryPatch, RepositoryUiState,
 };
 
 use super::super::super::diff::{
     BranchDiffCompletion, BranchDiffContinuationOf, BranchDiffCursor, BranchDiffPriority,
     GitBranchFilesQuery, GitDiffQuery, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::super::super::job::RepositoryJob;
+use super::super::super::job::{DiffScopeKind, RepositoryJob};
 use super::super::super::read::PageRepositorySource;
 use super::super::super::state::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
@@ -193,14 +193,18 @@ fn diff(
                 event.total_lines = event.first_line;
             }
         }
-        if !query.target.scope.is_branch() {
+        if query.target.scope.kind != DiffScopeKind::Branch {
             query.cached_source = event.has_more.then_some(output.source.clone()).flatten();
         }
         if let Ok((mut view, mut revealed, mut projection)) = views.get_mut(webview) {
-            if view.snapshot.can_append_diff(&event) {
+            if view
+                .snapshot
+                .diff_viewport
+                .as_ref()
+                .is_some_and(|current| current.can_append(&event))
+            {
                 let snapshot = &mut view.bypass_change_detection().snapshot;
-                let append = snapshot
-                    .append_diff_patch(event, &revealed.0)
+                let append = DiffAppend::try_from((&mut *snapshot, event, revealed.0.as_slice()))
                     .expect("appendability was checked");
                 *projection = GitDiffProjectionState::from((&*snapshot, revealed.0.as_slice()));
                 let write =
@@ -265,21 +269,22 @@ fn branch_files(
         let reference = output.reference.clone();
         let patch = match &mut output.result {
             Ok(catalog) => {
-                let base_ref = catalog.base_ref().to_string();
-                let diff_paths = catalog.path_labels();
+                let base_ref = catalog.0.base_ref.clone();
+                let diff_paths = catalog
+                    .0
+                    .files
+                    .iter()
+                    .map(|entry| entry.path.clone())
+                    .collect();
                 query.catalog = take(catalog);
                 query.ready = true;
-                let page = query.catalog.page(0, GitBranchFilesQuery::PAGE_SIZE);
+                let page =
+                    BranchFilesPagePatch::from((&query.catalog, 0, GitBranchFilesQuery::PAGE_SIZE));
                 BranchFilesPatch {
                     reference: reference.clone(),
                     base_ref: Some(base_ref),
                     diff_paths: Some(diff_paths),
-                    page: Some(BranchFilesPagePatch {
-                        offset: 0,
-                        files: page.files,
-                        total: page.total,
-                        has_more: page.has_more,
-                    }),
+                    page: Some(page),
                     diff_loading: None,
                     loading: false,
                     error: String::new(),

@@ -121,7 +121,7 @@ fn request(
     let Ok((job, identity)) = jobs.get(entity) else {
         return;
     };
-    if !identity.source.matches(&job.path) {
+    if identity.source != *job.path {
         commands
             .entity(entity)
             .insert(RepositoryOutput(Err(GitOperationError {
@@ -136,7 +136,7 @@ fn request(
             RepositoryQuery(&path)
                 .discover_with_worktree()
                 .map(|(repository, is_worktree)| RepositoryDiscovery {
-                    source: SourceIdentity::capture(&repository.0),
+                    source: SourceIdentity::from(repository.0.as_path()),
                     repository,
                     is_worktree,
                 })
@@ -163,7 +163,7 @@ fn poll_discovery(
     mut commands: Commands,
 ) {
     for (entity, mut task, job, identity, attached) in &mut tasks {
-        let valid = identity.source.matches(&job.path);
+        let valid = identity.source == *job.path;
         if !attached || !valid {
             task.0.cancel();
         }
@@ -219,7 +219,7 @@ fn join(
 ) {
     let mut admitted: Vec<(Entity, SourceIdentity, Instant)> = Vec::new();
     for (entity, job, discovery, identity) in &jobs {
-        if !identity.source.matches(&job.path) || !discovery.source.valid() {
+        if identity.source != *job.path || discovery.source != *discovery.source.as_ref() {
             commands
                 .entity(entity)
                 .remove::<(GitJobRunning, RepositoryDiscovery)>()
@@ -233,7 +233,7 @@ fn join(
         for (read_entity, read, running) in &reads {
             if read.started >= identity.accepted
                 && read.source == discovery.source
-                && read.source.valid()
+                && read.source == *read.source.as_ref()
             {
                 selected = Some(read_entity);
                 break;
@@ -296,7 +296,7 @@ fn poll_reads(
 ) {
     for (entity, read, mut task) in &mut reads {
         let attached = subscribers.iter().any(|subscriber| subscriber.0 == entity);
-        let valid = read.source.valid();
+        let valid = read.source == *read.source.as_ref();
         if !attached || !valid {
             task.0.cancel();
         }
@@ -343,7 +343,7 @@ fn distribute(
         let Ok((read, output)) = reads.get(subscriber.0) else {
             continue;
         };
-        let output = if identity.source.matches(&job.path) && read.source.valid() {
+        let output = if identity.source == *job.path && read.source == *read.source.as_ref() {
             output.clone()
         } else {
             RepositoryOutput(Err(GitOperationError {

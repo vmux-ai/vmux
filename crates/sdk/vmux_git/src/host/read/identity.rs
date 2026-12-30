@@ -19,8 +19,8 @@ pub struct SourceIdentity {
     marker: Option<(u64, u64, u64, i64, i64)>,
 }
 
-impl SourceIdentity {
-    pub fn capture(path: &Path) -> Self {
+impl From<&Path> for SourceIdentity {
+    fn from(path: &Path) -> Self {
         let path = PathIdentity::resolve(path);
         let directory = path
             .as_path()
@@ -39,18 +39,35 @@ impl SourceIdentity {
             path,
         }
     }
+}
 
-    pub fn matches(&self, path: &Path) -> bool {
-        *self == Self::capture(path)
-    }
-
-    pub fn path(&self) -> &Path {
+impl AsRef<Path> for SourceIdentity {
+    fn as_ref(&self) -> &Path {
         self.path.as_path()
     }
+}
 
-    #[cfg(feature = "ui")]
-    pub(in crate::host) fn valid(&self) -> bool {
-        self.matches(self.path.as_path())
+impl PartialEq<Path> for SourceIdentity {
+    fn eq(&self, other: &Path) -> bool {
+        let path = PathIdentity::resolve(other);
+        if self.path != path {
+            return false;
+        }
+        let directory = path
+            .as_path()
+            .metadata()
+            .ok()
+            .map(|metadata| MetadataIdentity::from(&metadata).0);
+        if self.directory != directory {
+            return false;
+        }
+        let marker = path
+            .as_path()
+            .join(".git")
+            .metadata()
+            .ok()
+            .map(|metadata| MetadataMarker::from(&metadata).0);
+        self.marker == marker
     }
 }
 
@@ -72,10 +89,10 @@ impl From<(&PageRepositorySource, &str)> for SourceMatch {
         if requested != source.requested && requested != source.root.path.as_path() {
             return Self(false);
         }
+        let target = Path::new(path);
         Self(
-            source.root.valid()
-                && (source.request.matches(Path::new(path))
-                    || source.root.matches(Path::new(path))),
+            source.root == *source.root.as_ref()
+                && (source.request == *target || source.root == *target),
         )
     }
 }
@@ -88,10 +105,10 @@ pub(in crate::host) struct RepositoryRequestIdentity {
 }
 
 #[cfg(feature = "ui")]
-impl RepositoryRequestIdentity {
-    pub(in crate::host) fn capture(path: &Path) -> Self {
+impl From<&Path> for RepositoryRequestIdentity {
+    fn from(path: &Path) -> Self {
         Self {
-            source: SourceIdentity::capture(path),
+            source: SourceIdentity::from(path),
             accepted: Instant::now(),
         }
     }

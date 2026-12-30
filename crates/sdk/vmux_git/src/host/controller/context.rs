@@ -81,7 +81,7 @@ fn ui_state_write(trigger: On<UiStateWrite<RepositoryUiState>>, mut commands: Co
             webview,
             working_directory: context.working_directory.clone(),
             page_url: context.page_url.clone(),
-            source: SourceIdentity::capture(Path::new(&context.working_directory)),
+            source: SourceIdentity::from(Path::new(&context.working_directory)),
         });
     }
     if let Some(RepositoryPicked { path }) = &patch.repository_picked
@@ -152,7 +152,10 @@ fn workspace_changed(
     }
     let _ = RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
     commands.entity(webview).remove::<PageRepositorySource>();
-    *page.controller = PageControllerState::for_repository(branch.clone());
+    *page.controller = PageControllerState {
+        selected_branch: branch.clone(),
+        ..Default::default()
+    };
     page.pending.0.clear();
     page.revision.0 = 0;
     page.commit_result.0 = 0;
@@ -241,7 +244,7 @@ fn repository_received(
                 commands.spawn((
                     GitJob::new(webview),
                     GitForegroundRead,
-                    RepositoryRequestIdentity::capture(Path::new(&workspace)),
+                    RepositoryRequestIdentity::from(Path::new(&workspace)),
                     RepositoryJob {
                         path: workspace.into(),
                         refresh_catalogs: true,
@@ -255,7 +258,7 @@ fn repository_received(
             let _ =
                 RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
             commands.entity(webview).remove::<PageRepositorySource>();
-            *page.controller = PageControllerState::for_repository(String::new());
+            *page.controller = PageControllerState::default();
             let _ = super::AppliedControllerUrl::from((
                 &mut *page.controller,
                 page_url.as_str(),
@@ -343,7 +346,7 @@ fn start_repository_probes(
         }
         let path = pending.path.clone();
         let source = pending.source.clone();
-        if !source.matches(Path::new(&path)) {
+        if source != *Path::new(&path) {
             let _ = RepositoryFailed::from((
                 &mut *state,
                 &GitOperationError {
@@ -357,7 +360,7 @@ fn start_repository_probes(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                RepositoryQuery(Path::new(&probe_path)).has_repository()
+                bool::from(RepositoryQuery(Path::new(&probe_path)))
             })
             .ok()
         else {
@@ -392,7 +395,7 @@ fn poll_repository_probes(
             ))
             .0
         });
-        let valid = current && probe.source.matches(Path::new(&probe.path));
+        let valid = current && probe.source == *Path::new(&probe.path);
         if !valid {
             task.0.cancel();
         }
@@ -445,7 +448,7 @@ fn deliver_repository_probes(
         };
         if state.snapshot.workspace != probe.path
             || revision.0 != probe.revision
-            || !probe.source.matches(Path::new(&probe.path))
+            || probe.source != *Path::new(&probe.path)
         {
             continue;
         }

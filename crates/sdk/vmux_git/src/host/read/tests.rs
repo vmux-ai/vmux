@@ -84,7 +84,7 @@ impl ReadPages {
             .collect::<Vec<_>>();
         let (started_tx, started_rx) = mpsc::sync_channel(0);
         let (release_tx, release_rx) = mpsc::channel();
-        let source = SourceIdentity::capture(root);
+        let source = SourceIdentity::from(root);
         let path = root.to_path_buf();
         let task = self
             .0
@@ -374,7 +374,7 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         .single(pages.0.world())
         .unwrap();
     let (repository, is_worktree) = RepositoryQuery(&nested).discover_with_worktree().unwrap();
-    let source = SourceIdentity::capture(&repository.0);
+    let source = SourceIdentity::from(repository.0.as_path());
     pages.0.world_mut().entity_mut(job).insert((
         GitJobRunning,
         RepositoryDiscovery {

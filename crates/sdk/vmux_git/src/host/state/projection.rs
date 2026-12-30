@@ -168,10 +168,20 @@ fn project_diff(
         if *projection == next {
             continue;
         }
-        state
-            .bypass_change_detection()
-            .snapshot
-            .project_diff_rows(&revealed.0, PageSnapshot::DIFF_CONTEXT_LINES);
+        let snapshot = &mut state.bypass_change_detection().snapshot;
+        snapshot.diff_rows = snapshot
+            .diff_viewport
+            .as_ref()
+            .map(|viewport| {
+                DiffRowsPatch::from((
+                    viewport.lines.as_slice(),
+                    revealed.0.as_slice(),
+                    PageSnapshot::DIFF_CONTEXT_LINES,
+                    0,
+                ))
+                .rows
+            })
+            .unwrap_or_default();
         *projection = next;
         if let Some(viewport) = state.snapshot.diff_viewport.as_ref() {
             ui_state.push(
@@ -298,13 +308,13 @@ impl
         let requested = PathBuf::from(PathIdentity::lexical(path));
         let mut latest = None;
         for alias in aliases {
-            if alias.requested != requested || !alias.source.matches(path) {
+            if alias.requested != requested || alias.source != *path {
                 continue;
             }
             let Ok((read, output)) = reads.get(alias.read) else {
                 continue;
             };
-            if !read.source.valid() {
+            if read.source != *read.source.as_ref() {
                 continue;
             }
             let Ok(summary) = &output.0 else {
@@ -315,7 +325,7 @@ impl
             }
         }
         for (read, output) in reads {
-            if !read.source.matches(path) {
+            if read.source != *path {
                 continue;
             }
             let Ok(summary) = &output.0 else {
@@ -366,7 +376,10 @@ fn repository_request(
         page.revealed,
     ) {
         let previous_panel = controller.focused_panel;
-        *controller = PageControllerState::for_repository(request.branch.clone());
+        *controller = PageControllerState {
+            selected_branch: request.branch.clone(),
+            ..Default::default()
+        };
         controller.focused_panel = previous_panel;
         let _ = AppliedUrlCommit::from((
             &mut *controller,
@@ -400,7 +413,7 @@ fn repository_request(
     commands.spawn((
         GitJob::new(webview),
         GitForegroundRead,
-        RepositoryRequestIdentity::capture(&path),
+        RepositoryRequestIdentity::from(path.as_path()),
         RepositoryJob {
             path,
             refresh_catalogs: true,

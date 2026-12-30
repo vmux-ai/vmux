@@ -251,11 +251,11 @@ fn BranchFileRow(
 
 #[derive(Clone, PartialEq)]
 pub(super) struct BranchFileTree {
-    roots: Vec<BranchFileNode>,
+    pub(super) roots: Vec<BranchFileNode>,
 }
 
-impl BranchFileTree {
-    pub(super) fn from_files(files: Vec<BranchFileEntry>) -> Self {
+impl From<Vec<BranchFileEntry>> for BranchFileTree {
+    fn from(files: Vec<BranchFileEntry>) -> Self {
         let mut root = BranchDirectoryBuilder::default();
         for file in files {
             let segments = file.path.split('/').collect::<Vec<_>>();
@@ -280,14 +280,10 @@ impl BranchFileTree {
         roots.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
         Self { roots }
     }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.roots.is_empty()
-    }
 }
 
 #[derive(Clone, PartialEq)]
-enum BranchFileNode {
+pub(super) enum BranchFileNode {
     Directory(BranchDirectoryNode),
     File(BranchFileEntry),
 }
@@ -302,7 +298,7 @@ impl AsRef<[u8]> for BranchFileNode {
 }
 
 #[derive(Clone, PartialEq)]
-struct BranchDirectoryNode {
+pub(super) struct BranchDirectoryNode {
     path: String,
     label: String,
     children: Vec<BranchFileNode>,
@@ -382,7 +378,7 @@ mod tests {
 
     #[test]
     fn file_tree_compacts_directories_and_follows_diff_path_order() {
-        let tree = BranchFileTree::from_files(vec![
+        let tree = BranchFileTree::from(vec![
             Fixture::file("crates/app/vmux/src/main.rs"),
             Fixture::file("Cargo.toml"),
             Fixture::file(".github/workflows/ci.yml"),
