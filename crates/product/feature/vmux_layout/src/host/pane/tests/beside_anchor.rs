@@ -197,7 +197,11 @@ fn forced_split_anchor_keeps_current_tail_when_browser_reuses_bucket() {
 
     app.insert_resource(SplitAnchorInput { anchor: file_pane })
         .init_resource::<SplitAnchorOut>()
-        .add_systems(Update, split_anchor_test_sys);
+        .add_observer(split_anchor_placed)
+        .add_systems(
+            Update,
+            split_anchor_test_sys.before(crate::placement::PlacementCommitSet),
+        );
     app.update();
 
     assert_eq!(app.world().resource::<SplitAnchorOut>().0, Some(file_pane));
@@ -238,7 +242,11 @@ fn forced_split_anchor_ignores_exact_reused_browser_page() {
 
     app.insert_resource(SplitAnchorInput { anchor: file_pane })
         .init_resource::<SplitAnchorOut>()
-        .add_systems(Update, split_anchor_test_sys);
+        .add_observer(split_anchor_placed)
+        .add_systems(
+            Update,
+            split_anchor_test_sys.before(crate::placement::PlacementCommitSet),
+        );
     app.update();
 
     assert!(
@@ -256,14 +264,32 @@ struct SplitAnchorInput {
 #[derive(Resource, Default)]
 struct SplitAnchorOut(Option<Entity>);
 
-fn split_anchor_test_sys(
-    input: Res<SplitAnchorInput>,
-    topology: crate::placement::PlacementTopology,
-    stacks: crate::placement::PlacementStacks,
-    policy: crate::placement::PlacementPolicy,
+fn split_anchor_test_sys(input: Res<SplitAnchorInput>, mut commands: Commands) {
+    let stack = commands
+        .spawn((StackBundle::default(), LastActivatedAt(0)))
+        .id();
+    let operation = commands
+        .spawn(vmux_ecs::OperationBundle::try_new("test.placement.primary_anchor").unwrap())
+        .id();
+    commands.trigger(crate::placement::PlaceStackRequest {
+        operation,
+        stack,
+        anchor: input.anchor,
+        url: String::new(),
+        direction: None,
+        automatic: false,
+        primary_anchor: true,
+        focus: false,
+    });
+}
+
+fn split_anchor_placed(
+    event: On<crate::placement::StackPlaced>,
     mut out: ResMut<SplitAnchorOut>,
+    mut commands: Commands,
 ) {
-    out.0 = Some(policy.primary(input.anchor, &topology, &stacks));
+    out.0 = event.result.as_ref().ok().copied();
+    commands.entity(event.operation).despawn();
 }
 
 #[derive(Resource)]

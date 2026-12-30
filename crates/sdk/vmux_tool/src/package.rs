@@ -10,9 +10,8 @@ use crate::state::{
     UninstallRequest, UpdateRequest,
 };
 use crate::{
-    InventoryChanged, OperationFailed, OperationFinished, OperationSpec, ProviderId, Store,
-    StoreOperation, ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget, ToolTaskSet,
-    ToolsManifest,
+    OperationFailed, OperationFinished, OperationSpec, ProviderId, Store, StoreOperation,
+    ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget, ToolTaskSet, ToolsManifest,
 };
 
 mod lifecycle;
@@ -99,13 +98,6 @@ struct Outcome(Result<(), String>);
 
 #[derive(Component)]
 pub struct Published;
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct PackageCompletion<'w, 's> {
-    changed: MessageWriter<'w, InventoryChanged>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    commands: Commands<'w, 's>,
-}
 
 fn route<R: Clone + Send + Sync + 'static>(
     requests: Query<

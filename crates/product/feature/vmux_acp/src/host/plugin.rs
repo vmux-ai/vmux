@@ -2,22 +2,24 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
 use vmux_contract::agent::SwapStackSession;
-use vmux_contract::launcher::StartInlineTransition;
 use vmux_contract::notify::{AgentAttention, BellReceived, OsNotify};
+#[cfg(test)]
+use vmux_contract::session::Route;
+#[cfg(test)]
 use vmux_contract::session::surface::SessionView;
-use vmux_contract::session::{AgentId, PlanSource, PlanUpdateReceived, Route, Session, SessionId};
+use vmux_contract::session::{AgentId, PlanSource, PlanUpdateReceived, Session, SessionId};
 use vmux_contract::store::WorkspaceStoredPlugin;
+#[cfg(test)]
 use vmux_contract::{PageNavigation, PageOpenDeferred, PageOpenHandled, PageOpenTask};
-use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata, PageOpenRequest, PageOpenSet};
-use vmux_i18n::{TranslationValue, translate_with};
+#[cfg(test)]
+use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata};
+use vmux_ecs::{PageOpenRequest, PageOpenSet};
 
 use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
-use super::attach::AttachWorld;
-use super::attach_view::AttachView;
-use super::attachment::{
-    AcpAttachmentIcon, AcpId, AcpResume, AgentName, DeferredAttachmentPrompt,
-    PendingAcpAgentAttachment, SessionName, SessionTarget, StackTarget, WorkingDirectory,
-};
+use super::attach::{AttachSession, AttachSessionView, PrepareAttachment, PreparedAttachment};
+#[cfg(test)]
+use super::attachment::DeferredAttachmentPrompt;
+use super::attachment::PendingAcpAgentAttachment;
 use super::navigation::SwapSet;
 use crate::AcpSessionId;
 use crate::host::event::{AcpSessionPlanUpdated, AgentRequestInput, AgentToolCallRequest};
@@ -72,116 +74,14 @@ impl Plugin for AcpPlugin {
     }
 }
 
-fn attach(
-    attachments: Query<
-        (
-            Entity,
-            &SessionTarget,
-            &StackTarget,
-            &SessionName,
-            &AgentName,
-            &AcpId,
-            &SessionId,
-            &WorkingDirectory,
-            &AcpAttachmentIcon,
-            &AcpResume,
-            Option<&EntityTarget<PageOpenTask>>,
-            Option<&EntityTarget<SessionView>>,
-            Option<&PageNavigation>,
-            Option<&DeferredAttachmentPrompt>,
-        ),
-        Added<PendingAcpAgentAttachment>,
-    >,
-    mut world: AttachWorld,
-    mut view: AttachView,
-) {
-    for (
-        operation,
-        SessionTarget(session_entity),
-        StackTarget(stack),
-        SessionName(session_name),
-        AgentName(agent_name),
-        AcpId(agent_id),
-        SessionId(sid),
-        WorkingDirectory(cwd),
-        AcpAttachmentIcon(icon),
-        AcpResume(resume),
-        open_task,
-        webview,
-        navigation,
-        prompt,
-    ) in &attachments
-    {
-        let (session_entity, stack) = (*session_entity, *stack);
-        if !world.sessions.contains(session_entity)
-            || !world.entities.contains(stack)
-            || navigation.is_some_and(|n| world.navigations.get(stack).ok() != Some(n))
-        {
-            world.commands.entity(operation).despawn();
-            continue;
+fn attach(world: &mut World, pending: &mut QueryState<Entity, Added<PendingAcpAgentAttachment>>) {
+    let operations: Vec<Entity> = pending.iter(world).collect();
+    for operation in operations {
+        PrepareAttachment(operation).apply(world);
+        if world.get::<PreparedAttachment>(operation).is_some() {
+            AttachSession(operation).apply(world);
+            AttachSessionView(operation).apply(world);
         }
-        let open_id = open_task.map(|t| EntityTargetOps(*t).entity());
-        let setup = open_id
-            .and_then(|id| world.open_tasks.get(id).ok())
-            .is_some_and(|task| Route::parse(&task.url) == Some(Route::Setup));
-        let url = if setup {
-            Route::Setup.url("vmux")
-        } else {
-            Route::Session(SessionId(sid.to_string())).url("vmux")
-        };
-        let title = if setup {
-            let args = [("agent", TranslationValue::String(agent_name))];
-            translate_with("onboarding-setup-agent", &args)
-        } else {
-            session_name.to_string()
-        };
-        let page_metadata = PageMetadata {
-            url: url.clone(),
-            title,
-            bg_color: None,
-            icon: icon.clone(),
-        };
-        let profile_icon = (!icon.as_ref().is_empty()).then(|| icon.as_ref().to_string());
-        world.sync_tab_workspace(stack, cwd);
-        world
-            .commands
-            .entity(stack)
-            .insert(EntityTarget::<Session>::new(session_entity));
-        if navigation.is_none() {
-            world.commands.entity(stack).insert(page_metadata.clone());
-        }
-        let transition_view = webview.map(|webview| EntityTargetOps(*webview).entity());
-        if transition_view.is_some()
-            && let Ok(stack_children) = view.children.get(stack)
-        {
-            for child in stack_children.iter() {
-                if Some(child) != transition_view {
-                    view.commands.entity(child).despawn();
-                }
-            }
-        }
-        let anchor = world.attach_session(
-            (session_entity, stack),
-            (session_name, agent_name, agent_id, sid),
-            cwd,
-            (profile_icon, resume.clone()),
-            prompt,
-        );
-        view.attach(
-            stack,
-            (&url, session_name, icon, page_metadata),
-            (setup, anchor),
-            (webview, navigation),
-        );
-        view.commands
-            .entity(stack)
-            .remove::<StartInlineTransition>();
-        if let Some(id) = open_id
-            && let Ok(mut task) = view.commands.get_entity(id)
-        {
-            task.remove::<PageOpenDeferred>().insert(PageOpenHandled);
-        }
-        view.commands.entity(operation).despawn();
     }
 }
 

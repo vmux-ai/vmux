@@ -16,9 +16,8 @@ use crate::input::TuiBufferPicker;
 use crate::navigator::{FileNavigator, NavigatorMode};
 use crate::settings::SettingsModal;
 use crate::theme::ThemeStore;
-use crate::world::{BootConfig, CommandTracker, LayoutProjection};
+use crate::world::{BootConfig, CommandTracker, LayoutProjection, PowerOverlayState};
 
-use super::input::TuiInputWriters;
 use super::types::{
     CommandPromptHistory, CommandPromptModal, FindWindowModal, RenameTabModal, SpacePickerModal,
     TreePickerModal, TuiDisplay, TuiModals, TuiPendingKey,
@@ -75,10 +74,11 @@ impl Plugin for TuiSessionSyncPlugin {
 
 fn resolve_pending_key(
     mut windows: Query<(&mut TuiDisplay, &mut TuiPendingKey), With<PrimaryWindow>>,
-    prefixes: Query<&PendingPrefix>,
+    state_q: Query<(Option<&PendingPrefix>, Option<&CommandTracker>)>,
     projection: LayoutProjection,
-    mut writers: TuiInputWriters,
+    power: PowerOverlayState,
     mut modals: TuiModals,
+    mut service_requests: MessageWriter<ServiceRequest>,
     mut leader_keys: MessageWriter<LeaderKeyFallback>,
 ) {
     let Ok((mut display, mut pending)) = windows.single_mut() else {
@@ -88,14 +88,17 @@ fn resolve_pending_key(
         return;
     }
     let state = pending.0.take().unwrap();
-    let now_pending = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+    let now_pending = state_q
+        .iter()
+        .filter_map(|(p, _)| p)
+        .any(|prefix| prefix.accepted.is_some());
     let bare = !state.decoded.ctrl && !state.decoded.alt && !state.decoded.super_key;
     let cancelled_with_escape =
         state.was_pending && !now_pending && bare && state.decoded.key == KeyCode::Escape;
-    let dispatched = writers
-        .tracker
-        .single()
-        .is_ok_and(|tracker| tracker.dispatched);
+    let dispatched = state_q
+        .iter()
+        .find_map(|(_, t)| t)
+        .is_some_and(|tracker| tracker.dispatched);
     if dispatched || now_pending || cancelled_with_escape {
         display.full_clear = true;
     } else if state.was_pending && !state.was_repeating && bare {
@@ -104,8 +107,24 @@ fn resolve_pending_key(
             leader_keys.write(LeaderKeyFallback(*byte));
         }
     } else if !projection.focused_terminal_copy_mode() {
-        let mut pty = Option::<Vec<u8>>::from(state.decoded).unwrap_or(state.slice);
-        writers.flush_pty(&mut pty, &projection, &mut modals);
+        let data = Option::<Vec<u8>>::from(state.decoded).unwrap_or(state.slice);
+        if !data.is_empty() {
+            let mut targets = if power.is_synchronized() {
+                power.live_terminals()
+            } else {
+                Vec::new()
+            };
+            if targets.is_empty() {
+                targets.extend(projection.focused_terminal());
+            }
+            for (terminal, pid) in targets {
+                modals.clear_terminal_scroll(terminal, &projection);
+                service_requests.write(ServiceRequest(ClientMessage::ProcessInput {
+                    process_id: pid,
+                    data: data.clone(),
+                }));
+            }
+        }
     }
 }
 

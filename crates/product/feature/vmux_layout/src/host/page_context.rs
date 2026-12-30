@@ -1,15 +1,19 @@
 use std::path::PathBuf;
 
-use vmux_ecs::UiIpcEventPlugin;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::event::space::ProjectActivateRequest;
 pub use vmux_contract::layout::tab::{Context, PendingWorkspaceSelection, ProjectDirPath};
-use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{
+    Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision, UiEvent,
+    UiIpcEventPlugin, UiStateWrite,
+};
+use vmux_git::state::{RepositoryUiState, WorkspaceChanged};
 
 use crate::pane::Pane;
+use crate::presentation::Retiring;
 use crate::stack::ComputeFocusSet;
+use crate::tab::Tab;
 use crate::window::WindowScope;
 use crate::worktree::{CancelCheckout, CheckoutTargetRevision, ManagedWorktreeRoot};
 
@@ -19,8 +23,8 @@ use discover::DiscoverPlugin;
 use git_page::GitPagePlugin;
 use repository::RepositoryPlugin;
 use state::{
-    CheckoutWork, ProjectActivation, ProjectActivationContext, ProjectActivationOutcome,
-    ProjectActivations, ResolutionProgress, ResolutionWork, ResolvePhase,
+    CheckoutWork, ProjectActivation, ProjectActivationOutcome, ProjectActivations,
+    ResolutionProgress, ResolutionWork, ResolvePhase,
 };
 
 mod activation;
@@ -92,12 +96,17 @@ pub(super) enum ActivationStep {
 }
 
 fn project_activate(
-    trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
+    trigger: On<UiEvent<ProjectActivateRequest>>,
     pane_entities: Query<Entity, With<Pane>>,
     scope: WindowScope,
     mut activations: Query<&mut ProjectActivations>,
-    target_revisions: Query<&CheckoutTargetRevision>,
-    mut context: ProjectActivationContext,
+    nodes: Query<(
+        Option<&ChildOf>,
+        Has<Tab>,
+        Has<Retiring>,
+        Option<&CheckoutTargetRevision>,
+    )>,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let ProjectActivateRequest {
@@ -111,14 +120,18 @@ fn project_activate(
             let Some(pane) = pane_entities.iter().find(|entity| {
                 entity.to_bits() == *pane_id && scope.contains_current_space(webview, *entity)
             }) else {
-                context.publish(
-                    ProjectActivationOutcome::from((
-                        branch.clone(),
-                        Err("target pane is unavailable".to_string()),
-                    )),
+                let outcome = ProjectActivationOutcome::from((
+                    branch.clone(),
+                    Err("target pane is unavailable".to_string()),
+                ));
+                commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
                     webview,
-                    None,
-                );
+                    &WorkspaceChanged {
+                        path: outcome.path,
+                        branch: outcome.branch,
+                        error: outcome.error,
+                    },
+                ));
                 return;
             };
             pane
@@ -126,46 +139,53 @@ fn project_activate(
         None => webview,
     };
     let tab_entity = loop {
-        if context.tabs.contains(current) {
+        let Ok((parent, is_tab, retiring, _)) = nodes.get(current) else {
+            break None;
+        };
+        if is_tab && !retiring {
             break Some(current);
         }
-        let Ok(parent) = context.child_of.get(current) else {
+        let Some(parent) = parent else {
             break None;
         };
         current = parent.parent();
     };
     let Some(tab_entity) = tab_entity else {
-        context.publish(
-            ProjectActivationOutcome::from((
-                branch.clone(),
-                Err("tab workspace is unavailable".to_string()),
-            )),
+        let outcome = ProjectActivationOutcome::from((
+            branch.clone(),
+            Err("tab workspace is unavailable".to_string()),
+        ));
+        commands.trigger(UiStateWrite::<RepositoryUiState>::from_event(
             webview,
-            None,
-        );
+            &WorkspaceChanged {
+                path: outcome.path,
+                branch: outcome.branch,
+                error: outcome.error,
+            },
+        ));
         return;
     };
-    let after = target_revisions
+    let after = nodes
         .get(tab_entity)
+        .ok()
+        .and_then(|(_, _, _, revision)| revision)
         .map_or(0, |revision| revision.0);
     let Ok(mut activations) = activations.single_mut() else {
         return;
     };
     activations.next_revision = activations.next_revision.max(after).wrapping_add(1).max(1);
     let revision = activations.next_revision;
-    context
-        .commands
+    commands
         .entity(tab_entity)
         .insert(PendingWorkspaceSelection::from((
             path.trim().to_string(),
             branch.clone(),
             revision,
         )));
-    context
-        .commands
+    commands
         .entity(tab_entity)
         .insert(CheckoutTargetRevision(revision));
-    context.commands.spawn((
+    commands.spawn((
         Name::new("Project workspace activation"),
         OperationBundle::named("project.activate").running(),
         OperationTarget::new(tab_entity),

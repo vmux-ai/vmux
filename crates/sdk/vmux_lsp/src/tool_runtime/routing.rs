@@ -1,24 +1,39 @@
-use super::ConfigurationFor;
-use crate::store::PackageStore;
 use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_ecs::{
-    OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
+    EntityTargetOps, JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget,
+    ToolOperationSet,
 };
+use vmux_job::JobSet;
+use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{
     InstallRequest, OperationKey, OperationKind, UninstallRequest, UpdateRequest,
 };
 use vmux_tool::{
-    OperationFailed, OperationFinished, OperationSpec, StoreOperation, ToolProviderTarget,
-    ToolStoreTarget,
+    ExternalToolOperation, OperationFailed, OperationFinished, OperationSpec, PackageRequester,
+    ProviderId, Store, StoreOperation, ToolProviderTarget, ToolStoreTarget,
 };
 
-use super::{Accepted, Configuration, Context, Done, Preparation, Removal, Selection};
+use super::{Accepted, Configuration, ConfigurationFor, Done, Preparation, Removal, Selection};
+use crate::catalog::Package;
+use crate::catalog_runtime::{Catalog, Source as CatalogSource};
 use crate::install_runtime as package;
 use crate::package_path::PackageName;
 use crate::removal;
+use crate::store::{PackageLayout, PackageStore};
+
+#[derive(QueryData)]
+struct RouteRequest<R: Send + Sync + 'static> {
+    entity: Entity,
+    spec: &'static OperationSpec<R>,
+    store: &'static ToolStoreTarget,
+    provider: &'static ToolProviderTarget,
+    state: &'static OperationState,
+    retained: Has<OperationRetained>,
+}
 
 pub(super) struct RoutingPlugin;
 
@@ -42,72 +57,70 @@ impl Plugin for RoutingPlugin {
                 orphaned,
                 wake,
             )
-                .after(vmux_job::JobSet::Cleanup),
+                .after(JobSet::Cleanup),
         );
     }
 }
 
 fn install<R: Clone + Send + Sync + 'static>(
-    requests: Query<
-        (
-            Entity,
-            &OperationSpec<R>,
-            &ToolStoreTarget,
-            &ToolProviderTarget,
-            &OperationState,
-            Has<OperationRetained>,
-        ),
-        (Without<Selection>, Without<OperationFinished>),
-    >,
-    context: Context,
+    requests: Query<RouteRequest<R>, (Without<Selection>, Without<OperationFinished>)>,
+    profiles: Query<ActiveProfileQuery>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    packages: Query<(Entity, &Package, &ChildOf)>,
     mut commands: Commands,
 ) where
     OperationKey: From<R>,
 {
-    for (entity, request, store, provider, state, retained) in &requests {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !context
-                .providers
-                .get(vmux_ecs::EntityTargetOps(*provider).entity())
-                .is_ok_and(|provider| provider.0.id() == "lsp")
+    for req in &requests {
+        let provider_entity = EntityTargetOps(*req.provider).entity();
+        if !matches!(req.state, OperationState::Pending | OperationState::Running)
+            || !providers
+                .get(provider_entity)
+                .is_ok_and(|p| p.0.id() == "lsp")
         {
             continue;
         }
         commands
-            .entity(entity)
-            .remove::<vmux_tool::ExternalToolOperation>()
+            .entity(req.entity)
+            .remove::<ExternalToolOperation>()
             .insert(StoreOperation);
-        let key = OperationKey::from(request.0.clone());
+        let key = OperationKey::from(req.spec.0.clone());
         if key.provider.id() != "lsp" {
-            commands.entity(entity).insert((
+            commands.entity(req.entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,
             ));
             continue;
         }
         let id = key.item_id.trim();
-        let Some((profile, packages, catalog_entity, catalog)) = context.catalog() else {
+        let (Ok(profile_row), Ok((catalog_entity, catalog, source))) =
+            (profiles.single(), catalogs.single())
+        else {
             continue;
         };
-        let package = context
-            .packages
-            .iter()
-            .find(|(_, package, parent)| {
-                parent.parent() == catalog_entity && package.name.as_ref() == id
-            })
-            .map(|(entity, _, _)| entity);
-        let Some(package_entity) = package else {
-            commands.entity(entity).insert((
+        let profile = profile_row.entity;
+        let packages_dir = profile_row.directories.0.lsp();
+        if !catalog.ready
+            || catalog.loading
+            || source.profile != Some(profile)
+            || source.cache != PackageLayout::from(&PackageStore::from(&packages_dir)).catalog_path
+        {
+            continue;
+        }
+        let Some(package_entity) = packages.iter().find_map(|(entity, package, parent)| {
+            (parent.parent() == catalog_entity && package.name.as_ref() == id).then_some(entity)
+        }) else {
+            commands.entity(req.entity).insert((
                 StoreOperation,
                 OperationFinished,
                 OperationFailed(format!("package not in LSP catalog: {id}")),
             ));
             continue;
         };
-        let Ok(current) = context
-            .stores
-            .get(vmux_ecs::EntityTargetOps(*store).entity())
-        else {
+        let store_entity = EntityTargetOps(*req.store).entity();
+        let Ok(current) = stores.get(store_entity) else {
             continue;
         };
         let native = commands
@@ -115,11 +128,11 @@ fn install<R: Clone + Send + Sync + 'static>(
                 Name::new(format!("Prepare LSP tool {id}")),
                 OperationBundle::named("lsp.tool.prepare"),
                 OperationRetained,
-                OperationTarget::new(entity),
+                OperationTarget::new(req.entity),
                 package::ConfigurationPending,
                 package::PendingInstall {
                     package: package_entity,
-                    store: PackageStore::from(packages.clone()),
+                    store: PackageStore::from(packages_dir.clone()),
                 },
             ))
             .id();
@@ -128,71 +141,60 @@ fn install<R: Clone + Send + Sync + 'static>(
         } else {
             format!("{id} installed")
         };
-        commands
-            .entity(entity)
-            .remove::<vmux_tool::ExternalToolOperation>()
-            .insert((
-                StoreOperation,
-                OperationRetained,
-                OperationState::Running,
-                Accepted::<R>(PhantomData),
-                Preparation(native),
-                Selection {
-                    store_entity: vmux_ecs::EntityTargetOps(*store).entity(),
-                    store: current.clone(),
-                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
-                    profile,
-                    packages,
-                    catalog: Some((catalog_entity, catalog.revision)),
-                    id: id.into(),
-                    message,
-                    release: !retained,
-                },
-            ));
+        commands.entity(req.entity).insert((
+            OperationRetained,
+            OperationState::Running,
+            Accepted::<R>(PhantomData),
+            Preparation(native),
+            Selection {
+                store_entity,
+                store: current.clone(),
+                provider: provider_entity,
+                profile,
+                packages: packages_dir,
+                catalog: Some((catalog_entity, catalog.revision)),
+                id: id.into(),
+                message,
+                release: !req.retained,
+            },
+        ));
     }
 }
 
 fn uninstall(
     requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static OperationSpec<UninstallRequest>,
-            &'static ToolStoreTarget,
-            &'static ToolProviderTarget,
-            &'static OperationState,
-            Has<OperationRetained>,
-        ),
+        RouteRequest<UninstallRequest>,
         (Without<Selection>, Without<OperationFinished>),
     >,
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
     mut commands: Commands,
 ) {
-    for (entity, request, store, provider, state, retained) in &requests {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !context
-                .providers
-                .get(vmux_ecs::EntityTargetOps(*provider).entity())
-                .is_ok_and(|provider| provider.0.id() == "lsp")
+    for req in &requests {
+        let provider_entity = EntityTargetOps(*req.provider).entity();
+        if !matches!(req.state, OperationState::Pending | OperationState::Running)
+            || !providers
+                .get(provider_entity)
+                .is_ok_and(|p| p.0.id() == "lsp")
         {
             continue;
         }
         commands
-            .entity(entity)
-            .remove::<vmux_tool::ExternalToolOperation>()
+            .entity(req.entity)
+            .remove::<ExternalToolOperation>()
             .insert(StoreOperation);
-        if request.0.provider.id() != "lsp" {
-            commands.entity(entity).insert((
+        if req.spec.0.provider.id() != "lsp" {
+            commands.entity(req.entity).insert((
                 OperationFailed("tool provider does not match request".into()),
                 OperationFinished,
             ));
             continue;
         }
-        let name = match PackageName::try_from(request.0.id.trim()) {
+        let name = match PackageName::try_from(req.spec.0.id.trim()) {
             Ok(name) => name,
             Err(error) => {
-                commands.entity(entity).insert((
+                commands.entity(req.entity).insert((
                     StoreOperation,
                     OperationFinished,
                     OperationFailed(error.to_string()),
@@ -200,15 +202,13 @@ fn uninstall(
                 continue;
             }
         };
-        let Ok(current_profile) = context.profiles.single() else {
+        let Ok(current_profile) = profiles.single() else {
             continue;
         };
         let profile = current_profile.entity;
         let packages = current_profile.directories.0.lsp();
-        let Ok(current) = context
-            .stores
-            .get(vmux_ecs::EntityTargetOps(*store).entity())
-        else {
+        let store_entity = EntityTargetOps(*req.store).entity();
+        let Ok(current) = stores.get(store_entity) else {
             continue;
         };
         let native = commands
@@ -216,7 +216,7 @@ fn uninstall(
                 Name::new(format!("Remove LSP tool {name}")),
                 OperationBundle::named("lsp.tool.remove"),
                 OperationRetained,
-                OperationTarget::new(entity),
+                OperationTarget::new(req.entity),
                 package::ConfigurationPending,
                 removal::PendingRemoval {
                     store: PackageStore::from(packages.clone()),
@@ -224,27 +224,23 @@ fn uninstall(
                 },
             ))
             .id();
-        commands
-            .entity(entity)
-            .remove::<vmux_tool::ExternalToolOperation>()
-            .insert((
-                StoreOperation,
-                OperationRetained,
-                OperationState::Running,
-                Accepted::<UninstallRequest>(PhantomData),
-                Removal(native),
-                Selection {
-                    store_entity: vmux_ecs::EntityTargetOps(*store).entity(),
-                    store: current.clone(),
-                    provider: vmux_ecs::EntityTargetOps(*provider).entity(),
-                    profile,
-                    packages,
-                    catalog: None,
-                    id: name.to_string(),
-                    message: format!("{name} removed"),
-                    release: !retained,
-                },
-            ));
+        commands.entity(req.entity).insert((
+            OperationRetained,
+            OperationState::Running,
+            Accepted::<UninstallRequest>(PhantomData),
+            Removal(native),
+            Selection {
+                store_entity,
+                store: current.clone(),
+                provider: provider_entity,
+                profile,
+                packages,
+                catalog: None,
+                id: name.to_string(),
+                message: format!("{name} removed"),
+                release: !req.retained,
+            },
+        ));
     }
 }
 
@@ -259,7 +255,7 @@ fn release<R: Send + Sync + 'static>(
             Without<Configuration>,
         ),
     >,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, selection, state) in &operations {
@@ -286,7 +282,7 @@ fn orphaned(
         (Entity, &'static OperationTarget, Has<package::Released>),
         Or<(With<package::PendingInstall>, With<removal::PendingRemoval>)>,
     >,
-    package_changes: Query<&vmux_tool::PackageRequester>,
+    package_changes: Query<&PackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, owner, released) in &native {
@@ -322,7 +318,7 @@ fn wake(
             Added<Done>,
         )>,
     >,
-    If(wake): If<Res<vmux_ecs::JobWake>>,
+    If(wake): If<Res<JobWake>>,
 ) {
     wake.0.wake_by_ref();
 }
