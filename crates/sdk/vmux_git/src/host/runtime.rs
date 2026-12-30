@@ -48,6 +48,8 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use crate::core::command::CommandText;
+
     use super::*;
 
     #[test]
@@ -102,11 +104,12 @@ mod tests {
             .interactive
             .try_spawn_with_cancel(None, move |cancel| {
                 let started = Instant::now();
-                let result = super::super::repository::GitCommand::run_cancellable(
-                    &root,
-                    &["-c", &alias, "vmux-wait"],
+                let result = CommandText::try_from((
+                    root.as_path(),
+                    ["-c", alias.as_str(), "vmux-wait"].as_slice(),
                     &cancel,
-                );
+                ))
+                .map(|text| text.0);
                 done_tx.send((started.elapsed(), result)).unwrap();
             })
             .ok()

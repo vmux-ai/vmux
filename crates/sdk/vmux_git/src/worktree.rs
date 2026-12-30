@@ -153,8 +153,9 @@ impl TabWorktreeReady {
     ) -> Result<Self, WorktreeFingerprintError> {
         let checkout_fingerprint =
             CheckoutFingerprint::read(checkout).ok_or(WorktreeFingerprintError::Checkout)?;
-        let execution_fingerprint =
-            PathFingerprint::read(execution_dir).ok_or(WorktreeFingerprintError::Execution)?;
+        let execution_fingerprint = PathFingerprint::try_from(execution_dir)
+            .ok()
+            .ok_or(WorktreeFingerprintError::Execution)?;
         Ok(Self {
             startup_dir: execution_dir.to_string_lossy().into_owned(),
             project_dir: project_dir.to_string(),
@@ -183,7 +184,9 @@ impl From<(&TabWorktreeReady, Option<&str>, &TabWorkspace, &TabWorktree)> for Ta
                 && metadata == &ready.metadata
                 && CheckoutFingerprint::read(&ready.checkout).as_ref()
                     == Some(&ready.checkout_fingerprint)
-                && PathFingerprint::read(Path::new(&ready.startup_dir)).as_ref()
+                && PathFingerprint::try_from(Path::new(&ready.startup_dir))
+                    .ok()
+                    .as_ref()
                     == Some(&ready.execution_fingerprint),
         )
     }
@@ -237,8 +240,10 @@ impl WorktreeName {
             slug
         })
     }
+}
 
-    pub fn hint(tab_name: &str, project_dir: &Path) -> Self {
+impl From<(&str, &Path)> for WorktreeName {
+    fn from((tab_name, project_dir): (&str, &Path)) -> Self {
         Self(if GeneratedTabName::from(tab_name).0 {
             project_dir
                 .file_name()

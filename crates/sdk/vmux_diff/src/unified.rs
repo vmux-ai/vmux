@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::fmt;
 
 use similar::{ChangeTag, TextDiff};
 
@@ -27,8 +27,8 @@ pub struct UnifiedDiff {
     pub lines: Vec<UnifiedDiffLine>,
 }
 
-impl UnifiedDiff {
-    pub fn parse(diff: &str, include_single_file_header: bool) -> Self {
+impl From<(&str, bool)> for UnifiedDiff {
+    fn from((diff, include_single_file_header): (&str, bool)) -> Self {
         let mut lines = Vec::new();
         let (mut old_no, mut new_no, mut saw_hunk) = (0u32, 0u32, false);
         let show_file_headers = include_single_file_header
@@ -51,7 +51,7 @@ impl UnifiedDiff {
             }
             if raw.starts_with("@@") {
                 saw_hunk = true;
-                if let Some(range) = HunkRange::parse(raw) {
+                if let Ok(range) = HunkRange::try_from(raw) {
                     (old_no, new_no) = (range.old_start, range.new_start);
                 }
                 lines.push(UnifiedDiffLine {
@@ -93,20 +93,6 @@ impl UnifiedDiff {
         }
         Self { lines }
     }
-
-    pub fn format(
-        old_label: &str,
-        new_label: &str,
-        old: &str,
-        new: &str,
-        context_radius: usize,
-    ) -> String {
-        TextDiff::from_lines(old, new)
-            .unified_diff()
-            .context_radius(context_radius)
-            .header(old_label, new_label)
-            .to_string()
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -115,8 +101,8 @@ pub struct PatchSplit {
     pub hunks: Vec<String>,
 }
 
-impl PatchSplit {
-    pub fn parse(diff: &str) -> Self {
+impl From<&str> for PatchSplit {
+    fn from(diff: &str) -> Self {
         let mut header = String::new();
         let mut hunks: Vec<String> = Vec::new();
         for line in diff.split_inclusive('\n') {
@@ -134,29 +120,38 @@ impl PatchSplit {
         }
         Self { header, hunks }
     }
+}
 
-    pub fn write_git_full(
-        writer: &mut impl Write,
-        display_path: &str,
-        old: &str,
-        new: &str,
-    ) -> io::Result<()> {
+impl From<(&str, &str, &str)> for PatchSplit {
+    fn from((display_path, old, new): (&str, &str, &str)) -> Self {
         let left = GitDiffPath::format_segment("a/", display_path);
         let right = GitDiffPath::format_segment("b/", display_path);
-        writeln!(writer, "diff --git {left} {right}")?;
-        writeln!(writer, "--- {left}")?;
-        writeln!(writer, "+++ {right}")?;
-        writeln!(writer, "@@ -1 +1 @@")?;
+        let header = format!("diff --git {left} {right}\n--- {left}\n+++ {right}\n");
+        let mut hunk = String::from("@@ -1 +1 @@\n");
         for change in TextDiff::from_lines(old, new).iter_all_changes() {
             let prefix = match change.tag() {
                 ChangeTag::Equal => ' ',
                 ChangeTag::Delete => '-',
                 ChangeTag::Insert => '+',
             };
-            write!(writer, "{prefix}{}", change.value())?;
+            hunk.push(prefix);
+            hunk.push_str(change.value());
             if !change.value().ends_with('\n') {
-                writeln!(writer)?;
+                hunk.push('\n');
             }
+        }
+        Self {
+            header,
+            hunks: vec![hunk],
+        }
+    }
+}
+
+impl fmt::Display for PatchSplit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.header)?;
+        for hunk in &self.hunks {
+            formatter.write_str(hunk)?;
         }
         Ok(())
     }
@@ -176,7 +171,7 @@ mod tests {
 
     #[test]
     fn parses_unified_diff_lines_and_headers() {
-        let single = UnifiedDiff::parse(SAMPLE, false);
+        let single = UnifiedDiff::from((SAMPLE, false));
         assert_eq!(single.lines[0].kind, UnifiedLineKind::HunkHeader);
         assert_eq!(single.lines[1].kind, UnifiedLineKind::Context);
         assert_eq!(single.lines[1].old_line, Some(1));
@@ -185,18 +180,21 @@ mod tests {
         assert_eq!(single.lines[3].kind, UnifiedLineKind::Add);
         assert_eq!(single.lines[3].new_line, Some(2));
 
-        let with_header = UnifiedDiff::parse(SAMPLE, true);
+        let with_header = UnifiedDiff::from((SAMPLE, true));
         assert_eq!(with_header.lines[0].kind, UnifiedLineKind::FileHeader);
         assert_eq!(with_header.lines[0].text, "f.rs");
     }
 
     #[test]
     fn formats_and_round_trips_unified_diff() {
-        let formatted =
-            UnifiedDiff::format("a/demo.txt", "b/demo.txt", "a\nb\nc\n", "a\nx\nc\n", 1);
+        let formatted = TextDiff::from_lines("a\nb\nc\n", "a\nx\nc\n")
+            .unified_diff()
+            .context_radius(1)
+            .header("a/demo.txt", "b/demo.txt")
+            .to_string();
         assert!(formatted.contains("--- a/demo.txt"));
         assert!(formatted.contains("+++ b/demo.txt"));
-        let parsed = UnifiedDiff::parse(&formatted, false);
+        let parsed = UnifiedDiff::from((formatted.as_str(), false));
         assert!(
             parsed
                 .lines
@@ -213,13 +211,11 @@ mod tests {
 
     #[test]
     fn writes_full_git_diff_and_splits_hunks() {
-        let mut buf = Vec::new();
-        PatchSplit::write_git_full(&mut buf, "src/lib.rs", "a\nb", "a\nc").expect("write diff");
-        let text = String::from_utf8(buf).expect("utf8");
+        let text = PatchSplit::from(("src/lib.rs", "a\nb", "a\nc")).to_string();
         assert!(text.starts_with("diff --git a/src/lib.rs b/src/lib.rs\n"));
         assert!(text.contains("\n-b\n+c\n"));
 
-        let split = PatchSplit::parse(&text);
+        let split = PatchSplit::from(text.as_str());
         assert!(split.header.contains("--- a/src/lib.rs"));
         assert_eq!(split.hunks.len(), 1);
         assert!(split.hunks[0].starts_with("@@ -1 +1 @@\n"));

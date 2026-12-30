@@ -155,7 +155,7 @@ fn select_candidate(
                     .map(str::to_string)
                     .or_else(|| tabs.get(tab).ok().map(|tab| tab.name.clone()))
                     .unwrap_or_else(|| "task".into());
-                let hint = WorktreeName::hint(&name, &project).0;
+                let hint = WorktreeName::from((name.as_str(), project.as_path())).0;
                 commands.entity(operation).insert(CreateIntent {
                     tab,
                     agent,

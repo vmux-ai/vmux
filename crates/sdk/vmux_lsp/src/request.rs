@@ -80,8 +80,8 @@ impl Default for RequestPolicy {
     }
 }
 
-impl PendingCall {
-    pub(crate) fn new(owner: Entity, stamp: Stamp, transport: Transport, wire: WireReply) -> Self {
+impl From<(Entity, Stamp, Transport, WireReply)> for PendingCall {
+    fn from((owner, stamp, transport, wire): (Entity, Stamp, Transport, WireReply)) -> Self {
         let id = wire.id;
         Self {
             owner,
@@ -94,7 +94,9 @@ impl PendingCall {
             wire,
         }
     }
+}
 
+impl PendingCall {
     pub fn bundle(self) -> impl Bundle {
         (
             OperationBundle::named("lsp.request"),

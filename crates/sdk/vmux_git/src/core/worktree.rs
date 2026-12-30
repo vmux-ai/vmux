@@ -51,12 +51,17 @@ impl TryFrom<&Path> for CheckoutInfo {
         if !input_dir.is_dir() {
             return Err(GitError("checkout path is not a directory".to_string()));
         }
-        let common_dir = Self::rev_parse_path(&input_dir, "--git-common-dir", "git common dir")?;
+        let common_dir =
+            RevParsePath::try_from((input_dir.as_path(), "--git-common-dir", "git common dir"))?.0;
         let common_dir = common_dir
             .canonicalize()
             .map_err(|error| GitError(format!("invalid git common directory: {error}")))?;
-        let root = match Self::rev_parse_path(&input_dir, "--show-toplevel", "git checkout root") {
-            Ok(root) => root,
+        let root = match RevParsePath::try_from((
+            input_dir.as_path(),
+            "--show-toplevel",
+            "git checkout root",
+        )) {
+            Ok(root) => root.0,
             Err(_)
                 if GitCommand::run(&input_dir, &["rev-parse", "--is-bare-repository"])
                     .ok()
@@ -118,7 +123,7 @@ impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
     fn try_from(
         (checkout, path, branch): (&CheckoutInfo, &Path, &str),
     ) -> Result<Self, Self::Error> {
-        let path = CheckoutInfo::normalize_worktree_path(path)?;
+        let path = NormalizedWorktreePath::try_from(path)?.0;
         let registration = checkout
             .worktree_registrations()?
             .into_iter()
@@ -216,11 +221,16 @@ impl TryFrom<(&CheckoutInfo, &Path, &str, &str, bool)> for RecordedBranchBase {
     }
 }
 
-impl CheckoutInfo {
-    fn normalize_worktree_path(path: &Path) -> Result<PathBuf, GitError> {
+pub(super) struct NormalizedWorktreePath(pub(super) PathBuf);
+
+impl TryFrom<&Path> for NormalizedWorktreePath {
+    type Error = GitError;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
         if path.is_dir() {
             return path
                 .canonicalize()
+                .map(Self)
                 .map_err(|error| GitError(format!("invalid worktree path: {error}")));
         }
         let parent = path
@@ -231,10 +241,16 @@ impl CheckoutInfo {
         let name = path
             .file_name()
             .ok_or_else(|| GitError("worktree path has no file name".to_string()))?;
-        Ok(parent.join(name))
+        Ok(Self(parent.join(name)))
     }
+}
 
-    fn rev_parse_path(dir: &Path, flag: &str, label: &str) -> Result<PathBuf, GitError> {
+pub(super) struct RevParsePath(pub(super) PathBuf);
+
+impl TryFrom<(&Path, &str, &str)> for RevParsePath {
+    type Error = GitError;
+
+    fn try_from((dir, flag, label): (&Path, &str, &str)) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) =
             GitCommand::run(dir, &["rev-parse", "--path-format=absolute", flag])?;
         if !ok {
@@ -247,9 +263,11 @@ impl CheckoutInfo {
         if value.is_empty() {
             return Err(GitError(format!("{label} is empty")));
         }
-        Ok(PathBuf::from(value))
+        Ok(Self(PathBuf::from(value)))
     }
+}
 
+impl CheckoutInfo {
     pub fn add_worktree(
         &self,
         path: &Path,
@@ -285,7 +303,10 @@ impl CheckoutInfo {
             repo_root: self.root.clone(),
         })
     }
+}
 
+#[cfg(test)]
+impl CheckoutInfo {
     pub fn add_existing_worktree(
         &self,
         path: &Path,
@@ -299,7 +320,7 @@ impl CheckoutInfo {
                 path.display()
             )));
         }
-        let normalized_path = Self::normalize_worktree_path(path)?;
+        let normalized_path = NormalizedWorktreePath::try_from(path)?.0;
         let registrations = self.worktree_registrations()?;
         let target_registration = registrations
             .iter()
@@ -412,10 +433,7 @@ impl CheckoutInfo {
         let path = stdout.trim();
         (!path.is_empty()).then(|| PathBuf::from(path))
     }
-}
 
-#[cfg(test)]
-impl CheckoutInfo {
     fn bare_checkout_root(input_dir: &Path, common_dir: &Path) -> PathBuf {
         BareCheckoutRoot::from((input_dir, common_dir)).0
     }
@@ -424,8 +442,10 @@ impl CheckoutInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkedRepoRoot(pub PathBuf);
 
-impl LinkedRepoRoot {
-    pub fn find(dir: &Path) -> Option<Self> {
+impl TryFrom<&Path> for LinkedRepoRoot {
+    type Error = ();
+
+    fn try_from(dir: &Path) -> Result<Self, Self::Error> {
         let (dirs, _, ok) = GitCommand::read(
             dir,
             &[
@@ -435,18 +455,18 @@ impl LinkedRepoRoot {
                 "--git-common-dir",
             ],
         )
-        .ok()?;
+        .map_err(|_| ())?;
         if !ok {
-            return None;
+            return Err(());
         }
         let mut dirs = dirs.lines().map(PathBuf::from);
-        let git_dir = dirs.next()?;
-        let common_dir = dirs.next()?;
+        let git_dir = dirs.next().ok_or(())?;
+        let common_dir = dirs.next().ok_or(())?;
         if git_dir == common_dir {
-            return None;
+            return Err(());
         }
-        let checkout = CheckoutInfo::try_from(dir).ok()?;
-        Some(Self(
+        let checkout = CheckoutInfo::try_from(dir).map_err(|_| ())?;
+        Ok(Self(
             MainWorktreeRoot {
                 checkout: &checkout.root,
                 common: &common_dir,

@@ -65,7 +65,7 @@ pub(super) struct DiffProjection<'a> {
 impl From<DiffProjection<'_>> for ChatDiff {
     fn from(input: DiffProjection<'_>) -> Self {
         let mut lines = Vec::new();
-        for change in vmux_diff::LineDiff::changed(input.old_text, input.new_text) {
+        for change in vmux_diff::LineDiff::from((input.old_text, input.new_text)).lines {
             let kind = match change.kind {
                 vmux_diff::ChangeKind::Delete => ChatDiffLineKind::Removed,
                 vmux_diff::ChangeKind::Insert => ChatDiffLineKind::Added,

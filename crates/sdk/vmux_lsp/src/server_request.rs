@@ -100,10 +100,6 @@ impl ReplyHandle {
         Self { id, outgoing }
     }
 
-    pub fn ok(&self, result: Value) {
-        let _ = self.outgoing.send(self.id.ok(result));
-    }
-
     pub fn err(&self, code: ErrorCode) {
         let _ = self.outgoing.send(self.id.err(code));
     }
@@ -120,15 +116,6 @@ pub struct ServerRequestPending {
 impl ServerRequestPending {
     const MAX_FRAMES: u32 = 180;
     const MAX_WAIT: Duration = Duration::from_secs(5);
-
-    fn new(reply: ReplyHandle, server: Option<Entity>, transport: Option<uuid::Uuid>) -> Self {
-        Self {
-            reply,
-            frames: 0,
-            server,
-            transport,
-        }
-    }
 }
 
 #[derive(Component)]
@@ -154,7 +141,12 @@ fn on_apply_edit(
         return;
     };
     let mut spawned = commands.spawn((
-        ServerRequestPending::new(input.reply, input.server, input.transport),
+        ServerRequestPending {
+            reply: input.reply,
+            frames: 0,
+            server: input.server,
+            transport: input.transport,
+        },
         AwaitingApplyEdit {
             root: input.root,
             params: input.params,
@@ -209,7 +201,10 @@ fn answer_server_requests(
         }) {
             request.reply.err(ErrorCode::RequestCancelled);
         } else {
-            request.reply.ok(reply.result.clone());
+            let _ = request
+                .reply
+                .outgoing
+                .send(request.reply.id.ok(reply.result.clone()));
         }
         commands.entity(entity).despawn();
         answered.insert(entity);

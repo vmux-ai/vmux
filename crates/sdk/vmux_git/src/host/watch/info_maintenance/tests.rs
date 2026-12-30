@@ -50,7 +50,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
 fn focused_pages_retain_repo_watches_until_they_lose_focus_and_presentation() {
     let repository = test_repo::init();
     let path = PathBuf::from(PathIdentity::resolve(repository.path()));
-    let loaded = RepoInfo::read(&path).unwrap();
+    let loaded = RepoInfo::try_from(path.as_path()).unwrap();
     let mut app = App::new();
     app.add_plugins((TimePlugin, WatchPlugin));
     app.update();
@@ -115,8 +115,8 @@ fn inactive_repo_info_entries_release_their_watch_targets() {
     let stale_repo = test_repo::init();
     let active_path = PathBuf::from(PathIdentity::resolve(active_repo.path()));
     let stale_path = PathBuf::from(PathIdentity::resolve(stale_repo.path()));
-    let active_info = RepoInfo::read(&active_path).unwrap();
-    let stale_info = RepoInfo::read(&stale_path).unwrap();
+    let active_info = RepoInfo::try_from(active_path.as_path()).unwrap();
+    let stale_info = RepoInfo::try_from(stale_path.as_path()).unwrap();
     let stale_targets = GitWatchTarget::for_repo_info(&stale_path, Some(&stale_info));
     let mut app = App::new();
     app.add_systems(PostUpdate, sync_leases);
@@ -181,8 +181,8 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
     let second = test_repo::init();
     let first_path = PathBuf::from(PathIdentity::resolve(first.path()));
     let second_path = PathBuf::from(PathIdentity::resolve(second.path()));
-    let first_info = RepoInfo::read(&first_path).unwrap();
-    let second_info = RepoInfo::read(&second_path).unwrap();
+    let first_info = RepoInfo::try_from(first_path.as_path()).unwrap();
+    let second_info = RepoInfo::try_from(second_path.as_path()).unwrap();
     let mut app = App::new();
     app.add_systems(PostUpdate, sync_leases);
     app.insert_non_send(GitWatch::test());
@@ -278,7 +278,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     let mut cache = RepoInfoCache::new(None);
 
     assert!(cache.store.snapshot(&first).is_none());
-    let info = RepoInfo::read(&first).unwrap();
+    let info = RepoInfo::try_from(first.as_path()).unwrap();
     let first_key = PathBuf::from(PathIdentity::resolve(&first));
     cache.store.entries.get_mut(&first_key).unwrap().loaded = true;
     cache.store.infos.insert(first_key.clone(), info.clone());
@@ -294,7 +294,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     assert!(cache.store.snapshot(&second).is_none());
     assert_eq!(cache.store.entries.len(), 2);
 
-    let info = RepoInfo::read(&second).unwrap();
+    let info = RepoInfo::try_from(second.as_path()).unwrap();
     let second_key = PathBuf::from(PathIdentity::resolve(&second));
     cache.store.entries.get_mut(&second_key).unwrap().loaded = true;
     cache.store.infos.insert(second_key.clone(), info.clone());
@@ -321,7 +321,7 @@ fn nested_repository_gets_its_own_cache_entry() {
     let mut cache = RepoInfoCache::new(None);
 
     assert!(cache.store.snapshot(parent.path()).is_none());
-    let parent_info = RepoInfo::read(parent.path()).unwrap();
+    let parent_info = RepoInfo::try_from(parent.path()).unwrap();
     let parent_key = PathBuf::from(PathIdentity::resolve(parent.path()));
     if cache
         .store
@@ -335,7 +335,7 @@ fn nested_repository_gets_its_own_cache_entry() {
     assert!(cache.store.snapshot(&nested).is_none());
     assert_eq!(cache.store.entries.len(), 2);
     assert_eq!(
-        RepoInfo::read(&nested).unwrap().repo_root,
+        RepoInfo::try_from(nested.as_path()).unwrap().repo_root,
         nested.canonicalize().unwrap()
     );
 }
@@ -447,7 +447,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
     let path = PathBuf::from(PathIdentity::resolve(repo.path()));
-    let stale = RepoInfo::read(&path);
+    let stale = RepoInfo::try_from(path.as_path()).ok();
     test_repo::write(repo.path(), "a.txt", "two\n");
     let runtime = Runtime::default();
     let pending = runtime.interactive.try_spawn(None, move || stale).unwrap();

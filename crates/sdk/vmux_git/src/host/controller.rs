@@ -230,55 +230,6 @@ impl From<(&mut PageControllerState, &str, crate::RouteCodec)> for AppliedContro
 struct ControllerBranchCatalog<'a>(&'a RepositorySnapshot);
 
 impl ControllerBranchCatalog<'_> {
-    fn collection_contains(self, collection: BranchCollection, reference: &str) -> bool {
-        match collection {
-            BranchCollection::Local => self.0.branches.iter().any(|entry| entry.name == reference),
-            BranchCollection::Remote => self
-                .0
-                .remote_branches
-                .iter()
-                .any(|entry| entry.name == reference),
-            BranchCollection::Tags => self.0.tags.iter().any(|entry| entry.name == reference),
-        }
-    }
-
-    fn containing_collection(self, reference: &str) -> Option<BranchCollection> {
-        if reference.is_empty() {
-            return None;
-        }
-        [
-            BranchCollection::Local,
-            BranchCollection::Remote,
-            BranchCollection::Tags,
-        ]
-        .into_iter()
-        .find(|&collection| self.collection_contains(collection, reference))
-    }
-
-    fn selected_reference(self, collection: BranchCollection, selected: &str) -> String {
-        if self.collection_contains(collection, selected) {
-            return selected.to_string();
-        }
-        if collection == BranchCollection::Local
-            && let Some(current) = self.0.branches.iter().find(|entry| entry.current)
-        {
-            return current.name.clone();
-        }
-        if collection == BranchCollection::Local && !self.0.branch.is_empty() {
-            return self.0.branch.clone();
-        }
-        match collection {
-            BranchCollection::Local => self.0.branches.first().map(|entry| entry.name.clone()),
-            BranchCollection::Remote => self
-                .0
-                .remote_branches
-                .first()
-                .map(|entry| entry.name.clone()),
-            BranchCollection::Tags => self.0.tags.first().map(|entry| entry.name.clone()),
-        }
-        .unwrap_or_default()
-    }
-
     pub(super) fn eligible_branch_checkout(
         self,
         collection: BranchCollection,
@@ -386,16 +337,52 @@ impl
             &crate::state::PageSnapshot,
         ),
     ) -> Self {
-        let catalog = ControllerBranchCatalog(repository);
-        if !catalog.collection_contains(
+        let contains = |collection: BranchCollection, reference: &str| match collection {
+            BranchCollection::Local => repository
+                .branches
+                .iter()
+                .any(|entry| entry.name == reference),
+            BranchCollection::Remote => repository
+                .remote_branches
+                .iter()
+                .any(|entry| entry.name == reference),
+            BranchCollection::Tags => repository.tags.iter().any(|entry| entry.name == reference),
+        };
+        if !contains(
             controller.selected_branch_collection,
-            &controller.selected_branch,
+            controller.selected_branch.as_str(),
         ) {
-            match catalog.containing_collection(&controller.selected_branch) {
+            let containing = if controller.selected_branch.is_empty() {
+                None
+            } else {
+                [
+                    BranchCollection::Local,
+                    BranchCollection::Remote,
+                    BranchCollection::Tags,
+                ]
+                .into_iter()
+                .find(|&collection| contains(collection, controller.selected_branch.as_str()))
+            };
+            match containing {
                 Some(collection) => controller.selected_branch_collection = collection,
                 None if controller.selected_branch.is_empty() || snapshot.references_complete() => {
-                    controller.selected_branch = catalog
-                        .selected_reference(BranchCollection::Local, &controller.selected_branch);
+                    let selected =
+                        if contains(BranchCollection::Local, controller.selected_branch.as_str()) {
+                            controller.selected_branch.clone()
+                        } else if let Some(current) =
+                            repository.branches.iter().find(|entry| entry.current)
+                        {
+                            current.name.clone()
+                        } else if !repository.branch.is_empty() {
+                            repository.branch.clone()
+                        } else {
+                            repository
+                                .branches
+                                .first()
+                                .map(|entry| entry.name.clone())
+                                .unwrap_or_default()
+                        };
+                    controller.selected_branch = selected;
                     controller.selected_branch_collection = BranchCollection::Local;
                 }
                 None => {}

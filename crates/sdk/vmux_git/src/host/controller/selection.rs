@@ -13,7 +13,7 @@ use crate::event::{
 };
 use crate::state::{BranchCollection, BranchPrompt, PageControllerState, Panel};
 
-use super::{ControllerBranchCatalog, GitPageController, SelectedBranchFile};
+use super::{GitPageController, SelectedBranchFile};
 
 pub(super) struct SelectionPlugin;
 
@@ -111,9 +111,18 @@ fn branch_select_request(
         return;
     };
     let reference = &trigger.event().payload.reference;
-    if !ControllerBranchCatalog(repository)
-        .collection_contains(page.controller.branch_collection, reference)
-    {
+    let contains = match page.controller.branch_collection {
+        BranchCollection::Local => repository
+            .branches
+            .iter()
+            .any(|entry| entry.name == *reference),
+        BranchCollection::Remote => repository
+            .remote_branches
+            .iter()
+            .any(|entry| entry.name == *reference),
+        BranchCollection::Tags => repository.tags.iter().any(|entry| entry.name == *reference),
+    };
+    if !contains {
         return;
     }
     page.controller.focused_panel = Panel::Branches;

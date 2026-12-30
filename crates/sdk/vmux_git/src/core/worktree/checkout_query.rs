@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use crate::core::repository::{GitCommand, GitError};
 
-use super::CheckoutInfo;
 use super::branches::{BranchChange, BranchHolder};
+use super::{CheckoutInfo, NormalizedWorktreePath, RevParsePath};
 
 #[derive(Clone)]
 pub struct WorktreeCommand {
@@ -72,7 +72,11 @@ impl CheckoutInfo {
                 prunable = false;
             } else if let Some(value) = line.strip_prefix("worktree ") {
                 let value = PathBuf::from(value);
-                path = Some(Self::normalize_worktree_path(&value).unwrap_or(value));
+                path = Some(
+                    NormalizedWorktreePath::try_from(value.as_path())
+                        .map(|normalized| normalized.0)
+                        .unwrap_or(value),
+                );
             } else if let Some(value) = line.strip_prefix("branch refs/heads/") {
                 branch = Some(value.to_string());
             } else if line == "prunable" || line.starts_with("prunable ") {
@@ -125,10 +129,12 @@ impl CheckoutInfo {
     }
 
     pub fn is_linked(dir: &Path) -> bool {
-        let Ok(git_dir) = Self::rev_parse_path(dir, "--git-dir", "git directory") else {
+        let Ok(RevParsePath(git_dir)) = RevParsePath::try_from((dir, "--git-dir", "git directory"))
+        else {
             return false;
         };
-        let Ok(common_dir) = Self::rev_parse_path(dir, "--git-common-dir", "git common directory")
+        let Ok(RevParsePath(common_dir)) =
+            RevParsePath::try_from((dir, "--git-common-dir", "git common directory"))
         else {
             return false;
         };

@@ -87,21 +87,26 @@ pub(crate) struct Ticket {
     alternate: Option<PathBuf>,
 }
 
-impl Lookup<'_, '_> {
-    fn capture_ticket(&self, server: Entity, path: &Path, transport: Uuid) -> Option<Ticket> {
-        if !self.transport_current(server, transport) {
-            return None;
+impl TryFrom<(&Lookup<'_, '_>, Entity, &Path, Uuid)> for Ticket {
+    type Error = ();
+
+    fn try_from(
+        (lookup, server, path, transport): (&Lookup<'_, '_>, Entity, &Path, Uuid),
+    ) -> Result<Self, Self::Error> {
+        if !lookup.transport_current(server, transport) {
+            return Err(());
         }
         for exact in [true, false] {
             let mut found = None;
-            for (entity, candidate, document, parent, connection) in &self.documents {
+            for (entity, candidate, document, parent, connection) in &lookup.documents {
                 if parent.parent() != server || connection.0 != Some(transport) {
                     continue;
                 }
                 let matches = if exact {
                     candidate.0 == path
                 } else {
-                    self.diagnostic_paths
+                    lookup
+                        .diagnostic_paths
                         .get(entity)
                         .is_ok_and(|alternate| alternate.0 == path)
                 };
@@ -109,9 +114,9 @@ impl Lookup<'_, '_> {
                     continue;
                 }
                 if found.is_some() {
-                    return None;
+                    return Err(());
                 }
-                found = Some(Ticket {
+                found = Some(Self {
                     document: entity,
                     server,
                     version: document.version,
@@ -119,31 +124,37 @@ impl Lookup<'_, '_> {
                     alternate: (!exact).then(|| path.to_path_buf()),
                 });
             }
-            if found.is_some() {
-                return found;
+            if let Some(ticket) = found {
+                return Ok(ticket);
             }
         }
-        None
+        Err(())
     }
+}
 
-    pub(crate) fn ticket_current(&self, ticket: &Ticket) -> bool {
-        let Ok((_, _, document, parent, connection)) = self.documents.get(ticket.document) else {
-            return false;
+pub(crate) struct TicketCurrent(pub(crate) bool);
+
+impl From<(&Lookup<'_, '_>, &Ticket)> for TicketCurrent {
+    fn from((lookup, ticket): (&Lookup<'_, '_>, &Ticket)) -> Self {
+        let Ok((_, _, document, parent, connection)) = lookup.documents.get(ticket.document) else {
+            return Self(false);
         };
         if document.version != ticket.version
             || parent.parent() != ticket.server
             || connection.0 != Some(ticket.transport)
-            || !self.transport_current(ticket.server, ticket.transport)
+            || !lookup.transport_current(ticket.server, ticket.transport)
         {
-            return false;
+            return Self(false);
         }
         let Some(path) = &ticket.alternate else {
-            return true;
+            return Self(true);
         };
-        let Some(current) = self.capture_ticket(ticket.server, path, ticket.transport) else {
-            return false;
+        let Ok(current) =
+            Ticket::try_from((lookup, ticket.server, path.as_path(), ticket.transport))
+        else {
+            return Self(false);
         };
-        current.document == ticket.document
+        Self(current.document == ticket.document)
     }
 }
 
@@ -163,7 +174,8 @@ fn receive(inboxes: Query<&DiagnosticsInbox>, lookup: Lookup, mut commands: Comm
             let (Some(server), Some(transport)) = (input.server, input.transport) else {
                 continue;
             };
-            let Some(ticket) = lookup.capture_ticket(server, &input.path, transport) else {
+            let Ok(ticket) = Ticket::try_from((&lookup, server, input.path.as_path(), transport))
+            else {
                 continue;
             };
             commands.spawn((
@@ -187,7 +199,7 @@ fn prune(
     mut commands: Commands,
 ) {
     for (entity, ticket) in &tickets {
-        if !lookup.ticket_current(ticket) {
+        if !TicketCurrent::from((&lookup, ticket)).0 {
             commands.entity(entity).remove::<(Diagnostics, Ticket)>();
         }
     }
@@ -207,7 +219,7 @@ fn apply(
         let Ok((_, ticket, mut pending, _)) = pending.get_mut(entity) else {
             continue;
         };
-        if lookup.ticket_current(ticket)
+        if TicketCurrent::from((&lookup, ticket)).0
             && pending
                 .version
                 .is_none_or(|version| version == ticket.version)

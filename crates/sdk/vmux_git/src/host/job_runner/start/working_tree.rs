@@ -128,8 +128,12 @@ fn stage(
             entity,
             lane: Lane::Short,
             wrap: OperationTask,
-            run: move || match WorkingTreeOperations(&repository.0).stage(&job.path) {
-                Ok(()) => {
+            run: move || match WorkingTreeOperations::try_from((
+                repository.0.as_path(),
+                ["add", "--"].as_slice(),
+                job.path.as_path(),
+            )) {
+                Ok(_) => {
                     OperationOutput::success_with_status(&repository, &job.path, "stage", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "stage", error),
@@ -162,8 +166,11 @@ fn unstage(
             entity,
             lane: Lane::Short,
             wrap: OperationTask,
-            run: move || match WorkingTreeOperations(&repository.0).unstage(&job.path) {
-                Ok(()) => {
+            run: move || match WorkingTreeOperations::try_from((
+                repository.0.as_path(),
+                job.path.as_path(),
+            )) {
+                Ok(_) => {
                     OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "unstage", error),
@@ -196,8 +203,12 @@ fn discard(
             entity,
             lane: Lane::Short,
             wrap: OperationTask,
-            run: move || match WorkingTreeOperations(&repository.0).discard(&job.path) {
-                Ok(()) => {
+            run: move || match WorkingTreeOperations::try_from((
+                repository.0.as_path(),
+                ["restore", "--"].as_slice(),
+                job.path.as_path(),
+            )) {
+                Ok(_) => {
                     OperationOutput::success_with_status(&repository, &job.path, "discard", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "discard", error),
@@ -231,8 +242,11 @@ fn stage_all(
             lane: Lane::Short,
             wrap: OperationTask,
             run: move || match Repository::discover(&job.path) {
-                Ok(repository) => match WorkingTreeOperations(&repository.0).stage_all() {
-                    Ok(()) => OperationOutput::success_with_status(
+                Ok(repository) => match WorkingTreeOperations::try_from((
+                    repository.0.as_path(),
+                    ["add", "--all"].as_slice(),
+                )) {
+                    Ok(_) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "stage all",
@@ -270,10 +284,13 @@ fn hunk(
             entity,
             lane: Lane::Short,
             wrap: OperationTask,
-            run: move || match WorkingTreeOperations(&repository.0)
-                .apply_hunk(&job.path, job.hunk, job.accept)
-            {
-                Ok(()) => OperationOutput::success_with_status(
+            run: move || match WorkingTreeOperations::try_from((
+                repository.0.as_path(),
+                job.path.as_path(),
+                job.hunk,
+                job.accept,
+            )) {
+                Ok(_) => OperationOutput::success_with_status(
                     &repository,
                     &job.path,
                     if job.accept { "accept" } else { "reject" },
@@ -310,8 +327,11 @@ fn commit(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || match Repository::discover(&job.path) {
-                Ok(repository) => match WorkingTreeOperations(&repository.0).commit(&job.message) {
-                    Ok(()) => OperationOutput::success_with_status(
+                Ok(repository) => match WorkingTreeOperations::try_from((
+                    repository.0.as_path(),
+                    ["commit", "-m", job.message.as_str()].as_slice(),
+                )) {
+                    Ok(_) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "commit",
@@ -350,8 +370,11 @@ fn fetch(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || match Repository::discover(&job.path) {
-                Ok(repository) => match WorkingTreeOperations(&repository.0).fetch() {
-                    Ok(()) => OperationOutput::success_with_status(
+                Ok(repository) => match WorkingTreeOperations::try_from((
+                    repository.0.as_path(),
+                    ["fetch", "--prune"].as_slice(),
+                )) {
+                    Ok(_) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "fetch",
@@ -390,8 +413,11 @@ fn pull(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || match Repository::discover(&job.path) {
-                Ok(repository) => match WorkingTreeOperations(&repository.0).pull() {
-                    Ok(()) => OperationOutput::success_with_status(
+                Ok(repository) => match WorkingTreeOperations::try_from((
+                    repository.0.as_path(),
+                    ["pull", "--ff-only"].as_slice(),
+                )) {
+                    Ok(_) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "pull",
@@ -430,8 +456,11 @@ fn push(
             lane: Lane::Process,
             wrap: OperationTask,
             run: move || match Repository::discover(&job.path) {
-                Ok(repository) => match WorkingTreeOperations(&repository.0).push() {
-                    Ok(()) => OperationOutput::success_with_status(
+                Ok(repository) => match WorkingTreeOperations::try_from((
+                    repository.0.as_path(),
+                    ["push"].as_slice(),
+                )) {
+                    Ok(_) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "push",

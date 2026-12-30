@@ -117,7 +117,7 @@ fn create(
         };
         let project = selected.unwrap_or(current);
         let name = tab_ref.map(|t| t.name.as_str()).unwrap_or_default();
-        let hint = WorktreeName::hint(name, &project).0;
+        let hint = WorktreeName::from((name, project.as_path())).0;
         commands
             .entity(operation)
             .insert((

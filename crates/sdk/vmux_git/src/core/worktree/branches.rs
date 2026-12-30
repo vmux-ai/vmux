@@ -271,22 +271,27 @@ impl BaseRef {
     }
 }
 
-impl RepoInfo {
-    pub fn read(dir: &Path) -> Option<Self> {
-        Self::read_with_branches(dir, None)
-    }
+impl TryFrom<&Path> for RepoInfo {
+    type Error = ();
 
-    pub(crate) fn read_with_branches(
-        dir: &Path,
-        cached_branches: Option<Arc<[BranchHolder]>>,
-    ) -> Option<Self> {
+    fn try_from(dir: &Path) -> Result<Self, Self::Error> {
+        Self::try_from((dir, None))
+    }
+}
+
+impl TryFrom<(&Path, Option<Arc<[BranchHolder]>>)> for RepoInfo {
+    type Error = ();
+
+    fn try_from(
+        (dir, cached_branches): (&Path, Option<Arc<[BranchHolder]>>),
+    ) -> Result<Self, Self::Error> {
         let identity = dir
             .canonicalize()
             .unwrap_or_else(|_| PathBuf::from(vmux_path::PathIdentity::lexical(dir)));
         let (status, _, ok) =
-            GitCommand::read(dir, &["status", "--porcelain=v2", "--branch"]).ok()?;
+            GitCommand::read(dir, &["status", "--porcelain=v2", "--branch"]).map_err(|_| ())?;
         if !ok {
-            return None;
+            return Err(());
         }
         let branch = status
             .lines()
@@ -314,12 +319,16 @@ impl RepoInfo {
                 "--git-common-dir",
             ],
         )
-        .ok()?;
+        .map_err(|_| ())?;
         if !ok {
-            return None;
+            return Err(());
         }
         let mut dirs = dirs.lines().map(PathBuf::from);
-        let (repo_root, git_dir, common_dir) = (dirs.next()?, dirs.next()?, dirs.next()?);
+        let (repo_root, git_dir, common_dir) = (
+            dirs.next().ok_or(())?,
+            dirs.next().ok_or(())?,
+            dirs.next().ok_or(())?,
+        );
         let worktrees = common_dir.join("worktrees");
         let worktrees_dir = worktrees.is_dir().then_some(worktrees);
         let branches = cached_branches.unwrap_or_else(|| {
@@ -333,7 +342,7 @@ impl RepoInfo {
             common: &common_dir,
         }
         .resolve();
-        Some(Self {
+        Ok(Self {
             name: Self::name_at(&repo_root),
             branch,
             branches,

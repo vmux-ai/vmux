@@ -270,7 +270,7 @@ fn replacing_subscription_releases_only_unshared_watch_targets() {
     let second = test_repo::init();
     let first_file = test_repo::write(first.path(), "a.txt", "one\n");
     let second_file = test_repo::write(second.path(), "b.txt", "two\n");
-    let first_info = super::super::worktree::RepoInfo::read(first.path()).unwrap();
+    let first_info = super::super::worktree::RepoInfo::try_from(first.path()).unwrap();
     let first_targets = GitWatchTarget::for_checkout(&first_file).unwrap().1;
     let second_targets = GitWatchTarget::for_checkout(&second_file).unwrap().1;
     let entity = Entity::from_bits(1);
@@ -403,7 +403,7 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
 #[test]
 fn event_burst_collapses_to_one_overflow_refresh() {
     let repo = test_repo::init();
-    let info = super::super::worktree::RepoInfo::read(repo.path()).unwrap();
+    let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
     let root = PathBuf::from(PathIdentity::resolve(repo.path()));
     let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
     let mut app = App::new();
@@ -530,7 +530,7 @@ fn repo_info_targets_cover_the_checkout_and_git_metadata() {
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     test_repo::run(repo.path(), &["add", "a.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    let info = super::super::worktree::RepoInfo::read(repo.path()).unwrap();
+    let info = super::super::worktree::RepoInfo::try_from(repo.path()).unwrap();
     let targets = GitWatchTarget::for_repo_info(repo.path(), Some(&info));
 
     let file = PathBuf::from(PathIdentity::resolve(&file));

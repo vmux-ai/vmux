@@ -76,7 +76,7 @@ impl TryFrom<NamedTempFile> for SpoolHunkRanges {
                 break;
             }
             let line = String::from_utf8_lossy(&buf);
-            if let Some(range) = HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
+            if let Ok(range) = HunkRange::try_from(line.trim_end_matches(['\r', '\n'])) {
                 ranges.push(range);
             }
         }

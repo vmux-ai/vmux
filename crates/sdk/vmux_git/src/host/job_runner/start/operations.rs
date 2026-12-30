@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::Lane;
 
-use crate::core::repository::operations::GitRepositoryActions;
+use crate::core::repository::operations::{CreatedBranch, GitOperationOutput};
 
 use super::super::super::job::{
     AmendJob, CheckoutCommitJob, CherryPickJob, CreateBranchJob, DeleteBranchJob, FastForwardJob,
@@ -64,7 +64,11 @@ fn amend(
                 OperationOutput::from_result(
                     &repository,
                     "amend",
-                    GitRepositoryActions(&repository.0).amend(),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["commit", "--amend", "--no-edit"].as_slice(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -99,7 +103,12 @@ fn checkout_commit(
                 OperationOutput::from_result(
                     &repository,
                     "checkout commit",
-                    GitRepositoryActions(&repository.0).checkout_commit(&job.commit),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["switch", "--detach", "--"].as_slice(),
+                        job.commit.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -134,7 +143,12 @@ fn cherry_pick(
                 OperationOutput::from_result(
                     &repository,
                     "cherry-pick",
-                    GitRepositoryActions(&repository.0).cherry_pick(&job.commit),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["cherry-pick", "--"].as_slice(),
+                        job.commit.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -169,8 +183,12 @@ fn create_branch(
                 OperationOutput::from_result(
                     &repository,
                     "new branch",
-                    GitRepositoryActions(&repository.0)
-                        .create_branch(&job.branch, &job.start_point),
+                    CreatedBranch::try_from((
+                        repository.0.as_path(),
+                        job.branch.as_str(),
+                        job.start_point.as_str(),
+                    ))
+                    .map(|created| created.0),
                 )
             },
         });
@@ -205,7 +223,11 @@ fn delete_branch(
                 OperationOutput::from_result(
                     &repository,
                     "delete branch",
-                    GitRepositoryActions(&repository.0).delete_branch(&job.branch),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["branch", "-d", "--", job.branch.as_str()].as_slice(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -240,7 +262,12 @@ fn fast_forward(
                 OperationOutput::from_result(
                     &repository,
                     "fast-forward",
-                    GitRepositoryActions(&repository.0).fast_forward(&job.branch),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["merge", "--ff-only", "--"].as_slice(),
+                        job.branch.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -275,7 +302,12 @@ fn merge(
                 OperationOutput::from_result(
                     &repository,
                     "merge",
-                    GitRepositoryActions(&repository.0).merge(&job.branch),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["merge", "--no-edit", "--"].as_slice(),
+                        job.branch.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -310,7 +342,12 @@ fn rebase(
                 OperationOutput::from_result(
                     &repository,
                     "rebase",
-                    GitRepositoryActions(&repository.0).rebase(&job.branch),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["rebase", "--"].as_slice(),
+                        job.branch.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -345,7 +382,12 @@ fn revert(
                 OperationOutput::from_result(
                     &repository,
                     "revert",
-                    GitRepositoryActions(&repository.0).revert(&job.commit),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["revert", "--no-edit", "--"].as_slice(),
+                        job.commit.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -380,7 +422,12 @@ fn stash_drop(
                 OperationOutput::from_result(
                     &repository,
                     "stash drop",
-                    GitRepositoryActions(&repository.0).stash_drop(&job.reference),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["stash", "drop", "--"].as_slice(),
+                        job.reference.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -415,7 +462,12 @@ fn stash_pop(
                 OperationOutput::from_result(
                     &repository,
                     "stash pop",
-                    GitRepositoryActions(&repository.0).stash_pop(&job.reference),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["stash", "pop", "--"].as_slice(),
+                        job.reference.as_str(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
@@ -450,7 +502,11 @@ fn stash_push(
                 OperationOutput::from_result(
                     &repository,
                     "stash",
-                    GitRepositoryActions(&repository.0).stash_push(),
+                    GitOperationOutput::try_from((
+                        repository.0.as_path(),
+                        ["stash", "push", "--include-untracked"].as_slice(),
+                    ))
+                    .map(|output| output.0),
                 )
             },
         });
