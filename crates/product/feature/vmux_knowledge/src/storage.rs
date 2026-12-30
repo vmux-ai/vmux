@@ -3,8 +3,11 @@ pub use agent_config::KnowledgeEnvConfig;
 #[cfg(feature = "host")]
 pub(crate) use agent_config::{AgentConfigPaths, ProcessKnowledgeEnv};
 pub use snapshot::{RawNote, RawSnapshot};
-pub(crate) use vault::VaultNoteOpener;
-pub use vault::{KnowledgeVault, VaultIo};
+pub(crate) use vault::{EnsuredVault, EnsuredVaultRepository, OpenedVaultNote};
+pub use vault::{
+    KnowledgeVault, MemoriesDir, PatchedVaultNote, SkillsDir, UserKnowledgeVault, VaultIo,
+    WrittenVaultNote,
+};
 
 #[cfg(feature = "host")]
 mod agent_config;

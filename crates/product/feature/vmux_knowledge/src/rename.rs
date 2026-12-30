@@ -72,20 +72,24 @@ struct Replacement {
     expected: String,
 }
 
-impl Replacement {
-    fn for_link(
-        link: &DocumentLink,
-        root: &Path,
-        new_source: &Path,
-        destination: &Path,
-        source: &str,
-        post_paths: &HashSet<PathBuf>,
-    ) -> Option<Self> {
+struct LinkReplacement<'a> {
+    link: &'a DocumentLink,
+    root: &'a Path,
+    new_source: &'a Path,
+    destination: &'a Path,
+    source: &'a str,
+    post_paths: &'a HashSet<PathBuf>,
+}
+
+impl From<LinkReplacement<'_>> for Option<Replacement> {
+    fn from(input: LinkReplacement<'_>) -> Self {
+        let link = input.link;
         match link.syntax {
             LinkSyntax::Wiki => {
-                let mut relative = destination
-                    .strip_prefix(root)
-                    .unwrap_or(destination)
+                let mut relative = input
+                    .destination
+                    .strip_prefix(input.root)
+                    .unwrap_or(input.destination)
                     .to_path_buf();
                 relative.set_extension("");
                 let note = relative.to_string_lossy().replace('\\', "/");
@@ -104,8 +108,8 @@ impl Replacement {
                     text.push_str(label);
                 }
                 text.push_str("]]");
-                let expected = source.get(link.start..link.end)?.to_string();
-                (expected != text).then_some(Self {
+                let expected = input.source.get(link.start..link.end)?.to_string();
+                (expected != text).then_some(Replacement {
                     start: link.start,
                     end: link.end,
                     text,
@@ -113,17 +117,20 @@ impl Replacement {
                 })
             }
             LinkSyntax::Markdown => {
-                let expected = source.get(link.destination_start..link.destination_end)?;
+                let expected = input
+                    .source
+                    .get(link.destination_start..link.destination_end)?;
                 if link.destination_start >= link.destination_end {
                     return None;
                 }
-                let link_target = LinkTarget::new(new_source.parent().unwrap_or(root), destination);
-                let mut relative = link_target.relative();
+                let from_dir = input.new_source.parent().unwrap_or(input.root);
+                let mut relative = PathBuf::from(RelativeTargetPath(from_dir, input.destination));
                 if Path::new(&link.note).extension().is_none()
-                    && destination
+                    && input
+                        .destination
                         .file_stem()
                         .is_some_and(|s| Path::new(s).extension().is_none())
-                    && !link_target.extensionless_collides(post_paths)
+                    && !bool::from(ExtensionlessCollision(input.destination, input.post_paths))
                 {
                     relative.set_extension("");
                 }
@@ -132,7 +139,7 @@ impl Replacement {
                     rendered = format!("./{rendered}");
                 }
                 if !(link.destination_start > 0
-                    && source.as_bytes().get(link.destination_start - 1) == Some(&b'<'))
+                    && input.source.as_bytes().get(link.destination_start - 1) == Some(&b'<'))
                 {
                     rendered = rendered.replace(' ', "%20");
                 }
@@ -140,7 +147,7 @@ impl Replacement {
                     rendered.push('#');
                     rendered.push_str(anchor);
                 }
-                (expected != rendered).then_some(Self {
+                (expected != rendered).then_some(Replacement {
                     start: link.destination_start,
                     end: link.destination_end,
                     text: rendered,
@@ -151,32 +158,18 @@ impl Replacement {
     }
 }
 
-struct LinkTarget {
-    from_dir: PathBuf,
-    destination: PathBuf,
-}
+struct ExtensionlessCollision<'a>(&'a Path, &'a HashSet<PathBuf>);
 
-impl LinkTarget {
-    fn new(from_dir: &Path, destination: &Path) -> Self {
-        Self {
-            from_dir: from_dir.to_path_buf(),
-            destination: destination.to_path_buf(),
-        }
-    }
-
-    fn extensionless_collides(&self, post_paths: &HashSet<PathBuf>) -> bool {
-        let Some(ext) = self
-            .destination
-            .extension()
-            .and_then(|value| value.to_str())
-        else {
+impl From<ExtensionlessCollision<'_>> for bool {
+    fn from(ExtensionlessCollision(destination, post_paths): ExtensionlessCollision<'_>) -> Self {
+        let Some(ext) = destination.extension().and_then(|value| value.to_str()) else {
             return false;
         };
         for candidate in ["md", "markdown", "mdx"] {
             if candidate.eq_ignore_ascii_case(ext) {
                 break;
             }
-            let mut shadowed = self.destination.clone();
+            let mut shadowed = destination.to_path_buf();
             shadowed.set_extension(candidate);
             if post_paths.contains(&shadowed) {
                 return true;
@@ -184,10 +177,14 @@ impl LinkTarget {
         }
         false
     }
+}
 
-    fn relative(&self) -> PathBuf {
-        let from_parts: Vec<_> = self.from_dir.components().collect();
-        let to_parts: Vec<_> = self.destination.components().collect();
+struct RelativeTargetPath<'a>(&'a Path, &'a Path);
+
+impl From<RelativeTargetPath<'_>> for PathBuf {
+    fn from(RelativeTargetPath(from_dir, destination): RelativeTargetPath<'_>) -> Self {
+        let from_parts: Vec<_> = from_dir.components().collect();
+        let to_parts: Vec<_> = destination.components().collect();
         let mut common = 0;
         while common < from_parts.len()
             && common < to_parts.len()
@@ -195,7 +192,7 @@ impl LinkTarget {
         {
             common += 1;
         }
-        let mut relative = PathBuf::new();
+        let mut relative = Self::new();
         for _ in common..from_parts.len() {
             relative.push(PathComponent::ParentDir);
         }
@@ -292,14 +289,14 @@ fn prepare(
                 Ok(suffix) => new.join(suffix),
                 Err(_) => target.path.clone(),
             };
-            if let Some(replacement) = Replacement::for_link(
-                &link.link,
+            if let Some(replacement) = Option::<Replacement>::from(LinkReplacement {
+                link: &link.link,
                 root,
-                &new_source,
-                &destination,
-                &source.text,
-                &post_paths,
-            ) && seen_spans.insert((replacement.start, replacement.end))
+                new_source: &new_source,
+                destination: &destination,
+                source: &source.text,
+                post_paths: &post_paths,
+            }) && seen_spans.insert((replacement.start, replacement.end))
             {
                 replacements.push((order.0, replacement));
             }

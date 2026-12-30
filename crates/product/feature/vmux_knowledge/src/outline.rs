@@ -81,7 +81,7 @@ impl From<NoteOutline<'_>> for (Vec<String>, String) {
     fn from(outline: NoteOutline<'_>) -> Self {
         let lines: Vec<&str> = outline.0.lines().collect();
         let mut tags = Vec::new();
-        for property in crate::MarkdownMetadata::parse(outline.0).properties {
+        for property in crate::MarkdownMetadata::from(outline.0).properties {
             if property.kind != KnowledgePropertyKind::Tags {
                 continue;
             }

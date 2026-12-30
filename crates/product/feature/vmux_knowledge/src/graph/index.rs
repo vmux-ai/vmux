@@ -8,11 +8,11 @@ use vmux_path::PathIdentity;
 
 use super::KnowledgeResolvedLink;
 use super::model::{
-    Anchor, AnchorLookup, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget, Lookup,
-    MaterializeKnowledge, NoteLink, NoteRoot, NoteText, PublishKnowledge, RebuildKnowledge,
-    ResolveKnowledge, RetireKnowledge,
+    Anchor, AnchorLine, CapturedNote, KnowledgeIndex, KnowledgeNote, KnowledgeReady, LinkTarget,
+    Lookup, MaterializeKnowledge, NoteKeys, NoteLink, NoteText, PublishKnowledge, RebuildKnowledge,
+    RelativeNotePath, ResolveKnowledge, RetireKnowledge,
 };
-use crate::markdown::{LinkText, VaultLinkPath};
+use crate::markdown::{FallbackLinkTitle, MarkdownLinkCandidates, SafeLinkCandidate};
 
 pub(super) struct KnowledgeIndexPlugin;
 
@@ -39,7 +39,7 @@ fn materialize(
     };
     index.root.clone_from(&request.snapshot.root);
     let mut files = std::mem::take(&mut request.snapshot.files);
-    files.sort_by_key(|file| NoteRoot(&request.snapshot.root).relative(&file.path));
+    files.sort_by_key(|file| String::from(RelativeNotePath(&request.snapshot.root, &file.path)));
     for (entity, note, owner) in &notes {
         if owner.parent() == request.entity && !files.iter().any(|file| file.path == note.path) {
             commands.entity(entity).despawn();
@@ -53,7 +53,11 @@ fn materialize(
                 break;
             }
         }
-        let (note, title, anchors, links) = NoteRoot(&request.snapshot.root).capture(file);
+        let (note, title, anchors, links) =
+            <(KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>)>::from(CapturedNote(
+                request.snapshot.root.as_path(),
+                file,
+            ));
         let entity = match existing {
             Some(entity) => {
                 if let Ok(children) = children.get(entity) {
@@ -97,7 +101,7 @@ fn rebuild(
     let mut lookup = Lookup::default();
     for (_, entity, note, name) in ordered {
         lookup.paths.insert(note.path.clone(), entity);
-        for key in NoteRoot::note_keys(note, name.as_str()) {
+        for key in Vec::<String>::from(NoteKeys(note, name.as_str())) {
             lookup.keys.entry(key).or_default().push((
                 entity,
                 note.path.clone(),
@@ -129,16 +133,18 @@ impl From<(&KnowledgeIndex, &Lookup, &Path, LinkSyntax, &str)> for ResolvedNoteE
             return Self(lookup.paths.get(&canonical).copied());
         }
         if syntax == LinkSyntax::Markdown {
-            for candidate in
-                VaultLinkPath::new(index.root.as_path(), &canonical).markdown_candidates(target)
-            {
+            for candidate in Vec::<PathBuf>::from(MarkdownLinkCandidates {
+                root: index.root.as_path(),
+                source: &canonical,
+                target,
+            }) {
                 if let Some(entity) = lookup.paths.get(&candidate).copied() {
                     return Self(Some(entity));
                 }
             }
             return Self(None);
         }
-        let Some(candidates) = lookup.keys.get(&NoteText(target).normalized()) else {
+        let Some(candidates) = lookup.keys.get(&String::from(NoteText(target))) else {
             return Self(None);
         };
         let mut found = None;
@@ -169,12 +175,17 @@ impl From<MissingLinkResolution<'_>> for KnowledgeResolvedLink {
         let canonical = PathBuf::from(PathIdentity::resolve(source));
         let path = index
             .and_then(|index| {
-                VaultLinkPath::new(&index.root, &canonical).safe_candidate(syntax, note)
+                Option::<PathBuf>::from(SafeLinkCandidate(
+                    index.root.as_path(),
+                    canonical.as_path(),
+                    syntax,
+                    note,
+                ))
             })
             .unwrap_or_default();
         Self {
             path,
-            title: LinkText(note).fallback_title(syntax),
+            title: String::from(FallbackLinkTitle(syntax, note)),
             line: None,
             exists: false,
         }
@@ -186,7 +197,7 @@ pub(crate) struct MatchedAnchorLine(pub(crate) Option<u32>);
 
 impl<'a> From<(Option<&str>, Vec<&'a Anchor>)> for MatchedAnchorLine {
     fn from((anchor, anchors): (Option<&str>, Vec<&'a Anchor>)) -> Self {
-        Self(anchor.and_then(|anchor| AnchorLookup(anchor).match_line(anchors.into_iter())))
+        Self(anchor.and_then(|anchor| AnchorLine::from((anchor, anchors.as_slice())).0))
     }
 }
 

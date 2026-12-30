@@ -1,6 +1,11 @@
-use crate::graph::{KnowledgeNote, Lookup, ResolvedNoteEntity, SearchMatcher};
+use std::fmt::Write as _;
+
+use crate::graph::{KnowledgeNote, Lookup, ResolvedNoteEntity, SearchMatch, SearchMatcher};
 use crate::outline::{NoteOutline, NotePatcher};
-use crate::{KnowledgeIndex, KnowledgeVault, LiveKnowledge, VaultIo};
+use crate::{
+    KnowledgeIndex, KnowledgeSearchHit, KnowledgeVault, LiveKnowledge, PatchedVaultNote,
+    UserKnowledgeVault, WrittenVaultNote,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
@@ -123,24 +128,15 @@ fn list(
                     {
                         continue;
                     }
-                    let line_count = note.text.lines().count();
-                    let tag_str = if tags.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" [{}]", tags.join(", "))
-                    };
-                    let summary_str = if summary.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" — {summary}")
-                    };
-                    rows.push((
-                        rel.clone(),
-                        format!(
-                            "{rel} | {}{tag_str} ({line_count}L){summary_str}",
-                            name.as_str()
-                        ),
-                    ));
+                    let mut row = format!("{rel} | {}", name.as_str());
+                    if !tags.is_empty() {
+                        let _ = write!(row, " [{}]", tags.join(", "));
+                    }
+                    let _ = write!(row, " ({}L)", note.text.lines().count());
+                    if !summary.is_empty() {
+                        let _ = write!(row, " — {summary}");
+                    }
+                    rows.push((rel, row));
                 }
                 rows.sort_by(|left, right| left.0.cmp(&right.0));
                 rows.truncate(usize::from(command.limit));
@@ -263,7 +259,8 @@ fn search(
                     };
                     for (note, name, parent) in &notes {
                         if parent.parent() == owner
-                            && let Some(hit) = matcher.score(note, name)
+                            && let Some(hit) =
+                                Option::<KnowledgeSearchHit>::from(SearchMatch(matcher, note, name))
                         {
                             matches.push(hit);
                         }
@@ -438,12 +435,13 @@ fn write(
             .or_else(|| active_pane.local().pane);
         let result = match target_pane {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
-            Some(pane) => match VaultIo(&KnowledgeVault::user().root).write_note(
+            Some(pane) => match WrittenVaultNote::try_from((
+                KnowledgeVault::from(UserKnowledgeVault).root.as_path(),
                 command.path.as_deref(),
-                &command.title,
-                &command.content,
-            ) {
-                Ok(path) => {
+                command.title.as_str(),
+                command.content.as_str(),
+            )) {
+                Ok(WrittenVaultNote(path)) => {
                     open.write(vmux_contract::layout::pane::OpenBesideRequest {
                         pane,
                         direction: None,
@@ -480,13 +478,14 @@ fn patch(
                     .and_then(|(_, stack)| child_of.get(stack.parent()).ok().map(ChildOf::parent))
             })
             .or_else(|| active_pane.local().pane);
-        let result = match VaultIo(&KnowledgeVault::user().root).patch_note(
-            &command.path,
+        let result = match PatchedVaultNote::try_from((
+            KnowledgeVault::from(UserKnowledgeVault).root.as_path(),
+            command.path.as_str(),
             command.section.as_deref(),
-            &command.content,
+            command.content.as_str(),
             command.replace_section,
-        ) {
-            Ok(path) => {
+        )) {
+            Ok(PatchedVaultNote(path)) => {
                 if let Some(pane) = target_pane {
                     open.write(vmux_contract::layout::pane::OpenBesideRequest {
                         pane,

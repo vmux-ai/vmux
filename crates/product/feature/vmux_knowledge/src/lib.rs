@@ -15,7 +15,10 @@ pub use rename::{
     PrepareKnowledgeRename,
 };
 #[cfg(feature = "host")]
-pub use storage::{KnowledgeEnvConfig, KnowledgeVault, RawNote, RawSnapshot, VaultIo};
+pub use storage::{
+    KnowledgeEnvConfig, KnowledgeVault, MemoriesDir, PatchedVaultNote, RawNote, RawSnapshot,
+    SkillsDir, UserKnowledgeVault, VaultIo, WrittenVaultNote,
+};
 #[cfg(feature = "host")]
 pub use tool::KnowledgeToolPlugin;
 pub use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind, KnowledgeReference};

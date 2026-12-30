@@ -18,12 +18,12 @@ use crate::graph::{
     Anchor, IncomingLinks, KnowledgeNote, Lookup, MatchedAnchorLine, MissingLinkResolution,
     NoteLink, NoteText, ResolvedNoteEntity, UnlinkedMentions,
 };
-use crate::storage::VaultNoteOpener;
+use crate::storage::OpenedVaultNote;
 use crate::{
     ApplyKnowledgeRename, KnowledgeBacklink, KnowledgeIndex, KnowledgeReady,
     KnowledgeRenameComplete, KnowledgeRenamePlugin, KnowledgeRenamePrepared, KnowledgeResolvedLink,
     KnowledgeVault, LiveKnowledge, MaterializeKnowledge, PrepareKnowledgeRename, RawSnapshot,
-    RetireKnowledge,
+    RetireKnowledge, UserKnowledgeVault,
 };
 
 pub(super) struct KnowledgeBridgePlugin;
@@ -87,16 +87,20 @@ fn sync_live_vault(
 fn create_note(trigger: On<CreateKnowledgeNoteRequest>, mut commands: Commands) {
     let entity = trigger.event_target();
     let request = trigger.event();
-    let root = KnowledgeVault::user().root;
-    match VaultNoteOpener(&root).open_or_create(&request.path, &request.title) {
-        Ok(Some(path)) => {
+    let root = KnowledgeVault::from(UserKnowledgeVault).root;
+    match OpenedVaultNote::try_from((
+        root.as_path(),
+        request.path.as_path(),
+        request.title.as_str(),
+    )) {
+        Ok(OpenedVaultNote(Some(path))) => {
             commands.trigger(KnowledgeNoteCreated {
                 entity,
                 result: Ok(path),
                 line: request.line,
             });
         }
-        Ok(None) => {}
+        Ok(OpenedVaultNote(None)) => {}
         Err(error) => {
             commands.trigger(KnowledgeNoteCreated {
                 entity,
@@ -120,21 +124,21 @@ fn complete_wiki(
     if !index.loaded || !request.path.starts_with(&index.root) {
         return;
     }
-    let prefix = NoteText(&request.prefix).normalized();
+    let prefix = String::from(NoteText(&request.prefix));
     let mut values = Vec::new();
     for (note, name, order, parent) in &notes {
         if parent.parent() != owner {
             continue;
         }
-        let title = NoteText(name.as_str()).normalized();
-        let relative = NoteText(&note.relative).normalized();
+        let title = String::from(NoteText(name.as_str()));
+        let relative = String::from(NoteText(&note.relative));
         if prefix.is_empty()
             || title.contains(&prefix)
             || relative.contains(&prefix)
             || note
                 .aliases
                 .iter()
-                .any(|alias| NoteText(alias).normalized().contains(&prefix))
+                .any(|alias| String::from(NoteText(alias)).contains(&prefix))
         {
             values.push((
                 !title.starts_with(&prefix),
