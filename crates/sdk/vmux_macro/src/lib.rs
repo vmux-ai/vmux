@@ -290,7 +290,7 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
 pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
     let call_site_file = proc_macro::Span::call_site().local_file();
-    match feature_manifest::Declaration::try_from((args.into(), item, "::vmux_feature")).and_then(
+    match feature_manifest::Declaration::try_from((args.into(), item, "::vmux_manifest")).and_then(
         |mut declaration| {
             declaration.call_site_file = call_site_file;
             TokenStream2::try_from(declaration)
@@ -304,7 +304,7 @@ pub fn feature_manifest(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn cli_command(args: TokenStream, input: TokenStream) -> TokenStream {
     let item = parse_macro_input!(input as DeriveInput);
-    match cli_command::Declaration::try_from((args.into(), item, "::vmux_feature")) {
+    match cli_command::Declaration::try_from((args.into(), item, "::vmux_manifest")) {
         Ok(declaration) => TokenStream2::from(declaration).into(),
         Err(error) => error.to_compile_error().into(),
     }

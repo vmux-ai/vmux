@@ -4,11 +4,11 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{Revision, UiStateWriter};
-use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
 use vmux_flag::flag::{Configuration, ValueType};
 use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::inspection::{InspectionCache, InspectionEntry};
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::client::{Endpoint, EndpointSummary};
 use super::overrides::OverrideOutcome;

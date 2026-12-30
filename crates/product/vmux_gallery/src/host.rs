@@ -4,7 +4,7 @@ use preview::PreviewPlugin;
 use std::mem;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{UiIpcEventPlugin, UiState};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::{
     ArgsPatch, GalleryAgentRequest, GalleryAttachRequest, GalleryBranchRequest,
@@ -30,7 +30,7 @@ pub struct GalleryPlugin;
 impl Plugin for GalleryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<Preview>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 GalleryDisabledRequest,

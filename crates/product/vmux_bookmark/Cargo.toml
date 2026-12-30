@@ -13,7 +13,7 @@ default = ["host"]
 host = [
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "dep:bevy_window",
     "dep:bevy_winit",
     "dep:raw-window-handle",
@@ -30,7 +30,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_asset = { workspace = true }
 bevy_ecs = { workspace = true }

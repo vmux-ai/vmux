@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use serde::Deserialize;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use crate::Result;
 use crate::temporary::Temporary;

@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_feature::command::{KeyCombo, Modifiers, ResolvedKey, Shortcut};
-use vmux_feature::settings::{SettingsError, SettingsSection};
+use vmux_manifest::command::{KeyCombo, Modifiers, ResolvedKey, Shortcut};
+use vmux_manifest::settings::{SettingsError, SettingsSection};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]

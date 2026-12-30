@@ -24,7 +24,7 @@ pub use tool::KnowledgeToolPlugin;
 pub use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind, KnowledgeReference};
 pub use vmux_markdown::{DocumentLink, LinkSyntax};
 
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 #[cfg(feature = "host")]

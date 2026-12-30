@@ -23,11 +23,11 @@ use vmux_ecs::page::{HostHistory, HostHistoryDelta, HostHistoryStep};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CreatedAt, DomainSet, LastActivatedAt, PipelinePlugin};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
+use vmux_manifest::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::host::PageOpenResponse;
 use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
@@ -39,7 +39,7 @@ pub(crate) struct NavigationPlugin;
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_message::<vmux_transport::ServiceRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_message::<HostHistoryStep>()
@@ -76,7 +76,7 @@ impl Plugin for NavigationPlugin {
     }
 }
 
-#[vmux_feature::command::command("browser_open_history")]
+#[vmux_manifest::command::command("browser_open_history")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenHistoryRequest;
 
@@ -585,7 +585,7 @@ mod command_definition_tests {
     fn history_mcp_definition_dispatches_to_the_typed_request() {
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
+            .add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST))
             .add_plugins(CommandRuntimePlugin)
             .add_plugins(CommandMessagePlugin {
                 registrations: &[OpenHistoryRequest::COMMAND_MESSAGE],

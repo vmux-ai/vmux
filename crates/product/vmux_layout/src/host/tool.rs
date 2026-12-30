@@ -11,7 +11,7 @@ use vmux_api::target::TargetSpec;
 use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, CliEnvAnchor, CliFail, CliPreparedCall, CliToolSpawn, CommandCall, QueryCall,
     QueryHandled, QueryRequest, ToolInputPlugin,
@@ -28,7 +28,7 @@ pub struct LayoutToolPlugin;
 impl Plugin for LayoutToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenPageTool>::default(),
             ToolInputPlugin::<ReadLayoutTool>::default(),
             ToolInputPlugin::<SelectTabTool>::default(),

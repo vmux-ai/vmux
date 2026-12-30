@@ -12,8 +12,8 @@ use vmux_contract::layout::window::{WindowHierarchy, WindowHost};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PageManifestDocument};
 use vmux_ecs::time;
-use vmux_feature::command::CommandDefinition;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::command::CommandDefinition;
+use vmux_manifest::settings::SettingsSection;
 
 use super::super::lifecycle::SpaceLifecyclePlugin;
 use super::super::surface::SpaceForm;
@@ -58,7 +58,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
             time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ),
         SpacePlugin,
     ));

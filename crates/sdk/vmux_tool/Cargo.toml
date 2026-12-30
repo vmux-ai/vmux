@@ -31,7 +31,7 @@ toml = { workspace = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["host"] }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }

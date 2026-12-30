@@ -17,12 +17,12 @@ use bevy_ecs::query::QueryFilter;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, OperationState, Order};
-use vmux_feature::RegistryPlugin;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{
     BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
     BlockingTaskSpawned, CancelToken, JobSet, JobsPlugin, Lane,
 };
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::Settings;
 use crate::environment::Environment;
@@ -61,7 +61,7 @@ pub struct CiPlugin;
 impl bevy_app::Plugin for CiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
             (
                 BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
                 BlockingTaskPlugin::<Outcome<ProbeCapture, Result<Output, String>>>::default(),
@@ -222,7 +222,7 @@ impl TryFrom<CiRun> for u8 {
     }
 }
 
-#[vmux_feature::manifest("runtime/vmux.ron")]
+#[vmux_manifest::manifest("runtime/vmux.ron")]
 pub struct Feature;
 
 type ReadRow<T> = (

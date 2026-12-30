@@ -1,7 +1,7 @@
 use vmux_api::command_bar::{CommandBarPick, CommandBarPickRow, CommandBarPicker};
 use vmux_contract::event::FileEncoding;
-use vmux_feature::command::CommandBarOpenRequest;
 use vmux_i18n::{Locale, TranslationValue};
+use vmux_manifest::command::CommandBarOpenRequest;
 
 use crate::picker::{EditorPicker, EditorPickerId};
 

@@ -37,13 +37,13 @@ pub use mcp_registry::{
 };
 #[cfg(feature = "host")]
 pub use mcp_sync::{Doctor, McpSyncError, Sync, SyncAgent, SyncRenderOutput};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 pub use vmux_tool::{
     CONNECTORS_ROUTE, ConnectionSet, ConnectorAccess, ConnectorConnectionCompleted,
     EXTENSIONS_ROUTE, McpRegistryInstalled, McpResolveOutcome, PendingMcpResolve,
 };
 
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]
@@ -122,8 +122,8 @@ pub struct McpPlugin;
 impl Plugin for McpPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
-            FeaturePlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(vmux_tool::Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
             vmux_tool::ToolRuntimePlugin,
             vmux_tool::NpmToolPlugin,
             vmux_tool::HomebrewToolPlugin,

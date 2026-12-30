@@ -4,8 +4,8 @@ use std::fmt;
 
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use vmux_api::VmuxRoute;
-use vmux_feature::FeaturePageBinding;
-use vmux_feature::manifest::Page;
+use vmux_manifest::PageBinding;
+use vmux_manifest::manifest::Page;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IosVersion(String);
@@ -69,7 +69,7 @@ impl SimulatorRoute {
     pub const PLATFORM: &'static str = "ios";
 
     pub fn url(version: &IosVersion, device_name: Option<&str>) -> String {
-        let binding = FeaturePageBinding {
+        let binding = PageBinding {
             declaration: crate::Feature::MANIFEST,
             selector: None,
         };
@@ -105,7 +105,7 @@ impl TryFrom<&str> for SimulatorRoute {
     type Error = InvalidSimulatorRoute;
 
     fn try_from(url: &str) -> Result<Self, Self::Error> {
-        let binding = FeaturePageBinding {
+        let binding = PageBinding {
             declaration: crate::Feature::MANIFEST,
             selector: None,
         };

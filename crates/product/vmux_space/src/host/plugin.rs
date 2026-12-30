@@ -22,9 +22,9 @@ use vmux_ecs::{
     PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
 #[cfg(test)]
-use vmux_feature::command::CommandInvocation;
-use vmux_feature::command::CommandMessagePlugin;
-use vmux_feature::settings::{SettingsDocument, SettingsSectionPlugin};
+use vmux_manifest::command::CommandInvocation;
+use vmux_manifest::command::CommandMessagePlugin;
+use vmux_manifest::settings::{SettingsDocument, SettingsSectionPlugin};
 use vmux_profile::ActiveProfileQuery;
 
 use crate::settings::{
@@ -313,17 +313,17 @@ fn ensure_bootstrap(
     layout.write(LayoutRestoreRequest);
 }
 
-#[vmux_feature::command::command("open_in_new_space")]
+#[vmux_manifest::command::command("open_in_new_space")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_feature::command::command("space_open")]
+#[vmux_manifest::command::command("space_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct CommandBarSpaceOpenRequest;
 
-#[vmux_feature::command::command("space_toggle_offline")]
+#[vmux_manifest::command::command("space_toggle_offline")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ToggleOfflineRequest;
 

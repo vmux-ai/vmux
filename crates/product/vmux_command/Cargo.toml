@@ -46,7 +46,7 @@ url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs", "command"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs", "command"] }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }
 vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", default-features = false, features = ["search"], optional = true }

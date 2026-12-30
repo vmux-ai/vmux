@@ -109,7 +109,7 @@ impl Plugin for TuiRuntimePlugin {
             ),
             (time::TimePlugin, vmux_ecs::PrimitivesPlugin),
             (vmux_ecs::OperationPlugin, vmux_ecs::ShutdownPlugin),
-            (vmux_feature::RegistryPlugin, vmux_job::JobsPlugin),
+            (vmux_manifest::RegistryPlugin, vmux_job::JobsPlugin),
             (vmux_flex::FlexPlugin, vmux_flex::WindowViewportPlugin),
             (vmux_profile::ProfilePlugin, vmux_ecs::UiIpcPlugin),
             (AgentRequestDispatchPlugin, PagePlugin, AddressPlugin),

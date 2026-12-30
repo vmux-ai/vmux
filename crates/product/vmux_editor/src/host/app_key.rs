@@ -13,12 +13,12 @@ use vmux_contract::event::{
 };
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandBarDismiss, CommandBarOpenRequest, CommandBindingPlugin, CommandDispatch,
     CommandMessagePlugin, ResolvedLocale,
 };
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::host::editing::FileFindOpenRequest;
 use crate::host::panel::{
@@ -34,7 +34,7 @@ pub(crate) struct KeyPlugin;
 impl Plugin for KeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             PipelinePlugin,
             UiIpcEventPlugin::<(FileStatusPickerOpen,)>::default(),
@@ -73,31 +73,31 @@ impl Plugin for KeyPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FileToggleExplorerBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FileRevealInExplorerBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FileFindBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FileFindInFilesBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FilePanelNextBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FilePanelPreviousBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FilePanelChooseBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct FilePanelDismissBinding;
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     EditorPicker::ENCODING => Self(CommandBarPicker::new(EditorPicker::ENCODING)),
     EditorPicker::ENCODING_REOPEN => Self(CommandBarPicker::new(EditorPicker::ENCODING_REOPEN)),
     EditorPicker::ENCODING_SAVE => Self(CommandBarPicker::new(EditorPicker::ENCODING_SAVE)),
@@ -398,7 +398,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
-    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
+    use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin};
 
     struct Echo {
         app: App,

@@ -12,13 +12,13 @@ pub use runtime::{
     SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet, UpdateChannel,
 };
 #[cfg(feature = "host")]
-pub use vmux_feature::settings::{
+pub use vmux_manifest::settings::{
     RawRonFields, SettingsPath, SettingsRegistry, SettingsSection, SettingsSectionDescriptor,
     SettingsSectionPlugin, SettingsStore,
 };
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 pub mod event;

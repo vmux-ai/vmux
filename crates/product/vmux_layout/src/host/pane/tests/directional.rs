@@ -7,7 +7,7 @@ use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time as ecs_time;
-use vmux_feature::command::CommandRuntimePlugin;
+use vmux_manifest::command::CommandRuntimePlugin;
 
 #[derive(Resource, Default)]
 struct InPaneCollectedSpawns(Vec<PageOpenRequest>);
@@ -29,7 +29,7 @@ fn build_in_pane_app() -> App {
         vmux_ecs::TimestampPlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
     ))

@@ -5,10 +5,10 @@ use vmux_api::command_bar::{CommandBarPage, CommandBarResultItem, CommandBarUiSt
 use vmux_contract::CommandBarContribution;
 use vmux_contract::launcher::RendersLauncherPanel;
 use vmux_ecs::page::PageManifest;
-use vmux_feature::command::{CommandBarState, RegisteredPage};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::command::{CommandBarState, RegisteredPage};
+use vmux_manifest::manifest::FeatureManifest;
 
-pub(super) use vmux_feature::command::{
+pub(super) use vmux_manifest::command::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
     WriteCommandBarSnapshots,

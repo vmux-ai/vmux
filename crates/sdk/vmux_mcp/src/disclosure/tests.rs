@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
-use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
+use vmux_manifest::manifest::{FeatureManifest, ManifestPlugin};
 use vmux_tool::{AddedTool, CommandCall, ToolDispatchSet};
 
 use crate::disclosure::ToolDisclosureMode;
@@ -91,7 +91,7 @@ struct SampleToolPlugin;
 impl Plugin for SampleToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
+            ManifestPlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
             vmux_tool::ToolInputPlugin::<SimulatorTapTool>::default(),
         ))
         .init_resource::<CapturedCommands>()
@@ -149,8 +149,8 @@ impl McpHarness {
         app.insert_resource(CliWake::current())
             .add_plugins((
                 StatesPlugin,
-                vmux_feature::RegistryPlugin,
-                FeaturePlugin::new(crate::Feature::MANIFEST),
+                vmux_manifest::RegistryPlugin,
+                ManifestPlugin::new(crate::Feature::MANIFEST),
                 vmux_tool::ToolRegistryPlugin,
                 McpPlugin,
                 SampleToolPlugin,

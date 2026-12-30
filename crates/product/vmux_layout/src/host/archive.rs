@@ -11,8 +11,8 @@ use vmux_contract::{
 };
 use vmux_ecs::{CreatedAt, PageMetadata, PageOpenRequest, UnixMillis};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::manifest::ManifestPlugin;
+use vmux_manifest::settings::SettingsSection;
 
 use super::command::LayoutRequestSet;
 use crate::TabLayoutSpawnRequest;
@@ -44,7 +44,7 @@ pub(super) struct CaptureLateSet;
 impl Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             WorkspaceStoredPlugin::<ArchivedPage>::default(),
             WorkspaceStoredPlugin::<ArchivedPagePosition>::default(),

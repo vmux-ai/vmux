@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 pub use vmux_contract::layout::pane::SynchronizePanes;
 use vmux_contract::store::WorkspaceStoredPlugin;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::ActiveTabParam;
@@ -20,7 +20,7 @@ impl Plugin for SynchronizePanesPlugin {
     }
 }
 
-#[vmux_feature::command::command("synchronize_panes")]
+#[vmux_manifest::command::command("synchronize_panes")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleSynchronizePanesRequest;
 

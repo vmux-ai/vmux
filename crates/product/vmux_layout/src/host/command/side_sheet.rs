@@ -2,8 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_ecs::{LastActivatedAt, PageOpenRequest, PageOpenTarget, UiEvent};
-use vmux_feature::settings::SettingsSaveRequest;
 use vmux_flex::prelude::{Node, Val};
+use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 
 use crate::event::{

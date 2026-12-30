@@ -34,7 +34,7 @@ fn sessions_route_registers_permissions_under_sessions_url() {
     app.init_resource::<CapturedRequests>()
         .add_plugins((
             TimePlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
             TuiPlugin::headless(100, 30),
         ))
@@ -113,7 +113,7 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 30),
     ));
@@ -156,7 +156,7 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 30),
     ));

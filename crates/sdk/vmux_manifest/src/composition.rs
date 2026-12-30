@@ -17,8 +17,8 @@ impl Plugin for CompositionPlugin {
             ValidationSchedule,
             (
                 validate_profile,
-                validate_manifest_ids,
-                validate_manifest_requirements,
+                validate_ids,
+                validate_requirements,
                 validate_acyclic,
             )
                 .chain(),
@@ -117,10 +117,7 @@ fn validate_profile(profiles: Query<&Profile>, mut failed: Query<&mut Validation
     }
 }
 
-fn validate_manifest_ids(
-    manifests: Query<&FeatureManifest>,
-    mut failed: Query<&mut ValidationError>,
-) {
+fn validate_ids(manifests: Query<&FeatureManifest>, mut failed: Query<&mut ValidationError>) {
     let Some(mut failed) = failed.iter_mut().next() else {
         return;
     };
@@ -143,7 +140,7 @@ fn validate_manifest_ids(
     }
 }
 
-fn validate_manifest_requirements(
+fn validate_requirements(
     manifests: Query<&FeatureManifest>,
     profiles: Query<&Profile>,
     mut failed: Query<&mut ValidationError>,

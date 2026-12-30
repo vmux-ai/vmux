@@ -10,11 +10,11 @@ use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested, Workspac
 pub use vmux_contract::session::surface::StartRequest;
 use vmux_contract::{PendingPrompt, PendingPromptAttachments};
 use vmux_ecs::{EntityTarget, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandBarDismiss, CommandBarWorkDirectory, CommandBarWorkspaceSnapshot, ContributedPage,
     ContributedPromptUrl,
 };
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_session::{
     AgentConversationTitle, AgentId, CreateRequest, Created, QueuedPrompts, Route, Session,
     SessionId,

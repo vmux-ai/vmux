@@ -3,7 +3,7 @@ use std::mem;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::{
     ImportSink, Manifest, Observed, PendingToolOperation, Registry, Scan, ScanProvider,

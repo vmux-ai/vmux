@@ -535,8 +535,8 @@ fn sdk_catalog_covers_all_vmux_toml_sdk_crates_and_validates_dag() {
 
     let http = find_crate("vmux_http").expect("vmux_http");
     assert!(
-        http.resources.contains(&"HttpRuntime"),
-        "vmux_http should extract public Resource HttpRuntime"
+        http.resources.contains(&"Runtime"),
+        "vmux_http should extract public Resource Runtime"
     );
 
     let os = find_crate("vmux_os").expect("vmux_os");
@@ -585,7 +585,7 @@ fn sdk_catalog_covers_all_vmux_toml_sdk_crates_and_validates_dag() {
         "search must match public API symbols"
     );
     assert!(
-        filter_crates("HttpRuntime", None, SdkCapabilityFilter::All)
+        filter_crates("Runtime", None, SdkCapabilityFilter::All)
             .iter()
             .any(|c| c.name == "vmux_http"),
         "search must match public Resource symbols"

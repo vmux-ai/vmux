@@ -9,7 +9,7 @@ use vmux_contract::session::{
     AgentId, Authentication, Preparation, PreparationPhase, RunError, RunState, Session, SessionId,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
-use vmux_feature::settings::DefaultShell;
+use vmux_manifest::settings::DefaultShell;
 use vmux_transport::ServiceRequest;
 
 use super::acp::installed::InstalledAgent;
@@ -321,7 +321,7 @@ impl AgentKey<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vmux_feature::settings::SettingsLoadSet;
+    use vmux_manifest::settings::SettingsLoadSet;
 
     use super::*;
 

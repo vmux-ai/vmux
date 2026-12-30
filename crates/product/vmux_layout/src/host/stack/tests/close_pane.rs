@@ -6,7 +6,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 
 use crate::LauncherDismissRequest;
 use crate::active_pane::{ActiveStack, LocalActiveStackBundle};

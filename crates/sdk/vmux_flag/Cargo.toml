@@ -13,7 +13,7 @@ categories = ["config", "data-structures"]
 [features]
 default = ["ecs", "sync"]
 ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_api/bevy"]
-manifest-gate = ["ecs", "dep:vmux_feature"]
+manifest-gate = ["ecs", "dep:vmux_manifest"]
 sync = ["ecs", "dep:tracing", "dep:vmux_path", "dep:vmux_store", "vmux_ecs/watch"]
 profile = ["sync", "dep:vmux_profile", "vmux_profile?/ecs"]
 cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid"]
@@ -32,7 +32,7 @@ url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs"], optional = true }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }

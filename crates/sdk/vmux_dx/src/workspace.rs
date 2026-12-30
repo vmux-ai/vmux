@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use bevy_app::{App, PreStartup};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Order};
-use vmux_feature::cli::CliArgumentManifest;
-use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::cli::CliArgumentManifest;
+use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
 
 pub use metadata::Executable;
 use metadata::{CargoDeclaration, LoadedFeatureManifest, MetadataFile};

@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_transform::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};
@@ -36,14 +36,14 @@ impl Plugin for JoinPanePlugin {
     }
 }
 
-#[vmux_feature::command::command("join_pane")]
+#[vmux_manifest::command::command("join_pane")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct JoinPaneRequest {
     pub target_tab: Option<String>,
     pub direction: Option<String>,
 }
 
-#[vmux_feature::command::command("move_pane")]
+#[vmux_manifest::command::command("move_pane")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct MovePaneRequest {
     pub target_tab: Option<String>,

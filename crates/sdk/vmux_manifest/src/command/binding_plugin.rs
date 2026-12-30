@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, In};
 
-use crate::FeatureBindingPlugin;
+use crate::BindingPlugin;
 use crate::binding::ValidCommandBinding;
 
 use super::definition::CommandDefinition;
@@ -20,7 +20,7 @@ impl Plugin for CommandBindingPlugin {
         for registration in self.registrations {
             ValidCommandBinding::try_from(&registration.feature)
                 .expect("valid command declaration binding");
-            app.add_plugins(FeatureBindingPlugin::command(registration.feature));
+            app.add_plugins(BindingPlugin::command(registration.feature));
             let type_id = (registration.type_id)();
             let owner = (registration.feature.owner)();
             let already_registered = app

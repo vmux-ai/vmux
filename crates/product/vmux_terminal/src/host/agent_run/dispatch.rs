@@ -19,7 +19,7 @@ use vmux_ecs::{
     Cwd, EntityTarget, EntityTargetOps, LayoutSet, OperationBundle, OperationRetained,
     OperationState,
 };
-use vmux_feature::settings::SettingsDocument;
+use vmux_manifest::settings::SettingsDocument;
 
 use super::allocation::PendingAgentPlacement;
 use super::targeting::{

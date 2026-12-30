@@ -407,7 +407,7 @@ done
         for (group, name) in [
             ("sdk", "vmux_dx"),
             ("product/app", "vmux_cli"),
-            ("sdk", "vmux_feature"),
+            ("sdk", "vmux_manifest"),
             ("sdk", "vmux_ecs"),
             ("sdk", "vmux_api"),
             ("sdk", "vmux_job"),

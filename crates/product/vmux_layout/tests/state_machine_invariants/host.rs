@@ -10,9 +10,6 @@ use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::input::PointerUpdated;
 use vmux_ecs::{Active, LastActivatedAt, PageOpenRequest};
-use vmux_feature::RegistryPlugin;
-use vmux_feature::command::CommandRuntimePlugin;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::FlexPlugin;
 use vmux_layout::pane::{
     ApplyLayoutPresetRequest, ArrangeRequest, BreakPaneRequest, CloseRequest, DisplayPanesRequest,
@@ -27,6 +24,9 @@ use vmux_layout::tab::{Tab, TabBundle};
 use vmux_layout::{
     Feature, LauncherDismissRequest, LayoutPlugin, OpenBesideRequest, Pane, PaneBundle, PaneSplit,
 };
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::command::CommandRuntimePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_test::{App, ScheduleAmbiguityPlugin};
 
 use super::invariants::{
@@ -43,7 +43,7 @@ fn build_host_app() -> (App, Entity) {
             FlexPlugin,
             AgentRequestDispatchPlugin,
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
             CommandRuntimePlugin,
             LayoutPlugin { runtime: false },
             PanePlugin,

@@ -60,7 +60,7 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
     app.world_mut().flush();
     let opens = app
         .world_mut()
-        .resource_mut::<Messages<vmux_feature::BrowserOpenRequest>>()
+        .resource_mut::<Messages<vmux_manifest::BrowserOpenRequest>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(opens.len(), 1);
@@ -163,7 +163,7 @@ fn sign_in_progress_opens_from_its_setup_page_and_keeps_the_verification_code() 
     app.update();
     let opens = app
         .world_mut()
-        .resource_mut::<Messages<vmux_feature::BrowserOpenRequest>>()
+        .resource_mut::<Messages<vmux_manifest::BrowserOpenRequest>>()
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(opens.len(), 1);

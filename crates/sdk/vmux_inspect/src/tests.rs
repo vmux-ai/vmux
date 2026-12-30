@@ -7,7 +7,7 @@ use vmux_api::inspect::{
     MutationActor, SnapshotDiff, TraceBoundary, TraceQuery, WorldInspectQuery,
 };
 use vmux_ecs::Uuid;
-use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
+use vmux_manifest::manifest::{CompositionPlugin, ManifestPlugin, Profile};
 
 use crate::{
     DeclaredPlugin, DiffPrepareRequest, DiffPrepared, EntityRequest, EntityResponse, GraphRequest,
@@ -69,13 +69,13 @@ fn build_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         InspectProbePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CompositionPlugin(Profile {
             target: "desktop".into(),
             permissions: vec!["inspect.read".into()],
             ..Default::default()
         }),
-        FeaturePlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
+        ManifestPlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
     ));
     app.init_resource::<AppTypeRegistry>();
     {

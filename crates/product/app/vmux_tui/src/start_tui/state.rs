@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use vmux_acp::{AcpAgentConfig, AgentSettings};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_path::{BoundedFile, Executable, LinkMetadata};
 
 use super::contract::{

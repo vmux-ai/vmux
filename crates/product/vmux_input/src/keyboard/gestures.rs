@@ -8,7 +8,7 @@ use bevy_input::keyboard::KeyCode;
 use bevy_window::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::{Active, WindowFullscreen, WindowFullscreenSet};
-use vmux_feature::command::{KeyCombo, Keymap};
+use vmux_manifest::command::{KeyCombo, Keymap};
 
 pub(super) struct KeyboardGesturesPlugin;
 

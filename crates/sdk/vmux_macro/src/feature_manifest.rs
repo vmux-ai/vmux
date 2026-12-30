@@ -185,7 +185,7 @@ mod tests {
             pub(crate) struct Feature;
         };
         let mut default_decl =
-            Declaration::try_from((quote!(), item.clone(), "::vmux_feature")).unwrap();
+            Declaration::try_from((quote!(), item.clone(), "::vmux_manifest")).unwrap();
         default_decl.manifest = Some((
             ManifestFile::default(),
             LitStr::new("vmux.ron", Span::call_site()),
@@ -193,7 +193,7 @@ mod tests {
         let default_output = TokenStream::try_from(default_decl).unwrap().to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
         assert!(default_output.contains(
-            "pub const MANIFEST : :: vmux_feature :: manifest :: FeatureDeclaration < Self >"
+            "pub const MANIFEST : :: vmux_manifest :: manifest :: FeatureDeclaration < Self >"
         ));
         assert!(default_output.contains(
             "pub const SOURCE : & 'static str = :: core :: include_str ! (\"vmux.ron\") ;"
@@ -202,7 +202,7 @@ mod tests {
         assert!(!default_output.contains("mod cli_commands"));
 
         let mut relative_decl =
-            Declaration::try_from((quote!("../feature.ron"), item, "::vmux_feature")).unwrap();
+            Declaration::try_from((quote!("../feature.ron"), item, "::vmux_manifest")).unwrap();
         relative_decl.manifest = Some((
             ManifestFile::default(),
             LitStr::new("../feature.ron", Span::call_site()),
@@ -219,7 +219,7 @@ mod tests {
         let mut decl = Declaration::try_from((
             quote!("ci/feature.ron", crate = crate),
             item,
-            "::vmux_feature",
+            "::vmux_manifest",
         ))
         .unwrap();
         decl.manifest = Some((
@@ -243,11 +243,11 @@ mod tests {
             pub(crate) struct CliFeature;
         };
         let mut cli_decl =
-            Declaration::try_from((quote!("vmux.ron"), cli_item, "::vmux_feature")).unwrap();
+            Declaration::try_from((quote!("vmux.ron"), cli_item, "::vmux_manifest")).unwrap();
         cli_decl.manifest = Some((with_cli, span));
         let cli_out = TokenStream::try_from(cli_decl).unwrap().to_string();
         assert!(cli_out.contains(
-            "pub const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"
+            "pub const CLI_COMMANDS : & 'static [:: vmux_manifest :: cli :: CliCommandRegistration]"
         ));
         assert!(cli_out.contains("cli_commands :: SampleRun :: REGISTRATION"));
         assert!(!cli_out.contains("inventory"));
@@ -275,7 +275,7 @@ mod tests {
                 ),
             ),
             (
-                quote!("feature.ron", crate = crate, crate = ::vmux_feature),
+                quote!("feature.ron", crate = crate, crate = ::vmux_manifest),
                 parse_quote!(
                     pub struct Feature;
                 ),
@@ -322,7 +322,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::try_from((args, item, "::vmux_feature")).is_err());
+            assert!(Declaration::try_from((args, item, "::vmux_manifest")).is_err());
         }
     }
 }

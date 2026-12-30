@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
-use vmux_feature::command::KeyCombo;
+use vmux_manifest::command::KeyCombo;
 
 #[derive(Component, Default, Clone, Copy, Debug)]
 pub(crate) struct TerminalMode {

@@ -13,8 +13,8 @@ use vmux_ecs::UiEvent;
 #[cfg(feature = "ui")]
 use vmux_ecs::page::PageManifest;
 #[cfg(feature = "ui")]
-use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
+use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 #[cfg(feature = "ui")]
 use vmux_ui::i18n::translate;
 

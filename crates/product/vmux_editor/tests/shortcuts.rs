@@ -14,11 +14,11 @@ use vmux_editor::edit::buffer::TextBuffer;
 use vmux_editor::edit::document::{Carets, Revision};
 use vmux_editor::fold::{FoldRegion, FoldState};
 use vmux_editor::{EditorPlugin, EditorSettings, FileView};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_tool::io::ObservationIoPlugin;
 
 fn editor_shortcut_app() -> App {
@@ -29,7 +29,7 @@ fn editor_shortcut_app() -> App {
         EcsTimePlugin,
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,

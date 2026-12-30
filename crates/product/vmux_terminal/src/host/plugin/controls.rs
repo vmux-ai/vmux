@@ -11,7 +11,7 @@ use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{
     DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite, clipboard::Clipboard,
 };
-use vmux_feature::command::{KeyCombo, KeyLabel, Keymap, Modifiers};
+use vmux_manifest::command::{KeyCombo, KeyLabel, Keymap, Modifiers};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};

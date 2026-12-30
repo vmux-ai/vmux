@@ -18,7 +18,7 @@ host = [
     "vmux_contract/product",
     "vmux_ecs/records",
     "vmux_contract/records",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "dep:vmux_page",
     "dep:vmux_profile",
     "dep:uuid",
@@ -31,7 +31,7 @@ profile-sync = ["host"]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 dioxus = { workspace = true, optional = true }

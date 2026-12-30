@@ -21,8 +21,8 @@ ui = [
     "vmux_contract/ui",
 ]
 host = [
-    "vmux_feature/command",
-    "vmux_feature/page-binding",
+    "vmux_manifest/command",
+    "vmux_manifest/page-binding",
     "preferences",
     "thumbnail",
     "dep:bevy_time",
@@ -47,7 +47,7 @@ app = ["host", "ui"]
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }

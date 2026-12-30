@@ -8,8 +8,8 @@ use bevy_time::prelude::*;
 use vmux_contract::event::*;
 use vmux_contract::knowledge::{KnowledgeCompletionRequest, LiveKnowledgeVault};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_feature::command::CommandInvocation;
 use vmux_lsp::Lookup;
+use vmux_manifest::command::CommandInvocation;
 
 use super::{
     EditorCodeActionRequest, EditorDeclarationRequest, EditorFormatDocumentRequest,

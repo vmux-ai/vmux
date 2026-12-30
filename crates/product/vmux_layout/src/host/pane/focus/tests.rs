@@ -17,7 +17,7 @@ use vmux_ecs::PointerSet;
 use vmux_ecs::input::{
     PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,
 };
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 
 struct TestPointerPlugin;
 

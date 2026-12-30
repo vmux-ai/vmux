@@ -5,7 +5,7 @@ use vmux_api::protocol::AgentCommandTool;
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
+use vmux_manifest::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 
 use crate::active_pane::{ActiveStack, FocusedStack, LocalActiveStackBundle, ProfileId};
 use crate::host::command::LayoutRequestPlugin;

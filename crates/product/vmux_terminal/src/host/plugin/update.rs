@@ -524,7 +524,7 @@ mod tests {
     use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_contract::layout::TerminalLayoutSpawnRequest;
     use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
-    use vmux_feature::command::CommandRuntimePlugin;
+    use vmux_manifest::command::CommandRuntimePlugin;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
@@ -538,7 +538,7 @@ mod tests {
             VmuxTimePlugin,
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             CommandRuntimePlugin,
             vmux_ecs::PipelinePlugin,
         ))

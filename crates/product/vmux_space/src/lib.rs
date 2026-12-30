@@ -20,7 +20,7 @@ pub use settings::{
 pub use vmux_api::space as event;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 pub mod model;

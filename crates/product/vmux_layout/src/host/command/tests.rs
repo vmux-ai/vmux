@@ -5,9 +5,9 @@ use vmux_cef::prelude::HostWindow;
 use vmux_contract::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::{Active, LastActivatedAt, PageOpenRequest, UiEvent};
-use vmux_feature::command::CommandInvocation;
-use vmux_feature::settings::{SettingsSaveRequest, SettingsSection};
 use vmux_flex::prelude::{Node, Val};
+use vmux_manifest::command::CommandInvocation;
+use vmux_manifest::settings::{SettingsSaveRequest, SettingsSection};
 
 use super::header::HeaderCommandPlugin;
 use super::side_sheet::SideSheetCommandPlugin;

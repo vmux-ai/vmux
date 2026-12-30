@@ -501,7 +501,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
             time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ),
         AssetPlugin::default(),
         PrimitivesPlugin,

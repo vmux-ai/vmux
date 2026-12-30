@@ -69,7 +69,7 @@ jobs:
             vmux_ecs vmux_api vmux_store
             vmux_db vmux_deeplink vmux_secret
             vmux_profile
-            vmux_job vmux_query vmux_http vmux_transport vmux_test vmux_i18n vmux_feature vmux_flag vmux_vm vmux_os vmux_ui vmux_workflow
+            vmux_job vmux_query vmux_http vmux_transport vmux_test vmux_i18n vmux_manifest vmux_flag vmux_vm vmux_os vmux_ui vmux_workflow
             vmux_page
             vmux_window
             vmux_capture
@@ -88,7 +88,7 @@ jobs:
             vmux_ecs vmux_api vmux_store
             vmux_cef
             vmux_db vmux_deeplink vmux_secret vmux_profile
-            vmux_job vmux_query vmux_http vmux_transport vmux_test vmux_i18n vmux_feature vmux_flag vmux_vm vmux_os vmux_ui vmux_workflow
+            vmux_job vmux_query vmux_http vmux_transport vmux_test vmux_i18n vmux_manifest vmux_flag vmux_vm vmux_os vmux_ui vmux_workflow
             vmux_page vmux_window vmux_capture
             vmux_process vmux_tool vmux_lsp vmux_inspect vmux_project
             vmux_dx vmux_git vmux_sdk vmux_contract vmux_account vmux_container vmux_history vmux_service

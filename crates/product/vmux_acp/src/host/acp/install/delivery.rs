@@ -8,7 +8,7 @@ use vmux_contract::session::{
     AgentId, Preparation, PreparationPhase, RunError, RunState, Session, SessionId, SessionMcpScope,
 };
 use vmux_ecs::{Cwd, ProcessAnchor};
-use vmux_feature::settings::DefaultShell;
+use vmux_manifest::settings::DefaultShell;
 use vmux_profile::ActiveProfileQuery;
 use vmux_transport::{ServiceConnected, ServiceRequest};
 

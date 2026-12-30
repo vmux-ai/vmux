@@ -4,7 +4,7 @@ use crate::state::ChatUiState;
 use bevy_ecs::message::Messages;
 use bevy_time::TimePlugin;
 use vmux_ecs::UiStateWrite;
-use vmux_feature::command::CommandInvocation;
+use vmux_manifest::command::CommandInvocation;
 
 #[derive(Resource, Default)]
 struct ListSelections(Vec<(Entity, ChatListKind, u32)>);
@@ -81,9 +81,9 @@ impl Echo {
         app.add_plugins((
             TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             CommandRuntimePlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             super::super::composer::ChatComposerPlugin,
             ChatKeyPlugin,
         ))

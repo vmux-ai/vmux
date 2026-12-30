@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 #[derive(Deserialize)]
 struct BrowserFeaturePolicy {

@@ -2,7 +2,7 @@ use bevy_input::keyboard::{Key, NativeKeyCode};
 use bevy_input::prelude::KeyCode;
 use vmux_api::input::KeyStroke;
 use vmux_ecs::clipboard::Clipboard;
-use vmux_feature::command::{KeyCombo, Modifiers};
+use vmux_manifest::command::{KeyCombo, Modifiers};
 
 pub(crate) struct BracketedPaste<'a>(pub(crate) &'a [u8]);
 

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 pub use explorer::StackExplorerVisibility;
 
@@ -9,7 +9,7 @@ pub struct ExplorerPlugin;
 impl Plugin for ExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             feedback::ExplorerFeedbackPlugin,
             project::ProjectPagePlugin,
             explorer::ExplorerHostPlugin,
@@ -37,7 +37,7 @@ mod tests {
     use bevy_ecs::component::StorageType;
     use bevy_ecs::prelude::*;
     use vmux_contract::event::ExplorerDirectoryExpanded;
-    use vmux_feature::manifest::FeatureManifest;
+    use vmux_manifest::manifest::FeatureManifest;
 
     fn assert_sparse_set<T: Component>(world: &mut World) {
         let id = world.register_component::<T>();

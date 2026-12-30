@@ -11,11 +11,11 @@ use bevy_ecs::system::SystemState;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{FileLine, FoldGutter, StyledSpan};
 use vmux_ecs::OperationBundle;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_lsp::{
     DocumentBinding, DocumentPath, Lookup, Root as WorkspaceRoot, Server, ServerBinding, Transport,
     lsp_types,
 };
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::dispatch::RequestsPlugin;
 use super::offers::CodeActionsPlugin;
@@ -187,8 +187,8 @@ impl RestartFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
-            vmux_feature::RegistryPlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            vmux_manifest::RegistryPlugin,
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ServerRequestPlugin,
             vmux_lsp::LspPlugin,
             ManagerPlugin,

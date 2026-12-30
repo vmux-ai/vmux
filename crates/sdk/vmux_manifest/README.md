@@ -1,4 +1,4 @@
-# `vmux_feature`
+# `vmux_manifest`
 
 Feature manifest parsing, composition validation, commands, and page bindings for Vmux.
 

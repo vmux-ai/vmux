@@ -6,7 +6,7 @@ use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::UiEvent;
-use vmux_feature::command::{
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
@@ -49,7 +49,7 @@ fn session_command_app() -> (App, TempDir) {
         TestCorePlugins,
         vmux_job::JobsPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         SessionPlugin,
         UiStateRecorderPlugin::<ManagerUiState>::default(),

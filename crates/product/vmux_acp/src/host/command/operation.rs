@@ -15,7 +15,7 @@ use vmux_contract::session::mutation::Rejected;
 use vmux_contract::session::surface::StartRequest;
 use vmux_contract::session::{AgentId, Created, SessionId};
 use vmux_ecs::{OperationBundle, PageOpenTarget};
-use vmux_feature::command::{ContributedPage, ContributedPromptUrl};
+use vmux_manifest::command::{ContributedPage, ContributedPromptUrl};
 
 use super::CommandSet;
 use crate::host::acp::installed::{InstalledAgent, InstalledSet};

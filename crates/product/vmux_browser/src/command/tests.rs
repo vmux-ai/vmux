@@ -12,7 +12,7 @@ use vmux_contract::team::User;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{HostHistory, HostHistoryObserve, PagePlugin};
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandDefinition, CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin,
 };
 
@@ -463,8 +463,8 @@ fn command_invocations_dispatch_to_concrete_requests() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_feature::RegistryPlugin,
-        FeaturePlugin::new(crate::Feature::MANIFEST),
+        vmux_manifest::RegistryPlugin,
+        ManifestPlugin::new(crate::Feature::MANIFEST),
         CommandRuntimePlugin,
         CommandMessagePlugin {
             registrations: &[

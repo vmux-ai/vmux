@@ -7,7 +7,7 @@ use vmux_contract::overlay::WindowOverlay;
 use vmux_flex::prelude::*;
 
 use vmux_contract::command_bar::CommandBar;
-use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest};
+use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest};
 
 pub use controller::{CommandBarNativeSize, PendingCommandBarReveal, WriteCommandBarRequests};
 pub use panel::CommandBarPanelActive;

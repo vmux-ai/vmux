@@ -87,8 +87,8 @@ fn registered_commands_bind_only_inside_their_source_lifetime() {
     let mut app = CommandTestApp::empty();
     app.add_plugins((
         manifest::RegistryPlugin,
-        manifest::FeaturePlugin::new(Owner::MANIFEST),
-        manifest::FeaturePlugin::new(Foreign::MANIFEST),
+        manifest::ManifestPlugin::new(Owner::MANIFEST),
+        manifest::ManifestPlugin::new(Foreign::MANIFEST),
         CommandBindingPlugin {
             registrations: &[BROAD_BINDING, BROAD_BINDING],
         },
@@ -160,7 +160,7 @@ fn separate_apps_only_bind_their_own_registered_commands() {
     bound_app
         .add_plugins((
             manifest::RegistryPlugin,
-            manifest::FeaturePlugin::new(Owner::MANIFEST),
+            manifest::ManifestPlugin::new(Owner::MANIFEST),
             CommandBindingPlugin {
                 registrations: &[BROAD_BINDING],
             },
@@ -176,7 +176,7 @@ fn separate_apps_only_bind_their_own_registered_commands() {
     plain_app
         .add_plugins((
             manifest::RegistryPlugin,
-            manifest::FeaturePlugin::new(Owner::MANIFEST),
+            manifest::ManifestPlugin::new(Owner::MANIFEST),
         ))
         .add_message::<BroadMessage>();
     plain_app.finish();

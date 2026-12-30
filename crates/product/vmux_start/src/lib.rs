@@ -6,7 +6,7 @@ pub use host::StartPlugin;
 pub use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 pub mod event;

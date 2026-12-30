@@ -5,7 +5,7 @@ use bevy_ecs::system::Commands;
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_contract::launcher::{HostsLauncher, StackInPaneChosen};
 use vmux_ecs::CommandSet;
-use vmux_feature::command::CommandBarDismiss;
+use vmux_manifest::command::CommandBarDismiss;
 
 use header::HeaderCommandPlugin;
 use side_sheet::SideSheetCommandPlugin;

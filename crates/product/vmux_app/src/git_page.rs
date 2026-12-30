@@ -6,9 +6,9 @@ use bevy_app::{App, Plugin};
 use dioxus::prelude::*;
 use vmux_contract::git_url::{GIT_PAGE_URL, GitFeature, LEGACY_GIT_PAGE_URL, PROJECTS_PAGE_URL};
 use vmux_ecs::page::{HostedPage, PageManifestPlugin, PrewarmPage};
-use vmux_feature::command::MappedCommandPlugin;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::{CommandInvocation, GIT_COMMAND_IDS, GitReviewPlugin, RouteCodec, UiRoutes};
+use vmux_manifest::command::MappedCommandPlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 #[vmux_page::page(
     owner = GitFeature,
@@ -44,7 +44,7 @@ pub struct GitPlugin;
 impl Plugin for GitPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(GitFeature::MANIFEST),
+            ManifestPlugin::new(GitFeature::MANIFEST),
             GitReviewPlugin {
                 routes: RouteCodec {
                     scheme: "git",

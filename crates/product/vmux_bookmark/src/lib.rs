@@ -13,7 +13,7 @@ pub use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 pub use vmux_ecs::{Collapsed, PageMetadata, Uuid};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 #[cfg(feature = "host")]

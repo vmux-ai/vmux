@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::*;
-use vmux_feature::cli::CliCommandManifest;
+use vmux_manifest::cli::CliCommandManifest;
 
 #[derive(Component)]
 pub(super) struct CliCatalog {

@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use vmux_contract::git_url::{GIT_PAGE_URL, GitFeature, LEGACY_GIT_PAGE_URL, PROJECTS_PAGE_URL};
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::{GitReviewPlugin, RouteCodec};
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_ui::tui::{TuiPageRegistration, TuiPageRegistrationMount};
 
 pub use root::Page;
@@ -17,7 +17,7 @@ pub struct GitTuiPlugin;
 impl Plugin for GitTuiPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(GitFeature::MANIFEST),
+            ManifestPlugin::new(GitFeature::MANIFEST),
             GitReviewPlugin {
                 routes: RouteCodec {
                     scheme: "git",

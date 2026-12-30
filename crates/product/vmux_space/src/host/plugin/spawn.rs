@@ -6,7 +6,7 @@ use vmux_contract::EffectiveStartupUrl;
 use vmux_contract::layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
 use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::{Active, LastActivatedAt, Order};
-use vmux_feature::settings::SettingsDocument;
+use vmux_manifest::settings::SettingsDocument;
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, StartupDir};
 

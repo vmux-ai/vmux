@@ -6,7 +6,7 @@ use std::process::Command;
 use quote::ToTokens;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprMethodCall, Item, Lit, LitStr};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::support::ast::item_attrs;
 use super::support::workspace_index;
@@ -459,6 +459,9 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
     let mut candidate_paths = BTreeSet::new();
     for (rel, _) in items {
         candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
+            candidate_paths.insert(format!("crates/sdk/vmux_feature/{rest}"));
+        }
         if let Some(rest) = rel.strip_prefix("crates/sdk/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
             candidate_paths.insert(format!("crates/product/feature/{rest}"));
@@ -472,15 +475,20 @@ fn load_base_adhoc_json_join_counts(items: &[(String, Vec<String>)]) -> BTreeMap
     for (rel, _) in items {
         let mut source = blobs.get(rel);
         if source.is_none() {
-            if let Some(rest) = rel.strip_prefix("crates/sdk/") {
-                for old_prefix in ["crates/product/", "crates/product/feature/"] {
-                    if let Some(found) = blobs.get(&format!("{old_prefix}{rest}")) {
-                        source = Some(found);
-                        break;
+            if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
+                source = blobs.get(&format!("crates/sdk/vmux_feature/{rest}"));
+            }
+            if source.is_none() {
+                if let Some(rest) = rel.strip_prefix("crates/sdk/") {
+                    for old_prefix in ["crates/product/", "crates/product/feature/"] {
+                        if let Some(found) = blobs.get(&format!("{old_prefix}{rest}")) {
+                            source = Some(found);
+                            break;
+                        }
                     }
+                } else if let Some(rest) = rel.strip_prefix("crates/product/") {
+                    source = blobs.get(&format!("crates/product/feature/{rest}"));
                 }
-            } else if let Some(rest) = rel.strip_prefix("crates/product/") {
-                source = blobs.get(&format!("crates/product/feature/{rest}"));
             }
         }
         if let Some(text) = source {

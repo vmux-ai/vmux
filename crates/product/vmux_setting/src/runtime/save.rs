@@ -7,7 +7,7 @@ use serde_json::Map;
 use tracing::warn;
 use vmux_ecs::time::{Clock, DeadlinePlugin, DeadlineReached, Debounce, Instant};
 use vmux_ecs::watch::SuppressWatchPath;
-use vmux_feature::settings::SettingsRegistry;
+use vmux_manifest::settings::SettingsRegistry;
 
 use super::persistence::{
     LastSelfWriteHash, SettingsFileLocation, SettingsPersistenceSet, SettingsSaveRequest,

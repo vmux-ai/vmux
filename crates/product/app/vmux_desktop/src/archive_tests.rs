@@ -18,7 +18,6 @@ use vmux_contract::page_open::PageOpenTask;
 use vmux_contract::store::PageRestore;
 use vmux_ecs::page::{PageManifestPlugin, PagePlugin, PageReady};
 use vmux_ecs::{PageMetadata, UiState};
-use vmux_feature::settings::SettingsSection;
 use vmux_layout::{
     archive::ArchivePlugin,
     hosted_page::{HostedPagePlugin, SurfacePaintReady, SurfacePresentationReady},
@@ -29,6 +28,7 @@ use vmux_layout::{
     tab::Tab,
     tool::LayoutToolPlugin,
 };
+use vmux_manifest::settings::SettingsSection;
 use vmux_tool::io::ObservationIoPlugin;
 
 struct ArchiveEditorFixture {

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Event, Message};
 
-pub use vmux_feature::BrowserOpenRequest;
+pub use vmux_manifest::BrowserOpenRequest;
 #[cfg(feature = "host")]
 pub use vmux_page::webview::SensitiveUrl;
 

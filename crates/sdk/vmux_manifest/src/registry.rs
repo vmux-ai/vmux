@@ -216,8 +216,8 @@ mod tests {
     use std::sync::OnceLock;
 
     use super::*;
-    use crate::FeatureBindingPlugin;
-    use crate::manifest::{FeatureDeclaration, FeatureManifestOwner, FeaturePlugin};
+    use crate::BindingPlugin;
+    use crate::manifest::{FeatureDeclaration, FeatureManifestOwner, ManifestPlugin};
 
     struct Feature;
     struct Conflict;
@@ -284,8 +284,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(UnpermittedPage::MANIFEST),
-            FeatureBindingPlugin::page(crate::PageBindingRegistration {
+            ManifestPlugin::new(UnpermittedPage::MANIFEST),
+            BindingPlugin::page(crate::PageBindingRegistration {
                 owner: FeatureId::of::<UnpermittedPage>,
                 source: UnpermittedPage::MANIFEST.source,
                 cache: UnpermittedPage::MANIFEST.cache,
@@ -303,8 +303,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(MissingBinding::MANIFEST),
-            FeatureBindingPlugin::command(crate::CommandBindingRegistration {
+            ManifestPlugin::new(MissingBinding::MANIFEST),
+            BindingPlugin::command(crate::CommandBindingRegistration {
                 owner: FeatureId::of::<MissingBinding>,
                 source: MissingBinding::MANIFEST.source,
                 cache: MissingBinding::MANIFEST.cache,
@@ -319,7 +319,7 @@ mod tests {
         let mut isolated = App::new();
         isolated.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(UnpermittedPage::MANIFEST),
+            ManifestPlugin::new(UnpermittedPage::MANIFEST),
         ));
         isolated.finish();
         assert!(
@@ -345,11 +345,11 @@ mod tests {
         };
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeaturePlugin::new(UnpermittedPage::MANIFEST),
-            FeatureBindingPlugin::pages(&[page, page]),
-            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
-            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
+            ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(UnpermittedPage::MANIFEST),
+            BindingPlugin::pages(&[page, page]),
+            BindingPlugin::command(OPEN_COMMAND_BINDING),
+            BindingPlugin::command(OPEN_COMMAND_BINDING),
         ));
         app.finish();
         assert_eq!(
@@ -373,9 +373,9 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeatureBindingPlugin::command(OPEN_COMMAND_BINDING),
+            ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
+            BindingPlugin::command(OPEN_COMMAND_BINDING),
         ));
         app.finish();
         app.finish();
@@ -404,8 +404,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeaturePlugin::new(Conflict::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Conflict::MANIFEST),
         ));
         app.finish();
     }
@@ -477,11 +477,11 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 RegistryPlugin,
-                FeaturePlugin::<ExternalBindings>::from_manifest(
+                ManifestPlugin::<ExternalBindings>::from_manifest(
                     FeatureManifest::try_parse(&source).unwrap(),
                 ),
-                FeatureBindingPlugin::page(page_binding),
-                FeatureBindingPlugin::command(command_binding),
+                BindingPlugin::page(page_binding),
+                BindingPlugin::command(command_binding),
             ));
             assert!(panic::catch_unwind(AssertUnwindSafe(|| app.finish())).is_err());
         }
@@ -494,11 +494,11 @@ mod tests {
         app.add_plugins((
             RegistryPlugin,
             crate::manifest::CompositionPlugin::default(),
-            FeaturePlugin::<ExternalBindings>::from_manifest(
+            ManifestPlugin::<ExternalBindings>::from_manifest(
                 FeatureManifest::try_parse(&source).unwrap(),
             ),
-            FeatureBindingPlugin::page(page_binding),
-            FeatureBindingPlugin::command(command_binding),
+            BindingPlugin::page(page_binding),
+            BindingPlugin::command(command_binding),
         ));
         app.finish();
         app.cleanup();

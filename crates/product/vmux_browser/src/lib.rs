@@ -65,7 +65,7 @@ use vmux_profile::{Environment, Paths, Profile};
 #[cfg(feature = "host")]
 use vmux_ui::i18n::Locale;
 
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

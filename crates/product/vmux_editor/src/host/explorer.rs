@@ -8,7 +8,7 @@ use vmux_contract::event::{
     ExplorerGotoLineRequest, ExplorerNavigateRequest, ExplorerPanelConfig, ExplorerPanelWidthSaved,
 };
 use vmux_ecs::{Dirty, UiIpcEventPlugin};
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_manifest::settings::SettingsSaveRequest;
 
 use crate::EditorSettings;
 use crate::host::editor::{FileNavigateRequest, FileView};

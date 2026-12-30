@@ -153,7 +153,7 @@ impl Fixture {
             TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             CiPlugin,
         ));
         let mut values = vec![OsString::from(operation)];

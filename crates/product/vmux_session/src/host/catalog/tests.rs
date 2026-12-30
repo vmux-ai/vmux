@@ -36,7 +36,7 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
     app.add_plugins((
         TestCorePlugins,
         vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
     ))
@@ -313,7 +313,7 @@ fn page_ready_limits_full_catalog_to_manager_views() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
@@ -351,7 +351,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
@@ -365,7 +365,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
                 ..Default::default()
             },
             EntityTarget::<Session>::new(session),
-            vmux_feature::command::CommandBarWorkDirectory("/tmp/project".into()),
+            vmux_manifest::command::CommandBarWorkDirectory("/tmp/project".into()),
         ))
         .id();
     let webview = app
@@ -387,7 +387,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
     assert!(app.world().get::<EntityTarget<Session>>(stack).is_none());
     assert!(
         app.world()
-            .get::<vmux_feature::command::CommandBarWorkDirectory>(stack)
+            .get::<vmux_manifest::command::CommandBarWorkDirectory>(stack)
             .is_none()
     );
 
@@ -410,7 +410,7 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
@@ -455,7 +455,7 @@ fn hidden_prewarm_manager_route_stays_unclaimed() {
         vmux_ecs::time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_contract::agent::AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,

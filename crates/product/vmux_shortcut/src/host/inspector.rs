@@ -9,8 +9,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiEvent, UnixMillis};
-use vmux_feature::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 use vmux_i18n::Locale;
+use vmux_manifest::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
 
 use super::projection::ProjectedCatalog;
 use super::{GroupResolver, Shortcuts};

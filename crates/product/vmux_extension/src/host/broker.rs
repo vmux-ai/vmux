@@ -3,9 +3,9 @@ use std::time::Instant;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, SequenceCounter};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::platform::PLATFORM_NAME;
 use crate::protocol::ApiEvent;
@@ -41,7 +41,7 @@ impl Plugin for ExtensionBrokerPlugin {
             app.insert_resource(super::ExtensionEnvConfig::from(super::ProcessExtensionEnv));
         }
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_message::<BridgeFatalReply>()
             .add_message::<ResendPendingEvents>()
             .add_plugins((

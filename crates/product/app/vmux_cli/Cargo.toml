@@ -54,7 +54,7 @@ vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", optional = tru
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["cli"], optional = true }
 vmux_dx = { version = "=0.0.35", path = "../../../sdk/vmux_dx", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["cli"] }
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag", optional = true }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect", optional = true }
 vmux_mcp = { version = "=0.0.35", path = "../../../sdk/vmux_mcp", default-features = false, features = ["host"], optional = true }

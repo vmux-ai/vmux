@@ -23,7 +23,7 @@ tool = [
 ]
 host = [
     "tool",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "vmux_ecs/clipboard",
     "dep:vmux_markdown",
     "dep:vmux_job",
@@ -52,7 +52,7 @@ host = [
     "dep:syntect",
     "dep:tracing",
     "dep:unicode-segmentation",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "dep:vmux_flex",
     "dep:vmux_i18n",
     "vmux_ecs/winit",
@@ -63,7 +63,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 uuid.workspace = true
 regex.workspace = true
 serde = { workspace = true }

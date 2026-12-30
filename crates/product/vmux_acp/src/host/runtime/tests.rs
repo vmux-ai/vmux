@@ -48,7 +48,7 @@ impl DispatchFixture {
         let directory = TempDir::new("vmux-acp-dispatch").unwrap();
         app.add_plugins((
             bevy_time::TimePlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
             ObservationIoPlugin,
             PackageActivationPlugin,
@@ -296,7 +296,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,
@@ -602,7 +602,7 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
     let mut app = App::new();
     app.add_plugins((
         bevy_time::TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,
@@ -690,7 +690,7 @@ fn live_acp_identity_updates_only_matching_profile() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,
@@ -752,7 +752,7 @@ fn live_acp_config_state_updates_only_matching_session() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,
@@ -947,7 +947,7 @@ fn plugin_builds_and_runs_without_panic() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,

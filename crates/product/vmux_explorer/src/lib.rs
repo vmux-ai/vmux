@@ -7,7 +7,7 @@ pub use vmux_project::ProjectRoute;
 pub const PROJECTS_ROOT: &str = "vmux://projects/";
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub struct Feature;
 
 #[cfg(feature = "host")]

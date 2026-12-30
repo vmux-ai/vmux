@@ -1,7 +1,7 @@
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 
-use vmux_feature::manifest::{PaneContext, PaneContextMatch};
+use vmux_manifest::manifest::{PaneContext, PaneContextMatch};
 
 #[test]
 fn pane_contexts_and_tool_pane_actions_filter_and_dispatch_by_active_url() {

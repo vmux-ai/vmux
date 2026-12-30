@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::inspect::{
     AdapterRole, CompositionProfileView, PluginDescriptorRow, PluginGraphSnapshot, RuntimeTargetRow,
 };
-use vmux_feature::manifest::{FeatureManifest, Profile};
+use vmux_manifest::manifest::{FeatureManifest, Profile};
 
 use crate::{
     DeclaredPlugin, InspectProbeSet, InspectProbeUpdateSet, PluginGraphCatalog, Projection,
@@ -64,7 +64,7 @@ impl SourcePath<'_> {
         let bucket = match crate_name {
             "vmux_cli" | "vmux_desktop" | "vmux_mobile" | "vmux_tui" => "crates/product/app",
             "vmux_app" | "vmux_browser" | "vmux_vm" => "crates/product",
-            "vmux_api" | "vmux_capture" | "vmux_ecs" | "vmux_feature" | "vmux_flex"
+            "vmux_api" | "vmux_capture" | "vmux_ecs" | "vmux_manifest" | "vmux_flex"
             | "vmux_git" | "vmux_http" | "vmux_inspect" | "vmux_job" | "vmux_lsp"
             | "vmux_macro" | "vmux_markdown" | "vmux_mcp" | "vmux_os" | "vmux_page"
             | "vmux_path" | "vmux_process" | "vmux_profile" | "vmux_project" | "vmux_sdk"

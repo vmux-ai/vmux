@@ -34,7 +34,7 @@ pub use themes::{TerminalColorScheme, TerminalColorSchemes};
 pub use vmux_process::grid;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 pub mod event;

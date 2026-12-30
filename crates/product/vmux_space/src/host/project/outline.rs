@@ -11,8 +11,8 @@ use vmux_contract::layout::window::WindowScope;
 use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiStateWrite};
-use vmux_feature::command::CommandBarProjectRoots;
 use vmux_git::state::{Projects, RepositoryUiState};
+use vmux_manifest::command::CommandBarProjectRoots;
 use vmux_store::Save;
 
 use super::{ProjectCatalogSet, SpaceProjectCatalog};

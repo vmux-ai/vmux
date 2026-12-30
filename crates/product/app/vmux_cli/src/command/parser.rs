@@ -6,7 +6,7 @@ use clap::builder::{OsStringValueParser, PossibleValuesParser};
 use clap::error::ErrorKind;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use vmux_ecs::cli::CliInvocation;
-use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
+use vmux_manifest::cli::{CliArgumentManifest, CliCommandManifest};
 #[cfg(feature = "runtime")]
 use vmux_tui::{Rgb, Theme, ThemePreset, ThemeStore};
 

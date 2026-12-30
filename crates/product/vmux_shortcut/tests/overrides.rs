@@ -15,11 +15,11 @@ use vmux_cef::prelude::Browsers;
 use vmux_ecs::page::{HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, UiEvent};
-use vmux_feature::command::{
+use vmux_i18n::Locale;
+use vmux_manifest::command::{
     CommandDefinition, CommandInvocation, CommandShortcut, KeyCombo, Keymap, Modifiers,
     ResolvedLocale,
 };
-use vmux_i18n::Locale;
 use vmux_shortcut::{
     ClearShortcutRequest, GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings,
     RebindShortcutRequest, ResetAllShortcutsRequest, ResetShortcutRequest, ShortcutConflict,
@@ -107,7 +107,7 @@ impl OverridesFixture {
             bevy_time::TimePlugin,
             TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ))
         .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()
@@ -172,7 +172,7 @@ impl OverridesFixture {
             TimePlugin,
             vmux_ecs::UiIpcPlugin,
             PagePlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ))
         .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()

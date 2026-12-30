@@ -1,7 +1,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::avatar::IdenticonVariant;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_ui::theme::ThemePreset;
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Component)]

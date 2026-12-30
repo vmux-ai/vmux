@@ -9,7 +9,7 @@ use vmux_api::mcp::{
 use vmux_ecs::{
     Active, EntityTarget, OperationRetained, OperationTarget, UiIpcReady, UiStateWrite,
 };
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::snapshot::{SnapshotContext, SnapshotSet};
 use super::{
@@ -40,7 +40,7 @@ fn authorization(
     urls: Query<(Entity, &McpAuthorizationUrl, Option<&OperationTarget>)>,
     mut states: Query<(&mut McpPageState, &EntityTarget<McpConnectionOperation>)>,
     ready: Query<(), With<UiIpcReady>>,
-    mut open_browsers: MessageWriter<vmux_feature::BrowserOpenRequest>,
+    mut open_browsers: MessageWriter<vmux_manifest::BrowserOpenRequest>,
     mut commands: Commands,
 ) {
     for (entity, url, target) in &urls {
@@ -60,7 +60,7 @@ fn authorization(
         if !ready.contains(page) {
             continue;
         }
-        open_browsers.write(vmux_feature::BrowserOpenRequest {
+        open_browsers.write(vmux_manifest::BrowserOpenRequest {
             source: page,
             url: url.authorization.url.clone(),
         });

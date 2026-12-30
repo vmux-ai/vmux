@@ -12,7 +12,7 @@ use std::time::Instant;
 use vmux_api::input::KeyModifiers;
 use vmux_contract::TuiWindow;
 use vmux_ecs::{Active, DomainSet, PipelinePlugin};
-use vmux_feature::command::Keymap;
+use vmux_manifest::command::Keymap;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum RoutePhase {

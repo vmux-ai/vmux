@@ -62,7 +62,7 @@ tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"] }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", default-features = false, features = ["ecs"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false }

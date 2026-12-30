@@ -4,9 +4,9 @@ use std::path::Path;
 use std::thread;
 
 use bevy_ecs::system::SystemState;
-use vmux_feature::settings::SettingsSection;
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::tab::Tab;
+use vmux_manifest::settings::SettingsSection;
 
 use super::*;
 use crate::navigator::{FileNavigator, NavigatorMode};

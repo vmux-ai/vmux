@@ -13,7 +13,7 @@ use vmux_ecs::LastVisitedAt;
 #[cfg(feature = "host")]
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 #[cfg(feature = "host")]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 mod core;
 #[cfg(feature = "host")]
@@ -30,7 +30,7 @@ pub struct HistoryPlugin;
 impl Plugin for HistoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             WorkspaceStoredPlugin::<Visit>::default(),
             WorkspaceStoredPlugin::<Url>::default(),
             WorkspaceStoredPlugin::<VisitCount>::default(),

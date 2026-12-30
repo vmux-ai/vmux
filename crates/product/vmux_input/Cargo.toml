@@ -21,7 +21,7 @@ host = [
     "dep:objc2",
     "dep:objc2-app-kit",
     "dep:raw-window-handle",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "dep:vmux_ecs",
     "dep:vmux_contract",
     "dep:vmux_tool",
@@ -32,7 +32,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }

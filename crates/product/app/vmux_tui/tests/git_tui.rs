@@ -121,7 +121,7 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 24),
         GitTuiPlugin,

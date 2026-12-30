@@ -9,8 +9,8 @@ use bevy_ecs::{
 use bevy_reflect::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::DeadlinePlugin;
-use vmux_feature::settings::SettingsSection;
 use vmux_flex::prelude::*;
+use vmux_manifest::settings::SettingsSection;
 use vmux_store::Save;
 use vmux_ui::motion::Motion;
 

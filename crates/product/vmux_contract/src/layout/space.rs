@@ -5,8 +5,8 @@ use bevy_ecs::system::SystemParam;
 use bevy_reflect::Reflect;
 use vmux_ecs::page::{PageManifest, ResolvedStartupPageUrl, StartupPage};
 use vmux_ecs::{Active, CollectionView};
-use vmux_feature::EffectiveStartupUrl;
 use vmux_flex::prelude::*;
+use vmux_manifest::EffectiveStartupUrl;
 
 use super::pane::{Pane, PaneSplit};
 use super::window::{FocusedWindow, WindowHierarchy};

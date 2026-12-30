@@ -17,7 +17,7 @@ use vmux_ecs::page::{PageManifestPlugin, PrewarmPage};
 #[cfg(host)]
 use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata};
 #[cfg(host)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 #[cfg(host)]
 use vmux_store::StoreValidatorPlugin;
 #[cfg(host)]
@@ -127,7 +127,7 @@ impl Plugin for SessionPlugin {
         }
         #[cfg(host)]
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             PageManifestPlugin::new(Self::manifest()),
             catalog::CatalogPlugin,
             resume::ResumePlugin,

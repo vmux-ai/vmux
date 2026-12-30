@@ -6,7 +6,7 @@ pub use platform::VaultEnvConfig;
 pub use tool::VaultToolPlugin;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

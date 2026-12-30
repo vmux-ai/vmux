@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_feature::manifest::{FeatureId, FeatureManifest};
+use vmux_manifest::manifest::{FeatureId, FeatureManifest};
 
 use crate::catalog::Catalog;
 use crate::state::{Provider, ToolsSnapshot};

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::page::PagePlugin;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{UiEvent, UiPageReady};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
@@ -51,7 +51,7 @@ fn vault_command_app() -> App {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         VaultPlugin,
     ))

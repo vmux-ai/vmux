@@ -3,18 +3,18 @@
 use bevy_app::App;
 use vmux_app::GitPlugin;
 use vmux_ecs::time::TimePlugin;
-use vmux_feature::command::{
+use vmux_git::state::{OperationEligibility, PageControllerState, Panel};
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
-use vmux_git::state::{OperationEligibility, PageControllerState, Panel};
 
 fn git_command_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         vmux_job::JobsPlugin,
         GitPlugin,

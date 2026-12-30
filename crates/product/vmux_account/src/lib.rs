@@ -30,7 +30,7 @@ pub use sync_runtime::{
     SyncedRevision, UseRemoteRequest,
 };
 
-#[vmux_feature::manifest("../vmux.ron")]
+#[vmux_manifest::manifest("../vmux.ron")]
 pub struct Feature;
 
 mod account;

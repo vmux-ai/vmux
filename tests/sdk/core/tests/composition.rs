@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
 use vmux_app::ecs::{OperationBundle, OperationState, Revision};
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureDeclaration, FeatureManifest, FeaturePlugin, Profile, Registry,
+    CompositionPlugin, FeatureDeclaration, FeatureManifest, ManifestPlugin, Profile, Registry,
     RegistryPlugin,
 };
 
@@ -56,10 +56,10 @@ impl Consumer {
         app.add_plugins((
             CompositionPlugin(profile),
             DocumentsPlugin,
-            FeaturePlugin::<Notes>::from_manifest(FeatureManifest::try_parse(notes).unwrap()),
+            ManifestPlugin::<Notes>::from_manifest(FeatureManifest::try_parse(notes).unwrap()),
         ));
         if let Some(storage) = storage {
-            app.add_plugins(FeaturePlugin::<Storage>::from_manifest(
+            app.add_plugins(ManifestPlugin::<Storage>::from_manifest(
                 FeatureManifest::try_parse(storage).unwrap(),
             ));
         }
@@ -317,7 +317,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
     app.add_plugins((
         RegistryPlugin,
         CompositionPlugin::default(),
-        FeaturePlugin::new(Storage::MANIFEST),
+        ManifestPlugin::new(Storage::MANIFEST),
     ));
     app.finish();
     let world = app.world_mut();
@@ -334,7 +334,7 @@ fn external_manifest_registration_cannot_replace_an_existing_feature() {
     app.add_plugins((
         RegistryPlugin,
         CompositionPlugin::default(),
-        FeaturePlugin::new(Storage::MANIFEST),
+        ManifestPlugin::new(Storage::MANIFEST),
     ));
     let existing = app
         .world_mut()
@@ -349,7 +349,7 @@ fn external_manifest_registration_cannot_replace_an_existing_feature() {
     let source = Storage::SOURCE.replace("1.2.0", "9.0.0");
     let manifest = FeatureManifest::try_parse(&source).unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        app.add_plugins(FeaturePlugin::<Storage>::from_manifest(manifest));
+        app.add_plugins(ManifestPlugin::<Storage>::from_manifest(manifest));
     }));
     assert!(result.is_err());
     let current = app

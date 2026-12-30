@@ -15,8 +15,8 @@ use vmux_api::session::{AssistantBlock, EventId, MemberId, Message};
 use vmux_contract::PendingPromptAttachments;
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
 use vmux_contract::launcher::InlineTransitionRequested;
-use vmux_feature::RegistryPlugin;
-use vmux_feature::command::{CommandBarWorkDirectory, CommandRuntimePlugin, ContributedPage};
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::command::{CommandBarWorkDirectory, CommandRuntimePlugin, ContributedPage};
 use vmux_session::{
     ConversationAppendReceived, ConversationEvent, EventIdentity, MessageContent, RunApproval,
     RunState, SetupPending, TitlePending,

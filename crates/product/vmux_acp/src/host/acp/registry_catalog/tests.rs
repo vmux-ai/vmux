@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{Entity, Name};
 use vmux_contract::agent::SwapStackSession;
 use vmux_contract::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_os::installer::http::HttpBytes;
 use vmux_profile::{ActiveProfile, Profile};
@@ -508,8 +508,8 @@ fn acp_feature_manifest_attaches_typed_sections_to_one_entity() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        FeaturePlugin::new(crate::Feature::MANIFEST),
-        FeaturePlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
+        ManifestPlugin::new(crate::Feature::MANIFEST),
+        ManifestPlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
     ))
     .configure_sets(Startup, PolicyLoaded)
     .add_systems(Startup, load_policy.in_set(PolicyLoaded));

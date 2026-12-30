@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::{
     AgentSimulatorButtonPress, AgentSimulatorConsoleLogs, AgentSimulatorKeyPress,
@@ -20,7 +20,7 @@ pub struct SimulatorToolPlugin;
 impl Plugin for SimulatorToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<SimulatorScreenshot>::default(),
             ToolInputPlugin::<SimulatorTap>::default(),
             ToolInputPlugin::<SimulatorSwipe>::default(),

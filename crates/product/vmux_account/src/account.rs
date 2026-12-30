@@ -2,8 +2,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::record::{self, RecordPlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::JobSet;
+use vmux_manifest::manifest::ManifestPlugin;
 
 #[derive(Clone, Copy, Debug)]
 pub struct AccountPlugin {
@@ -42,7 +42,7 @@ impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::flag_registry::FlagRegistryPlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             RecordPlugin,
             PipelinePlugin,
             crate::catalog::CatalogPlugin,

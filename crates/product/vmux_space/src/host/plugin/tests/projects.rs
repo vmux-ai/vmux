@@ -2,7 +2,7 @@ use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, S
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::tab::Tab;
-use vmux_feature::settings::{SettingsDocument, SettingsSection};
+use vmux_manifest::settings::{SettingsDocument, SettingsSection};
 
 use super::super::*;
 use super::{IdentityFixture, test_settings};

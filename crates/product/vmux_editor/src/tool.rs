@@ -12,7 +12,7 @@ use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_api::target::TargetSpec;
 use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AgentWorkingDirectory, CommandCall, CommandOutput, ExecutionContext, Executor, ToolInputPlugin,
 };
@@ -23,7 +23,7 @@ pub struct FileToolPlugin;
 impl Plugin for FileToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenFileTool>::default(),
         ))
         .add_systems(

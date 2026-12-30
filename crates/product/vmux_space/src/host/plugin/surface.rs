@@ -14,7 +14,7 @@ use vmux_contract::layout::window::{Main, WindowHierarchy, WindowScope};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiEvent, UiPageReady, UiState, UiStateWrite};
-use vmux_feature::settings::{SettingsDocument, SettingsSaveRequest};
+use vmux_manifest::settings::{SettingsDocument, SettingsSaveRequest};
 use vmux_profile::ActiveProfileQuery;
 
 use crate::event::{

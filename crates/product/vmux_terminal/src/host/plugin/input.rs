@@ -12,7 +12,7 @@ use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::team::User;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata, UiEvent};
-use vmux_feature::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap};
+use vmux_manifest::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap};
 use vmux_transport::ServiceRequest;
 
 use super::TerminalPlugin;
@@ -358,7 +358,7 @@ mod tests {
     use vmux_contract::layout::pane::Pane;
     use vmux_contract::layout::stack::Stack;
     use vmux_contract::layout::tab::Tab;
-    use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Shortcut, Source};
+    use vmux_manifest::command::{Binding, CommandDefinition, KeyCombo, Shortcut, Source};
 
     #[test]
     fn web_terminal_shortcuts_emit_command_before_pty_input() {

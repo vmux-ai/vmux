@@ -42,7 +42,7 @@ Enable `vmux_app/manifest` to declare reusable feature plugins with `vmux.ron` m
 )
 ```
 
-Register external manifests with `FeaturePlugin::<Namespace>::from_manifest(FeatureManifest::try_parse(source)?)` and declare the host context with `CompositionPlugin(Profile::new("daemon").permission("data.write"))`.
+Register external manifests with `ManifestPlugin::<Namespace>::from_manifest(FeatureManifest::try_parse(source)?)` and declare the host context with `CompositionPlugin(Profile::new("daemon").permission("data.write"))`.
 
 Before Startup, composition validation rejects:
 - missing or cyclic dependencies

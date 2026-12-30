@@ -1,7 +1,7 @@
 use bevy_app::App;
 use ron::extensions::Extensions;
-use vmux_feature::RegistryPlugin;
-use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::manifest::{FeatureManifest, ManifestPlugin};
 
 use super::*;
 use crate::flag::{Declaration, Value as ApiValue};
@@ -113,7 +113,7 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     let mut app = App::new();
     app.add_plugins((
         RegistryPlugin,
-        FeaturePlugin::<GatedFeature>::from_source(GatedFeature::SOURCE),
+        ManifestPlugin::<GatedFeature>::from_source(GatedFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
     ));
@@ -313,7 +313,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     let mut app = App::new();
     app.add_plugins((
         RegistryPlugin,
-        FeaturePlugin::<ConciseManifestFeature>::from_source(ConciseManifestFeature::SOURCE),
+        ManifestPlugin::<ConciseManifestFeature>::from_source(ConciseManifestFeature::SOURCE),
         FlagPlugin,
         ManifestFlagGatePlugin,
     ));

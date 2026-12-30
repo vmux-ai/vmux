@@ -7,9 +7,9 @@ use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::window::WindowHost;
-use vmux_feature::command::CommandRuntimePlugin;
-use vmux_feature::settings::{SettingsSaveRequest, SettingsSection};
 use vmux_git::worktree;
+use vmux_manifest::command::CommandRuntimePlugin;
+use vmux_manifest::settings::{SettingsSaveRequest, SettingsSection};
 use vmux_profile::{ActiveProfile, Paths, Profile as EcsProfile, ProfileDirectories};
 use vmux_test::{TempDir, TestCorePlugins};
 
@@ -40,7 +40,7 @@ impl IdentityFixture {
                 bevy_time::TimePlugin,
                 TestCorePlugins,
                 AgentRequestDispatchPlugin,
-                vmux_feature::RegistryPlugin,
+                vmux_manifest::RegistryPlugin,
                 worktree::JobsPlugin,
                 CommandRuntimePlugin,
                 worktree::CheckoutPlugin,

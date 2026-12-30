@@ -9,10 +9,10 @@ use vmux_contract::event::ProjectRow;
 use vmux_contract::layout::space::{Space, SpaceHierarchy, SpaceId};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::Cwd;
-use vmux_feature::command::CommandBarProjectRoots;
-use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};
 use vmux_git::{GitTask, Runtime};
+use vmux_manifest::command::CommandBarProjectRoots;
+use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_project::Registered;
 
 use super::super::plugin::SpaceStartupSyncSet;

@@ -15,14 +15,14 @@ host = [
     "ui",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "dep:bevy_app",
     "dep:vmux_cef",
     "dep:bevy_ecs",
     "dep:bevy_input",
     "dep:bevy_window",
     "dep:tracing",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "dep:vmux_i18n",
     "dep:vmux_page",
     "dep:vmux_profile",
@@ -39,7 +39,7 @@ bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 rkyv = { workspace = true }
 serde = { workspace = true }
 tracing = { workspace = true, optional = true }

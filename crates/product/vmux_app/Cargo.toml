@@ -21,7 +21,7 @@ page-host-native = ["page-host", "vmux_page/native"]
 window = ["page-host", "runner", "dep:vmux_window"]
 window-native = ["window", "page-host-native", "vmux_window/native"]
 manifest = ["ecs", "vmux_ecs/cli"]
-hosting = ["manifest", "vmux_feature/hosting"]
+hosting = ["manifest", "vmux_manifest/hosting"]
 conformance = ["extension", "vmux_extension/conformance"]
 cli = [
     "ecs",
@@ -78,7 +78,7 @@ desktop = [
     "tool",
     "vmux_mcp/ui",
     "dep:vmux_tool",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "service",
     "session",
     "setting",
@@ -119,7 +119,7 @@ capture = ["tool", "dep:vmux_input"]
 container = ["layout-runtime", "dep:vmux_container"]
 bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
-ecs = ["dep:vmux_contract", "dep:vmux_ecs", "vmux_feature/ecs"]
+ecs = ["dep:vmux_contract", "dep:vmux_ecs", "vmux_manifest/ecs"]
 release-flags = ["ecs", "jobs", "dep:vmux_account", "vmux_account/release-flags"]
 feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:vmux_flag", "vmux_flag/profile", "vmux_account/feature-flags", "vmux_setting?/feature-flags"]
 account = ["ecs", "dep:bevy_ecs", "dep:vmux_account"]
@@ -155,7 +155,7 @@ lsp = ["ecs", "dep:vmux_lsp"]
 editor = ["layout-runtime", "lsp", "knowledge", "tool", "dep:vmux_editor", "vmux_editor/host", "vmux_editor/ui"]
 explorer = ["project", "git", "dep:dioxus", "dep:vmux_explorer", "vmux_explorer/host", "vmux_explorer/ui"]
 git-core = ["ecs", "dep:vmux_git"]
-git = ["git-core", "layout-runtime", "page", "ui", "dep:dioxus", "vmux_contract/settings", "vmux_feature/command", "vmux_feature/page-binding", "vmux_git/ui"]
+git = ["git-core", "layout-runtime", "page", "ui", "dep:dioxus", "vmux_contract/settings", "vmux_manifest/command", "vmux_manifest/page-binding", "vmux_git/ui"]
 acp-approvals = ["ecs", "session-core", "dep:vmux_acp", "vmux_acp/approvals"]
 acp = [
     "command",
@@ -200,7 +200,7 @@ annotation = ["annotation-core", "command", "tool", "vmux_annotation/host"]
 [dependencies]
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy", "product"], optional = true }
 vmux_container = { version = "=0.0.35", path = "../vmux_container", optional = true }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["manifest"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["manifest"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }

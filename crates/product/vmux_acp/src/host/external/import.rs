@@ -20,7 +20,7 @@ use vmux_contract::session::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 
 use crate::AcpSessionId;
 use crate::host::acp::installed::InstalledAgent;

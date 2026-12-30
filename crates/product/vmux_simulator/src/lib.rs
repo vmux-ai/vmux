@@ -7,7 +7,7 @@ pub use host::{
     SimulatorTypeTextRequest, SoftwareKeyboardRequest,
 };
 
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 pub mod event;

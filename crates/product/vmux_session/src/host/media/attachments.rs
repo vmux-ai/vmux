@@ -8,8 +8,8 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
-use vmux_feature::command::CommandBarDismiss;
 use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_manifest::command::CommandBarDismiss;
 use vmux_ui::file_icon::FilePath;
 
 use super::super::prompt::ChatPromptFocusRevision;

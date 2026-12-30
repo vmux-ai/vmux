@@ -7,7 +7,7 @@ use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::{CreatedAt, DomainSet, KeyboardOwner, Order};
-use vmux_feature::command::{CommandBarOpenRequest, CommandMessagePlugin};
+use vmux_manifest::command::{CommandBarOpenRequest, CommandMessagePlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::input_queue::TerminalProcessIndex;
@@ -95,19 +95,19 @@ pub struct PushPasteBuffer {
     pub text: String,
 }
 
-#[vmux_feature::command::command("paste_buffer")]
+#[vmux_manifest::command::command("paste_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct PasteBufferRequest;
 
-#[vmux_feature::command::command("choose_buffer")]
+#[vmux_manifest::command::command("choose_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct ChooseBufferRequest;
 
-#[vmux_feature::command::command("list_buffers")]
+#[vmux_manifest::command::command("list_buffers")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct ListBuffersRequest;
 
-#[vmux_feature::command::command("delete_buffer")]
+#[vmux_manifest::command::command("delete_buffer")]
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct DeleteBufferRequest;
 

@@ -3,12 +3,12 @@ use bevy_app::{App, Plugin};
 use vmux_dx::ci::CiWorkflowPlugin;
 #[cfg(feature = "dx")]
 use vmux_dx::package::PackageWorkflowPlugin;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::command::CliRuntimePlugin;
 use crate::platform::{CliEnvConfig, PlatformCliPlugin, ProcessCliEnv};
 
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub(crate) struct Feature;
 
 pub struct CliPlugin;
@@ -19,7 +19,7 @@ impl Plugin for CliPlugin {
             app.insert_resource(CliEnvConfig::from(ProcessCliEnv));
         }
         app.add_plugins((
-            FeaturePlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
             vmux_app::CliAppPlugins,
         ));
         #[cfg(feature = "dx")]

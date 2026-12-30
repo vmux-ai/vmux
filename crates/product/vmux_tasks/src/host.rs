@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin};
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::{
     TasksCreateRequest, TasksDeleteRequest, TasksFilterCycleRequest, TasksFormCloseRequest,
@@ -24,7 +24,7 @@ pub struct TasksPlugin;
 impl Plugin for TasksPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<board::TasksBoard>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 TasksRefreshRequest,

@@ -16,7 +16,7 @@ pub use vmux_contract::bookmark::{
 };
 use vmux_ecs::PageMetadata;
 
-#[vmux_feature::command::command("bookmark_new_folder")]
+#[vmux_manifest::command::command("bookmark_new_folder")]
 #[vmux_api::agent(Eq, Message)]
 pub struct CreateFolderRequest {
     #[command(value = "New Folder".to_string())]

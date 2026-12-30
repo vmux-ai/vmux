@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use vmux_contract::event::FileUiState;
 use vmux_ecs::host_spawn::HostSpawnRoute;
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
-use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_manifest::settings::SettingsSectionPlugin;
 
 pub use crate::tool::FileToolPlugin;
 pub use editor::FileView;

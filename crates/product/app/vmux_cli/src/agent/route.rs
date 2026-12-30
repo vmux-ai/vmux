@@ -7,11 +7,11 @@ use bevy_ecs::schedule::ApplyDeferred;
 use serde_json::{Map, Value, json};
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag, CliInvocation};
-use vmux_feature::cli::{
+use vmux_manifest::cli::{
     CliArgTransform, CliArgType, CliArgumentManifest, CliCommandDecodeError, CliCommandManifest,
     RegisteredCliCommand,
 };
-use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
+use vmux_manifest::manifest::{FeatureManifest, ManifestPlugin};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{
     CliEnvAnchor, CliFail, CliPreparedCall, CliToolCall, CliToolSet, CliToolSpawn, CommandFallback,
@@ -38,7 +38,7 @@ impl Plugin for RoutePlugin {
             )
                 .chain(),
         )
-        .add_plugins(FeaturePlugin::new(crate::plugin::Feature::MANIFEST))
+        .add_plugins(ManifestPlugin::new(crate::plugin::Feature::MANIFEST))
         .add_observer(on_decode_error)
         .add_systems(
             Update,

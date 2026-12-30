@@ -8,7 +8,7 @@ use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
 use vmux_contract::event::space::{ProjectActivateRequest, ProjectPickerRequest};
 use vmux_contract::layout::window::WindowScope;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
 use vmux_project::{
     PendingProjectRemoval, PendingProjectSave, ProjectChanged, ProjectId, ProjectSaved,

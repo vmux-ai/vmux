@@ -5,7 +5,7 @@ pub use roster::{Members, RepublishTeam, RosterPlugin, Team};
 pub use tool::TeamToolPlugin;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub(crate) struct Feature;
 
 #[cfg(feature = "ui")]

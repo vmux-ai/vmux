@@ -572,7 +572,7 @@ fn settings_plugin_composes_cleanly_with_flag_plugin() {
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             TestCorePlugins,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             FlagPlugin,
             SettingPlugin,
         ));

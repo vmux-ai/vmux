@@ -4,12 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_app::git::{RepositoryDirectoryPickRequest, RepositoryDirectoryPicked};
 use vmux_ecs::{DomainSet, OperationBundle, OperationState, OperationTarget};
-use vmux_feature::command::{Keymap, NormalizedWhen, Shortcut};
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin};
 use vmux_inspect::{
     InspectOverlayPlugin, InspectOverlaySet, RefreshInspectSnapshotRequest,
     ToggleInspectOverlayRequest,
 };
+use vmux_manifest::command::{Keymap, NormalizedWhen, Shortcut};
 use vmux_os::acl::AclPlugin;
 use vmux_os::autostart::{AutostartConfig, AutostartPlugin};
 use vmux_os::crash::{CrashConfig, CrashPlugin, CrashSet};

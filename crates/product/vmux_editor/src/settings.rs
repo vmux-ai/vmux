@@ -7,7 +7,7 @@ use vmux_api::editor::{KeyMapping, KeymapKind, TreeWidth, WordWrap};
 #[cfg(feature = "host")]
 use vmux_contract::event::ExplorerPanelConfig;
 #[cfg(feature = "host")]
-use vmux_feature::settings::{SettingsError, SettingsSection};
+use vmux_manifest::settings::{SettingsError, SettingsSection};
 
 pub const EXPLORER_DEFAULT_WIDTH: u32 = TreeWidth::DEFAULT;
 pub const EXPLORER_MIN_WIDTH: u32 = TreeWidth::MIN;
@@ -124,7 +124,7 @@ pub struct LspServerOverride {
 #[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
-    use vmux_feature::settings::RawRonFields;
+    use vmux_manifest::settings::RawRonFields;
 
     #[test]
     fn partial_editor_ron_applies_keymap_word_wrap_and_clamps_explorer_width() {

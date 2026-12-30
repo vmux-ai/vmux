@@ -50,7 +50,7 @@ impl bevy_app::Plugin for ExtensionPlugin {
 extern crate self as vmux_extension;
 
 #[cfg(any(feature = "tool", feature = "host"))]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 #[cfg(any(feature = "tool", feature = "host"))]
 mod tool;

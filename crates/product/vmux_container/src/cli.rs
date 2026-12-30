@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_vm::Settings;
 
 use crate::control::{
@@ -17,7 +17,7 @@ pub struct ContainerCliPlugin;
 
 impl Plugin for ContainerCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FeaturePlugin::new(crate::Feature::MANIFEST), ControlPlugin))
+        app.add_plugins((ManifestPlugin::new(crate::Feature::MANIFEST), ControlPlugin))
             .add_observer(started)
             .add_observer(stopped)
             .add_observer(inspected)

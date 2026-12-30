@@ -6,7 +6,7 @@ use bevy_ecs::name::Name;
 #[cfg(feature = "runtime")]
 use vmux_api::inspect::RuntimeKind;
 use vmux_ecs::cli::{CliArgValue, CliArgValues, CliFlag};
-use vmux_feature::cli::CliArgumentManifest;
+use vmux_manifest::cli::CliArgumentManifest;
 
 use super::*;
 

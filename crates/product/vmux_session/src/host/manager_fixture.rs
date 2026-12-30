@@ -28,7 +28,7 @@ impl Default for ManagerFixture {
             bevy_time::TimePlugin,
             TestCorePlugins,
             vmux_contract::agent::AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             crate::SessionHostPlugin,
             super::catalog::CatalogPlugin,
             UiStateRecorderPlugin::<ManagerUiState>::default(),

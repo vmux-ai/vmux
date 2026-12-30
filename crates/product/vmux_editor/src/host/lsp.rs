@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_contract::event::FileDiagnostic;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::ProviderBinding;
 use vmux_tool::io::ObservationIoPlugin;
 use vmux_tool::observation::{Handler, PackageProvider};
@@ -24,7 +24,7 @@ pub struct LspPlugin;
 impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             registry::RegistryPlugin::<crate::Feature>::default(),
             LspRuntimePlugin,
             manager::ManagerPlugin,

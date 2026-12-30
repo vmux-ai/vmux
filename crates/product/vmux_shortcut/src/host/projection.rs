@@ -3,11 +3,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use bevy_ecs::prelude::*;
 use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
-use vmux_feature::command::{
+use vmux_i18n::Locale;
+use vmux_manifest::command::{
     Binding, CommandDefinition, KeyCombo, KeyContext, KeyLabel, Keymap, LocalizedCommandName,
     Modifiers, ResolvedKey, Shortcut,
 };
-use vmux_i18n::Locale;
 
 use super::RebindCapture;
 use super::inspector::{ProbeEval, ProbeMatch, ProbeSequence};

@@ -16,10 +16,10 @@ use crate::event::{
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 #[cfg(test)]
-use vmux_feature::command::CommandRuntimePlugin;
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::CommandRuntimePlugin;
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use dispatch::DispatchPlugin;
 use navigation::NavigationPlugin;

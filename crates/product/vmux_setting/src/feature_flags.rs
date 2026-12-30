@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin};
 #[cfg(not(target_os = "ios"))]
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
-use vmux_feature::manifest::FeaturePlugin;
 #[cfg(not(target_os = "ios"))]
 pub use vmux_flag::http::AdminEndpoint as Endpoint;
+use vmux_manifest::manifest::ManifestPlugin;
 
 pub mod administration;
 #[cfg(not(target_os = "ios"))]
@@ -17,7 +17,7 @@ pub struct FeaturePagePlugin;
 impl Plugin for FeaturePagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ui::FeaturesPage::plugin(),
         ));
         #[cfg(not(target_os = "ios"))]

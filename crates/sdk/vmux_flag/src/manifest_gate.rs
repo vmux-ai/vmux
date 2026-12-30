@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use crate::{FlagPlugin, FlagSet, Index, ManifestFlagDefinition, RegisterFlagRequest, State};
 

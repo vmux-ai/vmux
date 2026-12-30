@@ -25,7 +25,7 @@ use vmux_contract::launcher::HostsLauncher;
 #[cfg(test)]
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
-use vmux_feature::command::CommandBarWorkspaceSnapshot;
+use vmux_manifest::command::CommandBarWorkspaceSnapshot;
 #[cfg(test)]
 use vmux_session::{AgentId, CreateRequest, Created, QueuedPrompts, Route};
 

@@ -4,7 +4,7 @@ pub use host::{
     CommandPlugin, CommandToolPlugin, PendingCommandBarReveal, WriteCommandBarRequests,
 };
 pub use vmux_api::command_bar::CommandPaletteSurface;
-pub use vmux_feature::command::{
+pub use vmux_manifest::command::{
     __private, BindCommands, Binding, ChordLookup, ChordMatch, ClaimedUrl,
     CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
     CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest, CommandBarPagesSnapshot,
@@ -29,7 +29,7 @@ pub use vmux_ui::command_bar::{
 extern crate self as vmux_command;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 #[cfg(feature = "host")]

@@ -60,7 +60,7 @@ fn app_smoke_runs_ecs_schedule() {
 
 const CRATE_LIB_TEMPLATE: &str = r#"use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 #[cfg(test)]
 mod tests;
@@ -69,13 +69,13 @@ pub struct __PASCAL__Plugin;
 
 impl Plugin for __PASCAL__Plugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::new(Feature::MANIFEST))
+        app.add_plugins(ManifestPlugin::new(Feature::MANIFEST))
             .add_message::<Activated>()
             .add_systems(Update, sync);
     }
 }
 
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -293,7 +293,7 @@ fn plan_crate(
                 TargetKind::SdkCrate => (
                     "crates/sdk",
                     "MIT OR Apache-2.0",
-                    "../vmux_feature",
+                    "../vmux_manifest",
                     "[\"development-tools\"]",
                     "",
                     "SDK",
@@ -301,7 +301,7 @@ fn plan_crate(
                 TargetKind::FeatureCrate => (
                     "crates/product",
                     "GPL-3.0-or-later",
-                    "../../sdk/vmux_feature",
+                    "../../sdk/vmux_manifest",
                     "[\"gui\"]",
                     "\n[features]\ndefault = [\"host\"]\nhost = []\n",
                     "product",
@@ -346,7 +346,7 @@ fn plan_crate(
             GeneratedFile {
                 relative: PathBuf::from("Cargo.toml"),
                 contents: format!(
-                    "[package]\nname = \"{input}\"\ndescription = \"{pascal} {kind_label} crate for Vmux\"\nversion.workspace = true\nedition.workspace = true\nlicense = \"{license}\"\nhomepage.workspace = true\nrepository.workspace = true\nkeywords = [\"{noun}\", \"bevy\", \"ecs\", \"vmux\"]\ncategories = {categories}\n{features_section}\n[dependencies]\nbevy_app = {{ workspace = true }}\nbevy_ecs = {{ workspace = true }}\nvmux_feature = {{ version = \"={version}\", path = \"{feature_path}\", default-features = false, features = [\"ecs\"] }}\n\n[lints]\nworkspace = true\n"
+                    "[package]\nname = \"{input}\"\ndescription = \"{pascal} {kind_label} crate for Vmux\"\nversion.workspace = true\nedition.workspace = true\nlicense = \"{license}\"\nhomepage.workspace = true\nrepository.workspace = true\nkeywords = [\"{noun}\", \"bevy\", \"ecs\", \"vmux\"]\ncategories = {categories}\n{features_section}\n[dependencies]\nbevy_app = {{ workspace = true }}\nbevy_ecs = {{ workspace = true }}\nvmux_manifest = {{ version = \"={version}\", path = \"{feature_path}\", default-features = false, features = [\"ecs\"] }}\n\n[lints]\nworkspace = true\n"
                 ),
             },
             GeneratedFile {

@@ -199,7 +199,7 @@ mod input_lifecycle_tests {
     use crate::host::navigation::{CheckoutPreview, NavigationPlugin};
     use vmux_api::editor::WordWrap;
     use vmux_ecs::{PageMetadata, UiIpcPlugin};
-    use vmux_feature::settings::SettingsSection;
+    use vmux_manifest::settings::SettingsSection;
     use vmux_test::{App as TestApp, EntityLeakAssertion, TempDir};
 
     struct Fixture {

@@ -14,7 +14,7 @@ use vmux_api::annotation::{
     AnnotationUiState, AnnotationUpdateRequest,
 };
 use vmux_ecs::{UiIpcEventPlugin, UiStatePlugin};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_page::LayoutOverlayPlugin;
 
 pub use capture::AnnotationViewportInset;
@@ -60,7 +60,7 @@ impl Plugin for AnnotationPlugin {
                 .before(AnnotationSet::Persist),
         )
         .add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             UiStatePlugin::<AnnotationUiState>::default(),
             UiIpcEventPlugin::<(
                 AnnotationModeToggleRequest,
@@ -102,7 +102,7 @@ pub(super) fn test_app_at(root: PathBuf, space: &str) -> App {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         vmux_test::TestCorePlugins,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         AnnotationPlugin,
     ));
     app.world_mut()

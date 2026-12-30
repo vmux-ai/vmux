@@ -15,7 +15,7 @@ ui = ["dep:dioxus", "dep:vmux_ui"]
 host = [
     "ui",
     "vmux_contract/host",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "dep:tracing",
     "dep:vmux_page",
     "vmux_ecs/winit",
@@ -37,7 +37,7 @@ url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job" }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path" }

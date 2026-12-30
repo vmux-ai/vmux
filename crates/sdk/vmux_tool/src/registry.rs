@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::Value;
 use vmux_api::protocol::{AgentCommandTool, AgentRequest};
 use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder, ToolCallSet};
-use vmux_feature::manifest::{FeatureManifest, Tool, ToolAvailability, ToolDisclosure};
+use vmux_manifest::manifest::{FeatureManifest, Tool, ToolAvailability, ToolDisclosure};
 
 use vmux_api::JsonSchema;
 

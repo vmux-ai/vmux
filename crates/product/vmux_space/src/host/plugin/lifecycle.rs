@@ -12,7 +12,7 @@ use vmux_ecs::{
     ActivateRequest, Active, DomainSet, LastActivatedAt, Order, PageMetadata, PageOpenRequest,
     PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
-use vmux_feature::settings::{SettingsDocument, SettingsSaveRequest};
+use vmux_manifest::settings::{SettingsDocument, SettingsSaveRequest};
 
 use crate::event::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOfflineModeRequest,

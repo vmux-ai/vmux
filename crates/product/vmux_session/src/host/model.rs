@@ -9,7 +9,7 @@ use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 use crate::event::SlashCommand;
 use crate::event::{ModeState, ModelState, SlashCommands};
 #[cfg(host)]
-use vmux_feature::command::ResolvedLocale;
+use vmux_manifest::command::ResolvedLocale;
 #[cfg(host)]
 use vmux_ui::i18n::Locale;
 

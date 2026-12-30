@@ -9,7 +9,7 @@ use vmux_contract::layout::space::SpaceId;
 use vmux_contract::layout::window::WindowHost;
 use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::{DomainSet, PipelinePlugin};
-use vmux_feature::command::CommandBarContextSnapshot;
+use vmux_manifest::command::CommandBarContextSnapshot;
 
 pub struct SnapshotPlugin;
 

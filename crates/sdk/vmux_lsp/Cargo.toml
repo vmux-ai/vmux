@@ -17,7 +17,7 @@ runtime = [
     "dep:sha2",
     "dep:tracing",
     "dep:vmux_os",
-    "dep:vmux_feature",
+    "dep:vmux_manifest",
     "dep:vmux_job",
     "dep:vmux_process",
     "dep:vmux_profile",
@@ -39,7 +39,7 @@ uuid.workspace = true
 vmux_api = { version = "=0.0.35", path = "../vmux_api" }
 vmux_os = { version = "=0.0.35", path = "../vmux_os", default-features = false, features = ["installer-jobs"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_process = { version = "=0.0.35", path = "../vmux_process", optional = true }

@@ -33,10 +33,10 @@ pub use vmux_contract::layout::{
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::{EffectiveStartupUrl, PendingPrompt};
 use vmux_ecs::{Active, CreatedAt, LastActivatedAt, PageOpenRequest, PageOpenSet, PageOpenTarget};
-use vmux_feature::command::CommandMessagePlugin;
-#[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::command::CommandMessagePlugin;
+#[cfg(test)]
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::command::LayoutRequestSet;
 
@@ -50,7 +50,7 @@ pub struct WindowLayoutPlugin;
 impl Plugin for WindowLayoutPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             WindowShellPlugin,
             CommandMessagePlugin {
@@ -167,19 +167,19 @@ fn sync_host_changes(
     }
 }
 
-#[vmux_feature::command::command("minimize_window")]
+#[vmux_manifest::command::command("minimize_window")]
 #[derive(Message)]
 struct MinimizeWindowRequest;
 
-#[vmux_feature::command::command("new_window")]
+#[vmux_manifest::command::command("new_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewWindowRequest;
 
-#[vmux_feature::command::command("close_window")]
+#[vmux_manifest::command::command("close_window")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseFocusedWindowRequest;
 
-#[vmux_feature::command::command("toggle_fullscreen")]
+#[vmux_manifest::command::command("toggle_fullscreen")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleFullscreenRequest;
 

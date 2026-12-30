@@ -15,7 +15,7 @@ mod platform;
 pub mod ui;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

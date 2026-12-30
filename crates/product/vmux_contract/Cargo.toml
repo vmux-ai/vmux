@@ -17,12 +17,12 @@ product = ["contracts", "vmux_api/product"]
 ui = ["contracts", "vmux_ecs/ui"]
 store = ["dep:vmux_store"]
 flex = ["dep:vmux_flex"]
-settings = ["dep:vmux_feature"]
+settings = ["dep:vmux_manifest"]
 workflow = ["ui", "settings", "dep:vmux_workflow", "vmux_workflow/host"]
 headless-host = [
     "contracts",
     "store",
-    "dep:vmux_feature",
+    "dep:vmux_manifest",
     "dep:vmux_profile",
     "dep:vmux_transport",
     "vmux_transport/service",
@@ -55,7 +55,7 @@ url = { workspace = true, optional = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["bevy"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"], optional = true }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"], optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", default-features = false, features = ["webview"], optional = true }

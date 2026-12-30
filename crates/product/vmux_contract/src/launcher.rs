@@ -3,7 +3,7 @@ use bevy_ecs::prelude::Entity;
 use bevy_ecs::prelude::{Component, Message};
 use vmux_api::session::{RemoteAgent, RemoteSession};
 #[cfg(feature = "headless-host")]
-pub use vmux_feature::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
+pub use vmux_manifest::{CommandBarContribution, CommandBarQueryChanged, ContributionActivated};
 
 #[derive(Component, Message, Clone, Default, PartialEq)]
 pub struct Roster {

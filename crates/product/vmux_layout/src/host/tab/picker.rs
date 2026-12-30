@@ -6,7 +6,7 @@ use vmux_contract::{CommandBarContribution, CommandBarQueryChanged, Contribution
 #[cfg(test)]
 use vmux_ecs::Active;
 use vmux_ecs::{ActivateRequest, CommandSet, LastActivatedAt};
-use vmux_feature::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
+use vmux_manifest::command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ui::i18n::Locale;
 
 use crate::pane::LeafPane;

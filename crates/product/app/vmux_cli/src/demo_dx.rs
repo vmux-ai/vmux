@@ -305,7 +305,7 @@ mod tests {
             TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_dx::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             DxPlugin,
             DemoDxPlugin,
         ));

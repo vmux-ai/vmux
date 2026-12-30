@@ -9,7 +9,7 @@ use std::path::Path;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_contract::{Url, VisitCount};
 use vmux_ecs::{LastActivatedAt, LastVisitedAt, PageMetadata, UnixMillis};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_path::DirectoryEntries;
 
 pub(super) struct WorkSnapshotPlugin;

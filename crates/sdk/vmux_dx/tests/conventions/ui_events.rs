@@ -3,7 +3,7 @@ use std::fs;
 
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall};
-use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
 
 use super::{Workspace, walk};
 

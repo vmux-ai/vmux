@@ -14,10 +14,10 @@ use bevy_window::prelude::Window;
 use vmux_cef::prelude::HostWindow;
 pub use vmux_contract::layout::LayoutHidden;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_feature::command::CommandMessagePlugin;
-#[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::command::CommandMessagePlugin;
+#[cfg(test)]
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_ui::motion::Motion;
 
 use super::command::LayoutRequestSet;
@@ -29,7 +29,7 @@ struct LayoutAnimation;
 impl Plugin for TogglePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             DeadlinePlugin::<LayoutAnimation>::default(),
             crate::zen_peek::ZenPeekPlugin,
@@ -60,11 +60,11 @@ impl Plugin for TogglePlugin {
     }
 }
 
-#[vmux_feature::command::command("toggle_layout")]
+#[vmux_manifest::command::command("toggle_layout")]
 #[derive(Message)]
 struct ToggleLayoutRequest;
 
-#[vmux_feature::command::command("toggle_url_bar")]
+#[vmux_manifest::command::command("toggle_url_bar")]
 #[derive(Message)]
 struct ToggleUrlBarRequest;
 

@@ -4,7 +4,7 @@ use std::io::Cursor;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::TimePlugin;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_session::provider::ProviderPlugin;
 
 use super::*;

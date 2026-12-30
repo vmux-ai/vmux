@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::manifest::{
-    CompositionPlugin, FeatureDeclaration, FeatureManifest, FeaturePlugin, Profile, Registry,
+    CompositionPlugin, FeatureDeclaration, FeatureManifest, ManifestPlugin, Profile, Registry,
 };
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -23,10 +23,10 @@ fn main() {
                 permissions: vec!["data.write".into()],
                 ..Default::default()
             }),
-            FeaturePlugin::<StorageFeature>::from_manifest(
+            ManifestPlugin::<StorageFeature>::from_manifest(
                 FeatureManifest::try_parse(StorageFeature::SOURCE).unwrap(),
             ),
-            FeaturePlugin::<NotesFeature>::from_manifest(
+            ManifestPlugin::<NotesFeature>::from_manifest(
                 FeatureManifest::try_parse(NotesFeature::SOURCE).unwrap(),
             ),
             ExternalFeatureExamplePlugin,
@@ -65,7 +65,7 @@ fn ExternalFeatureView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "FeaturePlugin & CompositionPlugin" }
+                h1 { class: "text-xl font-semibold tracking-tight", "ManifestPlugin & CompositionPlugin" }
                 p { class: "text-xs text-zinc-400",
                     "Inspects manifests validated at startup under Profile(target=\"{state.profile_target}\") and tests candidate RON manifests live."
                 }

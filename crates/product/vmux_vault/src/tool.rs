@@ -4,7 +4,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_contract::AgentOpenBeside;
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::ServiceRequest;
 
@@ -16,7 +16,7 @@ pub struct VaultToolPlugin;
 impl Plugin for VaultToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<VaultStatusTool>::default(),
             ToolInputPlugin::<OpenVaultTool>::default(),
         ))

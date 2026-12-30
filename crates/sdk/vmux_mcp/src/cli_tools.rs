@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation, CliOutcome};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use vmux_tool::storage::ReadSpec;
 use vmux_tool::{Store, ToolRuntimePlugin, ToolsManifest};
@@ -28,7 +28,7 @@ impl Plugin for ToolCliPlugin {
             crate::McpRegistryPlugin,
         ))
         .add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             mcp_dispatch::McpDispatchPlugin,
             status::StatusCliPlugin,
             commands::CommandCliPlugin,

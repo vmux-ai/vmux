@@ -7,7 +7,7 @@ use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveTabParam, LayoutFocus, Stack};
 use vmux_contract::layout::surface::{Browser, StackSurface};
 use vmux_ecs::{CommandSet, PageMetadata};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandBarContextSnapshot, CommandBarWorkspaceSnapshot, ResolvedLocale,
 };
 use vmux_ui::i18n::{Locale, TranslationValue};

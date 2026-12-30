@@ -13,11 +13,11 @@ use vmux_ecs::{
     CollectionView, PageOpenSet, UiEvent, UiIpcEventPlugin, UiPageReady, UiState, UiStatePlugin,
     UiStateWrite,
 };
-use vmux_feature::command::{
+use vmux_i18n::Locale;
+use vmux_manifest::command::{
     CommandBindingPlugin, CommandDefinition, CommandDispatch, KeyContext, Keymap, ResolvedLocale,
 };
-use vmux_feature::manifest::FeaturePlugin;
-use vmux_i18n::Locale;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::overrides::ShortcutOverridesDocument;
 use crate::{
@@ -40,7 +40,7 @@ pub struct ShortcutPlugin;
 
 impl Plugin for ShortcutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::ShortcutPage::plugin());
         app.add_plugins((
@@ -100,7 +100,7 @@ pub(super) struct RebindCapture(pub(super) Option<ShortcutRebindTarget>);
 )]
 struct Shortcuts;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct OpenShortcutsBinding;
 
 fn issue_open_shortcuts(

@@ -46,7 +46,7 @@ fn build_inspector_app() -> App {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         TestCorePlugins,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         JobsPlugin,
         InspectProbePlugin,
         InspectorPlugin,
@@ -645,7 +645,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
             bevy_app::TaskPoolPlugin::default(),
             TestCorePlugins,
             JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             InspectProbePlugin,
             super::service_bridge::ServiceInspectPlugin,
             super::socket_bridge::SocketInspectPlugin,

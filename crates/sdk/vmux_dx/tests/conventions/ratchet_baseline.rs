@@ -87,14 +87,14 @@ pub(super) fn evaluate_counts_baseline_growth(
     current: &BTreeMap<String, usize>,
     base: &BTreeMap<String, usize>,
 ) -> Vec<String> {
-    ratchet::evaluate_count_baseline_growth(current, base, false)
+    ratchet::evaluate_count_baseline_growth(current, base, true)
 }
 
 pub(super) fn evaluate_set_baseline_growth(
     current: &BTreeSet<String>,
     base: &BTreeSet<String>,
 ) -> Vec<String> {
-    ratchet::evaluate_set_baseline_growth(current, base, false)
+    ratchet::evaluate_set_baseline_growth(current, base, true)
 }
 
 pub(super) fn load_base_file(root: &Path, rel: &str) -> Option<String> {

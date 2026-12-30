@@ -162,7 +162,7 @@ mod tests {
     use std::ptr;
 
     use super::*;
-    use crate::{FeaturePageBinding, ValidPageBinding};
+    use crate::{PageBinding, ValidPageBinding};
 
     struct Feature;
 
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn cached_metadata_preserves_logical_aliases_permissions_and_placement_behavior() {
-        let binding = FeaturePageBinding {
+        let binding = PageBinding {
             declaration: Feature::MANIFEST,
             selector: Some("main"),
         };

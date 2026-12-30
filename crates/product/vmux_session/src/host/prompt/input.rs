@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 pub use vmux_contract::session::surface::RecoverPrompt;
 use vmux_ecs::TextDraft;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 use vmux_transport::ServiceRequest;
 

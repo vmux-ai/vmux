@@ -4,8 +4,8 @@ use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
-use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::command::CommandMessagePlugin;
 use vmux_store::Save;
 
 use crate::host::command::LayoutRequestSet;
@@ -61,7 +61,7 @@ pub struct TabLayoutPreset {
     pub preset: PaneLayoutPreset,
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "layout_even_horizontal" => Self { preset: PaneLayoutPreset::EvenHorizontal },
     "layout_even_vertical" => Self { preset: PaneLayoutPreset::EvenVertical },
     "layout_main_horizontal" => Self { preset: PaneLayoutPreset::MainHorizontal },
@@ -73,7 +73,7 @@ pub struct ApplyLayoutPresetRequest {
     pub preset: PaneLayoutPreset,
 }
 
-#[vmux_feature::command::command("next_layout")]
+#[vmux_manifest::command::command("next_layout")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NextLayoutPresetRequest;
 

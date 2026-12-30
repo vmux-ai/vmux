@@ -13,8 +13,8 @@ use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::{
     BevyError, EcsResult, ErrorHandlerPlugin, FallbackErrorHandler, PageMetadata, UiEvent, UiState,
 };
-use vmux_feature::settings::SettingsSection;
 use vmux_layout::event::TabCreateRequest;
+use vmux_manifest::settings::SettingsSection;
 use vmux_setting::event::SettingsRequest;
 use vmux_setting::{SettingPlugin, SettingsDocument};
 use vmux_shortcut::PendingPrefix;

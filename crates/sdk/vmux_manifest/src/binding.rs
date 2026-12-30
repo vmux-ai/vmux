@@ -68,12 +68,12 @@ impl fmt::Display for BindingError {
 
 impl Error for BindingError {}
 
-pub struct FeaturePageBinding<M> {
+pub struct PageBinding<M> {
     pub declaration: FeatureDeclaration<M>,
     pub selector: Option<&'static str>,
 }
 
-impl<M> From<(FeatureDeclaration<M>, Option<&'static str>)> for FeaturePageBinding<M> {
+impl<M> From<(FeatureDeclaration<M>, Option<&'static str>)> for PageBinding<M> {
     fn from((declaration, selector): (FeatureDeclaration<M>, Option<&'static str>)) -> Self {
         Self {
             declaration,
@@ -82,10 +82,10 @@ impl<M> From<(FeatureDeclaration<M>, Option<&'static str>)> for FeaturePageBindi
     }
 }
 
-impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static Page {
+impl<M: 'static> TryFrom<&PageBinding<M>> for &'static Page {
     type Error = BindingError;
 
-    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
+    fn try_from(binding: &PageBinding<M>) -> Result<Self, Self::Error> {
         let manifest = binding.declaration.manifest();
         let Some(selector) = binding.selector else {
             return manifest.pages.first().ok_or(BindingError::NoPages {
@@ -114,10 +114,10 @@ impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static Page {
 
 pub struct ValidPageBinding;
 
-impl<M: 'static> TryFrom<(&FeaturePageBinding<M>, &[&str])> for ValidPageBinding {
+impl<M: 'static> TryFrom<(&PageBinding<M>, &[&str])> for ValidPageBinding {
     type Error = BindingError;
 
-    fn try_from((binding, states): (&FeaturePageBinding<M>, &[&str])) -> Result<Self, Self::Error> {
+    fn try_from((binding, states): (&PageBinding<M>, &[&str])) -> Result<Self, Self::Error> {
         let page = <&'static Page>::try_from(binding)?;
         for state in states {
             if !page
@@ -135,10 +135,10 @@ impl<M: 'static> TryFrom<(&FeaturePageBinding<M>, &[&str])> for ValidPageBinding
     }
 }
 
-impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static [&'static str] {
+impl<M: 'static> TryFrom<&PageBinding<M>> for &'static [&'static str] {
     type Error = BindingError;
 
-    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
+    fn try_from(binding: &PageBinding<M>) -> Result<Self, Self::Error> {
         Ok(
             ResolvedPageRef::from((TypeId::of::<M>(), <&'static Page>::try_from(binding)?))
                 .0
@@ -148,10 +148,10 @@ impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static [&'static str] {
 }
 
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static PageManifest {
+impl<M: 'static> TryFrom<&PageBinding<M>> for &'static PageManifest {
     type Error = BindingError;
 
-    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
+    fn try_from(binding: &PageBinding<M>) -> Result<Self, Self::Error> {
         let resolved =
             ResolvedPageRef::from((TypeId::of::<M>(), <&'static Page>::try_from(binding)?)).0;
         match resolved
@@ -227,13 +227,13 @@ pub struct RegisteredCommandBinding {
 }
 
 #[cfg(feature = "ecs")]
-pub struct FeatureBindingPlugin {
+pub struct BindingPlugin {
     pages: Vec<PageBindingRegistration>,
     commands: Vec<CommandBindingRegistration>,
 }
 
 #[cfg(feature = "ecs")]
-impl FeatureBindingPlugin {
+impl BindingPlugin {
     pub fn page(registration: PageBindingRegistration) -> Self {
         Self {
             pages: vec![registration],
@@ -257,7 +257,7 @@ impl FeatureBindingPlugin {
 }
 
 #[cfg(feature = "ecs")]
-impl bevy_app::Plugin for FeatureBindingPlugin {
+impl bevy_app::Plugin for BindingPlugin {
     fn is_unique(&self) -> bool {
         false
     }
@@ -343,7 +343,7 @@ mod tests {
 
     #[test]
     fn selectors_share_cached_declarations_and_refuse_missing_ambiguous_or_unpermitted_bindings() {
-        let binding = FeaturePageBinding {
+        let binding = PageBinding {
             declaration: Feature::MANIFEST,
             selector: Some("detail"),
         };
@@ -354,14 +354,14 @@ mod tests {
         ));
         assert!(ValidPageBinding::try_from((&binding, &["Allowed"][..])).is_err());
         assert!(
-            <&'static Page>::try_from(&FeaturePageBinding {
+            <&'static Page>::try_from(&PageBinding {
                 declaration: Feature::MANIFEST,
                 selector: Some("missing"),
             })
             .is_err()
         );
         assert!(
-            <&'static Page>::try_from(&FeaturePageBinding {
+            <&'static Page>::try_from(&PageBinding {
                 declaration: Ambiguous::MANIFEST,
                 selector: Some("main"),
             })

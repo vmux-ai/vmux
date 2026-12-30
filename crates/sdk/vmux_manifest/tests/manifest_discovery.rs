@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use serde::Deserialize;
-use vmux_feature::cli::CliProviders;
-use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
+use vmux_manifest::cli::CliProviders;
+use vmux_manifest::manifest::{FeatureManifest, ManifestLocation};
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct SectionConfig {

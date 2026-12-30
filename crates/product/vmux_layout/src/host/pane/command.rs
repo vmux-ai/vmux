@@ -1,16 +1,16 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 pub struct PaneCommandPlugin;
 
 impl Plugin for PaneCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 OpenRequest::COMMAND_MESSAGE,
@@ -41,7 +41,7 @@ pub enum PaneArrangement {
     MirrorVertical,
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     direction = {
         "open_in_pane_top" => PaneDirection::Top,
         "open_in_pane_right" => PaneDirection::Right,
@@ -59,11 +59,11 @@ pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_feature::command::command("close_pane")]
+#[vmux_manifest::command::command("close_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "toggle_pane" => Self { direction: None, last: false },
     "select_pane_left" => Self { direction: Some(PaneDirection::Left), last: false },
     "select_pane_right" => Self { direction: Some(PaneDirection::Right), last: false },
@@ -87,7 +87,7 @@ impl FocusRequest {
     }
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "swap_pane_prev" => Self(PaneArrangement::SwapPrevious),
     "swap_pane_next" => Self(PaneArrangement::SwapNext),
     "rotate_forward" => Self(PaneArrangement::RotateForward),
@@ -99,7 +99,7 @@ impl FocusRequest {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArrangeRequest(pub PaneArrangement);
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "equalize_pane_size" => Self { direction: None },
     "resize_pane_left" => Self { direction: Some(PaneDirection::Left) },
     "resize_pane_right" => Self { direction: Some(PaneDirection::Right) },
@@ -111,6 +111,6 @@ pub struct ResizeRequest {
     pub direction: Option<PaneDirection>,
 }
 
-#[vmux_feature::command::command("zoom_pane")]
+#[vmux_manifest::command::command("zoom_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ToggleZoomRequest;
