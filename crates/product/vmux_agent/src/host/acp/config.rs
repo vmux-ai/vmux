@@ -36,7 +36,7 @@ impl Plugin for ConfigPlugin {
             surface::SurfacePlugin,
             CascadeRemovePlugin::<AcpSessionConfigState, AppliedPreference>::default(),
         ))
-        .add_observer(despawn_pending_config);
+        .add_observer(despawn_pending);
         app.add_message::<AgentRequestInput>()
             .add_message::<ServiceRequest>()
             .add_message::<SessionConfigSelectRequest>()
@@ -355,7 +355,7 @@ fn remember_mode_lists(
     }
 }
 
-fn despawn_pending_config(
+fn despawn_pending(
     removed: On<Remove<AcpSessionConfigState>>,
     pending: Query<
         (Entity, &ChildOf),
