@@ -12,7 +12,6 @@ use std::process::Command;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-#[cfg(any(feature = "development", test))]
 use super::ExitStatusSignal;
 #[cfg(test)]
 use super::SignalTracked;
@@ -156,7 +155,6 @@ impl From<&mut Command> for ProcessGroupConfigured {
     }
 }
 
-#[cfg(any(feature = "development", test))]
 impl From<ExitStatus> for ExitStatusSignal {
     fn from(status: ExitStatus) -> Self {
         Self(status.signal())

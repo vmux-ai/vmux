@@ -11,7 +11,6 @@ use std::thread;
 #[cfg(feature = "development")]
 use std::time::Duration;
 
-#[cfg(any(feature = "development", test))]
 use super::ExitStatusSignal;
 #[cfg(test)]
 use super::SignalTracked;
@@ -121,7 +120,6 @@ impl From<&mut Command> for ProcessGroupConfigured {
     }
 }
 
-#[cfg(any(feature = "development", test))]
 impl From<ExitStatus> for ExitStatusSignal {
     fn from(_status: ExitStatus) -> Self {
         Self(None)

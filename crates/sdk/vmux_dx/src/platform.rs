@@ -81,7 +81,6 @@ pub(crate) struct SymlinkLoopError(pub(crate) bool);
 
 pub struct ProcessGroupConfigured(pub ());
 
-#[cfg(any(feature = "development", test))]
 pub(crate) struct ExitStatusSignal(pub(crate) Option<i32>);
 
 pub(crate) struct ChildExited(pub(crate) bool);
