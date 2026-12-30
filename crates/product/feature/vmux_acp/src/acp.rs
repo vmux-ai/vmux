@@ -95,17 +95,17 @@ pub struct AcpSessions {
     agent_infos: SpawnSender<AcpSessionAgentInfo>,
     config_states: SpawnSender<AcpSessionConfigQuery>,
     statuses: SpawnSender<AcpSessionStatusQuery>,
-    lists: SpawnSender<ListAcpSessions>,
+    pub(crate) lists: SpawnSender<ListAcpSessions>,
     lookups: SpawnSender<FindAcpSession>,
     rebinds: SpawnSender<RebindAcpSession>,
     closes: SpawnSender<CloseAcpSession>,
 }
 
 #[derive(Component)]
-struct AcpSessionRuntime(Handle);
+pub(crate) struct AcpSessionRuntime(pub(crate) Handle);
 
 #[derive(Component)]
-struct AcpSessionWake(Waker);
+pub(crate) struct AcpSessionWake(pub(crate) Waker);
 
 #[derive(Component)]
 struct SpawnAcpSession {
@@ -193,8 +193,8 @@ struct AcpSessionStatusQuery {
 }
 
 #[derive(Component)]
-struct ListAcpSessions {
-    response: Option<oneshot::Sender<Vec<RemoteSession>>>,
+pub(crate) struct ListAcpSessions {
+    pub(crate) response: Option<oneshot::Sender<Vec<RemoteSession>>>,
 }
 
 #[derive(Component)]
@@ -295,14 +295,14 @@ fn spawn(
                 AcpProjectionSenders::open_with_waker(wake.0.clone());
             let (stream_tx, _) = broadcast::channel(256);
             let cwd = std::mem::take(&mut request.cwd);
-            let shared = Arc::new(AcpShared::with_projection(
+            let shared = Arc::new(AcpShared::from((
                 request.sid.clone(),
                 cwd.clone(),
                 request.anchor,
                 stream_tx,
                 request.processes.clone(),
                 projection,
-            ));
+            )));
             let replay_pending = request.resume.is_some();
             let env = std::mem::take(&mut request.env);
             let mcp_servers = std::mem::take(&mut request.mcp_servers);

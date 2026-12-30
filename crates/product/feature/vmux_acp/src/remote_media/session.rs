@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use tokio::sync::oneshot;
 use vmux_api::protocol::{SharedFailure, SharedResponse};
 use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
@@ -10,9 +11,10 @@ use super::{
     Approve, Attach, Cancel, CollectPhase, HomeIo, InputIo, LookupIo, Media, MediaPhase, Prompt,
     PromptPhase, Sessions, SessionsIo, SubmitPhase,
 };
+use crate::acp::ListAcpSessions;
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
 
 pub(super) struct SessionPlugin;
 
@@ -69,9 +71,19 @@ fn submit_simple(
         if sessions {
             let native = commands
                 .spawn((
-                    Output::spawn(loan, accepted, async move {
-                        sessions_api.remote_sessions().await
-                    }),
+                    RemoteNativeTask::from((loan, accepted, async move {
+                        let (response, receiver) = oneshot::channel();
+                        if sessions_api
+                            .lists
+                            .send(ListAcpSessions {
+                                response: Some(response),
+                            })
+                            .is_err()
+                        {
+                            return Vec::new();
+                        }
+                        receiver.await.unwrap_or_default()
+                    })),
                     OperationTarget::new(entity),
                 ))
                 .id();
@@ -84,9 +96,9 @@ fn submit_simple(
             let sid = sid.0.clone();
             let native = commands
                 .spawn((
-                    Output::spawn(loan, accepted, async move {
+                    RemoteNativeTask::from((loan, accepted, async move {
                         sessions_api.remote_session(sid).await
-                    }),
+                    })),
                     OperationTarget::new(entity),
                 ))
                 .id();
@@ -99,11 +111,9 @@ fn submit_simple(
             let sid = sid.0.clone();
             let native = commands
                 .spawn((
-                    Output::spawn(
-                        loan,
-                        accepted,
-                        async move { sessions_api.cancel(sid).await },
-                    ),
+                    RemoteNativeTask::from((loan, accepted, async move {
+                        sessions_api.cancel(sid).await
+                    })),
                     OperationTarget::new(entity),
                 ))
                 .id();
@@ -118,9 +128,9 @@ fn submit_simple(
             let decision = approve.decision;
             let native = commands
                 .spawn((
-                    Output::spawn(loan, accepted, async move {
+                    RemoteNativeTask::from((loan, accepted, async move {
                         sessions_api.approve(sid, call_id, decision).await
-                    }),
+                    })),
                     OperationTarget::new(entity),
                 ))
                 .id();

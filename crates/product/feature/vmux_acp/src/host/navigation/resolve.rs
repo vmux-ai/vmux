@@ -457,12 +457,12 @@ fn select_session_agent(
             continue;
         }
         let has_history = transcripts.read(open.session, |t| !t.messages.is_empty());
-        let resume = AcpResume::for_agent(
-            &agent_id,
+        let resume = AcpResume::from((
+            agent_id.as_str(),
             resume.map(|v| v.0.clone()),
             has_history,
             kind.zip(psid),
-        )
+        ))
         .0;
         let agent_name = registry_agent
             .map(|agent| agent.name.trim())

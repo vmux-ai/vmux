@@ -10,11 +10,28 @@ use vmux_transport::ServiceConnected;
 
 #[test]
 fn catalog_command_rejects_package_runners() {
-    assert!(!AcpLaunch::catalog_command_allowed("npx"));
-    assert!(!AcpLaunch::catalog_command_allowed("/usr/local/bin/uvx"));
-    assert!(AcpLaunch::catalog_command_allowed(
-        "/usr/local/bin/custom-acp"
-    ));
+    for command in ["npx", "/usr/local/bin/uvx"] {
+        let config = AcpAgentConfig {
+            id: "test".into(),
+            name: "Test".into(),
+            command: command.into(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+            version: None,
+        };
+        assert!(AcpLaunch::configured_catalog(&config, "").is_err());
+    }
+    let config = AcpAgentConfig {
+        id: "test".into(),
+        name: "Test".into(),
+        command: "/usr/local/bin/custom-acp".into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        cwd: None,
+        version: None,
+    };
+    assert!(AcpLaunch::configured_catalog(&config, "").is_ok());
 }
 
 struct InstallFixture {

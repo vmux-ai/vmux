@@ -1,5 +1,5 @@
 crates/product/app/vmux_cli/src/main.rs|1
-crates/product/feature/vmux_acp/src/acp/transport/terminal.rs|5
+crates/product/feature/vmux_acp/src/acp/transport/terminal.rs|4
 crates/product/feature/vmux_acp/src/approval.rs|4
 crates/product/feature/vmux_acp/src/approval/receipts.rs|3
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|2

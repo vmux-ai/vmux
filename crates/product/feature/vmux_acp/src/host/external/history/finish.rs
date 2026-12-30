@@ -59,7 +59,7 @@ fn finish(
         let mut read = match result {
             Ok(read) => read,
             Err(error) => {
-                let mut read = ReadResult::empty(None);
+                let mut read = ReadResult::from(None);
                 read.history.error = Some(error);
                 read
             }

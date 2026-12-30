@@ -346,16 +346,16 @@ fn cold_sessions(
         let prompt = DeferredAttachmentPrompt { text, attachments };
         let operation = commands
             .spawn((
-                AcpAgentAttachment::new(
+                AcpAgentAttachment::from((
                     (open.session, task.stack),
                     agent.agent_id.clone(),
-                    agent.session_name.as_str(),
+                    agent.session_name.clone(),
                     agent.agent_name.clone(),
                     open.id.0.clone(),
                     cwd,
                     agent.icon.clone(),
                     agent.resume.clone(),
-                ),
+                )),
                 PageNavigation(task.id),
                 prompt,
                 EntityTarget::<PageOpenTask>::new(entity),

@@ -53,16 +53,16 @@ fn acp_attach_gives_profile_agent_and_icon() {
     app.add_systems(Update, attach);
     let session = app.world_mut().spawn(Session).id();
     let stack = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn(AcpAgentAttachment::new(
+    app.world_mut().spawn(AcpAgentAttachment::from((
         (session, stack),
-        "mistral-vibe",
-        "Task",
-        "Mistral Vibe",
-        "sid-1",
+        "mistral-vibe".to_string(),
+        "Task".to_string(),
+        "Mistral Vibe".to_string(),
+        "sid-1".to_string(),
         PathBuf::from("/tmp"),
         Some("https://cdn.example/vibe.svg".to_string()),
         None,
-    ));
+    )));
     app.update();
 
     let world = app.world();
@@ -95,16 +95,16 @@ fn acp_attach_preserves_queued_prompts() {
     let session = app.world_mut().spawn(Session).id();
     app.insert_resource(DeferredPrompt(session));
     let stack = app.world_mut().spawn_empty().id();
-    app.world_mut().spawn(AcpAgentAttachment::new(
+    app.world_mut().spawn(AcpAgentAttachment::from((
         (session, stack),
-        "codex",
-        "Task",
-        "Codex",
-        "sid-1",
+        "codex".to_string(),
+        "Task".to_string(),
+        "Codex".to_string(),
+        "sid-1".to_string(),
         PathBuf::from("/tmp"),
         None,
         None,
-    ));
+    )));
 
     app.update();
 
@@ -125,16 +125,16 @@ fn resumed_attachment_keeps_the_prompt_derived_title() {
     let session = app.world_mut().spawn(Session).id();
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((
-        AcpAgentAttachment::new(
+        AcpAgentAttachment::from((
             (session, stack),
-            "codex",
-            "Stored title",
-            "Codex",
-            "sid-1",
+            "codex".to_string(),
+            "Stored title".to_string(),
+            "Codex".to_string(),
+            "sid-1".to_string(),
             PathBuf::from("/tmp"),
             None,
             Some("resume-1".into()),
-        ),
+        )),
         DeferredAttachmentPrompt {
             text: Some("Investigate the renderer race".into()),
             attachments: Vec::new(),
@@ -174,16 +174,16 @@ fn page_open_finishes_only_after_attachment_succeeds() {
         ))
         .id();
     app.world_mut().spawn((
-        AcpAgentAttachment::new(
+        AcpAgentAttachment::from((
             (session, stack),
-            "codex",
-            "Task",
-            "Codex",
-            "sid-1",
+            "codex".to_string(),
+            "Task".to_string(),
+            "Codex".to_string(),
+            "sid-1".to_string(),
             PathBuf::from("/tmp"),
             None,
             None,
-        ),
+        )),
         EntityTarget::<PageOpenTask>::new(task),
     ));
 
@@ -206,16 +206,16 @@ fn non_inline_attachment_retains_the_previous_surface_until_paint() {
     let stack = app.world_mut().spawn(PageNavigation(navigation)).id();
     let previous = app.world_mut().spawn((Browser, ChildOf(stack))).id();
     app.world_mut().spawn((
-        AcpAgentAttachment::new(
+        AcpAgentAttachment::from((
             (session, stack),
-            "codex",
-            "Task",
-            "Codex",
-            "sid-1",
+            "codex".to_string(),
+            "Task".to_string(),
+            "Codex".to_string(),
+            "sid-1".to_string(),
             PathBuf::from("/tmp"),
             None,
             None,
-        ),
+        )),
         PageNavigation(navigation),
     ));
 
@@ -261,16 +261,16 @@ fn superseded_page_navigation_discards_pending_attachment() {
     let operation = app
         .world_mut()
         .spawn((
-            AcpAgentAttachment::new(
+            AcpAgentAttachment::from((
                 (session, stack),
-                "codex",
-                "Task",
-                "Codex",
-                "sid-1",
+                "codex".to_string(),
+                "Task".to_string(),
+                "Codex".to_string(),
+                "sid-1".to_string(),
                 PathBuf::from("/tmp"),
                 None,
                 None,
-            ),
+            )),
             PageNavigation(stale),
         ))
         .id();
@@ -295,16 +295,16 @@ fn despawned_session_attachment_is_discarded_without_panicking() {
     app.world_mut().entity_mut(session).despawn();
     let operation = app
         .world_mut()
-        .spawn(AcpAgentAttachment::new(
+        .spawn(AcpAgentAttachment::from((
             (session, stack),
-            "codex",
-            "Task",
-            "Codex",
-            "sid-dead",
+            "codex".to_string(),
+            "Task".to_string(),
+            "Codex".to_string(),
+            "sid-dead".to_string(),
             PathBuf::from("/tmp"),
             None,
             None,
-        ))
+        )))
         .id();
 
     app.update();

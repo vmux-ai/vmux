@@ -1,15 +1,18 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use tokio::sync::broadcast;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_process::RuntimeHandle;
 use vmux_transport::service::{RemoteDriverHandle, ServiceProtocolHandle};
 use vmux_transport::{Executor, Register, Wake};
 
+use self::broker::AgentBroker;
 use self::remote::AgentRemoteBridge;
 use self::runtime::AcpService;
+use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake};
 
-mod broker;
+pub(crate) mod broker;
 mod catalog;
 mod connection;
 mod forwarders;
@@ -84,8 +87,26 @@ fn register(
 ) {
     for (entity, executor, wake, processes, _operations, mut protocols, mut remote) in &mut servers
     {
-        let (agent, runtime) =
-            AcpService::new(executor.0.clone(), wake.0.clone(), processes.0.clone());
+        let waker = AcpWake::waker(wake.0.clone());
+        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let runtime = (
+            AcpSessionRuntime(executor.0.clone()),
+            AcpSessionWake(waker),
+            receivers,
+        );
+        let (outbound, _) = broadcast::channel(128);
+        let broker = AgentBroker::new(
+            outbound.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let agent = AcpService {
+            sessions,
+            broker,
+            processes: processes.0.clone(),
+            outbound,
+        };
         protocols.0.push(ServiceProtocolHandle::from(agent.clone()));
         let (driver, inbox) = AgentRemoteBridge::new(agent.sessions.clone(), wake.0.clone());
         remote.0 = Some(RemoteDriverHandle::from(driver));

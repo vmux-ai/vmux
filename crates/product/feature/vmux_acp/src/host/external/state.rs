@@ -102,8 +102,8 @@ pub(super) struct NativeReaders(pub(super) Arc<Mutex<Option<conversation::Proces
 #[derive(Component)]
 pub(super) struct ConversationWatchPaths(pub(super) Vec<PathBuf>);
 
-impl conversation::ReadResult {
-    pub(super) fn empty(cursor: Option<u64>) -> Self {
+impl From<Option<u64>> for conversation::ReadResult {
+    fn from(cursor: Option<u64>) -> Self {
         Self {
             path: None,
             watch_paths: Vec::new(),

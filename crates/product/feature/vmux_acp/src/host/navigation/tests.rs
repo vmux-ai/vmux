@@ -273,8 +273,11 @@ fn opening_session_rebinds_the_ancestor_tab_workspace() {
 
 #[test]
 fn runtime_cleanup_removes_every_transient_component() {
-    let mut world = World::new();
-    let session = world
+    let mut app = App::new();
+    app.add_message::<vmux_ecs::PageOpenRequest>()
+        .add_observer(cleanup);
+    let session = app
+        .world_mut()
         .spawn((
             AcpSessionId("acp-session".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
@@ -300,12 +303,9 @@ fn runtime_cleanup_removes_every_transient_component() {
         ))
         .id();
 
-    world
-        .run_system_once(move |mut commands: Commands| {
-            SessionCommands(&mut commands).cleanup(session);
-        })
-        .unwrap();
-    world.flush();
+    app.world_mut().trigger(Cleanup { entity: session });
+    app.update();
+    let world = app.world();
 
     assert!(world.get::<AcpSessionId>(session).is_none());
     assert!(world.get::<vmux_ecs::ProcessAnchor>(session).is_none());
@@ -353,27 +353,39 @@ fn runtime_cleanup_removes_every_transient_component() {
 #[test]
 fn runtime_detach_preserves_queued_prompts() {
     let mut app = App::new();
-    app.add_plugins(vmux_session::QueuePlugin);
-    let world = app.world_mut();
-    let session = world
+    app.add_plugins(vmux_session::QueuePlugin)
+        .add_message::<SwapStackSession>()
+        .add_systems(Update, swap);
+    app.world_mut().spawn(AgentSettings::default());
+    let session = app
+        .world_mut()
         .spawn((
             Session,
+            SessionId("s1".into()),
+            Name::new("Session"),
+            Cwd(PathBuf::from("/tmp")),
             vmux_contract::session::RunState::default(),
             vmux_contract::session::AgentTurnMeta::default(),
             PromptQueue::default(),
         ))
         .id();
-    world
+    let stack = app
+        .world_mut()
+        .spawn(EntityTarget::<Session>::new(session))
+        .id();
+    app.world_mut()
         .run_system_once(move |mut queues: vmux_contract::session::QueuedPrompts| {
             queues.enqueue(session, "keep me".into(), Vec::new(), false);
         })
         .unwrap();
-    world
-        .run_system_once(move |mut commands: Commands| {
-            SessionCommands(&mut commands).detach(session);
-        })
-        .unwrap();
-    world.flush();
+    app.world_mut().write_message(SwapStackSession {
+        stack,
+        target_agent: "claude".into(),
+        cwd: PathBuf::new(),
+        handoff: None,
+    });
+    app.update();
+    let world = app.world_mut();
 
     let prompt = world
         .run_system_once(move |queues: vmux_contract::session::QueuedPromptReads| {

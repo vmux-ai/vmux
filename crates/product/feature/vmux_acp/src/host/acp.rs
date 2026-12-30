@@ -150,19 +150,15 @@ pub(super) struct AcpLaunch {
 }
 
 impl AcpLaunch {
-    fn catalog_command_allowed(command: &str) -> bool {
-        let name = std::path::Path::new(command)
-            .file_name()
-            .and_then(std::ffi::OsStr::to_str)
-            .unwrap_or(command);
-        !["npx", "npm", "pnpm", "yarn", "bunx", "uvx", "pipx"].contains(&name)
-    }
-
     pub(super) fn configured_catalog(config: &AcpAgentConfig, shell: &str) -> Result<Self, String> {
         if config.command.trim().is_empty() {
             return Err(format!("ACP command is unavailable: {}", config.id));
         }
-        if !Self::catalog_command_allowed(&config.command) {
+        let name = std::path::Path::new(&config.command)
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .unwrap_or(config.command.as_str());
+        if ["npx", "npm", "pnpm", "yarn", "bunx", "uvx", "pipx"].contains(&name) {
             return Err(format!(
                 "ACP catalog does not automatically run package manager commands: {}",
                 config.id

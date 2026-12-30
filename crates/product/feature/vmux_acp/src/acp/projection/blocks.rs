@@ -1,8 +1,12 @@
-use agent_client_protocol::schema::v1::{ContentBlock, PlanEntryStatus, SessionUpdate};
+use agent_client_protocol::schema::v1::{
+    ContentBlock, PlanEntryPriority, PlanEntryStatus, SessionUpdate,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ServiceMessage, SharedEvent};
-use vmux_api::session::{AssistantBlock, Message, PlanStep};
+use vmux_api::session::{
+    AssistantBlock, Message, PlanEntryUpdate, PlanItemPriority, PlanItemStatus, PlanStep,
+};
 use vmux_ecs::Order;
 
 use super::{
@@ -134,15 +138,28 @@ fn apply_plan_update(
         return;
     };
     let mut steps = Vec::with_capacity(plan.entries.len());
+    let mut plan_entries = Vec::with_capacity(plan.entries.len());
     for entry in &plan.entries {
-        let status = match entry.status {
-            PlanEntryStatus::InProgress => "in_progress",
-            PlanEntryStatus::Completed => "completed",
-            _ => "pending",
+        let (status, item_status) = match entry.status {
+            PlanEntryStatus::InProgress => ("in_progress", PlanItemStatus::InProgress),
+            PlanEntryStatus::Completed => ("completed", PlanItemStatus::Completed),
+            _ => ("pending", PlanItemStatus::Pending),
+        };
+        let priority = match entry.priority {
+            PlanEntryPriority::High => Some(PlanItemPriority::High),
+            PlanEntryPriority::Medium => Some(PlanItemPriority::Medium),
+            PlanEntryPriority::Low => Some(PlanItemPriority::Low),
+            _ => None,
         };
         steps.push(PlanStep {
             content: entry.content.clone(),
             status: status.to_string(),
+        });
+        plan_entries.push(PlanEntryUpdate {
+            content: entry.content.clone(),
+            status: item_status,
+            priority,
+            source_item_id: None,
         });
     }
     let latest_user = entries
@@ -197,7 +214,13 @@ fn apply_plan_update(
             ));
         }
     }
-    shared.0.publish_session_plan(plan);
+    shared.0.emit(ServiceMessage::AcpSessionPlanUpdated {
+        sid: shared.0.sid.clone(),
+        generation: shared.0.events.runtime_generation,
+        provider: "acp".to_string(),
+        conversation_id: shared.0.sid.clone(),
+        entries: plan_entries,
+    });
     if !replay.active {
         commands.trigger(EmitTranscriptSnapshot { session });
     }

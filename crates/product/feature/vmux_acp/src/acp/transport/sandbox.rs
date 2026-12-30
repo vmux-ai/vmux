@@ -28,29 +28,31 @@ impl From<SandboxFailure> for String {
     }
 }
 
-impl SandboxFailure {
-    pub(super) fn classify_exit(exit_code: Option<i32>, output: &str) -> Option<Self> {
+impl TryFrom<(Option<i32>, &str)> for SandboxFailure {
+    type Error = ();
+
+    fn try_from((exit_code, output): (Option<i32>, &str)) -> Result<Self, Self::Error> {
         if exit_code == Some(0) {
-            return None;
+            return Err(());
         }
         for raw_line in output.lines() {
             let line = raw_line.trim();
             if line.starts_with("sandbox-exec:") {
-                return Some(Self::ApplyFailed(line.to_string()));
+                return Ok(Self::ApplyFailed(line.to_string()));
             }
         }
         let lower = output.to_ascii_lowercase();
         if matches!(exit_code, Some(64 | 65 | 71))
             && (lower.contains("sandbox-exec") || lower.contains("sandbox_apply"))
         {
-            return Some(Self::ApplyFailed(output.trim().to_string()));
+            return Ok(Self::ApplyFailed(output.trim().to_string()));
         }
         if matches!(exit_code, Some(code) if code != 0)
             && (lower.contains("operation not permitted") || lower.contains("permission denied"))
         {
-            return Some(Self::PolicyDenied(output.trim().to_string()));
+            return Ok(Self::PolicyDenied(output.trim().to_string()));
         }
-        None
+        Err(())
     }
 }
 
@@ -59,12 +61,14 @@ pub(crate) struct TerminalSandbox {
     pub(crate) writable_roots: Vec<PathBuf>,
 }
 
-impl TerminalSandbox {
-    pub(super) fn from_env(session_cwd: &Path) -> Self {
-        Self::new(session_cwd.to_path_buf(), Some(env::temp_dir()))
+impl From<&Path> for TerminalSandbox {
+    fn from(session_cwd: &Path) -> Self {
+        Self::from((session_cwd.to_path_buf(), Some(env::temp_dir())))
     }
+}
 
-    pub(super) fn new(session_cwd: PathBuf, tmpdir: Option<PathBuf>) -> Self {
+impl From<(PathBuf, Option<PathBuf>)> for TerminalSandbox {
+    fn from((session_cwd, tmpdir): (PathBuf, Option<PathBuf>)) -> Self {
         let mut writable_roots = Vec::new();
         for candidate in [Some(session_cwd), tmpdir].into_iter().flatten() {
             let resolved = candidate.canonicalize().unwrap_or(candidate);
@@ -74,14 +78,16 @@ impl TerminalSandbox {
         }
         Self { writable_roots }
     }
+}
 
-    pub(super) fn wrap(
-        &self,
-        command: String,
-        args: Vec<String>,
-    ) -> Result<SandboxWrapped, SandboxFailure> {
-        SandboxWrapped::try_from(TerminalSandboxSpec {
-            writable_roots: &self.writable_roots,
+impl TryFrom<(&TerminalSandbox, String, Vec<String>)> for SandboxWrapped {
+    type Error = SandboxFailure;
+
+    fn try_from(
+        (sandbox, command, args): (&TerminalSandbox, String, Vec<String>),
+    ) -> Result<Self, Self::Error> {
+        Self::try_from(TerminalSandboxSpec {
+            writable_roots: &sandbox.writable_roots,
             command,
             args,
         })
