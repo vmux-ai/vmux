@@ -3,6 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationRetained, OperationState, ToolOperationSet,
 };
@@ -114,7 +115,10 @@ fn observe(
     }
 }
 
-type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
+#[derive(QueryFilter)]
+struct OutcomeFilter<Out: Component> {
+    _outcome: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+}
 
 fn directories(
     requests: Populated<

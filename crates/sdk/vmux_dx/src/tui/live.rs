@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
 
@@ -27,18 +28,19 @@ impl bevy_app::Plugin for HudLivePlugin {
     }
 }
 
-type StepRow = (
-    Entity,
-    Option<&'static Name>,
-    &'static ChildOf,
-    Option<&'static Predecessor>,
-    Option<&'static Predecessors>,
-    Has<Running>,
-    Has<Completed>,
-    Has<PassthroughStep>,
-    Option<&'static OperationState>,
-    Option<&'static StepTiming>,
-);
+#[derive(QueryData)]
+struct StepRow {
+    entity: Entity,
+    name: Option<&'static Name>,
+    parent: &'static ChildOf,
+    predecessor: Option<&'static Predecessor>,
+    predecessors: Option<&'static Predecessors>,
+    running: Has<Running>,
+    completed: Has<Completed>,
+    passthrough: Has<PassthroughStep>,
+    state: Option<&'static OperationState>,
+    timing: Option<&'static StepTiming>,
+}
 
 fn poll_input(
     steps: Query<
@@ -379,12 +381,10 @@ struct FirstActiveRoot(Option<Entity>);
 
 impl From<&Query<'_, '_, StepRow, With<Step>>> for FirstActiveRoot {
     fn from(all_steps: &Query<'_, '_, StepRow, With<Step>>) -> Self {
-        Self(all_steps.iter().find_map(
-            |(_, name, parent, _, _, running, _, passthrough, _, timing)| {
-                (name.is_some() && running && !passthrough && timing.is_some())
-                    .then_some(parent.parent())
-            },
-        ))
+        Self(all_steps.iter().find_map(|row| {
+            (row.name.is_some() && row.running && !row.passthrough && row.timing.is_some())
+                .then_some(row.parent.parent())
+        }))
     }
 }
 
@@ -394,10 +394,10 @@ impl From<(&Query<'_, '_, StepRow, With<Step>>, Entity)> for StepCounts {
     fn from((all_steps, root): (&Query<'_, '_, StepRow, With<Step>>, Entity)) -> Self {
         let mut done = 0usize;
         let mut total = 0usize;
-        for (_, _, parent, _, _, _, completed, _, _, _) in all_steps {
-            if parent.parent() == root {
+        for row in all_steps {
+            if row.parent.parent() == root {
                 total += 1;
-                if completed {
+                if row.completed {
                     done += 1;
                 }
             }
@@ -417,32 +417,34 @@ impl From<(&Query<'_, '_, StepRow, With<Step>>, Option<Entity>)> for OrderedLive
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-        for (entity, name, parent, pred, preds, running, completed, _, state, timing) in all_steps {
-            if parent.parent() != root {
+        for row in all_steps {
+            if row.parent.parent() != root {
                 continue;
             }
-            let (Some(name), Some(state)) = (name, state) else {
+            let (Some(name), Some(state)) = (row.name, row.state) else {
                 continue;
             };
-            let st = match (*state == OperationState::Failed, completed, running) {
+            let st = match (*state == OperationState::Failed, row.completed, row.running) {
                 (true, _, _) => LiveStepState::Failed,
                 (_, true, _) => LiveStepState::Done,
                 (_, _, true) => LiveStepState::Running,
                 _ => LiveStepState::Pending,
             };
-            let dur = timing.map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
-            let detail = running.then(|| live_detail.clone()).flatten();
+            let dur = row
+                .timing
+                .map(|t| t.finished.unwrap_or_else(|| t.started.elapsed()));
+            let detail = row.running.then(|| live_detail.clone()).flatten();
             let mut count = 0usize;
-            for dep in pred
-                .map(|p| p.0)
-                .into_iter()
-                .chain(preds.into_iter().flat_map(|ps| ps.0.iter().copied()))
-            {
-                dependents.entry(dep).or_default().push(entity);
+            for dep in row.predecessor.map(|p| p.0).into_iter().chain(
+                row.predecessors
+                    .into_iter()
+                    .flat_map(|ps| ps.0.iter().copied()),
+            ) {
+                dependents.entry(dep).or_default().push(row.entity);
                 count += 1;
             }
-            indegree.insert(entity, count);
-            rows.insert(entity, (name.as_str().to_string(), st, dur, detail));
+            indegree.insert(row.entity, count);
+            rows.insert(row.entity, (name.as_str().to_string(), st, dur, detail));
         }
         let mut queue: VecDeque<Entity> = indegree
             .iter()

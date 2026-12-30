@@ -122,14 +122,6 @@ impl Default for SideSheetSectionsExpanded {
     }
 }
 
-type SpaceRow<'a> = (
-    Entity,
-    &'a SpaceId,
-    &'a EffectiveStartupDir,
-    &'a EffectiveStartupUrl,
-    &'a SpaceProfile,
-);
-
 #[derive(SystemParam)]
 pub struct FocusedSpace<'w, 's> {
     startup_pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
@@ -153,20 +145,16 @@ pub struct FocusedSpace<'w, 's> {
 }
 
 impl FocusedSpace<'_, '_> {
-    fn selected(&self) -> Option<SpaceRow<'_>> {
+    pub fn entity(&self) -> Option<Entity> {
         let focused = self.focused_window.entity().and_then(|focused_window| {
             self.spaces
                 .iter()
-                .filter(|(entity, _, _, _, _, _, _)| {
-                    self.hierarchy.get(*entity) == Some(focused_window)
-                })
+                .filter(|(entity, ..)| self.hierarchy.get(*entity) == Some(focused_window))
                 .find(|(_, _, _, _, _, current, _)| *current)
                 .or_else(|| {
                     self.spaces
                         .iter()
-                        .filter(|(entity, _, _, _, _, _, _)| {
-                            self.hierarchy.get(*entity) == Some(focused_window)
-                        })
+                        .filter(|(entity, ..)| self.hierarchy.get(*entity) == Some(focused_window))
                         .find(|(_, _, _, _, _, _, active)| *active)
                 })
         });
@@ -175,7 +163,7 @@ impl FocusedSpace<'_, '_> {
                 if self
                     .spaces
                     .iter()
-                    .any(|(space, _, _, _, _, _, _)| self.hierarchy.get(space).is_some())
+                    .any(|(space, ..)| self.hierarchy.get(space).is_some())
                 {
                     return None;
                 }
@@ -189,38 +177,33 @@ impl FocusedSpace<'_, '_> {
                     })
                     .or_else(|| self.spaces.iter().next())
             })
-            .map(|(entity, id, startup_dir, startup_url, profile, _, _)| {
-                (entity, id, startup_dir, startup_url, profile)
-            })
+            .map(|(entity, ..)| entity)
     }
 
     pub fn get(&self) -> Option<(Entity, Option<PathBuf>)> {
-        self.selected()
-            .map(|(entity, _, startup_dir, _, _)| (entity, startup_dir.0.clone()))
-    }
-
-    pub fn entity(&self) -> Option<Entity> {
-        self.selected().map(|(entity, _, _, _, _)| entity)
+        let entity = self.entity()?;
+        let (_, _, startup_dir, ..) = self.spaces.get(entity).ok()?;
+        Some((entity, startup_dir.0.clone()))
     }
 
     pub fn id(&self) -> Option<&str> {
-        self.selected().map(|(_, id, _, _, _)| id.0.as_str())
+        let (_, id, ..) = self.spaces.get(self.entity()?).ok()?;
+        Some(id.0.as_str())
     }
 
     pub fn profile(&self) -> Option<&str> {
-        self.selected()
-            .map(|(_, _, _, _, profile)| profile.name.as_str())
+        let (_, _, _, _, profile, ..) = self.spaces.get(self.entity()?).ok()?;
+        Some(profile.name.as_str())
     }
 
     pub fn startup_dir(&self) -> Option<&Path> {
-        self.selected()
-            .and_then(|(_, _, startup_dir, _, _)| startup_dir.0.as_deref())
+        let (_, _, startup_dir, ..) = self.spaces.get(self.entity()?).ok()?;
+        startup_dir.0.as_deref()
     }
 
     pub fn startup_url(&self) -> Option<&str> {
-        self.selected()
-            .map(|(_, _, _, startup_url, _)| startup_url.0.as_str())
-            .filter(|url| !url.is_empty())
+        let (_, _, _, startup_url, ..) = self.spaces.get(self.entity()?).ok()?;
+        Some(startup_url.0.as_str()).filter(|url| !url.is_empty())
     }
 
     pub fn resolved_startup_url(&self) -> String {

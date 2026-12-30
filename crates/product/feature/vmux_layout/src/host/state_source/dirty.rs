@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_window::prelude::*;
 use vmux_api::bookmark::SmartBookmarkFolder;
 use vmux_cef::prelude::HostWindow;
@@ -55,39 +56,48 @@ impl Plugin for DirtyPlugin {
     }
 }
 
-type PageProjectionChanged = Or<(
-    Changed<Current>,
-    Changed<PageMetadata>,
-    Changed<PageIdentity>,
-    Changed<NavigationState>,
-    Changed<HostHistory>,
-    Changed<Loading>,
-    Changed<DiffSource>,
-    Changed<AgentDoneUnseen>,
-)>;
+#[derive(QueryFilter)]
+struct PageProjectionChanged {
+    _changed: Or<(
+        Changed<Current>,
+        Changed<PageMetadata>,
+        Changed<PageIdentity>,
+        Changed<NavigationState>,
+        Changed<HostHistory>,
+        Changed<Loading>,
+        Changed<DiffSource>,
+        Changed<AgentDoneUnseen>,
+    )>,
+}
 
-type LayoutProjectionChanged = Or<(
-    Changed<ChildOf>,
-    Changed<Children>,
-    Changed<LastActivatedAt>,
-    Changed<Open>,
-    Changed<SideSheetPosition>,
-    Changed<SideSheetCardCollapsed>,
-    Changed<Tab>,
-    Changed<HostWindow>,
-    Changed<SpaceId>,
-    Changed<SideSheetSectionsExpanded>,
-)>;
+#[derive(QueryFilter)]
+struct LayoutProjectionChanged {
+    _changed: Or<(
+        Changed<ChildOf>,
+        Changed<Children>,
+        Changed<LastActivatedAt>,
+        Changed<Open>,
+        Changed<SideSheetPosition>,
+        Changed<SideSheetCardCollapsed>,
+        Changed<Tab>,
+        Changed<HostWindow>,
+        Changed<SpaceId>,
+        Changed<SideSheetSectionsExpanded>,
+    )>,
+}
 
-type LayoutGeometryChanged = Or<(
-    Changed<Node>,
-    Changed<Open>,
-    Changed<SideSheetPosition>,
-    Changed<HostWindow>,
-    Changed<LayoutHidden>,
-    Changed<UrlBarHidden>,
-    Changed<ZenPeek>,
-)>;
+#[derive(QueryFilter)]
+struct LayoutGeometryChanged {
+    _changed: Or<(
+        Changed<Node>,
+        Changed<Open>,
+        Changed<SideSheetPosition>,
+        Changed<HostWindow>,
+        Changed<LayoutHidden>,
+        Changed<UrlBarHidden>,
+        Changed<ZenPeek>,
+    )>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct WindowGeometryState {
@@ -112,40 +122,46 @@ struct WindowGeometryReceipt(WindowGeometryState);
 #[derive(Component)]
 struct WindowFocusReceipt(Option<Entity>);
 
-type LayoutMarkerChanged = Or<(
-    Changed<Browser>,
-    Changed<Header>,
-    Changed<LayoutCef>,
-    Changed<PageReady>,
-    Changed<UiIpcReady>,
-    Changed<SideSheet>,
-    Changed<VmuxWindow>,
-    Changed<Stack>,
-    Changed<Pane>,
-    Changed<PaneSplit>,
-    Changed<Zoomed>,
-    Changed<Space>,
-    Changed<CurrentSpace>,
-    Changed<Active>,
-    Or<(
-        Changed<LayoutHidden>,
-        Changed<UrlBarHidden>,
-        Changed<ZenPeek>,
-        Changed<Retiring>,
-        Changed<SynchronizePanes>,
+#[derive(QueryFilter)]
+struct LayoutMarkerChanged {
+    _changed: Or<(
+        Changed<Browser>,
+        Changed<Header>,
+        Changed<LayoutCef>,
+        Changed<PageReady>,
+        Changed<UiIpcReady>,
+        Changed<SideSheet>,
+        Changed<VmuxWindow>,
+        Changed<Stack>,
+        Changed<Pane>,
+        Changed<PaneSplit>,
+        Changed<Zoomed>,
+        Changed<Space>,
+        Changed<CurrentSpace>,
+        Changed<Active>,
+        Or<(
+            Changed<LayoutHidden>,
+            Changed<UrlBarHidden>,
+            Changed<ZenPeek>,
+            Changed<Retiring>,
+            Changed<SynchronizePanes>,
+        )>,
     )>,
-)>;
+}
 
-type BookmarkProjectionChanged = Or<(
-    Changed<Uuid>,
-    Changed<BookmarkOrder>,
-    Changed<Bookmark>,
-    Changed<Pin>,
-    Changed<Folder>,
-    Changed<Name>,
-    Changed<Collapsed>,
-    Changed<SmartBookmarkFolder>,
-)>;
+#[derive(QueryFilter)]
+struct BookmarkProjectionChanged {
+    _changed: Or<(
+        Changed<Uuid>,
+        Changed<BookmarkOrder>,
+        Changed<Bookmark>,
+        Changed<Pin>,
+        Changed<Folder>,
+        Changed<Name>,
+        Changed<Collapsed>,
+        Changed<SmartBookmarkFolder>,
+    )>,
+}
 
 fn detect_window_shell_removals(
     mut header: RemovedComponents<Header>,

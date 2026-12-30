@@ -1,6 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, OperationState};
 
@@ -153,14 +153,15 @@ pub(crate) struct Planned;
 #[derive(Component)]
 pub(crate) struct AutoBuild;
 
-pub(super) type PlanRow = (
-    Entity,
-    &'static CliInvocation,
-    Option<&'static workspace::Dispatch>,
-    &'static Storage,
-    Has<AutoBuild>,
-    &'static Tail,
-);
+#[derive(QueryData)]
+pub(super) struct PlanRow {
+    pub(super) entity: Entity,
+    pub(super) invocation: &'static CliInvocation,
+    pub(super) dispatch: Option<&'static workspace::Dispatch>,
+    pub(super) storage: &'static Storage,
+    pub(super) auto_build: Has<AutoBuild>,
+    pub(super) tail: &'static Tail,
+}
 
 #[derive(QueryFilter)]
 pub(super) struct PlanFilter {

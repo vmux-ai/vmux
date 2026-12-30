@@ -3,8 +3,8 @@ pub use systems::{InfinitePageFetchFn, InfiniteQueryPlugin};
 pub use types::{
     FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
     InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePageOutput, InfinitePages,
-    InfinitePagesView, InfiniteQueryClient, InfiniteQueryKey, InfiniteQuerySubscription,
-    InfiniteRetryAt, RetryInfinitePage,
+    InfiniteQueryClient, InfiniteQueryKey, InfiniteQuerySubscription, InfiniteRetryAt,
+    RetryInfinitePage,
 };
 
 mod collect;

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentImage, ProcessId};
@@ -34,7 +35,11 @@ pub struct CliToolCompleted {
 #[derive(Component, Clone, Debug)]
 pub struct CliRenderedOutput(pub Result<String, String>);
 
-pub type CompletedCliTool = (Added<CliToolCompleted>, Without<CliRenderedOutput>);
+#[derive(QueryFilter)]
+pub struct CompletedCliTool {
+    _completed: Added<CliToolCompleted>,
+    _unrendered: Without<CliRenderedOutput>,
+}
 
 #[derive(SystemParam)]
 pub struct CliResponder<'w, 's> {

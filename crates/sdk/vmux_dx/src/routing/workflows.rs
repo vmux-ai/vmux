@@ -71,33 +71,33 @@ fn plan_run(
     checkouts: Query<&Checkout>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let website_serve = checkouts
-            .get(entity)
-            .is_ok_and(|checkout| ServePlan::is_monorepo_website_serve(invocation, &checkout.root));
+    for row in &operations {
+        let website_serve = checkouts.get(row.entity).is_ok_and(|checkout| {
+            ServePlan::is_monorepo_website_serve(row.invocation, &checkout.root)
+        });
         let profile = if website_serve {
             "dev"
         } else {
-            CliArgValue::from((invocation, "build-profile"))
+            CliArgValue::from((row.invocation, "build-profile"))
                 .0
                 .unwrap_or("dev")
         };
         let platform = if website_serve {
             "web"
         } else {
-            CliArgValue::from((invocation, "platform"))
+            CliArgValue::from((row.invocation, "platform"))
                 .0
                 .unwrap_or("desktop")
         };
-        if !(dispatch.is_none()
-            && !auto_build
-            && ((invocation.command == "dx.run") || website_serve))
+        if !(row.dispatch.is_none()
+            && !row.auto_build
+            && ((row.invocation.command == "dx.run") || website_serve))
         {
             continue;
         }
-        let no_build = CliFlag::from((invocation, "no-build")).0;
+        let no_build = CliFlag::from((row.invocation, "no-build")).0;
         if platform != "desktop" && no_build {
-            commands.entity(entity).insert((
+            commands.entity(row.entity).insert((
                 OperationState::Failed,
                 CliOutcome(Err(format!(
                     "--no-build is only supported for desktop runs, not {platform}"
@@ -107,36 +107,40 @@ fn plan_run(
         }
 
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
         if platform != "desktop" {
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Prepare Dioxus tools",
                 DioxusStep(platform.into()),
             )));
             if platform == "web" {
                 commands.queue(PushStep::from((
-                    entity,
+                    row.entity,
                     "Prepare wasm optimizer",
                     BinaryenStep,
                 )));
                 commands.queue(PushStep::from((
-                    entity,
+                    row.entity,
                     "Prepare stylesheet compiler",
                     TailwindStep,
                 )));
-                commands.queue(PushStep::from((entity, "Build stylesheet", CssStep)));
+                commands.queue(PushStep::from((row.entity, "Build stylesheet", CssStep)));
             }
             if platform == "ios" {
-                commands.queue(PushStep::from((entity, "Prepare simulator", SimulatorStep)));
+                commands.queue(PushStep::from((
+                    row.entity,
+                    "Prepare simulator",
+                    SimulatorStep,
+                )));
             }
             if platform == "ios" || platform == "android" {
                 commands.queue(PushStep::from((
-                    entity,
+                    row.entity,
                     "Build Tailwind stylesheet",
                     AutoTailwindStep {
                         platform: platform.into(),
@@ -145,104 +149,96 @@ fn plan_run(
                 )));
             }
         }
-        if platform == "desktop" {
-            commands.queue(PushRequest {
-                owner: entity,
-                name: "Launch desktop app",
-                passthrough: false,
-                request: debug::Run {
-                    profile: profile.into(),
-                    platform: platform.into(),
-                    allow_build: !no_build,
-                },
-            });
+        let (name, passthrough, allow_build) = if platform == "desktop" {
+            ("Launch desktop app", false, !no_build)
         } else {
-            commands.queue(PushRequest {
-                owner: entity,
-                name: "Run artifact",
-                passthrough: true,
-                request: debug::Run {
-                    profile: profile.into(),
-                    platform: platform.into(),
-                    allow_build: false,
-                },
-            });
-        }
+            ("Run artifact", true, false)
+        };
+        commands.queue(PushRequest {
+            owner: row.entity,
+            name,
+            passthrough,
+            request: debug::Run {
+                profile: profile.into(),
+                platform: platform.into(),
+                allow_build,
+            },
+        });
 
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_stop(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.stop")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.stop")) {
             continue;
         }
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Stop development service",
             passthrough: false,
             request: debug::Stop,
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_reset_layout(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.reset-layout")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.reset-layout")) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Reset layout files",
             ResetLayoutStep,
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let is_release =
-            (invocation.command == "dx.release") || (invocation.command == "dx.checks.release");
-        if !(dispatch.is_none() && is_release) {
+    for row in &operations {
+        let is_release = (row.invocation.command == "dx.release")
+            || (row.invocation.command == "dx.checks.release");
+        if !(row.dispatch.is_none() && is_release) {
             continue;
         }
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .map(str::to_owned);
-        let skip_checks = CliFlag::from((invocation, "skip-checks")).0;
+        let skip_checks = CliFlag::from((row.invocation, "skip-checks")).0;
         if !skip_checks {
             commands.queue(PushRequest {
-                owner: entity,
+                owner: row.entity,
                 name: "Acquire target lock",
                 passthrough: false,
                 request: debug::Acquire { inherit: true },
             });
-            commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+            commands.queue(PushStep::from((row.entity, "Seed target cache", SeedStep)));
             commands.queue(PushRequest {
-                owner: entity,
+                owner: row.entity,
                 name: "Check formatting",
                 passthrough: true,
                 request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
             });
             commands.queue(PushRequest {
-                owner: entity,
+                owner: row.entity,
                 name: "Run workspace tests",
                 passthrough: true,
                 request: cargo::Run::new(&["test", "--workspace"]),
             });
         }
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Bundle release artifact",
             work: BundleStep {
                 platform,
                 debug: false,
             },
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
@@ -251,28 +247,29 @@ fn plan_test(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let mut forwarded = invocation
+        let mut forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && (invocation.command == "dx.test")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.test")) {
             continue;
         }
 
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
-        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+        commands.queue(PushStep::from((row.entity, "Seed target cache", SeedStep)));
         let mut args = vec!["test".into(), "--workspace".into()];
-        if let Ok(config) = configs.get(entity) {
+        if let Ok(config) = configs.get(row.entity) {
             for excluded in &config.lint.test_exclude {
                 args.extend(["--exclude".into(), excluded.into()]);
             }
@@ -280,18 +277,18 @@ fn plan_test(
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Run Cargo",
             passthrough: true,
             request: cargo::Run { arguments: args },
         });
 
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
@@ -300,28 +297,29 @@ fn plan_lint(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let mut forwarded = invocation
+        let mut forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && (invocation.command == "dx.lint")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.lint")) {
             continue;
         }
 
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
-        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+        commands.queue(PushStep::from((row.entity, "Seed target cache", SeedStep)));
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Check formatting",
             passthrough: true,
             request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
@@ -334,25 +332,25 @@ fn plan_lint(
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
         let compiler_arguments = args[1..].to_vec();
         args.extend(["--".into(), "-D".into(), "warnings".into()]);
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Run Clippy",
             passthrough: true,
             request: cargo::Run { arguments: args },
         });
 
         if configs
-            .get(entity)
+            .get(row.entity)
             .is_ok_and(|config| config.lint.dylint_path.is_some())
         {
             commands.queue(PushPassthroughStep {
-                owner: entity,
+                owner: row.entity,
                 name: "Run compiler ownership lints",
                 work: CompilerLintStep {
                     fixtures: false,
@@ -361,21 +359,21 @@ fn plan_lint(
             });
         }
 
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_doctor(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.doctor")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.doctor")) {
             continue;
         }
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Inspect tools",
             work: DoctorStep,
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
@@ -385,14 +383,15 @@ fn plan_setup(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let entity = row.entity;
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none() && (invocation.command == "dx.setup")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.setup")) {
             continue;
         }
         let config = configs.get(entity).cloned().unwrap_or_default();

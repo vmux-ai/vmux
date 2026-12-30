@@ -61,34 +61,34 @@ fn plan_provider(
     providers: Query<&workspace::Provider>,
     mut commands: Commands,
 ) {
-    for (entity, _invocation, dispatch, storage, _auto_build, _tail) in &operations {
-        let Some(dispatch) = dispatch else {
+    for row in &operations {
+        let Some(dispatch) = row.dispatch else {
             continue;
         };
         let Ok(provider) = providers.get(dispatch.provider) else {
             continue;
         };
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Check available build space",
             debug::Capacity {
-                minimum: storage.policy.minimum,
+                minimum: row.storage.policy.minimum,
             },
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Acquire target lock",
             debug::Acquire { inherit: false },
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Check available build space",
             debug::Capacity {
-                minimum: storage.policy.minimum,
+                minimum: row.storage.policy.minimum,
             },
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Build workspace CLI provider",
             debug::Compile {
                 package: provider.package.clone(),
@@ -97,44 +97,44 @@ fn plan_provider(
             },
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Publish workspace CLI executable snapshot",
             debug::Snapshot {
                 binary: provider.binary.clone(),
             },
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Run workspace CLI provider",
             debug::Invoke {
                 arguments: dispatch.arguments.clone(),
             },
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn prepare_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, auto_build, tail) in &operations {
-        let fresh_build = (invocation.command == "dx.build") && tail.0.is_none();
-        if !(dispatch.is_none() && (fresh_build || auto_build)) {
+    for row in &operations {
+        let fresh_build = (row.invocation.command == "dx.build") && row.tail.0.is_none();
+        if !(row.dispatch.is_none() && (fresh_build || row.auto_build)) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Check build storage",
             StorageCheckStep,
         )));
-        if !auto_build {
+        if !row.auto_build {
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 "Acquire target lock",
                 debug::Acquire { inherit: true },
             )));
         }
-        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+        commands.queue(PushStep::from((row.entity, "Seed target cache", SeedStep)));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Check build storage",
             StoragePreflightStep,
         )));
@@ -146,23 +146,23 @@ fn plan_desktop_dev(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && (platform == "desktop" && profile == "dev"))
         {
             continue;
         }
-        let config = configs.get(entity).cloned().unwrap_or_default();
+        let config = configs.get(row.entity).cloned().unwrap_or_default();
         if !config.targets.uses_macos_app_bundle() {
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Build Tailwind stylesheet",
                 AutoTailwindStep {
                     platform: "desktop".into(),
@@ -170,7 +170,7 @@ fn plan_desktop_dev(
                 },
             )));
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 "Invalidate old artifact",
                 debug::Clear,
             )));
@@ -184,29 +184,30 @@ fn plan_desktop_dev(
             {
                 args.extend(["--bin".into(), bin.into()]);
             }
-            if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
+            if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
-            if let Some(forwarded) = invocation.arguments.get("forward") {
+            if let Some(forwarded) = row.invocation.arguments.get("forward") {
                 args.extend(forwarded.iter().cloned());
             }
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 "Build desktop app",
                 cargo::Run { arguments: args },
             )));
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 "Verify and publish debug artifact",
                 debug::Publish,
             )));
             continue;
         }
         commands.queue(PushDesktopDevPlan {
-            entity,
-            invocation: invocation.clone(),
+            entity: row.entity,
+            invocation: row.invocation.clone(),
             config,
-            forwarded: invocation
+            forwarded: row
+                .invocation
                 .arguments
                 .get("forward")
                 .cloned()
@@ -220,23 +221,23 @@ fn plan_desktop_package(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && (platform == "desktop" && profile != "dev"))
         {
             continue;
         }
-        let config = configs.get(entity).cloned().unwrap_or_default();
+        let config = configs.get(row.entity).cloned().unwrap_or_default();
         if !config.targets.uses_macos_app_bundle() {
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Build Tailwind stylesheet",
                 AutoTailwindStep {
                     platform: "desktop".into(),
@@ -249,11 +250,11 @@ fn plan_desktop_package(
                 "-p".into(),
                 config.targets.desktop_package(&config.project.name).into(),
             ];
-            if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
+            if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 "Build release app",
                 cargo::Run { arguments: args },
             )));
@@ -261,12 +262,12 @@ fn plan_desktop_package(
         }
 
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare native tools",
             NativeToolsStep,
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: "desktop".into(),
@@ -274,17 +275,17 @@ fn plan_desktop_package(
             },
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare packaging tools",
             PackageToolsStep,
         )));
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Prepare signing identity",
             debug::ResolveIdentity { print: false },
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Package app",
             DesktopPackageStep(profile.into()),
         )));
@@ -292,27 +293,27 @@ fn plan_desktop_package(
 }
 
 fn plan_mobile_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && (platform == "ios" && profile == "release"))
         {
             continue;
         }
 
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare Dioxus tools",
             DioxusStep("ios".into()),
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: "ios".into(),
@@ -320,7 +321,7 @@ fn plan_mobile_release(operations: Query<PlanRow, PlanFilter>, mut commands: Com
             },
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Sign and package iOS",
             ReleaseIosStep,
         )));
@@ -332,20 +333,20 @@ fn plan_mobile(
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && ((platform == "ios" && profile != "release") || platform == "android"))
         {
             continue;
         }
-        let mobile_package = match configs.get(entity) {
+        let mobile_package = match configs.get(row.entity) {
             Ok(cfg) => cfg
                 .targets
                 .mobile
@@ -355,12 +356,12 @@ fn plan_mobile(
         };
 
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare Dioxus tools",
             DioxusStep(platform.into()),
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: platform.into(),
@@ -376,11 +377,11 @@ fn plan_mobile(
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(forwarded) = invocation.arguments.get("forward") {
+        if let Some(forwarded) = row.invocation.arguments.get("forward") {
             args.extend(forwarded.iter().cloned());
         }
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Run tool",
             debug::Tool {
                 program: "dx".into(),
@@ -389,12 +390,12 @@ fn plan_mobile(
         )));
         if platform == "ios" {
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Inject iOS resources",
                 ResourcesIosStep,
             )));
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Verify iOS bundle",
                 VerifyIosStep(false),
             )));
@@ -403,45 +404,45 @@ fn plan_mobile(
 }
 
 fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && (platform == "web"))
         {
             continue;
         }
 
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare Dioxus tools",
             DioxusStep(platform.into()),
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare wasm optimizer",
             BinaryenStep,
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Prepare stylesheet compiler",
             TailwindStep,
         )));
-        commands.queue(PushStep::from((entity, "Build stylesheet", CssStep)));
+        commands.queue(PushStep::from((row.entity, "Build stylesheet", CssStep)));
         let mut args = vec!["build".into(), "--platform".into(), "web".into()];
         if profile != "dev" {
             args.extend(["--ssg".into(), "--release".into()]);
         }
-        if let Some(forwarded) = invocation.arguments.get("forward") {
+        if let Some(forwarded) = row.invocation.arguments.get("forward") {
             args.extend(forwarded.iter().cloned());
         }
         commands.queue(PushRequest::from((
-            entity,
+            row.entity,
             "Run tool",
             debug::Tool {
                 program: "dx".into(),
@@ -450,7 +451,7 @@ fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         )));
         if profile != "dev" {
             commands.queue(PushStep::from((
-                entity,
+                row.entity,
                 "Publish web artifact",
                 FlattenWebStep,
             )));
@@ -459,18 +460,18 @@ fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
 }
 
 fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let platform = CliArgValue::from((invocation, "platform"))
+    for row in &operations {
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none()
-            && ((invocation.command == "dx.build") || auto_build)
+        if !(row.dispatch.is_none()
+            && ((row.invocation.command == "dx.build") || row.auto_build)
             && (!matches!(platform, "desktop" | "ios" | "android" | "web")))
         {
             continue;
         }
 
-        commands.entity(entity).insert((
+        commands.entity(row.entity).insert((
             OperationState::Failed,
             CliOutcome(Err("Unsupported build platform".into())),
         ));
@@ -478,29 +479,29 @@ fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
 }
 
 fn finish_build_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
-        let profile = CliArgValue::from((invocation, "build-profile"))
+    for row in &operations {
+        let profile = CliArgValue::from((row.invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        if !(dispatch.is_none() && ((invocation.command == "dx.build") || auto_build)) {
+        if !(row.dispatch.is_none() && ((row.invocation.command == "dx.build") || row.auto_build)) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Finish build storage",
             StorageFinishStep(profile.into()),
         )));
-        if auto_build {
+        if row.auto_build {
             let run_label = if platform == "desktop" {
                 "Launch desktop app"
             } else {
                 "Run artifact"
             };
             commands.queue(PushRequest::from((
-                entity,
+                row.entity,
                 run_label,
                 debug::Run {
                     profile: profile.into(),
@@ -508,8 +509,8 @@ fn finish_build_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Comma
                     allow_build: false,
                 },
             )));
-            commands.entity(entity).remove::<AutoBuild>();
+            commands.entity(row.entity).remove::<AutoBuild>();
         }
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }

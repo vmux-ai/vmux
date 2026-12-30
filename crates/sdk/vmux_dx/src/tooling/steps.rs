@@ -50,42 +50,43 @@ fn observe_input(
     results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
-    for (entity, _checkout, settings, _arguments, mut phase) in &mut requests {
+    for mut row in &mut requests {
+        let entity = row.entity;
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let mut _settled = false;
-        for (receipt, owner, metadata, fingerprint, done, _lock, _output) in &results {
-            if owner.0 != entity {
+        for result in &results {
+            if result.owner.0 != entity {
                 continue;
             }
-            match *phase {
+            match *row.phase {
                 Phase::Manifest => {
-                    if metadata.is_some_and(|value| {
+                    if result.metadata.is_some_and(|value| {
                         value.0.as_ref().is_some_and(|metadata| metadata.is_file())
                     }) {
-                        *phase = Phase::Source;
+                        *row.phase = Phase::Source;
                     } else {
                         commands.entity(entity).insert(Complete);
                         _settled = true;
                     }
                 }
                 Phase::Source => {
-                    let Some(fingerprint) = fingerprint else {
+                    let Some(fingerprint) = result.fingerprint else {
                         continue;
                     };
                     if fingerprint.0 == env!("VMUX_DX_SOURCE_KEY") {
                         commands.entity(entity).insert(Complete);
                         _settled = true;
-                    } else if settings.0.present("VMUX_DX_HANDOFF") {
+                    } else if row.settings.0.present("VMUX_DX_HANDOFF") {
                         commands.entity(entity).insert(Failed(Failure::message("The refreshed CLI still differs from its checkout; compiler inputs changed during bootstrap")));
                         _settled = true;
                     } else {
-                        *phase = Phase::Cache;
+                        *row.phase = Phase::Cache;
                     }
                 }
                 Phase::Cache => {
-                    let Some(metadata) = metadata else {
+                    let Some(metadata) = result.metadata else {
                         continue;
                     };
                     if metadata
@@ -98,14 +99,14 @@ fn observe_input(
                         )));
                         _settled = true;
                     } else {
-                        *phase = Phase::Create;
+                        *row.phase = Phase::Create;
                     }
                 }
-                Phase::Create if done.is_some() => *phase = Phase::Guard,
+                Phase::Create if result.done.is_some() => *row.phase = Phase::Guard,
                 _ => continue,
             }
 
-            commands.entity(receipt).despawn();
+            commands.entity(result.entity).despawn();
         }
     }
 }
@@ -116,29 +117,30 @@ fn observe_compiler(
     results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
-    for (entity, _checkout, _settings, _arguments, mut phase) in &mut requests {
+    for mut row in &mut requests {
+        let entity = row.entity;
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
         let mut _settled = false;
-        for (receipt, owner, metadata, _fingerprint, _done, lock, output) in &results {
-            if owner.0 != entity {
+        for result in &results {
+            if result.owner.0 != entity {
                 continue;
             }
-            match *phase {
+            match *row.phase {
                 Phase::Acquire => {
-                    let Some(lock) = lock else {
+                    let Some(lock) = result.lock else {
                         continue;
                     };
                     commands.entity(entity).insert(lock.clone());
-                    *phase = Phase::Recheck;
+                    *row.phase = Phase::Recheck;
                 }
                 Phase::Compile => {
-                    let Some(output) = output else {
+                    let Some(output) = result.output else {
                         continue;
                     };
                     if output.0.status.success() {
-                        *phase = Phase::Binary;
+                        *row.phase = Phase::Binary;
                     } else {
                         let mut error = Failure::status(output.0.status);
                         if !output.0.stderr.is_empty() {
@@ -149,10 +151,10 @@ fn observe_compiler(
                     }
                 }
                 Phase::Binary => {
-                    if metadata.is_some_and(|value| {
+                    if result.metadata.is_some_and(|value| {
                         value.0.as_ref().is_some_and(|metadata| metadata.is_file())
                     }) {
-                        *phase = Phase::Release;
+                        *row.phase = Phase::Release;
                     } else {
                         commands.entity(entity).insert(Failed(Failure::message(
                             "Development CLI build produced no executable",
@@ -163,7 +165,7 @@ fn observe_compiler(
                 _ => continue,
             }
 
-            commands.entity(receipt).despawn();
+            commands.entity(result.entity).despawn();
         }
     }
 }
@@ -173,11 +175,12 @@ fn prepare_input(
     blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     mut commands: Commands,
 ) {
-    for (entity, checkout, _settings, _arguments, phase) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout) = (row.entity, row.checkout);
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        match *phase {
+        match *row.phase {
             Phase::Source => {
                 commands.spawn((
                     Io,
@@ -241,11 +244,12 @@ fn check(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _checkout, _settings, _arguments, phase) in &mut requests {
+    for row in &mut requests {
+        let entity = row.entity;
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        match *phase {
+        match *row.phase {
             Phase::Guard | Phase::Recheck => {
                 let loan = loans.get(entity).ok().map(|lock| lock.0.clone());
                 commands.spawn((
@@ -278,11 +282,12 @@ fn compile(
     blocking: Query<&Owner, Or<((With<Io>, Without<Received>), With<Guard>)>>,
     mut commands: Commands,
 ) {
-    for (entity, checkout, settings, _arguments, phase) in &mut requests {
+    for row in &mut requests {
+        let (entity, checkout, settings) = (row.entity, row.checkout, row.settings);
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        match *phase {
+        match *row.phase {
             Phase::Compile => {
                 let mut environment = settings.0.clone();
                 for key in ["CARGO_BUILD_TARGET", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
@@ -358,11 +363,12 @@ fn handoff(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, checkout, _settings, arguments, mut phase) in &mut requests {
+    for mut row in &mut requests {
+        let (entity, checkout, arguments) = (row.entity, row.checkout, row.arguments);
         if blocking.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        match *phase {
+        match *row.phase {
             Phase::Release => {
                 if flights
                     .iter()
@@ -371,7 +377,7 @@ fn handoff(
                     continue;
                 }
                 commands.entity(entity).remove::<Lock>();
-                *phase = Phase::Handoff;
+                *row.phase = Phase::Handoff;
                 wake.0.wake_by_ref();
             }
             Phase::Handoff => {
