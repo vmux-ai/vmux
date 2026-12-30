@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+#[cfg(test)]
+use std::path::Path;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -119,7 +122,7 @@ fn apply_socket_discovery(
         if let Some(outcome) = outcome {
             let updated = &outcome.0;
             let mut changed = false;
-            let mut seen = std::collections::BTreeSet::new();
+            let mut seen = BTreeSet::new();
             for (target_entity, mut target, mut socket) in &mut existing {
                 match updated.get(&target.0.id) {
                     Some((row, path)) => {
@@ -363,7 +366,7 @@ fn apply_socket_query(
 
 #[cfg(test)]
 pub(super) fn save_post_mortem_for_test(
-    path: &std::path::Path,
+    path: &Path,
     archive: &PostMortemArchive,
 ) -> Result<(), String> {
     let bytes = Vec::<u8>::try_from(archive)?;
@@ -373,7 +376,13 @@ pub(super) fn save_post_mortem_for_test(
 #[cfg(test)]
 mod tests {
     #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    #[cfg(unix)]
+    use std::process;
 
     use super::*;
     #[cfg(unix)]
@@ -387,9 +396,9 @@ mod tests {
     #[test]
     fn discovers_live_socket_and_reaps_dead_pid_socket() {
         let dir = TempDir::new("vmux-inspector-live").unwrap();
-        let live_path = dir.join(format!("cli-{}.sock", std::process::id()));
+        let live_path = dir.join(format!("cli-{}.sock", process::id()));
         let _listener = crate::platform::bind_private_for_test(&live_path).unwrap();
-        let mode = std::fs::metadata(&live_path).unwrap().permissions().mode() & 0o777;
+        let mode = fs::metadata(&live_path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
 
         let stale_path = dir.write_file("mcp-999999.sock", b"").unwrap();
@@ -439,7 +448,7 @@ mod tests {
     fn load_post_mortem_rejects_fifo_and_symlink_without_blocking() {
         let dir = TempDir::new("vmux-inspector-fifo").unwrap();
         let fifo = dir.join("pipe.snapshot.json");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let fifo_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: fifo })
             .0
@@ -448,7 +457,7 @@ mod tests {
 
         let real = dir.write_file("real.snapshot.json", b"{}").unwrap();
         let link = dir.join("link.snapshot.json");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        symlink(&real, &link).unwrap();
         let link_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: link })
             .0
             .unwrap_err();

@@ -1,8 +1,7 @@
-use crate::host::editor::EditReadOnly;
 use std::collections::HashMap;
+use std::mem;
 use std::path::PathBuf;
-use vmux_ecs::page::PageReady;
-use vmux_ecs::{Dirty, UiEvent};
+use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -10,15 +9,28 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Changed, Commands};
 use bevy_reflect::prelude::*;
 use vmux_cef::prelude::*;
-use vmux_contract::event::{ExplorerCloseEditor, OpenEditorItem, OpenEditorsEvent};
-use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest};
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
+    ExplorerCloseEditor, FileCheckoutState, OpenEditorItem, OpenEditorsEvent,
+};
+use vmux_contract::layout::stack::{CloseStackReason, CloseStackRequest, Stack};
+use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_ecs::page::{
+    ArchiveCaptureRequest, ArchiveRestoreRequest, CloseItemRequest, PageItemHistory, PageReady,
+    ReopenItemRequest,
+};
+use vmux_ecs::{Dirty, PageMetadata, UiEvent, UnixMillis};
+use vmux_git::DiffSource;
 
 use super::{ExplorerState, TabsPlugin};
-use crate::host::editor::{FileNavigateRequest, FileView};
+use crate::EditorSettings;
+use crate::host::editor::{EditReadOnly, EditorBundle, FileNavigateRequest, FileView};
+use crate::host::fold_preferences::FileId;
+use crate::host::keymap::KeymapConfig;
+use crate::host::navigation::CheckoutPreview;
 use crate::host::parked_edits::{
-    Parked, ResumeParkedBuffer, RetainParkedBuffer, TransferParkedBuffers,
+    Modified, Parked, ResumeParkedBuffer, RetainParkedBuffer, TransferParkedBuffers,
 };
-use vmux_contract::store::WorkspaceStoredPlugin;
 
 impl Plugin for TabsPlugin {
     fn build(&self, app: &mut App) {
@@ -86,9 +98,9 @@ fn restore_buffers(
         return;
     };
     let path = file.path.clone();
-    let state = std::mem::take(&mut *state);
+    let state = mem::take(&mut *state);
     let closed = match closed {
-        Some(mut closed) => std::mem::take(&mut *closed),
+        Some(mut closed) => mem::take(&mut *closed),
         None => ClosedEditors::default(),
     };
     commands
@@ -105,11 +117,9 @@ fn restore_buffers(
         explorer.active_editor_is_dir = path.is_dir();
     }
     if let Some((_, closed_at)) = closed.0.last() {
-        commands
-            .entity(view)
-            .insert(vmux_ecs::page::PageItemHistory {
-                closed_at: *closed_at,
-            });
+        commands.entity(view).insert(PageItemHistory {
+            closed_at: *closed_at,
+        });
     }
     commands
         .entity(view)
@@ -117,14 +127,12 @@ fn restore_buffers(
     if !state.preview_checkout.is_empty() {
         commands
             .entity(view)
-            .insert(crate::host::navigation::CheckoutPreview(
-                vmux_contract::event::FileCheckoutState {
-                    path: path.to_string_lossy().into_owned(),
-                    repository: state.preview_repository,
-                    checkout: state.preview_checkout,
-                    read_only: true,
-                },
-            ));
+            .insert(CheckoutPreview(FileCheckoutState {
+                path: path.to_string_lossy().into_owned(),
+                repository: state.preview_repository,
+                checkout: state.preview_checkout,
+                read_only: true,
+            }));
     }
     commands.trigger(ResumeEditors { view, path });
 }
@@ -132,7 +140,7 @@ fn restore_buffers(
 fn resume(
     request: On<ResumeEditors>,
     views: Query<&FileView>,
-    settings: Query<&crate::EditorSettings>,
+    settings: Query<&EditorSettings>,
     mut commands: Commands,
 ) {
     let Ok(file) = views.get(request.view) else {
@@ -141,7 +149,7 @@ fn resume(
     if file.path != request.path {
         return;
     }
-    let keymap = crate::host::keymap::KeymapConfig::resolve(settings.iter().next()).keymap();
+    let keymap = KeymapConfig::resolve(settings.iter().next()).keymap();
     commands.queue(ResumeParkedBuffer {
         owner: request.view,
         path: request.path.clone(),
@@ -150,7 +158,7 @@ fn resume(
 }
 
 fn close_item(
-    request: On<vmux_ecs::page::CloseItemRequest>,
+    request: On<CloseItemRequest>,
     editors: Query<(&FileView, &ExplorerState)>,
     mut commands: Commands,
 ) {
@@ -161,10 +169,7 @@ fn close_item(
     if state.open_editors.len() <= 1 {
         return;
     }
-    request
-        .event()
-        .handled
-        .store(true, std::sync::atomic::Ordering::Release);
+    request.event().handled.store(true, Ordering::Release);
     commands.trigger(UiEvent {
         page: entity,
         payload: ExplorerCloseEditor {
@@ -174,7 +179,7 @@ fn close_item(
 }
 
 fn reopen_item(
-    request: On<vmux_ecs::page::ReopenItemRequest>,
+    request: On<ReopenItemRequest>,
     mut closed: Query<(&mut ClosedEditors, &ExplorerState)>,
     mut commands: Commands,
 ) {
@@ -190,27 +195,18 @@ fn reopen_item(
         if state.open_editors.contains(&path) {
             continue;
         }
-        request
-            .event()
-            .handled
-            .store(true, std::sync::atomic::Ordering::Release);
+        request.event().handled.store(true, Ordering::Release);
         commands.trigger(FileNavigateRequest::new(entity, path, 0));
         if let Some((_, closed_at)) = closed.0.last() {
-            commands
-                .entity(entity)
-                .insert(vmux_ecs::page::PageItemHistory {
-                    closed_at: *closed_at,
-                });
+            commands.entity(entity).insert(PageItemHistory {
+                closed_at: *closed_at,
+            });
         } else {
-            commands
-                .entity(entity)
-                .remove::<vmux_ecs::page::PageItemHistory>();
+            commands.entity(entity).remove::<PageItemHistory>();
         }
         return;
     }
-    commands
-        .entity(entity)
-        .remove::<vmux_ecs::page::PageItemHistory>();
+    commands.entity(entity).remove::<PageItemHistory>();
 }
 
 #[derive(EntityEvent)]
@@ -224,12 +220,12 @@ struct Captured {
 }
 
 fn capture(
-    request: On<vmux_ecs::page::ArchiveCaptureRequest>,
+    request: On<ArchiveCaptureRequest>,
     documents: Query<(
         &FileView,
         &ExplorerState,
-        Option<&crate::host::navigation::CheckoutPreview>,
-        &vmux_ecs::PageMetadata,
+        Option<&CheckoutPreview>,
+        &PageMetadata,
     )>,
     mut commands: Commands,
 ) {
@@ -262,9 +258,9 @@ fn capture(
         let Ok(mut document) = world.get_entity_mut(source) else {
             return;
         };
-        let editor = document.take::<crate::host::editor::EditorBundle>();
+        let editor = document.take::<EditorBundle>();
         let diff = if editor.is_some() {
-            document.take::<vmux_git::DiffSource>()
+            document.take::<DiffSource>()
         } else {
             None
         };
@@ -301,8 +297,8 @@ fn retain(mut request: On<Captured>, entities: Query<()>, mut commands: Commands
         });
     }
     commands.entity(request.archive).insert((
-        std::mem::take(&mut request.state),
-        std::mem::take(&mut request.closed),
+        mem::take(&mut request.state),
+        mem::take(&mut request.closed),
     ));
     commands.queue(TransferParkedBuffers {
         source: request.source,
@@ -311,7 +307,7 @@ fn retain(mut request: On<Captured>, entities: Query<()>, mut commands: Commands
 }
 
 fn restore(
-    request: On<vmux_ecs::page::ArchiveRestoreRequest>,
+    request: On<ArchiveRestoreRequest>,
     mut archives: Query<(&mut ArchivedEditorState, Option<&mut ClosedEditors>)>,
     targets: Query<()>,
     mut commands: Commands,
@@ -324,9 +320,9 @@ fn restore(
     let Ok((mut state, closed)) = archives.get_mut(archive) else {
         return;
     };
-    let state = std::mem::take(&mut *state);
+    let state = mem::take(&mut *state);
     let closed = match closed {
-        Some(mut closed) => std::mem::take(&mut *closed),
+        Some(mut closed) => mem::take(&mut *closed),
         None => ClosedEditors::default(),
     };
     commands
@@ -364,14 +360,7 @@ fn emit_open_editors(
         (With<Dirty<ExplorerState>>, With<PageReady>),
     >,
     children: Query<&Children>,
-    parked: Query<
-        (
-            &super::super::fold_preferences::FileId,
-            EditReadOnly,
-            &super::super::parked_edits::Modified,
-        ),
-        With<Parked>,
-    >,
+    parked: Query<(&FileId, EditReadOnly, &Modified), With<Parked>>,
     If(browsers): If<NonSend<Browsers>>,
     mut commands: Commands,
 ) {
@@ -425,7 +414,7 @@ fn emit_open_editors(
                 is_dir: path.is_dir(),
             });
         }
-        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+        commands.trigger(FileUiStateWrite::from_event(
             entity,
             &OpenEditorsEvent { items },
         ));
@@ -437,7 +426,7 @@ fn close(
     trigger: On<UiEvent<ExplorerCloseEditor>>,
     views: Query<&FileView>,
     child_of: Query<&ChildOf>,
-    stacks: Query<(), With<vmux_contract::layout::stack::Stack>>,
+    stacks: Query<(), With<Stack>>,
     mut states: Query<&mut ExplorerState>,
     mut closed: Query<&mut ClosedEditors>,
     mut closing: MessageWriter<CloseStackRequest>,
@@ -449,7 +438,7 @@ fn close(
         return;
     };
     if state.open_editors.len() > 1 && state.open_editors.contains(&path) {
-        let closed_at = vmux_ecs::UnixMillis::now().0;
+        let closed_at = UnixMillis::now().0;
         if let Ok(mut history) = closed.get_mut(entity) {
             history.0.push((path.clone(), closed_at));
         } else {
@@ -459,7 +448,7 @@ fn close(
         }
         commands
             .entity(entity)
-            .insert(vmux_ecs::page::PageItemHistory { closed_at });
+            .insert(PageItemHistory { closed_at });
     }
     let next = state
         .open_editors
@@ -503,9 +492,18 @@ fn close(
 mod tests {
     use std::fs;
     use std::path::Path;
+    use std::sync::{Arc, Mutex};
 
     #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
-    use vmux_api::BinEvent;
+    use crate::ui::FilePage;
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+    use vmux_api::page::UiPermissionQuery;
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+    use vmux_api::{BinEvent, UiEventPermissions};
+    #[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+    use vmux_contract::event::{
+        ExplorerFilesToggle, ExplorerOpenEditorsToggle, ExplorerOutlineToggle,
+    };
 
     use super::*;
 
@@ -522,19 +520,19 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            crate::ui::FilePage::plugin(),
+            FilePage::plugin(),
         ));
         app.world_mut().run_schedule(PreStartup);
-        let mut permissions = app.world_mut().query::<&vmux_api::UiEventPermissions>();
+        let mut permissions = app.world_mut().query::<&UiEventPermissions>();
         let permissions = permissions.iter(app.world()).collect::<Vec<_>>();
 
         for permission in [
-            vmux_contract::event::ExplorerOpenEditorsToggle::PERMISSION,
-            vmux_contract::event::ExplorerFilesToggle::PERMISSION,
-            vmux_contract::event::ExplorerOutlineToggle::PERMISSION,
+            ExplorerOpenEditorsToggle::PERMISSION,
+            ExplorerFilesToggle::PERMISSION,
+            ExplorerOutlineToggle::PERMISSION,
         ] {
             assert!(
-                vmux_api::page::UiPermissionQuery::new("file:///project/main.rs", permission)
+                UiPermissionQuery::new("file:///project/main.rs", permission)
                     .allowed_by(permissions.iter().copied())
             );
         }
@@ -543,7 +541,7 @@ mod tests {
     #[test]
     fn closing_an_editor_hands_back_the_tab_that_takes_its_place() {
         let mut app = App::new();
-        let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+        let navigated = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let capture = navigated.clone();
         app.add_plugins(TabsPlugin)
             .add_observer(move |trigger: On<FileNavigateRequest>| {
@@ -598,7 +596,7 @@ mod tests {
     #[test]
     fn closing_an_editor_that_was_never_open_changes_nothing() {
         let mut app = App::new();
-        let navigated = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
+        let navigated = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let capture = navigated.clone();
         app.add_plugins(TabsPlugin)
             .add_observer(move |trigger: On<FileNavigateRequest>| {

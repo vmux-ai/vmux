@@ -1,6 +1,9 @@
+use std::fs;
+
 use bevy_app::App;
 use bevy_ecs::prelude::With;
 use vmux_ecs::UiReceiveRaw;
+use vmux_ecs::time::TimePlugin;
 use vmux_ui::tui::{
     CellGrid, GridLayout, TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiSession,
     TuiTerminalInput,
@@ -40,11 +43,11 @@ fn send_key(app: &mut App, code: TuiKeyCode, ctrl: bool) {
 fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
     let dir = vmux_test::TempDir::new("vmux-tui-workspace").unwrap();
     let file_path = dir.path().join("main.rs");
-    std::fs::write(&file_path, "fn main() {}\n").unwrap();
+    fs::write(&file_path, "fn main() {}\n").unwrap();
 
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
@@ -76,7 +79,7 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
     send_key(&mut app, TuiKeyCode::Esc, false);
     send_key(&mut app, TuiKeyCode::Char('s'), true);
 
-    let saved = std::fs::read_to_string(&file_path).unwrap();
+    let saved = fs::read_to_string(&file_path).unwrap();
     assert!(saved.contains("let x = 1;"), "saved={saved}");
 }
 
@@ -84,14 +87,14 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
 fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() {
     let dir = vmux_test::TempDir::new("vmux-tui-workspace").unwrap();
     let src_dir = dir.path().join("src");
-    std::fs::create_dir_all(&src_dir).unwrap();
-    std::fs::write(src_dir.join("cache.rs"), "pub struct Cache;\n").unwrap();
+    fs::create_dir_all(&src_dir).unwrap();
+    fs::write(src_dir.join("cache.rs"), "pub struct Cache;\n").unwrap();
     let router_path = src_dir.join("router.rs");
-    std::fs::write(&router_path, "pub fn route() {}\n").unwrap();
+    fs::write(&router_path, "pub fn route() {}\n").unwrap();
 
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
@@ -134,24 +137,24 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
 fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let dir = vmux_test::TempDir::new("vmux-tui-workspace").unwrap();
     let notes_dir = dir.path().join("knowledge");
-    std::fs::create_dir_all(&notes_dir).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&notes_dir).unwrap();
+    fs::write(
         notes_dir.join("plan.md"),
         "# Release Plan\nShip TUI pages.\n",
     )
     .unwrap();
 
     let tasks_dir = dir.path().join(".vmux/tasks");
-    std::fs::create_dir_all(&tasks_dir).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&tasks_dir).unwrap();
+    fs::write(
         tasks_dir.join("vmx-804.md"),
         "---\nid: VMX-804\ntitle: Expand TUI parity\nstatus: backlog\npriority: high\n---\n\nAdd TUI pages.\n",
     )
     .unwrap();
 
     let wf_dir = dir.path().join(".github/workflows");
-    std::fs::create_dir_all(&wf_dir).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&wf_dir).unwrap();
+    fs::write(
         wf_dir.join("ci.yml"),
         "name: CI\njobs:\n  test:\n    runs-on: ubuntu-latest\n",
     )
@@ -159,7 +162,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut k_app = App::new();
     k_app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
@@ -184,7 +187,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut t_app = App::new();
     t_app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
@@ -205,7 +208,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     }
     assert!(rendered_text(&mut t_app).contains("VMX-804"));
     send_key(&mut t_app, TuiKeyCode::Char('s'), false);
-    let updated_task = std::fs::read_to_string(tasks_dir.join("vmx-804.md")).unwrap();
+    let updated_task = fs::read_to_string(tasks_dir.join("vmx-804.md")).unwrap();
     assert!(
         updated_task.contains("status: in_progress"),
         "{updated_task}"
@@ -213,7 +216,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut w_app = App::new();
     w_app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
@@ -236,7 +239,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
 
     let mut c_app = App::new();
     c_app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),

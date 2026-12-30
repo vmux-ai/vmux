@@ -7,8 +7,8 @@ use vmux_ecs::{
 };
 
 use super::{
-    Accepted, Collapsed, FileId, FoldSet, Loaded, Record, Retry, Root, SaveCompleted, SaveRequest,
-    Saving, Scope, Snapshot, State, UpdateRequest,
+    Accepted, Collapsed, FileId, FoldSet, Loaded, Phase, Record, Retry, Root, SaveCompleted,
+    SaveRequest, Saving, Scope, Snapshot, State, UpdateRequest,
 };
 
 pub(super) struct PersistPlugin;
@@ -185,7 +185,7 @@ fn save(
         if root.0 != scope.0.path || (state.error.is_some() && !retry) {
             continue;
         }
-        if state.phase != vmux_store::Phase::Ready || state.saving.is_some() {
+        if state.phase != Phase::Ready || state.saving.is_some() {
             continue;
         }
         let Some(revision) = state.dirty.take() else {

@@ -1,7 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::NewTabRequest;
+use vmux_contract::overlay::ActiveAnnotationSpace;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_ecs::feedback::FeedbackPlugin;
+use vmux_ecs::page::PageManifestPlugin;
+use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_flex::prelude::*;
 
 use super::agent::LayoutAgentPlugin;
@@ -74,9 +78,8 @@ impl Plugin for LayoutRuntimePlugin {
                 LayoutCefPlugin,
                 LayoutRequestPlugin,
                 LayoutAgentPlugin,
-                vmux_ecs::feedback::FeedbackPlugin,
-                vmux_feature::settings::SettingsSectionPlugin::<settings::LayoutSettings>::default(
-                ),
+                FeedbackPlugin,
+                SettingsSectionPlugin::<settings::LayoutSettings>::default(),
                 WorkspaceStoredPlugin::<Open>::default(),
                 WorkspaceStoredPlugin::<crate::profile::Profile>::default(),
             ))
@@ -106,8 +109,8 @@ impl Plugin for LayoutRuntimePlugin {
                 WorktreePlugin,
             ))
             .add_plugins((
-                vmux_ecs::page::PageManifestPlugin::new(Self::manifest()),
-                vmux_ecs::page::PageManifestPlugin::new(ErrorPage::manifest()),
+                PageManifestPlugin::new(Self::manifest()),
+                PageManifestPlugin::new(ErrorPage::manifest()),
                 LayoutStorePlugin,
                 PageContextPlugin,
                 TogglePlugin,
@@ -125,7 +128,7 @@ impl Plugin for LayoutRuntimePlugin {
 
 fn sync_annotation_space(
     focused_space: crate::space::FocusedSpace,
-    mut targets: Populated<&mut vmux_contract::overlay::ActiveAnnotationSpace>,
+    mut targets: Populated<&mut ActiveAnnotationSpace>,
 ) {
     let Some(mut target) = targets.iter_mut().next() else {
         return;
@@ -195,10 +198,11 @@ pub struct ErrorPage;
 #[cfg(all(test, feature = "ui"))]
 mod tests {
     use super::*;
+    use vmux_contract::layout::ERROR_PAGE_URL;
 
     #[test]
     fn error_page_url_matches_shared_contract() {
-        assert_eq!(ErrorPage::url(), vmux_contract::layout::ERROR_PAGE_URL);
+        assert_eq!(ErrorPage::url(), ERROR_PAGE_URL);
     }
 
     #[test]

@@ -114,21 +114,24 @@ impl From<&Path> for FileModifiedAt {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn bounded_reads_reject_fifo_symlink_and_oversized_files() {
         let dir = vmux_test::TempDir::new("vmux-ed-src-platform").unwrap();
         let fifo = dir.path().join("pipe.txt");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(BoundedUtf8File::try_from((&fifo, 1024)).is_err());
         assert!(BoundedRegularUtf8File::try_from((&fifo, 1024)).is_err());
 
         let regular = dir.path().join("ok.txt");
-        std::fs::write(&regular, "hello").unwrap();
+        fs::write(&regular, "hello").unwrap();
         let link = dir.path().join("link.txt");
-        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        symlink(&regular, &link).unwrap();
         assert!(BoundedRegularUtf8File::try_from((&link, 1024)).is_err());
         assert!(BoundedUtf8File::try_from((&regular, 4)).is_err());
         assert!(BoundedRegularUtf8File::try_from((&regular, 4)).is_err());

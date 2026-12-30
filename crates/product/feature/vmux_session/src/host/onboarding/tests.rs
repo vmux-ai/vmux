@@ -1,10 +1,15 @@
-use super::*;
-use crate::onboarding::AgentOption;
+use std::fs;
+use std::path::Path;
+
 use vmux_profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_test::TempDir;
+use vmux_ui::i18n;
 
-fn load_draft(path: &std::path::Path) -> Draft {
-    match std::fs::read(path)
+use super::*;
+use crate::onboarding::AgentOption;
+
+fn load_draft(path: &Path) -> Draft {
+    match fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Draft>(&bytes).ok())
     {
@@ -20,7 +25,7 @@ fn load_draft(path: &std::path::Path) -> Draft {
     }
 }
 
-fn save_draft(draft: &Draft, path: &std::path::Path) -> Result<(), String> {
+fn save_draft(draft: &Draft, path: &Path) -> Result<(), String> {
     let bytes = serde_json::to_vec(draft).map_err(|error| error.to_string())?;
     vmux_path::AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
 }
@@ -85,7 +90,7 @@ impl Setup {
         let view = app
             .world_mut()
             .spawn((
-                vmux_ecs::page::HostsPage,
+                HostsPage,
                 SetupView,
                 super::super::SessionView,
                 ChildOf(stack),
@@ -213,7 +218,7 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             ChildOf(parent),
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
@@ -232,7 +237,7 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         (setup
             .app
             .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .get::<vmux_ecs::UiState<SetupReadinessUiState>>(start)
             .unwrap())
         .retained
         .as_ref()
@@ -249,7 +254,7 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         !(setup
             .app
             .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .get::<vmux_ecs::UiState<SetupReadinessUiState>>(start)
             .unwrap())
         .retained
         .as_ref()
@@ -266,7 +271,7 @@ fn start_readiness_follows_setup_pending_and_pause_instead_of_installation() {
         (setup
             .app
             .world()
-            .get::<vmux_ecs::UiState<vmux_api::session::SetupReadinessUiState>>(start)
+            .get::<vmux_ecs::UiState<SetupReadinessUiState>>(start)
             .unwrap())
         .retained
         .as_ref()
@@ -283,8 +288,8 @@ fn prewarmed_setup_pages_receive_state_without_binding_a_session() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::page::HostsPage,
-            vmux_ecs::page::PrewarmedPage,
+            HostsPage,
+            PrewarmedPage,
             ChildOf(parent),
             vmux_ecs::PageMetadata {
                 url: crate::Route::Setup.url("vmux"),
@@ -337,7 +342,7 @@ fn prewarmed_setup_pages_cannot_choose_an_agent() {
     let parent = app.world_mut().spawn_empty().id();
     let warm = app
         .world_mut()
-        .spawn((SetupView, vmux_ecs::page::PrewarmedPage, ChildOf(parent)))
+        .spawn((SetupView, PrewarmedPage, ChildOf(parent)))
         .id();
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page: warm,
@@ -516,7 +521,7 @@ fn setup_route_claims_reused_views_without_manager_authority() {
     let view = app
         .world_mut()
         .spawn((
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             ChildOf(stack),
             vmux_ecs::PageMetadata {
                 url: crate::Route::Setup.url("vmux"),
@@ -538,7 +543,7 @@ fn setup_route_claims_reused_views_without_manager_authority() {
             .get::<vmux_ecs::PageMetadata>(view)
             .unwrap()
             .title,
-        vmux_ui::i18n::translate("onboarding-setup")
+        i18n::translate("onboarding-setup")
     );
 
     app.world_mut()
@@ -576,11 +581,10 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
                 .unwrap();
             app.world_mut().entity_mut(owner).insert(load_draft(&path));
         }
-        app.world_mut()
-            .spawn(vmux_contract::store::WorkspaceRestore {
-                complete: true,
-                store_present,
-            });
+        app.world_mut().spawn(WorkspaceRestore {
+            complete: true,
+            store_present,
+        });
         let stack = app
             .world_mut()
             .spawn((
@@ -592,7 +596,7 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
             ))
             .id();
         app.world_mut().spawn((
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
                 ..Default::default()
@@ -616,10 +620,7 @@ fn existing_workspace_preserves_launcher_and_unfinished_setup_resumes_after_rest
 fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_launcher() {
     let mut app = App::new();
     app.add_plugins(OnboardingPlugin);
-    let restore = app
-        .world_mut()
-        .spawn(vmux_contract::store::WorkspaceRestore::default())
-        .id();
+    let restore = app.world_mut().spawn(WorkspaceRestore::default()).id();
     let stack = app
         .world_mut()
         .spawn((
@@ -637,7 +638,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
                 url: "vmux://start/".into(),
                 ..Default::default()
             },
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             ChildOf(parent),
         ));
     }
@@ -649,7 +650,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
         0
     );
     app.world_mut()
-        .get_mut::<vmux_contract::store::WorkspaceRestore>(restore)
+        .get_mut::<WorkspaceRestore>(restore)
         .unwrap()
         .complete = true;
     app.update();
@@ -674,7 +675,7 @@ fn first_launch_stays_on_start_until_explicit_setup_and_later_tabs_keep_the_laun
             url: "vmux://start/".into(),
             ..Default::default()
         },
-        vmux_ecs::page::HostsPage,
+        HostsPage,
         ChildOf(later),
     ));
     app.update();
@@ -720,7 +721,7 @@ fn readiness_shortcut_requires_an_attached_runtime() {
                 url: "vmux://start/".into(),
                 ..Default::default()
             },
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             ChildOf(stack),
         ));
         app.update();
@@ -866,12 +867,12 @@ fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
 fn task_first_records_keep_the_agent_but_do_not_resume_the_work_session() {
     let directory = TempDir::new("vmux-session-onboarding").unwrap();
     let path = directory.path().join("onboarding.json");
-    std::fs::write(&path, r#"{"agent_id":"agent","session_id":"old-work","text":"Build something new","step":"Workspace"}"#).unwrap();
+    fs::write(&path, r#"{"agent_id":"agent","session_id":"old-work","text":"Build something new","step":"Workspace"}"#).unwrap();
     let migrated = load_draft(&path);
     assert_eq!(migrated.agent_id, "agent");
     assert!(migrated.session_id.is_empty());
     save_draft(&migrated, &path).unwrap();
-    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert!(stored.get("text").is_none());
     assert!(stored.get("cwd").is_none());
     assert!(stored.get("step").is_none());
@@ -915,7 +916,7 @@ fn cancellation_keeps_start_and_preserves_the_session_for_explicit_retry() {
         .world_mut()
         .spawn((
             ChildOf(stack),
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             vmux_ecs::PageMetadata {
                 url: "vmux://start/".into(),
                 ..Default::default()

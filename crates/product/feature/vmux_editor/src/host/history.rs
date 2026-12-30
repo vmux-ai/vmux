@@ -66,7 +66,7 @@ mod tests {
     use super::*;
     use vmux_contract::event::FileOpenEvent;
     use vmux_contract::page_open::PageOpenTask;
-    use vmux_ecs::page::{HostHistoryDelta, HostHistoryStep};
+    use vmux_ecs::page::{HostHistoryDelta, HostHistoryStep, PagePlugin};
     use vmux_ecs::{PageOpenId, PrimitivesPlugin};
 
     use crate::host::navigation::NavigationPlugin;
@@ -83,7 +83,7 @@ mod tests {
             let dir = vmux_test::TempDir::new("vmux-ed-src-host-history").unwrap();
             let mut app = App::new();
             app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .add_plugins(vmux_ecs::page::PagePlugin)
+                .add_plugins(PagePlugin)
                 .add_plugins(PrimitivesPlugin)
                 .add_plugins(NavigationPlugin)
                 .add_plugins(HistoryPlugin)

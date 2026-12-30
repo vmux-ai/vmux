@@ -2,16 +2,21 @@
 
 use std::cell::RefCell;
 use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
+use std::task::{Context, Waker};
 
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use dioxus::core::VirtualDom;
+use rkyv::rancor::Error as RkyvError;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
 use vmux_api::{BinEvent, UiStateFrame};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
 use vmux_ecs::page::PageReady;
+use vmux_ecs::watch::FileWatchEvent;
 use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
     EnvOverrides, FlagPlugin, Flags, Key, Kind, LocalOverrides, RegisterFlagRequest, Source, Spec,
@@ -21,6 +26,7 @@ use vmux_setting::event::{
     ClearFlagOverrideUiEvent, SetFlagOverrideUiEvent, SettingsFlagsFilterUiEvent,
 };
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
+use vmux_setting::ui::Page;
 use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
 use vmux_test::{Driver, PageHandle, TestCorePlugins};
 use vmux_tool::{Invocation, QueryCall, QueryRequest, ToolRegistryPlugin};
@@ -45,7 +51,7 @@ impl TestPageHost {
     }
     fn publish_flags(&self, state: SettingsFlagsUiState) {
         let frame = UiStateFrame::<SettingsFlagsUiState, SettingsFlagsUiState>::Snapshot(state);
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<RkyvError>(&frame).unwrap();
         let mut delivered = false;
         for (source, listener) in self.listeners.borrow_mut().iter_mut() {
             if source == SettingsFlagsUiState::id() {
@@ -61,15 +67,15 @@ impl TestPageHost {
 
     fn settle(dom: &mut VirtualDom) {
         for _ in 0..8 {
-            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-            let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+            let mut context = Context::from_waker(Waker::noop());
+            let _ = pin!(dom.wait_for_work()).poll(&mut context);
             dom.render_immediate_to_vec();
         }
     }
 
     fn render_html(state: SettingsFlagsUiState) -> String {
         let host = Rc::new(Self::default());
-        let mut dom = VirtualDom::new(vmux_setting::ui::Page);
+        let mut dom = VirtualDom::new(Page);
         dom.provide_root_context(host.binding());
         dom.rebuild_to_vec();
         Self::settle(&mut dom);
@@ -553,9 +559,9 @@ fn settings_plugin_composes_cleanly_with_flag_plugin() {
     app.add_message::<bevy_app::AppExit>()
         .add_message::<bevy_window::WindowThemeChanged>()
         .add_message::<vmux_ecs::PageOpenRequest>()
-        .add_message::<vmux_ecs::watch::FileWatchEvent>()
-        .add_message::<vmux_contract::agent::AgentRequestReady>()
-        .add_message::<vmux_contract::agent::AgentCommandResponse>()
+        .add_message::<FileWatchEvent>()
+        .add_message::<AgentRequestReady>()
+        .add_message::<AgentCommandResponse>()
         .add_plugins((
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,

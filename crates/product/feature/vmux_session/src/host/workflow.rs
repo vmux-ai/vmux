@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 use vmux_ecs::UiIpcEventPlugin;
 
@@ -16,6 +17,7 @@ use vmux_feature::command::{
 use vmux_feature::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
 use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
 use vmux_transport::ServiceRequest;
+use vmux_ui::i18n;
 
 use super::session::{PendingStart, StartRequest};
 
@@ -169,7 +171,7 @@ fn run(
     let title = if title_id.is_empty() {
         title_fallback.to_string()
     } else {
-        vmux_ui::i18n::translate(title_id)
+        i18n::translate(title_id)
     };
     let tools = if payload.selected_tools.is_empty() {
         default_tools.as_slice()
@@ -196,12 +198,12 @@ fn run(
     let cwd = [
         workspace.and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from)),
         vmux_path::UserHome::current().map(PathBuf::from),
-        std::env::current_dir().ok(),
+        env::current_dir().ok(),
     ]
     .into_iter()
     .flatten()
     .find(|path| path.is_absolute())
-    .unwrap_or_else(std::env::temp_dir);
+    .unwrap_or_else(env::temp_dir);
     let request = match execution {
         WorkflowExecution::BackgroundOneShot => {
             StartRequest::from_prompt_background(prompt, cwd, agent)

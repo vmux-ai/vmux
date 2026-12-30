@@ -1,44 +1,42 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use vmux_ecs::{Cwd, Dirty, JobWake, KeyboardOwner, OperationState};
+use vmux_job::JobSet;
+use vmux_lsp::{
+    DiagnosticPath, DocumentApplied, DocumentBinding, DocumentPath, LaunchServer, Lookup,
+    OpenDocument, Root as WorkspaceRoot, Server, ServerBinding, ServerFailure, Set as LspSet,
+    StartServer, Stopped,
+};
+use vmux_path::PathIdentity;
+use vmux_profile::Paths;
+
 use super::buffers::ServerOverrides;
 use super::{
     BuiltLspRequest, DocumentPhase, DocumentSet, LspContext, LspDiagnostics,
     LspDocumentChangeRequest, LspInitialized, LspOpened, LspRequestInput, LspServerStartTask,
     LspSynced, PendingServerStart, ReqKind,
 };
-use crate::host::highlight::Highlighter;
-use crate::host::markdown::ParsedNote;
-use crate::lsp::OpenDoc;
-use crate::lsp::registry::ServerSpec;
-use crate::rope::ByteLen;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-
 use crate::EditorSettings;
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, Dirty, JobWake, OperationState};
-use vmux_job::JobSet;
-use vmux_lsp::{
-    DocumentBinding, DocumentPath, LaunchServer, Lookup, Root as WorkspaceRoot, Server,
-    ServerBinding, ServerFailure, StartServer, Stopped,
-};
-use vmux_path::PathIdentity;
-
 use crate::host::editor::{EditReadOnly, FileView};
+use crate::host::highlight::Highlighter;
 use crate::host::language::LspChangeElapsed;
-use crate::lsp::ServerKey;
-use crate::lsp::registry::{Registry, ResolvedServer};
-use crate::lsp::store;
+use crate::host::markdown::ParsedNote;
+use crate::lsp::registry::{Registry, ResolvedServer, ServerSpec};
+use crate::lsp::server_request::ServerInputSender;
+use crate::lsp::{OpenDoc, ServerKey, store};
+use crate::rope::ByteLen;
 
 pub(super) struct ServersPlugin;
 
 impl Plugin for ServersPlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(Update, vmux_lsp::Set::Servers.after(JobSet::Apply))
+        app.configure_sets(Update, LspSet::Servers.after(JobSet::Apply))
             .add_systems(
                 Update,
-                launch_servers
-                    .after(vmux_lsp::Set::Servers)
-                    .before(DocumentSet),
+                launch_servers.after(LspSet::Servers).before(DocumentSet),
             )
             .add_systems(
                 Update,
@@ -49,8 +47,8 @@ impl Plugin for ServersPlugin {
                     open_documents,
                 )
                     .chain()
-                    .after(vmux_lsp::Set::Servers)
-                    .before(vmux_lsp::Set::Documents)
+                    .after(LspSet::Servers)
+                    .before(LspSet::Documents)
                     .after(JobSet::Apply),
             )
             .add_systems(
@@ -92,7 +90,7 @@ fn launch_servers(
                 spec,
                 root: key.root.clone(),
                 diagnostics: context.diagnostics.scoped(launch.server),
-                inputs: crate::lsp::server_request::ServerInputSender {
+                inputs: ServerInputSender {
                     server: Some(launch.server),
                     ..context.inputs.clone()
                 },
@@ -161,7 +159,7 @@ fn prepare_servers(
             commands.entity(entity).insert(LspOpened);
             continue;
         };
-        let store = store::PackageStore::from(vmux_profile::Paths::current().lsp());
+        let store = store::PackageStore::from(Paths::current().lsp());
         match store::Resolution::from((&store, spec.command.as_str())) {
             store::Resolution::Managed(path) => spec.command = path.to_string_lossy().into_owned(),
             store::Resolution::OnPath => {}
@@ -275,7 +273,7 @@ fn open_documents(
             commands.entity(entity).insert(LspOpened);
             continue;
         }
-        commands.entity(entity).insert(vmux_lsp::OpenDocument {
+        commands.entity(entity).insert(OpenDocument {
             server: binding.0,
             path: view.path.clone(),
             language: language.0.clone(),
@@ -286,7 +284,7 @@ fn open_documents(
 }
 
 fn acknowledge_documents(
-    views: Populated<(Entity, &FileView, EditReadOnly, &vmux_lsp::DocumentApplied)>,
+    views: Populated<(Entity, &FileView, EditReadOnly, &DocumentApplied)>,
     lookup: Lookup,
     mut commands: Commands,
 ) {
@@ -298,20 +296,18 @@ fn acknowledge_documents(
         {
             let path = PathBuf::from(PathIdentity::resolve(&view.path));
             if path == view.path {
-                commands
-                    .entity(applied.document)
-                    .remove::<vmux_lsp::DiagnosticPath>();
+                commands.entity(applied.document).remove::<DiagnosticPath>();
             } else {
                 commands
                     .entity(applied.document)
-                    .insert(vmux_lsp::DiagnosticPath(path));
+                    .insert(DiagnosticPath(path));
             }
             commands.entity(owner).insert((
                 LspOpened,
                 LspSynced(editor.core.content_version(), applied.version),
             ));
         }
-        commands.entity(owner).remove::<vmux_lsp::DocumentApplied>();
+        commands.entity(owner).remove::<DocumentApplied>();
     }
 }
 
@@ -335,7 +331,7 @@ fn sync_ready_buffers(
         (Entity, &FileView, EditReadOnly, &LspSynced),
         (With<DocumentBinding>, Without<Dirty<LspChangeElapsed>>),
     >,
-    focused: Query<(), With<vmux_ecs::KeyboardOwner>>,
+    focused: Query<(), With<KeyboardOwner>>,
     lookup: Lookup,
     mut requests: MessageWriter<LspDocumentChangeRequest>,
 ) {

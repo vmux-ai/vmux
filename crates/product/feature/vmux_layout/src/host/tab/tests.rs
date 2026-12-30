@@ -1,5 +1,9 @@
+use std::any::TypeId;
+use std::env;
+
 use super::*;
 use crate::event::{TabCloseRequest, TabCreateRequest, TabDropPlacement, TabReorderRequest};
+use crate::host::command::LayoutRequestPlugin;
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
@@ -8,10 +12,14 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy_time::TimePlugin;
 use bevy_window::{PrimaryWindow, Window};
+use ron::de::Deserializer;
 use serde::de::DeserializeSeed;
+use vmux_api::protocol::AgentCommandTool;
 use vmux_cef::prelude::{BinIpcEventRawChannel, HostWindow};
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{PageOpenRequest, UiEvent};
-use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 use vmux_flex::prelude::{Display, Node};
 
 #[test]
@@ -20,11 +28,11 @@ fn tab_mcp_definition_dispatches_to_the_typed_request() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_feature::command::CommandDefinition::from)
+        .map(CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenRequest::try_from(&invocation).is_ok()
@@ -46,8 +54,8 @@ fn tab_mcp_definition_dispatches_to_the_typed_request() {
 fn tab_worktree_deserializes_legacy_metadata_without_checkout_dir() {
     let mut registry = TypeRegistry::default();
     registry.register::<TabWorktree>();
-    let registration = registry.get(std::any::TypeId::of::<TabWorktree>()).unwrap();
-    let mut deserializer = ron::de::Deserializer::from_str(
+    let registration = registry.get(TypeId::of::<TabWorktree>()).unwrap();
+    let mut deserializer = Deserializer::from_str(
         r#"(
             repo_root: "/repo",
             branch: "vmux/task",
@@ -274,7 +282,7 @@ fn build_main_and_tab(app: &mut App, startup_url: &str) -> Entity {
         .spawn((crate::space::Space, vmux_ecs::Active, ChildOf(main)))
         .id();
     app.world_mut().entity_mut(space).insert((
-        crate::space::EffectiveStartupDir(Some(std::env::current_dir().unwrap())),
+        crate::space::EffectiveStartupDir(Some(env::current_dir().unwrap())),
         vmux_contract::EffectiveStartupUrl(startup_url.to_string()),
     ));
     app.world_mut().spawn((
@@ -391,7 +399,7 @@ fn new_tab_without_configured_startup_dir_does_not_inherit_active_tab_workspace(
         .query_filtered::<Entity, With<Tab>>()
         .single(app.world())
         .unwrap();
-    let existing_dir = std::env::current_dir().unwrap();
+    let existing_dir = env::current_dir().unwrap();
     app.world_mut().entity_mut(existing_tab).insert((
         Tab {
             name: "vmux".into(),
@@ -523,7 +531,7 @@ fn new_tab_parents_under_active_space_container() {
             space,
             primary_window: window,
             name: None,
-            startup_dir: Some(std::env::current_dir().unwrap()),
+            startup_dir: Some(env::current_dir().unwrap()),
             content: TabLayoutSpawnContent::default(),
             clear_pending_stack: false,
             focus: true,
@@ -549,9 +557,9 @@ fn command_test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         (TaskPoolPlugin::default(), TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        VmuxTimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
     ))
@@ -877,7 +885,7 @@ fn page_close_command_on_active_rightmost_activates_left_neighbor() {
 fn tab_next_activates_and_reveals_target_in_a_single_update() {
     let mut app = command_test_app();
     app.add_plugins((
-        crate::host::command::LayoutRequestPlugin,
+        LayoutRequestPlugin,
         crate::space::SpaceLayoutPlugin,
         TabPlugin,
         crate::presentation::PresentationPlugin,

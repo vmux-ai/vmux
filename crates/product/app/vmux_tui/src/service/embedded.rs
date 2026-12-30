@@ -1,18 +1,21 @@
-use bevy_ecs::prelude::Bundle;
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bevy_app::prelude::App;
-use tokio::sync::mpsc as tokio_mpsc;
+use bevy_ecs::prelude::Bundle;
+use tokio::runtime::Handle;
+use tokio::sync::{mpsc as tokio_mpsc, oneshot};
 use tokio::task::JoinHandle;
+use tokio::time;
 use vmux_acp::AcpServicePlugin;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::session::ClientOpId;
 use vmux_contract::service::{Operations, Protocols, Remote};
-use vmux_ecs::TokioRuntime;
 use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::TimePlugin;
+use vmux_ecs::{ErrorHandlerPlugin, OperationPlugin, TokioRuntime};
 use vmux_process::{ProcessPlugin, Runtime, RuntimeHandle, Service};
 use vmux_transport::service::{
     RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
@@ -24,14 +27,14 @@ use super::bridge::ServiceDriver;
 type ProtocolList = Vec<ServiceProtocolHandle>;
 
 struct EmbeddedOperations {
-    claim: tokio_mpsc::UnboundedSender<(ClientOpId, tokio::sync::oneshot::Sender<bool>)>,
+    claim: tokio_mpsc::UnboundedSender<(ClientOpId, oneshot::Sender<bool>)>,
     release: tokio_mpsc::UnboundedSender<ClientOpId>,
 }
 
 impl EmbeddedOperations {
-    fn spawn(handle: &tokio::runtime::Handle) -> Self {
+    fn spawn(handle: &Handle) -> Self {
         let (claim, mut claim_rx) =
-            tokio_mpsc::unbounded_channel::<(ClientOpId, tokio::sync::oneshot::Sender<bool>)>();
+            tokio_mpsc::unbounded_channel::<(ClientOpId, oneshot::Sender<bool>)>();
         let (release, mut release_rx) = tokio_mpsc::unbounded_channel::<ClientOpId>();
         handle.spawn(async move {
             let mut seen = HashSet::new();
@@ -60,7 +63,7 @@ impl From<EmbeddedOperations> for RemoteOperationHandle {
             move |id| {
                 let tx = claim_tx.clone();
                 Box::pin(async move {
-                    let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+                    let (reply_tx, reply_rx) = oneshot::channel();
                     if tx.send((id, reply_tx)).is_err() {
                         return false;
                     }
@@ -172,14 +175,14 @@ impl EmbeddedWorker {
         bundle: impl Bundle,
     ) -> Result<(JoinHandle<()>, ProtocolList), String> {
         let runtime = self.0;
-        let (proto_tx, proto_rx) = tokio::sync::oneshot::channel::<ProtocolList>();
+        let (proto_tx, proto_rx) = oneshot::channel::<ProtocolList>();
         let handle = runtime.handle.clone();
         let worker = runtime.handle.spawn_blocking(move || {
             let mut app = App::new();
             app.add_plugins((
-                vmux_ecs::ErrorHandlerPlugin::default(),
-                vmux_ecs::time::TimePlugin,
-                vmux_ecs::OperationPlugin,
+                ErrorHandlerPlugin::default(),
+                TimePlugin,
+                OperationPlugin,
                 ProcessPlugin,
                 AcpServicePlugin,
             ));
@@ -209,7 +212,7 @@ impl EmbeddedWorker {
             while !stop.load(Ordering::Acquire) {
                 app.update();
                 match handle.block_on(async {
-                    tokio::time::timeout(Duration::from_millis(16), wake_rx.recv()).await
+                    time::timeout(Duration::from_millis(16), wake_rx.recv()).await
                 }) {
                     Ok(Some(())) => while wake_rx.try_recv().is_ok() {},
                     Ok(None) => break,

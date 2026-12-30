@@ -4,7 +4,8 @@ use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
-    McpServerOperation, McpServerSelectionRequest, McpServerStatus, McpServersUiState,
+    ConnectorSetupRoute, McpServerOperation, McpServerSelectionRequest, McpServerStatus,
+    McpServersUiState,
 };
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
@@ -108,7 +109,7 @@ fn select(
     };
     pages.write(PageOpenRequest {
         target,
-        url: vmux_api::mcp::ConnectorSetupRoute(id.clone()).url("vmux"),
+        url: ConnectorSetupRoute(id.clone()).url("vmux"),
         request_id: None,
     });
 }
@@ -191,6 +192,8 @@ fn project(
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::system::SystemState;
+
     use super::*;
     use vmux_api::mcp::{McpServerEntry, McpServerResult};
     use vmux_ecs::EntityTarget;
@@ -236,9 +239,8 @@ mod tests {
                 result,
                 ..Default::default()
             };
-            let mut writer = bevy_ecs::system::SystemState::<
-                vmux_ecs::UiStateWriter<McpServersUiState>,
-            >::new(app.world_mut());
+            let mut writer =
+                SystemState::<vmux_ecs::UiStateWriter<McpServersUiState>>::new(app.world_mut());
             writer.get_mut(app.world_mut()).unwrap().restore(
                 self.view,
                 None,

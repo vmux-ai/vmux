@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::page::PageReady;
 use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcripts};
 
 use super::super::group::ChatMessages;
@@ -25,12 +27,7 @@ impl Plugin for HistoryPlugin {
             .add_observer(remember_viewport)
             .add_systems(
                 Update,
-                (
-                    resolve_queries,
-                    bevy_ecs::schedule::ApplyDeferred,
-                    apply_results,
-                    sync,
-                )
+                (resolve_queries, ApplyDeferred, apply_results, sync)
                     .chain()
                     .in_set(HistorySet),
             );
@@ -115,7 +112,7 @@ fn sync(
     sources: Query<(&SessionId, &vmux_session::ConversationHistory)>,
     mut views: Populated<
         (Entity, &mut ChatTranscriptProjection),
-        (With<SessionView>, With<vmux_ecs::page::PageReady>),
+        (With<SessionView>, With<PageReady>),
     >,
     mut commands: Commands,
 ) {

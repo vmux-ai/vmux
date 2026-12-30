@@ -33,6 +33,7 @@ pub use vmux_contract::layout::{
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::{EffectiveStartupUrl, PendingPrompt};
 use vmux_ecs::{Active, CreatedAt, LastActivatedAt, PageOpenRequest, PageOpenSet, PageOpenTarget};
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
@@ -52,7 +53,7 @@ impl Plugin for WindowLayoutPlugin {
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             WindowShellPlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[
                     MinimizeWindowRequest::COMMAND_MESSAGE,
                     NewWindowRequest::COMMAND_MESSAGE,

@@ -1,6 +1,8 @@
 #![cfg(feature = "runtime")]
 
 use std::fs;
+use std::mem;
+use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -32,7 +34,7 @@ fn record_requests(
     }
 }
 
-fn spawn_start_app(workspace: &std::path::Path) -> (App, Entity) {
+fn spawn_start_app(workspace: &Path) -> (App, Entity) {
     let mut app = App::new();
     app.init_resource::<RecordedRequests>()
         .add_plugins((TuiPlugin::headless(100, 32), StartTuiPlugin))
@@ -90,7 +92,7 @@ fn press_key(app: &mut App, key: TuiKeyEvent) -> Option<AppExit> {
 }
 
 fn drain_requests(app: &mut App) -> Vec<ClientMessage> {
-    std::mem::take(&mut app.world_mut().resource_mut::<RecordedRequests>().0)
+    mem::take(&mut app.world_mut().resource_mut::<RecordedRequests>().0)
 }
 
 #[test]

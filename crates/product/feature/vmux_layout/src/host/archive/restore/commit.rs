@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::store::PageRestore;
+use vmux_ecs::page::ArchiveRestoreRequest;
 
 use super::super::topology::{Split, Weight};
 use super::{
@@ -41,7 +45,7 @@ fn transfer(world: &mut World, allocated: &mut QueryState<Entity, With<Allocated
                 continue;
             };
             let stack = binding.live;
-            world.trigger(vmux_ecs::page::ArchiveRestoreRequest { archive, stack });
+            world.trigger(ArchiveRestoreRequest { archive, stack });
             world.entity_mut(archive).insert(Transferred);
         }
         world.flush();
@@ -66,7 +70,7 @@ impl Command for BindingValidation {
         if pages.is_empty() {
             return Err("archive has no pages".into());
         }
-        let mut targets = std::collections::BTreeSet::new();
+        let mut targets = BTreeSet::new();
         for page in pages {
             let Some(binding) = world.get::<RestoreBinding>(page) else {
                 return Err("archive page mapping is missing".into());
@@ -156,7 +160,7 @@ struct SurvivorPromotion {
 }
 
 impl Command for SurvivorPromotion {
-    type Out = Result<Entity, std::convert::Infallible>;
+    type Out = Result<Entity, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Self { live, operation } = self;
@@ -234,7 +238,7 @@ fn consume(
         world
             .entity_mut(stack)
             .remove::<ScaffoldOwner>()
-            .insert(vmux_contract::store::PageRestore);
+            .insert(PageRestore);
         if world.get::<vmux_ecs::Active>(archive).is_some() {
             FocusRestored(stack).apply(world);
         }
@@ -342,7 +346,7 @@ struct EmptyScaffoldCheck {
 }
 
 impl Command for EmptyScaffoldCheck {
-    type Out = Result<bool, std::convert::Infallible>;
+    type Out = Result<bool, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut nodes = vec![self.node];

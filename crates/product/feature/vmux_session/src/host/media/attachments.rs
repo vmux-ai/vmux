@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -7,6 +8,7 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
+use vmux_feature::command::CommandBarDismiss;
 use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_ui::file_icon::FilePath;
 
@@ -20,11 +22,11 @@ use super::hydration::{
     HydratedSnapshot, HydratedTranscript, HydrationPaths, SpawnAttachmentTask,
 };
 use super::video::{Source as VideoSource, VideoServer};
-use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatAttachment, ChatAttachments, ChatComposerMedia, ChatPromptFocusEffect,
     ChatRemoveAttachment,
 };
+use crate::state::ChatUiState;
 
 pub(super) struct AttachmentsPlugin;
 
@@ -143,20 +145,16 @@ fn remove(
         return;
     }
     focus.0 = focus.0.wrapping_add(1).max(1);
-    commands.trigger(
-        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-            webview,
-            &ChatAttachments {
-                attachments: projection.selected.clone(),
-            },
-        ),
-    );
-    commands.trigger(
-        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-            webview,
-            &ChatPromptFocusEffect { revision: focus.0 },
-        ),
-    );
+    commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+        webview,
+        &ChatAttachments {
+            attachments: projection.selected.clone(),
+        },
+    ));
+    commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+        webview,
+        &ChatPromptFocusEffect { revision: focus.0 },
+    ));
 }
 
 fn remove_command_bar_video(
@@ -186,7 +184,7 @@ fn clear_command_bar_videos(
 }
 
 fn clear_command_bar_videos_on_dismiss(
-    trigger: On<vmux_feature::command::CommandBarDismiss>,
+    trigger: On<CommandBarDismiss>,
     videos: Query<(), With<CommandBarVideos>>,
     mut commands: Commands,
 ) {
@@ -213,8 +211,8 @@ fn apply_selected(
     let Ok((mut projection, mut focus, transcript, snapshot)) = projections.get_mut(webview) else {
         return;
     };
-    let videos = std::mem::take(&mut trigger.event_mut().videos);
-    let attachments = std::mem::take(&mut trigger.event_mut().attachments);
+    let videos = mem::take(&mut trigger.event_mut().videos);
+    let attachments = mem::take(&mut trigger.event_mut().attachments);
     projection.videos.extend(videos);
     let incoming = ChatAttachments { attachments };
     for attachment in &incoming.attachments {
@@ -245,20 +243,16 @@ fn apply_selected(
     }
     if changed {
         focus.0 = focus.0.wrapping_add(1).max(1);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &ChatAttachments {
-                    attachments: projection.selected.clone(),
-                },
-            ),
-        );
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &ChatPromptFocusEffect { revision: focus.0 },
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &ChatAttachments {
+                attachments: projection.selected.clone(),
+            },
+        ));
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &ChatPromptFocusEffect { revision: focus.0 },
+        ));
     }
     let paths = Vec::from(HydrationPaths(&projection, &transcript.state, &snapshot.0));
     if !paths.is_empty() {
@@ -282,9 +276,9 @@ fn apply_hydrated(
     let Ok((mut projection, mut transcript, mut snapshot)) = projections.get_mut(webview) else {
         return;
     };
-    let videos = std::mem::take(&mut trigger.event_mut().videos);
-    let requested = std::mem::take(&mut trigger.event_mut().paths);
-    let attachments = std::mem::take(&mut trigger.event_mut().attachments);
+    let videos = mem::take(&mut trigger.event_mut().videos);
+    let requested = mem::take(&mut trigger.event_mut().paths);
+    let attachments = mem::take(&mut trigger.event_mut().attachments);
     projection.videos.extend(videos);
     for path in &requested {
         projection.pending.remove(path);
@@ -315,30 +309,24 @@ fn apply_hydrated(
     let transcript_changed = HydratedTranscript::from((&*projection, &mut transcript.state)).0;
     let snapshot_changed = HydratedSnapshot::from((&*projection, &mut snapshot.0)).0;
     if selected_changed {
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &ChatAttachments {
-                    attachments: projection.selected.clone(),
-                },
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &ChatAttachments {
+                attachments: projection.selected.clone(),
+            },
+        ));
     }
     if transcript_changed {
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &transcript.state,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &transcript.state,
+        ));
     }
     if snapshot_changed {
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &snapshot.0,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &snapshot.0,
+        ));
     }
     let paths = Vec::from(HydrationPaths(&projection, &transcript.state, &snapshot.0));
     if !paths.is_empty() {
@@ -366,7 +354,7 @@ fn drain(
     let mut inserted_videos: HashMap<Entity, HashMap<String, VideoSource>> = HashMap::new();
     for (entity, mut pending, outcome, failed) in &mut tasks {
         let result = match (outcome, failed) {
-            (Some(mut outcome), _) => std::mem::take(&mut outcome.0),
+            (Some(mut outcome), _) => mem::take(&mut outcome.0),
             (None, Some(_)) => super::hydration::AttachmentResult::default(),
             (None, None) => continue,
         };
@@ -382,7 +370,7 @@ fn drain(
                 ChatAttachmentDelivery::Hydrated => {
                     commands.trigger(ApplyHydratedAttachments {
                         webview: pending.webview,
-                        paths: std::mem::take(&mut pending.paths),
+                        paths: mem::take(&mut pending.paths),
                         attachments: result.attachments,
                         videos: result.videos,
                     });
@@ -482,23 +470,24 @@ fn project(
         commands
             .entity(webview)
             .insert(ChatComposerMediaProjection(projection.0.clone()));
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &projection.0,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &projection.0,
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpStream;
+    use std::thread;
     use std::time::Duration;
 
     use vmux_api::UiStatePatch;
     use vmux_api::command_bar::{CommandBarUiStatePatch, OpenId};
+    use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 
     use super::*;
 
@@ -546,7 +535,7 @@ mod tests {
     fn command_bar_video_attachment_remains_fetchable_after_drain() {
         let directory = vmux_test::TempDir::new("vmux-session-attach").unwrap();
         let path = directory.path().join("clip.mp4");
-        std::fs::write(&path, b"0123456789").unwrap();
+        fs::write(&path, b"0123456789").unwrap();
         let path_str = path.to_string_lossy().into_owned();
 
         let mut app = App::new();
@@ -554,7 +543,7 @@ mod tests {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
+                EcsTimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_job::JobsPlugin,
             ),
@@ -587,7 +576,7 @@ mod tests {
                 media_url = url;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
         assert!(!media_url.is_empty());
 

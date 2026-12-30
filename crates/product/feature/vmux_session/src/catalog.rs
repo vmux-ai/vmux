@@ -3,9 +3,15 @@ use bevy_ecs::prelude::*;
 #[cfg(all(host, feature = "app"))]
 use bevy_ecs::system::SystemParam;
 #[cfg(all(host, feature = "app"))]
+use std::cmp::Reverse;
+#[cfg(all(host, feature = "app"))]
 use std::collections::{HashMap, HashSet};
 #[cfg(all(host, feature = "app"))]
+use vmux_api::session::PlanSummary;
+#[cfg(all(host, feature = "app"))]
 use vmux_contract::Terminal;
+#[cfg(all(host, feature = "app"))]
+use vmux_contract::team::Profile;
 #[cfg(all(host, feature = "app"))]
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order};
 
@@ -53,11 +59,11 @@ pub(crate) struct CatalogSources<'w, 's> {
             &'static StageChangedAt,
             Option<&'static ArchivedAt>,
             Option<&'static AgentId>,
-            Option<&'static vmux_contract::team::Profile>,
+            Option<&'static Profile>,
             Option<&'static RunState>,
             (
                 Option<&'static AgentConversationTitle>,
-                Option<&'static vmux_api::session::PlanSummary>,
+                Option<&'static PlanSummary>,
             ),
         ),
         (With<Session>, Without<SessionDuplicate>),
@@ -197,8 +203,7 @@ impl CatalogSources<'_, '_> {
         next.sessions.retain(|row| {
             row.managed || !managed.contains(&(AgentFamily::of(&row.agent), row.sid.clone()))
         });
-        next.sessions
-            .sort_by_key(|session| std::cmp::Reverse(session.last_activated_at));
+        next.sessions.sort_by_key(|r| Reverse(r.last_activated_at));
         next
     }
 

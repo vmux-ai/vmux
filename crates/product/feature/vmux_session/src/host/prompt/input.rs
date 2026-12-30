@@ -3,11 +3,13 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 pub use vmux_contract::session::surface::RecoverPrompt;
 use vmux_ecs::TextDraft;
+use vmux_feature::manifest::FeatureManifest;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 use vmux_transport::ServiceRequest;
 
 use super::super::composer::{ComposerApply, ComposerState};
 use super::super::session::{ChatAttachmentProjection, SessionView, SessionViews};
+use super::super::workflow::WorkflowPrompt;
 use crate::event::{
     ChatApproval, ChatCancel, ChatCancelQueuedPrompt, ChatChoiceSelected, ChatClearQueue,
     ChatEscape, ChatResume, ChatStop, ChatSubmit,
@@ -98,7 +100,7 @@ fn restore(
 fn submit(
     trigger: On<vmux_ecs::UiEvent<ChatSubmit>>,
     targets: SessionViews,
-    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
+    manifests: Query<&FeatureManifest>,
     mut views: Query<(&ChildOf, &mut ChatAttachmentProjection), With<SessionView>>,
     mut sessions: Query<(
         &mut RunState,
@@ -111,8 +113,7 @@ fn submit(
 ) {
     let webview = trigger.event().page;
     let raw_text = trigger.event().payload.text.clone();
-    let text = crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &raw_text)
-        .unwrap_or(raw_text);
+    let text = WorkflowPrompt::expand_slash(manifests.iter(), &raw_text).unwrap_or(raw_text);
     let Ok((_, mut selected)) = views.get_mut(webview) else {
         return;
     };

@@ -1,3 +1,5 @@
+use std::slice;
+
 use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::deep_link::DeepLinkIntent;
@@ -60,7 +62,7 @@ impl CalendarEntry {
                 [a, b, c] if Self::looks_like_time(b) => {
                     ((*a).to_string(), Some((*b).to_string()), *c, &[])
                 }
-                [a, b, c] => ((*a).to_string(), None, *b, std::slice::from_ref(c)),
+                [a, b, c] => ((*a).to_string(), None, *b, slice::from_ref(c)),
                 [a, b] => match a.split_once(' ') {
                     Some((left, right)) if Self::looks_like_time(right) => (
                         left.trim().to_string(),

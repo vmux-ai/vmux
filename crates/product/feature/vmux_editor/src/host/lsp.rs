@@ -2,8 +2,11 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::{Commands, Component};
+use vmux_contract::event::FileDiagnostic;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::ProviderBinding;
+use vmux_tool::io::ObservationIoPlugin;
+use vmux_tool::observation::{Handler, PackageProvider};
 
 pub use vmux_lsp::{
     DiagnosticsInbox as LspDiagnosticsInbox, DiagnosticsSender as LspDiagnosticsSender,
@@ -32,7 +35,7 @@ impl Plugin for LspPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<vmux_tool::io::ObservationIoPlugin>(),
+            app.is_plugin_added::<ObservationIoPlugin>(),
             "LspPlugin requires vmux_tool::io::ObservationIoPlugin"
         );
     }
@@ -42,20 +45,17 @@ fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
         .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
-    commands.entity(provider).insert((
-        vmux_tool::observation::Handler,
-        vmux_tool::observation::PackageProvider,
-    ));
+    commands.entity(provider).insert((Handler, PackageProvider));
 }
 
 #[derive(Component, Clone)]
 pub struct LintDiagnosticsSender(
-    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<vmux_contract::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Sender<(PathBuf, Vec<FileDiagnostic>)>,
 );
 
 #[derive(Component, Clone)]
 pub(crate) struct LintDiagnosticsInbox(
-    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_contract::event::FileDiagnostic>)>,
+    pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<FileDiagnostic>)>,
 );
 
 #[cfg(test)]

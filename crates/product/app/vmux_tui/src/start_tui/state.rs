@@ -1,9 +1,10 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use vmux_acp::{AcpAgentConfig, AgentSettings};
 use vmux_feature::settings::SettingsSection;
-use vmux_path::LinkMetadata;
+use vmux_path::{BoundedFile, Executable, LinkMetadata};
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
@@ -64,7 +65,7 @@ impl StartSession {
             .or_else(|| agents.first())
             .map_or_else(|| "claude".to_string(), |agent| agent.id.clone());
         let workspace = if request.workspace.trim().is_empty() {
-            std::env::current_dir()
+            env::current_dir()
                 .map(|path| path.to_string_lossy().into_owned())
                 .unwrap_or_else(|_| ".".to_string())
         } else {
@@ -124,13 +125,11 @@ impl Default for ConfiguredAgentList {
     fn default() -> Self {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
         let settings_path = vmux_profile::Paths::current().settings();
-        let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
-            &settings_path,
-            MAX_SETTINGS_BYTES,
-        )
-        .ok()
-        .map(|raw| AgentSettings::from_ron(&raw))
-        .unwrap_or_default();
+        let settings =
+            BoundedFile::read_following_symlinks_to_string(&settings_path, MAX_SETTINGS_BYTES)
+                .ok()
+                .map(|raw| AgentSettings::from_ron(&raw))
+                .unwrap_or_default();
         let configs: Vec<AcpAgentConfig> = if settings.acp.is_empty() {
             AgentSettings::default().acp
         } else {
@@ -141,8 +140,7 @@ impl Default for ConfiguredAgentList {
                 .into_iter()
                 .map(|config| {
                     let trimmed = config.command.trim();
-                    let installed =
-                        !trimmed.is_empty() && vmux_path::Executable::find(trimmed).is_some();
+                    let installed = !trimmed.is_empty() && Executable::find(trimmed).is_some();
                     ConfiguredAgent {
                         id: config.id,
                         name: config.name,
@@ -171,8 +169,7 @@ impl From<GitBranchLookup> for Option<String> {
                     break;
                 }
                 if meta.file_type().is_file() {
-                    let content =
-                        vmux_path::BoundedFile::read_regular_to_string(&git_entry, 4096).ok()?;
+                    let content = BoundedFile::read_regular_to_string(&git_entry, 4096).ok()?;
                     let raw = content.trim().strip_prefix("gitdir:")?.trim();
                     let git_dir = if Path::new(raw).is_absolute() {
                         PathBuf::from(raw)
@@ -187,8 +184,7 @@ impl From<GitBranchLookup> for Option<String> {
             current = dir.parent();
         }
         let head_path = head_path?;
-        let content =
-            vmux_path::BoundedFile::read_following_symlinks_to_string(&head_path, 4096).ok()?;
+        let content = BoundedFile::read_following_symlinks_to_string(&head_path, 4096).ok()?;
         let line = content.trim();
         if let Some(reference) = line.strip_prefix("ref: refs/heads/") {
             return Some(reference.to_string());
@@ -203,6 +199,8 @@ impl From<GitBranchLookup> for Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
     use std::fs;
 
     use super::GitBranchLookup;
@@ -230,7 +228,7 @@ mod tests {
         let git_dir = temp.path().join(".git");
         fs::create_dir_all(&git_dir).unwrap();
         let head = git_dir.join("HEAD");
-        let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
+        let c_head = CString::new(head.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
         assert_eq!(
             Option::<String>::from(GitBranchLookup(temp.path().to_path_buf())),

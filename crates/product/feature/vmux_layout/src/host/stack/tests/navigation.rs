@@ -1,12 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_api::protocol::AgentCommandTool;
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::CommandInvocation;
+use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 
 use crate::active_pane::{ActiveStack, FocusedStack, LocalActiveStackBundle, ProfileId};
+use crate::host::command::LayoutRequestPlugin;
 use crate::host::target::SiblingDirection;
 use crate::pane::{Pane, PaneBundle, PaneSplit};
 use crate::presentation::Retiring;
@@ -31,9 +33,9 @@ impl StackNavigationFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::PrimitivesPlugin,
-            vmux_feature::command::CommandRuntimePlugin,
+            CommandRuntimePlugin,
             LayoutContractPlugin,
-            crate::host::command::LayoutRequestPlugin,
+            LayoutRequestPlugin,
             crate::space::SpaceLayoutPlugin,
             StackPlugin,
             crate::active_pane::ActivePanePlugin,
@@ -120,11 +122,11 @@ fn stack_mcp_definitions_are_the_dispatchable_command_set() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_feature::command::CommandDefinition::from)
+        .map(CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenCommandRequest::try_from(&invocation).is_ok()

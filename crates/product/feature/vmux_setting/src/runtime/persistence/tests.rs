@@ -1,13 +1,15 @@
+use std::fs;
 use std::time::Duration;
-use vmux_ecs::time::TimePlugin;
 
-use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSavePlugin};
-use super::*;
 use bevy_ecs::message::Messages;
-use vmux_ecs::time::{Clock, Debounce};
+use vmux_ecs::time::{Clock, DeadlineScheduler, Debounce, TimePlugin};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
 use vmux_test::TempDir;
+use vmux_ui::i18n::Locale;
+
+use super::super::save::{SAVE_DEBOUNCE_WINDOW, SettingsSaveDebounce, SettingsSavePlugin};
+use super::*;
 
 fn save_test_app() -> (App, Clock) {
     let clock = Clock::fake(1_000);
@@ -123,10 +125,8 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
         Update,
         reload_settings_on_change.after(FileWatchSet::Receive),
     );
-    app.world_mut().spawn((
-        Name::new("Locale"),
-        ResolvedLocale(vmux_ui::i18n::Locale::requested(None)),
-    ));
+    app.world_mut()
+        .spawn((Name::new("Locale"), ResolvedLocale(Locale::requested(None))));
     let runtime = app
         .world_mut()
         .spawn((
@@ -158,7 +158,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     );
 
     let self_written = r#"(appearance: (mode: light))"#;
-    std::fs::write(&config, self_written).unwrap();
+    fs::write(&config, self_written).unwrap();
     app.world_mut()
         .write_message(SuppressWatchPath::new(&config).with_content_bytes(self_written.as_bytes()));
     app.world_mut().write_message(FileWatchEvent::changed(
@@ -199,10 +199,8 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
         Update,
         reload_settings_on_change.after(FileWatchSet::Receive),
     );
-    app.world_mut().spawn((
-        Name::new("Locale"),
-        ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")),
-    ));
+    app.world_mut()
+        .spawn((Name::new("Locale"), ResolvedLocale(Locale::from("en-US"))));
     app.world_mut().spawn((
         SettingsFileLocation(config.clone()),
         FileWatch::non_recursive(dir.path()),
@@ -244,7 +242,7 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
     assert_eq!(
         app.world()
             .iter_entities()
-            .find_map(|entity| entity.get::<vmux_ecs::time::DeadlineScheduler>())
+            .find_map(|entity| entity.get::<DeadlineScheduler>())
             .expect("deadline scheduler")
             .pending_count(),
         1
@@ -277,7 +275,7 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
             .get::<Debounce<SettingsSaveDebounce>>(runtime)
             .is_none()
     );
-    let written = std::fs::read_to_string(&config).expect("settings flushed on exit");
+    let written = fs::read_to_string(&config).expect("settings flushed on exit");
     assert!(written.contains("ja"), "{written}");
 }
 

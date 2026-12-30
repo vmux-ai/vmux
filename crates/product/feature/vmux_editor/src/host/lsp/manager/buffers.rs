@@ -3,6 +3,7 @@ use std::path::Path;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use uuid::Uuid;
 use vmux_contract::event::EditorCapability;
 use vmux_ecs::Dirty;
 use vmux_lsp::{DocumentBinding, Lookup};
@@ -45,21 +46,13 @@ impl From<ServerOverrides<'_>> for BTreeMap<String, ServerSpec> {
 #[derive(Clone, Copy)]
 pub(crate) struct StampCurrent(pub(crate) bool);
 
-impl<'a>
-    From<(
-        Entity,
-        &'a RequestStamp,
-        &'a Path,
-        uuid::Uuid,
-        &'a Lookup<'_, '_>,
-    )> for StampCurrent
-{
+impl<'a> From<(Entity, &'a RequestStamp, &'a Path, Uuid, &'a Lookup<'_, '_>)> for StampCurrent {
     fn from(
         (owner, stamp, path, content_version, lookup): (
             Entity,
             &'a RequestStamp,
             &'a Path,
-            uuid::Uuid,
+            Uuid,
             &'a Lookup<'_, '_>,
         ),
     ) -> Self {
@@ -70,12 +63,12 @@ impl<'a>
 #[derive(Clone, Copy)]
 pub(crate) struct OriginCurrent(pub(crate) bool);
 
-impl<'a> From<(&'a LspOrigin, &'a Path, uuid::Uuid, &'a Lookup<'_, '_>)> for OriginCurrent {
+impl<'a> From<(&'a LspOrigin, &'a Path, Uuid, &'a Lookup<'_, '_>)> for OriginCurrent {
     fn from(
         (origin, path, content_version, lookup): (
             &'a LspOrigin,
             &'a Path,
-            uuid::Uuid,
+            Uuid,
             &'a Lookup<'_, '_>,
         ),
     ) -> Self {

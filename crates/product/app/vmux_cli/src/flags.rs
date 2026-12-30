@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 use vmux_flag::{
     ENV_VAR, EnvOverrides, FlagError, FlagType, Key, Kind, LocalOverrides, ManifestFlagDefinition,
@@ -218,7 +219,7 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
             }
         }
         let workspace = root_override.map(PathBuf::from).or_else(|| {
-            std::env::current_dir().ok().and_then(|dir| {
+            env::current_dir().ok().and_then(|dir| {
                 dir.ancestors()
                     .find(|path| path.join("Cargo.toml").is_file() && path.join("crates").is_dir())
                     .map(Path::to_path_buf)
@@ -292,13 +293,13 @@ fn list(
         if invocation.command != "flags.list" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let declarations = LoadedFlagDeclarations::try_from((&manifests, value("root")))?.0;
             let LoadedFlagOverrides(_, local, env) =
                 LoadedFlagOverrides::try_from((&*env_config, value("profile")))?;
             let rows = FlagCatalogSnapshot::from((&declarations, &local, &env)).rows;
-            if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
+            if CliFlag::from((invocation, "json")).0 {
                 let rendered = serde_json::to_string_pretty(&rows)
                     .map_err(|error| format!("cannot serialize flag catalog: {error}"))?;
                 println!("{rendered}");
@@ -342,7 +343,7 @@ fn set(
         if invocation.command != "flags.set" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let key = value("key").ok_or_else(|| "missing feature flag key".to_string())?;
             if key.parse::<Key>().is_err() {
@@ -379,7 +380,7 @@ fn set(
                 key,
                 raw_value,
             ))?;
-            if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
+            if CliFlag::from((invocation, "json")).0 {
                 let rendered = serde_json::to_string_pretty(&output)
                     .map_err(|error| format!("cannot serialize flag state: {error}"))?;
                 println!("{rendered}");
@@ -402,7 +403,7 @@ fn unset(
         if invocation.command != "flags.unset" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let key = value("key").ok_or_else(|| "missing feature flag key".to_string())?;
             if key.parse::<Key>().is_err() {
@@ -426,7 +427,7 @@ fn unset(
                 key,
                 "unset",
             ))?;
-            if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
+            if CliFlag::from((invocation, "json")).0 {
                 let rendered = serde_json::to_string_pretty(&output)
                     .map_err(|error| format!("cannot serialize flag state: {error}"))?;
                 println!("{rendered}");
@@ -449,12 +450,12 @@ fn reset(
         if invocation.command != "flags.reset" {
             continue;
         }
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let declarations = LoadedFlagDeclarations::try_from((&manifests, value("root")))?.0;
             let LoadedFlagOverrides(path, mut local, env) =
                 LoadedFlagOverrides::try_from((&*env_config, value("profile")))?;
-            let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
+            let json = CliFlag::from((invocation, "json")).0;
             if let Some(key) = value("key") {
                 if key.parse::<Key>().is_err() {
                     return Err(FlagError::InvalidKey(key.to_string()).to_string());

@@ -11,6 +11,7 @@ use crate::event::{ChatCancel, ChatCancelQueuedPrompt, ChatEscape, ChatStop, Cha
 use crate::host::composer::ComposerState;
 #[cfg(host)]
 use crate::host::session::{ChatAttachmentProjection, SessionView};
+use crate::host::state::ChatUiStatePlugin;
 
 #[cfg(host)]
 struct TestSession;
@@ -33,11 +34,7 @@ struct Started(App);
 impl Started {
     fn empty() -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiIpcPlugin,
-            crate::host::state::ChatUiStatePlugin,
-            ChatPromptPlugin,
-        ));
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ChatUiStatePlugin, ChatPromptPlugin));
         app.update();
         Self(app)
     }

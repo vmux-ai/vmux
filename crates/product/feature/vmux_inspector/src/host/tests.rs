@@ -1,14 +1,19 @@
 #[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
+use std::process;
+use std::sync::Arc;
+#[cfg(unix)]
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::inspect::{
-    AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, PluginGraphSnapshot,
-    PostMortemSnapshot, RuntimeKind, RuntimeTargetRow, SnapshotComponentEntry, SnapshotData,
-    SnapshotDiff, SnapshotEntityEntry, SnapshotResourceEntry, TracePage,
+    AgentPromptKind, ConnectionStatus, EntitySummaryRow, InspectorView, MutationActor,
+    PluginGraphSnapshot, PostMortemSnapshot, RuntimeKind, RuntimeTargetRow, SnapshotComponentEntry,
+    SnapshotData, SnapshotDiff, SnapshotEntityEntry, SnapshotResourceEntry, TracePage,
 };
 #[cfg(unix)]
 use vmux_api::inspect::{
@@ -34,6 +39,7 @@ use crate::{
 };
 
 use super::InspectorSession;
+use super::tool::dispatch::AgentInspectSnapshot;
 
 fn build_inspector_app() -> App {
     let mut app = App::new();
@@ -282,14 +288,14 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
             component_name: "NonExistent".to_string(),
             field_path: String::new(),
             new_value_json: "{}".to_string(),
-            actor: vmux_api::inspect::MutationActor::Human,
+            actor: MutationActor::Human,
         },
     });
     app.world_mut().trigger(UiEvent {
         page,
         payload: InspectorRollbackMutationRequest {
             mutation_id: "mut-missing".to_string(),
-            actor: vmux_api::inspect::MutationActor::Human,
+            actor: MutationActor::Human,
         },
     });
     app.update();
@@ -449,14 +455,14 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
             component_name: "Name".into(),
             field_path: String::new(),
             new_value_json: "\"hijack\"".into(),
-            actor: vmux_api::inspect::MutationActor::Human,
+            actor: MutationActor::Human,
         },
     });
     app.world_mut().trigger(UiEvent {
         page,
         payload: InspectorRollbackMutationRequest {
             mutation_id: "mut-1".into(),
-            actor: vmux_api::inspect::MutationActor::Human,
+            actor: MutationActor::Human,
         },
     });
     app.world_mut().trigger(UiEvent {
@@ -496,11 +502,11 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
 #[test]
 fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
     let dir = TempDir::new("vmux-inspector-socket").unwrap();
-    let sock_path = dir.join(format!("cli-{}.sock", std::process::id()));
+    let sock_path = dir.join(format!("cli-{}.sock", process::id()));
     let listener = crate::platform::bind_private_for_test(&sock_path).unwrap();
     listener.set_nonblocking(false).unwrap();
-    let pid = std::process::id();
-    let server_thread = std::thread::spawn(move || {
+    let pid = process::id();
+    let server_thread = thread::spawn(move || {
         for _ in 0..5 {
             let Ok((stream, _)) = listener.accept() else {
                 break;
@@ -604,7 +610,7 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
             component_name: "Name".into(),
             field_path: String::new(),
             new_value_json: "\"nope\"".into(),
-            actor: vmux_api::inspect::MutationActor::Human,
+            actor: MutationActor::Human,
         },
     });
     app.update();
@@ -661,7 +667,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     });
     app.world_mut().write_message(QueryRequest {
         request_id: AgentRequestId([7; 16]),
-        query: AgentRequest::try_from(AgentPayload(&super::tool::dispatch::AgentInspectSnapshot {
+        query: AgentRequest::try_from(AgentPayload(&AgentInspectSnapshot {
             capture: true,
             label: Some("agent-capture".into()),
         }))
@@ -673,11 +679,11 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     assert_eq!(capture_ids.len(), 2);
     assert_ne!(capture_ids[0], capture_ids[1]);
 
-    let before = std::sync::Arc::new(SnapshotData {
+    let before = Arc::new(SnapshotData {
         id: "snap-before".into(),
         ..Default::default()
     });
-    let after = std::sync::Arc::new(SnapshotData {
+    let after = Arc::new(SnapshotData {
         id: "snap-after".into(),
         ..Default::default()
     });
@@ -836,11 +842,11 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
         .collect();
     assert_eq!(corrs.len(), 2);
 
-    let before = std::sync::Arc::new(SnapshotData {
+    let before = Arc::new(SnapshotData {
         id: "snap-1".into(),
         ..Default::default()
     });
-    let after = std::sync::Arc::new(SnapshotData {
+    let after = Arc::new(SnapshotData {
         id: "snap-2".into(),
         ..Default::default()
     });

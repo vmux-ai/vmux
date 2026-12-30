@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -100,7 +100,7 @@ fn schedule_conformance_wake(
         };
         let (sender, receiver) = mpsc::channel();
         let wake = wake.0.clone();
-        match std::thread::Builder::new()
+        match thread::Builder::new()
             .name("extension-conformance-wake".into())
             .spawn(move || {
                 let mut deadlines = BinaryHeap::<Reverse<Instant>>::new();

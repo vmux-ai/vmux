@@ -1,9 +1,13 @@
+use std::collections::HashMap;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::page::PageReady;
 
 use super::ReadySet;
 use super::context::ProjectChatView;
+use crate::host::projection::ChatActivityCounts;
 use crate::host::{
     ChatSynced, ChatTranscriptProjection, PendingAgentChoice, SessionView, TranscriptTail,
 };
@@ -23,9 +27,7 @@ impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for ReplacedTranscrip
         transcript.state.total = tail.total;
         transcript.state.loading = false;
         transcript.state.has_older = tail.start > 0;
-        let (subagents, tasks) = <(u32, u32)>::from(crate::host::projection::ChatActivityCounts(
-            &transcript.state.items,
-        ));
+        let (subagents, tasks) = <(u32, u32)>::from(ChatActivityCounts(&transcript.state.items));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
         Self(true)
@@ -46,7 +48,7 @@ impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for MergedTranscriptT
         }
         let initialized = transcript.state.generation != 0;
         if initialized && tail.total > transcript.state.total {
-            let mut positions = std::collections::HashMap::new();
+            let mut positions = HashMap::new();
             for (position, item) in transcript.state.items.iter().enumerate() {
                 for id in item.identity_keys() {
                     positions.entry(id).or_insert(position as u32);
@@ -100,9 +102,7 @@ impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for MergedTranscriptT
         if transcript.state.loaded_start == 0 {
             transcript.state.loading = false;
         }
-        let (subagents, tasks) = <(u32, u32)>::from(crate::host::projection::ChatActivityCounts(
-            &transcript.state.items,
-        ));
+        let (subagents, tasks) = <(u32, u32)>::from(ChatActivityCounts(&transcript.state.items));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
         Self(true)
@@ -119,14 +119,7 @@ impl Plugin for ReadyPlugin {
 }
 
 fn sync_views(
-    pending: Populated<
-        Entity,
-        (
-            With<SessionView>,
-            With<vmux_ecs::page::PageReady>,
-            Without<ChatSynced>,
-        ),
-    >,
+    pending: Populated<Entity, (With<SessionView>, With<PageReady>, Without<ChatSynced>)>,
     views: super::super::session::SessionViews,
     child_of: Query<&ChildOf>,
     metadata: Query<&PageMetadata>,

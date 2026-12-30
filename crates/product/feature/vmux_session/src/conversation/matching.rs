@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
@@ -11,12 +13,7 @@ impl EventMaterializer<'_, '_> {
     pub(super) fn match_units(
         &self,
         index: &EventIndex,
-        selection: (
-            Entity,
-            Option<&ProviderSessionKey>,
-            std::ops::Range<usize>,
-            bool,
-        ),
+        selection: (Entity, Option<&ProviderSessionKey>, Range<usize>, bool),
         message: &Message,
     ) -> Option<(Vec<(Entity, Option<usize>, Option<usize>)>, usize)> {
         let (session, source, range, unclaimed) = selection;

@@ -3,8 +3,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
+use vmux_feature::settings::SettingsSection;
 
 use crate::LauncherDismissRequest;
 use crate::active_pane::{ActiveStack, LocalActiveStackBundle};
@@ -29,10 +31,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     ))
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
     app.world_mut()
         .spawn(LocalActiveStackBundle::from(ActiveStack::default()));
 
@@ -121,7 +120,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
     );
     app.world_mut().spawn((
         crate::cef::Browser,
-        vmux_ecs::page::PageReady,
+        PageReady,
         vmux_ecs::PagePresented,
         crate::hosted_page::SurfacePresentationReady,
         ChildOf(new_stack),
@@ -177,10 +176,7 @@ fn closing_last_stack_in_tab_closes_the_tab_when_another_tab_exists() {
     .add_message::<crate::TabLayoutSpawnRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
 
     app.world_mut().spawn(PrimaryWindow);
     let root = app.world_mut().spawn_empty().id();
@@ -234,10 +230,7 @@ fn closing_last_stack_in_active_rightmost_tab_activates_left_neighbor_not_first(
     .add_message::<crate::TabLayoutSpawnRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
 
     app.world_mut().spawn(PrimaryWindow);
     let root = app.world_mut().spawn_empty().id();
@@ -284,10 +277,7 @@ fn closing_only_stack_in_split_pane_closes_pane() {
     .add_message::<CloseTabRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
 
     let tab = app
         .world_mut()
@@ -347,10 +337,7 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
     .add_message::<CloseTabRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
 
     let tab = app
         .world_mut()
@@ -440,10 +427,7 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
     .add_message::<CloseTabRequest>()
     .add_message::<PageOpenRequest>()
     .add_message::<LauncherDismissRequest>();
-    <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::set_in(
-        test_settings(),
-        app.world_mut(),
-    );
+    <crate::settings::LayoutSettings as SettingsSection>::set_in(test_settings(), app.world_mut());
 
     let tab = app
         .world_mut()

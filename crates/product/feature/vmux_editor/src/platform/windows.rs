@@ -1,3 +1,4 @@
+use std::env;
 use std::path::Path;
 use std::process::Command;
 
@@ -14,7 +15,7 @@ impl Plugin for PlatformEditorPlugin {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<EnvConfig>() {
             app.insert_resource(EnvConfig {
-                pathext: std::env::var("PATHEXT").ok(),
+                pathext: env::var("PATHEXT").ok(),
             });
         }
     }

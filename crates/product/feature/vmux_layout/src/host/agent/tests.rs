@@ -1,4 +1,6 @@
 use super::*;
+use vmux_api::open_target::PaneDirection;
+use vmux_api::protocol::AgentRequestId;
 use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{AgentReply, CommandOrigin};
 
@@ -22,8 +24,8 @@ impl OpenBesideFixture {
         Self { app, anchor }
     }
 
-    fn request(&mut self) -> vmux_api::protocol::AgentRequestId {
-        let request_id = vmux_api::protocol::AgentRequestId::new();
+    fn request(&mut self) -> AgentRequestId {
+        let request_id = AgentRequestId::new();
         self.app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(request_id),
             origin: CommandOrigin::Agent {
@@ -56,10 +58,7 @@ fn open_beside_routes_from_the_layout_feature() {
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].request_id, None);
-    assert_eq!(
-        requests[0].direction,
-        Some(vmux_api::open_target::PaneDirection::Left)
-    );
+    assert_eq!(requests[0].direction, Some(PaneDirection::Left));
     assert!(!requests[0].focus);
 }
 
@@ -134,8 +133,8 @@ fn select_tab_routes_valid_indices_and_rejects_out_of_range() {
         .add_message::<crate::tab::FocusRequest>()
         .add_message::<AgentCommandResponse>()
         .add_systems(Update, select_tab);
-    let ok_id = vmux_api::protocol::AgentRequestId::new();
-    let bad_id = vmux_api::protocol::AgentRequestId::new();
+    let ok_id = AgentRequestId::new();
+    let bad_id = AgentRequestId::new();
     for (request_id, index) in [(ok_id, 2), (bad_id, 0)] {
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(request_id),
@@ -244,9 +243,9 @@ fn select_tab_and_open_beside_resolve_targets_in_host_ecs() {
             },
         ));
 
-    let ok_select_id = vmux_api::protocol::AgentRequestId::new();
-    let inactive_select_id = vmux_api::protocol::AgentRequestId::new();
-    let open_id = vmux_api::protocol::AgentRequestId::new();
+    let ok_select_id = AgentRequestId::new();
+    let inactive_select_id = AgentRequestId::new();
+    let open_id = AgentRequestId::new();
 
     app.world_mut().write_message(AgentRequestMessage {
         reply: AgentReply::new(ok_select_id),

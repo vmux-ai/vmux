@@ -1,3 +1,4 @@
+use std::env;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -25,7 +26,7 @@ pub(crate) struct ProcessTerminalEnv;
 
 impl From<ProcessTerminalEnv> for TerminalEnvConfig {
     fn from(_: ProcessTerminalEnv) -> Self {
-        let shell = std::env::var("SHELL")
+        let shell = env::var("SHELL")
             .ok()
             .filter(|value| !value.trim().is_empty());
         Self { shell }

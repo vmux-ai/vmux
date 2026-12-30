@@ -1,6 +1,8 @@
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
+use vmux_api::session::PlanSummary;
 use vmux_contract::Terminal;
+use vmux_contract::team::Profile;
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order};
 
 use crate::model::{ArchiveWritePending, ProviderSessionTombstones, SourceUpdatedAt};
@@ -58,7 +60,7 @@ fn track_query_updates(
                 Changed<StageChangedAt>,
                 Changed<ArchivedAt>,
                 Changed<AgentId>,
-                Changed<vmux_contract::team::Profile>,
+                Changed<Profile>,
                 Changed<RunState>,
                 Changed<AgentConversationTitle>,
                 Changed<ProviderKind>,
@@ -114,7 +116,7 @@ fn track_query_updates(
         ),
     >,
     duplicates: Query<(), Or<(Added<SessionDuplicate>, Changed<SessionDuplicate>)>>,
-    plan_summaries: Query<(), (With<Session>, Changed<vmux_api::session::PlanSummary>)>,
+    plan_summaries: Query<(), (With<Session>, Changed<PlanSummary>)>,
     mut revision: ResMut<CatalogRevision>,
 ) {
     if !sessions.is_empty()
@@ -157,7 +159,7 @@ fn track_detail_removals(
     mut stage_changed_at: RemovedComponents<StageChangedAt>,
     mut archived_at: RemovedComponents<ArchivedAt>,
     mut agents: RemovedComponents<AgentId>,
-    mut profiles: RemovedComponents<vmux_contract::team::Profile>,
+    mut profiles: RemovedComponents<Profile>,
     mut states: RemovedComponents<RunState>,
     mut titles: RemovedComponents<AgentConversationTitle>,
     mut revision: ResMut<CatalogRevision>,
@@ -178,7 +180,7 @@ fn track_detail_removals(
 fn track_stage_removals(
     mut events: RemovedComponents<ConversationEvent>,
     mut messages: RemovedComponents<MessageContent>,
-    mut plan_summaries: RemovedComponents<vmux_api::session::PlanSummary>,
+    mut plan_summaries: RemovedComponents<PlanSummary>,
     mut stage_definitions: RemovedComponents<StageDefinition>,
     mut stage_ids: RemovedComponents<StageId>,
     mut orders: RemovedComponents<Order>,
