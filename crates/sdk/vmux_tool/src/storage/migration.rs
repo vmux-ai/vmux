@@ -67,17 +67,8 @@ fn begin(
             .insert((
                 Migrating,
                 AsyncIoTask::spawn(async move {
-                    if for_write {
-                        LegacyToolsMigration(&config_dir)
-                            .migrate_for_write()
-                            .map(|()| Migrated)
-                            .map_err(|error| error.to_string())
-                    } else {
-                        LegacyToolsMigration(&config_dir)
-                            .migrate()
-                            .map(|()| Migrated)
-                            .map_err(|error| error.to_string())
-                    }
+                    Migrated::try_from((&LegacyToolsMigration(&config_dir), for_write))
+                        .map_err(|error| error.to_string())
                 }),
             ));
     }

@@ -192,16 +192,6 @@ pub enum ToolAvailability {
     WithoutAcpTerminals,
 }
 
-impl ToolAvailability {
-    pub fn allows(self, acp_session: bool, acp_terminals: bool) -> bool {
-        match self {
-            Self::Always => true,
-            Self::OutsideAcpSession => !acp_session,
-            Self::WithoutAcpTerminals => !acp_terminals,
-        }
-    }
-}
-
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolDisclosure {
@@ -273,11 +263,7 @@ impl Tool {
         {
             return group.to_string();
         }
-        Self::default_group(&self.name)
-    }
-
-    pub fn default_group(name: &str) -> String {
-        let trimmed = name.trim();
+        let trimmed = self.name.trim();
         let candidate = trimmed.split('_').next().unwrap_or(trimmed);
         if candidate.is_empty() {
             "general".to_string()

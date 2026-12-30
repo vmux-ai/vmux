@@ -1,3 +1,4 @@
+use std::env;
 use std::process::Output;
 use std::time::Duration;
 
@@ -97,9 +98,9 @@ fn submit_execute(
                     };
                     let mut command =
                         PreparedCommand::from((program.as_path(), job.arguments.as_slice())).0;
-                    command
-                        .envs(job.environment)
-                        .env("PATH", Executable::path_env());
+                    let path_env = env::join_paths(Executable::search_paths())
+                        .unwrap_or_else(|_| Executable::system_path_env().unwrap_or_default());
+                    command.envs(job.environment).env("PATH", path_env);
                     let options = BoundedProcessOptions {
                         grace: Duration::ZERO,
                         drain_timeout: Duration::from_millis(250),

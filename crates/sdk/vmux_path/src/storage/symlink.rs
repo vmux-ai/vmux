@@ -4,9 +4,9 @@ use std::path::{Component, Path, PathBuf};
 
 pub(crate) struct SymlinkResolver<'a>(pub(crate) &'a Path);
 
-impl SymlinkResolver<'_> {
-    pub(crate) fn resolve_through_existing_ancestor(&self) -> Option<PathBuf> {
-        let path = self.0;
+impl From<SymlinkResolver<'_>> for Option<PathBuf> {
+    fn from(resolver: SymlinkResolver<'_>) -> Self {
+        let path = resolver.0;
         if let Ok(canonical) = path.canonicalize() {
             return Some(canonical);
         }

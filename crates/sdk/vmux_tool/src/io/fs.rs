@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::fs::FileType;
+use std::fs::{File, FileType};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
@@ -9,8 +9,10 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
+use vmux_path::{DirectoryEntries as FsDirectoryEntries, DirectoryTreeCreated};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
+use crate::storage::IoFs;
 
 pub(super) struct FsIoPlugin;
 
@@ -101,7 +103,10 @@ fn submit_read_file(
                     if cancel.is_canceled() {
                         return Err("file read canceled".into());
                     }
-                    let mut file = match crate::storage::IoFs::open_nonblock(&job.path) {
+                    let mut file = match File::try_from(IoFs {
+                        path: job.path.clone(),
+                        nofollow: false,
+                    }) {
                         Ok(file) => file,
                         Err(error) if error.kind() == ErrorKind::NotFound => {
                             return Ok(FileBytes(None));
@@ -190,8 +195,8 @@ fn submit_read_directory(
             Lane::Short,
             move |cancel: CancelToken| {
                 let result = (|| {
-                    let directory = match crate::storage::IoFs::read_dir(&job.path) {
-                        Ok(directory) => directory,
+                    let directory = match FsDirectoryEntries::try_from(job.path.as_path()) {
+                        Ok(directory) => directory.0,
                         Err(error) if error.kind() == ErrorKind::NotFound => {
                             return Ok(DirectoryEntries {
                                 exists: false,
@@ -315,7 +320,7 @@ fn submit_write_file(
                 } else if job.bytes.len() > 64 * 1024 * 1024 {
                     Err("file write exceeds 67108864 bytes".into())
                 } else if let Some(parent) = job.path.parent()
-                    && let Err(error) = crate::storage::IoFs::create_dir_all(parent)
+                    && let Err(error) = DirectoryTreeCreated::try_from(parent)
                 {
                     Err(error.to_string())
                 } else {
@@ -381,7 +386,10 @@ fn submit_inspect_link(
                     };
                     let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
                     let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
-                        match crate::storage::IoFs::read_link(&job.target) {
+                        match PathBuf::try_from(&IoFs {
+                            path: job.target.clone(),
+                            nofollow: false,
+                        }) {
                             Ok(path) => {
                                 let path = if path.is_absolute() {
                                     path

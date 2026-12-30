@@ -1,15 +1,16 @@
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::error::Error;
 use std::fmt;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use toml::de;
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError, FileLock};
 
-use super::local_fs::LocalFs;
+use super::io::Migrated;
 use crate::{DotfilesManifest, ToolsManifest};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -49,9 +50,19 @@ struct LegacyMcpServer {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct DefaultVersionOne(u32);
+
+impl Default for DefaultVersionOne {
+    fn default() -> Self {
+        Self(1)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
 struct MigratedMcpConfigFile {
-    #[serde(default = "LegacyToolsMigration::default_version")]
-    version: u32,
+    #[serde(default)]
+    version: DefaultVersionOne,
     #[serde(default)]
     servers: BTreeMap<String, ron::Value>,
 }
@@ -106,8 +117,8 @@ enum MigratedMcpServerSpec {
 
 #[derive(Deserialize)]
 struct LegacyToolsManifest {
-    #[serde(default = "LegacyToolsMigration::default_version")]
-    version: u32,
+    #[serde(default)]
+    version: DefaultVersionOne,
     #[serde(default)]
     packages: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -194,32 +205,30 @@ impl LegacyToolsMigration<'_> {
     const LEGACY_REGISTRY_FILE: &'static str = "registry.toml";
     const MAX_LEGACY_BYTES: u64 = 2 * 1024 * 1024;
 
-    fn default_version() -> u32 {
-        1
-    }
-
     pub fn migrate(&self) -> Result<(), LegacyMigrationError> {
-        self.migrate_with_mode(false)
+        Migrated::try_from((self, false)).map(|_| ())
     }
+}
 
-    pub(crate) fn migrate_for_write(&self) -> Result<(), LegacyMigrationError> {
-        self.migrate_with_mode(true)
-    }
+impl TryFrom<(&LegacyToolsMigration<'_>, bool)> for Migrated {
+    type Error = LegacyMigrationError;
 
-    fn migrate_with_mode(&self, strict: bool) -> Result<(), LegacyMigrationError> {
-        let registry_dir = self.0.join("registry");
-        let tools_dir = self.0.join("tools");
-        let tools_ron = self.0.join("tools.ron");
-        let legacy_tools = tools_dir.join(Self::LEGACY_TOOLS_FILE);
-        let legacy_registry = tools_dir.join(Self::LEGACY_REGISTRY_FILE);
+    fn try_from(
+        (migration, strict): (&LegacyToolsMigration<'_>, bool),
+    ) -> Result<Self, Self::Error> {
+        let registry_dir = migration.0.join("registry");
+        let tools_dir = migration.0.join("tools");
+        let tools_ron = migration.0.join("tools.ron");
+        let legacy_tools = tools_dir.join(LegacyToolsMigration::LEGACY_TOOLS_FILE);
+        let legacy_registry = tools_dir.join(LegacyToolsMigration::LEGACY_REGISTRY_FILE);
         let has_registry_dir = registry_dir.symlink_metadata().is_ok();
         let has_legacy_file =
             legacy_tools.symlink_metadata().is_ok() || legacy_registry.symlink_metadata().is_ok();
         if !has_registry_dir && (tools_ron.exists() || !has_legacy_file) {
-            return Ok(());
+            return Ok(Self);
         }
-        let lock = vmux_path::FileLock::open_regular(self.0.join(".tools.ron.lock"))?;
-        vmux_path::FileLock::lock_exclusive(&lock)?;
+        let lock = FileLock::open_regular(migration.0.join(".tools.ron.lock"))?;
+        FileLock::lock_exclusive(&lock)?;
         if registry_dir.symlink_metadata().is_ok() {
             if tools_dir.symlink_metadata().is_ok() {
                 return Err(LegacyMigrationError::TargetAlreadyExists {
@@ -227,38 +236,31 @@ impl LegacyToolsMigration<'_> {
                     target: tools_dir,
                 });
             }
-            LocalFs(&registry_dir).rename(&tools_dir)?;
+            fs::rename(&registry_dir, &tools_dir)?;
         }
         if tools_ron.exists() {
-            return Ok(());
+            return Ok(Self);
         }
         let legacy_source = if legacy_tools.symlink_metadata().is_ok() {
             legacy_tools
         } else if legacy_registry.symlink_metadata().is_ok() {
             legacy_registry
         } else {
-            return Ok(());
+            return Ok(Self);
         };
-        self.migrate_legacy_file(&tools_ron, &legacy_source, strict)
-    }
-
-    fn migrate_legacy_file(
-        &self,
-        tools_ron: &Path,
-        legacy_source: &Path,
-        strict: bool,
-    ) -> Result<(), LegacyMigrationError> {
-        let parsed = BoundedFile::read_decoded_str(legacy_source, Self::MAX_LEGACY_BYTES, |raw| {
-            toml::from_str::<LegacyToolsManifest>(raw)
-        })
-        .map_err(|error| LegacyMigrationError::from((legacy_source, error)))
+        let parsed = BoundedFile::read_decoded_str(
+            &legacy_source,
+            LegacyToolsMigration::MAX_LEGACY_BYTES,
+            |raw| toml::from_str::<LegacyToolsManifest>(raw),
+        )
+        .map_err(|error| LegacyMigrationError::from((legacy_source.as_path(), error)))
         .and_then(|manifest| {
-            if manifest.version == 1 {
+            if manifest.version.0 == 1 {
                 Ok(manifest)
             } else {
                 Err(LegacyMigrationError::UnsupportedVersion {
-                    version: manifest.version,
-                    path: legacy_source.to_path_buf(),
+                    version: manifest.version.0,
+                    path: legacy_source.clone(),
                 })
             }
         });
@@ -267,51 +269,57 @@ impl LegacyToolsMigration<'_> {
             Err(failure) if strict => return Err(failure),
             Err(failure) => {
                 bevy_log::warn!("{failure}");
-                return Ok(());
+                return Ok(Self);
             }
         };
         if !legacy.mcp.servers.is_empty() {
-            McpConfigMerge(self.0).merge_legacy(&legacy.mcp);
+            let _ = bool::from(McpConfigMerge {
+                config_dir: migration.0,
+                legacy_mcp: &legacy.mcp,
+            });
         }
         let manifest = ToolsManifest {
             version: 1,
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        AtomicFile::write_encoded(tools_ron, &manifest, |manifest| String::try_from(manifest))?;
+        AtomicFile::write_encoded(&tools_ron, &manifest, |manifest| String::try_from(manifest))?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
-        if let Err(error) = LocalFs(legacy_source).rename(Path::new(&backup)) {
+        if let Err(error) = fs::rename(&legacy_source, Path::new(&backup)) {
             bevy_log::warn!(
                 "failed to rename migrated legacy manifest {}: {error}",
                 legacy_source.display()
             );
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
-struct McpConfigMerge<'a>(&'a Path);
+struct McpConfigMerge<'a> {
+    config_dir: &'a Path,
+    legacy_mcp: &'a LegacyMcpManifest,
+}
 
-impl McpConfigMerge<'_> {
-    fn merge_legacy(&self, legacy_mcp: &LegacyMcpManifest) {
-        let mcp_path = self.0.join("mcp.ron");
+impl From<McpConfigMerge<'_>> for bool {
+    fn from(merge: McpConfigMerge<'_>) -> Self {
+        let mcp_path = merge.config_dir.join("mcp.ron");
         let mut config = match BoundedFile::read_optional_decoded_str(
             &mcp_path,
             LegacyToolsMigration::MAX_LEGACY_BYTES,
             |raw| ron::from_str::<MigratedMcpConfigFile>(raw),
         ) {
-            Ok(Some(parsed)) if parsed.version == 1 => parsed,
+            Ok(Some(parsed)) if parsed.version.0 == 1 => parsed,
             Ok(Some(parsed)) => {
                 bevy_log::warn!(
                     "existing {} has unsupported version {}; skipping legacy MCP migration",
                     mcp_path.display(),
-                    parsed.version
+                    parsed.version.0
                 );
-                return;
+                return false;
             }
             Ok(None) => MigratedMcpConfigFile {
-                version: 1,
+                version: DefaultVersionOne(1),
                 servers: BTreeMap::new(),
             },
             Err(FileCodecError::Decode(error) | FileCodecError::Encode(error)) => {
@@ -319,18 +327,18 @@ impl McpConfigMerge<'_> {
                     "existing {} is unreadable ({error}); skipping legacy MCP migration",
                     mcp_path.display()
                 );
-                return;
+                return false;
             }
             Err(FileCodecError::Io(error)) => {
                 bevy_log::warn!(
                     "failed to read {} ({error}); skipping legacy MCP migration",
                     mcp_path.display()
                 );
-                return;
+                return false;
             }
         };
         let mut changed = false;
-        for (id, server) in &legacy_mcp.servers {
+        for (id, server) in &merge.legacy_mcp.servers {
             if id == "vmux" || id.trim().is_empty() || id.contains('\0') || id.contains("__") {
                 continue;
             }
@@ -350,7 +358,7 @@ impl McpConfigMerge<'_> {
             }
         }
         if !changed {
-            return;
+            return false;
         }
         let pretty = PrettyConfig::new()
             .struct_names(false)
@@ -367,6 +375,7 @@ impl McpConfigMerge<'_> {
                 }
             }
         }
+        true
     }
 }
 

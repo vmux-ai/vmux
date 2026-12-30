@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::*;
+use vmux_path::AtomicPublication;
 
 use super::local_fs::LocalFs;
 use super::write::ManifestReceipt;
@@ -57,10 +58,8 @@ impl TryFrom<(&Paths, String, ManifestReceipt)> for ManifestWritten {
     fn try_from(
         (paths, source, receipt): (&Paths, String, ManifestReceipt),
     ) -> Result<Self, String> {
-        let publication = vmux_path::AtomicFile::write_observed(
-            paths.config_dir.join("tools.ron"),
-            source.as_bytes(),
-        );
+        let path = paths.config_dir.join("tools.ron");
+        let publication = AtomicPublication::from((path.as_path(), source.as_bytes(), None));
         if publication.published {
             receipt.0.store(true, Ordering::Release);
         }

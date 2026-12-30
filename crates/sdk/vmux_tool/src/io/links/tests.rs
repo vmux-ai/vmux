@@ -251,7 +251,7 @@ fn private_directory_drop_defers_native_removal_until_cleanup_acknowledges_it() 
     let directory = tempfile::tempdir().unwrap();
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
-    let slot = PathReceiptOps(&receipt).private(parent).unwrap();
+    let slot = OwnedDirectory::try_from((&receipt, parent)).unwrap();
     let path = DirectoryLocation::try_from(&*slot.directory.file)
         .unwrap()
         .0;
@@ -271,7 +271,7 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     let directory = tempfile::tempdir().unwrap();
     let parent = NativeDirectory::open(directory.path()).unwrap();
     let receipt = PathReceipt::default();
-    let slot = PathReceiptOps(&receipt).private(parent).unwrap();
+    let slot = OwnedDirectory::try_from((&receipt, parent)).unwrap();
     let path = DirectoryLocation::try_from(&*slot.directory.file)
         .unwrap()
         .0;
@@ -336,7 +336,7 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
             }
         }
     }
-    let result = PathReceiptOps(&receipt).private(parent);
+    let result = OwnedDirectory::try_from((&receipt, parent));
     drop(files);
     assert_eq!(
         unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &previous) },
@@ -538,7 +538,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     .unwrap();
     let parent = NativeDirectory::try_from((&pair, true, &receipt, &CancelToken::none())).unwrap();
     fs::write(&fixture.target, b"first foreign").unwrap();
-    let slot = PathReceiptOps(&receipt).private(parent.clone()).unwrap();
+    let slot = OwnedDirectory::try_from((&receipt, parent.clone())).unwrap();
     let holder = OsString::from("entry");
     let target_name = OsString::try_from(&pair).unwrap();
     ExclusiveRenameAt::try_from((
@@ -568,7 +568,12 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
         ))
         .is_err()
     );
-    PathReceiptOps(&receipt).displaced(entry);
+    receipt
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .displaced
+        .push(entry);
     assert!(
         run_cleanup_path(CleanupPath {
             receipt: receipt.clone()

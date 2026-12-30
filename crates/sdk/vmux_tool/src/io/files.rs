@@ -1,7 +1,7 @@
 use std::env;
 use std::error::Error;
 use std::fmt;
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -12,10 +12,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
+use vmux_path::{CreatedNewFile, DirectoryTreeCreated, FileRemoved};
 
-use super::links::{PathChanged, PathReceipt, PathReceiptOps};
+use super::links::{PathChanged, PathReceipt};
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{DeviceInode, ExclusiveMove};
+use crate::storage::IoFs;
 
 pub(super) struct FilesIoPlugin;
 
@@ -237,14 +239,12 @@ fn submit_move_path(
                         return Err(format!("move source changed: {}", job.source.display()));
                     }
                     let parent = job.target.parent().ok_or("move target has no parent")?;
-                    crate::storage::IoFs::create_dir_all(parent)
-                        .map_err(|error| error.to_string())?;
+                    DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
                     if cancel.is_canceled() {
                         return Err("path move canceled".into());
                     }
                     let _ = ExclusiveMove::try_from((job.source.as_path(), job.target.as_path()))?;
-                    PathReceiptOps(&job.receipt).record();
-                    Ok(PathChanged(true))
+                    Ok(PathChanged::from(&job.receipt))
                 })();
                 MovePathOutcome(result)
             },
@@ -299,8 +299,11 @@ fn submit_copy(
                     if !job.source.is_absolute() || !job.target.is_absolute() {
                         return Err("copy paths must be absolute".into());
                     }
-                    let mut source = crate::storage::IoFs::open_nofollow_nonblock(&job.source)
-                        .map_err(|error| error.to_string())?;
+                    let mut source = File::try_from(IoFs {
+                        path: job.source.clone(),
+                        nofollow: true,
+                    })
+                    .map_err(|error| error.to_string())?;
                     let metadata = source.metadata().map_err(|error| error.to_string())?;
                     if !metadata.is_file()
                         || !FileIdentity::from_metadata(&metadata)
@@ -312,9 +315,9 @@ fn submit_copy(
                         return Err("file copy exceeds 8589934592 bytes".into());
                     }
                     let parent = job.target.parent().ok_or("copy target has no parent")?;
-                    crate::storage::IoFs::create_dir_all(parent)
-                        .map_err(|error| error.to_string())?;
-                    let mut target = crate::storage::IoFs::create_new_file(&job.target)
+                    DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
+                    let mut target = CreatedNewFile::try_from(job.target.as_path())
+                        .map(|file| file.0)
                         .map_err(|error| error.to_string())?;
                     let mut partial = PartialTarget(Some(job.target.clone()));
                     let mut bytes = 0_u64;
@@ -372,7 +375,7 @@ struct PartialTarget(Option<PathBuf>);
 impl Drop for PartialTarget {
     fn drop(&mut self) {
         if let Some(path) = self.0.take() {
-            let _ = crate::storage::IoFs::remove_file(path);
+            let _ = FileRemoved::try_from(path.as_path());
         }
     }
 }
@@ -414,8 +417,8 @@ fn submit_create_directory(
                 let result = if cancel.is_canceled() {
                     Err("directory creation canceled".into())
                 } else {
-                    crate::storage::IoFs::create_dir_all(&path)
-                        .map(|()| DirectoryCreated(path))
+                    DirectoryTreeCreated::try_from(path.as_path())
+                        .map(|_| DirectoryCreated(path))
                         .map_err(|error| error.to_string())
                 };
                 CreateDirectoryOutcome(result)
@@ -440,6 +443,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
+    use super::super::links::PathReceiptOps;
     use super::*;
 
     struct Fixture {
