@@ -1,13 +1,10 @@
 crates/product/vmux_contract/src/layout/contract.rs|LayoutContractPlugin
-crates/product/vmux_contract/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_capture/src/demo.rs|DemoChapterPlugin
 crates/sdk/vmux_ecs/src/frame.rs|FrameSchedulePlugin
 crates/sdk/vmux_ecs/src/pipeline.rs|PipelinePlugin
 crates/sdk/vmux_ecs/src/rename.rs|RenamePlugin
 crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownPlugin
-crates/sdk/vmux_ecs/src/watch_runtime/normalize.rs|WatchNormalizePlugin
 crates/sdk/vmux_flag/src/clock.rs|ClockPlugin
-crates/sdk/vmux_page/src/bridge/device.rs|DevicePlugin
 crates/sdk/vmux_sdk/src/store_schedule.rs|StoreSchedulePlugin
 crates/sdk/vmux_time/src/lib.rs|TimePlugin
 crates/sdk/vmux_tool/src/storage/file.rs|FileReadPlugin

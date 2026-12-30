@@ -12,14 +12,17 @@ use vmux_command::ReadCommandRequests;
 use vmux_contract::address::AddressPlugin;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::event::TerminalUiState;
-use vmux_contract::store::{StoreSchedulePlugin, WorkspaceRestore};
+use vmux_contract::store::WorkspaceRestore;
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PagePlugin, PageReady};
 use vmux_ecs::time;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
-use vmux_ecs::{Active, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, UiState};
+use vmux_ecs::{
+    Active, FrameSet, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, ShutdownSet,
+    UiState,
+};
 use vmux_layout::settings::LayoutSettings;
 use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
 use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, StackBundle};
@@ -33,6 +36,7 @@ use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_space::{
     GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord, Spaces,
 };
+use vmux_store::{AutoSaveSet, DocumentStoreSet};
 use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings, TerminalTheme};
 
 use crate::platform::{LoginShell, ProcessTuiEnv, SystemAppearanceScheme, TuiEnvConfig};
@@ -92,46 +96,38 @@ impl Plugin for TuiRuntimePlugin {
         }
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            AssetPlugin::default(),
-            BevyInputPlugin,
+            (AssetPlugin::default(), BevyInputPlugin),
             WindowPlugin {
                 primary_window: None,
                 close_when_requested: false,
                 exit_condition: ExitCondition::DontExit,
                 ..Default::default()
             },
-            vmux_ecs::ErrorHandlerPlugin::default(),
-            vmux_ecs::ScheduleExecutorPlugin::default(),
-            time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_ecs::ShutdownPlugin,
-            StoreSchedulePlugin,
-            vmux_feature::RegistryPlugin,
+            (
+                vmux_ecs::ErrorHandlerPlugin::default(),
+                vmux_ecs::ScheduleExecutorPlugin::default(),
+            ),
+            (time::TimePlugin, vmux_ecs::PrimitivesPlugin),
+            (vmux_ecs::OperationPlugin, vmux_ecs::ShutdownPlugin),
+            (vmux_feature::RegistryPlugin, vmux_job::JobsPlugin),
+            (vmux_flex::FlexPlugin, vmux_flex::WindowViewportPlugin),
+            (vmux_profile::ProfilePlugin, vmux_ecs::UiIpcPlugin),
+            (AgentRequestDispatchPlugin, PagePlugin, AddressPlugin),
         ))
         .add_plugins((
-            vmux_job::JobsPlugin,
-            vmux_flex::FlexPlugin,
-            vmux_flex::WindowViewportPlugin,
-            vmux_profile::ProfilePlugin,
-            vmux_ecs::UiIpcPlugin,
-            AgentRequestDispatchPlugin,
-            PagePlugin,
-            AddressPlugin,
-        ))
-        .add_plugins((
-            vmux_setting::SettingPlugin,
-            vmux_command::CommandPlugin::default(),
-            vmux_layout::LayoutPlugin::default(),
-            vmux_space::SpacePlugin,
-            vmux_shortcut::ShortcutPlugin,
+            (
+                vmux_setting::SettingPlugin,
+                vmux_command::CommandPlugin::default(),
+            ),
+            (
+                vmux_layout::LayoutPlugin::default(),
+                vmux_space::SpacePlugin,
+            ),
+            (vmux_shortcut::ShortcutPlugin, vmux_project::ProjectPlugin),
             ServiceBridgePlugin {
                 prefer_daemon: self.prefer_daemon,
             },
-            vmux_project::ProjectPlugin,
-            FilesystemPlugin,
-            TerminalPlugin,
-            CommandTrackerPlugin,
+            (FilesystemPlugin, TerminalPlugin, CommandTrackerPlugin),
         ))
         .add_message::<PageOpenRequest>()
         .add_message::<TuiDetachRequest>()
@@ -149,8 +145,18 @@ impl Plugin for TuiRuntimePlugin {
                 )
                     .chain()
                     .after(ReadCommandRequests),
+                (
+                    DocumentStoreSet::Collect,
+                    DocumentStoreSet::Sync,
+                    DocumentStoreSet::Dispatch,
+                )
+                    .chain(),
+                DocumentStoreSet::Collect.in_set(FrameSet::Io),
+                DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
+                DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
             ),
         )
+        .configure_sets(Last, ShutdownSet::Request.before(AutoSaveSet::Flush))
         .add_systems(PreStartup, spawn_bootstrap)
         .add_systems(
             Startup,

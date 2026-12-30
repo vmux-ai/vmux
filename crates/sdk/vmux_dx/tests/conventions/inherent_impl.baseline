@@ -1318,7 +1318,6 @@ crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownRequest|3
 crates/sdk/vmux_ecs/src/shutdown.rs|ShutdownTimeout|1
 crates/sdk/vmux_ecs/src/status.rs|Failure|1
 crates/sdk/vmux_ecs/src/status.rs|Progress|3
-crates/sdk/vmux_ecs/src/storage.rs|LocalFs|3
 crates/sdk/vmux_ecs/src/timestamp.rs|ArchivedAt|2
 crates/sdk/vmux_ecs/src/timestamp.rs|CreatedAt|2
 crates/sdk/vmux_ecs/src/timestamp.rs|ExpiresAt|1

@@ -10,6 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
+pub(super) use vmux_ecs::Active;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
@@ -80,9 +81,6 @@ enum Stage {
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct AuthSet;
-
-#[derive(Component)]
-pub(super) struct Active;
 
 #[derive(Component, Clone)]
 pub(super) struct Credentials(pub(super) McpCredentials);

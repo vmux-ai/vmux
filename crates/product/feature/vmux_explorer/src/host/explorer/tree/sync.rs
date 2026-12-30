@@ -20,26 +20,46 @@ use crate::host::explorer::{
 };
 use crate::storage::ExplorerStorage;
 
+#[vmux_ecs::system_set]
+enum TreeSyncStage {
+    Prepare,
+    Load,
+    Publish,
+}
+
 pub(super) struct SyncPlugin;
 
 impl Plugin for SyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(reset_sent).add_systems(
-            Update,
-            (
-                ensure_focus_state,
-                init_state,
-                refresh_changed_dirs,
-                ApplyDeferred,
-                start_dir_loads,
-                drain_dir_loads,
-                ApplyDeferred,
-                reveal_on_file_change,
-                emit,
-                prune_idle_trees,
+        app.add_observer(reset_sent)
+            .configure_sets(
+                Update,
+                (
+                    TreeSyncStage::Prepare,
+                    TreeSyncStage::Load,
+                    TreeSyncStage::Publish,
+                )
+                    .chain(),
             )
-                .chain(),
-        );
+            .add_systems(
+                Update,
+                (
+                    (
+                        ensure_focus_state,
+                        init_state,
+                        refresh_changed_dirs,
+                        ApplyDeferred,
+                    )
+                        .chain()
+                        .in_set(TreeSyncStage::Prepare),
+                    (start_dir_loads, drain_dir_loads, ApplyDeferred)
+                        .chain()
+                        .in_set(TreeSyncStage::Load),
+                    (reveal_on_file_change, emit, prune_idle_trees)
+                        .chain()
+                        .in_set(TreeSyncStage::Publish),
+                ),
+            );
     }
 }
 

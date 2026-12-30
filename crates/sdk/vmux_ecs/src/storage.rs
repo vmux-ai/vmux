@@ -1,27 +1,38 @@
 use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::platform::NofollowNonblockFlags;
 
-pub(crate) struct LocalFs(PathBuf);
+pub(crate) struct DirectoryEntries(pub(crate) ReadDir);
 
-impl LocalFs {
-    pub(crate) fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::read_dir(&target.0)
+impl TryFrom<&Path> for DirectoryEntries {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::read_dir(path).map(Self)
     }
+}
 
-    pub(crate) fn symlink_metadata(path: impl AsRef<Path>) -> io::Result<Metadata> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::symlink_metadata(&target.0)
+pub(crate) struct SymlinkMetadata(pub(crate) Metadata);
+
+impl TryFrom<&Path> for SymlinkMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        fs::symlink_metadata(path).map(Self)
     }
+}
 
-    pub(crate) fn open_nofollow_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
+pub(crate) struct NofollowNonblockFile(pub(crate) File);
+
+impl TryFrom<&Path> for NofollowNonblockFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
         let _ = NofollowNonblockFlags::from(&mut options);
-        options.open(&target.0)
+        options.open(path).map(Self)
     }
 }

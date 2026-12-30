@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::Command;
 use vmux_ecs::channel::AsyncChannelPlugin;
 
 pub use device::{
@@ -65,6 +66,15 @@ impl Plugin for BridgePlugin {
         .add_message::<PushMessageReceived>()
         .add_message::<BridgeHostEnvelope>()
         .add_message::<BridgeWireErrorOccurred>()
+        .add_message::<PermissionRequested>()
+        .add_message::<PermissionStatusChanged>()
+        .add_message::<OpenAppSettingsRequested>()
+        .add_message::<KeyboardMetricsChanged>()
+        .add_message::<AppLifecycleChanged>()
+        .add_message::<NetworkReachabilityChanged>()
+        .add_message::<SystemBarsUpdated>()
+        .add_message::<OrientationLockRequested>()
+        .add_message::<KeepAwakeChanged>()
         .configure_sets(
             Update,
             (
@@ -81,44 +91,123 @@ impl Plugin for BridgePlugin {
             PostUpdate,
             BridgeSet::Retire.in_set(vmux_ecs::PresentSet::Present),
         )
-        .add_plugins((
-            device::DevicePlugin,
-            dispatch::DispatchPlugin,
-            ingest::IngestPlugin,
-        ));
-        if app
-            .world_mut()
+        .add_plugins((dispatch::DispatchPlugin, ingest::IngestPlugin));
+        SeedDeviceState.apply(app.world_mut());
+        let world = app.world_mut();
+        if world
             .query_filtered::<Entity, With<SafeAreaInsets>>()
-            .iter(app.world())
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut()
-                .spawn((Name::new("Safe area insets"), SafeAreaInsets::default()));
+            world.spawn((Name::new("Safe area insets"), SafeAreaInsets::default()));
         }
-        if app
-            .world_mut()
+        if world
             .query_filtered::<Entity, With<BiometricAvailability>>()
-            .iter(app.world())
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((
                 Name::new("Biometric availability"),
                 BiometricAvailability::default(),
             ));
         }
-        if app
-            .world_mut()
+        if world
             .query_filtered::<Entity, With<PushRegistrationState>>()
-            .iter(app.world())
+            .iter(world)
             .next()
             .is_none()
         {
-            app.world_mut().spawn((
+            world.spawn((
                 Name::new("Push registration state"),
                 PushRegistrationState::default(),
             ));
+        }
+    }
+}
+
+struct SeedDeviceState;
+
+impl Command for SeedDeviceState {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        for (label, kind) in [
+            ("Camera permission", PermissionKind::Camera),
+            ("Photos permission", PermissionKind::Photos),
+            ("Microphone permission", PermissionKind::Microphone),
+            ("Notifications permission", PermissionKind::Notifications),
+            ("Location permission", PermissionKind::Location),
+        ] {
+            if !world
+                .query::<&DevicePermission>()
+                .iter(world)
+                .any(|permission| permission.kind == kind)
+            {
+                world.spawn((
+                    Name::new(label),
+                    DevicePermission {
+                        kind,
+                        status: PermissionStatus::Unknown,
+                    },
+                ));
+            }
+        }
+        if world
+            .query::<&SoftKeyboardMetrics>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Soft keyboard metrics"),
+                SoftKeyboardMetrics::default(),
+            ));
+        }
+        if world
+            .query::<&AppLifecycleState>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("App lifecycle state"),
+                AppLifecycleState::default(),
+            ));
+        }
+        if world
+            .query::<&NetworkReachability>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Network reachability"),
+                NetworkReachability::default(),
+            ));
+        }
+        if world
+            .query::<&SystemBarsStyle>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((Name::new("System bars style"), SystemBarsStyle::default()));
+        }
+        if world
+            .query::<&ScreenOrientation>()
+            .iter(world)
+            .next()
+            .is_none()
+        {
+            world.spawn((
+                Name::new("Screen orientation"),
+                ScreenOrientation::default(),
+            ));
+        }
+        if world.query::<&KeepAwake>().iter(world).next().is_none() {
+            world.spawn((Name::new("Keep awake"), KeepAwake::default()));
         }
     }
 }

@@ -20,22 +20,34 @@ use crate::onboarding::OnboardingUiState;
 use crate::state::{ChatUiState, ChatUiStatePatch};
 use crate::{AgentId, Route, RunState, Session, SessionId, SetupPending};
 
+#[vmux_ecs::system_set]
+enum ViewsStage {
+    Route,
+    Targets,
+    Titles,
+}
+
 pub(super) struct ViewsPlugin;
 
 impl Plugin for ViewsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                select_route,
-                mark_setup,
-                ApplyDeferred,
-                sync_targets,
-                ApplyDeferred,
-                sync_titles,
-            )
+            (ViewsStage::Route, ViewsStage::Targets, ViewsStage::Titles)
                 .chain()
                 .after(vmux_ecs::PageOpenSet::HandleKnownPages),
+        )
+        .add_systems(
+            Update,
+            (
+                (select_route, mark_setup, ApplyDeferred)
+                    .chain()
+                    .in_set(ViewsStage::Route),
+                (sync_targets, ApplyDeferred)
+                    .chain()
+                    .in_set(ViewsStage::Targets),
+                sync_titles.in_set(ViewsStage::Titles),
+            ),
         )
         .add_systems(
             PostUpdate,

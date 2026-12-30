@@ -30,6 +30,13 @@ use crate::sync::{Origin, Pending, UploadRequest};
 use crate::wire::{ProfileChange, Response};
 use crate::{Location, Profile, Root, SyncEnabled};
 
+#[vmux_ecs::system_set]
+enum TransferStage {
+    Seal,
+    Receive,
+    Delay,
+}
+
 pub(super) struct TransferPlugin;
 
 impl bevy_app::Plugin for TransferPlugin {
@@ -40,12 +47,28 @@ impl bevy_app::Plugin for TransferPlugin {
             BlockingTaskPlugin::<SealOutcome>::default(),
             WakeOnAddPlugin::<Seal>::default(),
         ))
+        .configure_sets(
+            Update,
+            (
+                TransferStage::Seal,
+                TransferStage::Receive,
+                TransferStage::Delay,
+            )
+                .chain()
+                .in_set(SyncPhase::Transfer),
+        )
         .add_systems(Update, submit_seal.in_set(JobSet::Submit))
         .add_systems(
             Update,
-            (seal, receive_seal, receive_upload, delay, delay_discovery)
-                .chain()
-                .in_set(SyncPhase::Transfer),
+            (
+                seal.in_set(TransferStage::Seal),
+                (receive_seal, receive_upload)
+                    .chain()
+                    .in_set(TransferStage::Receive),
+                (delay, delay_discovery)
+                    .chain()
+                    .in_set(TransferStage::Delay),
+            ),
         );
     }
 }

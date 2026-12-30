@@ -84,10 +84,9 @@ fn resolve_pending_key(
     let Ok((mut display, mut pending)) = windows.single_mut() else {
         return;
     };
-    if !pending.0.as_ref().is_some_and(|state| state.released) {
+    let Some(state) = pending.0.take_if(|state| state.released) else {
         return;
-    }
-    let state = pending.0.take().unwrap();
+    };
     let now_pending = state_q
         .iter()
         .filter_map(|(p, _)| p)

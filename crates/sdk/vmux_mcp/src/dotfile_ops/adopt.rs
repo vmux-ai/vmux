@@ -7,8 +7,8 @@ use super::{
     AdoptHome, AdoptHomePath, AdoptInput, AdoptRoot, AdoptStorePath, Adopting, CapturedAdoptPath,
     CapturedKind, CapturedPackage, Changed, Changing, CleaningPaths, CleanupFailed, ConfigFailure,
     ConfigPublished, ConfigRestored, Enable, Failure, File, LinkState, Loaded, MovementReceipt,
-    MovingFile, Mutation, Names, Package, PackageRoot, Ready, Relocated, RestoringConfig,
-    ReturnedFile, ReturningFile, Reverted, Reverting, Saving, Selected, Source, Stage, Target,
+    MovingFile, Mutation, Names, Package, PackageRoot, Planned, Ready, Relocated, RestoringConfig,
+    ReturnedFile, ReturningFile, Reverted, Reverting, Saving, Source, Stage, Target,
 };
 use crate::dotfiles::{AdoptDotfile, DotfileLinkState};
 use vmux_tool::Store;
@@ -77,7 +77,7 @@ fn select(
         };
         commands.entity(entity).insert((
             Adopting,
-            Selected,
+            Planned,
             Mutation,
             Enable,
             Names(vec![package.0.clone()]),

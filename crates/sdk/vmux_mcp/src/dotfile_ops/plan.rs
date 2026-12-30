@@ -7,7 +7,7 @@ use vmux_job::BlockingTaskFailed;
 use super::{
     Adopting, Before, CapturedKind, CapturedPackage, Directory, DirectoryDone, Disable, Discovery,
     DiscoveryOutput, Enable, EntryCount, Failure, File, ImportedCount, LinkState, Loaded, Mutation,
-    Names, NativePaths, Package, PackageRoot, Ready, RemoveLinks, Selected, Source, Stage, Target,
+    Names, NativePaths, Package, PackageRoot, Planned, Ready, RemoveLinks, Source, Stage, Target,
 };
 use crate::dotfiles::{
     ApplyEnabledDotfiles, DisableDotfilePackage, DiscoverDotfilePackages, DotfileLink,
@@ -122,7 +122,7 @@ fn select_apply(
 fn inspect(
     work: Query<
         (Entity, &Names, &NativePaths, &OperationState),
-        (With<Loaded>, Without<Selected>, Without<Failure>),
+        (With<Loaded>, Without<Planned>, Without<Failure>),
     >,
     mut commands: Commands,
 ) {
@@ -164,7 +164,7 @@ fn inspect(
                 },
             ));
         }
-        commands.entity(entity).insert(Selected);
+        commands.entity(entity).insert(Planned);
     }
 }
 
@@ -182,7 +182,7 @@ fn discover(
                 With<CapturedKind<ImportAvailableDotfiles>>,
             )>,
             With<Loaded>,
-            Without<Selected>,
+            Without<Planned>,
             Without<Failure>,
         ),
     >,
@@ -191,7 +191,7 @@ fn discover(
     for (entity, paths, state, importing) in &work {
         if *state == OperationState::Running {
             commands.entity(entity).insert((
-                Selected,
+                Planned,
                 Discovery,
                 ReadDirectory {
                     path: paths.packages.clone(),
@@ -368,7 +368,7 @@ fn finalize(
             Has<RemoveLinks>,
         ),
         (
-            With<Selected>,
+            With<Planned>,
             Without<Ready>,
             Without<Failure>,
             Without<Adopting>,

@@ -3,7 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_ecs::{
-    JobWake, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision, TaskPoll,
+    CollectionView, JobWake, OperationCompleted, OperationState, OperationTarget,
+    OperationTargetRevision, OperationTargetRevisionOps, PageMetadata, TaskPoll, UiStateWrite,
 };
 use vmux_git::RepositoryProvisionCompleted;
 use vmux_project::ProjectRoute;
@@ -19,23 +20,40 @@ use crate::host::project_store::{
     PendingProjectRemoval, PendingProjectSave, ProjectRegistrations, WriteCompleted,
 };
 
+#[vmux_ecs::system_set]
+enum LifecycleStage {
+    Import,
+    Register,
+    Finish,
+}
+
 pub(super) struct LifecyclePlugin;
 
 impl Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                start_imports,
-                finish_imports,
-                finish_registrations,
-                poll_deletes,
-                finish_removals,
-                finish_archives,
-                finish_deletes,
+                LifecycleStage::Import,
+                LifecycleStage::Register,
+                LifecycleStage::Finish,
             )
                 .chain()
                 .in_set(ProjectUpdateSet::Operations),
+        )
+        .add_systems(
+            Update,
+            (
+                (start_imports, finish_imports)
+                    .chain()
+                    .in_set(LifecycleStage::Import),
+                (finish_registrations, poll_deletes)
+                    .chain()
+                    .in_set(LifecycleStage::Register),
+                (finish_removals, finish_archives, finish_deletes)
+                    .chain()
+                    .in_set(LifecycleStage::Finish),
+            ),
         )
         .add_systems(
             PostUpdate,
@@ -47,9 +65,9 @@ impl Plugin for LifecyclePlugin {
 fn finish_archives(
     mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<&PendingArchive>,
-    mut states: Query<(Entity, &vmux_ecs::PageMetadata, &mut ProjectPageCatalog)>,
+    mut states: Query<(Entity, &PageMetadata, &mut ProjectPageCatalog)>,
     hierarchy: SpaceHierarchy,
-    collection_views: Query<&vmux_ecs::CollectionView, With<Space>>,
+    collection_views: Query<&CollectionView, With<Space>>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -60,7 +78,7 @@ fn finish_archives(
             .entity(completed.requester)
             .remove::<PendingArchive>();
         if let Err(error) = &completed.result {
-            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                 request.webview,
                 &ProjectUiState {
                     view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),
@@ -92,9 +110,7 @@ fn finish_archives(
                     .copied()
                     .unwrap_or_default(),
             };
-            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
-                entity, &current,
-            ));
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &current));
         }
     }
 }
@@ -145,7 +161,7 @@ fn finish_deletes(
         ),
         With<Deletion>,
     >,
-    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
@@ -154,7 +170,7 @@ fn finish_deletes(
         let current = if let Some(target) = target
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute(&page.url).is_root()
-                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
             Some(target.entity())
         } else {
@@ -172,11 +188,10 @@ fn finish_deletes(
                 PendingProjectRemoval,
             )>();
             if let Some(webview) = current {
-                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands.entity(webview).insert(ProjectCatalogTask::from((
                     operation.root.clone(),
                     captured.0,
-                    wake,
+                    wake.as_deref().map(|w| w.0.clone()),
                     ProjectRegistrations(&registrations).snapshot(&operation.root),
                 )));
             }
@@ -189,16 +204,15 @@ fn finish_deletes(
         if let Some(webview) = current {
             match &result.0 {
                 Ok(()) => {
-                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands.entity(webview).insert(ProjectCatalogTask::from((
                         operation.root.clone(),
                         captured.0,
-                        wake,
+                        wake.as_deref().map(|w| w.0.clone()),
                         ProjectRegistrations(&registrations).snapshot(&operation.root),
                     )));
                 }
                 Err(error) => {
-                    commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                         webview,
                         &ProjectUiState {
                             view: ProjectView::Error(error.clone()),
@@ -227,28 +241,21 @@ fn start_imports(
         &OperationState,
     )>,
     dialogs: Query<(&OperationState, Option<&FolderPickOutcome>)>,
-    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
 ) {
     for (entity, operation, target, captured, dialog, state) in &pending {
         let active = matches!(state, OperationState::Pending | OperationState::Running);
-        let picked = if active {
+        let picked = if !active {
+            None
+        } else {
             match dialogs.get(dialog.0) {
-                Ok((dialog_state, result))
-                    if matches!(
-                        dialog_state,
-                        OperationState::Pending | OperationState::Running
-                    ) && result.is_none() =>
-                {
-                    continue;
-                }
+                Ok((OperationState::Pending | OperationState::Running, None)) => continue,
                 Ok((_, result)) => result.and_then(|picked| picked.0.clone()),
                 Err(_) => None,
             }
-        } else {
-            None
         };
         commands.entity(dialog.0).try_despawn();
         commands.entity(entity).remove::<ImportDialog>();
@@ -258,15 +265,14 @@ fn start_imports(
             }
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute(&page.url).is_root()
-                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::from((
                         operation.root.clone(),
                         captured.0,
-                        wake,
+                        wake.as_deref().map(|w| w.0.clone()),
                         ProjectRegistrations(&registrations).snapshot(&operation.root),
                     )));
             }
@@ -295,7 +301,7 @@ fn finish_imports(
         &mut ProjectImportTask,
         &OperationState,
     )>,
-    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
@@ -308,15 +314,14 @@ fn finish_imports(
                 .remove::<(PendingProjectOperation, ProjectImportTask)>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute(&page.url).is_root()
-                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::from((
                         operation.root.clone(),
                         captured.0,
-                        wake,
+                        wake.as_deref().map(|w| w.0.clone()),
                         ProjectRegistrations(&registrations).snapshot(&operation.root),
                     )));
             }
@@ -343,23 +348,22 @@ fn finish_imports(
         commands.trigger(OperationCompleted::from_result(entity, &result));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
             ProjectRoute(&page.url).is_root()
-                && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
             match result {
                 Ok(()) => {
-                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::from((
                             operation.root.clone(),
                             captured.0,
-                            wake,
+                            wake.as_deref().map(|w| w.0.clone()),
                             ProjectRegistrations(&registrations).snapshot(&operation.root),
                         )));
                 }
                 Err(error) => {
-                    commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                         target.entity(),
                         &ProjectUiState {
                             view: ProjectView::Error(error),
@@ -384,7 +388,7 @@ fn finish_repository_operations(
         &OperationState,
         Option<&PendingSource>,
     )>,
-    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     mut commands: Commands,
@@ -400,15 +404,14 @@ fn finish_repository_operations(
                 .remove::<PendingProjectOperation>();
             if pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute(&page.url).is_root()
-                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             }) {
-                let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                 commands
                     .entity(target.entity())
                     .insert(ProjectCatalogTask::from((
                         operation.root.clone(),
                         captured.0,
-                        wake,
+                        wake.as_deref().map(|w| w.0.clone()),
                         ProjectRegistrations(&registrations).snapshot(&operation.root),
                     )));
             }
@@ -436,23 +439,22 @@ fn finish_repository_operations(
         ));
         let current = pages.get(target.entity()).is_ok_and(|(page, revision)| {
             ProjectRoute(&page.url).is_root()
-                && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
         });
         if current {
             match &completed.result {
                 Ok(()) => {
-                    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
                     commands
                         .entity(target.entity())
                         .insert(ProjectCatalogTask::from((
                             operation.root.clone(),
                             captured.0,
-                            wake,
+                            wake.as_deref().map(|w| w.0.clone()),
                             ProjectRegistrations(&registrations).snapshot(&operation.root),
                         )));
                 }
                 Err(error) => {
-                    commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+                    commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                         target.entity(),
                         &ProjectUiState {
                             view: ProjectView::Error(error.clone()),
@@ -471,7 +473,7 @@ fn finish_repository_operations(
 fn finish_registrations(
     mut completed: PopulatedMessageReader<WriteCompleted>,
     pending: Query<(&OperationTarget, &OperationTargetRevision), With<Registration>>,
-    pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
+    pages: Query<(&PageMetadata, &ProjectPageRevision)>,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -481,10 +483,10 @@ fn finish_registrations(
         if let Err(error) = &completed.result
             && pages.get(target.entity()).is_ok_and(|(page, revision)| {
                 ProjectRoute(&page.url).is_root()
-                    && vmux_ecs::OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
+                    && OperationTargetRevisionOps(*captured).accepts(Some(revision.value))
             })
         {
-            commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
+            commands.trigger(UiStateWrite::<ProjectUiState>::from_event(
                 target.entity(),
                 &ProjectUiState {
                     view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),

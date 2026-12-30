@@ -131,7 +131,7 @@ fn accept_writes(
             WriteAttempt::default(),
             vmux_ecs::OperationRetained,
             context,
-            vmux_ecs::OperationBundle::try_new("provider archive").expect("archive operation kind"),
+            vmux_ecs::OperationBundle::named("provider archive"),
         ));
     }
 }
@@ -169,7 +169,9 @@ fn start_queued(
     let Some((_, entity)) = next else {
         return;
     };
-    let item = queued.get(entity).expect("queued archive operation");
+    let Ok(item) = queued.get(entity) else {
+        return;
+    };
     let root = item.root.0.clone();
     let sid = item.id.0.clone();
     let archived = item.request.archived;

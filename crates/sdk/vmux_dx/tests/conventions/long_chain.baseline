@@ -1,9 +1,6 @@
-crates/product/feature/vmux_account/src/sync_runtime/transfer.rs|1
 crates/product/feature/vmux_acp/src/approval.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|1
 crates/product/feature/vmux_editor/src/host/file_loading.rs|1
-crates/product/feature/vmux_explorer/src/host/explorer/tree/sync.rs|1
-crates/product/feature/vmux_explorer/src/host/project/lifecycle.rs|1
 crates/product/feature/vmux_extension/src/core/pipeline.rs|1
 crates/product/feature/vmux_extension/src/core/resolve.rs|1
 crates/product/feature/vmux_extension/src/host/broker/ingress.rs|1
@@ -13,7 +10,6 @@ crates/product/feature/vmux_remote/src/host/lifecycle.rs|1
 crates/product/feature/vmux_service/src/host/control/operation.rs|1
 crates/product/feature/vmux_service/src/host/plugin.rs|1
 crates/product/feature/vmux_service/src/remote/server.rs|1
-crates/product/feature/vmux_session/src/host/onboarding/views.rs|1
 crates/product/feature/vmux_session/src/preferences.rs|1
 crates/product/feature/vmux_terminal/src/host/plugin/update.rs|1
 crates/product/feature/vmux_vault/src/host/key/admit.rs|1
@@ -32,4 +28,3 @@ crates/sdk/vmux_mcp/src/cli_tools/commands.rs|1
 crates/sdk/vmux_mcp/src/connection/auth/acquire.rs|1
 crates/sdk/vmux_mcp/src/connection/auth/discover.rs|1
 crates/sdk/vmux_mcp/src/connection/remove/acquire.rs|1
-crates/sdk/vmux_mcp/src/dotfile_ops/admit.rs|1

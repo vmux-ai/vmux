@@ -5,6 +5,7 @@ use bevy_asset::io::embedded::EmbeddedAssetRegistry;
 use bevy_ecs::prelude::{Command, World};
 
 use crate::page::PageManifest;
+use crate::storage::{DirectoryEntries, NofollowNonblockFile, SymlinkMetadata};
 
 pub(super) struct EmbedPageAssets {
     pub(super) asset_host: &'static str,
@@ -63,8 +64,8 @@ impl Command for EmbedPageAssets {
             if depth > Self::MAX_EMBED_DEPTH {
                 continue;
             }
-            let entries = match crate::storage::LocalFs::read_dir(&current) {
-                Ok(entries) => entries,
+            let entries = match DirectoryEntries::try_from(current.as_path()) {
+                Ok(DirectoryEntries(entries)) => entries,
                 Err(error) if current == self.root => {
                     tracing::error!("PagePlugin: failed to embed {:?}: {error}", self.root);
                     return;
@@ -73,7 +74,7 @@ impl Command for EmbedPageAssets {
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                let Ok(meta) = crate::storage::LocalFs::symlink_metadata(&path) else {
+                let Ok(SymlinkMetadata(meta)) = SymlinkMetadata::try_from(path.as_path()) else {
                     continue;
                 };
                 if meta.file_type().is_symlink() {
@@ -93,7 +94,8 @@ impl Command for EmbedPageAssets {
                 let embedded = prefix
                     .as_deref()
                     .map_or(relative.clone(), |p| p.join(&relative));
-                let Ok(file) = crate::storage::LocalFs::open_nofollow_nonblock(&path) else {
+                let Ok(NofollowNonblockFile(file)) = NofollowNonblockFile::try_from(path.as_path())
+                else {
                     continue;
                 };
                 let Ok(opened) = file.metadata() else {

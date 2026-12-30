@@ -91,15 +91,12 @@ pub mod session;
 pub mod space;
 #[cfg(feature = "store")]
 pub mod store {
-    pub use crate::store_schedule::StoreSchedulePlugin;
     pub use crate::workspace_store::{
         PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest,
         WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore,
         WorkspaceStoreValidator, WorkspaceStored, WorkspaceStoredPlugin,
     };
 }
-#[cfg(feature = "store")]
-mod store_schedule;
 #[cfg(feature = "contracts")]
 pub mod team;
 #[cfg(feature = "contracts")]
