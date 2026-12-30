@@ -48,7 +48,10 @@ impl TryFrom<(NavigatorPointerInput, &mut FileNavigator, &HitMap)> for Navigator
         ),
     ) -> Result<Self, Self::Error> {
         if let Some(modal) = hits.nav_modal_rect
-            && !modal.contains(col, row)
+            && !(col >= modal.x
+                && col < modal.x.saturating_add(modal.w)
+                && row >= modal.y
+                && row < modal.y.saturating_add(modal.h))
         {
             return Ok(NavigatorAction::Close);
         }
@@ -84,7 +87,7 @@ impl From<&mut NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
         let nav = &mut *input.1;
         let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
-        } else if let Some(len) = CsiInput(bytes).csi_len() {
+        } else if let Some(len) = Option::<usize>::from(CsiInput(bytes)) {
             return (len, None);
         } else if matches!(bytes, [0x1b, b'O', _, ..]) {
             return (3, None);

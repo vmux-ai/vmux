@@ -107,12 +107,16 @@ impl Prompt {
     const MAX_ATTACHMENTS: usize = 16;
     const MAX_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
     const MAX_ATTACHMENT_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+}
 
-    pub(super) fn new(
-        text: String,
-        context: Option<String>,
-        attachments: Vec<AgentAttachment>,
-        preferred_mode: Option<String>,
+impl From<(String, Option<String>, Vec<AgentAttachment>, Option<String>)> for Prompt {
+    fn from(
+        (text, context, attachments, preferred_mode): (
+            String,
+            Option<String>,
+            Vec<AgentAttachment>,
+            Option<String>,
+        ),
     ) -> Self {
         let mut paths = Vec::new();
         for attachment in attachments {
@@ -157,8 +161,10 @@ impl Media {
     const MEDIA_THUMBNAIL_SOURCE_LIMIT: u64 = 25 * 1024 * 1024;
     const MEDIA_THUMBNAIL_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
     const MEDIA_THUMBNAIL_MAX_EDGE: u32 = 512;
+}
 
-    pub(super) fn new(query: String) -> Self {
+impl From<String> for Media {
+    fn from(query: String) -> Self {
         Self {
             query,
             filter: String::new(),

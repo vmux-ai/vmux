@@ -12,8 +12,8 @@ pub(crate) struct BoundedLines<R> {
     pub(crate) line_start: usize,
 }
 
-impl<R: BufRead> BoundedLines<R> {
-    pub(crate) fn new(reader: R) -> Self {
+impl<R: BufRead> From<R> for BoundedLines<R> {
+    fn from(reader: R) -> Self {
         Self {
             reader,
             remaining: PROVIDER_READ_LIMIT,
@@ -65,9 +65,10 @@ impl<R: BufRead> Iterator for BoundedLines<R> {
 
 pub(crate) struct Timestamp<'a>(pub(crate) &'a str);
 
-impl Timestamp<'_> {
-    pub(crate) fn parse(&self) -> i64 {
-        self.0
+impl From<Timestamp<'_>> for i64 {
+    fn from(timestamp: Timestamp<'_>) -> Self {
+        timestamp
+            .0
             .parse::<UnixEpoch>()
             .map(|epoch| EpochMillis::from(epoch).0)
             .unwrap_or_default()
@@ -76,9 +77,9 @@ impl Timestamp<'_> {
 
 pub(crate) struct PromptText<'a>(pub(crate) &'a str);
 
-impl PromptText<'_> {
-    pub(crate) fn compact(&self) -> String {
-        let normalized = self.0.split_whitespace().collect::<Vec<_>>().join(" ");
+impl From<PromptText<'_>> for String {
+    fn from(prompt: PromptText<'_>) -> Self {
+        let normalized = prompt.0.split_whitespace().collect::<Vec<_>>().join(" ");
         if normalized.chars().count() <= 160 {
             return normalized;
         }

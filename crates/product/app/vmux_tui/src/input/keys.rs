@@ -11,21 +11,23 @@ pub struct MouseEvent {
     pub consumed: usize,
 }
 
-impl MouseEvent {
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
+impl TryFrom<&[u8]> for MouseEvent {
+    type Error = ();
+
+    fn try_from(bytes: &[u8]) -> Result<Self, ()> {
         if bytes.len() < 6 || &bytes[..3] != b"\x1b[<" {
-            return None;
+            return Err(());
         }
         let mut idx = 3usize;
         while idx < bytes.len() {
             let b = bytes[idx];
             if b == b'M' || b == b'm' {
-                let body = str::from_utf8(&bytes[3..idx]).ok()?;
+                let body = str::from_utf8(&bytes[3..idx]).map_err(|_| ())?;
                 let mut parts = body.split(';');
-                let button = parts.next()?.parse::<u16>().ok()?;
-                let col = parts.next()?.parse::<u16>().ok()?;
-                let row = parts.next()?.parse::<u16>().ok()?;
-                return Some(Self {
+                let button = parts.next().ok_or(())?.parse::<u16>().map_err(|_| ())?;
+                let col = parts.next().ok_or(())?.parse::<u16>().map_err(|_| ())?;
+                let row = parts.next().ok_or(())?.parse::<u16>().map_err(|_| ())?;
+                return Ok(Self {
                     button,
                     col,
                     row,
@@ -34,11 +36,11 @@ impl MouseEvent {
                 });
             }
             if !b.is_ascii_digit() && b != b';' {
-                return None;
+                return Err(());
             }
             idx += 1;
         }
-        None
+        Err(())
     }
 }
 
@@ -113,9 +115,9 @@ impl From<CsiInput<'_>> for Option<(u8, usize)> {
     }
 }
 
-impl CsiInput<'_> {
-    pub(crate) fn csi_len(self) -> Option<usize> {
-        let [0x1b, b'[', rest @ ..] = self.0 else {
+impl From<CsiInput<'_>> for Option<usize> {
+    fn from(input: CsiInput<'_>) -> Self {
+        let [0x1b, b'[', rest @ ..] = input.0 else {
             return None;
         };
         let params = rest
@@ -127,9 +129,11 @@ impl CsiInput<'_> {
             .is_some_and(|byte| (0x40..=0x7e).contains(byte));
         Some(params + 2 + usize::from(has_final))
     }
+}
 
-    pub(crate) fn is_incomplete_escape(self) -> bool {
-        let bytes = self.0;
+impl From<CsiInput<'_>> for bool {
+    fn from(input: CsiInput<'_>) -> Self {
+        let bytes = input.0;
         if bytes.is_empty() || bytes[0] != 0x1b {
             return false;
         }
@@ -212,7 +216,7 @@ impl From<RawKeyInput<'_>> for Option<(TuiKeyEvent, usize)> {
                 [0x1b, b'[', b'5', b'~', ..] => (TuiKeyEvent::from(TuiKeyCode::PageUp), 4),
                 [0x1b, b'[', b'6', b'~', ..] => (TuiKeyEvent::from(TuiKeyCode::PageDown), 4),
                 [0x1b, b'[', ..] if !slice.starts_with(b"\x1b[<") => {
-                    offset += CsiInput(slice).csi_len()?;
+                    offset += Option::<usize>::from(CsiInput(slice))?;
                     continue;
                 }
                 [0x1b, b'[', ..] => return None,
@@ -248,9 +252,9 @@ impl From<RawKeyInput<'_>> for Option<(TuiKeyEvent, usize)> {
     }
 }
 
-impl RawKeyInput<'_> {
-    pub(crate) fn is_incomplete_utf8(&self) -> bool {
-        let bytes = self.0;
+impl From<RawKeyInput<'_>> for bool {
+    fn from(input: RawKeyInput<'_>) -> Self {
+        let bytes = input.0;
         bytes.first().is_some_and(|b| *b >= 0x80)
             && matches!(str::from_utf8(bytes), Err(e) if e.valid_up_to() == 0 && e.error_len().is_none())
     }
@@ -312,23 +316,23 @@ mod tests {
     #[cfg(feature = "runtime")]
     #[test]
     fn decodes_ctrl_chords_shifted_split_symbols_arrows_and_sgr_mouse() {
-        let leader = DecodedKey::parse(b"\x02").unwrap();
+        let leader = DecodedKey::try_from(b"\x02".as_slice()).unwrap();
         assert_eq!(
             (leader.key, leader.ctrl, leader.shift),
             (KeyCode::KeyB, true, false)
         );
-        let vsplit = DecodedKey::parse(b"%").unwrap();
+        let vsplit = DecodedKey::try_from(b"%".as_slice()).unwrap();
         assert_eq!((vsplit.key, vsplit.shift), (KeyCode::Digit5, true));
-        let hsplit = DecodedKey::parse(b"\"").unwrap();
+        let hsplit = DecodedKey::try_from(b"\"".as_slice()).unwrap();
         assert_eq!((hsplit.key, hsplit.shift), (KeyCode::Quote, true));
-        let left = DecodedKey::parse(b"\x1b[D").unwrap();
+        let left = DecodedKey::try_from(b"\x1b[D".as_slice()).unwrap();
         assert_eq!((left.key, left.consumed), (KeyCode::ArrowLeft, 3));
-        let click = MouseEvent::parse(b"\x1b[<0;12;5M").unwrap();
+        let click = MouseEvent::try_from(b"\x1b[<0;12;5M".as_slice()).unwrap();
         assert_eq!(
             (click.button, click.col, click.row, click.pressed),
             (0, 12, 5, true)
         );
-        let super_shift_z = DecodedKey::parse(b"\x1b[122;10u").unwrap();
+        let super_shift_z = DecodedKey::try_from(b"\x1b[122;10u".as_slice()).unwrap();
         assert_eq!(
             (
                 super_shift_z.key,
@@ -337,7 +341,7 @@ mod tests {
             ),
             (KeyCode::KeyZ, true, true)
         );
-        let ctrl_c = DecodedKey::parse(b"\x1b[99;5u").unwrap();
+        let ctrl_c = DecodedKey::try_from(b"\x1b[99;5u".as_slice()).unwrap();
         assert_eq!(ctrl_c.pty_bytes(b"\x1b[99;5u"), vec![0x03]);
     }
 
@@ -356,16 +360,16 @@ mod tests {
             Option::<(u32, u32, usize)>::from(CsiInput(b"\x1b[1;5Cu")),
             None
         );
-        assert_eq!(CsiInput(b"\x1b[1;5C").csi_len(), Some(6));
+        assert_eq!(Option::<usize>::from(CsiInput(b"\x1b[1;5C")), Some(6));
     }
 
     #[cfg(feature = "runtime")]
     #[test]
     fn decoded_key_and_modal_byte_reject_malformed_csi_u_and_decode_kitty_keys() {
-        assert_eq!(DecodedKey::parse(b"\x1b[1;5Cu"), None);
-        assert_eq!(DecodedKey::parse(b"\x1b[1;5C"), None);
-        assert_eq!(DecodedKey::parse(b"\x1b[99;0u"), None);
-        assert_eq!(DecodedKey::parse(b"\x1b[99;u"), None);
+        assert_eq!(DecodedKey::try_from(b"\x1b[1;5Cu".as_slice()).ok(), None);
+        assert_eq!(DecodedKey::try_from(b"\x1b[1;5C".as_slice()).ok(), None);
+        assert_eq!(DecodedKey::try_from(b"\x1b[99;0u".as_slice()).ok(), None);
+        assert_eq!(DecodedKey::try_from(b"\x1b[99;u".as_slice()).ok(), None);
         assert_eq!(
             Option::<(u8, usize)>::from(CsiInput(b"\x1b[27u")),
             Some((0x1b, 5))
@@ -401,7 +405,7 @@ mod tests {
             Option::<(TuiKeyEvent, usize)>::from(RawKeyInput(&chunk[6..])),
             None
         );
-        assert!(RawKeyInput(&chunk[6..]).is_incomplete_utf8());
-        assert!(!RawKeyInput(b"\xff").is_incomplete_utf8());
+        assert!(bool::from(RawKeyInput(&chunk[6..])));
+        assert!(!bool::from(RawKeyInput(b"\xff")));
     }
 }

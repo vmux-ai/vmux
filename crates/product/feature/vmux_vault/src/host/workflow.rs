@@ -182,7 +182,9 @@ struct WorkflowNotice<'a>(&'a VaultOperation);
 impl From<WorkflowNotice<'_>> for Option<VaultNotice> {
     fn from(notice: WorkflowNotice<'_>) -> Self {
         let operation = notice.0;
-        let completion = operation.completion()?;
+        let VaultOperationState::Completed(completion) = &operation.state else {
+            return None;
+        };
         if completion.success
             && matches!(
                 operation.kind,

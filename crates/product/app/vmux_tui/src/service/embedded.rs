@@ -31,8 +31,8 @@ struct EmbeddedOperations {
     release: tokio_mpsc::UnboundedSender<ClientOpId>,
 }
 
-impl EmbeddedOperations {
-    fn spawn(handle: &Handle) -> Self {
+impl From<&Handle> for EmbeddedOperations {
+    fn from(handle: &Handle) -> Self {
         let (claim, mut claim_rx) =
             tokio_mpsc::unbounded_channel::<(ClientOpId, oneshot::Sender<bool>)>();
         let (release, mut release_rx) = tokio_mpsc::unbounded_channel::<ClientOpId>();
@@ -80,22 +80,26 @@ impl From<EmbeddedOperations> for RemoteOperationHandle {
 
 pub(super) struct EmbeddedService(pub(super) TokioRuntime);
 
-impl EmbeddedService {
-    pub(super) fn start(self) -> Result<ServiceDriver, String> {
-        let runtime = self.0;
+impl TryFrom<EmbeddedService> for ServiceDriver {
+    type Error = String;
+
+    fn try_from(service: EmbeddedService) -> Result<Self, String> {
+        let runtime = service.0;
         let (wake_tx, wake_rx) = tokio_mpsc::unbounded_channel::<()>();
         let (process_runtime, bundle) = Runtime::new(wake_tx.clone());
-        let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
+        let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let (msg_tx, msg_rx) = ChannelSender::<Option<ServiceMessage>>::unbounded();
         let stop = Arc::new(AtomicBool::new(false));
-        let (worker, registered_protocols) = EmbeddedWorker(runtime.clone()).spawn(
-            Arc::clone(&stop),
-            wake_tx,
-            wake_rx,
-            process_runtime.clone(),
-            bundle,
-        )?;
+        let (worker, registered_protocols) =
+            <(JoinHandle<()>, ProtocolList)>::try_from(EmbeddedWorker {
+                runtime: runtime.clone(),
+                stop: Arc::clone(&stop),
+                wake_tx,
+                wake_rx,
+                process_runtime: process_runtime.clone(),
+                bundle,
+            })?;
         let forward_msg_tx = msg_tx.clone();
         runtime.handle.spawn(async move {
             while let Some(message) = raw_rx.recv().await {
@@ -105,37 +109,8 @@ impl EmbeddedService {
             }
             let _ = forward_msg_tx.send(None);
         });
-        let driver = Self::spawn_bridge(
-            runtime.clone(),
-            Arc::clone(&stop),
-            process_runtime,
-            registered_protocols,
-            cmd_rx,
-            raw_tx,
-        );
-        Ok(ServiceDriver {
-            is_daemon: false,
-            cmd_tx: Mutex::new(Some(cmd_tx)),
-            msg_tx,
-            msg_rx,
-            stop,
-            disconnected: Arc::new(AtomicBool::new(false)),
-            reader: Mutex::new(None),
-            driver: Mutex::new(Some(driver)),
-            worker: Mutex::new(Some(worker)),
-            runtime,
-        })
-    }
-
-    fn spawn_bridge(
-        runtime: TokioRuntime,
-        stop: Arc<AtomicBool>,
-        process_runtime: Runtime,
-        registered_protocols: ProtocolList,
-        mut cmd_rx: tokio_mpsc::UnboundedReceiver<ClientMessage>,
-        raw_tx: tokio_mpsc::UnboundedSender<ServiceMessage>,
-    ) -> JoinHandle<()> {
-        runtime.handle.spawn(async move {
+        let bridge_stop = Arc::clone(&stop);
+        let driver = runtime.handle.spawn(async move {
             let process_service =
                 ServiceProtocolHandle::from(Service::new(process_runtime.clone()));
             let mut connections: Vec<ServiceProtocolConnection> = registered_protocols
@@ -158,23 +133,44 @@ impl EmbeddedService {
                 connection.disconnect().await;
             }
             let _ = process_runtime.shutdown().await;
-            stop.store(true, Ordering::Release);
+            bridge_stop.store(true, Ordering::Release);
+        });
+        Ok(Self {
+            is_daemon: false,
+            cmd_tx: Mutex::new(Some(cmd_tx)),
+            msg_tx,
+            msg_rx,
+            stop,
+            disconnected: Arc::new(AtomicBool::new(false)),
+            reader: Mutex::new(None),
+            driver: Mutex::new(Some(driver)),
+            worker: Mutex::new(Some(worker)),
+            runtime,
         })
     }
 }
 
-struct EmbeddedWorker(TokioRuntime);
+struct EmbeddedWorker<B> {
+    runtime: TokioRuntime,
+    stop: Arc<AtomicBool>,
+    wake_tx: tokio_mpsc::UnboundedSender<()>,
+    wake_rx: tokio_mpsc::UnboundedReceiver<()>,
+    process_runtime: Runtime,
+    bundle: B,
+}
 
-impl EmbeddedWorker {
-    fn spawn(
-        self,
-        stop: Arc<AtomicBool>,
-        wake_tx: tokio_mpsc::UnboundedSender<()>,
-        mut wake_rx: tokio_mpsc::UnboundedReceiver<()>,
-        process_runtime: Runtime,
-        bundle: impl Bundle,
-    ) -> Result<(JoinHandle<()>, ProtocolList), String> {
-        let runtime = self.0;
+impl<B: Bundle + Send + 'static> TryFrom<EmbeddedWorker<B>> for (JoinHandle<()>, ProtocolList) {
+    type Error = String;
+
+    fn try_from(worker_spec: EmbeddedWorker<B>) -> Result<Self, String> {
+        let EmbeddedWorker {
+            runtime,
+            stop,
+            wake_tx,
+            mut wake_rx,
+            process_runtime,
+            bundle,
+        } = worker_spec;
         let (proto_tx, proto_rx) = oneshot::channel::<ProtocolList>();
         let handle = runtime.handle.clone();
         let worker = runtime.handle.spawn_blocking(move || {
@@ -192,7 +188,7 @@ impl EmbeddedWorker {
                     Executor(handle.clone()),
                     Wake(wake_tx),
                     RuntimeHandle(process_runtime),
-                    Operations(RemoteOperationHandle::from(EmbeddedOperations::spawn(
+                    Operations(RemoteOperationHandle::from(EmbeddedOperations::from(
                         &handle,
                     ))),
                     Protocols::default(),

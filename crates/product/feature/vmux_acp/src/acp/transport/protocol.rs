@@ -11,8 +11,7 @@ use agent_client_protocol::schema::v1::{
     SessionModeState, WriteTextFileRequest,
 };
 #[cfg(test)]
-use tokio::sync::mpsc;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
 #[cfg(test)]
 use vmux_api::session::RemoteApproval;
@@ -21,9 +20,9 @@ use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::channel::ChannelSender;
 use vmux_path::BoundedFile;
 
+use crate::acp::AcpProjectionEvent;
 #[cfg(test)]
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
-use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 
 pub(crate) struct AcpConfigStateInput {
     pub(crate) config_options: Vec<SessionConfigOption>,
@@ -125,14 +124,6 @@ impl AcpProjectionSenders {
 
     pub(super) fn startup_failed(&self) {
         let _ = self.events.send(AcpProjectionEvent::Startup(false));
-    }
-
-    pub(super) async fn selection_snapshot(&self) -> AcpSelectionSnapshot {
-        let (response, receiver) = oneshot::channel();
-        let _ = self
-            .events
-            .send(AcpProjectionEvent::SelectionSnapshot(response));
-        receiver.await.unwrap_or_default()
     }
 }
 
@@ -265,9 +256,9 @@ impl AcpFileContents {
 
 pub(super) struct AcpAttachment<'a>(pub(super) &'a AgentAttachment);
 
-impl AcpAttachment<'_> {
-    pub(super) fn uri(&self) -> String {
-        let path = &self.0.path;
+impl From<AcpAttachment<'_>> for String {
+    fn from(attachment: AcpAttachment<'_>) -> Self {
+        let path = &attachment.0.path;
         url::Url::from_file_path(path)
             .map(|url| url.to_string())
             .unwrap_or_else(|_| format!("file://{path}"))

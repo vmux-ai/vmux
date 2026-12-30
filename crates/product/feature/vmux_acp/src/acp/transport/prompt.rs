@@ -12,6 +12,7 @@ use agent_client_protocol::schema::v1::{
 use agent_client_protocol::{Agent, ConnectionTo};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use tokio::sync::oneshot;
 use tokio::task;
 use tokio::time;
 use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ServiceMessage};
@@ -19,6 +20,7 @@ use vmux_path::BoundedFile;
 
 use super::protocol::{AcpAttachment, AcpConfigStateInput, AcpSelectedConfigInput};
 use super::shared::AcpShared;
+use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 
 pub(super) const PROMPT_MEDIA_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 const PROMPT_MEDIA_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
@@ -66,7 +68,7 @@ impl IntoFuture for PromptBlocks {
                 blocks.push(ContentBlock::Text(TextContent::new(text)));
             }
             for attachment in &self.attachments {
-                let uri = AcpAttachment(attachment).uri();
+                let uri = String::from(AcpAttachment(attachment));
                 let media_supported = (self.capabilities.image
                     && attachment.mime_type.starts_with("image/"))
                     || (self.capabilities.audio && attachment.mime_type.starts_with("audio/"));
@@ -135,16 +137,19 @@ impl PromptBuilder {
 }
 
 pub(super) struct PromptDispatch {
-    cx: ConnectionTo<Agent>,
-    shared: Arc<AcpShared>,
+    pub(super) cx: ConnectionTo<Agent>,
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) session_id: Option<SessionId>,
+    pub(super) mcp_servers: Vec<McpServer>,
+    pub(super) prompt_capabilities: PromptCapabilities,
+    pub(super) text: String,
+    pub(super) context: Option<String>,
+    pub(super) attachments: Vec<AgentAttachment>,
+    pub(super) preferred_mode: Option<String>,
 }
 
+#[cfg(test)]
 impl PromptDispatch {
-    pub(super) fn new(cx: ConnectionTo<Agent>, shared: Arc<AcpShared>) -> Self {
-        Self { cx, shared }
-    }
-
-    #[cfg(test)]
     pub(super) async fn ensure_session<F, Fut, E>(
         session_id: &mut Option<SessionId>,
         create: F,
@@ -160,76 +165,79 @@ impl PromptDispatch {
         *session_id = Some(sid.clone());
         Ok((sid, true))
     }
+}
 
-    pub(super) async fn handle_user_input(
-        &self,
-        session_id: &mut Option<SessionId>,
-        mcp_servers: &[McpServer],
-        prompt_capabilities: &PromptCapabilities,
-        text: String,
-        context: Option<String>,
-        attachments: Vec<AgentAttachment>,
-        preferred_mode: Option<String>,
-    ) -> Result<(), agent_client_protocol::Error> {
-        let my_gen = self.shared.prompt.begin(&self.shared.projection);
-        let (active_session_id, created) = if let Some(sid) = session_id.clone() {
-            (sid, false)
-        } else {
-            let mut new_session = NewSessionRequest::new(self.shared.cwd());
-            new_session.mcp_servers = mcp_servers.to_vec();
-            match self.cx.send_request(new_session).block_task().await {
-                Ok(response) => {
-                    let config_options = response.config_options.as_deref().unwrap_or_default();
-                    self.shared.projection.config_state(AcpConfigStateInput {
-                        config_options: config_options.to_vec(),
-                        modes: response.modes.clone(),
-                    });
-                    *session_id = Some(response.session_id.clone());
-                    (response.session_id, true)
-                }
-                Err(err) => {
-                    if self.shared.prompt.active_gen.load(Ordering::SeqCst) == my_gen {
-                        self.shared
-                            .projection
-                            .status(AgentRunStatus::Errored(format!(
-                                "acp session/new failed: {err}"
-                            )));
+impl IntoFuture for PromptDispatch {
+    type Output = Result<Option<SessionId>, agent_client_protocol::Error>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let my_gen = self.shared.prompt.begin(&self.shared.projection);
+            let (active_session_id, created) = if let Some(sid) = self.session_id {
+                (sid, false)
+            } else {
+                let mut new_session = NewSessionRequest::new(self.shared.cwd());
+                new_session.mcp_servers = self.mcp_servers;
+                match self.cx.send_request(new_session).block_task().await {
+                    Ok(response) => {
+                        let config_options = response.config_options.as_deref().unwrap_or_default();
+                        self.shared.projection.config_state(AcpConfigStateInput {
+                            config_options: config_options.to_vec(),
+                            modes: response.modes.clone(),
+                        });
+                        (response.session_id, true)
                     }
-                    return Ok(());
+                    Err(err) => {
+                        if self.shared.prompt.active_gen.load(Ordering::SeqCst) == my_gen {
+                            self.shared
+                                .projection
+                                .status(AgentRunStatus::Errored(format!(
+                                    "acp session/new failed: {err}"
+                                )));
+                        }
+                        return Ok(None);
+                    }
                 }
-            }
-        };
-        if created {
-            self.shared.emit(ServiceMessage::AcpSessionCreated {
-                sid: self.shared.sid.clone(),
-                acp_session_id: active_session_id.to_string(),
-            });
-        }
-        let cx_prompt = self.cx.clone();
-        let shared = self.shared.clone();
-        let capabilities = prompt_capabilities.clone();
-        self.cx.spawn(async move {
-            PreferredModeDispatch {
-                cx: cx_prompt.clone(),
-                shared: shared.clone(),
-                active_session_id: active_session_id.clone(),
-                preferred_mode,
-            }
-            .await;
-            let blocks = PromptBlocks {
-                capabilities,
-                text,
-                context,
-                attachments,
-            }
-            .await;
-            let prompt = PromptRequest::new(active_session_id, blocks);
-            let errored = match cx_prompt.send_request(prompt).block_task().await {
-                Ok(_) => None,
-                Err(err) => Some(err.to_string()),
             };
-            shared.prompt.finish(&shared.projection, my_gen, errored);
-            Ok(())
+            if created {
+                self.shared.emit(ServiceMessage::AcpSessionCreated {
+                    sid: self.shared.sid.clone(),
+                    acp_session_id: active_session_id.to_string(),
+                });
+            }
+            let cx_prompt = self.cx.clone();
+            let shared = self.shared.clone();
+            let capabilities = self.prompt_capabilities;
+            let text = self.text;
+            let context = self.context;
+            let attachments = self.attachments;
+            let preferred_mode = self.preferred_mode;
+            let spawned_session_id = active_session_id.clone();
+            self.cx.spawn(async move {
+                PreferredModeDispatch {
+                    cx: cx_prompt.clone(),
+                    shared: shared.clone(),
+                    active_session_id: spawned_session_id.clone(),
+                    preferred_mode,
+                }
+                .await;
+                let blocks = PromptBlocks {
+                    capabilities,
+                    text,
+                    context,
+                    attachments,
+                }
+                .await;
+                let prompt = PromptRequest::new(spawned_session_id, blocks);
+                let errored = match cx_prompt.send_request(prompt).block_task().await {
+                    Ok(_) => None,
+                    Err(err) => Some(err.to_string()),
+                };
+                shared.prompt.finish(&shared.projection, my_gen, errored);
+                Ok(())
+            })?;
+            Ok(Some(active_session_id))
         })
     }
 }
@@ -250,11 +258,15 @@ impl IntoFuture for PreferredModeDispatch {
             let Some(mode_id) = self.preferred_mode else {
                 return;
             };
-            let available_mode = self
+            let (response, receiver) = oneshot::channel::<AcpSelectionSnapshot>();
+            let _ = self
                 .shared
                 .projection
-                .selection_snapshot()
+                .events
+                .send(AcpProjectionEvent::SelectionSnapshot(response));
+            let available_mode = receiver
                 .await
+                .unwrap_or_default()
                 .configs
                 .into_iter()
                 .find(|config| config.category.as_deref() == Some("mode"));
@@ -329,85 +341,84 @@ impl IntoFuture for PreferredModeDispatch {
 }
 
 pub(super) struct SessionConfigDispatch {
-    cx: ConnectionTo<Agent>,
-    shared: Arc<AcpShared>,
+    pub(super) cx: ConnectionTo<Agent>,
+    pub(super) shared: Arc<AcpShared>,
+    pub(super) session_id: Option<SessionId>,
+    pub(super) request_id: u64,
+    pub(super) config_id: Option<String>,
+    pub(super) value: String,
 }
 
-impl SessionConfigDispatch {
-    pub(super) fn new(cx: ConnectionTo<Agent>, shared: Arc<AcpShared>) -> Self {
-        Self { cx, shared }
-    }
+impl IntoFuture for SessionConfigDispatch {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
 
-    pub(super) async fn handle_set_config(
-        &self,
-        session_id: Option<&SessionId>,
-        request_id: u64,
-        config_id: Option<String>,
-        value: String,
-    ) {
-        let Some(sid) = session_id.cloned() else {
-            self.shared.events.publish_config_selection_result(
-                request_id,
-                config_id.as_deref(),
-                &value,
-                false,
-            );
-            return;
-        };
-        let result = if let Some(config_id) = config_id.as_ref() {
-            time::timeout(
-                Duration::from_secs(15),
-                self.cx
-                    .send_request(SetSessionConfigOptionRequest::new(
-                        sid,
-                        config_id.clone(),
-                        value.clone(),
-                    ))
-                    .block_task(),
-            )
-            .await
-            .map_err(|_| "set_config_option timed out".to_string())
-            .and_then(|res| {
-                res.map(|response| response.config_options)
-                    .map_err(|err| err.to_string())
-            })
-        } else {
-            time::timeout(
-                Duration::from_secs(15),
-                self.cx
-                    .send_request(SetSessionModeRequest::new(sid, value.clone()))
-                    .block_task(),
-            )
-            .await
-            .map_err(|_| "set_mode timed out".to_string())
-            .and_then(|res| res.map(|_| Vec::new()).map_err(|err| err.to_string()))
-        };
-        match result {
-            Ok(config_options) => {
-                self.shared
-                    .projection
-                    .selected_config(AcpSelectedConfigInput {
-                        config_id: config_id.clone(),
-                        value: value.clone(),
-                        config_options,
-                    });
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Some(sid) = self.session_id else {
                 self.shared.events.publish_config_selection_result(
-                    request_id,
-                    config_id.as_deref(),
-                    &value,
-                    true,
-                );
-            }
-            Err(err) => {
-                self.shared.events.publish_config_selection_result(
-                    request_id,
-                    config_id.as_deref(),
-                    &value,
+                    self.request_id,
+                    self.config_id.as_deref(),
+                    &self.value,
                     false,
                 );
-                tracing::warn!(target: "acp", sid = %self.shared.sid, "session config selection failed: {err}");
+                return;
+            };
+            let result = if let Some(config_id) = self.config_id.as_ref() {
+                time::timeout(
+                    Duration::from_secs(15),
+                    self.cx
+                        .send_request(SetSessionConfigOptionRequest::new(
+                            sid,
+                            config_id.clone(),
+                            self.value.clone(),
+                        ))
+                        .block_task(),
+                )
+                .await
+                .map_err(|_| "set_config_option timed out".to_string())
+                .and_then(|res| {
+                    res.map(|response| response.config_options)
+                        .map_err(|err| err.to_string())
+                })
+            } else {
+                time::timeout(
+                    Duration::from_secs(15),
+                    self.cx
+                        .send_request(SetSessionModeRequest::new(sid, self.value.clone()))
+                        .block_task(),
+                )
+                .await
+                .map_err(|_| "set_mode timed out".to_string())
+                .and_then(|res| res.map(|_| Vec::new()).map_err(|err| err.to_string()))
+            };
+            match result {
+                Ok(config_options) => {
+                    self.shared
+                        .projection
+                        .selected_config(AcpSelectedConfigInput {
+                            config_id: self.config_id.clone(),
+                            value: self.value.clone(),
+                            config_options,
+                        });
+                    self.shared.events.publish_config_selection_result(
+                        self.request_id,
+                        self.config_id.as_deref(),
+                        &self.value,
+                        true,
+                    );
+                }
+                Err(err) => {
+                    self.shared.events.publish_config_selection_result(
+                        self.request_id,
+                        self.config_id.as_deref(),
+                        &self.value,
+                        false,
+                    );
+                    tracing::warn!(target: "acp", sid = %self.shared.sid, "session config selection failed: {err}");
+                }
             }
-        }
+        })
     }
 }
 

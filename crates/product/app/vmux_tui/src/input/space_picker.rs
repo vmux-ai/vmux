@@ -45,7 +45,7 @@ impl TuiModals<'_, '_> {
         }
         let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
-        } else if let Some(len) = CsiInput(bytes).csi_len() {
+        } else if let Some(len) = Option::<usize>::from(CsiInput(bytes)) {
             return Some(len);
         } else if matches!(bytes, [0x1b, b'O', _, ..]) {
             return Some(3);
@@ -130,7 +130,7 @@ impl From<SpacePickerEditor<'_, '_, '_, '_, '_>> for usize {
         } = editor;
         let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
-        } else if let Some(len) = CsiInput(bytes).csi_len() {
+        } else if let Some(len) = Option::<usize>::from(CsiInput(bytes)) {
             return len;
         } else if matches!(bytes, [0x1b, b'O', _, ..]) {
             return 3;

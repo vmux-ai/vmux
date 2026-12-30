@@ -94,16 +94,16 @@ mod tests {
 
     #[test]
     fn csi_u_translates_backspace_punctuation_and_preserves_shift_enter() {
-        let bs = DecodedKey::parse(b"\x1b[127u").unwrap();
+        let bs = DecodedKey::try_from(b"\x1b[127u".as_slice()).unwrap();
         assert_eq!(bs.pty_bytes(b"\x1b[127u"), b"\x7f");
 
-        let alt_bs = DecodedKey::parse(b"\x1b[127;3u").unwrap();
+        let alt_bs = DecodedKey::try_from(b"\x1b[127;3u".as_slice()).unwrap();
         assert_eq!(alt_bs.pty_bytes(b"\x1b[127;3u"), b"\x1b\x7f");
 
-        let slash = DecodedKey::parse(b"\x1b[47u").unwrap();
+        let slash = DecodedKey::try_from(b"\x1b[47u".as_slice()).unwrap();
         assert_eq!(slash.pty_bytes(b"\x1b[47u"), b"/");
 
-        let shift_enter = DecodedKey::parse(b"\x1b[13;2u").unwrap();
+        let shift_enter = DecodedKey::try_from(b"\x1b[13;2u".as_slice()).unwrap();
         assert_eq!(shift_enter.pty_bytes(b"\x1b[13;2u"), b"\x1b[13;2u");
     }
 }

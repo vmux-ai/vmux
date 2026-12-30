@@ -206,7 +206,7 @@ impl IntoFuture for CatalogRequest {
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null());
-            let mut process = AgentProcess::new(&mut command)
+            let mut process = AgentProcess::try_from(&mut command)
                 .map_err(|error| format!("ACP catalog spawn failed: {error}"))?;
             let stdin = process
                 .child

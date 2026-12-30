@@ -1,7 +1,11 @@
+#[cfg(any(feature = "runtime", test))]
 use std::iter::Peekable;
+#[cfg(any(feature = "runtime", test))]
 use std::str::Chars;
 
-use crate::theme::{Palette, Rgb, Theme};
+use crate::theme::Rgb;
+#[cfg(any(feature = "runtime", test))]
+use crate::theme::{Palette, Theme};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TuiCell {
@@ -40,8 +44,8 @@ pub struct TuiGrid {
     pub default_bg: Rgb,
 }
 
-impl TuiGrid {
-    pub fn new(cols: u16, rows: u16, default_fg: Rgb, default_bg: Rgb) -> Self {
+impl From<(u16, u16, Rgb, Rgb)> for TuiGrid {
+    fn from((cols, rows, default_fg, default_bg): (u16, u16, Rgb, Rgb)) -> Self {
         let cols = cols.max(1);
         let rows = rows.max(1);
         let count = usize::from(cols) * usize::from(rows);
@@ -54,40 +58,54 @@ impl TuiGrid {
             default_bg,
         }
     }
+}
 
-    pub fn resize(&mut self, cols: u16, rows: u16, default_fg: Rgb, default_bg: Rgb) {
+#[cfg(any(feature = "runtime", test))]
+impl From<(&mut TuiGrid, u16, u16, Rgb, Rgb)> for AnsiApplied {
+    fn from(
+        (grid, cols, rows, default_fg, default_bg): (&mut TuiGrid, u16, u16, Rgb, Rgb),
+    ) -> Self {
         let cols = cols.max(1);
         let rows = rows.max(1);
-        self.cols = cols;
-        self.rows = rows;
-        self.default_fg = default_fg;
-        self.default_bg = default_bg;
+        grid.cols = cols;
+        grid.rows = rows;
+        grid.default_fg = default_fg;
+        grid.default_bg = default_bg;
         let count = usize::from(cols) * usize::from(rows);
-        self.cells.clear();
-        self.cells
+        grid.cells.clear();
+        grid.cells
             .resize(count, TuiCell::from((default_fg, default_bg)));
+        Self
     }
+}
 
-    pub fn clear(&mut self, default_fg: Rgb, default_bg: Rgb) {
-        self.default_fg = default_fg;
-        self.default_bg = default_bg;
-        self.cells.fill(TuiCell::from((default_fg, default_bg)));
+#[cfg(any(feature = "runtime", test))]
+impl From<(&mut TuiGrid, Rgb, Rgb)> for AnsiApplied {
+    fn from((grid, default_fg, default_bg): (&mut TuiGrid, Rgb, Rgb)) -> Self {
+        grid.default_fg = default_fg;
+        grid.default_bg = default_bg;
+        grid.cells.fill(TuiCell::from((default_fg, default_bg)));
+        Self
     }
+}
 
-    pub fn apply_ansi(&mut self, output: &str, palette: Palette) {
-        let cursor_visible = self.cursor.is_some();
-        let _ = AnsiApplied::from(AnsiCursor {
-            grid: self,
+#[cfg(any(feature = "runtime", test))]
+impl From<(&mut TuiGrid, &str, Palette)> for AnsiApplied {
+    fn from((grid, output, palette): (&mut TuiGrid, &str, Palette)) -> Self {
+        let cursor_visible = grid.cursor.is_some();
+        Self::from(AnsiCursor {
+            grid,
             palette,
             pen: Pen::from((palette.fg, palette.bg)),
             col: 0,
             row: 0,
             cursor_visible,
             output,
-        });
+        })
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 #[derive(Clone, Copy)]
 struct Pen {
     fg: Rgb,
@@ -99,6 +117,7 @@ struct Pen {
     reverse: bool,
 }
 
+#[cfg(any(feature = "runtime", test))]
 impl From<(Rgb, Rgb)> for Pen {
     fn from((fg, bg): (Rgb, Rgb)) -> Self {
         Self {
@@ -113,6 +132,7 @@ impl From<(Rgb, Rgb)> for Pen {
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 impl From<(Pen, char, bool)> for TuiCell {
     fn from((pen, ch, wide_continuation): (Pen, char, bool)) -> Self {
         let (fg, bg) = if pen.reverse {
@@ -133,6 +153,7 @@ impl From<(Pen, char, bool)> for TuiCell {
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 impl From<(Pen, &str, Palette)> for Pen {
     fn from((mut pen, params, palette): (Pen, &str, Palette)) -> Self {
         if params.is_empty() {
@@ -191,6 +212,7 @@ impl From<(Pen, &str, Palette)> for Pen {
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 struct WideCellWriter<'a> {
     grid: &'a mut TuiGrid,
     palette: Palette,
@@ -201,6 +223,7 @@ struct WideCellWriter<'a> {
     pen: Pen,
 }
 
+#[cfg(any(feature = "runtime", test))]
 impl From<WideCellWriter<'_>> for bool {
     fn from(writer: WideCellWriter<'_>) -> Self {
         let cols = usize::from(writer.grid.cols);
@@ -270,6 +293,7 @@ impl From<WideCellWriter<'_>> for bool {
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 struct AnsiCursor<'a> {
     grid: &'a mut TuiGrid,
     palette: Palette,
@@ -280,9 +304,11 @@ struct AnsiCursor<'a> {
     output: &'a str,
 }
 
+#[cfg(any(feature = "runtime", test))]
 #[derive(Clone, Copy)]
-struct AnsiApplied;
+pub(crate) struct AnsiApplied;
 
+#[cfg(any(feature = "runtime", test))]
 impl From<AnsiCursor<'_>> for AnsiApplied {
     fn from(mut cursor: AnsiCursor<'_>) -> Self {
         let mut chars = cursor.output.chars().peekable();
@@ -318,7 +344,11 @@ impl From<AnsiCursor<'_>> for AnsiApplied {
                     'J' => {
                         let mode = params.parse::<u16>().unwrap_or(0);
                         if mode == 2 || mode == 3 {
-                            cursor.grid.clear(cursor.palette.fg, cursor.palette.bg);
+                            let _ = Self::from((
+                                &mut *cursor.grid,
+                                cursor.palette.fg,
+                                cursor.palette.bg,
+                            ));
                         }
                     }
                     'K' => {
@@ -378,8 +408,10 @@ impl From<AnsiCursor<'_>> for AnsiApplied {
     }
 }
 
+#[cfg(any(feature = "runtime", test))]
 struct AnsiEscape(Option<(String, char)>);
 
+#[cfg(any(feature = "runtime", test))]
 impl From<&mut Peekable<Chars<'_>>> for AnsiEscape {
     fn from(chars: &mut Peekable<Chars<'_>>) -> Self {
         match chars.peek().copied() {
@@ -420,9 +452,9 @@ mod tests {
     #[test]
     fn grid_applies_ansi_cursor_positions_truecolor_and_cursor_visibility() {
         let palette = Theme::new(ThemePreset::CatppuccinMocha, true).palette();
-        let mut grid = TuiGrid::new(20, 4, palette.fg, palette.bg);
+        let mut grid = TuiGrid::from((20, 4, palette.fg, palette.bg));
         let frame = "\x1b[?25l\x1b[2J\x1b[1;3H\x1b[1;38;2;10;20;30;48;2;40;50;60mHi\x1b[0m\x1b[2;5H\x1b[?25h";
-        grid.apply_ansi(frame, palette);
+        let _ = AnsiApplied::from((&mut grid, frame, palette));
         let h = &grid.cells[2];
         assert_eq!(h.ch, 'H');
         assert!(h.bold);

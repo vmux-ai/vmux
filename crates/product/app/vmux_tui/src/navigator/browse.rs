@@ -27,30 +27,33 @@ impl<'a> From<&'a FileNavigator> for NavigatorListing<'a> {
     }
 }
 
-impl<'a> NavigatorListing<'a> {
-    pub(super) fn visible_indices(self) -> Vec<usize> {
-        if self.filter.is_empty() {
-            return (0..self.entries.len()).collect();
+impl From<NavigatorListing<'_>> for Vec<usize> {
+    fn from(listing: NavigatorListing<'_>) -> Self {
+        if listing.filter.is_empty() {
+            return (0..listing.entries.len()).collect();
         }
-        let needle = self.filter.to_lowercase();
-        self.entries
+        let needle = listing.filter.to_lowercase();
+        listing
+            .entries
             .iter()
             .enumerate()
             .filter(|(_, e)| e.0.to_lowercase().contains(&needle))
             .map(|(i, _)| i)
             .collect()
     }
+}
 
-    pub(super) fn selected_entry(self) -> Option<&'a DirRow> {
-        let visible = self.visible_indices();
-        let idx = *visible.get(self.selected)?;
-        self.entries.get(idx)
+impl<'a> From<NavigatorListing<'a>> for Option<&'a DirRow> {
+    fn from(listing: NavigatorListing<'a>) -> Self {
+        let visible = Vec::<usize>::from(listing);
+        let idx = *visible.get(listing.selected)?;
+        listing.entries.get(idx)
     }
 }
 
 impl From<NavigatorListing<'_>> for PathBuf {
     fn from(listing: NavigatorListing<'_>) -> Self {
-        if let Some((_, path, is_dir)) = listing.selected_entry()
+        if let Some((_, path, is_dir)) = Option::<&DirRow>::from(listing)
             && *is_dir
         {
             return path.clone();
@@ -188,13 +191,12 @@ impl From<(&Path, bool, &str, Option<&str>)> for NavigatorSnapshot {
             .parent()
             .map(|p| DirListing::from((p, show_hidden)).0)
             .unwrap_or_default();
-        let visible = NavigatorListing {
+        let visible = Vec::<usize>::from(NavigatorListing {
             filter,
             entries: &entries,
             selected: 0,
             current_dir: dir,
-        }
-        .visible_indices();
+        });
         let selected = select_name
             .and_then(|name| {
                 visible
@@ -202,13 +204,12 @@ impl From<(&Path, bool, &str, Option<&str>)> for NavigatorSnapshot {
                     .position(|&idx| entries.get(idx).is_some_and(|e| e.0 == name))
             })
             .unwrap_or(0);
-        let entry = NavigatorListing {
+        let entry = Option::<&DirRow>::from(NavigatorListing {
             filter,
             entries: &entries,
             selected,
             current_dir: dir,
-        }
-        .selected_entry();
+        });
         let preview = NavigatorPreview::from((entry, show_hidden));
         Self {
             entries,

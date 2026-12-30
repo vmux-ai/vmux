@@ -16,7 +16,7 @@ use super::{
 };
 use crate::host::acp::InstallState;
 use crate::host::acp::installer::{CommandBasename, ResolvedAgent};
-use crate::host::acp::registry::{PackageDist, Runtime};
+use crate::host::acp::registry::{BinaryTarget, PackageDist, Runtime};
 
 pub(super) struct PlanPlugin;
 
@@ -85,7 +85,7 @@ fn binary(
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        let Some(target) = request.agent.distribution.binary_for_host() else {
+        let Some(target) = Option::<&BinaryTarget>::from(&request.agent.distribution) else {
             commands.entity(entity).insert((
                 OperationState::Failed,
                 Prepared(Err(format!(
@@ -107,7 +107,7 @@ fn binary(
         };
         let name =
             PackageName::try_from(request.agent.id.as_str()).map_err(|error| error.to_string());
-        let filename = target.archive_filename().to_string();
+        let filename = <&str>::from(target).to_string();
         let validated = name.and_then(|name| {
             PackageName::try_from(filename.as_str()).map_err(|error| error.to_string())?;
             let package_dir = PackageDir::from((&request.store, &name)).0;
@@ -234,12 +234,12 @@ fn node(
                     source_id: url,
                     bin: Default::default(),
                 },
-                launch: ResolvedAgent::npx(
+                launch: ResolvedAgent::from((
                     distribution,
                     request.version.as_deref(),
-                    &directory,
-                    &npmrc,
-                ),
+                    directory.as_path(),
+                    npmrc.as_path(),
+                )),
             },
             AgentReceipt(Receipt {
                 name: agent,
@@ -255,12 +255,9 @@ fn node(
     }
 }
 
-impl ResolvedAgent {
-    pub(in crate::host::acp) fn npx(
-        distribution: &PackageDist,
-        version: Option<&str>,
-        directory: &Path,
-        npmrc: &Path,
+impl From<(&PackageDist, Option<&str>, &Path, &Path)> for ResolvedAgent {
+    fn from(
+        (distribution, version, directory, npmrc): (&PackageDist, Option<&str>, &Path, &Path),
     ) -> Self {
         let mut args = vec![
             directory

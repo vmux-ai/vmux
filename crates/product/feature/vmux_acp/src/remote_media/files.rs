@@ -48,16 +48,23 @@ pub(crate) struct Directory {
     entries: Mutex<ReadDir>,
 }
 
-impl Directory {
-    pub(crate) fn new(path: PathBuf, entries: ReadDir) -> Self {
+impl From<(PathBuf, ReadDir)> for Directory {
+    fn from((path, entries): (PathBuf, ReadDir)) -> Self {
         Self {
             path,
             entries: Mutex::new(entries),
         }
     }
+}
 
-    pub(crate) fn batch(&self, limit: usize) -> Result<DirectoryBatch, String> {
-        let mut directory = self.entries.lock().map_err(|error| error.to_string())?;
+impl TryFrom<(&Directory, usize)> for DirectoryBatch {
+    type Error = String;
+
+    fn try_from((directory, limit): (&Directory, usize)) -> Result<Self, Self::Error> {
+        let mut directory = directory
+            .entries
+            .lock()
+            .map_err(|error| error.to_string())?;
         let mut entries = Vec::new();
         let mut ended = false;
         for _ in 0..limit {

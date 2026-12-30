@@ -339,7 +339,7 @@ impl<D: FnMut(&str) -> Vec<Message>> TryFrom<ForwardWindow<D>> for ReadResult {
         };
         let base = window.start.saturating_add(skipped);
         let mut messages = VecDeque::new();
-        let mut lines = BoundedLines::new(reader);
+        let mut lines = BoundedLines::from(reader);
         let mut discarded = false;
         let mut partial_start = None;
         while let Some(line) = lines.next() {

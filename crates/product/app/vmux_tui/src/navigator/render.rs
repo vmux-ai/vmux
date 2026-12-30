@@ -47,7 +47,7 @@ impl From<NavigatorCanvas<'_>> for () {
         canvas.hits.nav_center_x = bx + 1 + if parent_w > 0 { parent_w as u16 + 1 } else { 0 };
         canvas.hits.nav_preview_x = canvas.hits.nav_center_x + center_w as u16 + 1;
         let body_h = usize::from(box_h.saturating_sub(3)).max(1);
-        let visible = NavigatorListing::from(nav).visible_indices();
+        let visible = Vec::<usize>::from(NavigatorListing::from(nav));
         let total = visible.len();
         let scroll = if total <= body_h {
             0

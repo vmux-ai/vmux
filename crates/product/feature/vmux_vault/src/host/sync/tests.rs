@@ -166,7 +166,7 @@ impl VaultHarness {
         let (generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         let gen_value = generation.value;
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (port, ingress) = KeyPortIo::open(
+        let KeyPortIo { port, ingress } = KeyPortIo::from((
             KeyOrigin {
                 operation: op,
                 namespace: self.namespace,
@@ -174,7 +174,7 @@ impl VaultHarness {
                 admission: admission.0,
             },
             None,
-        );
+        ));
         world
             .entity_mut(op)
             .insert((OperationTargetRevision(gen_value), port, ingress));

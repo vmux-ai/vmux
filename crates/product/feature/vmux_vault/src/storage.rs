@@ -1,3 +1,5 @@
+#[cfg(feature = "host")]
+pub(crate) use connect::GitHubConnect;
 pub use connect::RepositoryVisibility;
 pub(crate) use files::VaultFile;
 #[cfg(feature = "host")]
@@ -5,7 +7,7 @@ pub(crate) use files::{VaultFingerprintVerifier, VaultRoot};
 pub use keys::{VaultCredentialTarget, VaultKeyBlob};
 #[cfg(feature = "host")]
 pub(crate) use process::{BareFolderInit, VaultGhExec, VaultGitExec, VaultTextMerge};
-pub use recovery::{GeneratedRecoveryKey, VaultRecovery};
+pub use recovery::{GeneratedRecoveryKey, RecoveryKeyCreation, VaultRecovery};
 #[cfg(feature = "host")]
 pub(crate) use recovery::{RECOVERY_DIR, RECOVERY_FILE, RecoveryEnvelope};
 #[cfg(feature = "host")]
@@ -18,7 +20,9 @@ pub(crate) use snapshot::{
 pub use status::VaultStatus;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "host")]
-pub(crate) use sync::{LocalPath, RonMap, VaultLocalState, VaultLocalStateFile, VaultSync};
+pub(crate) use sync::{
+    LocalPath, ManagedPath, RonMap, VaultLocalState, VaultLocalStateFile, VaultSync,
+};
 
 mod connect;
 mod files;
@@ -41,46 +45,22 @@ pub struct VaultStorage {
     pub(crate) repository: PathBuf,
 }
 
-impl VaultStorage {
-    pub fn current() -> Self {
+impl Default for VaultStorage {
+    fn default() -> Self {
         let profile = vmux_profile::Paths::current();
         Self {
             root: profile.config(),
             repository: profile.application_data().join("vault"),
         }
     }
+}
 
+impl VaultStorage {
     pub fn root(&self) -> &Path {
         &self.root
     }
 
     pub fn repository(&self) -> &Path {
         &self.repository
-    }
-
-    pub fn manages(&self, path: &Path) -> bool {
-        path.strip_prefix(&self.root).ok().is_some_and(|relative| {
-            !relative.as_os_str().is_empty()
-                && !bool::from(sync::ManagedPath {
-                    path: relative,
-                    include_suffixes: true,
-                })
-        })
-    }
-
-    pub fn connect_github_with_progress<F, C>(
-        &self,
-        progress: F,
-        canceled: C,
-    ) -> Result<String, String>
-    where
-        F: FnMut(String),
-        C: Fn() -> bool,
-    {
-        String::try_from(connect::GitHubConnect {
-            host: "github.com",
-            progress,
-            canceled,
-        })
     }
 }

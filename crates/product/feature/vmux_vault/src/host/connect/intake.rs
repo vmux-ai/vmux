@@ -81,7 +81,10 @@ fn admit_create(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -89,7 +92,7 @@ fn admit_create(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         let visibility = if request.0.private {
             RepositoryVisibility::Private
         } else {
@@ -154,7 +157,10 @@ fn admit_remote(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -162,7 +168,7 @@ fn admit_remote(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
@@ -217,7 +223,10 @@ fn admit_folder(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -225,7 +234,7 @@ fn admit_folder(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         let initial_dir = env_config
             .home_dir
             .as_ref()
@@ -312,7 +321,10 @@ fn admit_create_cloud_folder(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -320,7 +332,7 @@ fn admit_create_cloud_folder(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         let folder = root_path.join(folder_name);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -375,7 +387,10 @@ fn admit_choose_cloud_folder(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -383,7 +398,7 @@ fn admit_choose_cloud_folder(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         let initial_root = PathBuf::from(&request.0.root);
         let mut dialog_request = FolderPickSpec::default();
         if initial_root.is_dir() {

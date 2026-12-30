@@ -76,20 +76,13 @@ pub struct VaultOperation {
     pub state: VaultOperationState,
 }
 
-impl VaultOperation {
-    pub fn pending(operation_id: u64, kind: VaultOperationKind) -> Self {
+impl From<(u64, VaultOperationKind)> for VaultOperation {
+    fn from((operation_id, kind): (u64, VaultOperationKind)) -> Self {
         Self {
             operation_id,
             kind,
             state: VaultOperationState::Pending,
         }
-    }
-
-    pub fn completion(&self) -> Option<&VaultCompletion> {
-        let VaultOperationState::Completed(completion) = &self.state else {
-            return None;
-        };
-        Some(completion)
     }
 }
 

@@ -34,8 +34,10 @@ pub(super) struct ConversationWatch {
 
 impl ConversationWatch {
     pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(250);
+}
 
-    pub(super) fn start(changes: ChannelSender<SourceChange>) -> Self {
+impl From<ChannelSender<SourceChange>> for ConversationWatch {
+    fn from(changes: ChannelSender<SourceChange>) -> Self {
         let (sender, receiver) = mpsc::channel::<HashSet<ConversationTarget>>();
         let worker = thread::Builder::new()
             .name("vmux-acp-conversation-watch".to_string())
@@ -84,14 +86,6 @@ impl ConversationWatch {
             paths: HashSet::new(),
         }
     }
-
-    pub(super) fn set_paths(&mut self, paths: HashSet<ConversationTarget>) {
-        if self.paths == paths {
-            return;
-        }
-        let _ = self.sender.send(paths.clone());
-        self.paths = paths;
-    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -129,14 +123,14 @@ pub(super) struct ProviderConversationChanged {
     pub(super) updated_at: i64,
 }
 
-impl ProviderConversationChanged {
-    pub(super) fn codex(activity: &codex::RolloutActivity) -> Self {
+impl From<&codex::RolloutActivity> for ProviderConversationChanged {
+    fn from(activity: &codex::RolloutActivity) -> Self {
         Self {
             session: ProviderSessionKey::new(
                 ProviderKind("acp:codex".to_string()),
-                ProviderSessionId(activity.sid().to_string()),
+                ProviderSessionId(activity.sid.clone()),
             ),
-            updated_at: activity.updated_at().0,
+            updated_at: activity.updated_at.0,
         }
     }
 }
@@ -153,29 +147,13 @@ impl SourceChanges {
     pub(super) const SCAN_DEBOUNCE: Duration = Duration::from_millis(350);
     pub(super) const SCAN_MAX_LATENCY: Duration = Duration::from_secs(2);
     pub(super) const ACTIVITY_REFRESH_INTERVAL: Duration = Duration::from_millis(100);
+}
 
-    pub(super) fn insert(&mut self, change: SourceChange) {
-        match change {
-            SourceChange::Scan(source) => {
-                self.scans.insert(source);
-            }
-            SourceChange::CodexActivity(path) => {
-                self.codex_activity.insert(path);
-            }
-            SourceChange::ConversationActivity(session, revision) => {
-                self.conversations
-                    .entry(session)
-                    .and_modify(|current| *current = (*current).max(revision))
-                    .or_insert(revision);
-            }
-            SourceChange::CodexArchives => self.codex_archives = true,
-        }
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.scans.is_empty()
-            && self.codex_activity.is_empty()
-            && self.conversations.is_empty()
-            && !self.codex_archives
+impl From<&SourceChanges> for bool {
+    fn from(changes: &SourceChanges) -> Self {
+        changes.scans.is_empty()
+            && changes.codex_activity.is_empty()
+            && changes.conversations.is_empty()
+            && !changes.codex_archives
     }
 }

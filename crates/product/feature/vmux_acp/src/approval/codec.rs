@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{DefaultHasher, Hasher};
 use std::str;
 
 use ron::ser::{self, PrettyConfig};
@@ -13,24 +12,6 @@ pub(crate) struct Codec {
 
 impl Codec {
     pub(crate) const LIMIT: usize = 16 * 1024 * 1024;
-
-    pub(crate) fn fingerprint(bytes: &[u8]) -> u64 {
-        let mut hash = DefaultHasher::new();
-        hash.write(bytes);
-        hash.finish()
-    }
-
-    pub(crate) fn migrate_legacy_json(
-        bytes: &[u8],
-    ) -> Result<(Vec<(String, String, String)>, Vec<u8>), String> {
-        let records = Vec::from(Self::try_from(LegacyJson(bytes))?);
-        let borrowed: Vec<(&str, &str, &str)> = records
-            .iter()
-            .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
-            .collect();
-        let encoded = Vec::try_from(Self::from(borrowed))?;
-        Ok((records, encoded))
-    }
 }
 
 impl From<Codec> for Vec<(String, String, String)> {
@@ -90,11 +71,18 @@ impl TryFrom<Codec> for Vec<u8> {
 
 pub(crate) struct LegacyJson<'a>(pub(crate) &'a [u8]);
 
-impl TryFrom<LegacyJson<'_>> for Codec {
+impl TryFrom<LegacyJson<'_>> for (Vec<(String, String, String)>, Vec<u8>) {
     type Error = String;
 
     fn try_from(legacy: LegacyJson<'_>) -> Result<Self, Self::Error> {
-        serde_json::from_slice(legacy.0).map_err(|error| error.to_string())
+        let data: Codec = serde_json::from_slice(legacy.0).map_err(|error| error.to_string())?;
+        let records = Vec::from(data);
+        let borrowed: Vec<(&str, &str, &str)> = records
+            .iter()
+            .map(|(agent, scope, tool)| (agent.as_str(), scope.as_str(), tool.as_str()))
+            .collect();
+        let encoded = Vec::try_from(Codec::from(borrowed))?;
+        Ok((records, encoded))
     }
 }
 

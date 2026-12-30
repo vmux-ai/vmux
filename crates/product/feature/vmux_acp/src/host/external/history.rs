@@ -180,7 +180,7 @@ fn start_reads(
         else {
             continue;
         };
-        let Some(source) = ConversationSource::new(kind, provider, created.0) else {
+        let Ok(source) = ConversationSource::try_from((kind, provider, created.0)) else {
             continue;
         };
         let Some(known) = versions.file(session) else {

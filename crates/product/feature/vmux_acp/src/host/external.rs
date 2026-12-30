@@ -148,26 +148,28 @@ struct ConversationSource {
     created_at: i64,
 }
 
-impl ConversationSource {
-    fn new(kind: &ProviderKind, sid: &ProviderSessionId, created_at: i64) -> Option<Self> {
-        let agent = kind.0.strip_prefix("acp:")?;
+impl TryFrom<(&ProviderKind, &ProviderSessionId, i64)> for ConversationSource {
+    type Error = ();
+
+    fn try_from(
+        (kind, sid, created_at): (&ProviderKind, &ProviderSessionId, i64),
+    ) -> Result<Self, Self::Error> {
+        let agent = kind.0.strip_prefix("acp:").ok_or(())?;
         let family = AgentFamily::of(agent);
-        let source = SourceKind::try_from(&family).ok()?;
+        let source = SourceKind::try_from(&family).map_err(|_| ())?;
         if !bool::from(conversation::SessionFileId(&sid.0)) {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             kind: format!("acp:{}", <&str>::from(source)),
             sid: sid.0.clone(),
             created_at,
         })
     }
+}
 
-    fn for_failed(kind: &ProviderKind, sid: &ProviderSessionId, created_at: i64) -> Option<Self> {
-        Self::new(kind, sid, created_at)
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl ConversationSource {
     fn read(
         self,
         paths: &SourcePaths,
@@ -405,7 +407,7 @@ fn request_changed_conversations(
                             .strip_prefix("acp:")
                             .unwrap_or_default(),
                     ) == AgentFamily::of(kind.0.strip_prefix("acp:").unwrap_or_default())
-                    && ConversationSource::new(kind, sid, 0).is_some());
+                    && ConversationSource::try_from((kind, sid, 0)).is_ok());
             if !matches {
                 continue;
             }

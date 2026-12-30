@@ -138,7 +138,7 @@ struct VaultWorkflow {
 impl From<(u64, VaultOperationKind)> for VaultSubscriber {
     fn from((operation_id, kind): (u64, VaultOperationKind)) -> Self {
         let mut subscriber = Self::default();
-        subscriber.state.operation = Some(VaultOperation::pending(operation_id, kind));
+        subscriber.state.operation = Some(VaultOperation::from((operation_id, kind)));
         subscriber.revision = 1;
         subscriber
     }
@@ -159,12 +159,6 @@ struct ReadyVaultOperation;
 
 #[derive(Component, Clone)]
 struct VaultOperationSpec<R: Send + Sync + 'static>(R);
-
-impl<R: Send + Sync + 'static> VaultOperationSpec<R> {
-    fn new(request: R) -> Self {
-        Self(request)
-    }
-}
 
 #[derive(Component)]
 struct VaultOperationTask {

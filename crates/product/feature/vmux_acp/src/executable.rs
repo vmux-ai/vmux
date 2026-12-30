@@ -42,13 +42,15 @@ impl From<&str> for PathExtList {
     }
 }
 
+impl From<Option<&str>> for PathExtList {
+    fn from(value: Option<&str>) -> Self {
+        value.map(Self::from).unwrap_or_default()
+    }
+}
+
 impl PathExtList {
     pub const DEFAULT: &'static str = ".EXE;.CMD;.BAT;.COM";
     const DEFAULT_EXTENSIONS: &'static [&'static str] = &[".EXE", ".CMD", ".BAT", ".COM"];
-
-    pub fn from_env_value(value: Option<&str>) -> Self {
-        value.map(Self::from).unwrap_or_default()
-    }
 }
 
 struct DirectoryExecutableFiles(Vec<(String, PathBuf)>);
@@ -78,50 +80,38 @@ pub struct WindowsExecutableLookup {
     pub pathext: PathExtList,
 }
 
-impl WindowsExecutableLookup {
-    pub fn new(
-        command: impl Into<String>,
-        path_env: impl Into<String>,
-        pathext: PathExtList,
-    ) -> Self {
-        Self {
-            command: command.into(),
-            path_env: path_env.into(),
-            pathext,
-        }
-    }
-
-    pub fn resolve(&self) -> Option<PathBuf> {
-        if self.command.is_empty() {
+impl From<&WindowsExecutableLookup> for Option<PathBuf> {
+    fn from(lookup: &WindowsExecutableLookup) -> Self {
+        if lookup.command.is_empty() {
             return None;
         }
-        let basename = self
+        let basename = lookup
             .command
             .rsplit(['/', '\\'])
             .next()
-            .unwrap_or(&self.command);
+            .unwrap_or(&lookup.command);
         let has_known_extension = basename
             .trim_end_matches([' ', '.'])
             .rsplit_once('.')
             .is_some_and(|(_, ext)| {
-                self.pathext.0.iter().any(|candidate| {
+                lookup.pathext.0.iter().any(|candidate| {
                     candidate
                         .strip_prefix('.')
                         .is_some_and(|known| known.eq_ignore_ascii_case(ext))
                 })
             });
-        let mut names = Vec::with_capacity(self.pathext.0.len() + 1);
+        let mut names = Vec::with_capacity(lookup.pathext.0.len() + 1);
         if has_known_extension {
-            names.push(self.command.clone());
+            names.push(lookup.command.clone());
         } else {
             if basename.contains('.') {
-                names.push(self.command.clone());
+                names.push(lookup.command.clone());
             }
-            for extension in &self.pathext.0 {
-                names.push(format!("{}{extension}", self.command));
+            for extension in &lookup.pathext.0 {
+                names.push(format!("{}{extension}", lookup.command));
             }
         }
-        if self.command.contains(['/', '\\']) {
+        if lookup.command.contains(['/', '\\']) {
             for candidate in &names {
                 let path = Path::new(candidate);
                 if let (Some(parent), Some(file_name)) =
@@ -140,7 +130,7 @@ impl WindowsExecutableLookup {
             }
             return None;
         }
-        for entry in self.path_env.split(';') {
+        for entry in lookup.path_env.split(';') {
             let trimmed = entry.trim();
             let unquoted = trimmed
                 .strip_prefix('"')
@@ -308,10 +298,7 @@ mod tests {
             PathExtList::from(";;;").0,
             &[".EXE", ".CMD", ".BAT", ".COM"]
         );
-        assert_eq!(
-            PathExtList::from_env_value(None).0,
-            &[".EXE", ".CMD", ".BAT", ".COM"]
-        );
+        assert_eq!(PathExtList::from(None).0, &[".EXE", ".CMD", ".BAT", ".COM"]);
     }
 
     #[test]
@@ -335,32 +322,48 @@ mod tests {
         let path_env = format!(" \"{}\" ;; {} ; ", dir1.display(), dir2.display());
 
         assert_eq!(
-            WindowsExecutableLookup::new("claude.exe", &path_env, PathExtList::default())
-                .resolve()
-                .unwrap(),
+            Option::<PathBuf>::from(&WindowsExecutableLookup {
+                command: "claude.exe".into(),
+                path_env: path_env.clone(),
+                pathext: PathExtList::default(),
+            })
+            .unwrap(),
             claude_exe
         );
         assert_eq!(
-            WindowsExecutableLookup::new(claude_exe.to_string_lossy(), "", PathExtList::default())
-                .resolve()
-                .unwrap(),
+            Option::<PathBuf>::from(&WindowsExecutableLookup {
+                command: claude_exe.to_string_lossy().into_owned(),
+                path_env: String::new(),
+                pathext: PathExtList::default(),
+            })
+            .unwrap(),
             claude_exe
         );
         assert_eq!(
-            WindowsExecutableLookup::new("tool.v2", &path_env, PathExtList::default())
-                .resolve()
-                .unwrap(),
+            Option::<PathBuf>::from(&WindowsExecutableLookup {
+                command: "tool.v2".into(),
+                path_env: path_env.clone(),
+                pathext: PathExtList::default(),
+            })
+            .unwrap(),
             tool_exact
         );
         fs::remove_file(&tool_exact).unwrap();
         assert_eq!(
-            WindowsExecutableLookup::new("tool.v2", &path_env, PathExtList::default())
-                .resolve()
-                .unwrap(),
+            Option::<PathBuf>::from(&WindowsExecutableLookup {
+                command: "tool.v2".into(),
+                path_env: path_env.clone(),
+                pathext: PathExtList::default(),
+            })
+            .unwrap(),
             tool_cmd
         );
         assert_eq!(
-            WindowsExecutableLookup::new("", &path_env, PathExtList::default()).resolve(),
+            Option::<PathBuf>::from(&WindowsExecutableLookup {
+                command: String::new(),
+                path_env,
+                pathext: PathExtList::default(),
+            }),
             None
         );
     }
@@ -390,26 +393,36 @@ mod tests {
 
         let path_env = format!("\"{}\";{}", dir1.display(), dir2.display());
 
-        let resolved_claude =
-            WindowsExecutableLookup::new("claude", &path_env, PathExtList::default())
-                .resolve()
-                .unwrap();
+        let resolved_claude = Option::<PathBuf>::from(&WindowsExecutableLookup {
+            command: "claude".into(),
+            path_env: path_env.clone(),
+            pathext: PathExtList::default(),
+        })
+        .unwrap();
         assert_eq!(resolved_claude, claude_exe);
 
-        let resolved_npx = WindowsExecutableLookup::new("npx", &path_env, PathExtList::default())
-            .resolve()
-            .unwrap();
+        let resolved_npx = Option::<PathBuf>::from(&WindowsExecutableLookup {
+            command: "npx".into(),
+            path_env: path_env.clone(),
+            pathext: PathExtList::default(),
+        })
+        .unwrap();
         assert_eq!(resolved_npx, npx_cmd);
 
-        let resolved_vibe = WindowsExecutableLookup::new("vibe", &path_env, PathExtList::default())
-            .resolve()
-            .unwrap();
+        let resolved_vibe = Option::<PathBuf>::from(&WindowsExecutableLookup {
+            command: "vibe".into(),
+            path_env: path_env.clone(),
+            pathext: PathExtList::default(),
+        })
+        .unwrap();
         assert_eq!(resolved_vibe, vibe_cmd);
 
-        let custom_order =
-            WindowsExecutableLookup::new("claude", &path_env, PathExtList::from(".CMD;.EXE"))
-                .resolve()
-                .unwrap();
+        let custom_order = Option::<PathBuf>::from(&WindowsExecutableLookup {
+            command: "claude".into(),
+            path_env,
+            pathext: PathExtList::from(".CMD;.EXE"),
+        })
+        .unwrap();
         assert_eq!(custom_order, claude_cmd);
     }
 

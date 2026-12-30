@@ -124,25 +124,29 @@ impl Drop for ServiceDriver {
     }
 }
 
-impl ServiceDriver {
-    pub(crate) fn new(prefer_daemon: bool) -> Result<Self, String> {
+impl TryFrom<bool> for ServiceDriver {
+    type Error = String;
+
+    fn try_from(prefer_daemon: bool) -> Result<Self, String> {
         let runtime = TokioRuntime::new();
-        if prefer_daemon && let Some(driver) = DaemonConnector(runtime.clone()).connect() {
+        if prefer_daemon
+            && let Some(driver) = Option::<Self>::from(DaemonConnector(runtime.clone()))
+        {
             return Ok(driver);
         }
-        EmbeddedService(runtime).start()
+        Self::try_from(EmbeddedService(runtime))
     }
 }
 
 struct DaemonConnector(TokioRuntime);
 
-impl DaemonConnector {
-    fn connect(self) -> Option<ServiceDriver> {
+impl From<DaemonConnector> for Option<ServiceDriver> {
+    fn from(connector: DaemonConnector) -> Self {
         let socket = vmux_profile::ServicePaths::current().socket();
         if !socket.exists() {
             return None;
         }
-        let runtime = self.0;
+        let runtime = connector.0;
         let connection = runtime.handle.block_on(async {
             let conn = time::timeout(
                 Duration::from_millis(120),

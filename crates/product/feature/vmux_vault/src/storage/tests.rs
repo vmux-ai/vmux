@@ -30,7 +30,7 @@ fn agent_status_reports_provider_and_pending_sync() {
         behind: 0,
         ..Default::default()
     };
-    let status = status.snapshot();
+    let status = crate::state::VaultStatusSnapshot::from(&status);
 
     assert!(status.connected);
     assert!(status.encrypted);
@@ -71,7 +71,10 @@ fn agent_status_matches_github_hosts_exactly() {
             remote: remote.to_string(),
             ..VaultStatus::default()
         };
-        assert_eq!(status.snapshot().provider, Some(provider));
+        assert_eq!(
+            crate::state::VaultStatusSnapshot::from(&status).provider,
+            Some(provider)
+        );
     }
 }
 
@@ -82,7 +85,7 @@ fn agent_status_removes_remote_url_credentials() {
         remote: "https://user:secret@github.com/vmux-ai/vault.git".to_string(),
         ..VaultStatus::default()
     };
-    let status = status.snapshot();
+    let status = crate::state::VaultStatusSnapshot::from(&status);
 
     assert_eq!(status.provider, Some(crate::state::VaultProvider::Github));
     assert_eq!(
@@ -99,7 +102,7 @@ fn agent_status_omits_an_unparseable_remote_url() {
         remote: "https://user:secret@[".to_string(),
         ..VaultStatus::default()
     };
-    let status = status.snapshot();
+    let status = crate::state::VaultStatusSnapshot::from(&status);
 
     assert!(!status.connected);
     assert!(status.remote.is_none());
@@ -108,17 +111,17 @@ fn agent_status_omits_an_unparseable_remote_url() {
 
 #[test]
 fn generated_recovery_keys_are_independent_and_parseable() {
-    let key = GeneratedRecoveryKey::generate().unwrap();
-    let displayed = key.display();
+    let key = GeneratedRecoveryKey::try_from(()).unwrap();
+    let displayed = Zeroizing::<String>::from(&key);
     assert!(
         GeneratedRecoveryKey::try_from(displayed.as_str()).is_ok(),
         "the displayed form has to be the one the unlock path parses back"
     );
 
-    let again = GeneratedRecoveryKey::generate().unwrap();
+    let again = GeneratedRecoveryKey::try_from(()).unwrap();
     assert_ne!(
         *displayed,
-        *again.display(),
+        *Zeroizing::<String>::from(&again),
         "each draw must be independent"
     );
 }
@@ -308,14 +311,17 @@ fn github_owner_picker_only_includes_organizations_that_can_create_repositories(
 #[test]
 fn github_device_code_is_extracted_from_cli_progress() {
     assert_eq!(
-        GitHubDeviceCode::extract("! First, copy your one-time code: ABCD-1234"),
+        GitHubDeviceCode::try_from("! First, copy your one-time code: ABCD-1234").ok(),
         Some(GitHubDeviceCode("ABCD-1234".to_string()))
     );
     assert_eq!(
-        GitHubDeviceCode::extract("One-time code (WXYZ-9876) copied to clipboard"),
+        GitHubDeviceCode::try_from("One-time code (WXYZ-9876) copied to clipboard").ok(),
         Some(GitHubDeviceCode("WXYZ-9876".to_string()))
     );
-    assert_eq!(GitHubDeviceCode::extract("authentication pending"), None);
+    assert_eq!(
+        GitHubDeviceCode::try_from("authentication pending").ok(),
+        None
+    );
 }
 
 #[test]
@@ -327,9 +333,12 @@ fn github_auth_streams_the_device_code() {
     ]);
     let mut codes = Vec::new();
 
-    GitHubAuthProcess::new(command)
-        .run(&mut |code| codes.push(code), &|| false)
-        .unwrap();
+    <()>::try_from(GitHubAuthProcess {
+        command,
+        progress: &mut |code| codes.push(code),
+        canceled: &|| false,
+    })
+    .unwrap();
 
     assert_eq!(codes, vec!["ABCD-1234"]);
 }
@@ -348,8 +357,11 @@ fn github_auth_can_be_canceled() {
         cancel.store(true, Ordering::Relaxed);
     });
 
-    let result =
-        GitHubAuthProcess::new(command).run(&mut |_| {}, &|| canceled.load(Ordering::Relaxed));
+    let result = <()>::try_from(GitHubAuthProcess {
+        command,
+        progress: &mut |_| {},
+        canceled: &|| canceled.load(Ordering::Relaxed),
+    });
     canceler.join().unwrap();
 
     assert_eq!(result, Err("GitHub authorization canceled".to_string()));
@@ -378,7 +390,11 @@ fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
         "i=0; while [ $i -lt 2000 ]; do printf 'padding-line-0123456789abcdef0123456789abcdef0123456789abcdef\\n'; i=$((i + 1)); done; printf 'One-time code (ABCD-1234) copied to clipboard\\n' >&2",
     ]);
     let mut codes = Vec::new();
-    let result = GitHubAuthProcess::new(command).run(&mut |code| codes.push(code), &|| false);
+    let result = <()>::try_from(GitHubAuthProcess {
+        command,
+        progress: &mut |code| codes.push(code),
+        canceled: &|| false,
+    });
 
     release.wait();
     for blocker in blockers {
@@ -433,7 +449,7 @@ fn encrypted_data_rejects_wrong_keys_and_tampering() {
 #[test]
 fn recovery_key_format_round_trips_and_rejects_invalid_input() {
     let key = [0xab; KEY_LEN];
-    let encoded = GeneratedRecoveryKey::from(key).display();
+    let encoded = Zeroizing::<String>::from(&GeneratedRecoveryKey::from(key));
 
     assert!(encoded.starts_with("vmux-abab-"));
     assert_eq!(
@@ -469,7 +485,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
     .unwrap();
 
     let recovery_key_bytes = [46; KEY_LEN];
-    let recovery_key = GeneratedRecoveryKey::from(recovery_key_bytes).display();
+    let recovery_key = Zeroizing::<String>::from(&GeneratedRecoveryKey::from(recovery_key_bytes));
     let vault_recovery = VaultRecovery {
         repository: repository.clone(),
     };
@@ -497,25 +513,36 @@ fn recovery_key_creation_survives_remote_upload_failure() {
 
 #[test]
 fn managed_path_filter_includes_authored_vault_content_only() {
-    let storage = VaultStorage::current();
+    let storage = VaultStorage::default();
     let root = storage.root();
+    let manages = |path: &Path| {
+        path.strip_prefix(root).ok().is_some_and(|relative| {
+            !relative.as_os_str().is_empty()
+                && !bool::from(ManagedPath {
+                    path: relative,
+                    include_suffixes: true,
+                })
+        })
+    };
 
-    assert!(storage.manages(&root.join("settings.ron")));
-    assert!(storage.manages(&root.join("tools.ron")));
-    assert!(storage.manages(&root.join("mcp.ron")));
-    assert!(storage.manages(&root.join("cli/tui.ron")));
-    assert!(storage.manages(&root.join("knowledge/note.md")));
-    assert!(storage.manages(&root.join("tools/Brewfile")));
-    assert!(!storage.manages(&root.join("mcp.local.ron")));
-    assert!(!storage.manages(&root.join("tools/tools.toml.migrated")));
-    assert!(!storage.manages(&root.join(".tools.ron.lock")));
-    assert!(!storage.manages(&root.join("settings.ron.tmp")));
-    assert!(!storage.manages(&root.join("workspace/repo/file.rs")));
-    assert!(!storage.manages(&root.join("profiles/personal/store.ron")));
-    assert!(!storage.manages(&root.join("knowledge/.DS_Store")));
-    assert!(!storage.manages(&root.join("knowledge/.git/config")));
-    assert!(!storage.manages(&root.join("knowledge/.git/hooks/pre-commit.sample")));
-    assert!(!storage.manages(&root.join("nested/.vmux-vault/state.ron")));
+    assert!(manages(&root.join("settings.ron")));
+    assert!(manages(&root.join("tools.ron")));
+    assert!(manages(&root.join("mcp.ron")));
+    assert!(manages(&root.join("cli/tui.ron")));
+    assert!(manages(&root.join("knowledge/note.md")));
+    assert!(manages(&root.join("tools/Brewfile")));
+    assert!(!manages(&root.join("mcp.local.ron")));
+    assert!(!manages(&root.join("tools/tools.toml.migrated")));
+    assert!(!manages(&root.join(".tools.ron.lock")));
+    assert!(!manages(&root.join("settings.ron.tmp")));
+    assert!(!manages(&root.join("workspace/repo/file.rs")));
+    assert!(!manages(&root.join("profiles/personal/store.ron")));
+    assert!(!manages(&root.join("knowledge/.DS_Store")));
+    assert!(!manages(&root.join("knowledge/.git/config")));
+    assert!(!manages(
+        &root.join("knowledge/.git/hooks/pre-commit.sample")
+    ));
+    assert!(!manages(&root.join("nested/.vmux-vault/state.ron")));
 
     for entry in vmux_profile::STORAGE_CATALOG {
         if entry.scope != vmux_profile::StorageScope::Config {
@@ -523,7 +550,7 @@ fn managed_path_filter_includes_authored_vault_content_only() {
         }
         let expected = entry.vault_sync == vmux_profile::VaultSyncPolicy::Synced;
         assert_eq!(
-            storage.manages(&root.join(entry.relative_path)),
+            manages(&root.join(entry.relative_path)),
             expected,
             "vault sync mismatch for catalog entry {} ({})",
             entry.id,

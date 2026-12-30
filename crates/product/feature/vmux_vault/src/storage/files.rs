@@ -27,21 +27,24 @@ impl TryFrom<VaultFile<'_>> for Vec<u8> {
 }
 
 #[cfg(feature = "host")]
-pub(crate) struct VaultRoot<'a>(pub(crate) &'a Path);
+pub(crate) struct VaultRoot<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) relative: &'a str,
+    pub(crate) entry: Option<&'a LocalEntry>,
+}
 
 #[cfg(feature = "host")]
-impl VaultRoot<'_> {
-    pub(crate) fn ensure_dir(&self) -> Result<(), String> {
-        fs::create_dir_all(self.0).map_err(|error| error.to_string())
-    }
+impl TryFrom<VaultRoot<'_>> for () {
+    type Error = String;
 
-    pub(crate) fn apply_mutation(
-        &self,
-        relative: &str,
-        entry: Option<&LocalEntry>,
-    ) -> Result<(), String> {
-        SnapshotPath(relative).validate()?;
-        let mut cursor = self.0.to_path_buf();
+    fn try_from(mutation: VaultRoot<'_>) -> Result<Self, String> {
+        let VaultRoot {
+            root,
+            relative,
+            entry,
+        } = mutation;
+        <()>::try_from(SnapshotPath(relative))?;
+        let mut cursor = root.to_path_buf();
         let components: Vec<_> = Path::new(relative).components().collect();
         for component in components.iter().take(components.len().saturating_sub(1)) {
             cursor.push(component.as_os_str());
@@ -51,7 +54,7 @@ impl VaultRoot<'_> {
                 return Err("Vault mutation cannot traverse symlink directory".to_string());
             }
         }
-        let path = self.0.join(relative);
+        let path = root.join(relative);
         match entry {
             Some(entry) => {
                 if entry.kind == EntryKind::Symlink {
@@ -76,7 +79,7 @@ impl VaultRoot<'_> {
                     EntryKind::Symlink => {
                         <()>::try_from(LocalPath(&path))?;
                         CreatedSymlink::try_from((path.as_path(), entry.data.as_slice()))?;
-                        if let Err(error) = vmux_path::ScopedPath::resolve(self.0, relative) {
+                        if let Err(error) = vmux_path::ScopedPath::resolve(root, relative) {
                             let _ = <()>::try_from(LocalPath(&path));
                             return Err(format!(
                                 "Vault symlink target escapes Vault root: {error}"
@@ -89,7 +92,7 @@ impl VaultRoot<'_> {
                 <()>::try_from(LocalPath(&path))?;
                 let mut parent = path.parent();
                 while let Some(directory) = parent {
-                    if directory == self.0 || !directory.starts_with(self.0) {
+                    if directory == root || !directory.starts_with(root) {
                         break;
                     }
                     if fs::remove_dir(directory).is_err() {
@@ -104,12 +107,12 @@ impl VaultRoot<'_> {
 }
 
 #[cfg(feature = "host")]
-impl TryFrom<(VaultRoot<'_>, &str)> for LocalEntry {
+impl TryFrom<(&Path, &str)> for LocalEntry {
     type Error = String;
 
-    fn try_from((root, relative): (VaultRoot<'_>, &str)) -> Result<Self, String> {
-        SnapshotPath(relative).validate()?;
-        let mut cursor = root.0.to_path_buf();
+    fn try_from((root, relative): (&Path, &str)) -> Result<Self, String> {
+        <()>::try_from(SnapshotPath(relative))?;
+        let mut cursor = root.to_path_buf();
         let components: Vec<_> = Path::new(relative).components().collect();
         for component in components.iter().take(components.len().saturating_sub(1)) {
             cursor.push(component.as_os_str());
@@ -119,7 +122,7 @@ impl TryFrom<(VaultRoot<'_>, &str)> for LocalEntry {
                 return Err("Vault mutation cannot traverse symlink directory".to_string());
             }
         }
-        let path = root.0.join(relative);
+        let path = root.join(relative);
         let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
         if !metadata.file_type().is_file() {
             return Err(format!("Vault entry is not a regular file: {relative}"));
@@ -139,16 +142,18 @@ impl TryFrom<(VaultRoot<'_>, &str)> for LocalEntry {
 }
 
 #[cfg(feature = "host")]
-pub(crate) struct VaultFingerprintVerifier<'a>(pub(crate) &'a Path);
+pub(crate) struct VaultFingerprintVerifier<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) expected: &'a [(String, Option<LocalFingerprint>)],
+}
 
 #[cfg(feature = "host")]
-impl VaultFingerprintVerifier<'_> {
-    pub(crate) fn verify(
-        &self,
-        expected: &[(String, Option<LocalFingerprint>)],
-    ) -> Result<(), String> {
-        for (relative, expected) in expected {
-            let path = self.0.join(relative);
+impl TryFrom<VaultFingerprintVerifier<'_>> for () {
+    type Error = String;
+
+    fn try_from(verifier: VaultFingerprintVerifier<'_>) -> Result<Self, String> {
+        for (relative, expected) in verifier.expected {
+            let path = verifier.root.join(relative);
             let observed = match fs::symlink_metadata(&path) {
                 Ok(metadata) => {
                     let kind = if metadata.file_type().is_symlink() {
@@ -216,9 +221,12 @@ mod tests {
             data: b"..".to_vec(),
             digest: String::new(),
         };
-        VaultRoot(root.path())
-            .apply_mutation("sub/up", Some(&up_entry))
-            .unwrap();
+        <()>::try_from(VaultRoot {
+            root: root.path(),
+            relative: "sub/up",
+            entry: Some(&up_entry),
+        })
+        .unwrap();
 
         let escape_entry = LocalEntry {
             kind: EntryKind::Symlink,
@@ -230,9 +238,12 @@ mod tests {
             digest: String::new(),
         };
         assert!(
-            VaultRoot(root.path())
-                .apply_mutation("sub/escape", Some(&escape_entry))
-                .is_err()
+            <()>::try_from(VaultRoot {
+                root: root.path(),
+                relative: "sub/escape",
+                entry: Some(&escape_entry),
+            })
+            .is_err()
         );
         assert!(fs::symlink_metadata(root.path().join("sub/escape")).is_err());
     }

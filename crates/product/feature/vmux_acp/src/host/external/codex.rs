@@ -16,35 +16,32 @@ mod reader;
 mod rollout;
 
 pub(crate) struct RolloutActivity {
-    sid: String,
-    updated_at: i64,
+    pub(crate) sid: String,
+    pub(crate) updated_at: SourceUpdatedAt,
 }
 
-impl RolloutActivity {
-    pub(crate) fn read(path: &Path) -> Option<Self> {
-        let metadata = path.symlink_metadata().ok()?;
+impl TryFrom<&Path> for RolloutActivity {
+    type Error = ();
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let metadata = path.symlink_metadata().map_err(|_| ())?;
         if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-            return None;
+            return Err(());
         }
-        let stem = path.file_stem()?.to_str()?;
-        let start = stem.len().checked_sub(36)?;
-        let sid = stem.get(start..)?.to_string();
+        let stem = path.file_stem().and_then(|s| s.to_str()).ok_or(())?;
+        let start = stem.len().checked_sub(36).ok_or(())?;
+        let sid = stem.get(start..).ok_or(())?.to_string();
         let updated_at = metadata
             .modified()
-            .ok()?
+            .map_err(|_| ())?
             .duration_since(UNIX_EPOCH)
-            .ok()?
+            .map_err(|_| ())?
             .as_millis()
             .min(i64::MAX as u128) as i64;
-        Some(Self { sid, updated_at })
-    }
-
-    pub(crate) fn sid(&self) -> &str {
-        &self.sid
-    }
-
-    pub(crate) fn updated_at(&self) -> SourceUpdatedAt {
-        SourceUpdatedAt(self.updated_at)
+        Ok(Self {
+            sid,
+            updated_at: SourceUpdatedAt(updated_at),
+        })
     }
 }
 

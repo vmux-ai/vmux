@@ -23,9 +23,9 @@ pub(crate) struct VaultLocalStateFile<'a>(
     pub(crate) &'a BTreeMap<String, LocalEntry>,
 );
 
-pub(super) struct ManagedPath<'a> {
-    pub(super) path: &'a Path,
-    pub(super) include_suffixes: bool,
+pub(crate) struct ManagedPath<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) include_suffixes: bool,
 }
 
 pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
@@ -75,7 +75,7 @@ impl TryFrom<VaultSync<'_>> for Vec<(String, PathBuf, EntryKind, Metadata)> {
                     .to_str()
                     .ok_or_else(|| "Vault paths must be valid UTF-8".to_string())?
                     .replace(MAIN_SEPARATOR, "/");
-                SnapshotPath(&relative).validate()?;
+                <()>::try_from(SnapshotPath(&relative))?;
                 results.push((relative, path, kind, metadata));
             }
             for subdir in subdirs.into_iter().rev() {

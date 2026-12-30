@@ -294,14 +294,12 @@ fn poll_input(
     };
     let mut idx = 0usize;
     while idx < bytes.len() {
-        if !flush
-            && (CsiInput(&bytes[idx..]).is_incomplete_escape()
-                || RawKeyInput(&bytes[idx..]).is_incomplete_utf8())
+        if !flush && (bool::from(CsiInput(&bytes[idx..])) || bool::from(RawKeyInput(&bytes[idx..])))
         {
             driver.pending_input.extend_from_slice(&bytes[idx..]);
             break;
         }
-        if let Some(mouse) = MouseEvent::parse(&bytes[idx..]) {
+        if let Ok(mouse) = MouseEvent::try_from(&bytes[idx..]) {
             mice.write(TuiMouseEvent {
                 button: mouse.button,
                 col: mouse.col,
@@ -318,7 +316,7 @@ fn poll_input(
             idx += consumed;
             continue;
         }
-        if let Some(consumed) = CsiInput(&bytes[idx..]).csi_len() {
+        if let Some(consumed) = Option::<usize>::from(CsiInput(&bytes[idx..])) {
             idx += consumed;
             continue;
         }

@@ -51,15 +51,13 @@ fn consume_power_modal(
             return;
         }
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
         }
-        if MouseEvent::parse(rest).is_some() {
+        if MouseEvent::try_from(rest).is_ok() {
             queue.chunks.push_front((rest.to_vec(), flush));
             return;
         }
@@ -98,15 +96,13 @@ fn consume_buffer_picker(
             return;
         }
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
         }
-        if MouseEvent::parse(rest).is_some() {
+        if MouseEvent::try_from(rest).is_ok() {
             queue.chunks.push_front((rest.to_vec(), flush));
             return;
         }
@@ -157,15 +153,13 @@ fn consume_modal_keys(
             return;
         }
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Some(mut driver) = configs.iter_mut().find_map(|(_, _, d)| d) {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
         }
-        if MouseEvent::parse(rest).is_some() {
+        if MouseEvent::try_from(rest).is_ok() {
             queue.chunks.push_front((rest.to_vec(), flush));
             return;
         }

@@ -49,27 +49,30 @@ impl From<TuiCopyModePromptKind> for TuiCopyModePrompt {
     }
 }
 
-impl CopyModeParserState {
-    pub(crate) fn reset(&mut self) {
-        self.pending = None;
-        self.count = None;
-        self.prompt = None;
-    }
+impl TryFrom<(&mut CopyModeParserState, &[u8])> for DecodedCopyToken {
+    type Error = ();
 
-    pub(crate) fn parse_bytes(&mut self, bytes: &[u8]) -> Option<(Vec<CopyModeKey>, usize)> {
-        if let Some(prompt) = self.prompt.as_mut() {
-            let DecodedCopyToken { token, consumed } =
-                DecodedCopyToken::try_from((prompt, bytes)).ok()?;
+    fn try_from((state, bytes): (&mut CopyModeParserState, &[u8])) -> Result<Self, ()> {
+        if let Some(prompt) = state.prompt.as_mut() {
+            let Self {
+                token, consumed, ..
+            } = Self::try_from((prompt, bytes))?;
             if let CopyToken::PromptResult { key, close } = token {
                 if close {
-                    self.prompt = None;
+                    state.prompt = None;
                 }
-                return Some((key.into_iter().collect(), consumed));
+                return Ok(Self {
+                    token: CopyToken::Esc,
+                    keys: key.into_iter().collect(),
+                    consumed,
+                });
             }
-            return None;
+            return Err(());
         }
-        let DecodedCopyToken { token, consumed } = DecodedCopyToken::try_from(bytes).ok()?;
-        let key = if let Some(pending) = self.pending.take() {
+        let Self {
+            token, consumed, ..
+        } = Self::try_from(bytes)?;
+        let key = if let Some(pending) = state.pending.take() {
             match (pending, token) {
                 (TuiCopyModePending::G, CopyToken::Char('g')) => CopyModeKey::Top,
                 (TuiCopyModePending::G, CopyToken::Char('_')) => CopyModeKey::LastNonBlank,
@@ -88,42 +91,64 @@ impl CopyModeParserState {
                     CopyModeKey::TillBackward(c)
                 }
                 _ => {
-                    self.count = None;
-                    return Some((Vec::new(), consumed));
+                    state.count = None;
+                    return Ok(Self {
+                        token: CopyToken::Esc,
+                        keys: Vec::new(),
+                        consumed,
+                    });
                 }
             }
         } else {
             if let CopyToken::Char(ch) = token
                 && let Some(digit) = ch.to_digit(10).map(|d| d as u16)
-                && (digit != 0 || self.count.is_some())
+                && (digit != 0 || state.count.is_some())
             {
-                let current = self.count.unwrap_or(0);
-                self.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
-                return Some((Vec::new(), consumed));
+                let current = state.count.unwrap_or(0);
+                state.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
+                return Ok(Self {
+                    token: CopyToken::Esc,
+                    keys: Vec::new(),
+                    consumed,
+                });
             }
             match token {
                 CopyToken::Char(ch @ ('g' | 'f' | 'F' | 't' | 'T')) => {
-                    self.pending = Some(match ch {
+                    state.pending = Some(match ch {
                         'g' => TuiCopyModePending::G,
                         'f' => TuiCopyModePending::FindForward,
                         'F' => TuiCopyModePending::FindBackward,
                         't' => TuiCopyModePending::TillForward,
                         _ => TuiCopyModePending::TillBackward,
                     });
-                    return Some((Vec::new(), consumed));
+                    return Ok(Self {
+                        token: CopyToken::Esc,
+                        keys: Vec::new(),
+                        consumed,
+                    });
                 }
                 CopyToken::Char(ch @ ('/' | '?' | ':')) => {
-                    self.count = None;
-                    self.prompt = Some(TuiCopyModePrompt::from(match ch {
+                    state.count = None;
+                    state.prompt = Some(TuiCopyModePrompt::from(match ch {
                         '/' => TuiCopyModePromptKind::SearchForward,
                         '?' => TuiCopyModePromptKind::SearchBackward,
                         _ => TuiCopyModePromptKind::GotoLine,
                     }));
-                    return Some((Vec::new(), consumed));
+                    return Ok(Self {
+                        token: CopyToken::Esc,
+                        keys: Vec::new(),
+                        consumed,
+                    });
                 }
-                other => CopyModeKey::try_from(other).ok()?,
+                other => CopyModeKey::try_from(other)?,
             }
         };
+        Ok(Self::from((state, key, consumed)))
+    }
+}
+
+impl From<(&mut CopyModeParserState, CopyModeKey, usize)> for DecodedCopyToken {
+    fn from((state, key, consumed): (&mut CopyModeParserState, CopyModeKey, usize)) -> Self {
         let repeatable = !matches!(
             key,
             CopyModeKey::StartSelection
@@ -136,12 +161,16 @@ impl CopyModeParserState {
                 | CopyModeKey::Exit
         );
         let repeat = if repeatable {
-            self.count.take().unwrap_or(1)
+            state.count.take().unwrap_or(1)
         } else {
-            self.count = None;
+            state.count = None;
             1
         };
-        Some((vec![key; repeat as usize], consumed))
+        Self {
+            token: CopyToken::Esc,
+            keys: vec![key; repeat as usize],
+            consumed,
+        }
     }
 }
 
@@ -165,9 +194,10 @@ enum CopyToken {
     },
 }
 
-struct DecodedCopyToken {
+pub(crate) struct DecodedCopyToken {
     token: CopyToken,
-    consumed: usize,
+    pub(crate) keys: Vec<CopyModeKey>,
+    pub(crate) consumed: usize,
 }
 
 impl TryFrom<(&mut TuiCopyModePrompt, &[u8])> for DecodedCopyToken {
@@ -214,6 +244,7 @@ impl TryFrom<(&mut TuiCopyModePrompt, &[u8])> for DecodedCopyToken {
         };
         Ok(Self {
             token: CopyToken::PromptResult { key, close },
+            keys: Vec::new(),
             consumed,
         })
     }
@@ -235,18 +266,21 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
                 let byte = u8::try_from(cp).map_err(|_| ())?;
                 return Ok(Self {
                     token: CopyToken::Ctrl(byte.to_ascii_lowercase()),
+                    keys: Vec::new(),
                     consumed,
                 });
             }
             if cp == 0x1b {
                 return Ok(Self {
                     token: CopyToken::Esc,
+                    keys: Vec::new(),
                     consumed,
                 });
             }
             if cp == 0x0d || cp == 0x0a {
                 return Ok(Self {
                     token: CopyToken::Enter,
+                    keys: Vec::new(),
                     consumed,
                 });
             }
@@ -256,6 +290,7 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
             }
             return Ok(Self {
                 token: CopyToken::Char(ch),
+                keys: Vec::new(),
                 consumed,
             });
         }
@@ -280,7 +315,11 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
                 (CopyToken::Char(event.ch.ok_or(())?), consumed)
             }
         };
-        Ok(Self { token, consumed })
+        Ok(Self {
+            token,
+            keys: Vec::new(),
+            consumed,
+        })
     }
 }
 
@@ -346,9 +385,9 @@ mod tests {
         let mut out = Vec::new();
         let mut idx = 0;
         while idx < bytes.len() {
-            if let Some((keys, consumed)) = state.parse_bytes(&bytes[idx..]) {
-                out.extend(keys);
-                idx += consumed;
+            if let Ok(decoded) = DecodedCopyToken::try_from((&mut *state, &bytes[idx..])) {
+                out.extend(decoded.keys);
+                idx += decoded.consumed;
             } else {
                 idx += 1;
             }
@@ -414,13 +453,9 @@ mod tests {
             feed_all(b"\x1b[118;5u", &mut state),
             vec![CopyModeKey::ToggleBlockSelection]
         );
-        assert_eq!(
-            state.parse_bytes(b"\x1b[13u"),
-            Some((vec![CopyModeKey::Copy], 5))
-        );
-        assert_eq!(
-            state.parse_bytes(b"\x1b[27u"),
-            Some((vec![CopyModeKey::Exit], 5))
-        );
+        let enter = DecodedCopyToken::try_from((&mut state, b"\x1b[13u".as_slice())).unwrap();
+        assert_eq!((enter.keys, enter.consumed), (vec![CopyModeKey::Copy], 5));
+        let exit = DecodedCopyToken::try_from((&mut state, b"\x1b[27u".as_slice())).unwrap();
+        assert_eq!((exit.keys, exit.consumed), (vec![CopyModeKey::Exit], 5));
     }
 }

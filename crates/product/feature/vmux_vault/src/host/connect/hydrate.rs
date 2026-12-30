@@ -230,11 +230,10 @@ fn drain_set_upstream(
                     .map(|m| m.0.clone())
                     .or_else(|| {
                         url.and_then(|u| {
-                            VaultStatus {
+                            Option::<String>::from(&VaultStatus {
                                 remote: u.0.clone(),
                                 ..VaultStatus::default()
-                            }
-                            .sanitized_remote()
+                            })
                         })
                     })
                     .unwrap_or_default();

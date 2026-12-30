@@ -12,32 +12,38 @@ pub(crate) struct KeyPort {
     pub(crate) wake: Option<Waker>,
 }
 
-pub(crate) struct KeyPortIo<'a>(pub(crate) &'a KeyPort);
+#[derive(Bundle)]
+pub(crate) struct KeyPortIo {
+    pub(crate) port: KeyPort,
+    pub(crate) ingress: KeyIngress,
+}
 
-impl<'a> KeyPortIo<'a> {
-    pub(crate) fn open(origin: KeyOrigin, wake: Option<Waker>) -> (KeyPort, KeyIngress) {
+impl From<(KeyOrigin, Option<Waker>)> for KeyPortIo {
+    fn from((origin, wake): (KeyOrigin, Option<Waker>)) -> Self {
         let (load, load_rx) = ChannelSender::unbounded();
         let (observe, observe_rx) = ChannelSender::unbounded();
         if let Some(waker) = &wake {
             load.bind_waker(waker.clone());
             observe.bind_waker(waker.clone());
         }
-        (
-            KeyPort {
+        Self {
+            port: KeyPort {
                 origin,
                 load,
                 observe,
                 wake,
             },
-            KeyIngress {
+            ingress: KeyIngress {
                 load: load_rx.0,
                 observe: observe_rx.0,
             },
-        )
+        }
     }
+}
 
-    pub(crate) fn observation(&self) -> KeyObservation<'a> {
-        KeyObservation(self.0)
+impl<'a> From<&'a KeyPort> for KeyObservation<'a> {
+    fn from(port: &'a KeyPort) -> Self {
+        Self(port)
     }
 }
 

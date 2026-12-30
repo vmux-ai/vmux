@@ -202,18 +202,21 @@ pub(crate) struct TuiModals<'w, 's> {
 
 impl TuiModals<'_, '_> {
     pub(crate) fn pane_at(&self, col: u16, row: u16) -> Option<(Entity, PaneRect)> {
-        self.pane_rects
-            .iter()
-            .find(|(_, pane)| pane.rect.contains(col, row))
-            .map(|(entity, pane)| (entity, *pane))
+        self.pane_rects.iter().find_map(|(entity, pane)| {
+            let r = pane.rect;
+            ((r.x..r.x.saturating_add(r.w)).contains(&col)
+                && (r.y..r.y.saturating_add(r.h)).contains(&row))
+            .then_some((entity, *pane))
+        })
     }
 
     pub(crate) fn ensure_settings_entity(&mut self) -> Entity {
         if let Some((entity, _)) = self.settings_entities.iter().next() {
             return entity;
         }
+        let url = SettingPlugin::url().to_string();
         let page = PageMetadata {
-            url: SettingPlugin::url().to_string(),
+            url,
             ..Default::default()
         };
         self.commands
@@ -227,19 +230,14 @@ impl TuiModals<'_, '_> {
     }
 
     fn close_modals(&mut self, keep_settings: bool) {
-        for (e, _) in &self.space_pickers {
-            self.commands.entity(e).try_despawn();
-        }
-        for (e, _) in &self.navigators {
-            self.commands.entity(e).try_despawn();
-        }
-        for (e, _) in &self.command_prompts {
-            self.commands.entity(e).try_despawn();
-        }
+        let mut ids: Vec<Entity> = self.space_pickers.iter().map(|(e, _)| e).collect();
+        ids.extend(self.navigators.iter().map(|(e, _)| e));
+        ids.extend(self.command_prompts.iter().map(|(e, _)| e));
         if !keep_settings {
-            for (e, _) in &self.settings_modals {
-                self.commands.entity(e).try_despawn();
-            }
+            ids.extend(self.settings_modals.iter().map(|(e, _)| e));
+        }
+        for e in ids {
+            self.commands.entity(e).try_despawn();
         }
     }
 
@@ -263,10 +261,8 @@ impl TuiModals<'_, '_> {
 
     pub(crate) fn open_space_picker(&mut self, selected: usize, display: &mut TuiDisplay) {
         self.close_modals(false);
-        self.commands.spawn(SpacePickerModal {
-            selected,
-            mode: SpacePickerMode::Browse,
-        });
+        let mode = SpacePickerMode::Browse;
+        self.commands.spawn(SpacePickerModal { selected, mode });
         display.full_clear = true;
     }
 

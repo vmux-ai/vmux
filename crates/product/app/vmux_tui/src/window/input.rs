@@ -4,9 +4,11 @@ use bevy_input::ButtonState;
 use bevy_input::keyboard::{Key, KeyCode, KeyboardInput};
 use bevy_input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy_input::prelude::*;
-use bevy_window::CursorMoved;
 use bevy_window::prelude::*;
+use bevy_window::{CursorMoved, PrimaryWindow};
 use vmux_contract::TuiWindow;
+
+use crate::session::TuiInputQueue;
 
 use super::TuiWindowSessions;
 use super::raster::TuiCellMetrics;
@@ -118,7 +120,13 @@ fn forward_keyboard(
             shift,
         });
         if !bytes.is_empty() {
-            crate::TuiWindowHostMut(host).push_input(bytes);
+            let world = host.app.world_mut();
+            if let Ok(mut queue) = world
+                .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>()
+                .single_mut(world)
+            {
+                queue.chunks.push_back((bytes, true));
+            }
         }
     }
 }
@@ -143,7 +151,15 @@ fn forward_cursor(
         let prev = pointer.cursor_cell;
         pointer.cursor_cell = (col, row);
         if pointer.left_pressed && prev != (col, row) {
-            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<32;{col};{row}M").into_bytes());
+            let world = host.app.world_mut();
+            if let Ok(mut queue) = world
+                .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>()
+                .single_mut(world)
+            {
+                queue
+                    .chunks
+                    .push_back((format!("\x1b[<32;{col};{row}M").into_bytes(), true));
+            }
         }
     }
     for (window_entity, window, _, mut pointer) in &mut windows {
@@ -151,8 +167,15 @@ fn forward_cursor(
             pointer.left_pressed = false;
             if let Some(host) = sessions.hosts.get_mut(&window_entity) {
                 let (col, row) = pointer.cursor_cell;
-                crate::TuiWindowHostMut(host)
-                    .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+                let world = host.app.world_mut();
+                if let Ok(mut queue) = world
+                    .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>()
+                    .single_mut(world)
+                {
+                    queue
+                        .chunks
+                        .push_back((format!("\x1b[<0;{col};{row}m").into_bytes(), true));
+                }
             }
         }
     }
@@ -183,17 +206,22 @@ fn forward_mouse_buttons(
             continue;
         }
         let (col, row) = pointer.cursor_cell;
-        match event.state {
+        let seq = match event.state {
             ButtonState::Pressed => {
                 pointer.left_pressed = true;
-                crate::TuiWindowHostMut(host)
-                    .push_input(format!("\x1b[<0;{col};{row}M").into_bytes());
+                format!("\x1b[<0;{col};{row}M").into_bytes()
             }
             ButtonState::Released => {
                 pointer.left_pressed = false;
-                crate::TuiWindowHostMut(host)
-                    .push_input(format!("\x1b[<0;{col};{row}m").into_bytes());
+                format!("\x1b[<0;{col};{row}m").into_bytes()
             }
+        };
+        let world = host.app.world_mut();
+        if let Ok(mut queue) = world
+            .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>()
+            .single_mut(world)
+        {
+            queue.chunks.push_back((seq, true));
         }
     }
 }
@@ -222,10 +250,21 @@ fn forward_mouse_wheel(
             MouseScrollUnit::Line => event.y,
             MouseScrollUnit::Pixel => event.y / 16.0,
         };
-        if delta > 0.1 {
-            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<64;{col};{row}M").into_bytes());
+        let seq = if delta > 0.1 {
+            Some(format!("\x1b[<64;{col};{row}M").into_bytes())
         } else if delta < -0.1 {
-            crate::TuiWindowHostMut(host).push_input(format!("\x1b[<65;{col};{row}M").into_bytes());
+            Some(format!("\x1b[<65;{col};{row}M").into_bytes())
+        } else {
+            None
+        };
+        if let Some(bytes) = seq {
+            let world = host.app.world_mut();
+            if let Ok(mut queue) = world
+                .query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>()
+                .single_mut(world)
+            {
+                queue.chunks.push_back((bytes, true));
+            }
         }
     }
 }

@@ -454,7 +454,6 @@ impl IntoFuture for SessionLoop {
             self.shared
                 .startup
                 .mark_ready(&self.shared.sid, &self.shared.projection);
-            let prompt_dispatch = PromptDispatch::new(self.cx.clone(), self.shared.clone());
             loop {
                 tokio::select! {
                     biased;
@@ -484,28 +483,33 @@ impl IntoFuture for SessionLoop {
                     }
                     config = configs.recv() => {
                         let Some(config) = config else { break; };
-                        let sid_cfg = session_id.clone();
-                        let dispatch = SessionConfigDispatch::new(self.cx.clone(), self.shared.clone());
+                        let dispatch = SessionConfigDispatch {
+                            cx: self.cx.clone(),
+                            shared: self.shared.clone(),
+                            session_id: session_id.clone(),
+                            request_id: config.request_id,
+                            config_id: config.config_id,
+                            value: config.value,
+                        };
                         let _ = self.cx.spawn(async move {
-                            dispatch
-                                .handle_set_config(sid_cfg.as_ref(), config.request_id, config.config_id, config.value)
-                                .await;
+                            dispatch.await;
                             Ok(())
                         });
                     }
                     prompt = prompts.recv() => {
                         let Some(prompt) = prompt else { break; };
-                        prompt_dispatch
-                            .handle_user_input(
-                                &mut session_id,
-                                &mcp_servers,
-                                &prompt_capabilities,
-                                prompt.text,
-                                prompt.context,
-                                prompt.attachments,
-                                prompt.preferred_mode,
-                            )
-                            .await?;
+                        session_id = PromptDispatch {
+                            cx: self.cx.clone(),
+                            shared: self.shared.clone(),
+                            session_id,
+                            mcp_servers: mcp_servers.clone(),
+                            prompt_capabilities: prompt_capabilities.clone(),
+                            text: prompt.text,
+                            context: prompt.context,
+                            attachments: prompt.attachments,
+                            preferred_mode: prompt.preferred_mode,
+                        }
+                        .await?;
                     }
                 }
             }

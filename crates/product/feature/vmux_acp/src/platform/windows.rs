@@ -5,6 +5,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(feature = "host")]
 use std::path::Path;
 #[cfg(feature = "service")]
+use std::path::PathBuf;
+#[cfg(feature = "service")]
 use std::process::Command;
 #[cfg(feature = "host")]
 use std::time::UNIX_EPOCH;
@@ -62,11 +64,14 @@ impl From<(&str, &[String], &[(String, String)])> for AgentCommand {
             .rev()
             .find(|(key, _)| key.eq_ignore_ascii_case("PATHEXT"))
             .map(|(_, value)| PathExtList::from(value.as_str()))
-            .unwrap_or_else(|| PathExtList::from_env_value(EnvText::from("PATHEXT").0.as_deref()));
-        let resolved = WindowsExecutableLookup::new(program, path_env, pathext)
-            .resolve()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|| program.to_string());
+            .unwrap_or_else(|| PathExtList::from(EnvText::from("PATHEXT").0.as_deref()));
+        let resolved = Option::<PathBuf>::from(&WindowsExecutableLookup {
+            command: program.to_string(),
+            path_env,
+            pathext,
+        })
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|| program.to_string());
         let invocation = WindowsInvocation::try_from(WindowsCommandSpec {
             program: resolved.clone(),
             args: args.to_vec(),

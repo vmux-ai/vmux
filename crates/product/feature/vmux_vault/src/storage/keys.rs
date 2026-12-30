@@ -26,8 +26,8 @@ pub(crate) struct NativeKeyAccess {
     fixture: Option<Arc<dyn NativeKeyFixture>>,
 }
 
-impl NativeKeyAccess {
-    pub(crate) fn current() -> Self {
+impl Default for NativeKeyAccess {
+    fn default() -> Self {
         let application_data = vmux_profile::Paths::current().application_data();
         let directory = application_data.join(
             if cfg!(debug_assertions) && vmux_profile::SessionEnvironment::is_test() {
@@ -43,7 +43,9 @@ impl NativeKeyAccess {
             fixture: None,
         }
     }
+}
 
+impl NativeKeyAccess {
     pub(crate) fn path(&self, vault_id: &str) -> PathBuf {
         #[cfg(test)]
         if let Some(fixture) = &self.fixture {

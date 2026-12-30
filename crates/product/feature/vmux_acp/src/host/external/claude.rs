@@ -12,8 +12,8 @@ pub(super) struct Reader {
     history: PathBuf,
 }
 
-impl Reader {
-    pub(super) fn at(root: &Path) -> Self {
+impl From<&Path> for Reader {
+    fn from(root: &Path) -> Self {
         Self {
             history: root.join("history.jsonl"),
         }
@@ -28,11 +28,11 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             return Ok(Vec::new());
         };
         let mut indexed = BTreeMap::<String, ClaudeIndexed>::new();
-        for line in BoundedLines::new(BufReader::new(file)) {
+        for line in BoundedLines::from(BufReader::new(file)) {
             let Ok(entry) = serde_json::from_str::<ClaudeHistoryLine>(&line) else {
                 continue;
             };
-            let prompt = PromptText(&entry.display).compact();
+            let prompt = String::from(PromptText(&entry.display));
             if entry.session_id.trim().is_empty()
                 || entry.project.trim().is_empty()
                 || prompt.is_empty()
@@ -145,7 +145,7 @@ mod tests {
             ),
         );
 
-        let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
+        let sessions = Vec::<ProviderSession>::try_from(&Reader::from(fixture.path())).unwrap();
 
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].name, "First prompt");

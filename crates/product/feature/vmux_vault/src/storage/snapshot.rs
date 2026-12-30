@@ -196,9 +196,11 @@ impl From<HexBytes> for Vec<u8> {
 
 pub(crate) struct SnapshotPath<'a>(pub(crate) &'a str);
 
-impl SnapshotPath<'_> {
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        let path = Path::new(self.0);
+impl TryFrom<SnapshotPath<'_>> for () {
+    type Error = String;
+
+    fn try_from(snapshot_path: SnapshotPath<'_>) -> Result<Self, String> {
+        let path = Path::new(snapshot_path.0);
         if path.as_os_str().is_empty()
             || path.is_absolute()
             || path
@@ -380,7 +382,7 @@ impl TryFrom<EncryptedSnapshotWriter<'_>> for () {
         let mut index_files = Vec::with_capacity(writer.files.len());
         let mut retained = BTreeSet::new();
         for (path, entry) in writer.files {
-            SnapshotPath(path).validate()?;
+            <()>::try_from(SnapshotPath(path))?;
             let object = String::from(Hex::from((&crypto, path.as_str())));
             retained.insert(object.clone());
             let object_path = objects.join(&object);
@@ -474,7 +476,7 @@ impl TryFrom<EncryptedSnapshotReader<'_>> for (RemoteManifest, BTreeMap<String, 
         }
         let mut files = BTreeMap::new();
         for file in index.files {
-            SnapshotPath(&file.path).validate()?;
+            <()>::try_from(SnapshotPath(&file.path))?;
             if file.object != String::from(Hex::from((&crypto, file.path.as_str()))) {
                 return Err(format!("encrypted Vault object mismatch for {}", file.path));
             }

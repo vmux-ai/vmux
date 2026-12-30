@@ -149,7 +149,7 @@ impl Scenario {
             );
         let (generation, mut admission) = query.get_mut(world, self.namespace).unwrap();
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (port, ingress) = KeyPortIo::open(
+        let KeyPortIo { port, ingress } = KeyPortIo::from((
             KeyOrigin {
                 operation,
                 namespace: self.namespace,
@@ -157,7 +157,7 @@ impl Scenario {
                 admission: admission.0,
             },
             None,
-        );
+        ));
         world.entity_mut(operation).insert((port.clone(), ingress));
         port
     }

@@ -90,8 +90,8 @@ impl From<(&mut StartSession, Option<String>, String)> for SetAcpConfigRequest {
     }
 }
 
-impl StartTuiUiState {
-    pub(crate) fn project(session: &StartSession, service_connected: bool) -> Self {
+impl From<(&StartSession, bool)> for StartTuiUiState {
+    fn from((session, service_connected): (&StartSession, bool)) -> Self {
         Self {
             phase: session.phase,
             workspace: WorkspaceSummary {

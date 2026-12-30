@@ -53,7 +53,7 @@ fn clear_loaded(
         }
         if !transcripts.get(session).messages.is_empty()
             || entries.get(&kind.0, &provider_sid.0).is_none()
-            || ConversationSource::new(kind, provider_sid, created_at.0).is_none()
+            || ConversationSource::try_from((kind, provider_sid, created_at.0)).is_err()
         {
             commands.entity(session).remove::<Loading>();
         }
@@ -101,7 +101,7 @@ fn initial(
         if kind.0.starts_with("acp:") {
             continue;
         }
-        let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
+        let Ok(source) = ConversationSource::try_from((kind, provider_sid, created_at.0)) else {
             continue;
         };
         let revision = requested.map_or_else(
@@ -206,7 +206,7 @@ fn failed(
             commands.entity(session).remove::<FailedReadRequested>();
             continue;
         }
-        let Some(source) = ConversationSource::for_failed(kind, provider_sid, created_at.0) else {
+        let Ok(source) = ConversationSource::try_from((kind, provider_sid, created_at.0)) else {
             continue;
         };
         let native = native
@@ -293,7 +293,7 @@ fn refreshes(
         .as_deref()
         .and_then(|env| env.mistral_vibe_session_root.clone());
     for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
-        let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
+        let Ok(source) = ConversationSource::try_from((kind, provider_sid, created_at.0)) else {
             commands
                 .entity(session)
                 .remove::<ConversationRefreshRequested>();

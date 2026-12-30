@@ -54,8 +54,8 @@ pub(crate) struct StartSession {
     pub dirty: bool,
 }
 
-impl StartSession {
-    pub(crate) fn from_init(request: &StartInitRequest) -> Self {
+impl From<&StartInitRequest> for StartSession {
+    fn from(request: &StartInitRequest) -> Self {
         let agents = ConfiguredAgentList::default().0;
         let selected_agent_id = request
             .agent

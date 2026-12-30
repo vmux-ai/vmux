@@ -171,7 +171,9 @@ mod tests {
             self.app
                 .world_mut()
                 .entity_mut(self.namespace)
-                .insert(VaultStatusProjection(observed.snapshot()));
+                .insert(VaultStatusProjection(
+                    crate::state::VaultStatusSnapshot::from(&observed),
+                ));
         }
 
         fn replies(&mut self) -> Vec<AgentQueryResult> {

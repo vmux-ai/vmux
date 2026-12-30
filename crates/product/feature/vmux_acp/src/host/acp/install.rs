@@ -2,6 +2,7 @@ use super::*;
 use crate::host::acp::registry::{Catalog, CatalogSource};
 use crate::host::onboarding::AgentKey;
 use crate::host::page_opener::RetryRequested;
+use crate::platform::CredentialRead;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
 use vmux_contract::session::{AgentId, Preparation, PreparationPhase, SessionId};
@@ -183,12 +184,18 @@ fn environment(
             .unwrap_or(key.agents.as_path())
             .to_path_buf();
         let shell = key.shell.clone();
-        match workers.spawn_process(wake.clone(), move || AcpInstallTaskOutcome {
-            agent,
-            login_env: AgentKey(&agent_id).environment(
-                vmux_process::LoginShellEnvironment::get(&shell),
-                &application_data,
-            ),
+        match workers.spawn_process(wake.clone(), move || {
+            let mut login_env = vmux_process::LoginShellEnvironment::get(&shell).to_vec();
+            if let Some(variable) = AgentKey(&agent_id).variable() {
+                match CredentialRead::try_from((application_data.as_path(), variable))
+                    .map(|value| value.0)
+                {
+                    Ok(Some(value)) => login_env.push((variable.into(), value)),
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!("ACP credential could not be read: {error}"),
+                }
+            }
+            AcpInstallTaskOutcome { agent, login_env }
         }) {
             Ok(task) => {
                 job.task = Some(task);

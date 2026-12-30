@@ -152,7 +152,7 @@ impl From<&AcpCatalogReceived> for Vec<ProviderSession> {
             .iter()
             .filter(|session| !session.id.trim().is_empty())
             .map(|session| {
-                let updated_at = Timestamp(&session.updated_at).parse();
+                let updated_at = i64::from(Timestamp(&session.updated_at));
                 let name = if session.title.trim().is_empty() {
                     session.id.clone()
                 } else {

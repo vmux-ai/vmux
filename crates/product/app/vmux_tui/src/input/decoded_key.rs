@@ -164,9 +164,3 @@ impl TryFrom<&[u8]> for DecodedKey {
         }
     }
 }
-
-impl DecodedKey {
-    pub fn parse(bytes: &[u8]) -> Option<Self> {
-        Self::try_from(bytes).ok()
-    }
-}

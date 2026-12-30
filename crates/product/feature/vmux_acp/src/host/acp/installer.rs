@@ -175,18 +175,20 @@ impl PackageDist {
     }
 }
 
-impl BinaryTarget {
-    pub(super) fn archive_filename(&self) -> &str {
-        let path = self
+impl<'a> From<&'a BinaryTarget> for &'a str {
+    fn from(target: &'a BinaryTarget) -> Self {
+        let path = target
             .archive
             .split(['?', '#'])
             .next()
-            .unwrap_or(&self.archive);
+            .unwrap_or(&target.archive);
         path.rsplit('/')
             .find(|segment| !segment.is_empty())
             .unwrap_or("archive")
     }
+}
 
+impl BinaryTarget {
     pub(super) fn command_path(
         &self,
         package_dir: &Path,
@@ -296,7 +298,7 @@ mod tests {
                 args: Vec::new(),
                 env: Default::default(),
             };
-            assert_eq!(target.archive_filename(), expected);
+            assert_eq!(<&str>::from(&target), expected);
         }
     }
 

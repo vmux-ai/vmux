@@ -4,27 +4,30 @@ use crate::theme::Theme;
 use crate::world::PaneView;
 
 use super::SanitizedTerminalText;
-use super::panes::{PaneScrollBadge, PaneSelectionCols, SplitPaneDraw, VisibleTermLine};
+use super::panes::{
+    PaneScrollBadge, PaneSelectionCols, PanesRendered, SplitPaneDraw, VisibleTermLine,
+};
 use super::term_line::{BlankTermLine, TermLinePainter};
 
 pub(super) struct BoxedPaneCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) pane: &'a PaneView,
 }
 
-impl BoxedPaneCanvas<'_> {
-    pub(super) fn draw_boxed_pane(self, pane: &PaneView) {
-        let theme = self.theme;
+impl From<BoxedPaneCanvas<'_>> for PanesRendered {
+    fn from(canvas: BoxedPaneCanvas<'_>) -> Self {
+        let BoxedPaneCanvas { out, theme, pane } = canvas;
         if pane.rect.w == 0 || pane.rect.h == 0 {
-            return;
+            return Self(None);
         }
         if pane.rect.w < 3 || pane.rect.h < 2 {
-            self.out.push_str(&String::from(SplitPaneDraw {
+            out.push_str(&String::from(SplitPaneDraw {
                 pane,
                 theme,
                 dimmed: false,
             }));
-            return;
+            return Self(None);
         }
         let p = theme.palette();
         let border = if pane.focused {
@@ -48,7 +51,7 @@ impl BoxedPaneCanvas<'_> {
         };
         let fill = inner_w.saturating_sub(1 + Theme::display_width(&title));
         let _ = write!(
-            self.out,
+            out,
             "\x1b[{};{}H{}{title_styled}{}",
             pane.rect.y,
             pane.rect.x,
@@ -80,14 +83,14 @@ impl BoxedPaneCanvas<'_> {
             };
             let right_x = pane.rect.x + pane.rect.w.saturating_sub(1);
             let _ = write!(
-                self.out,
+                out,
                 "\x1b[{y};{}H{}{content}\x1b[0m\x1b[{y};{right_x}H{}",
                 pane.rect.x,
                 theme.fg_bg(border, p.bg, "│"),
                 theme.fg_bg(border, p.bg, "│")
             );
         }
-        self.out.push_str(&String::from(PaneScrollBadge {
+        out.push_str(&String::from(PaneScrollBadge {
             pane,
             inner_x: pane.rect.x + 1,
             inner_y: pane.rect.y + 1,
@@ -97,10 +100,11 @@ impl BoxedPaneCanvas<'_> {
         }));
         let bottom_y = pane.rect.y + pane.rect.h.saturating_sub(1);
         let _ = write!(
-            self.out,
+            out,
             "\x1b[{bottom_y};{}H{}",
             pane.rect.x,
             theme.fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)))
         );
+        Self(None)
     }
 }

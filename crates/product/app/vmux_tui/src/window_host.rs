@@ -6,14 +6,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
-use bevy_window::prelude::*;
 use vmux_path::{DirectoryTreeCreated, DirectoryTreeRemoved};
 
-use crate::grid::TuiGrid;
+use crate::grid::{AnsiApplied, TuiGrid};
 use crate::render::RenderedFrame;
-use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
-use crate::theme::{Palette, Rgb, Theme, ThemePreset, ThemeStore};
+use crate::session::{TuiDisplay, TuiSessionPlugin};
+use crate::theme::{Palette, Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
+use vmux_profile::Profile;
 
 static NEXT_WINDOW_HOST_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -33,16 +33,16 @@ impl Drop for StoreDirGuard {
 }
 
 pub struct TuiWindowHost {
-    app: App,
+    pub(crate) app: App,
     _store_dir: StoreDirGuard,
-    grid: TuiGrid,
-    last_output: String,
-    cols: u16,
-    rows: u16,
+    pub grid: TuiGrid,
+    pub(crate) last_output: String,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
 }
 
-impl TuiWindowHost {
-    pub fn new(cols: u16, rows: u16, cwd: PathBuf, explicit_theme: Option<ThemePreset>) -> Self {
+impl From<(u16, u16, PathBuf, Option<ThemePreset>)> for TuiWindowHost {
+    fn from((cols, rows, cwd, explicit_theme): (u16, u16, PathBuf, Option<ThemePreset>)) -> Self {
         let cols = cols.max(20);
         let rows = rows.max(6);
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
@@ -53,7 +53,7 @@ impl TuiWindowHost {
         let theme = explicit_theme.or(saved_theme).unwrap_or_default();
         let bar_position = ThemeStore::load_bar_position();
         let sidebar_width = ThemeStore::load_sidebar_width();
-        let config = DesktopConfig::load(&cwd);
+        let config = DesktopConfig::load_for_profile(&cwd, Profile::current());
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {
@@ -79,100 +79,49 @@ impl TuiWindowHost {
         let mut host = Self {
             app,
             _store_dir: store_guard,
-            grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
+            grid: TuiGrid::from((cols, rows, palette.fg, palette.bg)),
             last_output: String::new(),
             cols,
             rows,
         };
         for _ in 0..4 {
-            let _ = TuiWindowHostMut(&mut host).step();
+            let _ = bool::from(TuiWindowHostMut(&mut host));
         }
         host
-    }
-
-    pub fn grid(&self) -> &TuiGrid {
-        &self.grid
     }
 }
 
 pub struct TuiWindowHostMut<'a>(pub &'a mut TuiWindowHost);
 
-impl TuiWindowHostMut<'_> {
-    pub fn push_input(self, bytes: Vec<u8>) {
-        if bytes.is_empty() {
-            return;
-        }
-        let world = self.0.app.world_mut();
-        let mut queues = world.query_filtered::<&mut TuiInputQueue, With<PrimaryWindow>>();
-        if let Ok(mut queue) = queues.single_mut(world) {
-            queue.chunks.push_back((bytes, true));
-        }
-    }
-
-    pub fn resize(self, cols: u16, rows: u16) {
-        let cols = cols.max(20);
-        let rows = rows.max(6);
-        if (cols, rows) == (self.0.cols, self.0.rows) {
-            return;
-        }
-        self.0.cols = cols;
-        self.0.rows = rows;
-        let palette = TuiWindowHostMut(self.0).current_palette();
-        self.0.grid.resize(cols, rows, palette.fg, palette.bg);
-        self.0.last_output.clear();
-        let world = self.0.app.world_mut();
-        let mut windows =
-            world.query_filtered::<(&mut Window, &mut TuiDisplay), With<PrimaryWindow>>();
-        if let Ok((mut window, mut display)) = windows.single_mut(world) {
-            display.cols = cols;
-            display.rows = rows;
-            display.full_clear = true;
-            window
-                .resolution
-                .set_physical_resolution(u32::from(cols) * 8, u32::from(rows) * 16);
-        }
-    }
-
-    pub fn step(self) -> bool {
-        self.0.app.update();
-        let world = self.0.app.world_mut();
+impl From<TuiWindowHostMut<'_>> for bool {
+    fn from(host: TuiWindowHostMut<'_>) -> Self {
+        host.0.app.update();
+        let world = host.0.app.world_mut();
         let mut frames =
             world.query_filtered::<(&RenderedFrame, &TuiDisplay), With<PrimaryWindow>>();
         let Ok((frame, display)) = frames.single(world) else {
             return false;
         };
-        if frame.content.is_empty() || (!frame.full_clear && frame.content == self.0.last_output) {
+        if frame.content.is_empty() || (!frame.full_clear && frame.content == host.0.last_output) {
             return false;
         }
         let palette = Theme::new(display.theme, true).palette();
         let output = frame.content.clone();
-        self.0.last_output = output.clone();
+        host.0.last_output = output.clone();
         if frame.full_clear {
-            self.0.grid.clear(palette.fg, palette.bg);
+            let _ = AnsiApplied::from((&mut host.0.grid, palette.fg, palette.bg));
         } else {
-            self.0.grid.default_fg = palette.fg;
-            self.0.grid.default_bg = palette.bg;
+            host.0.grid.default_fg = palette.fg;
+            host.0.grid.default_bg = palette.bg;
         }
-        self.0.grid.apply_ansi(&output, palette);
+        let _ = AnsiApplied::from((&mut host.0.grid, output.as_str(), palette));
         true
     }
+}
 
-    pub fn should_exit(self) -> bool {
-        let world = self.0.app.world_mut();
-        let mut displays = world.query_filtered::<&TuiDisplay, With<PrimaryWindow>>();
-        displays
-            .single(world)
-            .ok()
-            .and_then(|display| display.exit.as_ref())
-            .is_some()
-    }
-
-    pub fn background(self) -> Rgb {
-        self.current_palette().bg
-    }
-
-    fn current_palette(self) -> Palette {
-        let world = self.0.app.world_mut();
+impl From<TuiWindowHostMut<'_>> for Palette {
+    fn from(host: TuiWindowHostMut<'_>) -> Self {
+        let world = host.0.app.world_mut();
         let mut displays = world.query_filtered::<&TuiDisplay, With<PrimaryWindow>>();
         let theme = displays
             .single(world)
@@ -227,7 +176,7 @@ mod tests {
         let mut host = TuiWindowHost {
             app,
             _store_dir: StoreDirGuard(store_dir),
-            grid: TuiGrid::new(cols, rows, palette.fg, palette.bg),
+            grid: TuiGrid::from((cols, rows, palette.fg, palette.bg)),
             last_output: String::new(),
             cols,
             rows,
@@ -236,7 +185,7 @@ mod tests {
         let mut stepped = false;
         let mut has_pane_rect = false;
         while Instant::now() < deadline {
-            if TuiWindowHostMut(&mut host).step() {
+            if bool::from(TuiWindowHostMut(&mut host)) {
                 stepped = true;
             }
             let world = host.app.world_mut();
@@ -248,7 +197,7 @@ mod tests {
         }
         assert!(stepped);
         assert!(has_pane_rect);
-        assert!(host.grid().cells.iter().any(|cell| cell.ch != ' '));
+        assert!(host.grid.cells.iter().any(|cell| cell.ch != ' '));
         let world = host.app.world_mut();
         let hit_map = world
             .query_filtered::<&HitMap, With<PrimaryWindow>>()

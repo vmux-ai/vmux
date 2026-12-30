@@ -8,19 +8,24 @@ use super::{HitMap, SanitizedTerminalText};
 pub(super) struct SidebarProjectsSection<'a> {
     pub(super) rows: &'a mut Vec<String>,
     pub(super) theme: Theme,
+    pub(super) base_y: u16,
+    pub(super) content_end_y: u16,
+    pub(super) ui: &'a LayoutUiState,
+    pub(super) inner: usize,
+    pub(super) hits: &'a mut HitMap,
 }
 
-impl SidebarProjectsSection<'_> {
-    pub(super) fn push(
-        self,
-        base_y: u16,
-        content_end_y: u16,
-        ui: &LayoutUiState,
-        inner: usize,
-        hits: &mut HitMap,
-    ) {
-        let rows = self.rows;
-        let theme = self.theme;
+impl From<SidebarProjectsSection<'_>> for () {
+    fn from(section: SidebarProjectsSection<'_>) -> Self {
+        let SidebarProjectsSection {
+            rows,
+            theme,
+            base_y,
+            content_end_y,
+            ui,
+            inner,
+            hits,
+        } = section;
         let active_project = ui
             .active_session
             .as_ref()

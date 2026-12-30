@@ -175,7 +175,7 @@ fn submit_directory(
                         let entries = DirectoryEntries::try_from(path.as_path())
                             .map_err(|error| error.to_string())?
                             .0;
-                        Ok(Directory::new(path, entries))
+                        Ok(Directory::from((path, entries)))
                     },
                 ),
                 OperationTarget::new(entity),
@@ -253,7 +253,7 @@ fn submit_batch(
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || directory.batch(256),
+                    move || DirectoryBatch::try_from((directory.as_ref(), 256)),
                 ),
                 OperationTarget::new(entity),
             ))

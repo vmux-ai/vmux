@@ -73,7 +73,7 @@ fn read(mut files: Populated<(Entity, &mut File)>, mut commands: Commands) {
         let operation = commands
             .spawn((
                 OperationBundle::named("approval.read"),
-                PendingFileIo(FileJob::read(path)),
+                PendingFileIo(FileJob::from(path)),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
                 BaseRevision(0),
@@ -158,7 +158,7 @@ fn write(
         let operation = commands
             .spawn((
                 OperationBundle::named("approval.write"),
-                PendingFileIo(FileJob::write(path, bytes, state.fingerprint)),
+                PendingFileIo(FileJob::from((path, bytes, state.fingerprint))),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
                 BaseRevision(revision.0),
@@ -450,7 +450,7 @@ impl Command for FlushFile {
             state.write = Some(operation);
         }
         let (fingerprint, result, state) = match Content::try_from((
-            &FileJob::write(path, bytes, fingerprint),
+            &FileJob::from((path, bytes, fingerprint)),
             deadline,
             &vmux_job::CancelToken::none(),
         )) {

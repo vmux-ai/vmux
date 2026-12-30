@@ -5,7 +5,7 @@ use crate::platform::HomeDir;
 
 use super::actions::NavigatorNavigation;
 use super::browse::NavigatorListing;
-use super::{FileNavigator, NavigatorAction};
+use super::{DirRow, FileNavigator, NavigatorAction};
 
 pub struct NavigatorKeyInput<'a>(pub &'a [u8], pub &'a mut FileNavigator);
 
@@ -23,7 +23,7 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
             _ => {
                 if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
                     decoded
-                } else if let Some(len) = CsiInput(bytes).csi_len() {
+                } else if let Some(len) = Option::<usize>::from(CsiInput(bytes)) {
                     return (len, None);
                 } else if matches!(bytes, [0x1b, b'O', _, ..]) {
                     return (3, None);
@@ -56,7 +56,7 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
             }
             b'l' => {
                 if let Some((_, path, true)) =
-                    NavigatorListing::from(&*nav).selected_entry().cloned()
+                    Option::<&DirRow>::from(NavigatorListing::from(&*nav)).cloned()
                 {
                     nav.current_dir = path;
                     nav.filter.clear();
@@ -71,7 +71,7 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
                 None
             }
             b'G' => {
-                let len = NavigatorListing::from(&*nav).visible_indices().len();
+                let len = Vec::<usize>::from(NavigatorListing::from(&*nav)).len();
                 if len > 0 {
                     nav.selected = len - 1;
                     let _ = NavigatorAction::try_from((nav, ()));
@@ -80,9 +80,8 @@ impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
             }
             b'.' => {
                 nav.show_hidden = !nav.show_hidden;
-                let keep = NavigatorListing::from(&*nav)
-                    .selected_entry()
-                    .map(|e| e.0.clone());
+                let keep =
+                    Option::<&DirRow>::from(NavigatorListing::from(&*nav)).map(|e| e.0.clone());
                 let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, keep.as_deref()));
                 None
             }

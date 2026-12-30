@@ -13,6 +13,29 @@ impl FromStr for Registry {
     }
 }
 
+impl<'a> From<&'a Distribution> for Option<&'a BinaryTarget> {
+    fn from(distribution: &'a Distribution) -> Self {
+        let target = match (consts::OS, consts::ARCH) {
+            ("macos", "aarch64") => "darwin-aarch64",
+            ("macos", "x86_64") => "darwin-x86_64",
+            ("linux", "aarch64") => "linux-aarch64",
+            ("linux", "x86_64") => "linux-x86_64",
+            ("windows", "aarch64") => "windows-aarch64",
+            ("windows", "x86_64") => "windows-x86_64",
+            _ => return None,
+        };
+        distribution.binary.as_ref()?.get(target)
+    }
+}
+
+impl From<&Distribution> for bool {
+    fn from(distribution: &Distribution) -> Self {
+        Option::<&BinaryTarget>::from(distribution).is_some()
+            || distribution.npx.is_some()
+            || distribution.uvx.is_some()
+    }
+}
+
 impl Distribution {
     #[cfg(test)]
     pub fn host_target() -> Option<&'static str> {
@@ -27,25 +50,8 @@ impl Distribution {
         }
     }
 
-    pub fn binary_for_host(&self) -> Option<&BinaryTarget> {
-        let target = match (consts::OS, consts::ARCH) {
-            ("macos", "aarch64") => "darwin-aarch64",
-            ("macos", "x86_64") => "darwin-x86_64",
-            ("linux", "aarch64") => "linux-aarch64",
-            ("linux", "x86_64") => "linux-x86_64",
-            ("windows", "aarch64") => "windows-aarch64",
-            ("windows", "x86_64") => "windows-x86_64",
-            _ => return None,
-        };
-        self.binary.as_ref()?.get(target)
-    }
-
-    pub fn installable(&self) -> bool {
-        self.binary_for_host().is_some() || self.npx.is_some() || self.uvx.is_some()
-    }
-
     pub fn preferred_runtime(&self) -> Runtime {
-        if self.binary_for_host().is_some() {
+        if Option::<&BinaryTarget>::from(self).is_some() {
             Runtime::None
         } else if self.npx.is_some() {
             Runtime::Node

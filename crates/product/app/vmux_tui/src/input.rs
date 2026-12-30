@@ -3,7 +3,10 @@ pub(crate) use buffer_picker::TuiBufferPicker;
 #[cfg(feature = "runtime")]
 pub(crate) use command_exec::PromptExecContext;
 #[cfg(feature = "runtime")]
-pub(crate) use copy_mode::{TuiCopyModePrompt, TuiCopyModePromptKind, TuiCopyModeState};
+pub(crate) use copy_mode::{
+    CopyModeParserState, DecodedCopyToken, TuiCopyModePrompt, TuiCopyModePromptKind,
+    TuiCopyModeState,
+};
 #[cfg(feature = "runtime")]
 pub use decoded_key::DecodedKey;
 pub use keys::MouseEvent;

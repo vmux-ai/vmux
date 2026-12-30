@@ -167,18 +167,24 @@ impl LayoutProjection<'_, '_> {
     }
 }
 
-pub(crate) struct TerminalProcessLookup<'a, 'w, 's>(pub(crate) &'a LayoutProjection<'w, 's>);
+pub(crate) struct TerminalProcessLookup<'a, 'w, 's>(
+    pub(crate) &'a LayoutProjection<'w, 's>,
+    pub(crate) Entity,
+);
 
-impl TerminalProcessLookup<'_, '_, '_> {
-    pub(crate) fn process_id(&self, terminal: Entity) -> Option<ProcessId> {
-        let (pid, _, _, _, _, _) = self.0.terminals.get(terminal).ok()?;
+impl From<TerminalProcessLookup<'_, '_, '_>> for Option<ProcessId> {
+    fn from(lookup: TerminalProcessLookup<'_, '_, '_>) -> Self {
+        let (pid, _, _, _, _, _) = lookup.0.terminals.get(lookup.1).ok()?;
         pid.copied()
     }
+}
 
-    pub(crate) fn forwards_mouse_wheel(&self, terminal: Entity) -> bool {
-        self.0
+impl From<TerminalProcessLookup<'_, '_, '_>> for bool {
+    fn from(lookup: TerminalProcessLookup<'_, '_, '_>) -> Self {
+        lookup
+            .0
             .terminals
-            .get(terminal)
+            .get(lookup.1)
             .ok()
             .and_then(|(_, ui, _, _, _, _)| ui)
             .and_then(|ui| ui.retained.as_ref())

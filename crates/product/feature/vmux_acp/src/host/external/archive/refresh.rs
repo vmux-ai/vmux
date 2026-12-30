@@ -94,7 +94,7 @@ fn refresh(
             &mut commands,
             operation,
             Lane::Short,
-            move |_| ArchiveRefreshOutcome(Some(codex::Reader::at(&root).archives())),
+            move |_| ArchiveRefreshOutcome(Some(TryFrom::try_from(&codex::Reader::at(&root)))),
         ))
         .0
         {

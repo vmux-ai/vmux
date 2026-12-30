@@ -27,7 +27,7 @@ impl Default for ServiceBridgePlugin {
 
 impl Plugin for ServiceBridgePlugin {
     fn build(&self, app: &mut App) {
-        let driver = ServiceDriver::new(self.prefer_daemon);
+        let driver = ServiceDriver::try_from(self.prefer_daemon);
         app.insert_resource(ServiceBridge(driver))
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()

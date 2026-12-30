@@ -88,22 +88,22 @@ fn shared_jsonl_reader_follows_a_wrapped_chat_log_with_a_cached_path() {
         claude: directory.path().into(),
         vibe: directory.path().into(),
     };
-    let first = ConversationSource::new(
+    let first = ConversationSource::try_from((
         &ProviderKind("acp:claude".into()),
         &ProviderSessionId("thread".into()),
         0,
-    )
+    ))
     .unwrap()
     .read(&paths, None, NativeReaders::default(), None, None)
     .unwrap();
     assert_eq!(first.messages(), [Message::user("first")]);
     let mut file = OpenOptions::new().append(true).open(&path).unwrap();
     file.write_all(b"{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]}}\n").unwrap();
-    let next = ConversationSource::new(
+    let next = ConversationSource::try_from((
         &ProviderKind("acp:claude".into()),
         &ProviderSessionId("thread".into()),
         0,
-    )
+    ))
     .unwrap()
     .read(
         &paths,
@@ -140,19 +140,19 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
         .0;
     let mut file = OpenOptions::new().append(true).open(&path).unwrap();
     let (sender, receiver) = ChannelSender::unbounded();
-    let mut watch = ConversationWatch::start(sender);
+    let mut watch = ConversationWatch::from(sender);
     let key = ProviderSessionKey::new(
         ProviderKind("acp:codex".into()),
         ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
     );
-    watch.set_paths(
-        [ConversationTarget {
-            session: key.clone(),
-            path: path.clone(),
-        }]
-        .into_iter()
-        .collect(),
-    );
+    let paths: HashSet<_> = [ConversationTarget {
+        session: key.clone(),
+        path: path.clone(),
+    }]
+    .into_iter()
+    .collect();
+    let _ = watch.sender.send(paths.clone());
+    watch.paths = paths;
     let initial_deadline = Instant::now() + Duration::from_secs(2);
     while receiver.try_recv().is_none() {
         assert!(Instant::now() < initial_deadline);
@@ -175,13 +175,14 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
     let read = codex::Reader::at(fixture._directory.path())
         .conversation(
             "01a14fcc-f46a-7c12-b000-779be98d72ae",
-            Timestamp("2026-10-18T16:16:34.454Z").parse(),
+            i64::from(Timestamp("2026-10-18T16:16:34.454Z")),
             Some(cursor),
             None,
         )
         .unwrap();
     assert_eq!(read.messages(), [Message::user("live update")]);
-    watch.set_paths(HashSet::new());
+    let _ = watch.sender.send(HashSet::new());
+    watch.paths.clear();
     thread::sleep(ConversationWatch::POLL_INTERVAL * 2);
     while receiver.try_recv().is_some() {}
     file.write_all(b"after detach\n").unwrap();
@@ -526,7 +527,7 @@ impl FailedReadFixture {
                 ProviderKind("acp:codex-acp".into()),
                 ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
                 AcpSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
-                CreatedAt(Timestamp("2026-10-18T16:16:34.454Z").parse()),
+                CreatedAt(i64::from(Timestamp("2026-10-18T16:16:34.454Z"))),
                 RunState::Errored,
                 RunError("thread_active_writer".into()),
             ))
