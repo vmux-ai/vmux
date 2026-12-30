@@ -113,7 +113,11 @@ fn submit(
 ) {
     let webview = trigger.event().page;
     let raw_text = trigger.event().payload.text.clone();
-    let text = WorkflowPrompt::expand_slash(manifests.iter(), &raw_text).unwrap_or(raw_text);
+    let text = String::try_from(WorkflowPrompt {
+        manifests: manifests.iter(),
+        raw: &raw_text,
+    })
+    .unwrap_or(raw_text);
     let Ok((_, mut selected)) = views.get_mut(webview) else {
         return;
     };

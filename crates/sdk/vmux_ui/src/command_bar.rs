@@ -52,7 +52,7 @@ impl From<()> for CommandBarUi {
                 let revision = state().focus.revision;
                 (revision != 0).then_some((revision, ()))
             },
-            move |()| PromptFocus::end(PROMPT_INPUT_ID),
+            move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
         );
         Self { state }
     }
@@ -109,7 +109,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             }
             Some((snapshot.open_id, snapshot.attachment_sequence, ()))
         },
-        move |()| PromptFocus::end(PROMPT_INPUT_ID),
+        move |()| FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request(),
     );
 
     let input_id = if is_start {

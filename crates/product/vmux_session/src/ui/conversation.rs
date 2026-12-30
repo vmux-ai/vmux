@@ -21,11 +21,11 @@ pub(super) fn Section(
     #[props(default)] latest_turn: bool,
     chat: Chat,
 ) -> Element {
-    let prompt = turn.prompt();
+    let prompt = Excerpt::try_from(&turn).ok();
     let prompt_text = prompt.as_ref().map(|excerpt| excerpt.text.clone());
     let has_header = prompt.is_some();
     let start = turn.start;
-    let turn_key = turn.key();
+    let turn_key = turn.key.clone();
     let (
         handoff_source,
         handoff_truncated,
@@ -143,7 +143,12 @@ pub(super) fn Section(
                                     },
                                 }
                             }
-                            if !handoff_source.is_empty() && ImportedMessages::new(handoff_count).boundary(index) {
+                            if !handoff_source.is_empty()
+                                && bool::from(ImportedMessages {
+                                    count: handoff_count,
+                                    index,
+                                })
+                            {
                                 HandoffDivider { source: handoff_source.clone(), truncated: handoff_truncated }
                             }
                         }
@@ -162,7 +167,7 @@ fn PinnedMessage(
     name: String,
     color: String,
 ) -> Element {
-    let text = excerpt.label();
+    let text = String::from(&excerpt);
     let target = excerpt.target;
     rsx! {
         UserBubble { avatar_name: name, avatar_color: color, compact: true,
@@ -180,20 +185,25 @@ fn PinnedMessage(
 
 #[derive(Clone, PartialEq)]
 pub(super) struct Turn {
-    key: String,
+    pub(super) key: String,
     start: usize,
     items: Vec<ChatItem>,
     item_keys: Vec<String>,
 }
 
-impl Turn {
-    pub(super) fn group(items: Vec<ChatItem>, loaded_start: usize) -> Vec<Self> {
-        let mut turns: Vec<Self> = Vec::new();
-        for (offset, item) in items.into_iter().enumerate() {
+pub(super) struct GroupedTurns {
+    pub(super) items: Vec<ChatItem>,
+    pub(super) loaded_start: usize,
+}
+
+impl From<GroupedTurns> for Vec<Turn> {
+    fn from(input: GroupedTurns) -> Self {
+        let mut turns: Self = Self::new();
+        for (offset, item) in input.items.into_iter().enumerate() {
             if matches!(item, ChatItem::User { .. }) || turns.is_empty() {
-                turns.push(Self {
-                    key: (loaded_start + offset).to_string(),
-                    start: loaded_start + offset,
+                turns.push(Turn {
+                    key: (input.loaded_start + offset).to_string(),
+                    start: input.loaded_start + offset,
                     items: vec![item],
                     item_keys: Vec::new(),
                 });
@@ -203,23 +213,25 @@ impl Turn {
         }
         turns
     }
+}
 
-    pub(super) fn key(&self) -> String {
-        self.key.clone()
-    }
-
-    pub(super) fn awaiting_assistant(&self) -> bool {
-        self.items
+impl From<&Turn> for bool {
+    fn from(turn: &Turn) -> Self {
+        turn.items
             .iter()
             .any(|item| matches!(item, ChatItem::User { .. }))
-            && !self.items.iter().any(|item| match item {
+            && !turn.items.iter().any(|item| match item {
                 ChatItem::User { .. } => false,
                 ChatItem::Turn(turn) => !turn.rows.is_empty(),
             })
     }
+}
 
-    pub(super) fn prompt(&self) -> Option<Excerpt> {
-        for (offset, item) in self.items.iter().enumerate() {
+impl TryFrom<&Turn> for Excerpt {
+    type Error = ();
+
+    fn try_from(turn: &Turn) -> Result<Self, Self::Error> {
+        for (offset, item) in turn.items.iter().enumerate() {
             let ChatItem::User {
                 text, attachments, ..
             } = item
@@ -236,20 +248,20 @@ impl Turn {
                 text.clone()
             };
             if !text.is_empty() {
-                let key = self
+                let key = turn
                     .item_keys
                     .get(offset)
                     .cloned()
-                    .unwrap_or_else(|| (self.start + offset).to_string());
+                    .unwrap_or_else(|| (turn.start + offset).to_string());
                 let target = if key.parse::<usize>().is_ok() {
                     format!("chat-item-{key}")
                 } else {
                     format!("chat-item-{}", URL_SAFE_NO_PAD.encode(&key))
                 };
-                return Some(Excerpt { target, text });
+                return Ok(Self { target, text });
             }
         }
-        None
+        Err(())
     }
 }
 
@@ -259,11 +271,16 @@ pub(super) struct Keys {
     items: HashMap<String, String>,
 }
 
-impl Keys {
-    pub(super) fn assign(&mut self, turns: &mut [Turn]) {
+pub(super) struct AssignedTurns<'a> {
+    pub(super) keys: &'a mut Keys,
+    pub(super) turns: &'a mut [Turn],
+}
+
+impl From<AssignedTurns<'_>> for () {
+    fn from(input: AssignedTurns<'_>) {
         let mut next_sections = HashMap::new();
         let mut next_items = HashMap::new();
-        for turn in turns {
+        for turn in input.turns {
             let mut section_ids = Vec::new();
             turn.item_keys.clear();
             let turn_anchor = turn.items.first().and_then(|item| match item {
@@ -282,7 +299,7 @@ impl Keys {
                 }
                 let key = ids
                     .iter()
-                    .find_map(|id| self.items.get(id))
+                    .find_map(|id| input.keys.items.get(id))
                     .cloned()
                     .unwrap_or_else(|| ids[0].clone());
                 for id in &ids {
@@ -293,15 +310,15 @@ impl Keys {
             }
             turn.key = section_ids
                 .iter()
-                .find_map(|id| self.sections.get(id))
+                .find_map(|id| input.keys.sections.get(id))
                 .cloned()
                 .unwrap_or_else(|| section_ids[0].clone());
             for id in section_ids {
                 next_sections.insert(id, turn.key.clone());
             }
         }
-        self.sections = next_sections;
-        self.items = next_items;
+        input.keys.sections = next_sections;
+        input.keys.items = next_items;
     }
 }
 
@@ -311,13 +328,13 @@ pub(super) struct Excerpt {
     pub(super) text: String,
 }
 
-impl Excerpt {
-    pub(super) fn label(&self) -> String {
-        for line in self.text.lines() {
+impl From<&Excerpt> for String {
+    fn from(excerpt: &Excerpt) -> Self {
+        for line in excerpt.text.lines() {
             if line.trim().is_empty() {
                 continue;
             }
-            let label = String::from(HtmlRenderer {
+            let label = Self::from(HtmlRenderer {
                 source: line.trim(),
                 previous: None,
                 plain_text: true,
@@ -326,7 +343,7 @@ impl Excerpt {
                 return label;
             }
         }
-        String::new()
+        Self::new()
     }
 }
 
@@ -339,18 +356,22 @@ mod tests {
     #[test]
     fn same_turn_prefix_preserves_existing_section_and_message_keys() {
         let mut keys = Keys::default();
-        let mut initial = Turn::group(
-            vec![ChatItem::Turn(ChatTurn {
+        let mut initial = Vec::from(GroupedTurns {
+            items: vec![ChatItem::Turn(ChatTurn {
                 block_ids: vec!["existing-response".into()],
                 ..Default::default()
             })],
-            0,
-        );
-        keys.assign(&mut initial);
-        let section = initial[0].key();
+            loaded_start: 0,
+        });
+        let () = AssignedTurns {
+            keys: &mut keys,
+            turns: &mut initial,
+        }
+        .into();
+        let section = initial[0].key.clone();
         let item = initial[0].item_keys[0].clone();
-        let mut expanded = Turn::group(
-            vec![
+        let mut expanded = Vec::from(GroupedTurns {
+            items: vec![
                 ChatItem::User {
                     event_id: "first-prompt".into(),
                     text: "First prompt".into(),
@@ -363,22 +384,26 @@ mod tests {
                     ..Default::default()
                 }),
             ],
-            0,
-        );
-        keys.assign(&mut expanded);
-        assert_eq!(expanded[0].key(), section);
+            loaded_start: 0,
+        });
+        let () = AssignedTurns {
+            keys: &mut keys,
+            turns: &mut expanded,
+        }
+        .into();
+        assert_eq!(expanded[0].key, section);
         assert_eq!(expanded[0].item_keys[1], item);
         assert_ne!(expanded[0].item_keys[0], item);
         assert_eq!(
-            expanded[0].prompt().unwrap().target,
+            Excerpt::try_from(&expanded[0]).unwrap().target,
             format!("chat-item-{}", URL_SAFE_NO_PAD.encode("first-prompt"))
         );
     }
 
     #[test]
     fn sticky_prompts_keep_their_own_message_targets_across_turns() {
-        let turns = Turn::group(
-            vec![
+        let turns = Vec::from(GroupedTurns {
+            items: vec![
                 ChatItem::user("First request"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![
@@ -402,19 +427,21 @@ mod tests {
                     ..Default::default()
                 }),
             ],
-            8,
-        );
+            loaded_start: 8,
+        });
         assert_eq!(turns.len(), 2);
-        assert_eq!(turns[0].prompt().unwrap().label(), "First request");
-        assert_eq!(turns[0].prompt().unwrap().target, "chat-item-8");
-        assert_eq!(turns[1].prompt().unwrap().target, "chat-item-10");
-        assert_eq!(turns[1].prompt().unwrap().label(), "Second request");
+        let first = Excerpt::try_from(&turns[0]).unwrap();
+        let second = Excerpt::try_from(&turns[1]).unwrap();
+        assert_eq!(String::from(&first), "First request");
+        assert_eq!(first.target, "chat-item-8");
+        assert_eq!(second.target, "chat-item-10");
+        assert_eq!(String::from(&second), "Second request");
     }
 
     #[test]
     fn sticky_history_without_a_loaded_prompt_does_not_borrow_the_next_prompts_text() {
-        let turns = Turn::group(
-            vec![
+        let turns = Vec::from(GroupedTurns {
+            items: vec![
                 ChatItem::Turn(ChatTurn {
                     rows: vec![ChatTurnRow::Text {
                         index: 3,
@@ -431,16 +458,16 @@ mod tests {
                     ..Default::default()
                 }),
             ],
-            24,
-        );
-        assert!(turns[0].prompt().is_none());
-        assert_eq!(turns[1].prompt().unwrap().target, "chat-item-25");
+            loaded_start: 24,
+        });
+        assert!(Excerpt::try_from(&turns[0]).is_err());
+        assert_eq!(Excerpt::try_from(&turns[1]).unwrap().target, "chat-item-25");
     }
 
     #[test]
     fn sticky_prompts_show_attachment_names_when_the_message_has_no_text() {
-        let turns = Turn::group(
-            vec![ChatItem::User {
+        let turns = Vec::from(GroupedTurns {
+            items: vec![ChatItem::User {
                 event_id: String::new(),
                 text: String::new(),
                 context: None,
@@ -450,9 +477,10 @@ mod tests {
                     ..Default::default()
                 }],
             }],
-            0,
-        );
-        assert_eq!(turns[0].prompt().unwrap().label(), "recording.mov");
+            loaded_start: 0,
+        });
+        let excerpt = Excerpt::try_from(&turns[0]).unwrap();
+        assert_eq!(String::from(&excerpt), "recording.mov");
     }
 
     #[test]
@@ -465,22 +493,42 @@ mod tests {
             ..Default::default()
         });
         let mut keys = Keys::default();
-        let mut original = Turn::group(vec![item.clone()], 24);
-        keys.assign(&mut original);
-        let key = original[0].key();
-        let mut expanded = Turn::group(vec![ChatItem::user("Earlier prompt"), item], 23);
-        keys.assign(&mut expanded);
-        assert_eq!(expanded[0].key(), key);
-        assert_eq!(expanded[0].prompt().unwrap().target, "chat-item-23");
+        let mut original = Vec::from(GroupedTurns {
+            items: vec![item.clone()],
+            loaded_start: 24,
+        });
+        let () = AssignedTurns {
+            keys: &mut keys,
+            turns: &mut original,
+        }
+        .into();
+        let key = original[0].key.clone();
+        let mut expanded = Vec::from(GroupedTurns {
+            items: vec![ChatItem::user("Earlier prompt"), item],
+            loaded_start: 23,
+        });
+        let () = AssignedTurns {
+            keys: &mut keys,
+            turns: &mut expanded,
+        }
+        .into();
+        assert_eq!(expanded[0].key, key);
+        assert_eq!(
+            Excerpt::try_from(&expanded[0]).unwrap().target,
+            "chat-item-23"
+        );
     }
 
     #[test]
     fn turn_awaits_assistant_only_before_first_reply_block() {
-        let waiting = Turn::group(vec![ChatItem::user("Compare flights")], 0);
-        assert!(waiting[0].awaiting_assistant());
+        let waiting = Vec::from(GroupedTurns {
+            items: vec![ChatItem::user("Compare flights")],
+            loaded_start: 0,
+        });
+        assert!(bool::from(&waiting[0]));
 
-        let answered = Turn::group(
-            vec![
+        let answered = Vec::from(GroupedTurns {
+            items: vec![
                 ChatItem::user("Compare flights"),
                 ChatItem::Turn(ChatTurn {
                     rows: vec![ChatTurnRow::Text {
@@ -490,8 +538,8 @@ mod tests {
                     ..Default::default()
                 }),
             ],
-            0,
-        );
-        assert!(!answered[0].awaiting_assistant());
+            loaded_start: 0,
+        });
+        assert!(!bool::from(&answered[0]));
     }
 }

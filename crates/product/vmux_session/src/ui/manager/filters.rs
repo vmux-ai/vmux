@@ -27,33 +27,33 @@ pub(super) fn SessionSearch(
     let mut filter_value = filter_picker.filter_value;
     rsx! {
         ManagerFilterSearch {
-            value: controls.0.read().query.clone(),
+            value: controls.state.read().query.clone(),
             placeholder: translate("sessions-search"),
             filter_open: presentation.filter_requested,
-            onsearch: move |query| controls.set_query(query),
+            onsearch: move |query| controls.set_query.call(query),
             onkeydown: move |event: KeyboardEvent| {
                 event.stop_propagation();
-                if event.key() == Key::Backspace && controls.0.read().query.is_empty() {
-                    let index = controls.0.read().filters.len().checked_sub(1);
+                if event.key() == Key::Backspace && controls.state.read().query.is_empty() {
+                    let index = controls.state.read().filters.len().checked_sub(1);
                     if let Some(index) = index {
-                        controls.remove_filter(index);
+                        controls.remove_filter.call(index);
                     }
                 }
                 if event.key() == Key::Escape {
-                    controls.set_query(String::new());
+                    controls.set_query.call(String::new());
                 }
             },
             on_filter_toggle: move |_| {
-                let next = if controls.0.read().query.starts_with('#') {
+                let next = if controls.state.read().query.starts_with('#') {
                     String::new()
                 } else {
                     "#".into()
                 };
-                controls.set_query(next);
+                controls.set_query.call(next);
                 filter_step.set(SessionFilterStep::Field);
                 filter_value.set(String::new());
             },
-            on_filter_dismiss: move |_| controls.set_query(String::new()),
+            on_filter_dismiss: move |_| controls.set_query.call(String::new()),
             SessionFilterMenu {
                 groups: presentation.category_groups.clone(),
                 agents: presentation.agent_options.clone(),
@@ -64,7 +64,7 @@ pub(super) fn SessionSearch(
                 onstep: move |step| {
                     filter_step.set(step);
                     filter_value.set(String::new());
-                    controls.set_query("#".to_string());
+                    controls.set_query.call("#".to_string());
                 },
                 onvalue: move |value| filter_value.set(value),
                 onselect: move |filter| {
@@ -87,7 +87,7 @@ pub(super) fn SessionSearch(
                             let _ = send(&ManagerFilterAdded { filter });
                         }
                     }
-                    controls.set_query(String::new());
+                    controls.set_query.call(String::new());
                     filter_step.set(SessionFilterStep::Field);
                     filter_value.set(String::new());
                 },
@@ -127,7 +127,7 @@ pub(super) fn SessionCategories(
                             label: translate_humanized(&group.stage.name),
                             count: group.sessions.len(),
                             selected: selected.as_ref() == Some(&group.stage.id),
-                            dot: StageVisual::for_id(&group.stage.id).dot.to_string(),
+                            dot: StageVisual::from(group.stage.id.as_str()).dot.to_string(),
                             onclick: move |_| onselect.call(Some(group.stage.id.clone())),
                         }
                     }
@@ -280,7 +280,7 @@ fn SessionStatusFilters(
                     FilterOption {
                         key: "filter-{group.stage.id}",
                         label: translate_humanized(&group.stage.name),
-                        dot: StageVisual::for_id(&group.stage.id).dot.to_string(),
+                        dot: StageVisual::from(group.stage.id.as_str()).dot.to_string(),
                         trailing: group.sessions.len().to_string(),
                         onclick: move |_| onselect.call(SessionFilter::Stage(group.stage.id.clone())),
                     }

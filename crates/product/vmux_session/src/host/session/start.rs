@@ -307,7 +307,10 @@ fn submit_from_command_bar(
 ) {
     let webview = trigger.event().page;
     let mut request = trigger.event().payload.clone();
-    if let Some(expanded) = WorkflowPrompt::expand_slash(manifests.iter(), &request.text) {
+    if let Ok(expanded) = String::try_from(WorkflowPrompt {
+        manifests: manifests.iter(),
+        raw: &request.text,
+    }) {
         request.text = expanded;
     }
     let webview_node = nodes.get(webview).ok();

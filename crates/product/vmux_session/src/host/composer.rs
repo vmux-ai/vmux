@@ -18,7 +18,7 @@ use crate::selector::SelectorMode;
 #[cfg(host)]
 use bevy_app::{App, Plugin};
 #[cfg(host)]
-use vmux_ui::prompt_recall::PromptHistoryDirection;
+use vmux_ui::prompt_recall::{PromptHistoryDirection, PromptRecall, PromptRecallOutcome};
 
 #[derive(Component, Default)]
 pub(super) struct ComposerState {
@@ -150,15 +150,16 @@ fn recall_history(
     let Ok(mut composer) = composers.get_mut(webview) else {
         return;
     };
-    let (draft, cursor, scratch) = trigger.direction.move_in(
-        &trigger.history,
-        composer.history_cursor,
-        &composer.history_scratch,
-        &composer.draft,
-    );
-    composer.history_cursor = cursor;
-    composer.history_scratch = scratch;
-    composer.draft = draft;
+    let outcome = PromptRecallOutcome::from(PromptRecall {
+        direction: trigger.direction,
+        history: &trigger.history,
+        cursor: composer.history_cursor,
+        scratch: &composer.history_scratch,
+        current: &composer.draft,
+    });
+    composer.history_cursor = outcome.cursor;
+    composer.history_scratch = outcome.scratch;
+    composer.draft = outcome.draft;
     composer.revision = composer.revision.wrapping_add(1).max(1);
     let effect = ChatComposerEffect {
         revision: composer.revision,

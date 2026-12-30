@@ -301,11 +301,14 @@ fn accept(
             }
         } else if request.tail && entries.iter().all(|(id, _)| id.is_none()) {
             let messages = entries.into_iter().map(|(_, message)| message).collect();
-            entries = crate::history::HistoryDiff(&versions.tail(session))
-                .unseen(messages)
-                .into_iter()
-                .map(|message| (None, message))
-                .collect();
+            let known = versions.tail(session);
+            entries = Vec::from(crate::history::HistoryDiff {
+                known: &known,
+                incoming: messages,
+            })
+            .into_iter()
+            .map(|message| (None, message))
+            .collect();
         } else if request.tail && entries.iter().any(|(id, _)| id.is_none()) {
             commands.entity(request.operation).insert(Applied);
             committed.write(Committed {

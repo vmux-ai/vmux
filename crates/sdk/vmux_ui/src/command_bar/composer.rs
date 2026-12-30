@@ -4,6 +4,7 @@ use crate::components::permission_menu::PermissionMenu;
 use crate::components::project_picker::{GitRefPicker, ProjectPick, ProjectPicker};
 use crate::components::prompt_box::PromptPopupPlacement;
 use crate::components::provider_menu::ProviderMenu;
+use crate::focus::FocusClaim;
 use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
@@ -46,7 +47,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        PromptFocus::end(PROMPT_INPUT_ID);
+                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                     }
                 },
                 on_dismiss: move |()| {
@@ -72,7 +73,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        PromptFocus::end(PROMPT_INPUT_ID);
+                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                     }
                 },
                 on_dismiss: move |()| {
@@ -98,7 +99,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        PromptFocus::end(PROMPT_INPUT_ID);
+                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                     }
                 },
                 on_dismiss: move |()| {
@@ -129,7 +130,7 @@ pub fn CommandComposerMenus(
                                 open_id,
                                 index: index as u32,
                             });
-                            PromptFocus::end(PROMPT_INPUT_ID);
+                            FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                             return;
                         }
                         index += 1;
@@ -140,7 +141,7 @@ pub fn CommandComposerMenus(
                         open_id,
                         index: project_count as u32,
                     });
-                    PromptFocus::end(PROMPT_INPUT_ID);
+                    FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                 },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
@@ -168,7 +169,7 @@ pub fn CommandComposerMenus(
                             open_id,
                             index: index as u32,
                         });
-                        PromptFocus::end(PROMPT_INPUT_ID);
+                        FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                     }
                 },
                 on_dismiss: move |()| {

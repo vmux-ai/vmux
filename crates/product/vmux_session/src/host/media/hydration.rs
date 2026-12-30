@@ -85,12 +85,9 @@ fn spawn_attachment_task(
             .any(|path| MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video));
     let video_server = if needs_video && let Ok(mut video_server) = video_servers.single_mut() {
         if video_server.state.is_none() {
-            match <(VideoServerHandle, vmux_ecs::AsyncTaskHandle)>::try_from(VideoServerStart(
-                runtime.clone(),
-            )) {
-                Ok((handle, task)) => {
+            match VideoServerHandle::try_from(VideoServerStart(runtime.clone())) {
+                Ok(handle) => {
                     video_server.state = Some(Ok(handle));
-                    video_server.task = Some(task);
                 }
                 Err(error) => {
                     video_server.state = Some(Err(error.to_string()));
@@ -155,7 +152,7 @@ fn submit_attachments(
                         return None;
                     }
                     let name = path.file_name()?.to_string_lossy().into_owned();
-                    let mime_type = AttachmentMedia(path).mime();
+                    let mime_type = String::from(AttachmentMedia(path));
                     Some(ChatAttachment {
                         path: path.to_string_lossy().into_owned(),
                         name,
@@ -170,18 +167,25 @@ fn submit_attachments(
                     if matches!(delivery, ChatAttachmentDelivery::Hydrated)
                         && MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video)
                     {
-                        let local = VideoSource::path(&path.to_string_lossy());
+                        let raw = path.to_string_lossy();
+                        let local = if let Some(relative) = raw.strip_prefix("~/")
+                            && let Some(home) = vmux_path::UserHome::current()
+                        {
+                            PathBuf::from(home).join(relative)
+                        } else {
+                            PathBuf::from(raw.as_ref())
+                        };
                         let Some(mut attachment) = read_attachment(&local) else {
                             continue;
                         };
                         let Some(server) = video_server.as_ref() else {
                             continue;
                         };
-                        let Ok(source) = server.open(&local) else {
+                        let Ok(source) = VideoSource::try_from((server, local.as_path())) else {
                             continue;
                         };
                         attachment.path = path.to_string_lossy().into_owned();
-                        attachment.media_url = source.url();
+                        attachment.media_url = source.to_string();
                         result.videos.insert(attachment.path.clone(), source);
                         result.attachments.push(attachment);
                         continue;
@@ -192,9 +196,10 @@ fn submit_attachments(
                                 if !attachment.mime_type.starts_with("image/") {
                                     return None;
                                 }
-                                attachment.preview_data_url =
-                                    AttachmentMedia(Path::new(&attachment.path))
-                                        .thumbnail_data_url(attachment.size);
+                                attachment.preview_data_url = String::from(AttachmentThumbnail {
+                                    path: Path::new(&attachment.path),
+                                    source_size: attachment.size,
+                                });
                                 (!attachment.preview_data_url.is_empty()).then_some(attachment)
                             })
                         }
@@ -326,19 +331,27 @@ impl From<HydrationPaths<'_>> for Vec<String> {
 #[derive(Clone, Copy)]
 pub(crate) struct AttachmentMedia<'a>(pub(crate) &'a Path);
 
-impl AttachmentMedia<'_> {
-    pub(crate) fn mime(self) -> String {
-        MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string()
+impl From<AttachmentMedia<'_>> for String {
+    fn from(media: AttachmentMedia<'_>) -> Self {
+        MediaKind::attachment_mime(&media.0.to_string_lossy()).to_string()
     }
+}
 
-    pub(crate) fn thumbnail_data_url(self, source_size: u64) -> String {
-        if source_size > crate::MediaThumbnail::SOURCE_LIMIT {
-            return String::new();
+#[derive(Clone, Copy)]
+pub(crate) struct AttachmentThumbnail<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) source_size: u64,
+}
+
+impl From<AttachmentThumbnail<'_>> for String {
+    fn from(input: AttachmentThumbnail<'_>) -> Self {
+        if input.source_size > crate::MediaThumbnail::SOURCE_LIMIT {
+            return Self::new();
         }
-        crate::MediaThumbnail::read(
-            self.0,
-            crate::MediaThumbnail::SOURCE_LIMIT,
-            crate::MediaThumbnail::MAX_EDGE,
-        )
+        Self::from(crate::MediaThumbnail::from(crate::MediaThumbnailFile {
+            path: input.path,
+            limit: crate::MediaThumbnail::SOURCE_LIMIT,
+            edge: crate::MediaThumbnail::MAX_EDGE,
+        }))
     }
 }

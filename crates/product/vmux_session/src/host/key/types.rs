@@ -47,10 +47,12 @@ impl From<(ChatListKind, &str, Vec<&str>)> for ActiveChatList {
     }
 }
 
-impl ActiveChatList {
-    pub(super) fn composer_menu(&self, index: usize) -> Option<ActiveComposerMenu> {
-        let kind = self.composer_menu?;
-        Some(ActiveComposerMenu {
+impl TryFrom<(&ActiveChatList, usize)> for ActiveComposerMenu {
+    type Error = ();
+
+    fn try_from((list, index): (&ActiveChatList, usize)) -> Result<Self, Self::Error> {
+        let kind = list.composer_menu.ok_or(())?;
+        Ok(Self {
             menu: Some(kind),
             index,
         })

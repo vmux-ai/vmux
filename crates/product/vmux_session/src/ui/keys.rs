@@ -10,33 +10,23 @@ use vmux_ui::hooks::{KeyClaim, send, use_key_claim};
 
 #[derive(Clone, Copy)]
 pub struct ChatKeys {
-    chat: Chat,
     pub(super) claim: KeyClaim,
+    pub on_prompt_keydown: Callback<KeyboardEvent>,
 }
 
 pub fn use_chat_keys(chat: Chat) -> ChatKeys {
-    let keys = ChatKeys {
-        chat,
-        claim: use_key_claim(Unclaimed::Types, move || {
-            let navigation_open = matches!(
-                (chat.opened_menu)(),
-                Some(ComposerMenuKind::Project | ComposerMenuKind::Branch)
-            );
-            if (chat.in_use)() && !navigation_open {
-                Vec::new()
-            } else {
-                chat.selector.read().key_context.clone()
-            }
-        }),
-    };
-    use_drop(move || {
-        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    let claim = use_key_claim(Unclaimed::Types, move || {
+        let navigation_open = matches!(
+            (chat.opened_menu)(),
+            Some(ComposerMenuKind::Project | ComposerMenuKind::Branch)
+        );
+        if (chat.in_use)() && !navigation_open {
+            Vec::new()
+        } else {
+            chat.selector.read().key_context.clone()
+        }
     });
-    keys
-}
-
-impl ChatKeys {
-    pub fn on_prompt_keydown(&self, event: KeyboardEvent) {
+    let on_prompt_keydown = use_callback(move |event: KeyboardEvent| {
         event.stop_propagation();
         let modifiers = event.modifiers();
         let submits = event.key() == Key::Enter
@@ -44,16 +34,15 @@ impl ChatKeys {
             && !modifiers.ctrl()
             && !modifiers.alt()
             && !modifiers.meta()
-            && (self.chat.opened_menu)().is_none()
-            && self.chat.selector.read().active.is_none();
+            && (chat.opened_menu)().is_none()
+            && chat.selector.read().active.is_none();
         if submits {
             event.prevent_default();
-            self.chat.submit.call(());
+            chat.submit.call(());
             return;
         }
-        if self.claim.resolves {
-            let chat = self.chat;
-            self.claim.on_keydown(&event, |stroke| {
+        if claim.resolves {
+            claim.on_keydown(&event, |stroke| {
                 let copies = stroke.mods.ctrl
                     && !stroke.mods.alt
                     && !stroke.mods.super_key
@@ -83,5 +72,12 @@ impl ChatKeys {
                 .is_none()
             });
         }
+    });
+    use_drop(move || {
+        let _ = send(&KeyContextRequest { keys: Vec::new() });
+    });
+    ChatKeys {
+        claim,
+        on_prompt_keydown,
     }
 }

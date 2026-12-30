@@ -183,7 +183,10 @@ pub fn PromptComposer(
                                                     return;
                                                 }
                                                 on_remove_attachment.call(remove_index as usize);
-                                                PromptFocus::end(input_id.clone());
+                                                FocusClaim::from(PromptFocus(
+                                                    input_id.clone().into(),
+                                                ))
+                                                .request();
                                             }
                                         },
                                         LineIconView { icon: LineIcon::X, class: "h-3 w-3".to_string() }
@@ -406,16 +409,14 @@ pub fn ComposerNotice(
     }
 }
 
-pub struct PromptFocus(Cow<'static, str>);
+pub struct PromptFocus(pub Cow<'static, str>);
 
-impl PromptFocus {
-    pub fn end(input_id: impl Into<Cow<'static, str>>) {
-        let target = Self(input_id.into());
-        FocusClaim {
+impl From<PromptFocus> for FocusClaim {
+    fn from(target: PromptFocus) -> Self {
+        Self {
             caret: Caret::ToEnd,
-            ..FocusClaim::new(target.0)
+            ..Self::new(target.0)
         }
-        .request();
     }
 }
 

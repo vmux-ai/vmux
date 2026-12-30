@@ -5,7 +5,7 @@ use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageReady;
 use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcripts};
 
-use super::super::group::ChatMessages;
+use super::super::group::{ChatMessages, ChatPageBefore};
 use super::HistorySet;
 use crate::event::{
     CHAT_HISTORY_MAX_PAGE_SIZE, CHAT_HISTORY_PAGE_SIZE, ChatHistoryMoreRequest, ChatViewport,
@@ -164,23 +164,21 @@ fn resolve_queries(
             let durations = turn_meta
                 .map(|meta| meta.durations.as_slice())
                 .unwrap_or(&[]);
-            let page = transcripts.read(query.session, |transcript| {
-                ChatMessages::new(
-                    &imported_messages,
-                    &transcript.messages,
-                    &transcript.created_at,
+            transcripts.read(query.session, |transcript| {
+                let messages = ChatMessages {
+                    imported: &imported_messages,
+                    live: &transcript.messages,
+                    message_times: &transcript.created_at,
                     durations,
-                    matches!(state, RunState::Streaming),
-                )
-                .with_event_ids(&transcript.event_ids)
-                .before(query.before as usize, query.limit as usize)
-            });
-            TranscriptPage {
-                items: page.items,
-                start: u32::try_from(page.start).unwrap_or(u32::MAX),
-                end: u32::try_from(page.end).unwrap_or(u32::MAX),
-                total: u32::try_from(page.total).unwrap_or(u32::MAX),
-            }
+                    running: matches!(state, RunState::Streaming),
+                    event_ids: &transcript.event_ids,
+                };
+                TranscriptPage::from(ChatPageBefore {
+                    messages: &messages,
+                    before: query.before as usize,
+                    limit: query.limit as usize,
+                })
+            })
         });
         commands
             .entity(entity)

@@ -19,9 +19,8 @@ mod tool;
 
 pub(super) struct ChatTurnProjection<'a>(pub(super) &'a mut ChatTurn);
 
-impl<'a> ChatTurnProjection<'a> {
-    pub(super) fn apply(turn: &'a mut ChatTurn) {
-        let this = Self(turn);
+impl From<ChatTurnProjection<'_>> for () {
+    fn from(this: ChatTurnProjection<'_>) {
         let turn = this.0;
         let mut copy_text = Vec::new();
         let mut active_subagents = 0u32;
@@ -56,13 +55,14 @@ impl<'a> ChatTurnProjection<'a> {
 
         let parents = ToolParents::from(turn.blocks.as_slice());
         turn.step_count = 0;
-        for (index, block) in turn.blocks.iter().enumerate() {
+        for (index, block) in parents.blocks.iter().enumerate() {
             if !matches!(block, ChatBlock::Text(_)) && parents.roots[index].is_none() {
                 turn.step_count = turn.step_count.saturating_add(1);
             }
         }
         let latest_tool = if turn.running {
-            turn.blocks
+            parents
+                .blocks
                 .iter()
                 .enumerate()
                 .rev()
@@ -73,9 +73,9 @@ impl<'a> ChatTurnProjection<'a> {
         } else {
             None
         };
-        let block_count = turn.blocks.len();
+        let block_count = parents.blocks.len();
         let mut rows = Vec::new();
-        for (index, block) in turn.blocks.iter().enumerate() {
+        for (index, block) in parents.blocks.iter().enumerate() {
             if parents.roots[index].is_some() {
                 continue;
             }
@@ -213,16 +213,15 @@ impl From<BlockActivity<'_>> for ChatActivityKind {
             ChatBlock::Thinking(_) => ChatActivityKind::Thinking,
             ChatBlock::ToolUse {
                 name, args, kind, ..
-            } => ToolClassification {
+            } => ChatActivityKind::from(ToolClassification {
                 kind: *kind,
                 name,
                 args,
-            }
-            .activity(),
+            }),
             ChatBlock::Subagent(_) => ChatActivityKind::Subagent,
             ChatBlock::Diff { path, .. } => {
-                if let Some(path) = LanguageIconPath::from_hint(path) {
-                    ChatActivityKind::Language(path)
+                if let Ok(path) = LanguageIconPath::try_from(path.as_str()) {
+                    ChatActivityKind::Language(String::from(path))
                 } else {
                     ChatActivityKind::Diff
                 }
@@ -235,13 +234,14 @@ impl From<BlockActivity<'_>> for ChatActivityKind {
     }
 }
 
-struct ToolParents {
+struct ToolParents<'a> {
+    blocks: &'a [ChatBlock],
     roots: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
 }
 
-impl From<&[ChatBlock]> for ToolParents {
-    fn from(blocks: &[ChatBlock]) -> Self {
+impl<'a> From<&'a [ChatBlock]> for ToolParents<'a> {
+    fn from(blocks: &'a [ChatBlock]) -> Self {
         let mut calls = HashMap::new();
         for (index, block) in blocks.iter().enumerate() {
             let call_id = match block {
@@ -308,7 +308,11 @@ impl From<&[ChatBlock]> for ToolParents {
             roots[index] = Some(parent);
             children[parent].push(index);
         }
-        Self { roots, children }
+        Self {
+            blocks,
+            roots,
+            children,
+        }
     }
 }
 

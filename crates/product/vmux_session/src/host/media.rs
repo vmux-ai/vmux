@@ -10,6 +10,8 @@ use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, Nat
 pub use attachments::AttachmentHydrationRequest;
 use attachments::AttachmentsPlugin;
 pub(crate) use hydration::AttachmentMedia;
+#[cfg(test)]
+use hydration::AttachmentThumbnail;
 use hydration::{ChatAttachmentDelivery, SpawnAttachmentTask};
 #[cfg(test)]
 use jobs::ClipboardTiff;

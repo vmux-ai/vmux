@@ -24,6 +24,7 @@ pub struct Transcript {
     pub(in super::super) note_scroll_input: Callback<()>,
     pub(in super::super) scroll_input: Callback<()>,
     pub(in super::super) jump_to_bottom: Callback<()>,
+    pub(in super::super) request_history: Callback<()>,
 }
 
 pub fn use_transcript(root: Signal<ChatUiState>, session: String) -> Transcript {
@@ -79,6 +80,20 @@ pub fn use_transcript(root: Signal<ChatUiState>, session: String) -> Transcript 
             last_top.set(0);
         }
     });
+    let request_history = use_callback(move |()| {
+        if *initial_follow.peek() {
+            return;
+        }
+        let unavailable = {
+            let root = root.peek();
+            root.transcript.loading
+                || root.transcript.loaded_start == 0 && !root.transcript.has_older
+        };
+        if unavailable {
+            return;
+        }
+        let _ = send(&ChatHistoryMoreRequest);
+    });
     Transcript {
         root,
         session,
@@ -96,22 +111,6 @@ pub fn use_transcript(root: Signal<ChatUiState>, session: String) -> Transcript 
         note_scroll_input,
         scroll_input,
         jump_to_bottom,
-    }
-}
-
-impl Transcript {
-    pub(in super::super) fn request_history(self) {
-        if *self.initial_follow.peek() {
-            return;
-        }
-        let unavailable = {
-            let root = self.root.peek();
-            root.transcript.loading
-                || root.transcript.loaded_start == 0 && !root.transcript.has_older
-        };
-        if unavailable {
-            return;
-        }
-        let _ = send(&ChatHistoryMoreRequest);
+        request_history,
     }
 }

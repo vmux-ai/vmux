@@ -30,32 +30,64 @@ impl TryFrom<(&str, bool, &str, usize, usize)> for PromptHistoryDirection {
     }
 }
 
-impl PromptHistoryDirection {
-    pub fn move_in(
-        self,
-        history: &[String],
-        cursor: Option<usize>,
-        scratch: &str,
-        current: &str,
-    ) -> (String, Option<usize>, String) {
-        if history.is_empty() {
-            return (current.to_string(), cursor, scratch.to_string());
+#[derive(Clone, Copy, Debug)]
+pub struct PromptRecall<'a> {
+    pub direction: PromptHistoryDirection,
+    pub history: &'a [String],
+    pub cursor: Option<usize>,
+    pub scratch: &'a str,
+    pub current: &'a str,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptRecallOutcome {
+    pub draft: String,
+    pub cursor: Option<usize>,
+    pub scratch: String,
+}
+
+impl From<PromptRecall<'_>> for PromptRecallOutcome {
+    fn from(input: PromptRecall<'_>) -> Self {
+        if input.history.is_empty() {
+            return Self {
+                draft: input.current.to_string(),
+                cursor: input.cursor,
+                scratch: input.scratch.to_string(),
+            };
         }
-        let clamped = cursor.map(|index| index.min(history.len().saturating_sub(1)));
-        match self {
-            Self::Older => {
-                let next = clamped.map_or(history.len() - 1, |index| index.saturating_sub(1));
-                let scratch = if clamped.is_none() { current } else { scratch };
-                (history[next].clone(), Some(next), scratch.to_string())
+        let clamped = input
+            .cursor
+            .map(|index| index.min(input.history.len().saturating_sub(1)));
+        match input.direction {
+            PromptHistoryDirection::Older => {
+                let next = clamped.map_or(input.history.len() - 1, |index| index.saturating_sub(1));
+                let scratch = if clamped.is_none() {
+                    input.current
+                } else {
+                    input.scratch
+                };
+                Self {
+                    draft: input.history[next].clone(),
+                    cursor: Some(next),
+                    scratch: scratch.to_string(),
+                }
             }
-            Self::Newer => match clamped {
-                Some(index) if index + 1 < history.len() => (
-                    history[index + 1].clone(),
-                    Some(index + 1),
-                    scratch.to_string(),
-                ),
-                Some(_) => (scratch.to_string(), None, scratch.to_string()),
-                None => (current.to_string(), None, scratch.to_string()),
+            PromptHistoryDirection::Newer => match clamped {
+                Some(index) if index + 1 < input.history.len() => Self {
+                    draft: input.history[index + 1].clone(),
+                    cursor: Some(index + 1),
+                    scratch: input.scratch.to_string(),
+                },
+                Some(_) => Self {
+                    draft: input.scratch.to_string(),
+                    cursor: None,
+                    scratch: input.scratch.to_string(),
+                },
+                None => Self {
+                    draft: input.current.to_string(),
+                    cursor: None,
+                    scratch: input.scratch.to_string(),
+                },
             },
         }
     }
@@ -100,25 +132,45 @@ mod tests {
     #[test]
     fn prompt_history_restores_unsent_scratch_after_newest_entry() {
         let history = vec!["first".to_string(), "second".to_string()];
-        let (value, cursor, scratch) =
-            PromptHistoryDirection::Older.move_in(&history, None, "", "unfinished");
+        let first = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Older,
+            history: &history,
+            cursor: None,
+            scratch: "",
+            current: "unfinished",
+        });
         assert_eq!(
-            (value.as_str(), cursor, scratch.as_str()),
+            (first.draft.as_str(), first.cursor, first.scratch.as_str()),
             ("second", Some(1), "unfinished")
         );
 
-        let (value, cursor, scratch) =
-            PromptHistoryDirection::Older.move_in(&history, cursor, &scratch, &value);
-        assert_eq!((value.as_str(), cursor), ("first", Some(0)));
+        let second = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Older,
+            history: &history,
+            cursor: first.cursor,
+            scratch: &first.scratch,
+            current: &first.draft,
+        });
+        assert_eq!((second.draft.as_str(), second.cursor), ("first", Some(0)));
 
-        let (value, cursor, scratch) =
-            PromptHistoryDirection::Newer.move_in(&history, cursor, &scratch, &value);
-        assert_eq!((value.as_str(), cursor), ("second", Some(1)));
+        let third = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Newer,
+            history: &history,
+            cursor: second.cursor,
+            scratch: &second.scratch,
+            current: &second.draft,
+        });
+        assert_eq!((third.draft.as_str(), third.cursor), ("second", Some(1)));
 
-        let (value, cursor, _) =
-            PromptHistoryDirection::Newer.move_in(&history, cursor, &scratch, &value);
+        let fourth = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Newer,
+            history: &history,
+            cursor: third.cursor,
+            scratch: &third.scratch,
+            current: &third.draft,
+        });
         assert_eq!(
-            (value.as_str(), cursor),
+            (fourth.draft.as_str(), fourth.cursor),
             ("unfinished", None),
             "walking back past the newest entry has to return what the reader had typed"
         );
@@ -132,30 +184,62 @@ mod tests {
             "third".to_string(),
             "fourth".to_string(),
         ];
-        let (_, cursor, scratch) =
-            PromptHistoryDirection::Older.move_in(&full, None, "", "unfinished");
-        assert_eq!(cursor, Some(3));
+        let initial = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Older,
+            history: &full,
+            cursor: None,
+            scratch: "",
+            current: "unfinished",
+        });
+        assert_eq!(initial.cursor, Some(3));
 
         let shorter = vec!["first".to_string(), "second".to_string()];
-        let (value, clamped, kept) =
-            PromptHistoryDirection::Older.move_in(&shorter, cursor, &scratch, "fourth");
+        let clamped = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Older,
+            history: &shorter,
+            cursor: initial.cursor,
+            scratch: &initial.scratch,
+            current: "fourth",
+        });
         assert_eq!(
-            (value.as_str(), clamped, kept.as_str()),
+            (
+                clamped.draft.as_str(),
+                clamped.cursor,
+                clamped.scratch.as_str()
+            ),
             ("first", Some(0), "unfinished")
         );
 
         let single = vec!["first".to_string()];
-        let (value, clamped, kept) =
-            PromptHistoryDirection::Older.move_in(&single, cursor, &scratch, "fourth");
+        let clamped = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Older,
+            history: &single,
+            cursor: initial.cursor,
+            scratch: &initial.scratch,
+            current: "fourth",
+        });
         assert_eq!(
-            (value.as_str(), clamped, kept.as_str()),
+            (
+                clamped.draft.as_str(),
+                clamped.cursor,
+                clamped.scratch.as_str()
+            ),
             ("first", Some(0), "unfinished")
         );
 
-        let (value, restored, kept) =
-            PromptHistoryDirection::Newer.move_in(&shorter, cursor, &scratch, "fourth");
+        let restored = PromptRecallOutcome::from(PromptRecall {
+            direction: PromptHistoryDirection::Newer,
+            history: &shorter,
+            cursor: initial.cursor,
+            scratch: &initial.scratch,
+            current: "fourth",
+        });
         assert_eq!(
-            (value.as_str(), restored, kept.as_str()),
+            (
+                restored.draft.as_str(),
+                restored.cursor,
+                restored.scratch.as_str()
+            ),
             ("unfinished", None, "unfinished")
         );
     }

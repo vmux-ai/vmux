@@ -9,22 +9,103 @@ use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::SubagentBlock;
 use vmux_api::session::{AssistantBlock, EventId, Message};
 
-pub(super) struct ChatItemPage {
-    pub items: Vec<ChatItem>,
-    pub start: usize,
-    pub end: usize,
-    pub total: usize,
-}
+use super::TranscriptPage;
 
+#[derive(Default)]
 pub(super) struct ChatMessages<'a> {
-    imported: &'a [Message],
-    live: &'a [Message],
-    message_times: &'a [u64],
-    durations: &'a [u32],
-    running: bool,
-    event_ids: &'a [EventId],
+    pub(super) imported: &'a [Message],
+    pub(super) live: &'a [Message],
+    pub(super) message_times: &'a [u64],
+    pub(super) durations: &'a [u32],
+    pub(super) running: bool,
+    pub(super) event_ids: &'a [EventId],
 }
 
+pub(super) struct TailWithPrompt<'a> {
+    pub(super) messages: &'a ChatMessages<'a>,
+    pub(super) limit: usize,
+}
+
+pub(super) struct ChatPageTail<'a> {
+    pub(super) messages: &'a ChatMessages<'a>,
+    pub(super) limit: usize,
+}
+
+pub(super) struct ChatPageBefore<'a> {
+    pub(super) messages: &'a ChatMessages<'a>,
+    pub(super) before: usize,
+    pub(super) limit: usize,
+}
+
+struct ChatPageSlice<'a> {
+    messages: &'a ChatMessages<'a>,
+    start: usize,
+    end: usize,
+    total: usize,
+}
+
+impl From<&ChatMessages<'_>> for usize {
+    fn from(messages: &ChatMessages<'_>) -> Self {
+        let mut count = 0usize;
+        let mut current_turn = false;
+        for message in messages.imported.iter().chain(messages.live) {
+            match message {
+                Message::User { text, attachments } => {
+                    if current_turn {
+                        count += 1;
+                    }
+                    let text = AgentPromptEnvelope::new(text).display().unwrap_or(text);
+                    if !text.trim().is_empty() || !attachments.is_empty() {
+                        count += 1;
+                    }
+                    current_turn = true;
+                }
+                Message::Assistant { .. } | Message::ToolResult { .. } => current_turn = true,
+            }
+        }
+        if current_turn {
+            count += 1;
+        }
+        count
+    }
+}
+
+impl From<TailWithPrompt<'_>> for TranscriptPage {
+    fn from(input: TailWithPrompt<'_>) -> Self {
+        let mut page = Self::from(ChatPageTail {
+            messages: input.messages,
+            limit: input.limit,
+        });
+        if page.start == 0 || !matches!(page.items.first(), Some(ChatItem::Turn(_))) {
+            return page;
+        }
+        let previous = Self::from(ChatPageBefore {
+            messages: input.messages,
+            before: page.start as usize,
+            limit: 1,
+        });
+        if matches!(previous.items.first(), Some(ChatItem::User { .. })) {
+            page.start = previous.start;
+            page.items.splice(0..0, previous.items);
+        }
+        page
+    }
+}
+
+impl From<ChatPageBefore<'_>> for TranscriptPage {
+    fn from(input: ChatPageBefore<'_>) -> Self {
+        let total = usize::from(input.messages);
+        let end = input.before.min(total);
+        Self::from(ChatPageSlice {
+            messages: input.messages,
+            start: end.saturating_sub(input.limit),
+            end,
+            total,
+        })
+    }
+}
+
+#[cfg(test)]
 impl<'a> ChatMessages<'a> {
     pub(super) fn new(
         imported: &'a [Message],
@@ -48,68 +129,46 @@ impl<'a> ChatMessages<'a> {
         self
     }
 
-    pub(super) fn item_count(&self) -> usize {
-        let mut count = 0usize;
-        let mut current_turn = false;
-        for message in self.imported.iter().chain(self.live) {
-            match message {
-                Message::User { text, attachments } => {
-                    if current_turn {
-                        count += 1;
-                    }
-                    let text = AgentPromptEnvelope::new(text).display().unwrap_or(text);
-                    if !text.trim().is_empty() || !attachments.is_empty() {
-                        count += 1;
-                    }
-                    current_turn = true;
-                }
-                Message::Assistant { .. } | Message::ToolResult { .. } => current_turn = true,
-            }
-        }
-        if current_turn {
-            count += 1;
-        }
-        count
+    pub(super) fn tail_with_prompt(&self, limit: usize) -> TranscriptPage {
+        TranscriptPage::from(TailWithPrompt {
+            messages: self,
+            limit,
+        })
     }
 
-    pub(super) fn tail_with_prompt(&self, limit: usize) -> ChatItemPage {
-        let mut page = ChatItemPage::from((self, limit));
-        if page.start == 0 || !matches!(page.items.first(), Some(ChatItem::Turn(_))) {
-            return page;
-        }
-        let previous = self.before(page.start, 1);
-        if matches!(previous.items.first(), Some(ChatItem::User { .. })) {
-            page.start = previous.start;
-            page.items.splice(0..0, previous.items);
-        }
-        page
+    pub(super) fn before(&self, before: usize, limit: usize) -> TranscriptPage {
+        TranscriptPage::from(ChatPageBefore {
+            messages: self,
+            before,
+            limit,
+        })
     }
 
-    pub(super) fn before(&self, before: usize, limit: usize) -> ChatItemPage {
-        let total = self.item_count();
-        let end = before.min(total);
-        ChatItemPage::from((
-            self,
-            PageRange::from((end.saturating_sub(limit), end, total)),
-        ))
-    }
-
-    #[cfg(test)]
     fn all(&self) -> Vec<ChatItem> {
-        ChatItemPage::from((self, PageRange::from((0, usize::MAX, self.item_count())))).items
+        let total = usize::from(self);
+        TranscriptPage::from(ChatPageSlice {
+            messages: self,
+            start: 0,
+            end: total,
+            total,
+        })
+        .items
     }
 
-    #[cfg(test)]
-    fn between(&self, start: usize, end: usize) -> ChatItemPage {
-        ChatItemPage::from((self, PageRange::from((start, end, self.item_count()))))
+    fn between(&self, start: usize, end: usize) -> TranscriptPage {
+        let total = usize::from(self);
+        TranscriptPage::from(ChatPageSlice {
+            messages: self,
+            start,
+            end,
+            total,
+        })
     }
 
-    #[cfg(test)]
     fn assistant(blocks: Vec<AssistantBlock>) -> Message {
         Message::Assistant { blocks }
     }
 
-    #[cfg(test)]
     fn tool(id: &str) -> AssistantBlock {
         AssistantBlock::ToolUse {
             call_id: id.into(),
@@ -120,7 +179,6 @@ impl<'a> ChatMessages<'a> {
         }
     }
 
-    #[cfg(test)]
     fn subagent(id: &str) -> AssistantBlock {
         AssistantBlock::Subagent(Box::new(SubagentBlock {
             call_id: id.into(),
@@ -141,22 +199,28 @@ impl<'a> ChatMessages<'a> {
     }
 }
 
-impl From<(&ChatMessages<'_>, usize)> for ChatItemPage {
-    fn from((messages, limit): (&ChatMessages<'_>, usize)) -> Self {
-        let total = messages.item_count();
-        Self::from((
-            messages,
-            PageRange::from((total.saturating_sub(limit), total, total)),
-        ))
+impl From<ChatPageTail<'_>> for TranscriptPage {
+    fn from(input: ChatPageTail<'_>) -> Self {
+        let total = usize::from(input.messages);
+        Self::from(ChatPageSlice {
+            messages: input.messages,
+            start: total.saturating_sub(input.limit),
+            end: total,
+            total,
+        })
     }
 }
 
-impl From<(&ChatMessages<'_>, PageRange)> for ChatItemPage {
-    fn from((messages, range): (&ChatMessages<'_>, PageRange)) -> Self {
+impl From<ChatPageSlice<'_>> for TranscriptPage {
+    fn from(slice: ChatPageSlice<'_>) -> Self {
+        let messages = slice.messages;
+        let total = slice.total;
+        let start = slice.start.min(total);
+        let end = slice.end.min(total).max(start);
         let mut builder = PageBuilder {
-            items: Vec::with_capacity(range.end.saturating_sub(range.start)),
-            start: range.start,
-            end: range.end,
+            items: Vec::with_capacity(end.saturating_sub(start)),
+            start,
+            end,
             item_index: 0,
             turn_ordinal: 0,
             durations: messages.durations,
@@ -186,33 +250,19 @@ impl From<(&ChatMessages<'_>, PageRange)> for ChatItemPage {
         );
         let mut items = Vec::from(builder);
         if messages.running
-            && range.end == range.total
+            && end == total
             && let Some(ChatItem::Turn(last)) = items.last_mut()
         {
             last.running = true;
             last.duration_secs = None;
-            super::projection::ChatTurnProjection::apply(last);
+            let () = super::projection::ChatTurnProjection(last).into();
         }
-        ChatItemPage {
+        Self {
             items,
-            start: range.start,
-            end: range.end,
-            total: range.total,
+            start: u32::try_from(start).unwrap_or(u32::MAX),
+            end: u32::try_from(end).unwrap_or(u32::MAX),
+            total: u32::try_from(total).unwrap_or(u32::MAX),
         }
-    }
-}
-
-struct PageRange {
-    start: usize,
-    end: usize,
-    total: usize,
-}
-
-impl From<(usize, usize, usize)> for PageRange {
-    fn from((start, end, total): (usize, usize, usize)) -> Self {
-        let start = start.min(total);
-        let end = end.min(total).max(start);
-        Self { start, end, total }
     }
 }
 
@@ -234,7 +284,7 @@ impl From<PageBuilder<'_>> for Vec<ChatItem> {
             && let Some(mut turn) = builder.current.take()
         {
             turn.duration_secs = builder.durations.get(builder.turn_ordinal).copied();
-            super::projection::ChatTurnProjection::apply(&mut turn);
+            let () = super::projection::ChatTurnProjection(&mut turn).into();
             builder.items.push(ChatItem::Turn(turn));
         }
         builder.items
@@ -249,7 +299,7 @@ impl<'b> Extend<(&'b Message, u64, &'b str)> for PageBuilder<'_> {
                     if self.current_exists {
                         if let Some(mut turn) = self.current.take() {
                             turn.duration_secs = self.durations.get(self.turn_ordinal).copied();
-                            super::projection::ChatTurnProjection::apply(&mut turn);
+                            let () = super::projection::ChatTurnProjection(&mut turn).into();
                             self.items.push(ChatItem::Turn(turn));
                         }
                         self.current_exists = false;

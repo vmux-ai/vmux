@@ -39,10 +39,10 @@ impl BevyPlugin for HistoryPlugin {
     }
 }
 
-pub(crate) struct HistoryDiff<'a>(pub(crate) &'a [Message]);
+pub(crate) struct HistoryMessageMatch<'a>(pub(crate) &'a Message, pub(crate) &'a Message);
 
-impl HistoryDiff<'_> {
-    pub(crate) fn same(left: &Message, right: &Message) -> bool {
+impl From<HistoryMessageMatch<'_>> for bool {
+    fn from(HistoryMessageMatch(left, right): HistoryMessageMatch<'_>) -> Self {
         match (left, right) {
             (
                 Message::User {
@@ -91,10 +91,17 @@ impl HistoryDiff<'_> {
             _ => left == right,
         }
     }
+}
 
-    pub(crate) fn unseen(self, incoming: Vec<Message>) -> Vec<Message> {
-        let [known, incoming] = [self.0, incoming.as_slice()].map(|messages| {
-            let mut units = Vec::new();
+pub(crate) struct HistoryDiff<'a> {
+    pub(crate) known: &'a [Message],
+    pub(crate) incoming: Vec<Message>,
+}
+
+impl From<HistoryDiff<'_>> for Vec<Message> {
+    fn from(diff: HistoryDiff<'_>) -> Self {
+        let [known, incoming] = [diff.known, diff.incoming.as_slice()].map(|messages| {
+            let mut units = Self::new();
             for message in messages {
                 match message {
                     Message::Assistant { blocks } => {
@@ -115,10 +122,12 @@ impl HistoryDiff<'_> {
         let mut prefix = vec![0usize; incoming.len()];
         for position in 1..incoming.len() {
             let mut matched = prefix[position - 1];
-            while matched > 0 && !Self::same(&incoming[position], &incoming[matched]) {
+            while matched > 0
+                && !bool::from(HistoryMessageMatch(&incoming[position], &incoming[matched]))
+            {
                 matched = prefix[matched - 1];
             }
-            if Self::same(&incoming[position], &incoming[matched]) {
+            if bool::from(HistoryMessageMatch(&incoming[position], &incoming[matched])) {
                 matched += 1;
             }
             prefix[position] = matched;
@@ -126,11 +135,14 @@ impl HistoryDiff<'_> {
         let mut overlap = 0usize;
         for message in &known {
             while overlap > 0
-                && (overlap == incoming.len() || !Self::same(message, &incoming[overlap]))
+                && (overlap == incoming.len()
+                    || !bool::from(HistoryMessageMatch(message, &incoming[overlap])))
             {
                 overlap = prefix[overlap - 1];
             }
-            if overlap < incoming.len() && Self::same(message, &incoming[overlap]) {
+            if overlap < incoming.len()
+                && bool::from(HistoryMessageMatch(message, &incoming[overlap]))
+            {
                 overlap += 1;
             }
         }

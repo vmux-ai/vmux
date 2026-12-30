@@ -8,32 +8,29 @@ pub(super) struct ChatPresentation<'a> {
     pub(super) transcript_empty: bool,
 }
 
-impl<'a> ChatPresentation<'a> {
-    pub(super) fn apply(snapshot: &'a mut ChatSnapshot, transcript_empty: bool) {
-        let this = Self {
-            snapshot,
-            transcript_empty,
-        };
-        this.snapshot.header_name = if this.snapshot.agent_name.is_empty() {
-            this.snapshot.agent_id.clone()
+impl From<ChatPresentation<'_>> for () {
+    fn from(input: ChatPresentation<'_>) {
+        input.snapshot.header_name = if input.snapshot.agent_name.is_empty() {
+            input.snapshot.agent_id.clone()
         } else {
-            this.snapshot.agent_name.clone()
+            input.snapshot.agent_name.clone()
         };
-        this.snapshot.page_title = String::from(PresentationTitle {
-            generated: &this.snapshot.conversation_title,
-            fallback: &this.snapshot.header_name,
+        input.snapshot.page_title = String::from(PresentationTitle {
+            generated: &input.snapshot.conversation_title,
+            fallback: &input.snapshot.header_name,
         });
         let accent = Accent::from((
-            this.snapshot.accent_color.as_str(),
-            this.snapshot.agent_id.as_str(),
+            input.snapshot.accent_color.as_str(),
+            input.snapshot.agent_id.as_str(),
         ));
-        this.snapshot.accent_color = accent.css;
-        this.snapshot.accent_rgb = accent.rgb;
-        this.snapshot.installing = this.snapshot.status == "installing";
-        this.snapshot.installing_splash = this.snapshot.installing && this.transcript_empty;
-        this.snapshot.streaming = matches!(this.snapshot.status.as_str(), "streaming" | "awaiting");
-        this.snapshot.choice_pending =
-            !this.snapshot.choice_options.is_empty() || this.snapshot.approval.is_some();
+        input.snapshot.accent_color = accent.css;
+        input.snapshot.accent_rgb = accent.rgb;
+        input.snapshot.installing = input.snapshot.status == "installing";
+        input.snapshot.installing_splash = input.snapshot.installing && input.transcript_empty;
+        input.snapshot.streaming =
+            matches!(input.snapshot.status.as_str(), "streaming" | "awaiting");
+        input.snapshot.choice_pending =
+            !input.snapshot.choice_options.is_empty() || input.snapshot.approval.is_some();
     }
 }
 
@@ -125,7 +122,11 @@ mod tests {
             ..Default::default()
         };
 
-        ChatPresentation::apply(&mut snapshot, true);
+        let () = ChatPresentation {
+            snapshot: &mut snapshot,
+            transcript_empty: true,
+        }
+        .into();
 
         assert_eq!(snapshot.header_name, "codex");
         assert_eq!(snapshot.page_title, "Refine model-generated summaries");

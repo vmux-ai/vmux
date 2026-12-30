@@ -14,7 +14,7 @@ use vmux_ecs::{OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_manifest::command::{
     CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPage, ContributedPromptUrl,
 };
-use vmux_manifest::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
+use vmux_manifest::manifest::{FeatureManifest, WorkflowExecution, WorkflowSurface};
 use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
 use vmux_transport::ServiceRequest;
 use vmux_ui::i18n;
@@ -80,46 +80,46 @@ fn spawn_active_projection(mut commands: Commands) {
     ));
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct WorkflowPrompt<'a>(pub(super) &'a AgentWorkflow);
+pub(super) struct WorkflowPrompt<'a, I> {
+    pub(super) manifests: I,
+    pub(super) raw: &'a str,
+}
 
-impl<'a> WorkflowPrompt<'a> {
-    pub(super) fn expand_slash(
-        manifests: impl Iterator<Item = &'a FeatureManifest>,
-        raw: &str,
-    ) -> Option<String> {
-        let trimmed = raw.trim();
-        let rest = trimmed.strip_prefix('/')?;
+impl<'a, I: Iterator<Item = &'a FeatureManifest>> TryFrom<WorkflowPrompt<'_, I>> for String {
+    type Error = ();
+
+    fn try_from(input: WorkflowPrompt<'_, I>) -> Result<Self, Self::Error> {
+        let trimmed = input.raw.trim();
+        let rest = trimmed.strip_prefix('/').ok_or(())?;
         let mut parts = rest.splitn(2, char::is_whitespace);
-        let slash = parts.next()?.trim();
+        let slash = parts.next().ok_or(())?.trim();
         if slash.is_empty() {
-            return None;
+            return Err(());
         }
         let extra = parts
             .next()
             .map(str::trim)
             .filter(|value| !value.is_empty());
-        for manifest in manifests {
+        for manifest in input.manifests {
             for workflow in &manifest.workflows {
                 if workflow.surfaces.contains(&WorkflowSurface::SlashCommand)
                     && workflow.slash.eq_ignore_ascii_case(slash)
                 {
-                    let this = Self(workflow);
-                    let mut prompt = this.0.prompt.clone();
-                    if !this.0.default_tools.is_empty() {
+                    let mut prompt = workflow.prompt.clone();
+                    if !workflow.default_tools.is_empty() {
                         prompt.push_str(&format!(
                             "\nPreferred tools: {}",
-                            this.0.default_tools.join(", ")
+                            workflow.default_tools.join(", ")
                         ));
                     }
                     if let Some(extra) = extra {
                         prompt.push_str(&format!("\nAdditional instructions: {extra}"));
                     }
-                    return Some(prompt);
+                    return Ok(prompt);
                 }
             }
         }
-        None
+        Err(())
     }
 }
 

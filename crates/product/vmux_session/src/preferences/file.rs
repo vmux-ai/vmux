@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 use std::fs::{File, TryLockError};
-#[cfg(test)]
-use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -39,48 +37,58 @@ impl FileJob {
     #[cfg(any(feature = "app", test))]
     const INTERACTIVE_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
     const ONBOARDING_MAX_BYTES: u64 = 256 * 1024;
+}
 
-    pub(crate) fn read(path: &FilePath, kind: Kind) -> Self {
+impl From<(&FilePath, Kind)> for FileJob {
+    fn from((path, kind): (&FilePath, Kind)) -> Self {
         Self {
             path: path.0.clone(),
             kind,
             update: None,
         }
     }
+}
 
-    pub(crate) fn write(path: &FilePath, kind: Kind, update: SectionUpdate) -> Self {
+impl From<(&FilePath, Kind, SectionUpdate)> for FileJob {
+    fn from((path, kind, update): (&FilePath, Kind, SectionUpdate)) -> Self {
         Self {
             path: path.0.clone(),
             kind,
             update: Some(update),
         }
     }
+}
 
-    pub(crate) fn execute_until(&self, deadline: Instant) -> Result<Content, String> {
-        self.execute_until_cancellable(deadline, &vmux_job::CancelToken::none())
+impl TryFrom<(&FileJob, Instant)> for Content {
+    type Error = String;
+
+    fn try_from((job, deadline): (&FileJob, Instant)) -> Result<Self, Self::Error> {
+        Self::try_from((job, deadline, &vmux_job::CancelToken::none()))
     }
+}
 
-    pub(crate) fn execute_until_cancellable(
-        &self,
-        deadline: Instant,
-        cancel: &vmux_job::CancelToken,
-    ) -> Result<Content, String> {
+impl TryFrom<(&FileJob, Instant, &vmux_job::CancelToken)> for Content {
+    type Error = String;
+
+    fn try_from(
+        (job, deadline, cancel): (&FileJob, Instant, &vmux_job::CancelToken),
+    ) -> Result<Self, Self::Error> {
         if cancel.is_canceled() {
             return Err("preference IO canceled before dispatch".to_string());
         }
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
-            path: &self.path,
-            deadline: deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
+            path: &job.path,
+            deadline: deadline.min(Clock::real().deadline(FileJob::LOCK_TIMEOUT)),
             cancel,
         })?;
         if cancel.is_canceled() {
             return Err("preference IO canceled before file access".to_string());
         }
-        if let Some(update) = &self.update {
+        if let Some(update) = &job.update {
             let (mut store, complete) =
                 <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
-                    canonical: self.path.clone(),
-                    strict_kind: Some(self.kind),
+                    canonical: job.path.clone(),
+                    strict_kind: Some(job.kind),
                 })?;
             if !complete {
                 return Err(
@@ -91,52 +99,66 @@ impl FileJob {
                 SectionUpdate::Models(models) => store.models = models.clone(),
                 SectionUpdate::Modes(modes) => store.modes = modes.clone(),
             }
-            AtomicFile::write_encoded(&self.path, &store, |store| Vec::<u8>::try_from(store))
+            AtomicFile::write_encoded(&job.path, &store, |store| Vec::<u8>::try_from(store))
                 .map_err(|error| error.to_string())?;
-            return Ok(Content::Written);
+            return Ok(Self::Written);
         }
         let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
-            canonical: self.path.clone(),
-            strict_kind: Some(self.kind),
+            canonical: job.path.clone(),
+            strict_kind: Some(job.kind),
         })?;
-        Ok(Content::from_store(self.kind, store))
+        Ok(Self::from((job.kind, store)))
     }
+}
 
-    #[cfg(any(feature = "app", test))]
-    pub(crate) fn load_onboarding(path: &Path) -> Result<StoredOnboarding, String> {
-        if path.parent().is_none() {
-            return Ok(StoredOnboarding::default());
+#[cfg(any(feature = "app", test))]
+pub(crate) struct OnboardingFile<'a>(pub(crate) &'a Path);
+
+#[cfg(any(feature = "app", test))]
+impl TryFrom<OnboardingFile<'_>> for StoredOnboarding {
+    type Error = String;
+
+    fn try_from(file: OnboardingFile<'_>) -> Result<Self, Self::Error> {
+        if file.0.parent().is_none() {
+            return Ok(Self::default());
         }
         let cancel = vmux_job::CancelToken::none();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
-            path,
-            deadline: Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            path: file.0,
+            deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
             cancel: &cancel,
         })?;
         let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
-            canonical: path.to_path_buf(),
+            canonical: file.0.to_path_buf(),
             strict_kind: None,
         })?;
         Ok(store.onboarding)
     }
+}
 
-    #[cfg(any(feature = "app", test))]
-    pub(crate) fn save_onboarding(
-        path: &Path,
-        onboarding: &StoredOnboarding,
-    ) -> Result<(), String> {
-        if path.parent().is_none() {
+#[cfg(any(feature = "app", test))]
+pub(crate) struct OnboardingSave<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) onboarding: &'a StoredOnboarding,
+}
+
+#[cfg(any(feature = "app", test))]
+impl TryFrom<OnboardingSave<'_>> for () {
+    type Error = String;
+
+    fn try_from(save: OnboardingSave<'_>) -> Result<Self, Self::Error> {
+        if save.path.parent().is_none() {
             return Err("session preferences file has no parent".into());
         }
         let cancel = vmux_job::CancelToken::none();
         let _guard = PreferenceLock::try_from(PreferenceLockRequest {
-            path,
-            deadline: Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            path: save.path,
+            deadline: Clock::real().deadline(FileJob::INTERACTIVE_LOCK_TIMEOUT),
             cancel: &cancel,
         })?;
         let (mut store, complete) =
             <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
-                canonical: path.to_path_buf(),
+                canonical: save.path.to_path_buf(),
                 strict_kind: None,
             })?;
         if !complete {
@@ -145,14 +167,9 @@ impl FileJob {
                     .into(),
             );
         }
-        store.onboarding = onboarding.clone();
-        AtomicFile::write_encoded(path, &store, |store| Vec::<u8>::try_from(store))
+        store.onboarding = save.onboarding.clone();
+        AtomicFile::write_encoded(save.path, &store, |store| Vec::<u8>::try_from(store))
             .map_err(|error| error.to_string())
-    }
-
-    #[cfg(test)]
-    fn read_bounded(path: &Path) -> io::Result<Vec<u8>> {
-        BoundedFile::read_regular(path, Self::ONBOARDING_MAX_BYTES)
     }
 }
 
@@ -197,10 +214,11 @@ fn submit_preference_io(
             entity,
             Lane::Short,
             move |cancel: vmux_job::CancelToken| {
-                PreferenceIoOutcome(Some(job.execute_until_cancellable(
+                PreferenceIoOutcome(Some(Content::try_from((
+                    &job,
                     Clock::real().deadline(FileJob::LOCK_TIMEOUT),
                     &cancel,
-                )))
+                ))))
             },
         ))
         .0
@@ -263,15 +281,19 @@ struct LegacySection<'a> {
     strict: bool,
 }
 
-impl LegacySection<'_> {
-    fn read<T: DeserializeOwned>(&self) -> Result<Option<Option<T>>, String> {
-        match BoundedFile::read_optional_decoded(self.path, self.max_bytes, |bytes| {
+struct LegacyValue<T>(Option<Option<T>>);
+
+impl<T: DeserializeOwned> TryFrom<LegacySection<'_>> for LegacyValue<T> {
+    type Error = String;
+
+    fn try_from(section: LegacySection<'_>) -> Result<Self, Self::Error> {
+        match BoundedFile::read_optional_decoded(section.path, section.max_bytes, |bytes| {
             serde_json::from_slice::<T>(bytes)
         }) {
-            Ok(Some(value)) => Ok(Some(Some(value))),
-            Ok(None) => Ok(None),
+            Ok(Some(value)) => Ok(Self(Some(Some(value)))),
+            Ok(None) => Ok(Self(None)),
             Err(error) => {
-                if self.strict {
+                if section.strict {
                     return Err(error.to_string());
                 }
                 let action = match error {
@@ -280,9 +302,9 @@ impl LegacySection<'_> {
                 };
                 tracing::warn!(
                     "failed to {action} {}: {error}; leaving untouched",
-                    self.path.display()
+                    section.path.display()
                 );
-                Ok(Some(None))
+                Ok(Self(Some(None)))
             }
         }
     }
@@ -312,24 +334,24 @@ impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
         let models_path = parent.join(LEGACY_MODELS_FILE);
         let modes_path = parent.join(LEGACY_MODES_FILE);
         let onboarding_path = parent.join(LEGACY_ONBOARDING_FILE);
-        let models = LegacySection {
+        let models = LegacyValue::<BTreeMap<String, StoredModel>>::try_from(LegacySection {
             path: &models_path,
             max_bytes: Content::MAX_BYTES as u64,
             strict: migration.strict_kind == Some(Kind::Models),
-        }
-        .read::<BTreeMap<String, StoredModel>>()?;
-        let modes = LegacySection {
+        })?
+        .0;
+        let modes = LegacyValue::<BTreeMap<String, StoredMode>>::try_from(LegacySection {
             path: &modes_path,
             max_bytes: Content::MAX_BYTES as u64,
             strict: migration.strict_kind == Some(Kind::Modes),
-        }
-        .read::<BTreeMap<String, StoredMode>>()?;
-        let onboarding = LegacySection {
+        })?
+        .0;
+        let onboarding = LegacyValue::<StoredOnboarding>::try_from(LegacySection {
             path: &onboarding_path,
             max_bytes: FileJob::ONBOARDING_MAX_BYTES,
             strict: false,
-        }
-        .read::<StoredOnboarding>()?;
+        })?
+        .0;
         if models.is_none() && modes.is_none() && onboarding.is_none() {
             return Ok((StoredSessionPreferences::default(), true));
         }
@@ -392,16 +414,19 @@ mod tests {
         let dir = vmux_test::TempDir::new("vmux-session-pref-file").unwrap();
         let regular = dir.path().join("session-preferences.ron");
         fs::write(&regular, b"(version: 1)\n").unwrap();
-        assert_eq!(FileJob::read_bounded(&regular).unwrap(), b"(version: 1)\n");
+        assert_eq!(
+            BoundedFile::read_regular(&regular, FileJob::ONBOARDING_MAX_BYTES).unwrap(),
+            b"(version: 1)\n"
+        );
 
         let link = dir.path().join("link.ron");
         symlink(&regular, &link).unwrap();
-        assert!(FileJob::read_bounded(&link).is_err());
+        assert!(BoundedFile::read_regular(&link, FileJob::ONBOARDING_MAX_BYTES).is_err());
 
         let fifo = dir.path().join("pipe.ron");
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        assert!(FileJob::read_bounded(&fifo).is_err());
+        assert!(BoundedFile::read_regular(&fifo, FileJob::ONBOARDING_MAX_BYTES).is_err());
 
         let oversized = dir.path().join("huge.ron");
         fs::write(
@@ -409,6 +434,6 @@ mod tests {
             vec![b'a'; FileJob::ONBOARDING_MAX_BYTES as usize + 1],
         )
         .unwrap();
-        assert!(FileJob::read_bounded(&oversized).is_err());
+        assert!(BoundedFile::read_regular(&oversized, FileJob::ONBOARDING_MAX_BYTES).is_err());
     }
 }

@@ -53,7 +53,7 @@ pub use runtime::SessionHostPlugin;
 pub use runtime::SessionHostPlugin as DomainPlugin;
 pub use session::{AgentConversationTitle, ApprovalCount, ApprovalProjectionSet, TitlePending};
 #[cfg(all(host, feature = "thumbnail"))]
-pub use thumbnail::MediaThumbnail;
+pub use thumbnail::{MediaThumbnail, MediaThumbnailFile};
 pub use title::ConversationTitle;
 pub use vmux_api::session::SessionId;
 

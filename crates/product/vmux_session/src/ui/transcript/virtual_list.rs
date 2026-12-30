@@ -157,7 +157,7 @@ pub(super) fn TranscriptTurnList(
             footer,
             on_range_change: move |range: VirtualRange| {
                 if can_load_older && range.start <= TRANSCRIPT_HISTORY_PRELOAD_TURNS {
-                    chat.transcript.request_history();
+                    chat.transcript.request_history.call(());
                 }
             },
             render_row: move |vrow: VirtualListRow| {
@@ -167,7 +167,7 @@ pub(super) fn TranscriptTurnList(
                 rsx! {
                     div { class: "pb-5",
                         Section {
-                            key: "{turn.key()}",
+                            key: "{turn.key}",
                             turn,
                             latest_index,
                             latest_turn: turn_count > 1 && vrow.index + 1 == turn_count,

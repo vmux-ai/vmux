@@ -465,7 +465,10 @@ fn media_thumbnail_is_small_png_data_url() {
     image.save(&path).unwrap();
     let source_size = fs::metadata(&path).unwrap().len();
 
-    let data_url = AttachmentMedia(&path).thumbnail_data_url(source_size);
+    let data_url = String::from(AttachmentThumbnail {
+        path: &path,
+        source_size,
+    });
 
     fs::remove_file(path).unwrap();
     let encoded = data_url.strip_prefix("data:image/png;base64,").unwrap();

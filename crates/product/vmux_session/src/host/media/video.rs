@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -27,7 +28,6 @@ struct RegisteredFile {
 #[derive(Component, Default)]
 pub(crate) struct VideoServer {
     pub(crate) state: Option<Result<VideoServerHandle, String>>,
-    pub(crate) task: Option<AsyncTaskHandle>,
 }
 
 impl Drop for VideoServer {
@@ -44,27 +44,19 @@ pub(crate) struct VideoServerHandle {
     port: u16,
     files: Arc<Mutex<HashMap<String, Weak<RegisteredFile>>>>,
     shutdown: Arc<AtomicBool>,
+    _task: Arc<AsyncTaskHandle>,
 }
 
 #[derive(Clone)]
 pub(crate) struct VideoServerStart(pub(crate) AsyncRuntime);
 
-impl Source {
-    pub(crate) fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/{}", self.0.port, self.0.token)
-    }
-
-    pub(crate) fn path(path: &str) -> PathBuf {
-        if let Some(relative) = path.strip_prefix("~/")
-            && let Some(home) = vmux_path::UserHome::current()
-        {
-            return PathBuf::from(home).join(relative);
-        }
-        PathBuf::from(path)
+impl fmt::Display for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "http://127.0.0.1:{}/{}", self.0.port, self.0.token)
     }
 }
 
-impl TryFrom<VideoServerStart> for (VideoServerHandle, AsyncTaskHandle) {
+impl TryFrom<VideoServerStart> for VideoServerHandle {
     type Error = io::Error;
 
     fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
@@ -117,14 +109,12 @@ impl TryFrom<VideoServerStart> for (VideoServerHandle, AsyncTaskHandle) {
             drop(worker_runtime);
         });
         let task = AsyncTaskHandle::from(join);
-        Ok((
-            VideoServerHandle {
-                port,
-                files,
-                shutdown,
-            },
-            task,
-        ))
+        Ok(Self {
+            port,
+            files,
+            shutdown,
+            _task: Arc::new(task),
+        })
     }
 }
 
@@ -154,10 +144,15 @@ impl TryFrom<(u16, &Path)> for Source {
     }
 }
 
-impl VideoServerHandle {
-    pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
-        let source = Source::try_from((self.port, path))?;
-        let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
+impl TryFrom<(&VideoServerHandle, &Path)> for Source {
+    type Error = io::Error;
+
+    fn try_from((handle, path): (&VideoServerHandle, &Path)) -> io::Result<Self> {
+        let source = Self::try_from((handle.port, path))?;
+        let mut files = handle
+            .files
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         files.retain(|_, file| file.strong_count() != 0);
         files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
         Ok(source)
@@ -345,7 +340,7 @@ mod tests {
 
     impl Client {
         fn new(source: &Source) -> Self {
-            Self(url::Url::parse(&source.url()).unwrap())
+            Self(url::Url::parse(&source.to_string()).unwrap())
         }
 
         fn request(&self, method: &str, range: &str) -> String {
@@ -375,13 +370,11 @@ mod tests {
         let path = directory.path().join("clip.mov");
         fs::write(&path, b"0123456789").unwrap();
         let runtime = AsyncRuntime::new();
-        let (handle, task) =
-            <(VideoServerHandle, AsyncTaskHandle)>::try_from(VideoServerStart(runtime)).unwrap();
+        let handle = VideoServerHandle::try_from(VideoServerStart(runtime)).unwrap();
         let server = VideoServer {
             state: Some(Ok(handle.clone())),
-            task: Some(task),
         };
-        let source = handle.open(&path).unwrap();
+        let source = Source::try_from((&handle, path.as_path())).unwrap();
         let client = Client::new(&source);
         let partial = client.request("GET", "Range: bytes=3-6\r\n");
         assert!(partial.starts_with("HTTP/1.1 206"));

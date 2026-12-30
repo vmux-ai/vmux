@@ -2,9 +2,9 @@ use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
 use vmux_api::chat::{ChatActivityKind, ChatToolKind};
 use vmux_ui::file_icon::{FileIcon, FilePath, TypeIcon};
-use vmux_ui::icon::{BuiltinIconView, LineIconView};
+use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use crate::activity::{ActivityIcon, ToolPresentation};
+use crate::activity::ActivityIcon;
 
 #[component]
 pub(super) fn ActivityIconView(kind: ActivityIcon) -> Element {
@@ -18,7 +18,7 @@ pub(super) fn ActivityIconView(kind: ActivityIcon) -> Element {
     };
     rsx! {
         span { class: "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center {tone}", aria_hidden: "true",
-            if let Some(icon) = kind.line_icon() {
+            if let Ok(icon) = LineIcon::try_from(&kind) {
                 LineIconView { icon, class: "h-3.5 w-3.5" }
             }
         }
@@ -43,7 +43,11 @@ pub(super) fn ToolActivityIcon(
     kind: ChatToolKind,
     shell: Option<BuiltinIcon>,
 ) -> Element {
-    if ToolPresentation::is_sleep(&name) {
+    if name
+        .rsplit(['.', ':', '_', ' '])
+        .next()
+        .is_some_and(|part| part.eq_ignore_ascii_case("sleep"))
+    {
         return rsx! { ActivityIconView { kind: ActivityIcon::Awaiting } };
     }
     if kind == ChatToolKind::Command {

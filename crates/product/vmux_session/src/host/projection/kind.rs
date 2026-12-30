@@ -27,7 +27,7 @@ impl From<ToolDescriptor<'_>> for ChatToolKind {
             || lower.contains("open_file")
             || lower.contains("open file")
         {
-            if ToolArgumentPaths(descriptor.args).reads_skill() {
+            if bool::from(ToolArgumentPaths(descriptor.args)) {
                 Self::ReadSkill
             } else {
                 Self::ReadFile

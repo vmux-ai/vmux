@@ -84,12 +84,12 @@ pub(super) fn CommandMenu(chat: Chat) -> Element {
 pub(super) fn ResumeMenu(chat: Chat) -> Element {
     let resume = chat.resume.read().clone();
     let state = (chat.selector.read().active == Some(ChatListKind::Session)).then(|| {
-        ResumeMenuState::resolve(
+        ResumeMenuState::from((
             resume.active,
             resume.loading,
-            &resume.query,
+            resume.query.as_str(),
             resume.rows.len(),
-        )
+        ))
     });
     let note = match state {
         Some(ResumeMenuState::Loading) => Some(translate("agent-loading-sessions")),

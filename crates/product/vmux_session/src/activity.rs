@@ -6,14 +6,6 @@ pub struct ToolPresentation {
     pub label: String,
 }
 
-impl ToolPresentation {
-    pub(super) fn is_sleep(name: &str) -> bool {
-        name.rsplit(['.', ':', '_', ' '])
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("sleep"))
-    }
-}
-
 impl From<&[ExploreStep]> for ToolPresentation {
     fn from(steps: &[ExploreStep]) -> Self {
         let mut kind = ChatToolKind::ReadFile;
@@ -29,7 +21,11 @@ impl From<&[ExploreStep]> for ToolPresentation {
 
 impl From<(ChatToolKind, &str)> for ToolPresentation {
     fn from((kind, fallback): (ChatToolKind, &str)) -> Self {
-        if Self::is_sleep(fallback) {
+        if fallback
+            .rsplit(['.', ':', '_', ' '])
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("sleep"))
+        {
             return Self {
                 label: translate("agent-tool-slept"),
             };
@@ -94,33 +90,35 @@ pub enum ActivityIcon {
     Reconnect,
 }
 
-impl ActivityIcon {
-    pub fn line_icon(&self) -> Option<LineIcon> {
-        let icon = match self {
-            Self::Language(_) => return None,
-            Self::Thinking => LineIcon::Brain,
-            Self::Writing | Self::WriteFile => LineIcon::Pencil,
-            Self::Installing => LineIcon::Package,
-            Self::Awaiting => LineIcon::Clock,
-            Self::ReadFile => LineIcon::BookOpen,
-            Self::Layout => LineIcon::Layout,
-            Self::Worktree => LineIcon::GitBranch,
-            Self::Search => LineIcon::Search,
-            Self::Image => LineIcon::Image,
-            Self::Screenshot => LineIcon::Camera,
-            Self::OpenPage => LineIcon::ExternalLink,
-            Self::Command => LineIcon::Terminal,
-            Self::Browser => LineIcon::Globe,
-            Self::Guardian => LineIcon::ShieldCheck,
-            Self::Subagent => LineIcon::Users,
-            Self::Tool => LineIcon::Wrench,
-            Self::Output => LineIcon::FileOutput,
-            Self::Error => LineIcon::AlertCircle,
-            Self::Plan => LineIcon::Notebook,
-            Self::Diff => LineIcon::File,
-            Self::Reconnect => LineIcon::Wifi,
+impl TryFrom<&ActivityIcon> for LineIcon {
+    type Error = ();
+
+    fn try_from(activity: &ActivityIcon) -> Result<Self, Self::Error> {
+        let icon = match activity {
+            ActivityIcon::Language(_) => return Err(()),
+            ActivityIcon::Thinking => Self::Brain,
+            ActivityIcon::Writing | ActivityIcon::WriteFile => Self::Pencil,
+            ActivityIcon::Installing => Self::Package,
+            ActivityIcon::Awaiting => Self::Clock,
+            ActivityIcon::ReadFile => Self::BookOpen,
+            ActivityIcon::Layout => Self::Layout,
+            ActivityIcon::Worktree => Self::GitBranch,
+            ActivityIcon::Search => Self::Search,
+            ActivityIcon::Image => Self::Image,
+            ActivityIcon::Screenshot => Self::Camera,
+            ActivityIcon::OpenPage => Self::ExternalLink,
+            ActivityIcon::Command => Self::Terminal,
+            ActivityIcon::Browser => Self::Globe,
+            ActivityIcon::Guardian => Self::ShieldCheck,
+            ActivityIcon::Subagent => Self::Users,
+            ActivityIcon::Tool => Self::Wrench,
+            ActivityIcon::Output => Self::FileOutput,
+            ActivityIcon::Error => Self::AlertCircle,
+            ActivityIcon::Plan => Self::Notebook,
+            ActivityIcon::Diff => Self::File,
+            ActivityIcon::Reconnect => Self::Wifi,
         };
-        Some(icon)
+        Ok(icon)
     }
 }
 

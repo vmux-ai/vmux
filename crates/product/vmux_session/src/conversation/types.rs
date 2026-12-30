@@ -15,7 +15,7 @@ use vmux_ecs::Order;
 use vmux_store::Save;
 
 use super::index::EventIndex;
-use crate::history::{FileFacts, HistoryDiff, Page, Read};
+use crate::history::{FileFacts, HistoryMessageMatch, Page, Read};
 
 pub(super) struct EventSlots<'a>(pub(super) &'a Message);
 
@@ -85,7 +85,7 @@ impl From<(&Message, Option<usize>, &Message, Option<usize>)> for SameEventUnit 
                     == serde_json::from_str::<serde_json::Value>(right_args).ok()
                     && serde_json::from_str::<serde_json::Value>(left_args).is_ok()
             }
-            (_, None, _, None) => HistoryDiff::same(current, message),
+            (_, None, _, None) => bool::from(HistoryMessageMatch(current, message)),
             _ => false,
         };
         Self(same)

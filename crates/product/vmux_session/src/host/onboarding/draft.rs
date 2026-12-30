@@ -9,7 +9,7 @@ use vmux_ui::i18n;
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
 use crate::preferences::codec::{StoredOnboarding, StoredSetupReply};
-use crate::preferences::file::FileJob;
+use crate::preferences::file::{OnboardingFile, OnboardingSave};
 
 pub(super) struct DraftPlugin;
 
@@ -128,7 +128,7 @@ fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
                 .0
                 .profile()
                 .join("session-preferences.ron");
-            match FileJob::load_onboarding(&path) {
+            match StoredOnboarding::try_from(OnboardingFile(&path)) {
                 Ok(stored) => Draft::from(stored),
                 Err(error) => {
                     tracing::warn!("agent setup could not be loaded: {error}");
@@ -177,14 +177,15 @@ fn save(If(profile): If<Single<ActiveProfileQuery>>, If(draft): If<Single<&mut D
         return;
     }
     let stored = StoredOnboarding::from(&*draft);
-    let result = FileJob::save_onboarding(
-        &profile
-            .directories
-            .0
-            .profile()
-            .join("session-preferences.ron"),
-        &stored,
-    );
+    let path = profile
+        .directories
+        .0
+        .profile()
+        .join("session-preferences.ron");
+    let result = <()>::try_from(OnboardingSave {
+        path: &path,
+        onboarding: &stored,
+    });
     match result {
         Ok(()) => draft.dirty = false,
         Err(error) => tracing::warn!("agent setup could not be saved: {error}"),

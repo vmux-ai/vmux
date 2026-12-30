@@ -74,7 +74,7 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
             ContextMenuContent {
                 if !archived {
                     ContextMenuItem {
-                        on_select: move |_: String| mutations.archive(vec![archive.clone()]),
+                        on_select: move |_: String| mutations.archive.call(vec![archive.clone()]),
                         LineIconView { icon: LineIcon::Archive, class: "mr-2 size-3.5" }
                         {translate("common-archive")}
                     }
@@ -162,13 +162,13 @@ pub(super) fn SessionGroupMenuItems(
         if !targets.is_empty() {
             SessionGroupMenuItem { context, icon: LineIcon::Archive,
                 label: translate("sessions-archive-all"),
-                on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.archive(targets.clone()); },
+                on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.archive.call(targets.clone()); },
             }
         }
         if !restorable.is_empty() {
             SessionGroupMenuItem { context, icon: LineIcon::RotateCcw,
                 label: translate("common-restore"),
-                on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.restore(restorable.clone()); },
+                on_select: move |_| { if let Some(close) = on_close { close.call(()); } mutations.restore.call(restorable.clone()); },
             }
         }
         SessionGroupMenuItem { context,

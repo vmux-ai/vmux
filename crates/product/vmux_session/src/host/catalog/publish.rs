@@ -55,13 +55,12 @@ impl From<ScopeProjection<'_>> for SessionScopeUiState {
                 visible.push(session.clone());
             }
         }
-        let groups = super::super::manager::ManagerFilterOps::inbox(
-            &super::super::manager::ManagerFilterOps::from_catalog(
-                &input.catalog.stages,
-                &visible,
-                "",
-            ),
-        );
+        let catalog_groups = Vec::from(super::super::manager::CatalogGroups {
+            stages: &input.catalog.stages,
+            sessions: &visible,
+            search: "",
+        });
+        let groups = Vec::from(super::super::manager::InboxGroups(&catalog_groups));
         let visible_count = groups.iter().map(|group| group.sessions.len()).sum();
         Self {
             sessions,

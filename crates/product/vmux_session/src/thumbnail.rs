@@ -11,23 +11,36 @@ pub enum MediaThumbnail {
     Encoded(String),
 }
 
+pub struct MediaThumbnailFile<'a> {
+    pub path: &'a Path,
+    pub limit: u64,
+    pub edge: u32,
+}
+
 impl MediaThumbnail {
     pub const SOURCE_LIMIT: u64 = 25 * 1024 * 1024;
     pub const TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
     pub const MAX_EDGE: u32 = 512;
+}
 
-    pub fn read(path: &Path, limit: u64, edge: u32) -> String {
-        let Some(mime) = MediaKind::image_mime(&path.to_string_lossy()) else {
-            return String::new();
+impl From<MediaThumbnail> for String {
+    fn from(MediaThumbnail::Encoded(encoded): MediaThumbnail) -> Self {
+        encoded
+    }
+}
+
+impl From<MediaThumbnailFile<'_>> for MediaThumbnail {
+    fn from(input: MediaThumbnailFile<'_>) -> Self {
+        let Some(mime) = MediaKind::image_mime(&input.path.to_string_lossy()) else {
+            return Self::Encoded(String::new());
         };
         if mime == "image/svg+xml" || mime == "image/avif" {
-            return String::new();
+            return Self::Encoded(String::new());
         }
-        let Ok(RegularReadFile((file, _))) = RegularReadFile::try_from(path) else {
-            return String::new();
+        let Ok(RegularReadFile((file, _))) = RegularReadFile::try_from(input.path) else {
+            return Self::Encoded(String::new());
         };
-        let Self::Encoded(encoded) = Self::from((file, limit, edge));
-        encoded
+        Self::from((file, input.limit, input.edge))
     }
 }
 
@@ -107,11 +120,11 @@ mod tests {
         let file = File::create(&path).unwrap();
         file.set_len(MediaThumbnail::SOURCE_LIMIT + 4096).unwrap();
 
-        let encoded = MediaThumbnail::read(
-            &path,
-            MediaThumbnail::SOURCE_LIMIT,
-            MediaThumbnail::MAX_EDGE,
-        );
+        let encoded = String::from(MediaThumbnail::from(MediaThumbnailFile {
+            path: &path,
+            limit: MediaThumbnail::SOURCE_LIMIT,
+            edge: MediaThumbnail::MAX_EDGE,
+        }));
         assert!(encoded.is_empty());
     }
 
@@ -123,11 +136,11 @@ mod tests {
         let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
         assert!(
-            MediaThumbnail::read(
-                &fifo,
-                MediaThumbnail::SOURCE_LIMIT,
-                MediaThumbnail::MAX_EDGE
-            )
+            String::from(MediaThumbnail::from(MediaThumbnailFile {
+                path: &fifo,
+                limit: MediaThumbnail::SOURCE_LIMIT,
+                edge: MediaThumbnail::MAX_EDGE,
+            }))
             .is_empty()
         );
     }

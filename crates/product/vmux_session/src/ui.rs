@@ -12,6 +12,7 @@ use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::empty_state::SkeletonRows;
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::dom::DomSelection;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{UiStateBinding, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
@@ -190,7 +191,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                         if handled {
                             event.prevent_default();
                             chat.edit_draft.call(updated);
-                            PromptFocus::end(PROMPT_INPUT_ID);
+                            FocusClaim::from(PromptFocus(PROMPT_INPUT_ID.into())).request();
                         }
                     }
                 }

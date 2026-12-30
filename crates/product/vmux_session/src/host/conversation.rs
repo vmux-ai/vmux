@@ -1,4 +1,5 @@
-use super::group::{ChatItemPage, ChatMessages};
+use super::TranscriptPage;
+use super::group::{ChatMessages, ChatPageTail};
 use super::presentation::ChatPresentation;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -242,10 +243,16 @@ fn project_transcript(
         });
         timestamps.push(0);
     }
-    let mut items = ChatItemPage::from((
-        &ChatMessages::new(&[], &messages, &timestamps, &[], running),
-        usize::MAX,
-    ))
+    let grouped = ChatMessages {
+        live: &messages,
+        message_times: &timestamps,
+        running,
+        ..ChatMessages::default()
+    };
+    let mut items = TranscriptPage::from(ChatPageTail {
+        messages: &grouped,
+        limit: usize::MAX,
+    })
     .items;
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {
@@ -354,7 +361,11 @@ fn project_snapshot(
         accent_color: AvatarSpec::agent_color(&agent_id),
         ..ChatSnapshot::default()
     };
-    ChatPresentation::apply(&mut next, transcript.state.items.is_empty());
+    let () = ChatPresentation {
+        snapshot: &mut next,
+        transcript_empty: transcript.state.items.is_empty(),
+    }
+    .into();
     snapshot.0 = next;
 }
 
