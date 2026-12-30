@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use vmux_api::extension::{ExtPinRequest, ExtToggleRequest};
 use vmux_app::extension::snapshot::{ExtEntry, Index};
 use vmux_app::extension::{
-    CatalogSnapshot, ExtensionPlugin, Pin, Root, Scope, Seed, Toggle, WriteCompleted,
+    CatalogSnapshot, ExtensionPlugin, PinBundle, Root, Scope, Seed, ToggleBundle, WriteCompleted,
     WriteTaskRequest,
 };
 use vmux_app::prelude::*;
@@ -134,7 +134,7 @@ fn handle_toggle(
     };
     let ticket = scope.0.clone();
     let event = trigger.event();
-    commands.spawn(Toggle::bundle(
+    commands.spawn(ToggleBundle::from((
         ticket,
         "personal".into(),
         ExtToggleRequest {
@@ -142,7 +142,7 @@ fn handle_toggle(
             enabled: event.enabled,
             approve_permissions: event.approve_permissions,
         },
-    ));
+    )));
 }
 
 fn handle_pin(
@@ -155,14 +155,14 @@ fn handle_pin(
     };
     let ticket = scope.0.clone();
     let event = trigger.event();
-    commands.spawn(Pin::bundle(
+    commands.spawn(PinBundle::from((
         ticket,
         "personal".into(),
         ExtPinRequest {
             id: event.id.clone(),
             pinned: event.pinned,
         },
-    ));
+    )));
 }
 
 // Immediately acknowledges catalog write requests in this in-memory demo.
@@ -198,8 +198,16 @@ fn publish_catalog(
             id: entry.id.clone(),
             name: entry.name.clone(),
             version: entry.version.clone(),
-            enabled: entry.enabled_for("personal"),
-            pinned: entry.pinned_for("personal"),
+            enabled: entry
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false),
+            pinned: entry
+                .profile_pinned
+                .get("personal")
+                .copied()
+                .unwrap_or(false),
         })
         .collect();
     writer.sync_all(pages, &ExtensionsUiState { extensions: rows });

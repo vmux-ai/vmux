@@ -3,7 +3,7 @@ pub use host::plugin::ServicePlugin;
 #[cfg(feature = "host")]
 pub use host::{
     AccountRelayCredential, AccountRelayCredentialIo, AuthorizationOutcome, AuthorizedDevice,
-    DaemonBinary, DaemonIdentity, DeviceId, LaunchAgent, RemoteAuthorizationStore,
+    DaemonBinary, DaemonIdentity, DeviceId, LaunchAgent, PlistXmlFn, RemoteAuthorizationStore,
     RemoteAuthorizationStoreIo, RemoteExposure, RemoteExposureIo, RemotePaths, RuntimeHandoff,
     ServiceCliPlugin, ServicePaths, bundle, cleanup, cli, pairing, plugin, registry, runner,
     server, supervisor,

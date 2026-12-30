@@ -5,7 +5,7 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::extension::ExtensionPlugin;
 use vmux_app::extension::snapshot::{ExtEntry, Index};
 use vmux_app::extension::{
-    CatalogSnapshot, Root, Scope, Seed, Toggle, WriteCompleted, WriteTaskRequest,
+    CatalogSnapshot, Root, Scope, Seed, ToggleBundle, WriteCompleted, WriteTaskRequest,
 };
 use vmux_app::job::JobsPlugin;
 
@@ -30,7 +30,7 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
         .id();
     app.update();
     let ticket = app.world().get::<Scope>(root).unwrap().0.clone();
-    app.world_mut().spawn(Toggle::bundle(
+    app.world_mut().spawn(ToggleBundle::from((
         ticket,
         "work".into(),
         ExtToggleRequest {
@@ -38,7 +38,7 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
             enabled: true,
             approve_permissions: true,
         },
-    ));
+    )));
     app.update();
     let write = app
         .world_mut()
@@ -54,7 +54,10 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
             .as_ref()
             .unwrap()
             .entries[0]
-            .enabled_for("work")
+            .profile_enabled
+            .get("work")
+            .copied()
+            .unwrap_or(false)
     );
     app.world_mut().write_message(WriteCompleted {
         ticket: write.ticket,
@@ -70,12 +73,35 @@ fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after
         .index
         .as_ref()
         .unwrap();
-    assert!(snapshot.entries[0].enabled_for("work"));
-    assert!(!snapshot.entries[0].enabled_for("personal"));
-    assert_eq!(snapshot.entries[0].grants_for("work").permissions, ["tabs"]);
     assert!(
         snapshot.entries[0]
-            .grants_for("personal")
+            .profile_enabled
+            .get("work")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(
+        !snapshot.entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert_eq!(
+        snapshot.entries[0]
+            .approved_grants
+            .get("work")
+            .cloned()
+            .unwrap_or_default()
+            .permissions,
+        ["tabs"]
+    );
+    assert!(
+        snapshot.entries[0]
+            .approved_grants
+            .get("personal")
+            .cloned()
+            .unwrap_or_default()
             .permissions
             .is_empty()
     );
