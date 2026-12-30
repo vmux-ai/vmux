@@ -37,18 +37,22 @@ pub(super) struct GitHubCli {
     config_dir: PathBuf,
 }
 
-impl VaultRepositoryPath {
-    pub(crate) fn at(root: &Path) -> Self {
+impl From<&Path> for VaultRepositoryPath {
+    fn from(root: &Path) -> Self {
         Self {
             root: root.to_path_buf(),
         }
     }
+}
 
-    pub(crate) fn ensure(&self) -> Result<(), String> {
-        fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
-        if !self.root.join(".git").is_dir() {
+impl TryFrom<VaultRepositoryPath> for () {
+    type Error = String;
+
+    fn try_from(vault: VaultRepositoryPath) -> Result<Self, String> {
+        fs::create_dir_all(&vault.root).map_err(|error| error.to_string())?;
+        if !vault.root.join(".git").is_dir() {
             String::try_from(GitRepository {
-                root: self.root.clone(),
+                root: vault.root,
                 args: vec!["init".into(), "-b".into(), "main".into()],
             })?;
         }
@@ -122,7 +126,7 @@ impl
             files,
             previous,
         })?;
-        Ok(Self::at(&vault.root))
+        Ok(Self::from(vault.root.as_path()))
     }
 }
 
@@ -220,7 +224,7 @@ impl TryFrom<EncryptedWorktree<'_>> for () {
             {
                 return Err("invalid Vault Recovery Key recipients".to_string());
             }
-            let _ = Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(worktree.0))?;
+            let _ = Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::from(worktree.0))?;
         }
         Ok(())
     }

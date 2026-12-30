@@ -145,11 +145,23 @@ impl From<(&TextBuffer, Selection)> for CaretCursorPos {
     }
 }
 
+impl From<&EditCoreReadOnlyItem<'_, '_>> for CaretCursorPos {
+    fn from(core: &EditCoreReadOnlyItem<'_, '_>) -> Self {
+        Self::from((core.buffer, PrimarySelection::from(core.carets).0))
+    }
+}
+
+impl From<&EditCoreItem<'_, '_>> for CaretCursorPos {
+    fn from(core: &EditCoreItem<'_, '_>) -> Self {
+        Self::from((&*core.buffer, PrimarySelection::from(&*core.carets).0))
+    }
+}
+
 pub(super) struct SelectionVisualRange(pub(super) Range<usize>);
 
 impl From<(&EditCoreReadOnlyItem<'_, '_>, Selection)> for SelectionVisualRange {
     fn from((core, sel): (&EditCoreReadOnlyItem<'_, '_>, Selection)) -> Self {
-        let r = sel.range();
+        let r = Range::from(sel);
         Self(match core.mode.value {
             EditMode::Visual => {
                 let end = NextGrapheme::from((core.buffer, r.end)).0;
@@ -208,7 +220,7 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, u32, u16, &mut Vec<SelSpan>)> for Visi
             &view.carets.selections
         };
         for &sel in selections {
-            if sel.is_empty()
+            if sel.anchor == sel.head
                 && !matches!(
                     view.mode.value,
                     EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
@@ -375,7 +387,7 @@ impl From<(&mut EditCoreItem<'_, '_>, usize)> for CaretPlaced {
             EditMode::Normal => NormalCursorTarget::from((&*core.buffer, at)).0,
             _ => at.min(CharLen::from(&core.buffer.rope).0),
         };
-        let _ = ActiveSelectionSet::from((&mut *core.carets, Selection::caret(at)));
+        let _ = ActiveSelectionSet::from((&mut *core.carets, Selection::from(at)));
         Self
     }
 }
@@ -387,15 +399,5 @@ impl From<(&mut EditCoreItem<'_, '_>, usize)> for CaretHeadSet {
         let anchor = PrimarySelection::from(&*core.carets).0.anchor;
         let _ = ActiveSelectionSet::from((&mut *core.carets, Selection { anchor, head }));
         Self
-    }
-}
-
-impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
-    pub(crate) fn content_version(&self) -> uuid::Uuid {
-        self.revision.content
-    }
-
-    pub fn cursor_pos(&self) -> CursorPos {
-        CaretCursorPos::from((self.buffer, PrimarySelection::from(self.carets).0)).0
     }
 }

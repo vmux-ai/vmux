@@ -175,7 +175,7 @@ fn navigate(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        if !NavigationUrlPolicy(request.payload.url.trim()).is_allowed() {
+        if !bool::from(NavigationUrlPolicy(request.payload.url.trim())) {
             commands.write_message(request.reply.response(AgentCommandResult::Error(
                 "browser_navigate: url scheme is not allowed".to_string(),
             )));

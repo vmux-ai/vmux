@@ -78,23 +78,26 @@ impl
         let title = PagePresentation::from((&metadata, identity)).title;
         let address = match vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) {
             None if VmuxRoute::parse(&metadata.url).is_some() => {
-                AddressParts::internal(&metadata.url)
+                AddressParts::from(metadata.url.as_str())
             }
-            None => AddressParts::web(&metadata.url, &title),
+            None => AddressParts::from((metadata.url.as_str(), title.as_str())),
             Some(path) => {
                 let dir = path
                     .is_dir()
                     .then_some(path.as_path())
                     .or_else(|| path.parent());
                 if let Some(info) = dir.and_then(|d| repos.as_mut()?.store.snapshot(d)) {
-                    AddressParts::in_repo(&path, &info.repo_root, &info.name, &info.branch)
+                    AddressParts::from((
+                        path.as_path(),
+                        info.repo_root.as_path(),
+                        info.name.as_str(),
+                        info.branch.as_str(),
+                    ))
                 } else {
-                    AddressParts::on_disk(
-                        &path,
-                        &vmux_path::UserHome::current()
-                            .map(PathBuf::from)
-                            .unwrap_or_default(),
-                    )
+                    let home = vmux_path::UserHome::current()
+                        .map(PathBuf::from)
+                        .unwrap_or_default();
+                    AddressParts::from((path.as_path(), home.as_path()))
                 }
             }
         };

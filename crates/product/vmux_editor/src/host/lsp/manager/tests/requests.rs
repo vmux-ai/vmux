@@ -206,7 +206,7 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
                 owner,
                 stamp: RequestStamp {
                     core,
-                    buffer: row.editor.core.content_version(),
+                    buffer: row.editor.core.revision.content,
                 },
                 operation: None,
             }

@@ -342,7 +342,7 @@ fn apply_status_picks(
                 let Ok(edit) = shapes.get(entity) else {
                     continue;
                 };
-                let shape = BufferShape::detect(&edit.core.buffer.rope);
+                let shape = BufferShape::from(&edit.core.buffer.rope);
                 commands.trigger(UiEvent {
                     page: entity,
                     payload: FileShapeSet {
@@ -355,7 +355,7 @@ fn apply_status_picks(
                 let Ok(edit) = shapes.get(entity) else {
                     continue;
                 };
-                let shape = BufferShape::detect(&edit.core.buffer.rope);
+                let shape = BufferShape::from(&edit.core.buffer.rope);
                 let line_ending = match value.as_str() {
                     "crlf" => FileLineEnding::Crlf,
                     "lf" => FileLineEnding::Lf,

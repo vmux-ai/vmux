@@ -401,7 +401,7 @@ impl Command for MaterializePosition {
                 None => world
                     .spawn((
                         Id(step.split_id.clone()),
-                        Split::new(step.axis),
+                        Split::from(step.axis),
                         ChildOf(parent),
                         Order(0),
                     ))

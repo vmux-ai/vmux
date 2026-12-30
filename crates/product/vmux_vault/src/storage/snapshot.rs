@@ -283,9 +283,15 @@ pub(crate) struct LocalEntry {
     pub(crate) digest: String,
 }
 
-impl LocalEntry {
-    pub(crate) fn with_data(&self, data: Vec<u8>) -> Self {
-        let mut entry = self.clone();
+impl PartialEq for LocalEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.digest == other.digest && self.kind == other.kind && self.mode == other.mode
+    }
+}
+
+impl From<(&LocalEntry, Vec<u8>)> for LocalEntry {
+    fn from((base, data): (&LocalEntry, Vec<u8>)) -> Self {
+        let mut entry = base.clone();
         entry.size = data.len() as u64;
         (entry.modified_secs, entry.modified_nanos) = (0, 0);
         entry.digest = Hex::from((entry.kind, entry.mode, data.as_slice())).0;
@@ -361,13 +367,13 @@ impl TryFrom<EncryptedSnapshotWriter<'_>> for () {
 
     fn try_from(writer: EncryptedSnapshotWriter<'_>) -> Result<Self, String> {
         let repository = writer.root;
-        let vault = VaultRepositoryPath::at(repository);
+        let vault = VaultRepositoryPath::from(repository);
         let crypto = VaultCrypto::try_from(writer.key)?;
         let unchanged_all = writer.previous.is_some_and(|previous| {
             previous.len() == writer.files.len()
                 && previous
                     .iter()
-                    .all(|(path, entry)| LocalEntry::same(Some(entry), writer.files.get(path)))
+                    .all(|(path, entry)| Some(entry) == writer.files.get(path))
         });
         if unchanged_all
             && repository.join(MANIFEST_FILE).is_file()
@@ -389,7 +395,7 @@ impl TryFrom<EncryptedSnapshotWriter<'_>> for () {
             let unchanged = writer
                 .previous
                 .and_then(|files| files.get(path))
-                .is_some_and(|old| LocalEntry::same(Some(old), Some(entry)))
+                .is_some_and(|old| old == entry)
                 && object_path.is_file();
             if !unchanged {
                 let aad = [VaultCrypto::OBJECT_AAD_PREFIX, path.as_bytes()].concat();
@@ -454,7 +460,7 @@ impl TryFrom<EncryptedSnapshotReader<'_>> for (RemoteManifest, BTreeMap<String, 
     type Error = String;
 
     fn try_from(reader: EncryptedSnapshotReader<'_>) -> Result<Self, String> {
-        let vault = VaultRepositoryPath::at(reader.root);
+        let vault = VaultRepositoryPath::from(reader.root);
         let crypto = VaultCrypto::try_from(reader.key)?;
         let manifest = RemoteManifest::try_from(&vault)?;
         let encrypted_index = Vec::try_from(VaultFile(&reader.root.join(&manifest.index)))

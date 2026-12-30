@@ -175,7 +175,7 @@ impl
         ),
     ) -> Result<Self, String> {
         let recovery_key = GeneratedRecoveryKey::try_from(recovery_key)?;
-        let vault = VaultRepositoryPath::at(&recovery.repository);
+        let vault = VaultRepositoryPath::from(recovery.repository.as_path());
         let manifest = Self::try_from(&vault)?;
         let envelope = Option::<RecoveryEnvelope>::try_from(&vault)?
             .ok_or_else(|| "This Vault has no Recovery Key".to_string())?;
@@ -209,7 +209,7 @@ impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> TryFrom<(&VaultRecovery,
     fn try_from(
         (recovery, load_key, recovery_key): (&VaultRecovery, F, &[u8]),
     ) -> Result<Self, String> {
-        let vault = VaultRepositoryPath::at(&recovery.repository);
+        let vault = VaultRepositoryPath::from(recovery.repository.as_path());
         if Option::<RecoveryEnvelope>::try_from(&vault)?.is_some() {
             return Err("This Vault already has a Recovery Key".to_string());
         }
@@ -349,7 +349,7 @@ impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> TryFrom<RepositoryKey<'_
 
     fn try_from(key: RepositoryKey<'_, F>) -> Result<Self, String> {
         (key.load_key)(key.vault_id).map_err(|error| {
-            let vault = VaultRepositoryPath::at(key.repository);
+            let vault = VaultRepositoryPath::from(key.repository);
             let has_recovery = Option::<RecoveryEnvelope>::try_from(&vault)
                 .is_ok_and(|envelope| envelope.is_some());
             if !has_recovery {

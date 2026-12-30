@@ -157,9 +157,10 @@ fn split_columns(
             .pane
             .filter(|pane| nodes.get(*pane).is_ok_and(|n| n.is_pane && !n.is_split))
         else {
-            if let Some(response) = PageOpenResponse(request.request_id)
-                .service_request(Err("page_open: no focused pane".to_string()))
-            {
+            if let Ok(response) = ServiceRequest::try_from(PageOpenResponse(
+                request.request_id,
+                Err("page_open: no focused pane".to_string()),
+            )) {
                 commands.write_message(response);
             }
             continue;
@@ -314,8 +315,8 @@ fn select_targets(
                 });
             }
             Err(message) => {
-                if let Some(response) =
-                    PageOpenResponse(request.request_id).service_request(Err(message))
+                if let Ok(response) =
+                    ServiceRequest::try_from(PageOpenResponse(request.request_id, Err(message)))
                 {
                     commands.write_message(response);
                 }
@@ -409,9 +410,10 @@ fn discard_superseded_opens(
                 .get(task.stack)
                 .is_ok_and(|navigation| navigation.0 == task.id);
         if superseded {
-            if let Some(response) = PageOpenResponse(task.request_id)
-                .service_request(Err("page open superseded by a newer request".to_string()))
-            {
+            if let Ok(response) = ServiceRequest::try_from(PageOpenResponse(
+                task.request_id,
+                Err("page open superseded by a newer request".to_string()),
+            )) {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();

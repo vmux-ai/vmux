@@ -166,12 +166,12 @@ mod tests {
         let text = "a".repeat(MAX_CHANGE_LIST + 80);
         let mut world = World::new();
         let entity = world
-            .spawn(Document::new(
+            .spawn(Document::from((
                 PathBuf::from("changes.txt"),
                 "Plain Text".into(),
-                &text,
+                text.as_str(),
                 EditMode::Insert,
-            ))
+            )))
             .id();
         let mut core = world
             .entity_mut(entity)
@@ -205,12 +205,12 @@ mod tests {
         let text = "x".repeat(MAX_JUMP_LIST + 80);
         let mut world = World::new();
         let entity = world
-            .spawn(Document::new(
+            .spawn(Document::from((
                 PathBuf::from("jumps.txt"),
                 "Plain Text".into(),
-                &text,
+                text.as_str(),
                 EditMode::Insert,
-            ))
+            )))
             .id();
         let mut core = world
             .entity_mut(entity)

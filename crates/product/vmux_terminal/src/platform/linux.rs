@@ -22,12 +22,12 @@ impl Default for LinuxProcessSamplerBackend {
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
         let page_size = u64::try_from(page).ok().filter(|&v| v > 0).unwrap_or(4096);
         let uid = unsafe { libc::geteuid() };
-        Self(proc_fs::ProcTreeSampler::new(
+        Self(proc_fs::ProcTreeSampler::from((
             PathBuf::from("/proc"),
             ticks_per_sec,
             page_size,
             Some(uid),
-        ))
+        )))
     }
 }
 
@@ -45,24 +45,25 @@ impl From<()> for DefaultShell {
 #[cfg(target_os = "linux")]
 impl From<&LinuxProcessSamplerBackend> for SamplerNeedsDiscovery {
     fn from(backend: &LinuxProcessSamplerBackend) -> Self {
-        Self(backend.0.needs_initial_discovery())
+        Self(!backend.0.discovered)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<&mut LinuxProcessSamplerBackend> for SamplerDiscovered {
     fn from(backend: &mut LinuxProcessSamplerBackend) -> Self {
-        backend.0.discover();
-        Self(())
+        Self::from(&mut backend.0)
     }
 }
 
 #[cfg(target_os = "linux")]
 impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
     fn from(request: SamplerSnapshotRequest<'_>) -> Self {
-        request
-            .backend
-            .0
-            .snapshot(request.service_roots, request.tree_limit, request.now)
+        Self::from((
+            &mut request.backend.0,
+            request.service_roots,
+            request.tree_limit,
+            request.now,
+        ))
     }
 }

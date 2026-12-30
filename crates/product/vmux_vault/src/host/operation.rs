@@ -93,8 +93,8 @@ impl Plugin for OperationPlugin {
     }
 }
 
-impl VaultOperationOutput {
-    pub(super) fn message(message: String) -> Self {
+impl From<String> for VaultOperationOutput {
+    fn from(message: String) -> Self {
         Self {
             message,
             pending_upload: false,
@@ -716,7 +716,7 @@ mod tests {
             .id();
         let (_sender, receiver) = mpsc::channel();
         let task =
-            IoTaskPool::get().spawn(async { Ok(VaultOperationOutput::message("ok".into())) });
+            IoTaskPool::get().spawn(async { Ok(VaultOperationOutput::from("ok".to_string())) });
         let op = app
             .world_mut()
             .spawn((

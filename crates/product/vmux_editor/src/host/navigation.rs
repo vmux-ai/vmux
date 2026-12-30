@@ -257,8 +257,13 @@ mod tests {
             let text = (0..600)
                 .map(|index| format!("let v{index} = {index};\n"))
                 .collect::<String>();
-            let core = Document::new(path.to_path_buf(), "Rust".into(), &text, EditMode::Normal);
-            let edit = EditorBundle::new(core, HighlightCache::new(path), FoldState::default());
+            let core = Document::from((
+                path.to_path_buf(),
+                "Rust".into(),
+                text.as_str(),
+                EditMode::Normal,
+            ));
+            let edit = EditorBundle::from((core, HighlightCache::from(path), FoldState::default()));
             let emitted = Arc::new(Mutex::new(Vec::new()));
             let sink = emitted.clone();
             let mut app = App::new();
@@ -388,7 +393,12 @@ mod tests {
             fixture.app.update();
             let editor = Edit::read(fixture.app.world(), fixture.view).unwrap();
             if change == 0 {
-                assert_eq!(editor.core.cursor_pos().line, 5);
+                assert_eq!(
+                    crate::host::edit::core::CaretCursorPos::from(&editor.core)
+                        .0
+                        .line,
+                    5
+                );
             } else {
                 assert_eq!(editor.core.primary(), before);
             }

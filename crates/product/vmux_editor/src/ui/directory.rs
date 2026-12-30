@@ -46,7 +46,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
                 for line in lines.iter() {
                     div { key: "{line.line_no}", class: "whitespace-pre",
                         for (index, span) in line.spans.iter().enumerate() {
-                            span { key: "{index}", style: "{StyledSpanStyle(span).css()}", "{span.text}" }
+                            span { key: "{index}", style: "{String::from(StyledSpanStyle(span))}", "{span.text}" }
                         }
                     }
                 }

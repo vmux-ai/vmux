@@ -7,6 +7,7 @@ use super::*;
 use bevy_tasks::futures_lite::future::block_on;
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
@@ -176,7 +177,7 @@ impl FixedKeyStore {
 
     fn prepare_repository(root: &Path) -> PathBuf {
         let repository = Self::repository(root);
-        VaultRepositoryPath::at(&repository).ensure().unwrap();
+        <()>::try_from(VaultRepositoryPath::from(repository.as_path())).unwrap();
         Self::configure_identity(&repository);
         repository
     }
@@ -248,7 +249,7 @@ fn vault_status_requires_an_accessible_encryption_key() {
     let keys = FixedKeyStore::new(47);
     let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
     VaultRepositoryPath::try_from((
-        &VaultRepositoryPath::at(&repository),
+        &VaultRepositoryPath::from(repository.as_path()),
         "vault-47",
         keys.key.as_slice(),
         &files,
@@ -256,7 +257,7 @@ fn vault_status_requires_an_accessible_encryption_key() {
     ))
     .unwrap();
     FixedKeyStore::commit_all(&repository, "Initialize vmux Vault").unwrap();
-    VaultLocalState(&repository).write(root.path()).unwrap();
+    <()>::try_from(VaultLocalStateFile(&repository, &files)).unwrap();
 
     assert!(keys.status(root.path(), &repository).unlocked);
     assert!(
@@ -469,7 +470,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
     let keys = FixedKeyStore::new(44);
     let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
     VaultRepositoryPath::try_from((
-        &VaultRepositoryPath::at(&repository),
+        &VaultRepositoryPath::from(repository.as_path()),
         "vault-44",
         keys.key.as_slice(),
         &files,
@@ -505,7 +506,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
         KEY_LEN
     );
     assert!(
-        Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
+        Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::from(repository.as_path()))
             .unwrap()
             .is_some()
     );
@@ -514,7 +515,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
 #[test]
 fn managed_path_filter_includes_authored_vault_content_only() {
     let storage = VaultStorage::default();
-    let root = storage.root();
+    let root = storage.root.as_path();
     let manages = |path: &Path| {
         path.strip_prefix(root).ok().is_some_and(|relative| {
             !relative.as_os_str().is_empty()

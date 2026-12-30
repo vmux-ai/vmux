@@ -1,7 +1,7 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     CollectFilesTask, ConnectActive, ConnectAwaitReconcile, ConnectCanceling,
@@ -19,9 +19,10 @@ use super::{
     FailConnect, FolderDialogTask, FsUnitTask, InitCheckTask, LocalStateWriteTask, OriginMutation,
     RecoveryCheckTask, SnapshotLoadTask, SnapshotWriteTask,
 };
-use crate::storage::{VaultGitExec, VaultLocalState, VaultStatus};
+use crate::storage::{LocalEntry, VaultGitExec, VaultLocalStateFile, VaultStatus, VaultSync};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::collections::BTreeMap;
 use std::task::Waker;
 use vmux_ecs::{JobWake, TaskPoll};
 
@@ -87,7 +88,7 @@ fn submit_push(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "push".into(),
                     "-u".into(),
@@ -118,7 +119,7 @@ fn drain_push(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectWriteLocalState);
             }
@@ -146,10 +147,11 @@ fn submit_local_state(
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let root = storage.0.root().to_path_buf();
-        let repository = storage.0.repository().to_path_buf();
+        let root = storage.0.root.clone();
+        let repository = storage.0.repository.clone();
         let task = LocalStateWriteTask::from((wake, job_wake.as_deref(), move || {
-            VaultLocalState(&repository).write(&root)
+            let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))?;
+            <()>::try_from(VaultLocalStateFile(&repository, &files))
         }));
         commands.entity(entity).insert(task);
     }
@@ -198,7 +200,7 @@ fn drain_local_state(
                 commands
                     .entity(entity)
                     .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan, OriginMutation)>()
-                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::from(
                         message,
                     ))));
             }
@@ -238,7 +240,7 @@ fn submit_restore_origin_check(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["remote".into(), "get-url".into(), "origin".into()],
             },
         ));
@@ -269,7 +271,7 @@ fn drain_restore_origin_check(
             .remove::<(GitProcessTask, ConnectRestoreOriginCheck)>();
         let current = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default();
         if current == mutation.installed {
             commands.entity(entity).insert(ConnectRestoreOriginApply);
@@ -314,7 +316,7 @@ fn submit_restore_origin_apply(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args,
             },
         ));

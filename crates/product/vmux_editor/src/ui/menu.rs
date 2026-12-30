@@ -7,6 +7,7 @@ use vmux_contract::event::{
     FileRenameDraftRequest, FileRenameRequest, FileRenameState, RefItem,
 };
 use vmux_ui::components::context_menu::FloatingContextMenu;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::ime::use_ime_guard;
@@ -51,11 +52,11 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     }
                     ListNavIntent::Confirm => {
                         let _ = send(&FileCodeActionPick { index: chosen as u32 });
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     }
                     ListNavIntent::Cancel => {
                         let _ = send(&FileCodeActionDismissRequest);
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     }
                 }
             },
@@ -69,7 +70,7 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     onmousedown: move |event: Event<MouseData>| {
                         event.prevent_default();
                         let _ = send(&FileCodeActionPick { index: index as u32 });
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     },
                     "{title}"
                 }
@@ -114,12 +115,12 @@ pub(super) fn RenameInput(rename: FileRenameState, top: f64, left: f64) -> Eleme
                             });
                         }
                         let _ = send(&FileRenameDismissRequest);
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     }
                     Key::Escape => {
                         event.prevent_default();
                         let _ = send(&FileRenameDismissRequest);
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     }
                     _ => {}
                 }
@@ -190,7 +191,7 @@ pub(super) fn ReferencesPanel(open: bool, items: Vec<RefItem>, selected: usize) 
             class: "absolute bottom-1 left-4 right-4 z-40 max-h-64 overflow-auto rounded-xl bg-foreground/[0.05] p-1 text-xs text-foreground/90 outline-none ring-1 ring-inset ring-primary/20 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                keys.offer(&event);
+                keys.claim.on_keydown(&event, |_| false);
             },
             div {
                 class: "px-2 py-1 text-[10px] uppercase tracking-wide text-foreground/50",

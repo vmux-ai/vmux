@@ -54,7 +54,7 @@ impl DocumentFixture {
                 version: protocol_version,
             },
         ));
-        let version = Edit::read(world, owner).unwrap().core.content_version();
+        let version = Edit::read(world, owner).unwrap().core.revision.content;
         world.entity_mut(owner).insert((
             ServerBinding::new(source.server),
             LspSynced(version, protocol_version),
@@ -100,7 +100,7 @@ impl DocumentFixture {
             }
             let stamp = RequestStamp {
                 core,
-                buffer: row.editor.core.content_version(),
+                buffer: row.editor.core.revision.content,
             };
             let snapshot = CapturedBuffers::from((stamp.core.server, &views, &documents)).0;
             (stamp, snapshot)
@@ -208,16 +208,16 @@ impl RestartFixture {
                 app.world_mut()
                     .spawn((
                         FileView { path: path.clone() },
-                        EditorBundle::new(
-                            crate::edit::Document::new(
+                        EditorBundle::from((
+                            crate::edit::Document::from((
                                 path.clone(),
                                 "Rust".into(),
                                 "disk text\n",
                                 EditMode::Normal,
-                            ),
-                            HighlightCache::plain(&path),
+                            )),
+                            HighlightCache::from((path.as_path(), true, true)),
                             crate::fold::FoldState::default(),
-                        ),
+                        )),
                     ))
                     .id(),
             );
@@ -345,21 +345,21 @@ impl DiagnosticFixture {
                     ChildOf(server),
                 ))
                 .id();
-            let core = crate::edit::Document::new(
+            let core = crate::edit::Document::from((
                 path.clone(),
                 "Rust".into(),
                 "fn x() {}\n",
                 EditMode::Normal,
-            );
+            ));
             let view = app
                 .world_mut()
                 .spawn((
                     FileView { path: path.clone() },
-                    EditorBundle::new(
+                    EditorBundle::from((
                         core,
-                        HighlightCache::plain(&path),
+                        HighlightCache::from((path.as_path(), true, true)),
                         crate::fold::FoldState::default(),
-                    ),
+                    )),
                     DocumentBinding::new(document),
                     ServerBinding::new(server),
                 ))
@@ -462,16 +462,16 @@ impl RequestFixture {
                 FileView {
                     path: "/workspace/file.rs".into(),
                 },
-                EditorBundle::new(
-                    crate::edit::Document::new(
+                EditorBundle::from((
+                    crate::edit::Document::from((
                         "/workspace/file.rs".into(),
                         "Rust".into(),
                         "fn x() {}\n",
                         EditMode::Normal,
-                    ),
-                    HighlightCache::plain(Path::new("/workspace/file.rs")),
+                    )),
+                    HighlightCache::from((Path::new("/workspace/file.rs"), true, true)),
                     crate::fold::FoldState::default(),
-                ),
+                )),
             ))
             .id();
         Self {
@@ -488,7 +488,8 @@ impl RequestFixture {
         let buffer = Edit::read(self.app.world(), self.view)
             .unwrap()
             .core
-            .content_version();
+            .revision
+            .content;
         let (buffers, request) = {
             let mut state = SystemState::<(Lookup, Query<SnapshotView>, Query<OpenDocParent>)>::new(
                 self.app.world_mut(),
@@ -520,18 +521,15 @@ impl RequestFixture {
         let entity = self
             .app
             .world_mut()
-            .spawn(
-                LspPendingRequest {
-                    request,
-                    projection: LspRequestOperation {
-                        target: self.view,
-                        kind: ReqKind::Definition,
-                        stamp: RequestStamp { core, buffer },
-                    },
-                    buffers: Some(buffers),
-                }
-                .bundle(),
-            )
+            .spawn((
+                request.bundle(),
+                buffers,
+                LspRequestOperation {
+                    target: self.view,
+                    kind: ReqKind::Definition,
+                    stamp: RequestStamp { core, buffer },
+                },
+            ))
             .id();
         (entity, sender)
     }

@@ -124,7 +124,7 @@ fn presentation_placed(
         return;
     }
     commands.spawn((
-        ReattachedTerminalBundle::new(pending.request.process_id),
+        ReattachedTerminalBundle::from(pending.request.process_id),
         RetainOnProcessExit,
         ChildOf(pending.stack),
     ));

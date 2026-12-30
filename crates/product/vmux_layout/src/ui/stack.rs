@@ -22,8 +22,10 @@ use crate::event::StackNode;
 #[component]
 pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
-    let layout = LayoutUi::current();
-    let folders = layout.use_selector(|state| state.bookmarks.folders.clone())();
+    let layout = use_context::<LayoutUi>();
+    let folders = layout
+        .binding
+        .use_selector(|state| state.bookmarks.folders.clone())();
     let is_active = stack.is_active;
     let stack_id = stack.id;
     let mut hovered = use_signal(|| false);

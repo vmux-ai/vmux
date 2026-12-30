@@ -26,7 +26,7 @@ use super::{ExplorerState, TabsPlugin};
 use crate::EditorSettings;
 use crate::host::editor::{EditReadOnly, EditorBundle, FileNavigateRequest, FileView};
 use crate::host::fold_preferences::FileId;
-use crate::host::keymap::KeymapConfig;
+use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::navigation::CheckoutPreview;
 use crate::host::parked_edits::{
     Modified, Parked, ResumeParkedBuffer, RetainParkedBuffer, TransferParkedBuffers,
@@ -149,7 +149,7 @@ fn resume(
     if file.path != request.path {
         return;
     }
-    let keymap = KeymapConfig::resolve(settings.iter().next()).keymap();
+    let keymap = EditorKeymap(KeymapConfig::from(settings.iter().next()).kind);
     commands.queue(ResumeParkedBuffer {
         owner: request.view,
         path: request.path.clone(),
@@ -196,7 +196,12 @@ fn reopen_item(
             continue;
         }
         request.event().handled.store(true, Ordering::Release);
-        commands.trigger(FileNavigateRequest::new(entity, path, 0));
+        commands.trigger(FileNavigateRequest {
+            entity,
+            path,
+            top_line: 0,
+            page_url: None,
+        });
         if let Some((_, closed_at)) = closed.0.last() {
             commands.entity(entity).insert(PageItemHistory {
                 closed_at: *closed_at,
@@ -485,7 +490,12 @@ fn close(
     if file_view.path != path {
         return;
     }
-    commands.trigger(FileNavigateRequest::new(entity, next, 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path: next,
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 #[cfg(test)]

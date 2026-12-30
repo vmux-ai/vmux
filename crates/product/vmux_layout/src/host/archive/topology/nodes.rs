@@ -20,8 +20,8 @@ pub(in crate::host::archive) struct Id(pub(in crate::host::archive) String);
 #[type_path = "vmux_layout::archive"]
 pub(in crate::host::archive) struct Split(pub(in crate::host::archive) PaneSplitDirection);
 
-impl Split {
-    pub(in crate::host::archive) fn new(axis: SplitAxis) -> Self {
+impl From<SplitAxis> for Split {
+    fn from(axis: SplitAxis) -> Self {
         match axis {
             SplitAxis::Row => Self(PaneSplitDirection::Row),
             SplitAxis::Column => Self(PaneSplitDirection::Column),

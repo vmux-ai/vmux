@@ -40,8 +40,8 @@ pub(crate) struct ProcessOutcome {
     pub(crate) exit_code: Option<i32>,
 }
 
-impl ProcessOutcome {
-    pub(crate) fn from_output(output: Output) -> Self {
+impl From<Output> for ProcessOutcome {
+    fn from(output: Output) -> Self {
         Self {
             success: output.status.success(),
             stdout: String::from_utf8_lossy(&output.stdout).trim().to_string(),
@@ -49,16 +49,20 @@ impl ProcessOutcome {
             exit_code: output.status.code(),
         }
     }
+}
 
-    pub(crate) fn text(self) -> Result<String, String> {
-        if self.success {
-            return Ok(self.stdout);
+impl TryFrom<ProcessOutcome> for String {
+    type Error = String;
+
+    fn try_from(outcome: ProcessOutcome) -> Result<Self, String> {
+        if outcome.success {
+            return Ok(outcome.stdout);
         }
-        if !self.stderr.is_empty() {
-            Err(self.stderr)
-        } else if !self.stdout.is_empty() {
-            Err(self.stdout)
-        } else if let Some(code) = self.exit_code {
+        if !outcome.stderr.is_empty() {
+            Err(outcome.stderr)
+        } else if !outcome.stdout.is_empty() {
+            Err(outcome.stdout)
+        } else if let Some(code) = outcome.exit_code {
             Err(format!("command failed with exit status {code}"))
         } else {
             Err("command terminated by signal".to_string())
@@ -76,7 +80,7 @@ impl From<(&VaultWake, Option<&JobWake>, VaultGitExec)> for GitProcessTask {
     fn from((wake, job_wake, exec): (&VaultWake, Option<&JobWake>, VaultGitExec)) -> Self {
         let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
         Self(IoTaskPool::get().spawn(async move {
-            let result = exec.run().map(ProcessOutcome::from_output);
+            let result = Output::try_from(exec).map(ProcessOutcome::from);
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -89,7 +93,7 @@ impl From<(&VaultWake, Option<&JobWake>, VaultGhExec)> for GitProcessTask {
     fn from((wake, job_wake, exec): (&VaultWake, Option<&JobWake>, VaultGhExec)) -> Self {
         let wake = wake.0.clone().or_else(|| job_wake.map(|w| w.0.clone()));
         Self(IoTaskPool::get().spawn(async move {
-            let result = exec.run().map(ProcessOutcome::from_output);
+            let result = Output::try_from(exec).map(ProcessOutcome::from);
             if let Some(wake) = wake {
                 wake.wake();
             }

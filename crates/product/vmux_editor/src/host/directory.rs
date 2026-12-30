@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Path, PathBuf};
 #[cfg(test)]
 use vmux_ecs::UiEvent;
@@ -13,7 +14,7 @@ use vmux_contract::event::{
     FileDirectoryToggleHiddenRequest,
 };
 
-use crate::host::editor::{FileView, FileViewPath};
+use crate::host::editor::FileView;
 use crate::host::file_lifecycle::FileDir;
 use crate::platform::{DirectoryEntries, FileMetadata};
 
@@ -102,8 +103,15 @@ impl From<(&FileDirectoryNavigation, &FileView, &FileDir)> for DirectoryStateSna
     fn from(
         (navigation, file, directory): (&FileDirectoryNavigation, &FileView, &FileDir),
     ) -> Self {
+        let title = if let Some(home) = env::home_dir()
+            && let Ok(relative) = file.path.strip_prefix(&home)
+        {
+            Path::new("~").join(relative).to_string_lossy().into_owned()
+        } else {
+            file.path.to_string_lossy().into_owned()
+        };
         Self(FileDirectoryState {
-            path: FileViewPath(&file.path).directory_title(),
+            path: title,
             abs_path: file.path.to_string_lossy().into_owned(),
             entries: VisibleDirEntries::from((
                 directory.entries.as_slice(),
@@ -189,50 +197,40 @@ impl TryFrom<DirectoryPath<'_>> for Vec<FileDirEntry> {
     }
 }
 
-struct ProjectRoot(PathBuf);
+impl From<DirectoryPath<'_>> for (String, Vec<FileDirEntry>) {
+    fn from(path: DirectoryPath<'_>) -> Self {
+        match path.0.parent() {
+            Some(parent) => (
+                parent.to_string_lossy().to_string(),
+                Vec::try_from(DirectoryPath(parent)).unwrap_or_default(),
+            ),
+            None => (String::new(), Vec::new()),
+        }
+    }
+}
 
-impl From<(&Path, &Path)> for ProjectRoot {
-    fn from((path, knowledge): (&Path, &Path)) -> Self {
-        let base = if path.is_dir() {
-            path
+impl From<DirectoryPath<'_>> for PathBuf {
+    fn from(path: DirectoryPath<'_>) -> Self {
+        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
+        let base = if path.0.is_dir() {
+            path.0
         } else {
-            path.parent().unwrap_or(path)
+            path.0.parent().unwrap_or(path.0)
         };
-        if base.starts_with(knowledge) {
-            return Self(knowledge.to_path_buf());
+        if base.starts_with(&knowledge) {
+            return knowledge;
         }
         let mut directory = base;
         loop {
             if directory.join(".git").exists() {
-                return Self(directory.to_path_buf());
+                return directory.to_path_buf();
             }
             match directory.parent() {
                 Some(parent) => directory = parent,
                 None => break,
             }
         }
-        Self(base.to_path_buf())
-    }
-}
-
-impl DirectoryPath<'_> {
-    pub(crate) fn read(self) -> Vec<FileDirEntry> {
-        Vec::try_from(self).unwrap_or_default()
-    }
-
-    pub(crate) fn parent(self) -> (String, Vec<FileDirEntry>) {
-        match self.0.parent() {
-            Some(parent) => (
-                parent.to_string_lossy().to_string(),
-                DirectoryPath(parent).read(),
-            ),
-            None => (String::new(), Vec::new()),
-        }
-    }
-
-    pub(crate) fn project_root(self) -> PathBuf {
-        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
-        ProjectRoot::from((self.0, knowledge.as_path())).0
+        base.to_path_buf()
     }
 }
 
@@ -494,7 +492,7 @@ mod tests {
         fs::create_dir(tmp.path().join("zdir")).unwrap();
         fs::write(tmp.path().join("a.txt"), "x").unwrap();
         fs::write(tmp.path().join(".hidden"), "x").unwrap();
-        let entries = DirectoryPath(tmp.path()).read();
+        let entries = Vec::try_from(DirectoryPath(tmp.path())).unwrap_or_default();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["zdir", ".hidden", "a.txt"]);
     }
@@ -508,8 +506,8 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         let file = sub.join("lib.rs");
         fs::write(&file, "x").unwrap();
-        assert_eq!(DirectoryPath(&file).project_root(), root);
-        assert_eq!(DirectoryPath(&sub).project_root(), root);
+        assert_eq!(PathBuf::from(DirectoryPath(&file)), root);
+        assert_eq!(PathBuf::from(DirectoryPath(&sub)), root);
     }
 
     #[test]
@@ -519,21 +517,14 @@ mod tests {
         fs::create_dir(&sub).unwrap();
         let file = sub.join("a.txt");
         fs::write(&file, "x").unwrap();
-        assert_eq!(DirectoryPath(&file).project_root(), sub);
+        assert_eq!(PathBuf::from(DirectoryPath(&file)), sub);
     }
 
     #[test]
     fn project_root_uses_full_knowledge_vault() {
-        let tmp = vmux_test::TempDir::new("vmux-ed-src-host-directory").unwrap();
-        let knowledge = tmp.path().join("knowledge");
-        let projects = knowledge.join("projects");
-        fs::create_dir_all(&projects).unwrap();
-        let file = projects.join("note.md");
-        fs::write(&file, "# Note").unwrap();
-        assert_eq!(
-            ProjectRoot::from((file.as_path(), knowledge.as_path())).0,
-            knowledge
-        );
+        let knowledge = vmux_profile::Paths::current().config().join("knowledge");
+        let file = knowledge.join("projects").join("note.md");
+        assert_eq!(PathBuf::from(DirectoryPath(&file)), knowledge);
     }
 
     #[test]
@@ -541,11 +532,11 @@ mod tests {
         let tmp = vmux_test::TempDir::new("vmux-ed-src-host-directory").unwrap();
         let child = tmp.path().join("child");
         fs::create_dir(&child).unwrap();
-        let (pp, pe) = DirectoryPath(&child).parent();
+        let (pp, pe): (String, Vec<FileDirEntry>) = From::from(DirectoryPath(&child));
         assert_eq!(pp, tmp.path().to_string_lossy());
         assert!(pe.iter().any(|e| e.name == "child"));
 
-        let (rp, re) = DirectoryPath(Path::new("/")).parent();
+        let (rp, re): (String, Vec<FileDirEntry>) = From::from(DirectoryPath(Path::new("/")));
         assert!(rp.is_empty());
         assert!(re.is_empty());
     }

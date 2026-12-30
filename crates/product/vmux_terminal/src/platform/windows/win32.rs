@@ -97,11 +97,11 @@ impl Drop for HandleGuard {
 }
 
 pub(super) struct Win32ProcessSnapshot {
-    entries: Vec<ProcessEntryRecord>,
+    pub(super) entries: Vec<ProcessEntryRecord>,
 }
 
-impl Win32ProcessSnapshot {
-    pub(super) fn capture() -> Self {
+impl From<()> for Win32ProcessSnapshot {
+    fn from((): ()) -> Self {
         let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         if raw.is_null() || (raw as isize) == INVALID_HANDLE_VALUE {
             return Self {
@@ -127,40 +127,40 @@ impl Win32ProcessSnapshot {
         }
         Self { entries }
     }
-
-    pub(super) fn entries(&self) -> &[ProcessEntryRecord] {
-        &self.entries
-    }
 }
 
 pub(super) struct Win32ProcessQuery(pub(super) u32);
 
-impl Win32ProcessQuery {
-    pub(super) fn read_executable(&self) -> String {
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.0) };
+impl From<Win32ProcessQuery> for String {
+    fn from(query: Win32ProcessQuery) -> Self {
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, query.0) };
         if raw.is_null() {
-            return String::new();
+            return Self::new();
         }
         let guard = HandleGuard(raw);
         let mut buffer = vec![0u16; 1024];
         let mut len = buffer.len() as u32;
         let ok = unsafe { QueryFullProcessImageNameW(guard.0, 0, buffer.as_mut_ptr(), &mut len) };
         if ok == 0 || len == 0 {
-            return String::new();
+            return Self::new();
         }
         let used = (len as usize).min(buffer.len());
-        String::from_utf16_lossy(&buffer[..used])
+        Self::from_utf16_lossy(&buffer[..used])
     }
+}
 
-    pub(super) fn read_metrics(&self) -> Option<WinProcessMetrics> {
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, self.0) };
+impl TryFrom<Win32ProcessQuery> for WinProcessMetrics {
+    type Error = ();
+
+    fn try_from(query: Win32ProcessQuery) -> Result<Self, Self::Error> {
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, query.0) };
         let raw = if !raw.is_null() {
             raw
         } else {
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.0) }
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, query.0) }
         };
         if raw.is_null() {
-            return None;
+            return Err(());
         }
         let guard = HandleGuard(raw);
         let (mut creation, mut exit, mut kernel, mut user) = (
@@ -172,7 +172,7 @@ impl Win32ProcessQuery {
         if unsafe { GetProcessTimes(guard.0, &mut creation, &mut exit, &mut kernel, &mut user) }
             == 0
         {
-            return None;
+            return Err(());
         }
         let mut counters = ProcessMemoryCounters {
             cb: mem::size_of::<ProcessMemoryCounters>() as u32,
@@ -190,7 +190,7 @@ impl Win32ProcessQuery {
         } else {
             0
         };
-        Some(WinProcessMetrics {
+        Ok(Self {
             times: ProcessTimesRecord {
                 creation: FileTimeTicks::from((
                     creation.dw_low_date_time,

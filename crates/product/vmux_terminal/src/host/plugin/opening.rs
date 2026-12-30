@@ -278,7 +278,7 @@ fn spawn_page_open(
                     env: Vec::new(),
                 });
             commands.entity(terminal).insert((
-                ReattachedTerminalBundle::new(saved_pid),
+                ReattachedTerminalBundle::from(saved_pid),
                 handoff,
                 ChildOf(task.stack),
                 launch,

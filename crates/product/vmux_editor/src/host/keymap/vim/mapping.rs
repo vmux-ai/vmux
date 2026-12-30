@@ -45,7 +45,9 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for MappedDispa
                         }
                         "Escape" => ex = None,
                         typed => {
-                            if let Some(c) = VimInput::single_char(typed) {
+                            if let Some(c) =
+                                typed.chars().next().filter(|c| typed.len() == c.len_utf8())
+                            {
                                 body.push(c);
                             }
                         }

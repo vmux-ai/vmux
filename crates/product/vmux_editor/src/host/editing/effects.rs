@@ -11,7 +11,7 @@ use crate::host::fold::{
 use crate::host::language::LspChangeElapsed;
 use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::host::viewport::{ScrolledCursorMoved, ViewportScrollDelta};
-use crate::host::wrap::WrapPosition;
+use crate::host::wrap::{WrapPosition, WrapView};
 use crate::lsp::manager::LintRan;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, Has, NonSend, On, Query, With};
@@ -261,7 +261,7 @@ fn scroll(
     {
         return;
     }
-    let visible = edit.wrapped_view(&vp).total_rows;
+    let visible = <&WrapView>::from((&mut edit, &*vp)).total_rows;
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
     let target = ScrollWindow::new(visible, target, vp.rows).top();
     if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, target)).0
@@ -275,7 +275,7 @@ fn scroll(
     if ScrolledCursorMoved::from((&*vp, &mut edit)).0 {
         commands.trigger(CursorRenderRequest::from(entity));
     }
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
 }
 
 fn scroll_cursor(
@@ -300,7 +300,12 @@ fn scroll_cursor(
         PrimarySelection::from(&*edit.core.carets).0,
     ))
     .0;
-    let row = WrapPosition::from((edit.wrapped_view(&vp), cursor.line, cursor.col)).0;
+    let row = WrapPosition::from((
+        <&WrapView>::from((&mut edit, &*vp)),
+        cursor.line,
+        cursor.col,
+    ))
+    .0;
     let rows = vp.rows.max(1) as u32;
     let target = match event.placement {
         ScrollPlacement::Top => row,
@@ -315,7 +320,7 @@ fn scroll_cursor(
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
     }
     edit.core.viewport.top_row = vp.top_row;
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
 }
 
 fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: Commands) {
@@ -337,13 +342,13 @@ fn toggle(trigger: On<FoldToggleRequest>, mut views: Query<Edit>, mut commands: 
     .0
     .line;
     let _ = FoldToggled::from((&mut *edit.folds, line));
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
 
@@ -366,13 +371,13 @@ fn open(trigger: On<FoldOpenRequest>, mut views: Query<Edit>, mut commands: Comm
     .0
     .line;
     let _ = FoldOpened::from((&mut *edit.folds, line));
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
 
@@ -395,13 +400,13 @@ fn close(trigger: On<FoldCloseRequest>, mut views: Query<Edit>, mut commands: Co
     .0
     .line;
     let _ = FoldClosed::from((&mut *edit.folds, line));
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
 
@@ -428,13 +433,13 @@ fn toggle_recursive(
     .0
     .line;
     let _ = FoldRecursiveToggled::from((&mut *edit.folds, line));
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
 
@@ -457,13 +462,13 @@ fn fold_all(trigger: On<FoldAllRequest>, mut views: Query<Edit>, mut commands: C
     .0
     .line;
     edit.folds.collapsed = edit.folds.regions.iter().map(|r| r.start).collect();
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }
 
@@ -486,12 +491,12 @@ fn unfold_all(trigger: On<UnfoldAllRequest>, mut views: Query<Edit>, mut command
     .0
     .line;
     edit.folds.collapsed.clear();
-    edit.sync_fold_view();
+    let () = From::from(&mut edit);
     if let Some(header) = HidingFoldHeader::from((&*edit.folds, line)).0 {
         let at = LineStart::from((&edit.core.buffer, header as usize)).0;
         let _ = CaretSet::from((&mut edit.core, at));
     }
     commands.entity(entity).insert(Dirty::<FoldState>::new());
-    commands.trigger(ViewportRenderRequest::new(entity));
+    commands.trigger(ViewportRenderRequest::from(entity));
     commands.trigger(CursorRenderRequest::from(entity));
 }

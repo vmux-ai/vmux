@@ -1,7 +1,7 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     ConnectActive, ConnectAfterInitGhCreate, ConnectAfterInitPush, ConnectCanceling,
@@ -83,7 +83,7 @@ fn submit_git_add(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["add".into(), "--all".into()],
             },
         ));
@@ -108,7 +108,7 @@ fn drain_git_add(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectGitStatus);
             }
@@ -140,7 +140,7 @@ fn submit_git_status(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["status".into(), "--porcelain".into()],
             },
         ));
@@ -177,7 +177,7 @@ fn drain_git_status(
         }
         let status = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default();
         if !status.is_empty() {
             commands.entity(entity).insert(ConnectGitCommit);
@@ -185,7 +185,7 @@ fn drain_git_status(
             commands
                 .entity(entity)
                 .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
-                .insert(VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                .insert(VaultOperationOutcome(Ok(VaultOperationOutput::from(
                     String::new(),
                 ))));
         } else if gh_create {
@@ -216,7 +216,7 @@ fn submit_git_commit(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "-c".into(),
                     "commit.gpgSign=false".into(),
@@ -259,12 +259,12 @@ fn drain_git_commit(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) if init_only => {
                 commands
                     .entity(entity)
                     .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
-                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::from(
                         String::new(),
                     ))));
             }
@@ -305,7 +305,7 @@ fn submit_check_create_origin(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["remote".into(), "get-url".into(), "origin".into()],
             },
         ));
@@ -332,7 +332,7 @@ fn drain_check_create_origin(
         }
         let origin = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default();
         if origin.is_empty() {
             commands.entity(entity).insert(ConnectGhRepoCreate);
@@ -361,7 +361,7 @@ fn submit_gh_repo_create(
     mut commands: Commands,
 ) {
     for (entity, storage, mode, wake) in &ops {
-        let root_arg = storage.0.repository().to_string_lossy().into_owned();
+        let root_arg = storage.0.repository.to_string_lossy().into_owned();
         let visibility = match mode.visibility {
             RepositoryVisibility::Private => "--private",
             RepositoryVisibility::Public => "--public",
@@ -384,7 +384,7 @@ fn submit_gh_repo_create(
             wake,
             job_wake.as_deref(),
             VaultGhExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "repo".into(),
                     "create".into(),
@@ -420,7 +420,7 @@ fn drain_gh_repo_create(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectWriteLocalState);
             }
@@ -453,7 +453,7 @@ fn submit_read_current_branch(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["branch".into(), "--show-current".into()],
             },
         ));
@@ -478,7 +478,7 @@ fn drain_read_current_branch(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(branch) if !branch.is_empty() => {
                 commands
                     .entity(entity)

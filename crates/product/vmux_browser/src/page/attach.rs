@@ -142,7 +142,7 @@ fn classify_unclaimed(
                     message: format!("unknown vmux URL '{}'", task.url),
                 },
             ));
-        } else if !NavigationUrlPolicy(&task.url).is_allowed() {
+        } else if !bool::from(NavigationUrlPolicy(&task.url)) {
             let message = format!("disallowed URL scheme '{}'", task.url);
             commands.entity(entity).insert((
                 ErrorPageAttachment::from((task.stack, task.url.as_str(), message.as_str())),

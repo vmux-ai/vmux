@@ -95,7 +95,7 @@ fn activate_stack(
     });
     commands
         .entity(target_pane)
-        .insert(PaneHoverCooldown::start());
+        .insert(PaneHoverCooldown::default());
     if let Some(proxy) = proxy {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }
@@ -132,7 +132,7 @@ fn close_stack(
     });
     commands
         .entity(target_pane)
-        .insert(PaneHoverCooldown::start());
+        .insert(PaneHoverCooldown::default());
 }
 
 fn create_stack(

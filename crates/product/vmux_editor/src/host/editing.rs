@@ -27,7 +27,7 @@ use crate::host::edit::core::{CaretSet, CellChar, PrimarySelection};
 use crate::host::editor::{Edit, EditReadOnly, Editor, FileDocumentRevision};
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::WikiCompletionRequest;
-use crate::host::markdown::{FrontmatterPropertyPatch, ParsedNote};
+use crate::host::markdown::FrontmatterPropertyPatch;
 use crate::host::note::NoteSent;
 use crate::host::viewport::{CursorRenderRequest, FileViewport, ViewportRenderRequest};
 use crate::keymap::vim::VimKeymap;
@@ -271,7 +271,7 @@ fn reapply_keymap_on_change(
     )>,
     mut commands: Commands,
 ) {
-    let next = KeymapConfig::resolve(settings.iter().next());
+    let next = KeymapConfig::from(settings.iter().next());
     for (entity, mut edit, mut keymap, mut parser, viewport) in &mut q {
         if parser.applied_config.as_ref() == Some(&next) && keymap.0 == next.kind {
             continue;
@@ -280,10 +280,10 @@ fn reapply_keymap_on_change(
             .applied_config
             .as_ref()
             .map_or(keymap.0, |config| config.kind);
-        *keymap = next.keymap();
-        *parser = next.parser();
+        *keymap = EditorKeymap(next.kind);
+        *parser = VimKeymap::from(&next);
         if previous != next.kind {
-            let _ = document::ModeChanged::from((&mut edit.core, next.initial_mode()));
+            let _ = document::ModeChanged::from((&mut edit.core, EditMode::from(&next)));
         }
         if viewport.is_some() {
             commands.trigger(CursorRenderRequest::from(entity));
@@ -365,11 +365,14 @@ fn file_property_edit(
     if revision.0 != trigger.event().payload.revision {
         return;
     }
-    if !ParsedNote::supports(&edit.core.buffer.path) {
+    if !vmux_markdown::Parser::supports_path(&edit.core.buffer.path) {
         return;
     }
     let text = edit.core.buffer.rope.to_string();
-    let updated = match FrontmatterPropertyPatch(&trigger.event().payload.edit).apply(&text) {
+    let updated = match String::try_from(FrontmatterPropertyPatch(
+        &trigger.event().payload.edit,
+        &text,
+    )) {
         Ok(updated) => updated,
         Err(message) => {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -507,7 +510,7 @@ fn file_pointer(
     } {
         let _ = document::ModeChanged::from((&mut edit.core, mode));
     }
-    if ParsedNote::supports(&edit.core.buffer.path) {
+    if vmux_markdown::Parser::supports_path(&edit.core.buffer.path) {
         commands.entity(entity).remove::<NoteSent>();
     }
     commands.trigger(CursorRenderRequest::from(entity));

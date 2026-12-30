@@ -86,7 +86,7 @@ fn navigate_to_process(
             ChildOf(pane),
         ))
         .id();
-    commands.spawn((ReattachedTerminalBundle::new(process_id), ChildOf(tab)));
+    commands.spawn((ReattachedTerminalBundle::from(process_id), ChildOf(tab)));
 }
 
 fn kill_process(

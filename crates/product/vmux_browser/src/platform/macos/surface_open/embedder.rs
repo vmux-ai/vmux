@@ -64,7 +64,7 @@ fn prepare_core(
         favicon: None,
         map_tile: None,
         simulator_frames: simulator_frames.clone(),
-        waker: PageWaker::from_parts(proxy.as_deref(), Some(dirty_renders)),
+        waker: PageWaker::from((proxy.as_deref(), Some(dirty_renders))),
     });
 }
 
@@ -78,6 +78,6 @@ fn sync_extras(
         return;
     };
     embedder.embedded_config = embedded_config.as_deref().cloned().unwrap_or_default();
-    embedder.favicon = favicon.as_deref().cloned();
-    embedder.map_tile = map_tile.as_deref().cloned();
+    embedder.favicon = favicon.as_deref().map(|s| s.0.clone());
+    embedder.map_tile = map_tile.as_deref().map(|s| s.0.clone());
 }

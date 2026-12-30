@@ -87,8 +87,10 @@ impl DecodedText {
     const BOM_UTF8: [u8; 3] = [0xEF, 0xBB, 0xBF];
     const BOM_UTF16LE: [u8; 2] = [0xFF, 0xFE];
     const BOM_UTF16BE: [u8; 2] = [0xFE, 0xFF];
+}
 
-    pub fn forced(bytes: &[u8], encoding: FileEncoding) -> Self {
+impl From<(&[u8], FileEncoding)> for DecodedText {
+    fn from((bytes, encoding): (&[u8], FileEncoding)) -> Self {
         let bom: &[u8] = match encoding {
             FileEncoding::Utf8Bom => &Self::BOM_UTF8,
             FileEncoding::Utf16Le => &Self::BOM_UTF16LE,
@@ -137,7 +139,7 @@ impl TryFrom<&[u8]> for DecodedText {
             (Self::BOM_UTF16BE.as_slice(), FileEncoding::Utf16Be),
         ] {
             if bytes.starts_with(mark) {
-                return Ok(Self::forced(bytes, encoding));
+                return Ok(Self::from((bytes, encoding)));
             }
         }
         if bytes[..bytes.len().min(Self::BINARY_SNIFF_BYTES)].contains(&0) {
@@ -185,7 +187,7 @@ impl TryFrom<&[u8]> for DecodedText {
                 }
             }
             let (encoding, _) = best.ok_or(())?;
-            return Ok(Self::forced(bytes, encoding));
+            return Ok(Self::from((bytes, encoding)));
         }
         if let Ok(text) = str::from_utf8(bytes) {
             return Ok(Self {
@@ -198,7 +200,7 @@ impl TryFrom<&[u8]> for DecodedText {
         detector.feed(head, head.len() == bytes.len());
         let encoding = FileEncoding::try_from(detector.guess(None, Utf8Detection::Deny).name())
             .unwrap_or(FileEncoding::Windows1252);
-        Ok(Self::forced(bytes, encoding))
+        Ok(Self::from((bytes, encoding)))
     }
 }
 
@@ -477,7 +479,7 @@ mod tests {
             };
             let bytes = Reencode::bytes(text, encoding);
 
-            let back = DecodedText::forced(&bytes, encoding);
+            let back = DecodedText::from((bytes.as_slice(), encoding));
 
             assert_eq!(back.text, text, "{encoding} round trip");
         }
@@ -512,11 +514,11 @@ mod tests {
         let bytes = [0x93u8, 0x94];
 
         assert_eq!(
-            DecodedText::forced(&bytes, FileEncoding::Iso8859_1).text,
+            DecodedText::from((bytes.as_slice(), FileEncoding::Iso8859_1)).text,
             "\u{93}\u{94}"
         );
         assert_eq!(
-            DecodedText::forced(&bytes, FileEncoding::Windows1252).text,
+            DecodedText::from((bytes.as_slice(), FileEncoding::Windows1252)).text,
             "\u{201C}\u{201D}"
         );
     }

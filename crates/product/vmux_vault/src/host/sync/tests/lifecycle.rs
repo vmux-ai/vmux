@@ -137,7 +137,10 @@ fn cloud_folder_creates_an_encrypted_bare_vault_repository() {
         .args(["--git-dir", &remote, "rev-parse", "--is-bare-repository"])
         .output()
         .unwrap();
-    assert_eq!(ProcessOutcome::from_output(output).text().unwrap(), "true");
+    assert_eq!(
+        String::try_from(ProcessOutcome::from(output)).unwrap(),
+        "true"
+    );
     let tree = VaultHarness::git(&repo, &["ls-tree", "-r", "--name-only", "origin/main"]).unwrap();
     assert!(!tree.contains("settings.ron"));
 }
@@ -307,7 +310,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     let mut remote = local_captured.clone();
     remote.insert(
         "settings.ron".to_string(),
-        remote["settings.ron"].with_data(b"(v: 99)\n".to_vec()),
+        LocalEntry::from((&remote["settings.ron"], b"(v: 99)\n".to_vec())),
     );
     fs::write(&target_path, "(user_edit: true, long_content: 12345)\n").unwrap();
 
@@ -465,7 +468,7 @@ fn durable_local_state_failure_is_never_acknowledged_as_success() {
         IsolatedKeyFixture::fixed(root.path().join("keys"), 26),
     );
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    let state_path = PathBuf::from(&VaultRepositoryPath::at(&repo));
+    let state_path = PathBuf::from(&VaultRepositoryPath::from(repo.as_path()));
     fs::remove_file(&state_path).unwrap();
     fs::create_dir(&state_path).unwrap();
     fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();

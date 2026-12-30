@@ -7,23 +7,21 @@ use vmux_path::BoundedFile;
 
 use super::proc_codec::{ProcCmdline, ProcStat, ProcStatus, ProcUptime};
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
+use crate::platform::SamplerDiscovered;
 
 pub(super) struct ProcTreeSampler {
     proc_dir: ProcDir,
     ticks_per_sec: u64,
     page_size: u64,
     owner_uid: Option<u32>,
-    discovered: bool,
+    pub(super) discovered: bool,
     local: HashMap<u32, LinuxLocalProcess>,
     counters: HashMap<u32, ProcessCounter>,
 }
 
-impl ProcTreeSampler {
-    pub(super) fn new(
-        proc_root: PathBuf,
-        ticks_per_sec: u64,
-        page_size: u64,
-        owner_uid: Option<u32>,
+impl From<(PathBuf, u64, u64, Option<u32>)> for ProcTreeSampler {
+    fn from(
+        (proc_root, ticks_per_sec, page_size, owner_uid): (PathBuf, u64, u64, Option<u32>),
     ) -> Self {
         Self {
             proc_dir: ProcDir(proc_root),
@@ -35,105 +33,35 @@ impl ProcTreeSampler {
             counters: HashMap::new(),
         }
     }
+}
 
-    pub(super) fn needs_initial_discovery(&self) -> bool {
-        !self.discovered
-    }
-
-    pub(super) fn discover(&mut self) {
-        self.discovered = true;
-        self.local.clear();
-        for pid in self.proc_dir.list_pids() {
-            if let Some(entry) = LinuxLocalProcess::discover(&self.proc_dir, pid, self.owner_uid) {
-                self.local.insert(pid, entry);
+impl From<&mut ProcTreeSampler> for SamplerDiscovered {
+    fn from(sampler: &mut ProcTreeSampler) -> Self {
+        sampler.discovered = true;
+        sampler.local.clear();
+        for pid in Vec::<u32>::from(&sampler.proc_dir) {
+            if let Ok(entry) =
+                LinuxLocalProcess::try_from((&sampler.proc_dir, pid, sampler.owner_uid))
+            {
+                sampler.local.insert(pid, entry);
             }
         }
-    }
-
-    pub(super) fn snapshot(
-        &mut self,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-        now: Instant,
-    ) -> ProcessSnapshot {
-        let tree = ProcTree::load(&self.proc_dir);
-        let pids = tree.select_pids(self.local.keys().copied(), service_roots, tree_limit);
-        let system_uptime = self.proc_dir.read_uptime_secs();
-        let mut samples = HashMap::new();
-        let (mut local, mut stale) = (Vec::new(), Vec::new());
-        for pid in &pids {
-            let Some(stat) = tree.stats.get(pid) else {
-                continue;
-            };
-            let status = self.proc_dir.read_status(*pid);
-            let cpu = self.record_cpu(*pid, stat, now);
-            let parent = status
-                .as_ref()
-                .and_then(|s| s.ppid)
-                .filter(|&ppid| ppid != 0)
-                .or((stat.ppid != 0).then_some(stat.ppid));
-            let mem = status
-                .as_ref()
-                .and_then(|s| s.vm_rss_bytes)
-                .unwrap_or_else(|| stat.rss_pages.saturating_mul(self.page_size));
-            samples.insert(*pid, ProcSample { parent, cpu, mem });
-            if let Some(details) = self.local.get(pid) {
-                if details.starttime == stat.starttime {
-                    local.push((*pid, details.snapshot(system_uptime, self.ticks_per_sec)));
-                } else {
-                    stale.push(*pid);
-                }
-            }
-        }
-        for pid in stale {
-            self.local.remove(&pid);
-        }
-        self.counters.retain(|pid, _| pids.contains(pid));
-        ProcessSnapshot {
-            samples,
-            local,
-            cpu_ready: false,
-        }
-    }
-
-    fn record_cpu(&mut self, pid: u32, stat: &ProcStat, now: Instant) -> f32 {
-        let cpu_nanos = ProcessCounter::ticks_to_nanos(
-            stat.utime.saturating_add(stat.stime),
-            self.ticks_per_sec,
-        );
-        let (next_counter, cpu) = match self.counters.get(&pid).copied() {
-            Some(counter) => counter.sample(stat.starttime, now, cpu_nanos),
-            None => (ProcessCounter::new(stat.starttime, now, cpu_nanos), 0.0),
-        };
-        self.counters.insert(pid, next_counter);
-        cpu
+        Self(())
     }
 }
 
-struct ProcTree {
-    stats: HashMap<u32, ProcStat>,
-}
-
-impl ProcTree {
-    fn load(proc_dir: &ProcDir) -> Self {
-        Self {
-            stats: proc_dir.read_all_stats(),
-        }
-    }
-
-    fn select_pids(
-        &self,
-        local_roots: impl IntoIterator<Item = u32>,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-    ) -> HashSet<u32> {
+impl From<(&mut ProcTreeSampler, Vec<u32>, usize, Instant)> for ProcessSnapshot {
+    fn from(
+        (sampler, service_roots, tree_limit, now): (&mut ProcTreeSampler, Vec<u32>, usize, Instant),
+    ) -> Self {
+        let tree = ProcTree::from(&sampler.proc_dir);
         let mut children = HashMap::<u32, Vec<u32>>::new();
-        for (&pid, stat) in &self.stats {
+        for (&pid, stat) in &tree.stats {
             if stat.ppid != 0 {
                 children.entry(stat.ppid).or_default().push(pid);
             }
         }
-        let mut pids = local_roots.into_iter().collect::<HashSet<_>>();
+        let mut pids = sampler.local.keys().copied().collect::<HashSet<_>>();
         pids.extend(service_roots);
         let mut pending = pids.iter().copied().collect::<Vec<_>>();
         while let Some(pid) = pending.pop() {
@@ -150,7 +78,81 @@ impl ProcTree {
                 }
             }
         }
-        pids
+        let system_uptime = ProcUptime::from(&sampler.proc_dir).seconds;
+        let mut samples = HashMap::new();
+        let (mut local, mut stale) = (Vec::new(), Vec::new());
+        for pid in &pids {
+            let Some(stat) = tree.stats.get(pid) else {
+                continue;
+            };
+            let status = ProcStatus::try_from((&sampler.proc_dir, *pid)).ok();
+            let cpu_nanos = u128::from(stat.utime.saturating_add(stat.stime))
+                .saturating_mul(1_000_000_000)
+                / u128::from(sampler.ticks_per_sec.max(1));
+            let next_counter = ProcessCounter {
+                starttime: stat.starttime,
+                sampled_at: now,
+                cpu_nanos,
+            };
+            let cpu = match sampler.counters.get(pid).copied() {
+                Some(counter) if counter.starttime == stat.starttime => {
+                    let elapsed = now.saturating_duration_since(counter.sampled_at);
+                    if elapsed.is_zero() {
+                        0.0
+                    } else {
+                        cpu_nanos.saturating_sub(counter.cpu_nanos) as f32 * 100.0
+                            / elapsed.as_nanos() as f32
+                    }
+                }
+                _ => 0.0,
+            };
+            sampler.counters.insert(*pid, next_counter);
+            let parent = status
+                .as_ref()
+                .and_then(|s| s.ppid)
+                .filter(|&ppid| ppid != 0)
+                .or((stat.ppid != 0).then_some(stat.ppid));
+            let mem = status
+                .as_ref()
+                .and_then(|s| s.vm_rss_bytes)
+                .unwrap_or_else(|| stat.rss_pages.saturating_mul(sampler.page_size));
+            samples.insert(*pid, ProcSample { parent, cpu, mem });
+            if let Some(details) = sampler.local.get(pid) {
+                if details.starttime == stat.starttime {
+                    local.push((
+                        *pid,
+                        LocalProcess::from((details, system_uptime, sampler.ticks_per_sec)),
+                    ));
+                } else {
+                    stale.push(*pid);
+                }
+            }
+        }
+        for pid in stale {
+            sampler.local.remove(&pid);
+        }
+        sampler.counters.retain(|pid, _| pids.contains(pid));
+        Self {
+            samples,
+            local,
+            cpu_ready: false,
+        }
+    }
+}
+
+struct ProcTree {
+    stats: HashMap<u32, ProcStat>,
+}
+
+impl From<&ProcDir> for ProcTree {
+    fn from(proc_dir: &ProcDir) -> Self {
+        let mut stats = HashMap::new();
+        for pid in Vec::<u32>::from(proc_dir) {
+            if let Ok(stat) = ProcStat::try_from((proc_dir, pid)) {
+                stats.insert(pid, stat);
+            }
+        }
+        Self { stats }
     }
 }
 
@@ -161,12 +163,14 @@ impl ProcDir {
     const MAX_STATUS_BYTES: u64 = 64 * 1024;
     const MAX_CMDLINE_BYTES: u64 = 256 * 1024;
     const MAX_UPTIME_BYTES: u64 = 1024;
+}
 
-    fn list_pids(&self) -> Vec<u32> {
-        let Ok(entries) = fs::read_dir(&self.0) else {
-            return Vec::new();
+impl From<&ProcDir> for Vec<u32> {
+    fn from(proc_dir: &ProcDir) -> Self {
+        let Ok(entries) = fs::read_dir(&proc_dir.0) else {
+            return Self::new();
         };
-        let mut pids = Vec::new();
+        let mut pids = Self::new();
         for entry in entries.flatten() {
             if let Some(pid) = entry
                 .file_name()
@@ -179,63 +183,48 @@ impl ProcDir {
         }
         pids
     }
+}
 
-    fn read_all_stats(&self) -> HashMap<u32, ProcStat> {
-        let mut stats = HashMap::new();
-        for pid in self.list_pids() {
-            if let Some(stat) = self.read_stat(pid) {
-                stats.insert(pid, stat);
-            }
-        }
-        stats
-    }
+impl TryFrom<(&ProcDir, u32)> for ProcStat {
+    type Error = ();
 
-    fn read_stat(&self, pid: u32) -> Option<ProcStat> {
-        let path = self.0.join(pid.to_string()).join("stat");
-        let bytes = BoundedFile::read_regular(&path, Self::MAX_STAT_BYTES).ok()?;
+    fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
+        let path = proc_dir.0.join(pid.to_string()).join("stat");
+        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_STAT_BYTES).map_err(|_| ())?;
         let text = String::from_utf8_lossy(&bytes);
-        let stat = ProcStat::try_from(text.as_ref()).ok()?;
-        (stat.pid == pid).then_some(stat)
+        let stat = Self::try_from(text.as_ref()).map_err(|_| ())?;
+        (stat.pid == pid).then_some(stat).ok_or(())
     }
+}
 
-    fn read_status(&self, pid: u32) -> Option<ProcStatus> {
-        let path = self.0.join(pid.to_string()).join("status");
-        let bytes = BoundedFile::read_regular(&path, Self::MAX_STATUS_BYTES).ok()?;
+impl TryFrom<(&ProcDir, u32)> for ProcStatus {
+    type Error = ();
+
+    fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
+        let path = proc_dir.0.join(pid.to_string()).join("status");
+        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_STATUS_BYTES).map_err(|_| ())?;
         let text = String::from_utf8_lossy(&bytes);
-        ProcStatus::try_from(text.as_ref()).ok()
+        Self::try_from(text.as_ref()).map_err(|_| ())
     }
+}
 
-    fn read_cmdline(&self, pid: u32) -> Option<ProcCmdline> {
-        let path = self.0.join(pid.to_string()).join("cmdline");
-        let bytes = BoundedFile::read_regular(&path, Self::MAX_CMDLINE_BYTES).ok()?;
-        ProcCmdline::try_from(bytes.as_slice()).ok()
+impl TryFrom<(&ProcDir, u32)> for ProcCmdline {
+    type Error = ();
+
+    fn try_from((proc_dir, pid): (&ProcDir, u32)) -> Result<Self, Self::Error> {
+        let path = proc_dir.0.join(pid.to_string()).join("cmdline");
+        let bytes = BoundedFile::read_regular(&path, ProcDir::MAX_CMDLINE_BYTES).map_err(|_| ())?;
+        Self::try_from(bytes.as_slice()).map_err(|_| ())
     }
+}
 
-    fn read_exe(&self, pid: u32) -> String {
-        let path = self.0.join(pid.to_string()).join("exe");
-        let Ok(target) = fs::read_link(path) else {
-            return String::new();
-        };
-        let value = target.to_string_lossy();
-        value
-            .strip_suffix(" (deleted)")
-            .unwrap_or(value.as_ref())
-            .to_string()
-    }
-
-    fn read_cwd(&self, pid: u32) -> String {
-        let path = self.0.join(pid.to_string()).join("cwd");
-        fs::read_link(path)
-            .map(|target| target.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    }
-
-    fn read_uptime_secs(&self) -> u64 {
-        let path = self.0.join("uptime");
-        BoundedFile::read_regular_to_string(&path, Self::MAX_UPTIME_BYTES)
+impl From<&ProcDir> for ProcUptime {
+    fn from(proc_dir: &ProcDir) -> Self {
+        let path = proc_dir.0.join("uptime");
+        BoundedFile::read_regular_to_string(&path, ProcDir::MAX_UPTIME_BYTES)
             .ok()
-            .and_then(|text| ProcUptime::try_from(text.as_str()).ok())
-            .map_or(0, |uptime| uptime.seconds)
+            .and_then(|text| Self::try_from(text.as_str()).ok())
+            .unwrap_or(Self { seconds: 0 })
     }
 }
 
@@ -245,14 +234,25 @@ struct LinuxLocalProcess {
     cwd: String,
 }
 
-impl LinuxLocalProcess {
-    fn discover(proc_dir: &ProcDir, pid: u32, owner_uid: Option<u32>) -> Option<Self> {
-        let stat = proc_dir.read_stat(pid)?;
+impl TryFrom<(&ProcDir, u32, Option<u32>)> for LinuxLocalProcess {
+    type Error = ();
+
+    fn try_from((proc_dir, pid, owner_uid): (&ProcDir, u32, Option<u32>)) -> Result<Self, ()> {
+        let stat = ProcStat::try_from((proc_dir, pid))?;
         if stat.state == 'Z' {
-            return None;
+            return Err(());
         }
-        let exe = proc_dir.read_exe(pid);
-        let cmdline = proc_dir.read_cmdline(pid);
+        let exe = match fs::read_link(proc_dir.0.join(pid.to_string()).join("exe")) {
+            Ok(target) => {
+                let value = target.to_string_lossy();
+                value
+                    .strip_suffix(" (deleted)")
+                    .unwrap_or(value.as_ref())
+                    .to_string()
+            }
+            Err(_) => String::new(),
+        };
+        let cmdline = ProcCmdline::try_from((proc_dir, pid)).ok();
         let argv0 = cmdline
             .as_ref()
             .and_then(|cmd| cmd.args.first())
@@ -262,30 +262,35 @@ impl LinuxLocalProcess {
         if !LocalProcess::matches(&stat.comm, executable)
             && !LocalProcess::matches(&stat.comm, argv0)
         {
-            return None;
+            return Err(());
         }
         if let Some(expected_uid) = owner_uid
-            && let Some(status) = proc_dir.read_status(pid)
+            && let Ok(status) = ProcStatus::try_from((proc_dir, pid))
             && status.uid.is_some_and(|uid| uid != expected_uid)
         {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        let cwd = fs::read_link(proc_dir.0.join(pid.to_string()).join("cwd"))
+            .map(|target| target.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(Self {
             starttime: stat.starttime,
             shell: if executable.is_empty() {
                 stat.comm
             } else {
                 executable.to_string()
             },
-            cwd: proc_dir.read_cwd(pid),
+            cwd,
         })
     }
+}
 
-    fn snapshot(&self, system_uptime_secs: u64, ticks_per_sec: u64) -> LocalProcess {
-        let started_secs = self.starttime / ticks_per_sec.max(1);
-        LocalProcess {
-            shell: self.shell.clone(),
-            cwd: self.cwd.clone(),
+impl From<(&LinuxLocalProcess, u64, u64)> for LocalProcess {
+    fn from((process, system_uptime_secs, ticks_per_sec): (&LinuxLocalProcess, u64, u64)) -> Self {
+        let started_secs = process.starttime / ticks_per_sec.max(1);
+        Self {
+            shell: process.shell.clone(),
+            cwd: process.cwd.clone(),
             uptime_secs: system_uptime_secs.saturating_sub(started_secs),
         }
     }
@@ -296,33 +301,6 @@ struct ProcessCounter {
     starttime: u64,
     sampled_at: Instant,
     cpu_nanos: u128,
-}
-
-impl ProcessCounter {
-    fn new(starttime: u64, sampled_at: Instant, cpu_nanos: u128) -> Self {
-        Self {
-            starttime,
-            sampled_at,
-            cpu_nanos,
-        }
-    }
-
-    fn ticks_to_nanos(ticks: u64, ticks_per_sec: u64) -> u128 {
-        u128::from(ticks).saturating_mul(1_000_000_000) / u128::from(ticks_per_sec.max(1))
-    }
-
-    fn sample(self, starttime: u64, sampled_at: Instant, cpu_nanos: u128) -> (Self, f32) {
-        if self.starttime != starttime {
-            return (Self::new(starttime, sampled_at, cpu_nanos), 0.0);
-        }
-        let elapsed = sampled_at.saturating_duration_since(self.sampled_at);
-        let used = cpu_nanos.saturating_sub(self.cpu_nanos);
-        let next = Self::new(starttime, sampled_at, cpu_nanos);
-        if elapsed.is_zero() {
-            return (next, 0.0);
-        }
-        (next, used as f32 * 100.0 / elapsed.as_nanos() as f32)
-    }
 }
 
 #[cfg(test)]
@@ -479,13 +457,13 @@ mod tests {
         );
 
         let mut sampler =
-            ProcTreeSampler::new(proc_root.path().to_path_buf(), 100, 4096, Some(1000));
-        assert!(sampler.needs_initial_discovery());
-        sampler.discover();
-        assert!(!sampler.needs_initial_discovery());
+            ProcTreeSampler::from((proc_root.path().to_path_buf(), 100, 4096, Some(1000)));
+        assert!(!sampler.discovered);
+        let _ = SamplerDiscovered::from(&mut sampler);
+        assert!(sampler.discovered);
 
         let t0 = Instant::now();
-        let first = sampler.snapshot(vec![500], 64, t0);
+        let first = ProcessSnapshot::from((&mut sampler, vec![500], 64, t0));
         assert_eq!(first.local.len(), 1);
         assert_eq!(first.local[0].0, 100);
         assert_eq!(first.local[0].1.shell, "/usr/local/bin/vmux_desktop");
@@ -535,7 +513,8 @@ mod tests {
             },
         );
 
-        let second = sampler.snapshot(vec![500], 64, t0 + Duration::from_secs(1));
+        let second =
+            ProcessSnapshot::from((&mut sampler, vec![500], 64, t0 + Duration::from_secs(1)));
         assert!((second.samples.get(&100).unwrap().cpu - 50.0).abs() < 0.01);
         assert_eq!(second.samples.get(&200).unwrap().cpu, 0.0);
     }
@@ -583,9 +562,9 @@ mod tests {
         fs::create_dir_all(&oversized_dir).unwrap();
         fs::write(oversized_dir.join("stat"), vec![b'a'; 20_000]).unwrap();
 
-        let mut sampler = ProcTreeSampler::new(proc_root.path().to_path_buf(), 100, 4096, None);
-        sampler.discover();
-        let snap = sampler.snapshot(Vec::new(), 3, Instant::now());
+        let mut sampler = ProcTreeSampler::from((proc_root.path().to_path_buf(), 100, 4096, None));
+        let _ = SamplerDiscovered::from(&mut sampler);
+        let snap = ProcessSnapshot::from((&mut sampler, Vec::new(), 3, Instant::now()));
         assert_eq!(snap.samples.len(), 3);
         assert!(!snap.samples.contains_key(&99));
     }

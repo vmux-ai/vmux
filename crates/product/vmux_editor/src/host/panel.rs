@@ -130,56 +130,19 @@ pub(super) struct FilePanelDismissRequest {
 #[derive(EntityEvent)]
 pub(super) struct CompletionResult {
     #[event_target]
-    entity: Entity,
-    items: Vec<CompletionItem>,
-    replace_from_col: u32,
-    line: u32,
-    origin: Option<LspOrigin>,
-}
-
-impl CompletionResult {
-    pub(super) fn new(
-        entity: Entity,
-        items: Vec<CompletionItem>,
-        replace_from_col: u32,
-        line: u32,
-    ) -> Self {
-        Self {
-            entity,
-            items,
-            replace_from_col,
-            line,
-            origin: None,
-        }
-    }
-
-    pub(super) fn with_origin(mut self, origin: LspOrigin) -> Self {
-        self.origin = Some(origin);
-        self
-    }
+    pub(super) entity: Entity,
+    pub(super) items: Vec<CompletionItem>,
+    pub(super) replace_from_col: u32,
+    pub(super) line: u32,
+    pub(super) origin: Option<LspOrigin>,
 }
 
 #[derive(EntityEvent)]
 pub(super) struct ReferencesResult {
     #[event_target]
-    entity: Entity,
-    items: Vec<RefItem>,
-    origin: Option<LspOrigin>,
-}
-
-impl ReferencesResult {
-    pub(super) fn new(entity: Entity, items: Vec<RefItem>) -> Self {
-        Self {
-            entity,
-            items,
-            origin: None,
-        }
-    }
-
-    pub(super) fn with_origin(mut self, origin: LspOrigin) -> Self {
-        self.origin = Some(origin);
-        self
-    }
+    pub(super) entity: Entity,
+    pub(super) items: Vec<RefItem>,
+    pub(super) origin: Option<LspOrigin>,
 }
 
 #[cfg(test)]
@@ -205,7 +168,7 @@ mod tests {
     impl CompletionFixture {
         fn new(text: &str, caret: usize) -> Self {
             let path = PathBuf::from("completion.rs");
-            let mut core = Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
+            let mut core = Document::from((path.clone(), "Rust".into(), text, EditMode::Insert));
             core.carets = Carets::from(caret);
             let inserted = Arc::new(Mutex::new(Vec::new()));
             let capture = inserted.clone();
@@ -218,7 +181,11 @@ mod tests {
             let entity = app
                 .world_mut()
                 .spawn((
-                    EditorBundle::new(core, HighlightCache::new(&path), FoldState::default()),
+                    EditorBundle::from((
+                        core,
+                        HighlightCache::from(path.as_path()),
+                        FoldState::default(),
+                    )),
                     FilePanel::default(),
                 ))
                 .id();
@@ -230,9 +197,9 @@ mod tests {
         }
 
         fn show(&mut self) {
-            self.app.world_mut().trigger(CompletionResult::new(
-                self.entity,
-                vec![
+            self.app.world_mut().trigger(CompletionResult {
+                entity: self.entity,
+                items: vec![
                     CompletionItem {
                         label: "print".into(),
                         insert_text: "print".into(),
@@ -252,9 +219,10 @@ mod tests {
                         kind: String::new(),
                     },
                 ],
-                0,
-                0,
-            ));
+                replace_from_col: 0,
+                line: 0,
+                origin: None,
+            });
         }
 
         fn panel(&self) -> &FilePanel {

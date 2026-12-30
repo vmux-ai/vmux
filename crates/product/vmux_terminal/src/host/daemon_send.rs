@@ -22,19 +22,24 @@ pub(super) struct DaemonTerminalSend {
     pub(super) profile: Option<String>,
 }
 
-impl DaemonTerminalSend {
-    pub(super) async fn execute(self) -> Result<Value, String> {
-        let text = match DesktopTerminalSend(&self).await {
-            Ok(text) => text,
-            Err(desktop_err) => {
-                ServiceDaemonSend {
-                    send: self,
-                    desktop_err,
+impl IntoFuture for DaemonTerminalSend {
+    type Output = Result<Value, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let text = match DesktopTerminalSend(&self).await {
+                Ok(text) => text,
+                Err(desktop_err) => {
+                    ServiceDaemonSend {
+                        send: self,
+                        desktop_err,
+                    }
+                    .await?
                 }
-                .await?
-            }
-        };
-        Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+            };
+            Ok(json!({ "content": [{ "type": "text", "text": text }] }))
+        })
     }
 }
 

@@ -88,11 +88,9 @@ struct HeaderDraft {
 #[derive(Resource, Default)]
 pub(super) struct HeaderBuilds(pub(super) u32);
 
-impl HeaderState {
-    pub(super) fn from_projections(
-        stacks: &StackNavigationState,
-        bookmarks: &BookmarkStateEvent,
-        team: &TeamUiState,
+impl From<(&StackNavigationState, &BookmarkStateEvent, &TeamUiState)> for HeaderState {
+    fn from(
+        (stacks, bookmarks, team): (&StackNavigationState, &BookmarkStateEvent, &TeamUiState),
     ) -> Self {
         let active = stacks.stacks.iter().find(|stack| stack.is_active).cloned();
         let user = team.members.iter().find(|member| member.is_user).cloned();
@@ -274,7 +272,7 @@ fn project_base(
         let stacks = stacks.as_ref().map_or(&empty_stacks, |p| &p.0);
         let bookmarks = bookmarks.as_ref().map_or(&empty_bookmarks, |p| &p.0);
         let team = team.as_ref().map_or(&empty_team, |p| &p.0);
-        let mut state = HeaderState::from_projections(stacks, bookmarks, team);
+        let mut state = HeaderState::from((stacks, bookmarks, team));
         let active_url = state.active.as_ref().map_or("", |row| row.url.as_str());
         let localized = |fallback: &str, key: &str| {
             if key.is_empty() {

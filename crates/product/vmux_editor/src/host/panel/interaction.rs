@@ -161,7 +161,12 @@ fn choose_item(
     match choice {
         Ok(item) => {
             let path = PathBuf::from(item.path);
-            let utf16_col = LspLine::read(&path, item.line).utf16_col(item.col);
+            let utf16_col = LspLine::from((path.as_path(), item.line))
+                .as_ref()
+                .chars()
+                .take(item.col as usize)
+                .map(|character| character.len_utf16() as u32)
+                .sum();
             goto.write(LspGoto {
                 entity,
                 path,

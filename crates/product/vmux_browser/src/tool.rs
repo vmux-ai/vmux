@@ -56,9 +56,9 @@ pub(crate) struct AgentBrowserHistorySearch {
 
 pub(crate) struct NavigationUrlPolicy<'a>(pub(crate) &'a str);
 
-impl NavigationUrlPolicy<'_> {
-    pub(crate) fn is_allowed(&self) -> bool {
-        let trimmed = self.0.trim();
+impl From<NavigationUrlPolicy<'_>> for bool {
+    fn from(policy: NavigationUrlPolicy<'_>) -> Self {
+        let trimmed = policy.0.trim();
         if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
             return false;
         }
@@ -170,7 +170,7 @@ fn navigate(
         let trimmed = args.url.trim();
         let command = if trimmed.is_empty() {
             Err("browser_navigate.url is empty".to_string())
-        } else if !NavigationUrlPolicy(trimmed).is_allowed() {
+        } else if !bool::from(NavigationUrlPolicy(trimmed)) {
             Err("browser_navigate.url scheme is not allowed".to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentBrowserNavigate {

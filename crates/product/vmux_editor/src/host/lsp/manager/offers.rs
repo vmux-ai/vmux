@@ -48,36 +48,35 @@ fn project_ui_response(
     let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     let origin = event.origin;
     match &event.kind {
-        ReqKind::Hover { line, col } => {
+        ReqKind::Hover { line, col } if ready => {
             let blocks = ParsedHover::from((&event.value, dark)).0;
-            if !blocks.is_empty() && ready {
+            if !blocks.is_empty() {
+                let hover = FileHoverState {
+                    value: Some(FileHover {
+                        line: *line,
+                        col: *col,
+                        blocks,
+                    }),
+                };
+                let write = FileUiStateWrite::from_event(event.target, &hover);
                 commands.queue(GuardedResponse {
                     origin,
-                    event: FileUiStateWrite::from_event(
-                        event.target,
-                        &FileHoverState {
-                            value: Some(FileHover {
-                                line: *line,
-                                col: *col,
-                                blocks,
-                            }),
-                        },
-                    ),
+                    event: write,
                 });
             }
         }
         ReqKind::CodeAction => {
-            let payload = event.value.get("result").cloned().unwrap_or_default();
-            let offered = serde_json::from_value::<Vec<lsp_types::CodeActionOrCommand>>(payload)
-                .unwrap_or_default();
-            let mut titles = Vec::with_capacity(offered.len());
-            for item in &offered {
-                let title = match item {
+            let offered = serde_json::from_value::<Vec<lsp_types::CodeActionOrCommand>>(
+                event.value.get("result").cloned().unwrap_or_default(),
+            )
+            .unwrap_or_default();
+            let titles: Vec<String> = offered
+                .iter()
+                .map(|item| match item {
                     lsp_types::CodeActionOrCommand::Command(c) => c.title.clone(),
                     lsp_types::CodeActionOrCommand::CodeAction(a) => a.title.clone(),
-                };
-                titles.push(title);
-            }
+                })
+                .collect();
             commands.queue(GuardedOffer {
                 origin,
                 actions: offered,
@@ -86,40 +85,44 @@ fn project_ui_response(
                 return;
             }
             if titles.is_empty() {
-                commands.queue(GuardedResponse {
-                    origin,
-                    event: EditFailure::new(event.target, "no code actions here".to_string()),
-                });
-                return;
-            }
-            commands.queue(GuardedResponse {
-                origin,
-                event: FileUiStateWrite::from_event(
+                let event = EditFailure {
+                    target: event.target,
+                    reason: "no code actions here".into(),
+                };
+                commands.queue(GuardedResponse { origin, event });
+            } else {
+                let event = FileUiStateWrite::from_event(
                     event.target,
                     &FileCodeActions {
                         titles,
                         selected: 0,
                     },
-                ),
-            });
+                );
+                commands.queue(GuardedResponse { origin, event });
+            }
         }
         ReqKind::References => {
             let items = Vec::from(LspReferencesParser(&event.value));
-            commands.queue(GuardedResponse {
-                origin,
-                event: ReferencesResult::new(event.target, items).with_origin(origin),
-            });
+            let event = ReferencesResult {
+                entity: event.target,
+                items,
+                origin: Some(origin),
+            };
+            commands.queue(GuardedResponse { origin, event });
         }
         ReqKind::Completion {
             line,
             replace_from_col,
         } => {
             let items = Vec::from(LspResponseDecoder(&event.value));
-            commands.queue(GuardedResponse {
-                origin,
-                event: CompletionResult::new(event.target, items, *replace_from_col, *line)
-                    .with_origin(origin),
-            });
+            let event = CompletionResult {
+                entity: event.target,
+                items,
+                replace_from_col: *replace_from_col,
+                line: *line,
+                origin: Some(origin),
+            };
+            commands.queue(GuardedResponse { origin, event });
         }
         ReqKind::DocumentSymbol if ready => {
             let result = event
@@ -238,7 +241,7 @@ fn offer(
     if !OriginCurrent::from((
         &origin,
         view.path.as_path(),
-        editor.core.content_version(),
+        editor.core.revision.content,
         &lookup,
     ))
     .0
@@ -310,7 +313,7 @@ fn file_code_action_pick(
         || !OriginCurrent::from((
             &actions.1,
             view.path.as_path(),
-            editor.core.content_version(),
+            editor.core.revision.content,
             &lookup,
         ))
         .0

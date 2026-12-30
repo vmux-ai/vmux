@@ -288,7 +288,7 @@ fn agent_browser_navigate_does_not_raise_new_stack_during_user_interaction() {
     app.world_mut().spawn((Browser, ChildOf(first_stack)));
     app.world_mut()
         .entity_mut(first_stack)
-        .insert(RecentBrowserInteraction::now());
+        .insert(RecentBrowserInteraction::default());
     app.world_mut()
         .resource_mut::<Messages<BrowserNavigateRequest>>()
         .write(BrowserNavigateRequest {

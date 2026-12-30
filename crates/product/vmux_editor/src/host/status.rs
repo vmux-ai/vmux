@@ -1,3 +1,5 @@
+use std::env;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
@@ -7,15 +9,17 @@ use vmux_contract::event::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_manifest::settings::{MonospaceFont, SettingsSaveRequest};
+use vmux_markdown::Parser as MarkdownParser;
 
 use crate::EditorSettings;
+use crate::host::edit::core::CaretCursorPos;
 use crate::host::editor::{
     Edit, EditReadOnly, Editor, FileDocumentRevision, FileView, FileViewPath,
 };
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileBuffer, LoadFailure};
 use crate::host::keymap::KeymapConfig;
-use crate::host::markdown::ParsedNote;
 use crate::host::note::{NoteEditing, NoteRevealLine, NoteSent};
+use crate::host::shape::BufferShape;
 use crate::host::viewport::{CursorRenderRequest, FileViewport};
 use crate::rope::LineCount;
 
@@ -172,12 +176,23 @@ fn render_document(
     let Ok((file, revision, mut edit, viewport)) = files.get_mut(entity) else {
         return;
     };
-    let shape = crate::shape::BufferShape::detect(&edit.core.buffer.rope);
+    let shape = BufferShape::from(&edit.core.buffer.rope);
+    let display_path = if let Ok(cwd) = env::current_dir()
+        && let Ok(relative) = file.path.strip_prefix(&cwd)
+    {
+        relative.to_string_lossy().to_string()
+    } else if let Some(home) = env::home_dir()
+        && let Ok(relative) = file.path.strip_prefix(&home)
+    {
+        format!("~/{}", relative.to_string_lossy())
+    } else {
+        file.path.to_string_lossy().to_string()
+    };
     let meta = FileMetaEvent {
         revision: revision.0,
-        path: FileViewPath(&file.path).display_path(),
+        path: display_path,
         abs_path: file.path.to_string_lossy().into_owned(),
-        kind: FileViewPath(&file.path).document_kind(),
+        kind: FileDocumentKind::from(FileViewPath(&file.path)),
         language: edit.core.buffer.language.clone(),
         total_lines: LineCount::from(&edit.core.buffer.rope).0 as u32,
         indent: shape.indent,
@@ -199,7 +214,7 @@ fn render_document(
     ));
     commands.trigger(CursorRenderRequest::from(entity));
     commands.entity(entity).insert(FileInitialMetaSent);
-    if edit.is_note() {
+    if edit.cache.parsed_note.is_some() {
         commands.trigger(super::note::RenderRequest::from(entity));
     }
 }
@@ -281,7 +296,7 @@ fn send_file_keymap(
 ) {
     let settings = settings.iter().next();
     let event = FileKeymapEvent {
-        keymap: KeymapConfig::resolve(settings.as_deref()).kind,
+        keymap: KeymapConfig::from(settings.as_deref()).kind,
     };
     for entity in &pending {
         if !browsers.can_emit_to(&entity) {
@@ -334,11 +349,11 @@ fn file_view_mode_set(
     let (mut mode, mut revision) = state.into_inner();
     mode.0 = trigger.event().payload.mode;
     revision.0 = revision.0.wrapping_add(1).max(1);
-    if mode.0 != FileViewMode::Note || !ParsedNote::supports(&file.path) {
+    if mode.0 != FileViewMode::Note || !MarkdownParser::supports_path(&file.path) {
         commands.entity(entity).remove::<NoteEditing>();
         return;
     }
-    let reveal_line = edit.map(|edit| edit.cursor_line());
+    let reveal_line = edit.map(|edit| CaretCursorPos::from(&edit.core).0.line);
     let mut entity_commands = commands.entity(entity);
     entity_commands.remove::<NoteSent>();
     if let Some(line) = reveal_line {
@@ -435,18 +450,22 @@ mod tests {
         ));
 
         let path = PathBuf::from("/note.md");
-        let mut core = crate::edit::Document::new(
+        let mut core = crate::edit::Document::from((
             path.clone(),
             "Markdown".into(),
             "one\ntwo\nthree\n",
             EditMode::Normal,
-        );
+        ));
         core.carets = Carets::from(LineStart::from((&core.buffer, 2)).0);
         let entity = app
             .world_mut()
             .spawn((
                 FileView { path: path.clone() },
-                EditorBundle::new(core, HighlightCache::new(&path), FoldState::default()),
+                EditorBundle::from((
+                    core,
+                    HighlightCache::from(path.as_path()),
+                    FoldState::default(),
+                )),
             ))
             .id();
 

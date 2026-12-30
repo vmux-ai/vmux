@@ -27,7 +27,7 @@ pub(super) fn use_workspace_effects(ws: WorkspaceState) {
 }
 
 fn use_focus_effects(ws: WorkspaceState) {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
     let mut explorer_panel_effect =
         use_file_ui_field(ui, |state| state.explorer.explorer_panel.as_ref());
     let mut explorer_search_focus_revision = ws.explorer_search_focus_revision;
@@ -71,7 +71,7 @@ fn use_focus_effects(ws: WorkspaceState) {
             if event.open {
                 spawn(async move {
                     Platform::sleep(0).await;
-                    EditorFocus::FIND.request();
+                    FocusClaim::from(EditorFocus::FIND).request();
                 });
             }
         }
@@ -79,7 +79,7 @@ fn use_focus_effects(ws: WorkspaceState) {
 }
 
 fn use_cursor_effects(ws: WorkspaceState) {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
     let mut handled_document_revision = ws.doc.handled_revision;
     let mut last_scroll_req = ws.vp.last_scroll_req;
     let mut hover_diag = ws.lg.hover_diag;
@@ -162,7 +162,7 @@ fn use_cursor_effects(ws: WorkspaceState) {
 }
 
 fn use_view_mode_effects(ws: WorkspaceState) {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
     let mut view_mode_revision = ws.doc.view_mode_revision;
 
     let mut scroll_by = use_file_ui_field(ui, |state| state.viewport.scroll_by.as_ref());
@@ -214,9 +214,9 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         });
                     }
                     if (ws.cn.note_cursor.editing)() {
-                        EditorFocus::FILE.request();
+                        FocusClaim::from(EditorFocus::FILE).request();
                     } else {
-                        EditorFocus::CONTAINER.request();
+                        FocusClaim::from(EditorFocus::CONTAINER).request();
                     }
                 }
                 FileViewMode::Editor => {
@@ -225,10 +225,10 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         row: (ws.cn.cursor)().row,
                         char_height: (ws.vp.cell_dims)().height,
                     });
-                    EditorFocus::FILE.request();
+                    FocusClaim::from(EditorFocus::FILE).request();
                 }
                 FileViewMode::Note | FileViewMode::Form | FileViewMode::Diff => {
-                    EditorFocus::CONTAINER.request()
+                    FocusClaim::from(EditorFocus::CONTAINER).request()
                 }
             }
         }
@@ -236,7 +236,7 @@ fn use_view_mode_effects(ws: WorkspaceState) {
 }
 
 fn use_note_effects(ws: WorkspaceState) {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
 
     let mut keymap_event = use_file_ui_field(ui, |state| state.viewport.keymap.as_ref());
     use_effect(move || {
@@ -263,9 +263,9 @@ fn use_note_effects(ws: WorkspaceState) {
                 && (ws.doc.is_markdown)()
                 && !(ws.cn.note_cursor.editing)()
             {
-                EditorFocus::CONTAINER.request();
+                FocusClaim::from(EditorFocus::CONTAINER).request();
             } else {
-                EditorFocus::FILE.request();
+                FocusClaim::from(EditorFocus::FILE).request();
             }
         }
     });
@@ -313,7 +313,7 @@ fn use_note_effects(ws: WorkspaceState) {
 }
 
 fn use_surface_effects(ws: WorkspaceState) {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
     let mut panel_focus_revision = ws.panel_focus_revision;
     let mut hover_diag = ws.lg.hover_diag;
 
@@ -332,7 +332,7 @@ fn use_surface_effects(ws: WorkspaceState) {
                     FilePanelFocusTarget::References => {
                         FocusClaim::new("refs-panel").request();
                     }
-                    FilePanelFocusTarget::Editor => EditorFocus::FILE.request(),
+                    FilePanelFocusTarget::Editor => FocusClaim::from(EditorFocus::FILE).request(),
                 }
             });
         }

@@ -581,7 +581,7 @@ fn vertical_motion_collapses_selection_before_moving() {
 
     c.apply(EditCommand::Move(Motion::Up));
 
-    assert_eq!(c.primary(), Selection::caret(start));
+    assert_eq!(c.primary(), Selection::from(start));
 }
 
 #[test]

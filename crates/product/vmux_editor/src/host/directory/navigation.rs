@@ -96,11 +96,12 @@ fn ascend(
     commands.entity(entity).insert(DirectorySelectionTarget(
         trigger.event().payload.target.clone(),
     ));
-    commands.trigger(FileNavigateRequest::new(
+    commands.trigger(FileNavigateRequest {
         entity,
-        navigation.parent_path.clone(),
-        0,
-    ));
+        path: navigation.parent_path.clone(),
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn descend(
@@ -126,7 +127,12 @@ fn descend(
     commands.entity(entity).insert(DirectorySelectionTarget(
         trigger.event().payload.target.clone(),
     ));
-    commands.trigger(FileNavigateRequest::new(entity, path, 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path,
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn activate(
@@ -158,7 +164,12 @@ fn activate(
             select: entry.path,
         });
     }
-    commands.trigger(FileNavigateRequest::new(entity, path, 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path,
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn parent(
@@ -180,11 +191,12 @@ fn parent(
     commands.entity(entity).insert(DirectorySelectionTarget(
         view.path.to_string_lossy().into_owned(),
     ));
-    commands.trigger(FileNavigateRequest::new(
+    commands.trigger(FileNavigateRequest {
         entity,
-        navigation.parent_path.clone(),
-        0,
-    ));
+        path: navigation.parent_path.clone(),
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn open(
@@ -209,7 +221,12 @@ fn open(
             select: path.to_string_lossy().into_owned(),
         });
     }
-    commands.trigger(FileNavigateRequest::new(entity, path, 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path,
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn back(
@@ -224,7 +241,12 @@ fn back(
     commands
         .entity(entity)
         .insert(DirectorySelectionTarget(back.select.clone()));
-    commands.trigger(FileNavigateRequest::new(entity, back.path.clone(), 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path: back.path.clone(),
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn toggle_hidden(

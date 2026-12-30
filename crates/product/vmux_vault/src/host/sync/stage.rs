@@ -1,6 +1,6 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::super::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
@@ -93,7 +93,7 @@ fn submit_merge_base(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["merge-base".into(), "HEAD".into(), remote.0.clone()],
             },
         )));
@@ -142,7 +142,7 @@ fn submit_reset_remote(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["reset".into(), "--hard".into(), remote.0.clone()],
             },
         )));
@@ -161,7 +161,7 @@ fn drain_reset_remote(
         let mut cmd = commands.entity(op.entity);
         cmd.remove::<(GitProcessTask, SyncResetRemote)>();
         if !op.canceling {
-            match result.and_then(ProcessOutcome::text) {
+            match result.and_then(String::try_from) {
                 Ok(_) => {
                     cmd.insert(SyncDecodeRemote);
                 }
@@ -188,7 +188,7 @@ fn submit_decode_remote(
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let key = Zeroizing::new(loan.key.to_vec());
         commands.entity(entity).insert(SnapshotLoadTask::from((
             wake,
@@ -196,7 +196,7 @@ fn submit_decode_remote(
             move || {
                 let mut files = BTreeMap::new();
                 RemoteManifest::try_from((
-                    &VaultRepositoryPath::at(&repository),
+                    &VaultRepositoryPath::from(repository.as_path()),
                     key.as_slice(),
                     &mut files,
                 ))?;
@@ -253,7 +253,7 @@ fn submit_collect(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let root = op.storage.0.root().to_path_buf();
+        let root = op.storage.0.root.clone();
         commands.entity(op.entity).insert(CollectFilesTask::from((
             op.wake,
             job_wake.as_deref(),
@@ -294,7 +294,7 @@ fn drain_collect_before(
                             vmux_ecs::OperationRetained,
                             vmux_ecs::OperationTarget::new(entity),
                             ReconcileSession,
-                            ReconcileRoot(storage.0.root().to_path_buf()),
+                            ReconcileRoot(storage.0.root.clone()),
                             wake.clone(),
                             ReconcileInputs {
                                 baseline: baseline.0.clone(),
@@ -346,7 +346,7 @@ fn adopt_reconcile(
                     op.insert((SyncOutcome(*counts), SyncWriteLocalState));
                 }
                 Ok(counts) => {
-                    let repository = storage.0.repository().to_path_buf();
+                    let repository = storage.0.repository.clone();
                     let files = remote.0.clone();
                     let task = LocalStateWriteTask::from((wake, job_wake.as_deref(), move || {
                         <()>::try_from(VaultLocalStateFile(&repository, &files))
@@ -457,7 +457,7 @@ fn submit_write_snapshot(
     mut commands: Commands,
 ) {
     for (entity, storage, manifest, loan, files, remote, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let (vault_id, key, files, remote) = (
             manifest.0.vault_id.clone(),
             Zeroizing::new(loan.key.to_vec()),
@@ -469,7 +469,7 @@ fn submit_write_snapshot(
             job_wake.as_deref(),
             move || {
                 VaultRepositoryPath::try_from((
-                    &VaultRepositoryPath::at(&repository),
+                    &VaultRepositoryPath::from(repository.as_path()),
                     vault_id.as_str(),
                     key.as_slice(),
                     &files,

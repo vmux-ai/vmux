@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
+use std::process::Output;
 use std::task::Waker;
 use vmux_ecs::{JobWake, OperationState, TaskPoll};
 use vmux_window::dialog::FolderPickOutcome;
@@ -88,8 +89,8 @@ fn claim_repo(
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
     for (entity, storage, create_mode, remote_mode, folder_mode, init_only, wake) in &waiting {
         let claim = RepoClaim {
-            root: storage.0.root().to_path_buf(),
-            repository: storage.0.repository().to_path_buf(),
+            root: storage.0.root.clone(),
+            repository: storage.0.repository.clone(),
         };
         if existing
             .iter()
@@ -252,7 +253,7 @@ fn drain_folder_bare_check(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(bare) if bare == "true" => {
                 let remote_str = remote.0.to_string_lossy().into_owned();
                 op.insert((
@@ -296,15 +297,14 @@ fn submit_folder_init_bare(
             .clone()
             .or_else(|| job_wake.as_deref().map(|w| w.0.clone()));
         let task = GitProcessTask(IoTaskPool::get().spawn(async move {
-            let output = BareFolderInit {
+            let output = Output::try_from(BareFolderInit {
                 folder: &folder,
                 remote_arg: &remote_arg,
-            }
-            .run()?;
+            })?;
             if let Some(wake) = wake {
                 wake.wake();
             }
-            Ok(ProcessOutcome::from_output(output))
+            Ok(ProcessOutcome::from(output))
         }));
         commands.entity(entity).insert(task);
     }
@@ -331,7 +331,7 @@ fn drain_folder_init_bare(
         let mut op = commands.entity(entity);
         op.remove::<(GitProcessTask, ConnectFolderInitBare)>();
         if !canceling {
-            match result.and_then(ProcessOutcome::text) {
+            match result.and_then(String::try_from) {
                 Ok(_) => {
                     let remote_str = remote.0.to_string_lossy().into_owned();
                     op.insert((
@@ -363,11 +363,11 @@ fn submit_ensure_repo(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let repository = op.storage.0.repository().to_path_buf();
+        let repository = op.storage.0.repository.clone();
         commands.entity(op.entity).insert(FsUnitTask::from((
             op.wake,
             job_wake.as_deref(),
-            move || VaultRepositoryPath::at(&repository).ensure(),
+            move || <()>::try_from(VaultRepositoryPath::from(repository.as_path())),
         )));
     }
 }
@@ -476,7 +476,7 @@ fn drain_resolve_url(
         let mut cmd = commands.entity(op.entity);
         cmd.remove::<(GitProcessTask, ConnectResolveUrl)>();
         if !op.canceling {
-            let resolved = result.and_then(ProcessOutcome::text).and_then(|url| {
+            let resolved = result.and_then(String::try_from).and_then(|url| {
                 let trimmed = url.trim();
                 RemoteRepositorySpec::try_from(trimmed)
                     .ok()

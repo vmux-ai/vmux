@@ -7,9 +7,7 @@ use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_ecs::{Order, PageOpenRequest};
 
 use crate::TerminalLayoutSpawnRequest;
-use crate::protocol::LayoutSnapshot;
-#[cfg(test)]
-use crate::protocol::NodeKind;
+use crate::protocol::{LayoutSnapshot, NodeKind};
 use crate::snapshot::{BuiltLayoutSnapshot, LayoutSnapshotTask, SnapshotPlugin};
 
 use super::archive::CaptureStack;
@@ -297,7 +295,7 @@ impl Command for ApplyActivation {
         .into_iter()
         .flatten()
         {
-            if let Ok((_, target)) = intent::NodeIdParser(id).parse()
+            if let Ok((_, target)) = <(NodeKind, Entity)>::try_from(intent::NodeIdParser(id))
                 && let Ok(mut entity_mut) = world.get_entity_mut(target)
             {
                 entity_mut.insert(now);

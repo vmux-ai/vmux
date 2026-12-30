@@ -23,21 +23,18 @@ pub(super) enum SurfacePresentation {
     },
 }
 
-impl SurfacePresentation {
-    pub(super) fn frame_matches(frame: PaneFrame, bounds: Option<wry::Rect>) -> bool {
-        let Some(bounds) = bounds else {
-            return false;
-        };
+impl PartialEq<wry::Rect> for PaneFrame {
+    fn eq(&self, bounds: &wry::Rect) -> bool {
         let Position::Logical(position) = bounds.position else {
             return false;
         };
         let Size::Logical(size) = bounds.size else {
             return false;
         };
-        (position.x - frame.left as f64).abs() <= 1.0
-            && (position.y - frame.top as f64).abs() <= 1.0
-            && (size.width - frame.width as f64).abs() <= 1.0
-            && (size.height - frame.height as f64).abs() <= 1.0
+        (position.x - self.left as f64).abs() <= 1.0
+            && (position.y - self.top as f64).abs() <= 1.0
+            && (size.width - self.width as f64).abs() <= 1.0
+            && (size.height - self.height as f64).abs() <= 1.0
     }
 }
 
@@ -114,17 +111,14 @@ impl
                         position: LogicalPosition::new(frame.left, frame.top).into(),
                         size: LogicalSize::new(frame.width, frame.height).into(),
                     };
-                    if !SurfacePresentation::frame_matches(frame, Option::<wry::Rect>::from(native))
-                    {
+                    if !Option::<wry::Rect>::from(native).is_some_and(|rect| frame == rect) {
                         let _ = surface
                             .raw
                             .set_bounds(bounds)
                             .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
                     }
-                    let settled = SurfacePresentation::frame_matches(
-                        frame,
-                        Option::<wry::Rect>::from(native),
-                    );
+                    let settled =
+                        Option::<wry::Rect>::from(native).is_some_and(|rect| frame == rect);
                     let _ = surface
                         .raw
                         .set_visible(settled || retain_visible)
@@ -148,13 +142,15 @@ pub(super) struct CachedNativeFrame {
     pub(super) frame: PaneFrame,
 }
 
-impl CachedNativeFrame {
-    pub(super) fn matches(
-        self,
-        generation: u64,
-        navigation_revision: u64,
-        presentation: SurfacePresentation,
-        bounds: Option<wry::Rect>,
+impl PartialEq<(u64, u64, SurfacePresentation, Option<wry::Rect>)> for CachedNativeFrame {
+    fn eq(
+        &self,
+        &(generation, navigation_revision, presentation, bounds): &(
+            u64,
+            u64,
+            SurfacePresentation,
+            Option<wry::Rect>,
+        ),
     ) -> bool {
         let SurfacePresentation::Visible { frame, opacity, .. } = presentation else {
             return false;
@@ -163,7 +159,7 @@ impl CachedNativeFrame {
             && self.navigation_revision == navigation_revision
             && self.frame == frame
             && opacity == 1.0
-            && SurfacePresentation::frame_matches(frame, bounds)
+            && bounds.is_some_and(|rect| frame == rect)
     }
 }
 
@@ -176,34 +172,9 @@ pub(super) struct SurfaceHistory {
 
 #[derive(Clone, Copy)]
 pub(super) struct SurfaceSettleAttempt {
-    generation: u64,
-    presentation: SurfacePresentation,
-    started: Instant,
-}
-
-impl SurfaceSettleAttempt {
-    pub(super) fn should_retry(
-        attempt: &mut Option<Self>,
-        generation: u64,
-        presentation: SurfacePresentation,
-        now: Instant,
-    ) -> bool {
-        match attempt.as_mut() {
-            Some(current)
-                if current.generation == generation && current.presentation == presentation =>
-            {
-                now.saturating_duration_since(current.started) < SURFACE_SETTLE_TIMEOUT
-            }
-            _ => {
-                *attempt = Some(Self {
-                    generation,
-                    presentation,
-                    started: now,
-                });
-                true
-            }
-        }
-    }
+    pub(super) generation: u64,
+    pub(super) presentation: SurfacePresentation,
+    pub(super) started: Instant,
 }
 
 pub(super) struct SurfaceSettleDeadline;

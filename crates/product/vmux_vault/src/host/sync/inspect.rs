@@ -1,6 +1,6 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     SyncCanceling, SyncCheckMergeBase, SyncDecodeRemote, SyncFetch, SyncGitTask, SyncKeyLoan,
@@ -83,7 +83,7 @@ fn submit_fetch(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["fetch".into(), "origin".into()],
             },
         ));
@@ -110,7 +110,7 @@ fn drain_fetch(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands
                     .entity(entity)
@@ -146,7 +146,7 @@ fn submit_remote_head(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "symbolic-ref".into(),
                     "--short".into(),
@@ -177,7 +177,7 @@ fn drain_remote_head(
         }
         let mut candidates = Vec::new();
         if let Ok(outcome) = result
-            && let Ok(symbolic) = outcome.text()
+            && let Ok(symbolic) = String::try_from(outcome)
             && symbolic.starts_with("origin/")
         {
             candidates.push(symbolic);
@@ -219,7 +219,7 @@ fn submit_verify_remote_ref(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["rev-parse".into(), "--verify".into(), candidate.clone()],
             },
         ));
@@ -286,7 +286,7 @@ fn submit_list_remote_refs(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "for-each-ref".into(),
                     "--format=%(refname:short)".into(),
@@ -317,7 +317,7 @@ fn drain_list_remote_refs(
         }
         let branches: Vec<String> = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default()
             .lines()
             .filter(|branch| *branch != "origin/HEAD" && !branch.is_empty())
@@ -351,7 +351,7 @@ fn submit_validate_log(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "log".into(),
                     remote.0.clone(),
@@ -381,7 +381,7 @@ fn drain_validate_log(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(entries) => {
                 let valid = entries
                     .lines()
@@ -458,7 +458,7 @@ fn submit_validate_manifest(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["show".into(), spec],
             },
         ));
@@ -484,7 +484,7 @@ fn drain_validate_manifest(
             continue;
         }
         let manifest = result
-            .and_then(ProcessOutcome::text)
+            .and_then(String::try_from)
             .and_then(|source| RemoteManifest::try_from(source.as_bytes()));
         match manifest {
             Ok(_) => {

@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use super::LayoutDropdown;
 use super::popup::{PopupLayer, PopupPlacement};
+use super::state::LayoutUi;
 use dioxus::prelude::*;
 use vmux_api::extension::{
     ExtOpenManagerRequest, ExtPinRequest, ExtRow, ExtensionPopupAnchor,
@@ -159,8 +160,9 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
             let _ = trigger.set_focus(true).await;
         });
     };
-    let browser =
-        super::state::LayoutUi::current().use_selector(|state| state.browser_modal.clone())();
+    let browser = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.browser_modal.clone())();
     let browser_active = !browser.id.is_empty();
     let browser_id = browser.id.clone();
     let browser_title = if browser.title.is_empty() {

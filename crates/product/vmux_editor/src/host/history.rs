@@ -33,11 +33,12 @@ fn show_traversed_file_view(
         let Some(path) = FileUrl::parse(&event.entry.url).and_then(|url| url.path()) else {
             continue;
         };
-        commands.trigger(FileNavigateRequest::new(
-            event.webview,
+        commands.trigger(FileNavigateRequest {
+            entity: event.webview,
             path,
-            event.entry.top_line,
-        ));
+            top_line: event.entry.top_line,
+            page_url: None,
+        });
     }
 }
 

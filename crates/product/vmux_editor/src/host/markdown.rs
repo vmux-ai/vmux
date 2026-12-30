@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::path::Path;
 
 use vmux_api::knowledge::{KnowledgeProperty, KnowledgePropertyKind};
@@ -63,11 +64,15 @@ impl From<FrontmatterProperty> for MappedProperty {
     }
 }
 
-pub(crate) struct FrontmatterPropertyPatch<'a>(pub(crate) &'a FilePropertyEdit);
+pub(crate) struct FrontmatterPropertyPatch<'a>(pub(crate) &'a FilePropertyEdit, pub(crate) &'a str);
 
-impl FrontmatterPropertyPatch<'_> {
-    pub(crate) fn apply(&self, text: &str) -> Result<String, String> {
-        let kind = match self.0.kind {
+impl TryFrom<FrontmatterPropertyPatch<'_>> for String {
+    type Error = String;
+
+    fn try_from(
+        FrontmatterPropertyPatch(edit, text): FrontmatterPropertyPatch<'_>,
+    ) -> Result<Self, String> {
+        let kind = match edit.kind {
             KnowledgePropertyKind::Text => PropertyKind::Text,
             KnowledgePropertyKind::Number => PropertyKind::Number,
             KnowledgePropertyKind::Checkbox => PropertyKind::Checkbox,
@@ -78,22 +83,18 @@ impl FrontmatterPropertyPatch<'_> {
         };
         vmux_markdown::FrontmatterEditor::from(text)
             .apply(&vmux_markdown::FrontmatterEdit {
-                original_key: &self.0.original_key,
-                key: &self.0.key,
+                original_key: &edit.original_key,
+                key: &edit.key,
                 kind,
-                values: &self.0.values,
-                remove: self.0.remove,
+                values: &edit.values,
+                remove: edit.remove,
             })
             .map_err(|error| error.to_string())
     }
 }
 
+#[cfg(test)]
 impl ParsedNote {
-    pub(crate) fn supports(path: &Path) -> bool {
-        MarkdownParser::supports_path(path)
-    }
-
-    #[cfg(test)]
     pub(crate) fn parse(text: &str) -> Self {
         Self::from((text, true))
     }
@@ -341,10 +342,10 @@ mod tests {
 
     #[test]
     fn markdown_paths() {
-        assert!(ParsedNote::supports(Path::new("a.md")));
-        assert!(ParsedNote::supports(Path::new("A.MARKDOWN")));
-        assert!(ParsedNote::supports(Path::new("a.mdx")));
-        assert!(!ParsedNote::supports(Path::new("a.rs")));
+        assert!(MarkdownParser::supports_path(Path::new("a.md")));
+        assert!(MarkdownParser::supports_path(Path::new("A.MARKDOWN")));
+        assert!(MarkdownParser::supports_path(Path::new("a.mdx")));
+        assert!(!MarkdownParser::supports_path(Path::new("a.rs")));
     }
 
     #[test]

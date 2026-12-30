@@ -44,8 +44,8 @@ pub(crate) struct KeymapConfig {
     leader: String,
 }
 
-impl KeymapConfig {
-    pub(super) fn resolve(settings: Option<&crate::EditorSettings>) -> Self {
+impl From<Option<&crate::EditorSettings>> for KeymapConfig {
+    fn from(settings: Option<&crate::EditorSettings>) -> Self {
         let Some(settings) = settings else {
             return Self {
                 kind: KeymapKind::default(),
@@ -59,21 +59,21 @@ impl KeymapConfig {
             leader: settings.leader.clone(),
         }
     }
+}
 
-    pub(super) fn keymap(&self) -> EditorKeymap {
-        EditorKeymap(self.kind)
-    }
-
-    pub(super) fn parser(&self) -> vim::VimKeymap {
-        let mut parser = vim::VimKeymap::from((self.maps.as_slice(), self.leader.as_str()));
-        parser.applied_config = Some(self.clone());
+impl From<&KeymapConfig> for vim::VimKeymap {
+    fn from(config: &KeymapConfig) -> Self {
+        let mut parser = Self::from((config.maps.as_slice(), config.leader.as_str()));
+        parser.applied_config = Some(config.clone());
         parser
     }
+}
 
-    pub(super) fn initial_mode(&self) -> EditMode {
-        match self.kind {
-            KeymapKind::Vscode => EditMode::Insert,
-            KeymapKind::Vim => EditMode::Normal,
+impl From<&KeymapConfig> for EditMode {
+    fn from(config: &KeymapConfig) -> Self {
+        match config.kind {
+            KeymapKind::Vscode => Self::Insert,
+            KeymapKind::Vim => Self::Normal,
         }
     }
 }

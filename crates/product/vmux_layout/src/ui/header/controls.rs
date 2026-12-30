@@ -73,8 +73,9 @@ fn HeaderAddressReadout(
     bg_color: Option<String>,
     page_address: Option<PageAddress>,
 ) -> Element {
-    let dismiss_revision =
-        LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision)();
+    let dismiss_revision = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.overlay_dismiss_revision)();
     if let Some(address) = page_address {
         return rsx! {
             div { class: "flex h-8 min-w-0 flex-1 items-center",

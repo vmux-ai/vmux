@@ -279,7 +279,7 @@ impl NavArrow {
     fn swiped_back(&mut self, view: Entity) {
         self.app
             .world_mut()
-            .write_message(NavigationRequest::surface(view, NavigationOperation::Back));
+            .write_message(NavigationRequest::from((view, NavigationOperation::Back)));
         self.app.update();
         self.app.update();
     }
@@ -296,7 +296,7 @@ fn one_message_batch_accepts_only_one_history_gesture_per_stack() {
         arrow
             .app
             .world_mut()
-            .write_message(NavigationRequest::surface(arrow.view, operation));
+            .write_message(NavigationRequest::from((arrow.view, operation)));
     }
     arrow.app.update();
     arrow.app.update();
@@ -312,7 +312,7 @@ fn history_gesture_cooldowns_do_not_cross_stack_owners() {
         arrow
             .app
             .world_mut()
-            .write_message(NavigationRequest::surface(view, NavigationOperation::Back));
+            .write_message(NavigationRequest::from((view, NavigationOperation::Back)));
     }
     arrow.app.update();
     arrow.app.update();
@@ -371,10 +371,10 @@ fn expired_history_gesture_cooldown_allows_the_next_direction() {
     arrow
         .app
         .world_mut()
-        .write_message(NavigationRequest::surface(
+        .write_message(NavigationRequest::from((
             arrow.view,
             NavigationOperation::Forward,
-        ));
+        )));
     arrow.app.update();
     arrow.app.update();
     assert!(!arrow.walked_back());

@@ -115,16 +115,14 @@ pub(super) struct StickySection {
 
 impl StickySection {
     pub(super) const DEPTH_MAX: usize = 5;
+}
 
-    pub(super) fn set_top(mut self, index: usize) {
-        if *self.top.peek() != index {
-            self.top.set(index);
-        }
-    }
+pub(super) struct StickyAncestors(pub(super) Vec<usize>);
 
-    pub(super) fn ancestor_chain(depths: &[u16], top: usize) -> Vec<usize> {
+impl From<(&[u16], usize)> for StickyAncestors {
+    fn from((depths, top): (&[u16], usize)) -> Self {
         let Some(&start) = depths.get(top) else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let mut lowest = start;
         let mut chain = Vec::new();
@@ -140,8 +138,8 @@ impl StickySection {
             }
         }
         chain.reverse();
-        chain.truncate(Self::DEPTH_MAX);
-        chain
+        chain.truncate(StickySection::DEPTH_MAX);
+        Self(chain)
     }
 }
 
@@ -150,32 +148,38 @@ pub(super) struct TreeFocus {
     pub(super) key: Signal<String>,
 }
 
-impl TreeFocus {
-    pub(super) fn row_id(path: &str) -> String {
+pub(super) struct ExplorerRowId(pub(super) String);
+
+impl From<&str> for ExplorerRowId {
+    fn from(path: &str) -> Self {
         let hash = path
             .as_bytes()
             .iter()
             .fold(0xcbf29ce484222325u64, |hash, byte| {
                 (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3)
             });
-        format!("explorer-row-{hash:016x}")
+        Self(format!("explorer-row-{hash:016x}"))
     }
+}
 
-    pub(super) fn outline_key(row: &OutlineRow) -> String {
-        format!("{}-{}", row.line, row.name)
-    }
+pub(super) struct CaretSymbol(pub(super) String);
 
-    pub(super) fn caret_symbol(rows: &[OutlineRow], line: u32) -> String {
+impl From<(&[OutlineRow], u32)> for CaretSymbol {
+    fn from((rows, line): (&[OutlineRow], u32)) -> Self {
         let mut innermost = String::new();
         for row in rows {
             if row.line <= line && line <= row.end_line {
-                innermost = Self::outline_key(row);
+                innermost = format!("{}-{}", row.line, row.name);
             }
         }
-        innermost
+        Self(innermost)
     }
+}
 
-    pub(super) fn goto_line(line: u32) {
+pub(super) struct OutlineGoto(pub(super) u32);
+
+impl From<OutlineGoto> for () {
+    fn from(OutlineGoto(line): OutlineGoto) -> Self {
         if let Some(mut navigation) = try_consume_context::<OutlineNavigation>() {
             let target = if !(navigation.note)() {
                 Some(format!("file-line-{line}"))
@@ -204,32 +208,6 @@ impl TreeFocus {
             line,
         });
     }
-
-    pub(super) fn at(self, key: String) {
-        let mut current = self.key;
-        current.set(key);
-    }
-
-    pub(super) fn step(self, keys: &[String], forward: bool) {
-        if keys.is_empty() {
-            return;
-        }
-        let current = self.key.peek().clone();
-        let at = keys.iter().position(|key| *key == current);
-        let next = match (at, forward) {
-            (Some(index), true) => (index + 1).min(keys.len() - 1),
-            (Some(index), false) => index.saturating_sub(1),
-            (None, true) => 0,
-            (None, false) => keys.len() - 1,
-        };
-        let key = keys[next].clone();
-        let id = Self::row_id(&key);
-        self.at(key);
-        let _ = bool::from(HostEffect::ScrollIntoView {
-            element: id.clone(),
-        });
-        FocusClaim::new(id).request();
-    }
 }
 
 pub(super) struct TreeFocusSchedule {
@@ -250,7 +228,7 @@ impl From<TreeFocusSchedule> for () {
             if generation() != id {
                 return;
             }
-            let row = TreeFocus::row_id(&path);
+            let row = ExplorerRowId::from(path.as_str()).0;
             let _ = bool::from(HostEffect::ScrollIntoView {
                 element: row.clone(),
             });

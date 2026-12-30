@@ -10,7 +10,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 use super::outline::{SectionHeader, StickyFolders, TitleButton, TitleGlyph};
-use super::rows::{StickySection, TreeFocus, TreeRows};
+use super::rows::{ExplorerRowId, StickyAncestors, StickySection, TreeFocus, TreeRows};
 use super::{ExplorerTreeSkeleton, MotionRow, TreeMenu};
 
 const EXPLORER_TREE_ROW_HEIGHT: f64 = 22.0;
@@ -31,7 +31,7 @@ pub(super) fn ExplorerFilesHeader(
     let root_refresh_path = root_path.clone();
     rsx! {
         div {
-            id: "{TreeFocus::row_id(&root_path)}",
+            id: "{ExplorerRowId::from(root_path.as_str()).0}",
             tabindex: "-1",
             class: if current_path == root_path { "shrink-0 vmux-directory-selection outline-none" } else { "shrink-0 outline-none" },
             oncontextmenu: move |e: Event<MouseData>| {
@@ -98,12 +98,17 @@ pub(super) fn ExplorerFilesHeader(
 pub(super) fn ExplorerFilesSection(
     show_files: bool,
     tree: TreeRows,
-    tree_focus: TreeFocus,
-    files_sticky: StickySection,
+    mut tree_focus: TreeFocus,
+    mut files_sticky: StickySection,
     menu: Signal<Option<TreeMenu>>,
 ) -> Element {
-    let tree_state = FileUi::current().use_value(|state| state.explorer.explorer_tree.as_ref());
-    let focus_state = FileUi::current().use_value(|state| state.explorer.explorer_focus.as_ref());
+    let ui = FileUi::from(());
+    let tree_state = ui
+        .binding
+        .use_selector(|state| state.explorer.explorer_tree.clone());
+    let focus_state = ui
+        .binding
+        .use_selector(|state| state.explorer.explorer_focus.clone());
     let root_name = tree_state
         .read()
         .as_ref()
@@ -133,7 +138,7 @@ pub(super) fn ExplorerFilesSection(
         depths.push(motion.row.depth);
     }
     let mut sticky_files = Vec::new();
-    for index in StickySection::ancestor_chain(&depths, (files_sticky.top)()) {
+    for index in StickyAncestors::from((depths.as_slice(), (files_sticky.top)())).0 {
         sticky_files.push(rows[index].row.clone());
     }
     let focused_path = tree_focus.key.cloned();
@@ -161,7 +166,7 @@ pub(super) fn ExplorerFilesSection(
                     StickyFolders {
                         rows: sticky_files,
                         on_pick: move |path: String| {
-                            tree_focus.at(path);
+                            tree_focus.key.set(path);
                         },
                     }
                     if tree_empty || tree_unpainted {
@@ -186,7 +191,9 @@ pub(super) fn ExplorerFilesSection(
                                 } else {
                                     range.start.saturating_add(EXPLORER_TREE_OVERSCAN)
                                 };
-                                files_sticky.set_top(visible_top);
+                                if *files_sticky.top.peek() != visible_top {
+                                    files_sticky.top.set(visible_top);
+                                }
                             })),
                         }
                     }
@@ -202,7 +209,7 @@ pub(super) fn ExplorerFilesVirtualTree(
     current_path: String,
     focused_path: String,
     viewport_height: f64,
-    tree_focus: TreeFocus,
+    mut tree_focus: TreeFocus,
     menu: Signal<Option<TreeMenu>>,
     #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
 ) -> Element {
@@ -241,10 +248,10 @@ pub(super) fn ExplorerFilesVirtualTree(
                 let _ = send(&ExplorerTreeToggle { path });
             },
             on_select: move |path: String| {
-                tree_focus.at(path);
+                tree_focus.key.set(path);
             },
             on_activate: move |path: String| {
-                tree_focus.at(path.clone());
+                tree_focus.key.set(path.clone());
                 let is_dir = activate_rows
                     .iter()
                     .find(|motion| motion.row.path == path)
@@ -282,7 +289,7 @@ pub(super) fn ExplorerTreeItemRow(
     total_rows: usize,
     current_path: String,
     focused_path: String,
-    tree_focus: TreeFocus,
+    mut tree_focus: TreeFocus,
     mut menu: Signal<Option<TreeMenu>>,
 ) -> Element {
     let row = motion.row;
@@ -307,7 +314,7 @@ pub(super) fn ExplorerTreeItemRow(
         div { class: "{motion_class}",
             div { class: "min-h-0 overflow-hidden",
                 div {
-                    id: "{TreeFocus::row_id(&row.path)}",
+                    id: "{ExplorerRowId::from(row.path.as_str()).0}",
                     role: "treeitem",
                     aria_level: "{level}",
                     aria_setsize: "{total_rows}",
@@ -329,7 +336,7 @@ pub(super) fn ExplorerTreeItemRow(
                         e.prevent_default();
                         e.stop_propagation();
                         let coordinates = e.client_coordinates();
-                        tree_focus.at(path_menu.clone());
+                        tree_focus.key.set(path_menu.clone());
                         menu.set(Some(TreeMenu {
                             path: path_menu.clone(),
                             name: name_menu.clone(),
@@ -340,7 +347,7 @@ pub(super) fn ExplorerTreeItemRow(
                         }));
                     },
                     onclick: move |_| {
-                        tree_focus.at(path_click.clone());
+                        tree_focus.key.set(path_click.clone());
                         if is_dir {
                             let _ = send(&ExplorerTreeToggle {
                                 path: path_click.clone(),

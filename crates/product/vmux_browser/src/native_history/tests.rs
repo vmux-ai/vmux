@@ -161,10 +161,10 @@ fn axis_noise_preserves_one_horizontal_navigation_claim() {
     );
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(33)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
     assert!(
         fixture
@@ -200,10 +200,10 @@ fn short_scrolls_and_wrong_direction_do_not_authorize_history() {
     );
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(34)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }
 
@@ -246,10 +246,10 @@ fn late_document_invalidation_cancels_only_gestures_started_before_it() {
     fixture.invalidate(at + Duration::from_millis(72));
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(81)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }
 
@@ -313,10 +313,10 @@ fn interleaved_windows_have_independent_gestures_and_cancellation() {
             NavigationOperation::Forward,
             at + Duration::from_millis(2)
         ),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             second_surface,
             NavigationOperation::Forward
-        )]
+        ))]
     );
 }
 
@@ -400,10 +400,10 @@ fn raw_origin_precision_and_modifiers_are_checked_before_history_capture() {
         fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), fresh);
         assert_eq!(
             fixture.claim(NavigationOperation::Back, fresh),
-            vec![NavigationRequest::surface(
+            vec![NavigationRequest::from((
                 fixture.surface,
                 NavigationOperation::Back
-            )]
+            ))]
         );
     }
 }
@@ -437,10 +437,10 @@ fn requests_observed_before_physical_eligibility_do_not_consume_that_gesture() {
     );
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(33)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }
 
@@ -456,10 +456,10 @@ fn later_samples_of_the_same_gesture_preserve_an_already_observed_request() {
     );
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(16)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }
 
@@ -495,10 +495,10 @@ fn late_input_and_old_claims_cannot_rearm_a_canceled_or_newer_gesture() {
     );
     assert_eq!(
         fixture.claim(NavigationOperation::Back, at + Duration::from_millis(49)),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }
 
@@ -604,9 +604,9 @@ fn native_queue_loss_invalidates_already_accumulated_input() {
     fixture.wheel(WheelPhase::Begin, Vec2::new(-240.0, 0.0), Instant::now());
     assert_eq!(
         fixture.claim(NavigationOperation::Back, Instant::now()),
-        vec![NavigationRequest::surface(
+        vec![NavigationRequest::from((
             fixture.surface,
             NavigationOperation::Back
-        )]
+        ))]
     );
 }

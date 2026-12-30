@@ -1,7 +1,7 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::super::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
@@ -121,7 +121,7 @@ fn submit_checkout_branch(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "checkout".into(),
                     "-B".into(),
@@ -153,7 +153,7 @@ fn drain_checkout_branch(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(ConnectSetUpstream);
             }
@@ -184,7 +184,7 @@ fn submit_set_upstream(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "branch".into(),
                     "--set-upstream-to".into(),
@@ -224,7 +224,7 @@ fn drain_set_upstream(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) if locked => {
                 let message = result_message
                     .map(|m| m.0.clone())
@@ -240,7 +240,7 @@ fn drain_set_upstream(
                 commands
                     .entity(entity)
                     .remove::<(ConnectActive, RepoClaim, OriginMutation)>()
-                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                    .insert(VaultOperationOutcome(Ok(VaultOperationOutput::from(
                         message,
                     ))));
             }
@@ -273,12 +273,12 @@ fn submit_decode_remote(
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
             let mut files = BTreeMap::new();
             RemoteManifest::try_from((
-                &VaultRepositoryPath::at(&repository),
+                &VaultRepositoryPath::from(repository.as_path()),
                 key.as_slice(),
                 &mut files,
             ))?;
@@ -343,7 +343,7 @@ fn submit_collect_before(
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let root = storage.0.root().to_path_buf();
+        let root = storage.0.root.clone();
         let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
             BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))
         }));
@@ -386,7 +386,7 @@ fn drain_collect_before(
                         vmux_ecs::OperationRetained,
                         vmux_ecs::OperationTarget::new(entity),
                         ReconcileSession,
-                        ReconcileRoot(storage.0.root().to_path_buf()),
+                        ReconcileRoot(storage.0.root.clone()),
                         wake.clone(),
                         ReconcileInputs {
                             baseline: BTreeMap::new(),
@@ -460,7 +460,7 @@ fn submit_collect_after(
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let root = storage.0.root().to_path_buf();
+        let root = storage.0.root.clone();
         let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
             BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))
         }));

@@ -6,8 +6,8 @@ use syntect::highlighting::Highlighter;
 use syntect::parsing::ScopeStack;
 use vmux_contract::event::StyledSpan;
 
-use crate::host::highlight::Highlighter as EditorHighlighter;
 pub use vmux_lsp::semantic::{DeltaTokens, SemanticKind, SemanticLegend, SemanticToken};
+use vmux_syntax::CachedTheme;
 
 #[derive(Default)]
 pub struct SemanticHighlight {
@@ -47,7 +47,7 @@ impl From<SemanticLine<'_>> for Vec<StyledSpan> {
         static DARK: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
         static LIGHT: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
         let palette = *(if input.dark { &DARK } else { &LIGHT }).get_or_init(|| {
-            let theme = EditorHighlighter::theme(input.dark);
+            let theme = CachedTheme::from(input.dark).0;
             let highlighter = Highlighter::new(theme);
             let mut resolved = [[0u8; 3]; 7];
             for (slot, kind) in SemanticKind::ALL.iter().enumerate() {
@@ -135,7 +135,7 @@ mod tests {
         }
 
         fn colour(kind: SemanticKind, dark: bool) -> [u8; 3] {
-            let theme = EditorHighlighter::theme(dark);
+            let theme = CachedTheme::from(dark).0;
             let highlighter = Highlighter::new(theme);
             let mut stack = ScopeStack::new();
             if let Ok(scope) = kind.as_ref().parse() {

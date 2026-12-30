@@ -134,10 +134,9 @@ pub fn Page() -> Element {
                     keys.on_keydown(&e, |_| false);
                     return;
                 }
-                let mods = e.modifiers();
-                let key_text = e.key().to_string();
-                if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("f")
-                {
+                let (mods, key_text) = (e.modifiers(), e.key().to_string());
+                let chord = (mods.ctrl() || mods.meta()) && mods.shift();
+                if chord && key_text.eq_ignore_ascii_case("f") {
                     e.prevent_default();
                     let _ = send(&TerminalHighlightRequest {
                         open: !key_highlight_open,
@@ -145,16 +144,10 @@ pub fn Page() -> Element {
                     });
                     return;
                 }
-                if (mods.ctrl() || mods.meta()) && mods.shift() && key_text.eq_ignore_ascii_case("s")
-                {
+                if chord && key_text.eq_ignore_ascii_case("s") {
                     e.prevent_default();
-                    let history = (terminal.total_rows)()
-                        .saturating_sub(u32::from((terminal.screen_rows)()));
-                    let snippet = TerminalExcerpt(&terminal.rows.read()).extract(
-                        (terminal.selection)(),
-                        history,
-                        &key_highlight_query,
-                    );
+                    let history = (terminal.total_rows)().saturating_sub(u32::from((terminal.screen_rows)()));
+                    let snippet = String::from(TerminalExcerpt(&terminal.rows.read(), (terminal.selection)(), history, &key_highlight_query));
                     if !snippet.is_empty() {
                         let _ = send(&PromptRequest {
                             text: format!("Investigate this terminal output:\n```\n{snippet}\n```"),
@@ -275,11 +268,15 @@ fn TerminalSurfaceBody(
     let matched_count = active_regex.as_ref().map_or(0usize, |re| {
         base_rows
             .values()
-            .filter(|row| re.is_match(&TerminalExcerpt::row_text(row)))
+            .filter(|row| re.is_match(&String::from(*row)))
             .count()
     });
-    let snippet_for_button =
-        TerminalExcerpt(&base_rows).extract(selection(), history, &pattern_text);
+    let snippet_for_button = String::from(TerminalExcerpt(
+        &base_rows,
+        selection(),
+        history,
+        &pattern_text,
+    ));
     let escape_query = pattern_text.clone();
     let ime = use_ime_guard();
 
@@ -408,7 +405,7 @@ fn TerminalSurfaceBody(
                     {
                         let row_hit = active_regex
                             .as_ref()
-                            .is_some_and(|re| re.is_match(&TerminalExcerpt::row_text(row)));
+                            .is_some_and(|re| re.is_match(&String::from(row)));
                         let row_class = if row_hit {
                             "absolute inset-x-0 top-[var(--terminal-row-top)] bg-warning/20"
                         } else {

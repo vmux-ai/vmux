@@ -3,7 +3,6 @@ use std::fs::{self, DirEntry, Metadata};
 use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 use ron::ser;
-use ron::value::Map;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::files::VaultFile;
@@ -29,8 +28,6 @@ pub(crate) struct ManagedPath<'a> {
 }
 
 pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
-
-pub(crate) struct RonMap<'a>(pub(crate) &'a Map);
 
 impl TryFrom<VaultSync<'_>> for Vec<(String, PathBuf, EntryKind, Metadata)> {
     type Error = String;
@@ -187,24 +184,6 @@ impl From<ManagedPath<'_>> for bool {
     }
 }
 
-impl<'a> RonMap<'a> {
-    pub(crate) fn get(&self, key: &ron::Value) -> Option<&'a ron::Value> {
-        self.0
-            .iter()
-            .find_map(|(candidate, value)| (candidate == key).then_some(value))
-    }
-}
-
-impl LocalEntry {
-    pub(crate) fn same(left: Option<&Self>, right: Option<&Self>) -> bool {
-        match (left, right) {
-            (Some(l), Some(r)) => l.digest == r.digest && l.kind == r.kind && l.mode == r.mode,
-            (None, None) => true,
-            _ => false,
-        }
-    }
-}
-
 impl TryFrom<LocalPath<'_>> for () {
     type Error = String;
 
@@ -222,11 +201,6 @@ impl TryFrom<LocalPath<'_>> for () {
 
 impl VaultLocalState<'_> {
     const FORMAT_VERSION: u32 = 1;
-
-    pub(crate) fn write(&self, root: &Path) -> Result<(), String> {
-        let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root))?;
-        <()>::try_from(VaultLocalStateFile(self.0, &files))
-    }
 }
 
 impl TryFrom<VaultLocalState<'_>> for BTreeMap<String, LocalEntry> {
@@ -261,7 +235,7 @@ impl TryFrom<VaultLocalState<'_>> for BTreeMap<String, LocalStateEntry> {
 
     fn try_from(state: VaultLocalState<'_>) -> Result<Self, String> {
         let state = BoundedFile::read_decoded_str(
-            PathBuf::from(&VaultRepositoryPath::at(state.0)),
+            PathBuf::from(&VaultRepositoryPath::from(state.0)),
             VaultFile::MAX_FILE_BYTES,
             |source| ron::from_str::<LocalState>(source),
         )
@@ -299,7 +273,7 @@ impl TryFrom<VaultLocalStateFile<'_>> for () {
                 .collect(),
         };
         AtomicFile::write_encoded_private(
-            PathBuf::from(&VaultRepositoryPath::at(file.0)),
+            PathBuf::from(&VaultRepositoryPath::from(file.0)),
             &state,
             ser::to_string,
         )

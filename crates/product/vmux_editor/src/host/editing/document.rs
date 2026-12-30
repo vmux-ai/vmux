@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::ops::Range;
 
 use super::ClipboardHandle;
 use crate::edit::core::EditCoreItem;
@@ -131,7 +132,7 @@ where
         let mut order = vec![was_active];
         if per_caret {
             order = (0..core.carets.selections.len()).collect();
-            order.sort_by_key(|&i| Reverse(core.carets.selections[i].range().start));
+            order.sort_by_key(|&i| Reverse(Range::from(core.carets.selections[i]).start));
         }
         let mut outcome = EditOutcome::default();
         core.transaction.in_sweep = per_caret && order.len() > 1;

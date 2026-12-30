@@ -333,7 +333,7 @@ mod tests {
         )
         .unwrap();
 
-        let entries = DirectoryPath(dir.path()).read();
+        let entries = Vec::try_from(DirectoryPath(dir.path())).unwrap_or_default();
         let state = KnowledgeKanbanState::from(KanbanBoard {
             folder: dir.path(),
             entries: &entries,

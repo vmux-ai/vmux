@@ -1,10 +1,12 @@
 use std::env;
+use std::fmt;
 use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
 use vmux_api::editor::WordWrap;
-use vmux_contract::event::FileDocumentKind;
+use vmux_contract::event::{ConfigFormat, FileDocumentKind};
+use vmux_markdown::Parser as MarkdownParser;
 #[cfg(feature = "ui")]
 use vmux_ui::file_icon::FilePath;
 
@@ -40,22 +42,6 @@ pub(crate) struct FileNavigateRequest {
     pub(crate) page_url: Option<String>,
 }
 
-impl FileNavigateRequest {
-    pub(crate) fn new(entity: Entity, path: PathBuf, top_line: u32) -> Self {
-        Self {
-            entity,
-            path,
-            top_line,
-            page_url: None,
-        }
-    }
-
-    pub(crate) fn with_page_url(mut self, page_url: String) -> Self {
-        self.page_url = Some(page_url);
-        self
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FileDocumentRevision(pub(crate) u64);
 
@@ -68,95 +54,77 @@ impl Default for FileDocumentRevision {
 #[derive(Clone, Copy)]
 pub(crate) struct FileViewPath<'a>(pub(crate) &'a Path);
 
-impl FileViewPath<'_> {
-    pub(super) fn url(self) -> String {
-        url::Url::from_file_path(self.0)
+impl From<FileViewPath<'_>> for String {
+    fn from(path: FileViewPath<'_>) -> Self {
+        url::Url::from_file_path(path.0)
             .map(|url| url.to_string())
-            .unwrap_or_else(|_| format!("file://{}", self.0.to_string_lossy()))
+            .unwrap_or_else(|_| format!("file://{}", path.0.to_string_lossy()))
     }
+}
 
-    pub(crate) fn display_path(self) -> String {
-        if let Ok(cwd) = env::current_dir()
-            && let Ok(relative) = self.0.strip_prefix(&cwd)
-        {
-            return relative.to_string_lossy().to_string();
-        }
-        if let Some(home) = env::home_dir()
-            && let Ok(relative) = self.0.strip_prefix(&home)
-        {
-            return format!("~/{}", relative.to_string_lossy());
-        }
-        self.0.to_string_lossy().to_string()
-    }
-
-    pub(crate) fn directory_title(self) -> String {
-        if let Some(home) = env::home_dir()
-            && let Ok(relative) = self.0.strip_prefix(&home)
-        {
-            return Path::new("~").join(relative).to_string_lossy().into_owned();
-        }
-        self.0.to_string_lossy().into_owned()
-    }
-
-    pub(crate) fn page_title(self) -> String {
+impl fmt::Display for FileViewPath<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0.is_dir() {
-            return self.directory_title();
+            if let Some(home) = env::home_dir()
+                && let Ok(relative) = self.0.strip_prefix(&home)
+            {
+                return f.write_str(&Path::new("~").join(relative).to_string_lossy());
+            }
+            return f.write_str(&self.0.to_string_lossy());
         }
-        self.0
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| self.0.to_string_lossy().into_owned())
+        match self.0.file_name() {
+            Some(name) => f.write_str(&name.to_string_lossy()),
+            None => f.write_str(&self.0.to_string_lossy()),
+        }
     }
+}
 
-    pub(crate) fn page_icon(self) -> vmux_api::PageIcon {
+impl From<FileViewPath<'_>> for vmux_api::PageIcon {
+    fn from(path: FileViewPath<'_>) -> Self {
         #[cfg(feature = "ui")]
         {
-            let path = self.0.to_string_lossy();
-            vmux_api::PageIcon::from(FilePath(&path).icon(self.0.is_dir()).favicon())
+            let value = path.0.to_string_lossy();
+            Self::from(FilePath(&value).icon(path.0.is_dir()).favicon())
         }
         #[cfg(not(feature = "ui"))]
         {
-            vmux_api::PageIcon::Builtin(if self.0.is_dir() {
+            Self::Builtin(if path.0.is_dir() {
                 vmux_api::BuiltinIcon::Files
             } else {
                 vmux_api::BuiltinIcon::Code
             })
         }
     }
+}
 
-    pub(crate) fn raw_media_url(self) -> String {
-        let mut url = self.url();
-        url.push_str("?vmux-raw=1");
-        url
-    }
-
-    pub(crate) fn document_kind(self) -> FileDocumentKind {
-        if ParsedNote::supports(self.0) {
-            FileDocumentKind::Markdown
-        } else if ConfigPath(self.0).format().is_some() {
-            FileDocumentKind::Config
+impl From<FileViewPath<'_>> for FileDocumentKind {
+    fn from(path: FileViewPath<'_>) -> Self {
+        if MarkdownParser::supports_path(path.0) {
+            Self::Markdown
+        } else if ConfigFormat::try_from(ConfigPath(path.0)).is_ok() {
+            Self::Config
         } else {
-            FileDocumentKind::Text
+            Self::Text
         }
     }
 }
 
-pub(crate) struct FilePathReplaced(pub(crate) PathBuf);
-
-impl From<(&mut FileView, &mut FileDocumentRevision, PathBuf)> for FilePathReplaced {
+impl From<(&mut FileView, &mut FileDocumentRevision, PathBuf)> for FileView {
     fn from((view, revision, path): (&mut FileView, &mut FileDocumentRevision, PathBuf)) -> Self {
         if view.path != path {
             revision.0 = revision.0.wrapping_add(1).max(1);
         }
-        Self(mem::replace(&mut view.path, path))
+        Self {
+            path: mem::replace(&mut view.path, path),
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Editor {
-    indent_width: u16,
-    pub(super) parsed_note: Option<ParsedNote>,
-    wrap_generation: u64,
+    pub(crate) indent_width: u16,
+    pub(crate) parsed_note: Option<ParsedNote>,
+    pub(crate) wrap_generation: u64,
     wrap_cache: Option<CachedWrapView>,
 }
 
@@ -168,15 +136,23 @@ pub(crate) struct EditorBundle {
     pub cache: Editor,
 }
 
-impl EditorBundle {
-    pub(crate) fn new(
-        core: crate::edit::Document,
-        hl: HighlightCache,
-        folds: crate::fold::FoldState,
+impl
+    From<(
+        crate::edit::Document,
+        HighlightCache,
+        crate::fold::FoldState,
+    )> for EditorBundle
+{
+    fn from(
+        (core, hl, folds): (
+            crate::edit::Document,
+            HighlightCache,
+            crate::fold::FoldState,
+        ),
     ) -> Self {
-        let parsed_note = ParsedNote::supports(&core.buffer.path)
+        let parsed_note = MarkdownParser::supports_path(&core.buffer.path)
             .then(|| ParsedNote::from((core.buffer.rope.to_string().as_str(), hl.dark)));
-        let indent_width = crate::shape::BufferShape::detect(&core.buffer.rope)
+        let indent_width = crate::shape::BufferShape::from(&core.buffer.rope)
             .indent
             .width;
         Self {
@@ -221,72 +197,40 @@ impl Edit {
     }
 }
 
-impl EditItem<'_, '_> {
-    pub(crate) fn is_changed(&self) -> bool {
-        self.core.buffer.is_changed()
-            || self.core.carets.is_changed()
-            || self.folds.is_changed()
-            || self.cache.is_changed()
-    }
-
-    pub(super) fn is_note(&self) -> bool {
-        self.cache.parsed_note.is_some()
-    }
-
-    pub(crate) fn indent_width(&self) -> u16 {
-        self.cache.indent_width
-    }
-
-    pub(crate) fn wrapped_view<'a>(&'a mut self, viewport: &FileViewport) -> &'a WrapView {
-        let stale = self.cache.wrap_cache.as_ref().is_none_or(|cache| {
-            cache.generation != self.cache.wrap_generation
+impl<'a> From<(&'a mut EditItem<'_, '_>, &FileViewport)> for &'a WrapView {
+    fn from((edit, viewport): (&'a mut EditItem<'_, '_>, &FileViewport)) -> Self {
+        let stale = edit.cache.wrap_cache.as_ref().is_none_or(|cache| {
+            cache.generation != edit.cache.wrap_generation
                 || cache.mode != viewport.word_wrap
                 || cache.viewport_columns != viewport.wrap_columns
                 || cache.word_wrap_column != viewport.word_wrap_column
         });
         if stale {
-            let total = LineCount::from(&self.core.buffer.rope).0 as u32;
-            let folds = FoldView::from((&*self.folds, total));
-            self.cache.wrap_cache = Some(CachedWrapView {
-                generation: self.cache.wrap_generation,
+            let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
+            let folds = FoldView::from((&*edit.folds, total));
+            edit.cache.wrap_cache = Some(CachedWrapView {
+                generation: edit.cache.wrap_generation,
                 mode: viewport.word_wrap,
                 viewport_columns: viewport.wrap_columns,
                 word_wrap_column: viewport.word_wrap_column,
-                view: WrapView::new(
-                    &self.core.buffer.rope,
+                view: WrapView::from((
+                    &edit.core.buffer.rope,
                     &folds,
                     viewport.word_wrap,
                     viewport.wrap_columns,
                     viewport.word_wrap_column,
-                ),
+                )),
             });
         }
-        &self.cache.wrap_cache.as_ref().expect("wrap cache").view
-    }
-
-    pub(crate) fn sync_fold_view(&mut self) {
-        let total = LineCount::from(&self.core.buffer.rope).0 as u32;
-        self.core.viewport.fold_view = FoldView::from((&*self.folds, total));
-        self.cache.wrap_generation = self.cache.wrap_generation.wrapping_add(1);
-    }
-
-    pub(super) fn set_shape(&mut self, shape: crate::shape::BufferShape) {
-        self.cache.indent_width = shape.indent.width;
-    }
-
-    pub(super) fn refresh_parsed_note(&mut self) {
-        self.cache.parsed_note = ParsedNote::supports(&self.core.buffer.path)
-            .then(|| ParsedNote::from((self.core.buffer.rope.to_string().as_str(), self.hl.dark)));
+        &edit.cache.wrap_cache.as_ref().expect("wrap cache").view
     }
 }
 
-impl EditReadOnlyItem<'_, '_> {
-    pub(crate) fn parsed_note(&self) -> Option<ParsedNote> {
-        self.cache.parsed_note.clone()
-    }
-
-    pub(crate) fn cursor_line(&self) -> u32 {
-        self.core.cursor_pos().line
+impl From<&mut EditItem<'_, '_>> for () {
+    fn from(edit: &mut EditItem<'_, '_>) -> Self {
+        let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
+        edit.core.viewport.fold_view = FoldView::from((&*edit.folds, total));
+        edit.cache.wrap_generation = edit.cache.wrap_generation.wrapping_add(1);
     }
 }
 

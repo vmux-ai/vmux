@@ -1,7 +1,7 @@
 use super::super::key::{
     AcceptedStorage, EcsKeyCall, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
-use super::super::process::{GitProcessTask, ProcessOutcome, VaultStorageWake, VaultWake};
+use super::super::process::{GitProcessTask, VaultStorageWake, VaultWake};
 use super::super::sync::VaultRepoPath;
 use super::{
     ConnectAfterInitPush, ConnectCanceling, ConnectCheckRecipients, ConnectCheckoutBranch,
@@ -79,7 +79,7 @@ fn submit_list_remote_refs(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "for-each-ref".into(),
                     "--format=%(refname:short)".into(),
@@ -110,7 +110,7 @@ fn drain_list_remote_refs(
         }
         let branches: Vec<String> = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default()
             .lines()
             .filter(|branch| *branch != "origin/HEAD" && !branch.is_empty())
@@ -148,7 +148,7 @@ fn submit_validate_log(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "log".into(),
                     remote.0.clone(),
@@ -178,7 +178,7 @@ fn drain_validate_log(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(entries) => {
                 let valid = entries
                     .lines()
@@ -223,7 +223,7 @@ fn submit_read_remote_manifest(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["show".into(), spec],
             },
         ));
@@ -249,7 +249,7 @@ fn drain_read_remote_manifest(
             continue;
         }
         let manifest = result
-            .and_then(ProcessOutcome::text)
+            .and_then(String::try_from)
             .and_then(|source| RemoteManifest::try_from(source.as_bytes()));
         match manifest {
             Ok(manifest) => {
@@ -357,7 +357,7 @@ fn submit_check_recipients(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "ls-tree".into(),
                     "-r".into(),
@@ -397,7 +397,7 @@ fn drain_check_recipients(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(keys) if !keys.is_empty() => {
                 commands
                     .entity(entity)

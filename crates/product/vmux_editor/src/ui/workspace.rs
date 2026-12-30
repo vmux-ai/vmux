@@ -9,6 +9,7 @@ use vmux_contract::event::*;
 use vmux_git::ui::DiffView;
 use vmux_ui::directory::DirectoryKeys;
 use vmux_ui::file_icon::FilePath;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
 use vmux_ui::media::MediaElement;
@@ -55,7 +56,7 @@ pub fn Page() -> Element {
 
 #[component]
 fn EditorWorkspace() -> Element {
-    let ui = FileUi::current();
+    let ui = FileUi::from(());
     let document_revision = FileUiRevision::from(ui).0();
     let ws = use_workspace_state(ui);
     use_context_provider(|| ws);
@@ -159,16 +160,16 @@ fn EditorWorkspace() -> Element {
                                 }
                                 if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
                                     if (ws.cn.note_cursor.editing)() {
-                                        EditorFocus::FILE.request();
+                                        FocusClaim::from(EditorFocus::FILE).request();
                                     } else {
-                                        EditorFocus::CONTAINER.request();
+                                        FocusClaim::from(EditorFocus::CONTAINER).request();
                                     }
                                 } else {
-                                    EditorFocus::FILE.request();
+                                    FocusClaim::from(EditorFocus::FILE).request();
                                 }
                             }
                             Mode::Dir => {}
-                            Mode::Media(_) => EditorFocus::CONTAINER.request(),
+                            Mode::Media(_) => FocusClaim::from(EditorFocus::CONTAINER).request(),
                         }
                     },
 
@@ -193,7 +194,10 @@ fn EditorWorkspace() -> Element {
                                 }
                             }
                         }
-                        if current_mode != Mode::Dir && ws.keys.offer(&e) {
+                        if current_mode != Mode::Dir && {
+                            ws.keys.claim.on_keydown(&e, |_| false);
+                            !e.default_action_enabled()
+                        } {
                             return;
                         }
                         let key = e.key().to_string();
@@ -223,7 +227,7 @@ fn EditorWorkspace() -> Element {
                                     }));
                                 }
                                 _ => {
-                                    ws.keys.offer(&e);
+                                    ws.keys.claim.on_keydown(&e, |_| false);
                                 }
                             },
                             _ => {

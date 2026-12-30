@@ -15,14 +15,12 @@ use crate::edit::Selection;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset};
 use crate::host::edit::core::CaretSet;
 use crate::host::editor::{
-    Edit, EditorBundle, FileDocumentRevision, FileNavigateRequest, FilePathReplaced, FileView,
-    FileViewPath,
+    Edit, EditorBundle, FileDocumentRevision, FileNavigateRequest, FileView, FileViewPath,
 };
 use crate::host::explorer::OutlineRows;
 use crate::host::file_lifecycle::{FileBuffer, FileDir, FileLoadTask, ForcedEncoding};
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
 use crate::host::language::LspChangeElapsed;
-use crate::host::markdown::ParsedNote;
 use crate::host::media::FileMedia;
 use crate::host::note::{NoteRevealLine, NoteSent};
 use crate::host::parked_edits::{
@@ -63,7 +61,12 @@ fn file_open(
     if let Some(visit) = Option::<RecordVisitRequest>::from(FileVisit(&path)) {
         visits.write(visit);
     }
-    commands.trigger(FileNavigateRequest::new(entity, path, 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path,
+        top_line: 0,
+        page_url: None,
+    });
 }
 
 fn apply_file(
@@ -83,16 +86,16 @@ fn apply_file(
     else {
         return;
     };
-    let previous = FilePathReplaced::from((&mut *view, &mut *revision, request.path.clone())).0;
+    let previous = FileView::from((&mut *view, &mut *revision, request.path.clone())).path;
     if let Some(lsp_closes) = lsp_closes.as_mut() {
         lsp_closes.write(LspDocumentCloseRequest {
             path: previous.clone(),
             owner: request.entity,
         });
     }
-    metadata.title = FileViewPath(&view.path).page_title();
-    metadata.icon = FileViewPath(&view.path).page_icon();
-    metadata.url = FileViewPath(&view.path).url();
+    metadata.title = FileViewPath(&view.path).to_string();
+    metadata.icon = vmux_api::PageIcon::from(FileViewPath(&view.path));
+    metadata.url = String::from(FileViewPath(&view.path));
     if let Some(page_url) = &request.page_url {
         metadata.title.clone_from(page_url);
         metadata.url.clone_from(page_url);
@@ -101,7 +104,7 @@ fn apply_file(
     viewport.top_row = request.top_line;
     let entity = request.entity;
     let requested = request.path.clone();
-    let resumed_keymap = KeymapConfig::resolve(settings.iter().next()).keymap();
+    let resumed_keymap = EditorKeymap(KeymapConfig::from(settings.iter().next()).kind);
     commands
         .entity(entity)
         .remove::<FileDir>()
@@ -191,7 +194,7 @@ fn resume(
     if !resumed {
         return;
     }
-    if ParsedNote::supports(&request.path) {
+    if vmux_markdown::Parser::supports_path(&request.path) {
         commands
             .entity(request.entity)
             .insert(Dirty::<OutlineRows>::new());
@@ -324,7 +327,16 @@ fn apply(
                 .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect::<String>();
-            let character_column = LspLine::new(line_text).char_col(goto.utf16_col);
+            let lsp_line = LspLine::from(line_text);
+            let mut utf16 = 0u32;
+            let mut character_column = 0u32;
+            for character in lsp_line.as_ref().chars() {
+                if utf16 >= goto.utf16_col {
+                    break;
+                }
+                utf16 += character.len_utf16() as u32;
+                character_column += 1;
+            }
             let caret = BufferOffset::from((
                 &edit.core.buffer,
                 BufferCoords(line, character_column as usize),
@@ -341,11 +353,16 @@ fn apply(
                 ));
             }
             edit.core.viewport.top_row = viewport.top_row;
-            commands.trigger(ViewportRenderRequest::new(goto.entity));
+            commands.trigger(ViewportRenderRequest::from(goto.entity));
             commands.trigger(CursorRenderRequest::from(goto.entity));
             continue;
         }
-        commands.trigger(FileNavigateRequest::new(goto.entity, goto.path.clone(), 0));
+        commands.trigger(FileNavigateRequest {
+            entity: goto.entity,
+            path: goto.path.clone(),
+            top_line: 0,
+            page_url: None,
+        });
         commands.entity(goto.entity).insert(PendingGoto {
             line: goto.line,
             utf16_col: goto.utf16_col,
@@ -367,8 +384,16 @@ fn apply_pending(
             .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<String>();
-        let lsp_line = LspLine::new(line_text);
-        let start = lsp_line.char_col(pending.utf16_col) as usize;
+        let lsp_line = LspLine::from(line_text);
+        let mut utf16 = 0u32;
+        let mut start = 0usize;
+        for character in lsp_line.as_ref().chars() {
+            if utf16 >= pending.utf16_col {
+                break;
+            }
+            utf16 += character.len_utf16() as u32;
+            start += 1;
+        }
         let caret = BufferOffset::from((&edit.core.buffer, BufferCoords(line, start))).0;
         let _ = CaretSet::from((&mut edit.core, caret));
         if let Some(top) = AutoscrollTarget::from((&*viewport, &mut edit)).0
@@ -378,15 +403,23 @@ fn apply_pending(
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &scroll));
         }
         edit.core.viewport.top_row = viewport.top_row;
-        if let Some(end) = pending.select_end_col {
-            let end = lsp_line.char_col(end) as usize;
+        if let Some(end_utf16_target) = pending.select_end_col {
+            let mut end_utf16 = 0u32;
+            let mut end = 0usize;
+            for character in lsp_line.as_ref().chars() {
+                if end_utf16 >= end_utf16_target {
+                    break;
+                }
+                end_utf16 += character.len_utf16() as u32;
+                end += 1;
+            }
             let head = BufferOffset::from((&edit.core.buffer, BufferCoords(line, end))).0;
             edit.core.carets.selections = vec![Selection {
                 anchor: caret,
                 head,
             }];
         }
-        commands.trigger(ViewportRenderRequest::new(entity));
+        commands.trigger(ViewportRenderRequest::from(entity));
         commands.trigger(CursorRenderRequest::from(entity));
         commands.entity(entity).remove::<PendingGoto>();
     }

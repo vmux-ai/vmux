@@ -248,8 +248,8 @@ fn claim_repo(
     let mut newly_claimed: Vec<RepoClaim> = Vec::new();
     for (entity, storage, recovery_unlock, wake) in &waiting {
         let claim = RepoClaim {
-            root: storage.0.root().to_path_buf(),
-            repository: storage.0.repository().to_path_buf(),
+            root: storage.0.root.clone(),
+            repository: storage.0.repository.clone(),
         };
         if existing
             .iter()

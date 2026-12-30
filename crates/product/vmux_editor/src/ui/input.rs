@@ -23,9 +23,11 @@ impl EditorFocus {
     pub(crate) const FIND: Self = Self {
         input_id: Self::FIND_INPUT_ID,
     };
+}
 
-    pub(crate) fn request(self) {
-        FocusClaim::new(self.input_id).request();
+impl From<EditorFocus> for FocusClaim {
+    fn from(focus: EditorFocus) -> Self {
+        Self::new(focus.input_id)
     }
 }
 

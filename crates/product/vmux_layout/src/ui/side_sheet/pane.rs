@@ -20,7 +20,7 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
         .iter()
         .find(|stack| stack.is_active)
         .map(|stack| stack.id);
-    let selected = Pending::try_from((LayoutUi::current().selected_stacks, &pane.id))
+    let selected = Pending::try_from((use_context::<LayoutUi>().selected_stacks, &pane.id))
         .map(|pending| pending.expected)
         .unwrap_or(observed);
     for stack in &mut pane.stacks {

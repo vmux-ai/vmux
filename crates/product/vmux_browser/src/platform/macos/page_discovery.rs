@@ -142,18 +142,11 @@ impl TryFrom<(EntityRef<'_>, &[PageRegistration], Option<Entity>)> for PageClaim
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
-    claims: EntityHashMap<PageClaim>,
+    pub(crate) claims: EntityHashMap<PageClaim>,
     candidates: EntityHashSet,
     pub(crate) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
     pub(crate) released: Vec<Entity>,
-    retry: EntityHashSet,
-}
-
-impl PageDiscovery {
-    pub(crate) fn retry(&mut self, entity: Entity) {
-        self.claims.remove(&entity);
-        self.retry.insert(entity);
-    }
+    pub(crate) retry: EntityHashSet,
 }
 
 #[derive(Component, Default)]

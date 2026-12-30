@@ -11,13 +11,15 @@ pub struct WrapView {
     pub total_rows: u32,
 }
 
-impl WrapView {
-    pub fn new(
-        rope: &Rope,
-        folds: &FoldView,
-        mode: WordWrap,
-        viewport_columns: u16,
-        word_wrap_column: u16,
+impl From<(&Rope, &FoldView, WordWrap, u16, u16)> for WrapView {
+    fn from(
+        (rope, folds, mode, viewport_columns, word_wrap_column): (
+            &Rope,
+            &FoldView,
+            WordWrap,
+            u16,
+            u16,
+        ),
     ) -> Self {
         let columns = match mode {
             WordWrap::Off => 0,
@@ -149,23 +151,23 @@ mod tests {
         let rope = Rope::from("x");
         let folds = FoldView::from((&FoldState::default(), 1));
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Off, 120, 80).columns,
+            WrapView::from((&rope, &folds, WordWrap::Off, 120, 80)).columns,
             0
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::On, 120, 80).columns,
+            WrapView::from((&rope, &folds, WordWrap::On, 120, 80)).columns,
             120
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::WordWrapColumn, 120, 80).columns,
+            WrapView::from((&rope, &folds, WordWrap::WordWrapColumn, 120, 80)).columns,
             80
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Bounded, 120, 80).columns,
+            WrapView::from((&rope, &folds, WordWrap::Bounded, 120, 80)).columns,
             80
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Bounded, 60, 80).columns,
+            WrapView::from((&rope, &folds, WordWrap::Bounded, 60, 80)).columns,
             60
         );
     }
@@ -174,7 +176,7 @@ mod tests {
     fn wrapped_rows_drive_cursor_and_selection_geometry() {
         let rope = Rope::from("abcdefghijkl\nshort\n");
         let folds = FoldView::from((&FoldState::default(), LineCount::from(&rope).0 as u32));
-        let view = WrapView::new(&rope, &folds, WordWrap::On, 5, 80);
+        let view = WrapView::from((&rope, &folds, WordWrap::On, 5, 80));
 
         assert_eq!(view.total_rows, 5);
         let WrapPosition(row, col) = WrapPosition::from((&view, 0, 7));

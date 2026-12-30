@@ -95,7 +95,7 @@ pub(super) fn WorkflowPopup() -> Element {
     if !(modal.open)() {
         return rsx! {};
     }
-    let state = LayoutUi::current().use_selector(|ui| {
+    let state = use_context::<LayoutUi>().binding.use_selector(|ui| {
         let active_url = ui
             .stacks
             .as_ref()

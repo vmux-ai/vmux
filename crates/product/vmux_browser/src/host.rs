@@ -134,16 +134,18 @@ pub(crate) struct PageOpenAwaitSnapshot {
     pub(crate) started: Duration,
 }
 
-pub(crate) struct PageOpenResponse(pub(crate) Option<[u8; 16]>);
+pub(crate) struct PageOpenResponse(pub(crate) Option<[u8; 16]>, pub(crate) Result<(), String>);
 
-impl PageOpenResponse {
-    pub(crate) fn service_request(self, result: Result<(), String>) -> Option<ServiceRequest> {
-        let request_id = self.0?;
+impl TryFrom<PageOpenResponse> for ServiceRequest {
+    type Error = ();
+
+    fn try_from(PageOpenResponse(request_id, result): PageOpenResponse) -> Result<Self, ()> {
+        let request_id = request_id.ok_or(())?;
         let result = match result {
             Ok(()) => AgentCommandResult::Ok,
             Err(message) => AgentCommandResult::Error(message),
         };
-        Some(ServiceRequest(ClientMessage::AgentCommandResponse {
+        Ok(ServiceRequest(ClientMessage::AgentCommandResponse {
             request_id: AgentRequestId(request_id),
             result,
         }))

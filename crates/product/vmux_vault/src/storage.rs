@@ -18,11 +18,9 @@ pub(crate) use snapshot::{
     OBJECTS_DIR, RemoteManifest, SnapshotPath,
 };
 pub use status::VaultStatus;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(feature = "host")]
-pub(crate) use sync::{
-    LocalPath, ManagedPath, RonMap, VaultLocalState, VaultLocalStateFile, VaultSync,
-};
+pub(crate) use sync::{LocalPath, ManagedPath, VaultLocalState, VaultLocalStateFile, VaultSync};
 
 mod connect;
 mod files;
@@ -41,8 +39,8 @@ mod tests;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VaultStorage {
-    pub(crate) root: PathBuf,
-    pub(crate) repository: PathBuf,
+    pub root: PathBuf,
+    pub repository: PathBuf,
 }
 
 impl Default for VaultStorage {
@@ -52,15 +50,5 @@ impl Default for VaultStorage {
             root: profile.config(),
             repository: profile.application_data().join("vault"),
         }
-    }
-}
-
-impl VaultStorage {
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn repository(&self) -> &Path {
-        &self.repository
     }
 }

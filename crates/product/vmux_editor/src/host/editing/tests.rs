@@ -9,6 +9,7 @@ mod edit_flow_tests {
     use crate::edit::buffer::TextBuffer;
     use crate::edit::document::{Mode, Revision};
     use crate::edit::{Document, EditMode};
+    use crate::host::markdown::ParsedNote;
     use crate::keymap::vim::{RecordedDispatch, VimInput, VimKeymap};
     use crate::keymap::{KeyInput, Mods};
 
@@ -60,12 +61,12 @@ mod edit_flow_tests {
         app.add_plugins((document::DocumentPlugin, input::InputPlugin));
         let entity = app
             .world_mut()
-            .spawn(Document::new(
+            .spawn(Document::from((
                 PathBuf::from("a.txt"),
                 "Plain Text".into(),
                 "one\ntwo\nthree\n",
                 EditMode::Normal,
-            ))
+            )))
             .id();
         for key in ["d", "d"] {
             let mode = app.world().get::<Mode>(entity).unwrap().value;
@@ -100,12 +101,12 @@ mod edit_flow_tests {
         app.add_plugins((document::DocumentPlugin, input::InputPlugin));
         let entity = app
             .world_mut()
-            .spawn(Document::new(
+            .spawn(Document::from((
                 PathBuf::from("a.txt"),
                 "Plain Text".into(),
                 "",
                 EditMode::Insert,
-            ))
+            )))
             .id();
         EditRequest::new(entity, vec![EditCommand::InsertText("hello".into())])
             .emit_world(app.world_mut());
@@ -445,12 +446,12 @@ mod input_lifecycle_tests {
             .app
             .world_mut()
             .entity_mut(fixture.entity)
-            .insert(Document::new(
+            .insert(Document::from((
                 fixture.directory.path().join("input.rs"),
                 "Rust".into(),
                 "replacement\n",
                 EditMode::Insert,
-            ));
+            )));
         fixture.flush();
         assert_eq!(fixture.buffer(), "replacement\n");
         EditRequest::new(
@@ -515,7 +516,7 @@ mod input_lifecycle_tests {
                 .world_mut()
                 .spawn((
                     FileView { path: path.clone() },
-                    Document::new(path, "Rust".into(), "fn main() {}\n", EditMode::Insert),
+                    Document::from((path, "Rust".into(), "fn main() {}\n", EditMode::Insert)),
                 ))
                 .id();
             app.update();

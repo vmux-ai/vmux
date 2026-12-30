@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
-use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
+use vmux_cef::prelude::{CustomSchemeProxy, WebviewCommittedNavigationReceiver};
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::surface::Current;
@@ -18,8 +18,7 @@ use vmux_manifest::command::CommandRuntimePlugin;
 
 use super::*;
 use crate::host::*;
-use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxyPlugin, FaviconProxySender};
-use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileProxyPlugin, MapTileProxySender};
+use crate::scheme_proxy::SchemeProxyPlugin;
 
 #[cfg(test)]
 #[derive(Resource, Default)]
@@ -40,25 +39,20 @@ fn record_page_opens(
 #[test]
 fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
     let mut app = App::new();
-    app.add_plugins((FaviconProxyPlugin, MapTileProxyPlugin));
-    let favicon = app.world().resource::<FaviconProxySender>().clone();
-    let map_tile = app.world().resource::<MapTileProxySender>().clone();
-    let handle = |url: &str, responser: Responser| {
-        FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
-            || MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
-    };
+    app.add_plugins(SchemeProxyPlugin);
+    let proxy = app.world().resource::<CustomSchemeProxy>().0.clone();
     let (tx, rx) = ChannelSender::bounded(1);
-    assert!(handle("vmux://favicon/host/127.0.0.1.png", Responser(tx)));
+    assert!(proxy("vmux://favicon/host/127.0.0.1.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected favicon should respond 400");
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = ChannelSender::bounded(1);
-    assert!(handle("vmux://map/tiles/light/19/0/0.png", Responser(tx)));
+    assert!(proxy("vmux://map/tiles/light/19/0/0.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected map tile should respond 400");
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = ChannelSender::bounded(1);
-    assert!(!handle("vmux://history/", Responser(tx)));
+    assert!(!proxy("vmux://history/", Responser(tx)));
     assert!(rx.try_recv().is_none());
 }
 

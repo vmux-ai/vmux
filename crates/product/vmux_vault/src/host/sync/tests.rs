@@ -298,7 +298,7 @@ impl VaultHarness {
 
     fn prepare_repo(root: &Path) -> PathBuf {
         let repo = root.join(".vmux-vault");
-        VaultRepositoryPath::at(&repo).ensure().unwrap();
+        <()>::try_from(VaultRepositoryPath::from(repo.as_path())).unwrap();
         Self::git(&repo, &["config", "user.name", "Vmux Test"]).unwrap();
         Self::git(&repo, &["config", "user.email", "vmux@example.com"]).unwrap();
         Self::git(&repo, &["config", "commit.gpgSign", "false"]).unwrap();
@@ -320,6 +320,6 @@ impl VaultHarness {
             .args(args)
             .output()
             .map_err(|e| e.to_string())?;
-        ProcessOutcome::from_output(output).text()
+        String::try_from(ProcessOutcome::from(output))
     }
 }

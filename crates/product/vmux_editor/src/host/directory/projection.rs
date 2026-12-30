@@ -1,11 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::task::Waker;
 use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_contract::event::{FileBreadcrumbRequest, FileBreadcrumbState, FilePreviewRequest};
+use vmux_contract::event::{
+    FileBreadcrumbRequest, FileBreadcrumbState, FileDirEntry, FilePreviewRequest,
+};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     AsyncTask, TaskApply, TaskOutcome, TaskPlugin, TaskSet, TaskToken, TaskWaker, UiEvent,
@@ -18,8 +20,8 @@ use super::{
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::media::FilePreviewLoad;
-use crate::host::preview::PreviewSource;
 use crate::host::status::FileInitialMetaSent;
+use vmux_api::media::MediaKind;
 
 pub(super) struct ProjectionPlugin;
 
@@ -56,7 +58,8 @@ fn initialize(
     for (entity, file, directory, mut navigation, target) in &mut directories {
         let path_changed = navigation.path != file.path;
         navigation.path.clone_from(&file.path);
-        let (parent_path, parent_entries) = DirectoryPath(&file.path).parent();
+        let (parent_path, parent_entries): (String, Vec<FileDirEntry>) =
+            From::from(DirectoryPath(&file.path));
         navigation.parent_path = PathBuf::from(parent_path);
         navigation.parent_entries = parent_entries;
         let visible =
@@ -106,7 +109,7 @@ fn publish(
             });
         }
         for entry in &state.entries {
-            if entry.is_dir || !PreviewSource(Path::new(&entry.path)).is_image() {
+            if entry.is_dir || MediaKind::image_mime(&entry.path).is_none() {
                 continue;
             }
             commands.trigger(FilePreviewLoad {
@@ -148,7 +151,7 @@ fn breadcrumb(
     let task = IoTaskPool::get().spawn(async move {
         FileBreadcrumbState {
             path: path_text,
-            entries: DirectoryPath(&path).read(),
+            entries: Vec::try_from(DirectoryPath(&path)).unwrap_or_default(),
             pending: false,
         }
     });

@@ -38,8 +38,8 @@ fn SideSheetGrab(mut resizing: Signal<bool>) -> Element {
 
 #[component]
 pub(super) fn SideSheetView() -> Element {
-    let layout = LayoutUi::current();
-    let geometry = layout.use_selector(|ui| ui.layout);
+    let layout = use_context::<LayoutUi>();
+    let geometry = layout.binding.use_selector(|ui| ui.layout);
     let Some(state) = geometry() else {
         return rsx! {};
     };
@@ -52,8 +52,8 @@ pub(super) fn SideSheetView() -> Element {
 
 #[component]
 fn SideSheetContent() -> Element {
-    let layout = LayoutUi::current();
-    let sheet = layout.use_selector(|ui| {
+    let layout = use_context::<LayoutUi>();
+    let sheet = layout.binding.use_selector(|ui| {
         (
             ui.layout,
             ui.side_sheet.clone(),
@@ -81,7 +81,7 @@ fn SideSheetContent() -> Element {
     let panes = side_sheet.panes;
     let side_sheet_error = (layout.binding.error)();
     let mut settled_reveal = use_signal(|| None::<StackRevealTarget>);
-    let reveal_target = layout.use_selector(|ui| {
+    let reveal_target = layout.binding.use_selector(|ui| {
         (
             ui.layout.unwrap_or_default().side_sheet_open,
             ui.side_sheet.as_ref().and_then(|sheet| sheet.reveal),
@@ -292,11 +292,13 @@ mod tests {
 
     #[component]
     fn StackCards() -> Element {
-        let layout = LayoutUi::use_state();
-        layout.provide();
+        let layout = LayoutUi::from(());
+        use_context_provider(|| layout);
         use_context_provider(|| Signal::new(None::<BookmarkDragState>));
-        let panes =
-            layout.use_selector(|state| state.side_sheet.clone().unwrap_or_default().panes)();
+        let panes = layout
+            .binding
+            .use_selector(|state| state.side_sheet.clone().unwrap_or_default().panes)(
+        );
         rsx! {
             for pane in panes {
                 PaneSection { pane, index: 0 }

@@ -12,11 +12,11 @@ struct DeletedSelection(bool);
 impl From<&mut EditCoreItem<'_, '_>> for DeletedSelection {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
         let sel = PrimarySelection::from(&*core.carets).0;
-        if sel.is_empty() {
+        if sel.anchor == sel.head {
             return Self(false);
         }
         let _ = CheckpointRecorded::from((&mut *core, Group::Other));
-        let r = sel.range();
+        let r = Range::from(sel);
         let _ = BufferRemoved::from((&mut *core, r.clone()));
         let _ = CaretSet::from((&mut *core, r.start));
         Self(true)
@@ -41,7 +41,7 @@ impl From<&mut EditCoreItem<'_, '_>> for BackspaceApplied {
                 let _ = CaretSet::from((&mut *core, head - 1));
                 text_changed = true;
             }
-        } else if primary.is_empty() {
+        } else if primary.anchor == primary.head {
             let head = primary.head;
             if head > 0 {
                 let _ = CheckpointRecorded::from((&mut *core, Group::Delete));
@@ -61,7 +61,7 @@ impl From<&mut EditCoreItem<'_, '_>> for ForwardDeleteApplied {
     fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
         let mut text_changed = false;
         let primary = PrimarySelection::from(&*core.carets).0;
-        if !primary.is_empty() {
+        if primary.anchor != primary.head {
             text_changed = DeletedSelection::from(core).0;
         } else {
             let head = primary.head;

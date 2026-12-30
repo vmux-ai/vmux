@@ -2,6 +2,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
 use vmux_contract::event::{CompletionItem, FileNoteEditDismissRequest, KnowledgeLinkOpen};
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{PressedKey, send};
 use vmux_ui::i18n::translate;
 
@@ -213,7 +214,8 @@ pub(super) fn WorkspaceNotePane(
                         if ws.ime.swallows(&event) {
                             return;
                         }
-                        if ws.keys.offer(&event) {
+                        ws.keys.claim.on_keydown(&event, |_| false);
+                        if !event.default_action_enabled() {
                             return;
                         }
                         if event.key() == Key::Escape {
@@ -225,9 +227,9 @@ pub(super) fn WorkspaceNotePane(
                                 let _ = send(&stroke);
                             }
                             if (ws.cn.keymap)() == KeymapKind::Vim {
-                                EditorFocus::FILE.request();
+                                FocusClaim::from(EditorFocus::FILE).request();
                             } else {
-                                EditorFocus::CONTAINER.request();
+                                FocusClaim::from(EditorFocus::CONTAINER).request();
                             }
                             return;
                         }

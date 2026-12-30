@@ -130,14 +130,14 @@ impl<'a>
                 && let Ok(doc_row) = documents.get(document)
                 && doc_row.parent.parent() == source
                 && row.synced.is_some_and(|synced| {
-                    synced.0 == row.editor.core.content_version() && synced.1 == doc_row.doc.version
+                    synced.0 == row.editor.core.revision.content && synced.1 == doc_row.doc.version
                 })
             {
                 source_known = true;
             }
             buffers.push((
                 row.entity,
-                row.editor.core.content_version(),
+                row.editor.core.revision.content,
                 document,
                 PathIdentity::resolve(&row.view.path).into(),
                 source_known,

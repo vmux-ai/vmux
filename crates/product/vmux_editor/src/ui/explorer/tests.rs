@@ -1,6 +1,6 @@
 use super::files::ExplorerFilesVirtualTree;
 use super::outline::ExplorerOutlineVirtualList;
-use super::rows::{MergedTreeRows, StickySection, TreeFocus};
+use super::rows::{CaretSymbol, MergedTreeRows, StickyAncestors, StickySection, TreeFocus};
 use super::search::SearchState;
 use super::search_results::{PreviewSpan, SearchResultsVirtualList, SearchSummary};
 use super::*;
@@ -43,10 +43,10 @@ fn the_caret_marks_the_innermost_symbol_holding_it_and_nothing_above_the_first()
         TestFixture::span("nested", 2, 6, 1),
         TestFixture::span("second", 20, 30, 0),
     ];
-    assert_eq!(TreeFocus::caret_symbol(&rows, 4), "2-nested");
-    assert_eq!(TreeFocus::caret_symbol(&rows, 7), "0-first");
-    assert_eq!(TreeFocus::caret_symbol(&rows, 12), "");
-    assert_eq!(TreeFocus::caret_symbol(&[], 3), "");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 4)).0, "2-nested");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 7)).0, "0-first");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 12)).0, "");
+    assert_eq!(CaretSymbol::from((&[][..], 3)).0, "");
 }
 
 #[test]
@@ -56,9 +56,9 @@ fn a_symbol_with_no_extent_holds_the_caret_until_the_next_one_starts() {
         TestFixture::span("bounded", 4, 6, 1),
         TestFixture::span("later", 40, OutlineRow::OPEN_END, 0),
     ];
-    assert_eq!(TreeFocus::caret_symbol(&rows, 5), "4-bounded");
-    assert_eq!(TreeFocus::caret_symbol(&rows, 20), "0-open");
-    assert_eq!(TreeFocus::caret_symbol(&rows, 900), "40-later");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 5)).0, "4-bounded");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 20)).0, "0-open");
+    assert_eq!(CaretSymbol::from((rows.as_slice(), 900)).0, "40-later");
 }
 
 #[test]
@@ -129,28 +129,31 @@ fn a_group_shows_the_folder_under_the_root_and_nothing_for_a_root_level_file() {
 #[test]
 fn chain_is_the_enclosing_folders_outermost_first() {
     let depths = [0, 1, 2, 3, 3, 1];
-    assert_eq!(StickySection::ancestor_chain(&depths, 4), vec![0, 1, 2]);
-    assert_eq!(StickySection::ancestor_chain(&depths, 5), vec![0]);
+    assert_eq!(
+        StickyAncestors::from((depths.as_slice(), 4)).0,
+        vec![0, 1, 2]
+    );
+    assert_eq!(StickyAncestors::from((depths.as_slice(), 5)).0, vec![0]);
 }
 
 #[test]
 fn chain_skips_siblings_and_deeper_rows_above() {
     let depths = [0, 1, 2, 2, 1, 2];
-    assert_eq!(StickySection::ancestor_chain(&depths, 5), vec![0, 4]);
+    assert_eq!(StickyAncestors::from((depths.as_slice(), 5)).0, vec![0, 4]);
 }
 
 #[test]
 fn chain_is_empty_at_the_first_row_and_past_the_end() {
     let depths = [0, 1, 2];
-    assert!(StickySection::ancestor_chain(&depths, 0).is_empty());
-    assert!(StickySection::ancestor_chain(&depths, 3).is_empty());
-    assert!(StickySection::ancestor_chain(&[], 0).is_empty());
+    assert!(StickyAncestors::from((depths.as_slice(), 0)).0.is_empty());
+    assert!(StickyAncestors::from((depths.as_slice(), 3)).0.is_empty());
+    assert!(StickyAncestors::from((&[][..], 0)).0.is_empty());
 }
 
 #[test]
 fn chain_keeps_the_outermost_levels_within_the_cap() {
     let depths: Vec<u16> = (0..12u16).collect();
-    let chain = StickySection::ancestor_chain(&depths, 11);
+    let chain = StickyAncestors::from((depths.as_slice(), 11)).0;
     assert_eq!(chain.len(), StickySection::DEPTH_MAX);
     assert_eq!(chain, vec![0, 1, 2, 3, 4]);
 }

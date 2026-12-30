@@ -19,14 +19,14 @@ impl From<GitLineTone> for DiffTone {
 #[derive(Clone, Copy)]
 pub(super) struct StyledSpanStyle<'a>(pub(super) &'a StyledSpan);
 
-impl StyledSpanStyle<'_> {
-    pub(super) fn css(self) -> String {
-        let [red, green, blue] = self.0.fg;
+impl From<StyledSpanStyle<'_>> for String {
+    fn from(span: StyledSpanStyle<'_>) -> Self {
+        let [red, green, blue] = span.0.fg;
         let mut style = format!("color:rgb({red},{green},{blue});");
-        if self.0.bold {
+        if span.0.bold {
             style.push_str("font-weight:700;");
         }
-        if self.0.italic {
+        if span.0.italic {
             style.push_str("font-style:italic;");
         }
         style
@@ -39,13 +39,12 @@ mod tests {
 
     #[test]
     fn span_style_emits_color_and_emphasis() {
-        let style = StyledSpanStyle(&StyledSpan {
+        let style = String::from(StyledSpanStyle(&StyledSpan {
             text: "x".into(),
             fg: [10, 20, 30],
             bold: true,
             italic: true,
-        })
-        .css();
+        }));
         assert!(style.contains("color:rgb(10,20,30)"));
         assert!(style.contains("font-weight:700"));
         assert!(style.contains("font-style:italic"));

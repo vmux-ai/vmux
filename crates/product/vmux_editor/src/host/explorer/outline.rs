@@ -10,8 +10,8 @@ use vmux_ecs::page::PageReady;
 
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::EditorFileLoadedSet;
-use crate::host::markdown::ParsedNote;
 use crate::host::status::FileInitialMetaSent;
+use vmux_markdown::Parser as MarkdownParser;
 
 pub(super) struct OutlinePlugin;
 
@@ -117,7 +117,7 @@ fn emit_markdown(
     mut commands: Commands,
 ) {
     for (entity, edit, file) in &query {
-        if !ParsedNote::supports(&file.path) {
+        if !MarkdownParser::supports_path(&file.path) {
             commands.entity(entity).remove::<Dirty<OutlineRows>>();
             continue;
         }
@@ -209,13 +209,17 @@ mod tests {
         }
 
         fn editor(path: PathBuf, text: &str) -> EditorBundle {
-            let core = crate::edit::Document::new(
+            let core = crate::edit::Document::from((
                 path.clone(),
                 "Markdown".to_string(),
                 text,
                 EditMode::Normal,
-            );
-            EditorBundle::new(core, HighlightCache::plain(&path), Default::default())
+            ));
+            EditorBundle::from((
+                core,
+                HighlightCache::from((path.as_path(), true, true)),
+                Default::default(),
+            ))
         }
 
         fn metadata(&mut self, revision: u64) {

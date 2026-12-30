@@ -215,7 +215,7 @@ fn on_claim(
         return;
     }
     gesture.claimed = true;
-    navigations.write(NavigationRequest::surface(surface, event.operation));
+    navigations.write(NavigationRequest::from((surface, event.operation)));
 }
 
 fn initialize(

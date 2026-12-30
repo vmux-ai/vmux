@@ -25,14 +25,8 @@ impl bevy_app::Plugin for FeedbackPlugin {
 #[derive(EntityEvent)]
 pub(crate) struct EditFailure {
     #[event_target]
-    target: Entity,
-    reason: String,
-}
-
-impl EditFailure {
-    pub(crate) fn new(target: Entity, reason: String) -> Self {
-        Self { target, reason }
-    }
+    pub(crate) target: Entity,
+    pub(crate) reason: String,
 }
 
 #[derive(EntityEvent)]
@@ -107,8 +101,10 @@ mod tests {
         ));
         let target = app.world_mut().spawn_empty().id();
 
-        app.world_mut()
-            .trigger(EditFailure::new(target, "read only".into()));
+        app.world_mut().trigger(EditFailure {
+            target,
+            reason: "read only".into(),
+        });
         app.update();
         assert!(
             app.world()

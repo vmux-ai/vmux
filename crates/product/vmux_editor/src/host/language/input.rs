@@ -24,7 +24,6 @@ use crate::host::edit::core::PrimarySelection;
 use crate::host::editing::document::{OperatorRequest, SelectOccurrencesRequest};
 use crate::host::editing::effects::PasteRequest;
 use crate::host::editor::{EditReadOnly, FileView};
-use crate::host::markdown::ParsedNote;
 use crate::lsp::manager::{
     BuiltLspRequest, CapturedBuffers, LspRequestInput, LspSynced, OpenDocParent, ReqKind,
     SnapshotView,
@@ -84,7 +83,7 @@ fn request_hover(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -98,7 +97,7 @@ fn request_hover(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -128,7 +127,7 @@ fn request_definition(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -139,7 +138,7 @@ fn request_definition(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -290,7 +289,7 @@ fn request_rename(
     if let Some(pending) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path,
-        content_version: row.editor.core.content_version(),
+        content_version: row.editor.core.revision.content,
         synced: row.synced,
         unsent: row.unsent,
         lookup: &lookup,
@@ -304,7 +303,7 @@ fn request_rename(
     })
     .0
     {
-        commands.spawn(pending.bundle());
+        commands.queue(pending);
     }
 }
 
@@ -353,7 +352,7 @@ fn request_references(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -367,7 +366,7 @@ fn request_references(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -389,7 +388,7 @@ fn request_completion(
     };
     if let Some(vault) = vaults.iter().next().filter(|vault| vault.loaded)
         && edit.core.buffer.path.starts_with(&vault.root)
-        && ParsedNote::supports(&edit.core.buffer.path)
+        && vmux_markdown::Parser::supports_path(&edit.core.buffer.path)
         && let Some((line, replace_from_col, prefix)) = WikiPrefix::from((
             edit.core.buffer,
             PrimarySelection::from(edit.core.carets).0.head,
@@ -410,7 +409,7 @@ fn request_completion(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -424,7 +423,7 @@ fn request_completion(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -489,7 +488,7 @@ fn flush_lsp_changes(
                 owner: entity,
                 path: view.path.clone(),
                 text: edit.core.buffer.rope.to_string(),
-                revision: Some(edit.core.content_version()),
+                revision: Some(edit.core.revision.content),
             });
         }
         commands.entity(entity).remove::<(

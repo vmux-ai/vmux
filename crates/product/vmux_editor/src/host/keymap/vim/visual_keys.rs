@@ -21,7 +21,7 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionKey {
                 vec![]
             }
             "|" => {
-                let col = input.take_count();
+                let col = input.parser.count.take().unwrap_or(1);
                 vec![Select(Motion::Column(col))]
             }
             "\"" => {
@@ -58,7 +58,7 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionKey {
                 vec![SetMode(input.mode)]
             }
             "Escape" => {
-                input.reset();
+                let () = From::from(&mut *input.parser);
                 input.mode = EditMode::Normal;
                 vec![SetMode(EditMode::Normal)]
             }
@@ -72,7 +72,7 @@ pub(super) struct VisualOp(pub(super) Vec<EditCommand>);
 impl From<(&mut VimInput<'_>, Operator)> for VisualOp {
     fn from((input, operator): (&mut VimInput<'_>, Operator)) -> Self {
         input.mode = EditMode::Normal;
-        let cmd = input.op(operator, Target::Selection);
+        let cmd = EditCommand::from((input, operator, Target::Selection));
         Self(vec![cmd, EditCommand::SetMode(EditMode::Normal)])
     }
 }

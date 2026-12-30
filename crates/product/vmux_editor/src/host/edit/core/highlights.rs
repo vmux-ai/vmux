@@ -21,7 +21,7 @@ impl From<(&EditCoreReadOnlyItem<'_, '_>, u32, u16, &mut Vec<SelSpan>)> for Word
             return Self;
         }
         const MAX_HIGHLIGHT_NEEDLE: usize = 256;
-        let word = PrimarySelection::from(core.carets).0.range();
+        let word = Range::from(PrimarySelection::from(core.carets).0);
         if word.is_empty() || word.end - word.start > MAX_HIGHLIGHT_NEEDLE {
             return Self;
         }
@@ -180,7 +180,7 @@ impl From<(&mut EditCoreItem<'_, '_>, usize)> for CaretToggled {
             }
             return Self;
         }
-        core.carets.selections.push(Selection::caret(at));
+        core.carets.selections.push(Selection::from(at));
         core.carets.active = core.carets.selections.len() - 1;
         let _ = OverlappingCaretsMerged::from(core);
         Self

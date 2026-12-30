@@ -39,10 +39,10 @@ struct Installation {
     token: String,
 }
 
-impl Installation {
-    fn new() -> Self {
+impl From<uuid::Uuid> for Installation {
+    fn from(id: uuid::Uuid) -> Self {
         Self {
-            token: uuid::Uuid::new_v4().simple().to_string(),
+            token: id.simple().to_string(),
         }
     }
 }
@@ -123,7 +123,7 @@ fn install(
         if !url.starts_with("http://") && !url.starts_with("https://") {
             continue;
         }
-        let installation = Installation::new();
+        let installation = Installation::from(uuid::Uuid::new_v4());
         let recognizer = HistorySwipe::script("emit(direction, token);");
         let script = format!(
             "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn browser_reattachment_cannot_reuse_a_retired_document_token() {
         let mut fixture = InstallationFixture::new();
-        let installation = Installation::new();
+        let installation = Installation::from(uuid::Uuid::new_v4());
         let event = HistorySwipeRaw {
             at: Instant::now(),
             webview: fixture.owner,
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn a_missing_native_browser_retires_its_document_token() {
         let mut fixture = InstallationFixture::new();
-        let installation = Installation::new();
+        let installation = Installation::from(uuid::Uuid::new_v4());
         let event = HistorySwipeRaw {
             at: Instant::now(),
             webview: fixture.owner,
@@ -398,13 +398,13 @@ mod tests {
     #[test]
     fn a_previous_document_cannot_reuse_a_history_notification() {
         let mut fixture = DispatchFixture::new("https://example.com/");
-        let installation = Installation::new();
+        let installation = Installation::from(uuid::Uuid::new_v4());
         let token = installation.token.clone();
         fixture.set_installation(installation);
-        let expected = vec![NavigationRequest::surface(
+        let expected = vec![NavigationRequest::from((
             fixture.owner,
             NavigationOperation::Back,
-        )];
+        ))];
 
         assert_eq!(
             fixture.dispatch_back("https://example.com/", &token),
@@ -419,7 +419,7 @@ mod tests {
         );
 
         fixture.set_document_url("https://example.com/");
-        let next = Installation::new();
+        let next = Installation::from(uuid::Uuid::new_v4());
         let next_token = next.token.clone();
         fixture.set_installation(next);
         assert!(

@@ -349,7 +349,9 @@ fn navigate(
             });
             let Some((target, explicit_stack)) = resolved else {
                 let err = format!("browser_navigate: invalid pane id '{s}'");
-                if let Some(response) = PageOpenResponse(request_id).service_request(Err(err)) {
+                if let Ok(response) =
+                    vmux_transport::ServiceRequest::try_from(PageOpenResponse(request_id, Err(err)))
+                {
                     commands.write_message(response);
                 }
                 continue;
@@ -409,9 +411,10 @@ fn navigate(
                 url,
                 request_id,
             });
-        } else if let Some(response) = PageOpenResponse(request_id)
-            .service_request(Err("browser_navigate: no focused pane".to_string()))
-        {
+        } else if let Ok(response) = vmux_transport::ServiceRequest::try_from(PageOpenResponse(
+            request_id,
+            Err("browser_navigate: no focused pane".to_string()),
+        )) {
             commands.write_message(response);
         }
     }

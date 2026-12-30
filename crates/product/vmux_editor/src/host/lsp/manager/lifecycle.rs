@@ -23,7 +23,6 @@ use crate::EditorSettings;
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::highlight::Highlighter;
 use crate::host::language::LspChangeElapsed;
-use crate::host::markdown::ParsedNote;
 use crate::lsp::registry::{Registry, ResolvedServer, ServerSpec};
 use crate::lsp::server_request::ServerInputSender;
 use crate::lsp::{OpenDoc, ServerKey, store};
@@ -278,7 +277,7 @@ fn open_documents(
             path: view.path.clone(),
             language: language.0.clone(),
             text: editor.core.buffer.rope.to_string(),
-            revision: Some(editor.core.content_version()),
+            revision: Some(editor.core.revision.content),
         });
     }
 }
@@ -289,7 +288,7 @@ fn acknowledge_documents(
     mut commands: Commands,
 ) {
     for (owner, view, editor, applied) in &views {
-        if applied.revision == Some(editor.core.content_version())
+        if applied.revision == Some(editor.core.revision.content)
             && lookup.document(owner, &view.path).is_some_and(|stamp| {
                 stamp.document == applied.document && stamp.version == applied.version
             })
@@ -304,7 +303,7 @@ fn acknowledge_documents(
             }
             commands.entity(owner).insert((
                 LspOpened,
-                LspSynced(editor.core.content_version(), applied.version),
+                LspSynced(editor.core.revision.content, applied.version),
             ));
         }
         commands.entity(owner).remove::<DocumentApplied>();
@@ -339,7 +338,7 @@ fn sync_ready_buffers(
         let current = lookup.document(owner, &view.path);
         let refocused =
             focused.contains(owner) && current.is_some_and(|stamp| stamp.version != synced.1);
-        if (synced.0 == editor.core.content_version() && !refocused)
+        if (synced.0 == editor.core.revision.content && !refocused)
             || editor.core.buffer.path != view.path
         {
             continue;
@@ -348,7 +347,7 @@ fn sync_ready_buffers(
             owner,
             path: view.path.clone(),
             text: editor.core.buffer.rope.to_string(),
-            revision: Some(editor.core.content_version()),
+            revision: Some(editor.core.revision.content),
         });
     }
 }
@@ -366,7 +365,7 @@ fn initialize_views(
     mut commands: Commands,
 ) {
     for (entity, fv, editor, synced) in &views {
-        let content_version = editor.core.content_version();
+        let content_version = editor.core.revision.content;
         let Some(core) = lookup.document(entity, &fv.path) else {
             continue;
         };
@@ -389,7 +388,7 @@ fn initialize_views(
         })
         .0
         {
-            commands.spawn(request.bundle());
+            commands.queue(request);
         }
         if let Some(key) = lookup.key(core.server).cloned()
             && let Some(request) = BuiltLspRequest::from(LspRequestInput {
@@ -409,9 +408,9 @@ fn initialize_views(
             })
             .0
         {
-            commands.spawn(request.bundle());
+            commands.queue(request);
         }
-        if !ParsedNote::supports(&fv.path)
+        if !vmux_markdown::Parser::supports_path(&fv.path)
             && let Some(request) = BuiltLspRequest::from(LspRequestInput {
                 entity,
                 path: &fv.path,
@@ -426,7 +425,7 @@ fn initialize_views(
             })
             .0
         {
-            commands.spawn(request.bundle());
+            commands.queue(request);
         }
         commands.entity(entity).insert(LspInitialized(core.version));
     }

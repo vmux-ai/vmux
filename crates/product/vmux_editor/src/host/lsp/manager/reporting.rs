@@ -182,12 +182,12 @@ fn drain_diagnostics(
             continue;
         }
         if synced.get(owner).is_ok_and(|synced| {
-            synced.0 != editor.core.content_version() || synced.1 != stamp.version
+            synced.0 != editor.core.revision.content || synced.1 != stamp.version
         }) {
             commands.entity(owner).remove::<LspDiagnostics>();
             continue;
         }
-        let source = (stamp.document, stamp.version, editor.core.content_version());
+        let source = (stamp.document, stamp.version, editor.core.revision.content);
         if !diagnostics.is_changed()
             && previous.is_some_and(|previous| previous.source == Some(source))
         {
@@ -198,10 +198,27 @@ fn drain_diagnostics(
             .iter()
             .map(|diagnostic| {
                 let line = diagnostic.range.start.line;
-                let text = LspLine::from_rope(&editor.core.buffer.rope, line);
-                let start_col = text.char_col(diagnostic.range.start.character);
+                let text = LspLine::from((&editor.core.buffer.rope, line));
+                let mut utf16 = 0u32;
+                let mut start_col = 0u32;
+                for character in text.as_ref().chars() {
+                    if utf16 >= diagnostic.range.start.character {
+                        break;
+                    }
+                    utf16 += character.len_utf16() as u32;
+                    start_col += 1;
+                }
                 let end_col = if diagnostic.range.end.line == line {
-                    text.char_col(diagnostic.range.end.character).max(start_col)
+                    let mut end_utf16 = 0u32;
+                    let mut end_chars = 0u32;
+                    for character in text.as_ref().chars() {
+                        if end_utf16 >= diagnostic.range.end.character {
+                            break;
+                        }
+                        end_utf16 += character.len_utf16() as u32;
+                        end_chars += 1;
+                    }
+                    end_chars.max(start_col)
                 } else {
                     text.as_ref().chars().count() as u32
                 };
