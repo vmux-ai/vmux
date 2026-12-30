@@ -54,6 +54,10 @@ pub use generation::{
     AtGeneration, AtGenerationOps, Generation, GenerationOps, GenerationPlugin, GenerationSet,
     GlobalSequence, SequenceCounter, Stale,
 };
+pub use hydration::{
+    FeatureHydrationPlugin, PageFirstOpened, PageHydration, PageHydrationCompleted,
+    PageHydrationRequest, PageHydrationSet, PageHydrationState,
+};
 pub use identity::{
     IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityLookupError, IdentityMap,
 };
@@ -143,6 +147,7 @@ mod frame;
 mod generation;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod host_spawn;
+mod hydration;
 mod identity;
 #[cfg(all(host, feature = "host"))]
 pub mod input;

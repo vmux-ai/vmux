@@ -11,6 +11,7 @@ use crate::event::{
     SimulatorLogsClearRequest, SimulatorLogsFilterRequest, SimulatorLogsRefreshRequest,
     SimulatorToggleLogsRequest,
 };
+use crate::url::SimulatorRoute;
 
 pub(super) struct SimulatorMediaLogsPlugin;
 
@@ -50,10 +51,19 @@ struct PendingLogsUi {
 struct InitialLogsFetched;
 
 fn sync_logs_query(
-    pages: Populated<(Entity, &vmux_ecs::PageMetadata), Without<SimulatorConsoleLogsState>>,
+    pages: Populated<
+        (Entity, &vmux_ecs::PageMetadata),
+        (
+            Changed<vmux_ecs::PageMetadata>,
+            Without<SimulatorConsoleLogsState>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, metadata) in &pages {
+        if SimulatorRoute::try_from(metadata.url.as_str()).is_err() {
+            continue;
+        }
         let wants_logs = metadata.url.split_once('?').is_some_and(|(_, query)| {
             query
                 .split('#')

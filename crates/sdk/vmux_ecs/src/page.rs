@@ -15,6 +15,7 @@ pub use history::{
     HostHistoryStep, HostHistoryTraversed,
 };
 pub use hosted_ui::HostedUiPlugin;
+pub use hydration::PageHydrationPlugin;
 pub use manifest::{
     BindsEditingChords, HostedPage, HostsPage, PageManifest, PageManifestDocument,
     PageManifestMetadata, PageManifestPlugin, PagePlacement, PageReuse, PageRouteSpecificity,
@@ -28,6 +29,7 @@ use crate::KeyboardOwner;
 mod assets;
 mod history;
 mod hosted_ui;
+mod hydration;
 mod manifest;
 mod route;
 #[cfg(test)]

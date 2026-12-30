@@ -5,10 +5,11 @@ use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use bevy_input::keyboard::KeyCode;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::input::{ConsumesNativeKey, NativeKey, NativeKeyInput, PassesNativeKey};
-use vmux_ecs::{Active, DomainSet, PipelinePlugin, Selected};
+use vmux_ecs::{Active, DomainSet, PageHydration, PageHydrationState, PipelinePlugin, Selected};
 
 pub(super) struct SimulatorNativeKeyPlugin;
 
@@ -16,10 +17,14 @@ impl Plugin for SimulatorNativeKeyPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
             .add_message::<NativeKeyInput>()
-            .add_systems(Startup, spawn_native_key_bindings)
             .add_systems(
                 PreUpdate,
-                (sync_native_key_bindings, ApplyDeferred)
+                (
+                    spawn_native_key_bindings.run_if(not(any_with_component::<SimulatorNativeKey>)),
+                    ApplyDeferred,
+                    sync_native_key_bindings,
+                    ApplyDeferred,
+                )
                     .chain()
                     .after(SimulatorFocusSet),
             )
@@ -28,7 +33,7 @@ impl Plugin for SimulatorNativeKeyPlugin {
 }
 
 #[derive(Component)]
-struct SimulatorNativeKey;
+pub(in crate::host) struct SimulatorNativeKey;
 
 #[derive(Component)]
 struct SimulatorHardwareKey(HardwareButton);
@@ -39,7 +44,17 @@ struct SimulatorClipboardKey(SimulatorClipboardOperation);
 #[derive(Component)]
 struct SimulatorSoftwareKeyboardKey;
 
-fn spawn_native_key_bindings(mut commands: Commands) {
+fn spawn_native_key_bindings(
+    hydration: Query<&PageHydration<SimulatorPlugin>>,
+    selected: Query<(), With<Selected<SimulatorPlugin>>>,
+    mut commands: Commands,
+) {
+    let dormant = hydration
+        .single()
+        .is_ok_and(|state| state.state == PageHydrationState::Dormant);
+    if dormant && selected.is_empty() {
+        return;
+    }
     let command = KeyModifiers {
         super_key: true,
         ..Default::default()

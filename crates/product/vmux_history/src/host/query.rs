@@ -49,7 +49,9 @@ impl Plugin for HistoryQueryPlugin {
         .add_observer(suggestions_request)
         .add_systems(
             Update,
-            broadcast_changed.after(super::spawn::HistoryWriteSet),
+            broadcast_changed
+                .after(super::spawn::HistoryWriteSet)
+                .run_if(any_with_component::<HistoryPageState>),
         )
         .add_systems(
             PostUpdate,

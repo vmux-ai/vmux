@@ -46,7 +46,7 @@ impl From<InventoryCachePath<'_>> for PathBuf {
 struct InventoryPollDeadline;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct CachedInventoryDocument {
+pub(crate) struct CachedInventoryDocument {
     version: u32,
     containers: Vec<DockerContainer>,
 }

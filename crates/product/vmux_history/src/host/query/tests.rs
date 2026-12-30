@@ -1,5 +1,10 @@
 use super::*;
+use crate::{HistoryPlugin, RecordVisitRequest};
+use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
+use vmux_ecs::page::HostsPage;
+use vmux_ecs::{PageHydration, PageHydrationState, PrimitivesPlugin, UiStateWrite};
+use vmux_manifest::RegistryPlugin;
 
 #[derive(Resource, Default)]
 struct Published(Vec<crate::state::HistoryUiState>);
@@ -14,19 +19,18 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::PrimitivesPlugin,
+            PrimitivesPlugin,
             super::super::state::StatePlugin,
             HistoryQueryPlugin,
         ));
         app.init_resource::<Published>().add_observer(
-            |write: On<vmux_ecs::UiStateWrite<crate::state::HistoryUiState>>,
-             mut output: ResMut<Published>| {
-                output.0.push(
-                    <crate::state::HistoryUiState as vmux_api::UiState>::from_updates(
+            |write: On<UiStateWrite<HistoryUiState>>, mut output: ResMut<Published>| {
+                output
+                    .0
+                    .push(<HistoryUiState as vmux_api::UiState>::from_updates(
                         None,
                         vec![write.event().update.clone()],
-                    ),
-                );
+                    ));
             },
         );
         let page = app
@@ -280,5 +284,88 @@ fn url_metadata_icon_and_title_update_refreshes_open_history_page() {
     assert_eq!(
         updated.entries[0].favicon_url,
         "https://en.wikipedia.org/static/favicon/wikipedia.ico"
+    );
+}
+
+#[test]
+fn dormant_startup_records_visits_without_hydrating_history_page_until_first_open() {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        PrimitivesPlugin,
+        RegistryPlugin,
+        HistoryPlugin,
+    ))
+    .add_message::<WebviewCommittedNavigationEvent>()
+    .init_resource::<Published>()
+    .add_observer(
+        |write: On<UiStateWrite<HistoryUiState>>, mut output: ResMut<Published>| {
+            output
+                .0
+                .push(<HistoryUiState as vmux_api::UiState>::from_updates(
+                    None,
+                    vec![write.event().update.clone()],
+                ));
+        },
+    );
+
+    app.world_mut().write_message(RecordVisitRequest {
+        url: "https://example.com/article".into(),
+        title: "Article".into(),
+    });
+    for _ in 0..5 {
+        app.update();
+    }
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<HistoryPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Dormant
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&HistoryPageState>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert!(app.world().resource::<Published>().0.is_empty());
+    assert_eq!(app.world_mut().query::<&Url>().iter(app.world()).count(), 1);
+
+    app.world_mut().spawn((
+        HostsPage,
+        PageMetadata {
+            url: "vmux://history/".into(),
+            title: "History".into(),
+            ..Default::default()
+        },
+    ));
+    app.update();
+    app.update();
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<HistoryPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Active
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&HistoryPageState>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    let published = &app.world().resource::<Published>().0;
+    assert!(!published.is_empty());
+    assert_eq!(published.last().unwrap().entries.len(), 1);
+    assert_eq!(
+        published.last().unwrap().entries[0].url,
+        "https://example.com/article"
     );
 }

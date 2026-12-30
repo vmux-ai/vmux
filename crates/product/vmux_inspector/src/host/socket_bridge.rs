@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{PostMortemSnapshot, RuntimeTargetRow, TraceQuery, WorldInspectQuery};
-use vmux_ecs::{OperationBundle, OperationTarget, UiEvent, UiIpcSet};
+use vmux_ecs::{
+    OperationBundle, OperationTarget, PageHydration, PageHydrationSet, PageHydrationState, UiEvent,
+    UiIpcSet,
+};
 #[cfg(test)]
 use vmux_inspect::PostMortemArchive;
 use vmux_inspect::Watchers;
@@ -19,7 +22,7 @@ use super::socket_jobs::{
     LoadSnapshotFileOutcome, PendingLoadSnapshotFile, PendingSocketDiscovery, PendingSocketQuery,
     SocketDiscoveryOutcome, SocketJobsPlugin, SocketQueryOutcome,
 };
-use crate::InspectorLoadSnapshotFileRequest;
+use crate::{InspectorLoadSnapshotFileRequest, InspectorPlugin};
 
 pub(super) struct SocketInspectPlugin;
 
@@ -32,6 +35,7 @@ impl Plugin for SocketInspectPlugin {
                 (discover_local_sockets, sync_external_sessions)
                     .chain()
                     .after(UiIpcSet::Dispatch)
+                    .after(PageHydrationSet::Complete)
                     .before(JobSet::Submit),
             )
             .add_systems(
@@ -81,10 +85,17 @@ struct PendingSocketGeneration {
 }
 
 fn discover_local_sockets(
+    hydration: Query<&PageHydration<InspectorPlugin>>,
     watchers: Query<&Watchers>,
     If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
     mut commands: Commands,
 ) {
+    if hydration
+        .single()
+        .is_ok_and(|state| state.state == PageHydrationState::Dormant)
+    {
+        return;
+    }
     if watchers.single().map_or(0, |w| w.count) == 0 {
         config.probed = false;
         return;

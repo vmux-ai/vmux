@@ -1,8 +1,12 @@
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::Resource;
+use std::marker::PhantomData;
+
+use bevy_app::prelude::{App, Plugin, Update};
+use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter, Query, Resource, Single, With};
 pub(crate) use session::InspectorSession;
-use vmux_ecs::UiIpcEventPlugin;
-use vmux_ecs::page::HostedUiPlugin;
+use vmux_ecs::page::{HostedUiPlugin, PageHydrationPlugin};
+use vmux_ecs::{
+    PageHydration, PageHydrationCompleted, PageHydrationSet, PageHydrationState, UiIpcEventPlugin,
+};
 use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::{
@@ -47,6 +51,10 @@ impl Plugin for InspectorPlugin {
         app.init_resource::<InspectCorrelationSeq>().add_plugins((
             ManifestPlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
+            PageHydrationPlugin::<InspectorPlugin>::from((
+                Self::manifest().url,
+                Self::manifest().owns_subtree,
+            )),
             UiIpcEventPlugin::<(
                 InspectorSelectViewRequest,
                 InspectorSelectSectionRequest,
@@ -97,5 +105,24 @@ impl Plugin for InspectorPlugin {
         )>::default());
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::InspectorPage::plugin());
+        app.add_systems(Update, hydrate.in_set(PageHydrationSet::Hydrate));
+    }
+}
+
+fn hydrate(
+    sessions: Query<(), With<InspectorSession>>,
+    mut hydration: Single<&mut PageHydration<InspectorPlugin>>,
+    mut completed: MessageWriter<PageHydrationCompleted<InspectorPlugin>>,
+) {
+    match hydration.state {
+        PageHydrationState::Dormant if !sessions.is_empty() => {
+            hydration.state = PageHydrationState::Active;
+        }
+        PageHydrationState::Hydrating => {
+            completed.write(PageHydrationCompleted {
+                marker: PhantomData,
+            });
+        }
+        _ => {}
     }
 }

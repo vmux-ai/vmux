@@ -5,12 +5,13 @@ use vmux_api::inspect::{
     WorldInspectQuery,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::UiIpcSet;
+use vmux_ecs::{PageHydration, PageHydrationSet, PageHydrationState, UiIpcSet};
 use vmux_inspect::{TraceRecordRequest, TraceSession, Watchers};
 use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use super::session::InspectorSession;
 use super::socket_bridge::RuntimeTarget;
+use crate::InspectorPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ServiceInspectStage {
@@ -33,7 +34,7 @@ impl Plugin for ServiceInspectPlugin {
             .add_systems(
                 Update,
                 (
-                    discover_service_runtime,
+                    discover_service_runtime.after(PageHydrationSet::Complete),
                     send_remote_queries.after(UiIpcSet::Dispatch),
                     send_remote_trace_control.after(UiIpcSet::Dispatch),
                 )
@@ -93,12 +94,19 @@ struct RemoteInspectOperation {
 }
 
 fn discover_service_runtime(
+    hydration: Query<&PageHydration<InspectorPlugin>>,
     watchers: Query<&Watchers>,
     If(mut probe): If<Single<&mut ServiceProbeState>>,
     mut seq: ResMut<RemoteInspectSeq>,
     mut outbound: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
+    if hydration
+        .single()
+        .is_ok_and(|state| state.state == PageHydrationState::Dormant)
+    {
+        return;
+    }
     if watchers.single().map_or(0, |w| w.count) == 0 {
         probe.probed = false;
         return;

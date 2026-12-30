@@ -14,7 +14,14 @@ use crate::ContainerPlugin;
 use crate::control::{Configured, Finished, LogText, Started};
 use crate::event::{ContainerSettingsRequest, ContainerStartRequest, ContainerUiState};
 
-use super::{ConfigurationRevision, EngineView, LastError, Logs, Observed, PageView, Source};
+use crate::inventory::CachedInventoryDocument;
+use vmux_ecs::page::HostsPage;
+use vmux_ecs::{PageHydration, PageHydrationState};
+use vmux_store::{DocumentStoreConfig, DocumentStorePhase, DocumentStoreState};
+
+use super::{
+    ConfigurationRevision, EngineView, InspectTask, LastError, Logs, Observed, PageView, Source,
+};
 
 fn container_app() -> App {
     let mut app = App::new();
@@ -331,4 +338,119 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
     let delivery = app.world().resource::<Delivery>();
     assert_eq!(delivery.frames.len(), 4);
     assert_eq!(delivery.frames[3], delivery.frames[2]);
+}
+
+#[test]
+fn dormant_startup_defers_settings_inspection_and_inventory_until_first_open() {
+    let directory = TempDir::new("vc-lazy").unwrap();
+    let settings = Settings::new(directory.path(), directory.path());
+    let settings = EngineClient::new(settings).configure().unwrap();
+    let config_path = settings.directory.join("settings.ron");
+    fs::write(
+        directory.join("inventory.json"),
+        r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"web","image":"nginx","state":"exited","status":"","project":"demo","service":"web","dependencies":[],"ports":[]}]}"#,
+    )
+    .unwrap();
+
+    let mut app = container_app();
+    app.world_mut()
+        .query::<&mut Source>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .0 = config_path;
+    app.world_mut().run_schedule(Startup);
+
+    app.world_mut().spawn((
+        HostsPage,
+        PageMetadata {
+            url: "vmux://start/".into(),
+            title: "Start".into(),
+            ..Default::default()
+        },
+    ));
+    for _ in 0..10 {
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(Last);
+    }
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<ContainerPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Dormant
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&EngineView>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&InspectTask>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&DocumentStoreConfig<CachedInventoryDocument>>()
+            .single(app.world())
+            .unwrap()
+            .path,
+        None
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&DocumentStoreState<CachedInventoryDocument>>()
+            .single(app.world())
+            .unwrap()
+            .phase,
+        DocumentStorePhase::Idle
+    );
+
+    app.world_mut().spawn((
+        HostsPage,
+        PageMetadata {
+            url: crate::Containers::url().into(),
+            title: "Containers".into(),
+            ..Default::default()
+        },
+    ));
+    Driver(&mut app)
+        .drive_until(Duration::from_secs(3), |world| {
+            world.iter_entities().any(|entity| {
+                entity
+                    .get::<DocumentStoreState<CachedInventoryDocument>>()
+                    .is_some_and(|state| state.phase == DocumentStorePhase::Ready)
+            })
+        })
+        .expect("cached container inventory should hydrate after first page open");
+
+    assert_eq!(
+        app.world_mut()
+            .query::<&PageHydration<ContainerPlugin>>()
+            .single(app.world())
+            .unwrap()
+            .state,
+        PageHydrationState::Active
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&EngineView>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    assert!(
+        app.world_mut()
+            .query::<&DocumentStoreConfig<CachedInventoryDocument>>()
+            .single(app.world())
+            .unwrap()
+            .path
+            .is_some()
+    );
 }

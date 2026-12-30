@@ -1,15 +1,19 @@
 use std::any::TypeId;
 use std::env;
 use std::io::ErrorKind;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
-use vmux_ecs::page::{HostedPage, PageManifestPlugin};
+use vmux_ecs::page::{HostedPage, PageHydrationPlugin, PageManifestPlugin};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin, UiStateWrite};
+use vmux_ecs::{
+    PageHydration, PageHydrationCompleted, PageHydrationSet, PageHydrationState, Revision,
+    UiIpcEventPlugin, UiStatePlugin, UiStateWrite,
+};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_vm::{Phase, Settings, Status};
 
@@ -92,6 +96,14 @@ impl Plugin for ContainerPlugin {
                     .chain(),
             )
             .add_plugins((
+                PageHydrationPlugin::<ContainerPlugin> {
+                    routes: vec![
+                        (Self::url(), false),
+                        (crate::Docker::url(), false),
+                        (crate::Containers::url(), true),
+                    ],
+                    marker: PhantomData,
+                },
                 PlatformContainerUiPlugin {
                     vm: true,
                     explorer: false,
@@ -101,7 +113,20 @@ impl Plugin for ContainerPlugin {
                 EngineLifecyclePlugin,
                 ExplorerPlugin,
             ))
-            .add_systems(Startup, spawn)
+            .configure_sets(
+                Update,
+                PageHydrationSet::Complete.before(ContainerSet::Inspect),
+            )
+            .add_systems(
+                Update,
+                detect_existing_view.in_set(PageHydrationSet::Detect),
+            )
+            .add_systems(
+                Update,
+                (hydrate_engine, ApplyDeferred)
+                    .chain()
+                    .in_set(PageHydrationSet::Hydrate),
+            )
             .add_systems(Update, project.in_set(ContainerSet::Project));
         if app
             .world_mut()
@@ -173,12 +198,42 @@ impl Default for Source {
     }
 }
 
-fn spawn(
+fn detect_existing_view(
+    pages: Query<Entity, With<PageView>>,
+    engines: Query<(), With<EngineView>>,
+    mut hydration: Single<&mut PageHydration<ContainerPlugin>>,
+) {
+    if hydration.state != PageHydrationState::Dormant {
+        return;
+    }
+    if !engines.is_empty() {
+        hydration.state = PageHydrationState::Active;
+        return;
+    }
+    if let Some(page) = pages.iter().next() {
+        hydration.state = PageHydrationState::Hydrating;
+        hydration.first_page = Some(page);
+    }
+}
+
+fn hydrate_engine(
+    hydration: Single<&PageHydration<ContainerPlugin>>,
+    engines: Query<(), With<EngineView>>,
     source: Single<&Source>,
     env_config: Res<ContainerEnvConfig>,
     clock: Option<Res<Clock>>,
+    mut completed: MessageWriter<PageHydrationCompleted<ContainerPlugin>>,
     mut commands: Commands,
 ) {
+    if hydration.state != PageHydrationState::Hydrating {
+        return;
+    }
+    if !engines.is_empty() {
+        completed.write(PageHydrationCompleted {
+            marker: PhantomData,
+        });
+        return;
+    }
     let directory = source.0.parent().map(Path::to_path_buf).unwrap_or_default();
     let default_share = match env_config.home_dir.clone() {
         Some(path) => path,
@@ -234,10 +289,13 @@ fn spawn(
     if let Some(settings) = settings {
         entity.insert(settings);
     }
+    completed.write(PageHydrationCompleted {
+        marker: PhantomData,
+    });
 }
 
 fn project(
-    pages: Query<
+    pages: Populated<
         (
             Entity,
             Option<&Output>,
