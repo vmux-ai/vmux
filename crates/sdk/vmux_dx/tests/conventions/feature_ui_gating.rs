@@ -14,8 +14,8 @@ const ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS: &[(&str, &str)] = &[];
 
 const ALLOWED_HOST_UI_CFG_BUILD_SCRIPTS: &[&str] = &[
     "crates/product/app/vmux_desktop/build.rs",
-    "crates/product/feature/vmux_layout/build.rs",
-    "crates/product/feature/vmux_session/build.rs",
+    "crates/product/vmux_layout/build.rs",
+    "crates/product/vmux_session/build.rs",
     "crates/sdk/vmux_ecs/build.rs",
     "crates/sdk/vmux_ui/build.rs",
 ];
@@ -23,7 +23,7 @@ const ALLOWED_HOST_UI_CFG_BUILD_SCRIPTS: &[&str] = &[
 #[test]
 fn feature_crates_keep_ui_page_and_layout_dependencies_optional() {
     let root = Workspace::current().0;
-    let actual = collect_unconditional_feature_ui_deps(&root.join("crates/product/feature"));
+    let actual = collect_unconditional_feature_ui_deps(&root.join("crates/product"));
     let allowed: BTreeSet<(String, String)> = ALLOWED_UNCONDITIONAL_FEATURE_UI_DEPS
         .iter()
         .map(|(crate_name, dep)| ((*crate_name).to_string(), (*dep).to_string()))
@@ -227,7 +227,12 @@ fn collect_unconditional_feature_ui_deps(feature_dir: &Path) -> BTreeSet<(String
     let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     paths.sort();
     for path in paths {
-        if !path.is_dir() {
+        if !path.is_dir()
+            || matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("app" | "vmux_app" | "vmux_contract")
+            )
+        {
             continue;
         }
         let manifest_path = path.join("Cargo.toml");

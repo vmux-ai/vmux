@@ -50,7 +50,7 @@ Enable capabilities on `vmux_sdk` (`MIT OR Apache-2.0`) for standalone external 
 Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` and `deny.toml`:
 
 - **`MIT OR Apache-2.0` (SDK & CEF runtime crates)**: All reusable SDK crates under `crates/sdk/*` (`vmux_macro` through `vmux_sdk`, including `vmux_os`, `vmux_query`, `vmux_capture`, `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_dx`, `vmux_git`) plus the unified `vmux_cef` runtime crate. External consumers targeting crates.io should depend on `vmux_sdk` (or individual SDK crates below).
-- **`GPL-3.0-or-later` (client applications & product crates)**: `crates/product/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`, `vmux_tui`), `crates/product/feature/*` (including `vmux_remote` host & client, `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
+- **`GPL-3.0-or-later` (client applications & product crates)**: `crates/product/app/*` (`vmux_cli`, `vmux_desktop`, `vmux_mobile`, `vmux_tui`), `crates/product/*` (including `vmux_remote` host & client, `vmux_terminal`, `vmux_editor`, `vmux_layout`, `vmux_shortcut`), and `crates/product/*` (`vmux_app`, `vmux_browser`, `vmux_mcp`, `vmux_process`, `vmux_vm`). Available under commercial dual-licensing for enterprise closed-source embedding.
 - Brand and distribution identifiers are governed by `TRADEMARK.md`.
 
 Exact topological SDK crates.io publish order (Layer 0–9):

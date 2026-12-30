@@ -417,7 +417,7 @@ mod tests {
             .nth(2)
             .unwrap();
         let mut manifests = Vec::new();
-        for group in ["product/feature", "product", "sdk", "product/app"] {
+        for group in ["product", "sdk", "product/app"] {
             for entry in fs::read_dir(crates.join(group)).unwrap() {
                 let crate_dir = entry.unwrap().path();
                 let Some(path) = crate::manifest::ManifestLocation::try_from(crate_dir.as_path())

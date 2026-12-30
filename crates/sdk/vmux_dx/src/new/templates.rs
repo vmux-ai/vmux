@@ -299,12 +299,12 @@ fn plan_crate(
                     "SDK",
                 ),
                 TargetKind::FeatureCrate => (
-                    "crates/product/feature",
+                    "crates/product",
                     "GPL-3.0-or-later",
-                    "../../../sdk/vmux_feature",
+                    "../../sdk/vmux_feature",
                     "[\"gui\"]",
                     "\n[features]\ndefault = [\"host\"]\nhost = []\n",
-                    "feature",
+                    "product",
                 ),
                 TargetKind::App | TargetKind::Plugin => continue,
             };

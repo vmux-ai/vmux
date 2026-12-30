@@ -1,7 +1,11 @@
 (
     layers: (
         sdk: ["crates/sdk/*"],
-        features: ["crates/product/feature/*"],
+        features: [
+            "crates/product/vmux_*",
+            "!crates/product/vmux_app",
+            "!crates/product/vmux_contract",
+        ],
         apps: ["crates/product/app/*"],
         drivers: ["**/src/driver/**", "**/src/driver.rs"],
     ),
@@ -127,14 +131,21 @@
                 "crates/product/app/vmux_mobile",
                 "crates/sdk/vmux_dx",
             ],
+            exclude_globs: [
+                "crates/product/vmux_layout",
+                "crates/product/vmux_session",
+            ],
             forbid_cfgs: ["host", "ui"],
             retired: true,
         )),
         CrossCrateSystemSets((
             rule_id: "cross_feature_system_sets",
             crate_globs: [
-                "crates/product/feature/*",
-                "crates/product/vmux_browser",
+                "crates/product/vmux_*",
+            ],
+            exclude_globs: [
+                "crates/product/vmux_app",
+                "crates/product/vmux_contract",
             ],
             retired: true,
         )),

@@ -70,7 +70,7 @@ impl SourcePath<'_> {
             | "vmux_path" | "vmux_process" | "vmux_profile" | "vmux_project" | "vmux_sdk"
             | "vmux_store" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_ui"
             | "vmux_window" => "crates/sdk",
-            _ => "crates/product/feature",
+            _ => "crates/product",
         };
         Some(format!("{bucket}/{crate_name}/src/lib.rs"))
     }

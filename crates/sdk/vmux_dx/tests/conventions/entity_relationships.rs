@@ -58,7 +58,7 @@ fn feature_components_do_not_add_string_or_uuid_foreign_keys() {
 
     assert!(
         violations.is_empty(),
-        "Component structs under crates/product/feature/ must not add string/UUID foreign-key fields (session_id, space_id, window_id, pane_id, tab_id, profile_id, account_id); use Entity or #[relationship] components instead (wire/persistence DTOs deriving Serialize or Deserialize are exempt):\n{}",
+        "Component structs under crates/product/ must not add string/UUID foreign-key fields (session_id, space_id, window_id, pane_id, tab_id, profile_id, account_id); use Entity or #[relationship] components instead (wire/persistence DTOs deriving Serialize or Deserialize are exempt):\n{}",
         violations
             .iter()
             .map(|site| format!(
@@ -234,7 +234,12 @@ fn collect_feature_foreign_key_sites() -> BTreeSet<ForeignKeySite> {
     workspace_index().with_parsed_files(|workspace| {
         let mut sites = BTreeSet::new();
         for entry in workspace.crates_walk_files() {
-            if !entry.meta.rel_path.starts_with("crates/product/feature/")
+            let Some(rest) = entry.meta.rel_path.strip_prefix("crates/product/") else {
+                continue;
+            };
+            if rest.starts_with("app/")
+                || rest.starts_with("vmux_app/")
+                || rest.starts_with("vmux_contract/")
                 || is_non_production(&entry.meta.abs_path)
             {
                 continue;

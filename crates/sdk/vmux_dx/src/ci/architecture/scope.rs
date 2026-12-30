@@ -7,10 +7,10 @@ use crate::Result as DxResult;
 use super::spec::{LayerKind, LayerSpec};
 
 pub struct LayerMatcher {
-    sdk: GlobSet,
-    features: GlobSet,
-    apps: GlobSet,
-    drivers: GlobSet,
+    sdk: CompiledGlobs,
+    features: CompiledGlobs,
+    apps: CompiledGlobs,
+    drivers: CompiledGlobs,
     has_any_pattern: bool,
 }
 
@@ -23,33 +23,62 @@ impl TryFrom<&LayerSpec> for LayerMatcher {
             || !spec.apps.is_empty()
             || !spec.drivers.is_empty();
         Ok(Self {
-            sdk: CompiledGlobs::try_from(spec.sdk.as_slice())?.0,
-            features: CompiledGlobs::try_from(spec.features.as_slice())?.0,
-            apps: CompiledGlobs::try_from(spec.apps.as_slice())?.0,
-            drivers: CompiledGlobs::try_from(spec.drivers.as_slice())?.0,
+            sdk: CompiledGlobs::try_from(spec.sdk.as_slice())?,
+            features: CompiledGlobs::try_from(spec.features.as_slice())?,
+            apps: CompiledGlobs::try_from(spec.apps.as_slice())?,
+            drivers: CompiledGlobs::try_from(spec.drivers.as_slice())?,
             has_any_pattern,
         })
     }
 }
 
-pub(super) struct CompiledGlobs(pub(super) GlobSet);
+pub(super) struct CompiledGlobs {
+    include: GlobSet,
+    exclude: GlobSet,
+    has_exclude: bool,
+}
 
 impl TryFrom<&[String]> for CompiledGlobs {
     type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(patterns: &[String]) -> DxResult<Self> {
-        let mut builder = GlobSetBuilder::new();
+        let mut include = GlobSetBuilder::new();
+        let mut exclude = GlobSetBuilder::new();
+        let mut has_exclude = false;
         for raw in patterns {
             let trimmed = raw.trim().trim_end_matches('/');
-            if trimmed.is_empty() {
+            let (negated, pattern) = match trimmed.strip_prefix('!') {
+                Some(rest) => (true, rest.trim().trim_end_matches('/')),
+                None => (false, trimmed),
+            };
+            if pattern.is_empty() {
                 return Err("Glob pattern must not be empty".into());
             }
-            builder.add(Glob::new(trimmed)?);
-            if !trimmed.ends_with("/**") {
-                builder.add(Glob::new(&format!("{trimmed}/**"))?);
+            let target = if negated {
+                has_exclude = true;
+                &mut exclude
+            } else {
+                &mut include
+            };
+            target.add(Glob::new(pattern)?);
+            if !pattern.ends_with("/**") {
+                target.add(Glob::new(&format!("{pattern}/**"))?);
             }
         }
-        Ok(Self(builder.build()?))
+        Ok(Self {
+            include: include.build()?,
+            exclude: exclude.build()?,
+            has_exclude,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct GlobMatch<'a>(pub(super) &'a CompiledGlobs, pub(super) &'a str);
+
+impl From<GlobMatch<'_>> for bool {
+    fn from(GlobMatch(globs, path): GlobMatch<'_>) -> Self {
+        globs.include.is_match(path) && !(globs.has_exclude && globs.exclude.is_match(path))
     }
 }
 
@@ -65,10 +94,10 @@ impl From<LayerMatch<'_>> for bool {
             LayerMatch::Single(matcher, rel_path, layer) => {
                 let normalized = rel_path.replace('\\', "/");
                 match layer {
-                    LayerKind::Sdk => matcher.sdk.is_match(&normalized),
-                    LayerKind::Features => matcher.features.is_match(&normalized),
-                    LayerKind::Apps => matcher.apps.is_match(&normalized),
-                    LayerKind::Drivers => matcher.drivers.is_match(&normalized),
+                    LayerKind::Sdk => bool::from(GlobMatch(&matcher.sdk, &normalized)),
+                    LayerKind::Features => bool::from(GlobMatch(&matcher.features, &normalized)),
+                    LayerKind::Apps => bool::from(GlobMatch(&matcher.apps, &normalized)),
+                    LayerKind::Drivers => bool::from(GlobMatch(&matcher.drivers, &normalized)),
                 }
             }
             LayerMatch::Any(matcher, rel_path, layers) => {
@@ -95,8 +124,8 @@ impl From<LayerMatch<'_>> for bool {
 
 pub(super) struct PathScope {
     matcher: LayerMatcher,
-    include: GlobSet,
-    exclude: GlobSet,
+    include: CompiledGlobs,
+    exclude: CompiledGlobs,
     layers: Vec<LayerKind>,
     has_include: bool,
     has_exclude: bool,
@@ -115,8 +144,8 @@ impl TryFrom<(&LayerSpec, &[String], &[LayerKind], &[String])> for PathScope {
     ) -> DxResult<Self> {
         Ok(Self {
             matcher: LayerMatcher::try_from(layer_spec)?,
-            include: CompiledGlobs::try_from(crate_globs)?.0,
-            exclude: CompiledGlobs::try_from(exclude_globs)?.0,
+            include: CompiledGlobs::try_from(crate_globs)?,
+            exclude: CompiledGlobs::try_from(exclude_globs)?,
             layers: layers.to_vec(),
             has_include: !crate_globs.is_empty(),
             has_exclude: !exclude_globs.is_empty(),
@@ -130,13 +159,13 @@ pub(super) struct PathScopeMatch<'a>(pub(super) &'a PathScope, pub(super) &'a st
 impl From<PathScopeMatch<'_>> for bool {
     fn from(PathScopeMatch(scope, rel_path): PathScopeMatch<'_>) -> Self {
         let normalized = rel_path.replace('\\', "/");
-        if scope.has_exclude && scope.exclude.is_match(&normalized) {
+        if scope.has_exclude && bool::from(GlobMatch(&scope.exclude, &normalized)) {
             return false;
         }
         if !scope.has_include && scope.layers.is_empty() {
             return bool::from(LayerMatch::Any(&scope.matcher, &normalized, &[]));
         }
-        let glob_hit = scope.has_include && scope.include.is_match(&normalized);
+        let glob_hit = scope.has_include && bool::from(GlobMatch(&scope.include, &normalized));
         let layer_hit = !scope.layers.is_empty()
             && bool::from(LayerMatch::Any(&scope.matcher, &normalized, &scope.layers));
         glob_hit || layer_hit

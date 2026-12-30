@@ -1,2 +1,2 @@
-crates/product/feature/vmux_acp/src/acp/projection/observers.rs|dispatch_transcript
-crates/product/feature/vmux_service/src/host/server.rs|dispatch_clients
+crates/product/vmux_acp/src/acp/projection/observers.rs|dispatch_transcript
+crates/product/vmux_service/src/host/server.rs|dispatch_clients

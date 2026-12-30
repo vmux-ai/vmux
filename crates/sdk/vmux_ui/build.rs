@@ -15,7 +15,6 @@ struct Bundle;
 impl Bundle {
     const SKIP_ENV: &str = "VMUX_SKIP_DX_BUILD";
     const SCANNED: &[&str] = &[
-        "../../product/vmux_browser/src",
         "../vmux_mcp/src",
         "../vmux_git/src",
         "../vmux_workflow/src",
@@ -32,21 +31,21 @@ impl Bundle {
             return;
         }
         let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
-        let feature_bucket = manifest_dir.join("../../product/feature");
-        if !feature_bucket.is_dir() {
+        let product_bucket = manifest_dir.join("../../product");
+        if !product_bucket.is_dir() {
             return;
         }
         println!("cargo:rerun-if-changed=assets/index.css");
         println!("cargo:rerun-if-changed=assets/theme.css");
         println!("cargo:rerun-if-changed=assets/favicons");
-        println!("cargo:rerun-if-changed=../../product/feature/vmux_terminal/assets/fonts");
+        println!("cargo:rerun-if-changed=../../product/vmux_terminal/assets/fonts");
         for scanned in Self::SCANNED {
             let path = manifest_dir.join(scanned);
             if path.exists() {
                 println!("cargo:rerun-if-changed={}", path.display());
             }
         }
-        for source in Self::feature_crate_sources(&feature_bucket) {
+        for source in Self::product_crate_sources(&product_bucket) {
             println!("cargo:rerun-if-changed={}", source.display());
         }
 
@@ -61,7 +60,7 @@ impl Bundle {
             &manifest_dir.join("assets/favicons"),
             &assets.join("favicons"),
         );
-        let fonts = manifest_dir.join("../../product/feature/vmux_terminal/assets/fonts");
+        let fonts = manifest_dir.join("../../product/vmux_terminal/assets/fonts");
         if fonts.is_dir() {
             Self::copy_dir(&fonts, &assets.join("fonts"));
         }
@@ -100,14 +99,17 @@ impl Bundle {
         }
     }
 
-    fn feature_crate_sources(bucket: &Path) -> Vec<PathBuf> {
+    fn product_crate_sources(bucket: &Path) -> Vec<PathBuf> {
         let entries = fs::read_dir(bucket).unwrap_or_else(|error| {
             panic!("cannot read crate bucket {}: {error}", bucket.display())
         });
         let mut sources = Vec::new();
         for entry in entries {
             let crate_dir = entry.expect("bucket entry").path();
-            if crate_dir.file_name().and_then(|name| name.to_str()) == Some("vmux_dx") {
+            if matches!(
+                crate_dir.file_name().and_then(|name| name.to_str()),
+                Some("vmux_dx" | "app")
+            ) {
                 continue;
             }
             let src = crate_dir.join("src");

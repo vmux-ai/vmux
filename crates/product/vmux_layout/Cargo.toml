@@ -1,0 +1,105 @@
+[package]
+name = "vmux_layout"
+description = "Owner-scoped pane topology, modals, side panels, and workspace layout for Vmux"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+homepage.workspace = true
+repository.workspace = true
+keywords = ["layout", "panes", "workspace", "bevy", "vmux"]
+categories = ["gui"]
+[features]
+default = []
+contracts = ["dep:percent-encoding", "dep:rkyv", "dep:serde_json", "dep:vmux_api", "dep:vmux_project", "vmux_contract/product"]
+geometry = ["vmux_contract/flex", "dep:vmux_flex", "dep:bevy_transform"]
+store = ["vmux_contract/store", "dep:vmux_store"]
+settings = ["contracts", "vmux_contract/settings"]
+ui = [
+    "contracts",
+    "dep:dioxus",
+    "dep:qrcode",
+    "dep:vmux_git",
+    "dep:vmux_page",
+    "dep:vmux_path",
+    "dep:vmux_ui",
+]
+host = [
+    "ui",
+    "vmux_feature/command",
+    "vmux_feature/page-binding",
+    "geometry",
+    "store",
+    "settings",
+    "vmux_ecs/host",
+    "vmux_contract/host",
+    "vmux_project/filesystem",
+    "dep:bevy_asset",
+    "dep:bevy_input",
+    "dep:bevy_log",
+    "dep:bevy_time",
+    "dep:bevy_window",
+    "dep:bevy_winit",
+    "dep:vmux_cef",
+    "dep:libc",
+    "dep:raw-window-handle",
+    "dep:ron",
+    "dep:url",
+    "dep:uuid",
+    "dep:vmux_profile",
+    "dep:vmux_tool",
+    "dep:vmux_transport",
+    "dep:vmux_window",
+]
+debug = ["host"]
+
+[dependencies]
+vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+bevy_app.workspace = true
+bevy_asset = { workspace = true, optional = true }
+bevy_ecs.workspace = true
+bevy_input = { workspace = true, optional = true }
+bevy_log = { workspace = true, optional = true }
+bevy_math.workspace = true
+bevy_reflect.workspace = true
+bevy_time = { workspace = true, optional = true }
+bevy_transform = { workspace = true, optional = true }
+bevy_window = { workspace = true, optional = true }
+bevy_winit = { workspace = true, optional = true }
+vmux_cef = { workspace = true, optional = true }
+dioxus = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
+qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
+raw-window-handle = { workspace = true, optional = true }
+rkyv = { workspace = true, optional = true }
+ron = { workspace = true, optional = true }
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
+vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", optional = true, features = ["product"] }
+vmux_contract = { version = "=0.0.35", path = "../vmux_contract" }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs" }
+vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
+vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", optional = true }
+vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../sdk/vmux_path", optional = true }
+vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", features = ["ecs"], optional = true }
+vmux_project = { version = "=0.0.35", path = "../../sdk/vmux_project", features = ["contracts"], optional = true }
+vmux_store = { version = "=0.0.35", path = "../../sdk/vmux_store", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../../sdk/vmux_tool", optional = true }
+vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", features = ["ecs"], optional = true }
+vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
+vmux_window = { version = "=0.0.35", path = "../../sdk/vmux_window", features = ["dialog"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = { workspace = true, optional = true }
+
+[dev-dependencies]
+dioxus-html = { workspace = true }
+dioxus-ssr = { workspace = true }
+serde_json.workspace = true
+tokio.workspace = true
+vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
+
+[lints]
+workspace = true

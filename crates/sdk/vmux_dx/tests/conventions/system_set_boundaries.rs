@@ -222,12 +222,13 @@ fn collect_workspace_cross_feature_edges() -> BTreeSet<String> {
 fn collect_target_crates() -> BTreeMap<String, String> {
     let mut crates = BTreeMap::new();
     for manifest in workspace_index().manifests() {
-        let is_feature = manifest
+        let is_product_plugin = manifest
             .crate_root
-            .strip_prefix("crates/product/feature/")
-            .is_some_and(|rest| !rest.contains('/'));
-        let is_browser = manifest.crate_root == "crates/product/vmux_browser";
-        if !is_feature && !is_browser {
+            .strip_prefix("crates/product/")
+            .is_some_and(|rest| {
+                !rest.contains('/') && !matches!(rest, "vmux_app" | "vmux_contract")
+            });
+        if !is_product_plugin {
             continue;
         }
         let name = manifest.package_name.clone().unwrap_or_else(|| {

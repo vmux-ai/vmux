@@ -27,4 +27,4 @@ macOS 13+ (Apple Silicon). iOS is the encrypted remote companion; Linux builds i
 Copyright (c) 2024-2026 Junichi Sugiura
 
 - **SDK crates** (`crates/sdk/*`, `vmux_cef*`): dual-licensed under `MIT OR Apache-2.0`.
-- **Vmux applications and product features** (`crates/product/app/*`, `crates/product/feature/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [TRADEMARK.md](TRADEMARK.md) and [vmux.ai/sdk#licensing](https://vmux.ai/sdk#licensing).
+- **Vmux applications and product features** (`crates/product/app/*`, `crates/product/*`, `crates/product/*`): licensed under the [GNU General Public License v3.0 or later](LICENSE). See [TRADEMARK.md](TRADEMARK.md) and [vmux.ai/sdk#licensing](https://vmux.ai/sdk#licensing).

@@ -11,7 +11,7 @@ fn workspace_flag_declarations_references_and_catalog_are_valid() {
     let crates_root = Workspace::current().0.join("crates");
     let mut manifests = Vec::new();
     let mut violations = Vec::new();
-    for group in ["product/feature", "product", "product/app", "sdk"] {
+    for group in ["product", "product/app", "sdk"] {
         let Ok(entries) = fs::read_dir(crates_root.join(group)) else {
             continue;
         };

@@ -108,10 +108,10 @@
                 (id: "headless", long: "headless", flag: true, help: "Scaffold a Headless Pure-ECS application profile"),
                 (id: "force", long: "force", flag: true, help: "Allow scaffolding into an existing non-empty target directory"),
             ]),
-            (id: "dx.new.crate", name: "crate", about: "Scaffold a 2-word workspace crate under crates/sdk/ or crates/product/feature/", arguments: [
+            (id: "dx.new.crate", name: "crate", about: "Scaffold a 2-word workspace crate under crates/sdk/ or crates/product/", arguments: [
                 (id: "name", index: 1, required: true, value_name: "NAME", help: "Two-word workspace crate name (vmux_<noun>)"),
                 (id: "sdk", long: "sdk", flag: true, help: "Scaffold an MIT/Apache-2.0 SDK crate under crates/sdk/<name>/"),
-                (id: "feature", long: "feature", flag: true, help: "Scaffold a GPL-3.0-or-later feature crate under crates/product/feature/<name>/"),
+                (id: "feature", long: "feature", flag: true, help: "Scaffold a GPL-3.0-or-later product plugin crate under crates/product/<name>/"),
                 (id: "dir", long: "dir", value_name: "PATH", help: "Workspace root directory (defaults to current directory)"),
             ]),
             (id: "dx.new.plugin", name: "plugin", about: "Scaffold a Pure Data ECS plugin module (<name>.rs + <name>/tests.rs)", arguments: [

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 
-use super::scope::{CompiledGlobs, LayerMatch};
+use super::scope::{CompiledGlobs, GlobMatch, LayerMatch};
 use super::spec::{ForbidDepsRule, LayerMatcher, LayerSpec};
 use super::walk::{RelativePath, WorkspaceWalker};
 
@@ -55,8 +55,8 @@ impl TryFrom<ForbidDepsScan<'_>> for BTreeSet<String> {
             crate_manifests.insert(crate_name.clone(), rel.clone());
             parsed.push((rel, crate_name, table));
         }
-        let from_globs = CompiledGlobs::try_from(rule.from_globs.as_slice())?.0;
-        let deny_globs = CompiledGlobs::try_from(rule.deny_globs.as_slice())?.0;
+        let from_globs = CompiledGlobs::try_from(rule.from_globs.as_slice())?;
+        let deny_globs = CompiledGlobs::try_from(rule.deny_globs.as_slice())?;
         let mut violations = BTreeSet::new();
         for (rel, crate_name, table) in &parsed {
             if let Some(expected_crate) = &rule.from_crate
@@ -74,7 +74,7 @@ impl TryFrom<ForbidDepsScan<'_>> for BTreeSet<String> {
             {
                 continue;
             }
-            if !rule.from_globs.is_empty() && !from_globs.is_match(rel) {
+            if !rule.from_globs.is_empty() && !bool::from(GlobMatch(&from_globs, rel)) {
                 continue;
             }
             for (dep_key, dep_pkg, is_optional) in DirectDependencies::from(table).entries {
@@ -88,7 +88,8 @@ impl TryFrom<ForbidDepsScan<'_>> for BTreeSet<String> {
                     || crate_manifests.get(&dep_pkg).is_some_and(|dep_manifest| {
                         rule.deny_layers.iter().any(|layer| {
                             bool::from(LayerMatch::Single(&scanner.matcher, dep_manifest, *layer))
-                        }) || (!rule.deny_globs.is_empty() && deny_globs.is_match(dep_manifest))
+                        }) || (!rule.deny_globs.is_empty()
+                            && bool::from(GlobMatch(&deny_globs, dep_manifest)))
                     });
                 if denied {
                     violations.insert(format!("{rel}|{crate_name}|{dep_pkg}"));

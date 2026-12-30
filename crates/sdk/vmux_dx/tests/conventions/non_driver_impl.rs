@@ -210,10 +210,7 @@ fn non_driver_impl_audit_rejects_unit_struct_bags_and_oversized_impls() {
         ("crates/sdk/vmux_window/src/platform/linux.rs", false),
         ("crates/sdk/vmux_window/src/platform/windows.rs", false),
         ("crates/sdk/vmux_path/src/platform/unix.rs", false),
-        (
-            "crates/product/feature/vmux_vault/src/storage/store.rs",
-            false,
-        ),
+        ("crates/product/vmux_vault/src/storage/store.rs", false),
     ] {
         assert_eq!(is_driver_source(Path::new(path)), expected);
     }
@@ -357,6 +354,7 @@ fn legacy_path_candidates(path: &str) -> Vec<String> {
         ("crates/sdk/", "crates/feature/"),
         ("crates/product/app/", "crates/product/"),
         ("crates/product/app/", "crates/app/"),
+        ("crates/product/", "crates/product/feature/"),
         ("crates/product/feature/", "crates/feature/"),
         ("crates/product/", "crates/util/"),
     ] {

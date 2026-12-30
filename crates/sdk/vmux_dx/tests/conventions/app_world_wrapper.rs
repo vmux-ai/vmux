@@ -12,7 +12,7 @@ const ALLOWED_APP_WORLD_HOLDERS: &[(&str, &str)] = &[
         "TuiWindowHost",
     ),
     (
-        "crates/product/feature/vmux_remote/src/client/runtime.rs",
+        "crates/product/vmux_remote/src/client/runtime.rs",
         "MobileRuntime",
     ),
     (

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 fn setup_workspace(root: &Path) {
     fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
-    let feat_dir = root.join("crates/product/feature/vmux_demo/src");
+    let feat_dir = root.join("crates/product/vmux_demo/src");
     fs::create_dir_all(&feat_dir).unwrap();
     fs::write(
         feat_dir.join("vmux.ron"),
