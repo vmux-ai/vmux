@@ -118,8 +118,33 @@ fn abort(
 ) {
     for (operation, progress, job, attempted, observed) in &operations {
         if job.is_some()
-            || progress.0.cleanup()
-            || matches!(progress.0, Phase::Complete | Phase::Evidence)
+            || matches!(
+                progress.0,
+                Phase::CleanupLock
+                    | Phase::CleanupLockPause
+                    | Phase::CleanupRegistration
+                    | Phase::CleanupIdentity
+                    | Phase::CleanupHead
+                    | Phase::CleanupRevision
+                    | Phase::CleanupStatus
+                    | Phase::CleanupCustodyPlan
+                    | Phase::CleanupCustodyJournal
+                    | Phase::CleanupCustodyMove
+                    | Phase::CleanupCustodyInspect
+                    | Phase::CleanupCustodyRecord
+                    | Phase::CleanupCustodyReturnCheck
+                    | Phase::CleanupCustodyReturnPlan
+                    | Phase::CleanupCustodyReturn
+                    | Phase::CleanupReferences
+                    | Phase::CleanupReferenceReview
+                    | Phase::CleanupReferencePause
+                    | Phase::CleanupRemove
+                    | Phase::CleanupBranch
+                    | Phase::CleanupJournal
+                    | Phase::Retained
+                    | Phase::Complete
+                    | Phase::Evidence
+            )
         {
             continue;
         }

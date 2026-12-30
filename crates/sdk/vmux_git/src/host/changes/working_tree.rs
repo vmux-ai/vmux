@@ -115,13 +115,14 @@ where
             return;
         };
         let requested = RequestPath::new(&self.display, &self.bytes).resolve(&root);
-        let Some(path) = RepoEntryPath(&root).resolve(&requested) else {
+        let Ok(RepoEntryPath(path)) =
+            RepoEntryPath::try_from((root.as_path(), requested.as_path()))
+        else {
             return;
         };
         let eligible = if let Some(file) = world.get::<FileGit>(self.entity) {
-            RepoEntryPath(&root)
-                .resolve(Path::new(&file.state.path))
-                .is_some_and(|file_path| file_path == path)
+            RepoEntryPath::try_from((root.as_path(), Path::new(&file.state.path)))
+                .is_ok_and(|file_path| file_path.0 == path)
         } else {
             let Some(state) = world.get::<GitState>(self.entity) else {
                 return;
@@ -133,9 +134,9 @@ where
                 return;
             };
             if let Some(entry) = repository.files.iter().find(|entry| {
-                RepoEntryPath(&root)
-                    .resolve(&RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root))
-                    .is_some_and(|candidate| candidate == path)
+                let candidate = RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root);
+                RepoEntryPath::try_from((root.as_path(), candidate.as_path()))
+                    .is_ok_and(|candidate| candidate.0 == path)
             }) {
                 if self.discard {
                     entry.can_discard()
@@ -150,9 +151,11 @@ where
                 };
                 selected_eligible
                     && !controller.selected_abs_path.is_empty()
-                    && RepoEntryPath(&root)
-                        .resolve(Path::new(&controller.selected_abs_path))
-                        .is_some_and(|candidate| candidate == path)
+                    && RepoEntryPath::try_from((
+                        root.as_path(),
+                        Path::new(&controller.selected_abs_path),
+                    ))
+                    .is_ok_and(|candidate| candidate.0 == path)
             }
         };
         if !eligible {

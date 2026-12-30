@@ -41,14 +41,16 @@ impl MessageType {
 
     pub const ACCOUNT_REQUEST: Self = Self(0x0300);
     pub const ACCOUNT_RESPONSE: Self = Self(0x0301);
+}
 
-    pub const fn protocol(self) -> Protocol {
-        match (self.0 >> 8) as u8 {
-            0x00 => Protocol::Transport,
-            0x01 => Protocol::Session,
-            0x02 => Protocol::Relay,
-            0x03 => Protocol::Account,
-            other => Protocol::Unknown(other),
+impl From<MessageType> for Protocol {
+    fn from(message_type: MessageType) -> Self {
+        match (message_type.0 >> 8) as u8 {
+            0x00 => Self::Transport,
+            0x01 => Self::Session,
+            0x02 => Self::Relay,
+            0x03 => Self::Account,
+            other => Self::Unknown(other),
         }
     }
 }
@@ -66,8 +68,8 @@ pub enum ClientCredential {
     Device(String),
 }
 
-impl ClientCredential {
-    pub fn token(&self) -> &str {
+impl AsRef<str> for ClientCredential {
+    fn as_ref(&self) -> &str {
         match self {
             Self::Pairing(token) | Self::Device(token) => token,
         }

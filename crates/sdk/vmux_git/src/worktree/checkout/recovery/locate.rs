@@ -39,11 +39,13 @@ fn plan_locations(
 ) {
     for (file, record) in &records {
         let mut locations = match (&record.move_source, &record.move_target, &record.custody) {
-            (Some(source), Some(target), _) => Locations::new(source.clone(), target.clone()),
+            (Some(source), Some(target), _) => {
+                Locations::try_from((source.clone(), target.clone()))
+            }
             (None, None, Some(custody))
                 if custody.is_absolute() && custody.parent() == record.path.parent() =>
             {
-                let mut locations = Locations::new(record.path.clone(), custody.clone());
+                let mut locations = Locations::try_from((record.path.clone(), custody.clone()));
                 if let Ok(locations) = &mut locations
                     && let Some(name) = custody.file_name()
                 {

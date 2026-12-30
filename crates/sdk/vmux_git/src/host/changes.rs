@@ -13,25 +13,27 @@ use working_tree::WorkingTreeChangesPlugin;
 mod operations;
 mod working_tree;
 
-struct RepoEntryPath<'a>(&'a Path);
+struct RepoEntryPath(PathBuf);
 
-impl RepoEntryPath<'_> {
-    fn resolve(&self, candidate: &Path) -> Option<PathBuf> {
+impl TryFrom<(&Path, &Path)> for RepoEntryPath {
+    type Error = ();
+
+    fn try_from((root, candidate): (&Path, &Path)) -> Result<Self, Self::Error> {
         if candidate
             .components()
             .any(|component| matches!(component, Component::ParentDir))
         {
-            return None;
+            return Err(());
         }
         let full = if candidate.is_absolute() {
             candidate.to_path_buf()
         } else {
-            self.0.join(candidate)
+            root.join(candidate)
         };
-        let leaf = full.file_name()?;
-        let parent = full.parent()?;
-        let scoped_parent = ScopedPath::resolve(self.0, parent).ok()?;
-        Some(PathBuf::from(scoped_parent).join(leaf))
+        let leaf = full.file_name().ok_or(())?;
+        let parent = full.parent().ok_or(())?;
+        let scoped_parent = ScopedPath::resolve(root, parent).map_err(|_| ())?;
+        Ok(Self(PathBuf::from(scoped_parent).join(leaf)))
     }
 }
 

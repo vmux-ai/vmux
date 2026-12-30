@@ -69,8 +69,10 @@ pub(super) struct Locations {
     pub(super) error: Option<String>,
 }
 
-impl Locations {
-    pub(super) fn new(source: PathBuf, target: PathBuf) -> Result<Self, String> {
+impl TryFrom<(PathBuf, PathBuf)> for Locations {
+    type Error = String;
+
+    fn try_from((source, target): (PathBuf, PathBuf)) -> Result<Self, Self::Error> {
         if !source.is_absolute() || !target.is_absolute() {
             return Err("checkout move paths must be absolute".into());
         }
@@ -138,7 +140,7 @@ fn plan(
             Some(custody) => custody.path.clone(),
             None => parent.join(format!(".vmux-custody-{}", id.0)),
         };
-        let locations = match Locations::new(destination.0.clone(), target.clone()) {
+        let locations = match Locations::try_from((destination.0.clone(), target.clone())) {
             Ok(locations) => locations,
             Err(error) => {
                 commands.queue(RetainStep(operation, None, error));
@@ -164,7 +166,8 @@ fn plan_return(
         if progress.0 != Phase::CleanupCustodyReturnPlan {
             continue;
         }
-        let locations = match Locations::new(destination.0.clone(), custody.original.clone()) {
+        let locations = match Locations::try_from((destination.0.clone(), custody.original.clone()))
+        {
             Ok(locations) => locations,
             Err(error) => {
                 commands.entity(operation).insert(Returned);

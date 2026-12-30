@@ -26,7 +26,7 @@ impl TryFrom<&Path> for CodeRequirementText {
         let url = Object::try_from(path.as_path())?;
         let mut pointer = ptr::null();
         let status = unsafe { SecStaticCodeCreateWithPath(url.0, 0, &mut pointer) };
-        let code = Object::new(status, pointer)?;
+        let code = Object::try_from((status, pointer))?;
         let status = unsafe { SecStaticCodeCheckValidity(code.0, 0, ptr::null()) };
         if status != 0 {
             return Err(io::Error::other(format!(
@@ -35,10 +35,10 @@ impl TryFrom<&Path> for CodeRequirementText {
         }
         let mut pointer = ptr::null();
         let status = unsafe { SecCodeCopyDesignatedRequirement(code.0, 0, &mut pointer) };
-        let requirement = Object::new(status, pointer)?;
+        let requirement = Object::try_from((status, pointer))?;
         let mut pointer = ptr::null();
         let status = unsafe { SecRequirementCopyString(requirement.0, 0, &mut pointer) };
-        String::try_from(Object::new(status, pointer)?).map(Self)
+        String::try_from(Object::try_from((status, pointer))?).map(Self)
     }
 }
 
@@ -71,11 +71,11 @@ impl TryFrom<(&UnixStream, &str)> for PeerCodeVerification {
         let mut pointer = ptr::null();
         let status =
             unsafe { SecCodeCopyGuestWithAttributes(ptr::null(), attributes.0, 0, &mut pointer) };
-        let guest = Object::new(status, pointer)?;
+        let guest = Object::try_from((status, pointer))?;
         let text = Object::try_from(requirement)?;
         let mut pointer = ptr::null();
         let status = unsafe { SecRequirementCreateWithString(text.0, 0, &mut pointer) };
-        let requirement = Object::new(status, pointer)?;
+        let requirement = Object::try_from((status, pointer))?;
         Ok(Self(
             unsafe { SecCodeCheckValidity(guest.0, 0, requirement.0) } == 0,
         ))
@@ -130,8 +130,10 @@ impl TryFrom<&UnixStream> for LocalPeerCredentials {
 
 struct Object(NativeRef);
 
-impl Object {
-    fn new(status: i32, pointer: NativeRef) -> io::Result<Self> {
+impl TryFrom<(i32, NativeRef)> for Object {
+    type Error = io::Error;
+
+    fn try_from((status, pointer): (i32, NativeRef)) -> io::Result<Self> {
         if status != 0 || pointer.is_null() {
             return Err(io::Error::other(format!(
                 "native signing operation failed: {status}"
@@ -154,7 +156,7 @@ impl TryFrom<&Path> for Object {
                 false,
             )
         };
-        Self::new(0, pointer)
+        Self::try_from((0, pointer))
     }
 }
 
@@ -171,7 +173,7 @@ impl TryFrom<&str> for Object {
                 false,
             )
         };
-        Self::new(0, pointer)
+        Self::try_from((0, pointer))
     }
 }
 
@@ -180,7 +182,7 @@ impl TryFrom<&[u8]> for Object {
 
     fn try_from(bytes: &[u8]) -> io::Result<Self> {
         let pointer = unsafe { CFDataCreate(ptr::null(), bytes.as_ptr(), bytes.len() as isize) };
-        Self::new(0, pointer)
+        Self::try_from((0, pointer))
     }
 }
 
@@ -190,7 +192,7 @@ impl TryFrom<(NativeRef, NativeRef)> for Object {
     fn try_from((key, value): (NativeRef, NativeRef)) -> io::Result<Self> {
         let pointer =
             unsafe { CFDictionaryCreate(ptr::null(), &key, &value, 1, ptr::null(), ptr::null()) };
-        Self::new(0, pointer)
+        Self::try_from((0, pointer))
     }
 }
 

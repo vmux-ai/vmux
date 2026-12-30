@@ -173,9 +173,10 @@ fn base_configuration(
             continue;
         }
         let Some(branch) = branch else {
-            commands
-                .entity(operation)
-                .insert((BaseRef::native(&default.0), Progress(Phase::Registrations)));
+            commands.entity(operation).insert((
+                BaseRef::from(default.0.as_str()),
+                Progress(Phase::Registrations),
+            ));
             continue;
         };
         let Some(job) = job else {
@@ -209,7 +210,7 @@ fn base_configuration(
             _ => {
                 commands
                     .entity(operation)
-                    .insert(BaseRef::native(&default.0));
+                    .insert(BaseRef::from(default.0.as_str()));
                 commands.queue(FinishStep(operation, job.0, Phase::Registrations));
             }
         }
@@ -265,7 +266,7 @@ fn verify_base(
         };
         commands
             .entity(operation)
-            .insert(BaseRef::native(reference));
+            .insert(BaseRef::from(reference.as_str()));
         commands.queue(FinishStep(operation, job.0, Phase::Registrations));
     }
 }
