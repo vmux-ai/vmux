@@ -17,13 +17,32 @@ use vmux_tool::{ProviderId, Store, ToolTaskSet};
 
 pub(crate) struct DotfileInventoryPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InventoryPhase {
+    Scan,
+    Publish,
+}
+
 impl Plugin for DotfileInventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(observe).add_systems(
+        app.configure_sets(
             Update,
-            (packages, directories, links, publish_packages, publish)
+            (InventoryPhase::Scan, InventoryPhase::Publish)
                 .chain()
                 .in_set(ToolTaskSet::Start),
+        )
+        .add_observer(observe)
+        .add_systems(
+            Update,
+            (packages, directories, links)
+                .chain()
+                .in_set(InventoryPhase::Scan),
+        )
+        .add_systems(
+            Update,
+            (publish_packages, publish)
+                .chain()
+                .in_set(InventoryPhase::Publish),
         );
     }
 }

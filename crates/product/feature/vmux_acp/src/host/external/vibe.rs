@@ -29,12 +29,14 @@ impl Reader {
             .as_path()
             .join(".local/share/uv/tools/mistral-vibe/bin/python3");
         let mut process = readers.0.lock().map_err(|error| error.to_string())?;
-        if process.is_none() {
-            let child =
-                spawn(&python, &["-B", "-u", "-c", READER]).map_err(|error| error.to_string())?;
-            *process = Some(super::conversation::ProcessReader::try_from(child)?);
-        }
-        let reader = process.as_mut().unwrap();
+        let reader = match process.as_mut() {
+            Some(reader) => reader,
+            None => {
+                let child = spawn(&python, &["-B", "-u", "-c", READER])
+                    .map_err(|error| error.to_string())?;
+                process.insert(super::conversation::ProcessReader::try_from(child)?)
+            }
+        };
         let request = serde_json::json!({"root": root, "id": sid});
         let result = serde_json::to_writer(&mut reader.input, &request)
             .map_err(|error| error.to_string())

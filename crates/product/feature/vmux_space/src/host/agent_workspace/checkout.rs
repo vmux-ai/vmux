@@ -26,22 +26,31 @@ use super::{
 
 pub(super) struct WorkspaceCheckoutPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CheckoutPreparePhase {
+    Intake,
+    Activate,
+}
+
 impl Plugin for WorkspaceCheckoutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_create,
-                submit_branch,
-                retire,
-                accept_prepared,
-                ApplyDeferred,
-                start_rebind,
-                ApplyDeferred,
-                activate_direct,
-            )
+            (CheckoutPreparePhase::Intake, CheckoutPreparePhase::Activate)
                 .chain()
                 .in_set(CheckoutPrepareSet),
+        )
+        .add_systems(
+            Update,
+            (submit_create, submit_branch, retire, accept_prepared)
+                .chain()
+                .in_set(CheckoutPreparePhase::Intake),
+        )
+        .add_systems(
+            Update,
+            (ApplyDeferred, start_rebind, ApplyDeferred, activate_direct)
+                .chain()
+                .in_set(CheckoutPreparePhase::Activate),
         )
         .add_systems(Update, (commit, finish).chain().in_set(CheckoutFinishSet));
     }

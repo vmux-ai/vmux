@@ -20,22 +20,36 @@ use vmux_tool::{OperationFailed, OperationFinished, OperationSucceeded};
 
 pub(super) struct RecoveryPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RecoveryPhase {
+    Rollback,
+    Close,
+}
+
 impl Plugin for RecoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (
-                    rollback,
-                    restored_configuration,
-                    return_packages,
-                    returned_packages,
-                )
-                    .chain(),
-                (close_staging, staging_closed, retry).chain(),
-            )
+            (RecoveryPhase::Rollback, RecoveryPhase::Close)
                 .chain()
                 .in_set(Stage::Recovery),
+        )
+        .add_systems(
+            Update,
+            (
+                rollback,
+                restored_configuration,
+                return_packages,
+                returned_packages,
+            )
+                .chain()
+                .in_set(RecoveryPhase::Rollback),
+        )
+        .add_systems(
+            Update,
+            (close_staging, staging_closed, retry)
+                .chain()
+                .in_set(RecoveryPhase::Close),
         )
         .add_systems(PostUpdate, finish.after(vmux_job::JobSet::Cleanup))
         .add_observer(cleanup_failed)

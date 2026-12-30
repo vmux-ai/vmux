@@ -121,7 +121,7 @@ fn admit(
             .remove::<vmux_ecs::OperationRetained>()
             .insert((
                 vmux_ecs::OperationState::Failed,
-                vmux_ecs::OperationError::new("archive is unavailable or already claimed").unwrap(),
+                vmux_ecs::OperationError("archive is unavailable or already claimed".into()),
             ));
         return;
     }
@@ -164,9 +164,8 @@ fn preflight(world: &mut World, pending: &mut QueryState<Entity, With<Pending>>)
             Some("archive restore was canceled".into())
         };
         if let Some(error) = error {
-            let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
-                vmux_ecs::OperationError::new("archive restore failed").unwrap()
-            });
+            let op_error = vmux_ecs::OperationError::new(error)
+                .unwrap_or_else(|_| vmux_ecs::OperationError("archive restore failed".into()));
             world
                 .entity_mut(operation)
                 .remove::<Pending>()
@@ -295,7 +294,8 @@ impl Command for AllocatePages {
     type Out = ();
 
     fn apply(self, world: &mut World) {
-        for archive in OrderedChildren(self.leaf).apply(world).unwrap() {
+        let Ok(children) = OrderedChildren(self.leaf).apply(world);
+        for archive in children {
             let Some(page) = world.get::<vmux_contract::ArchivedPage>(archive).cloned() else {
                 continue;
             };
@@ -412,7 +412,7 @@ impl Command for RefuseRestore {
 
     fn apply(self, world: &mut World) {
         let op_error = vmux_ecs::OperationError::new(self.error)
-            .unwrap_or_else(|_| vmux_ecs::OperationError::new("archive restore failed").unwrap());
+            .unwrap_or_else(|_| vmux_ecs::OperationError("archive restore failed".into()));
         world
             .entity_mut(self.operation)
             .remove::<(Pending, Prepared, Allocated)>()
@@ -432,13 +432,8 @@ impl Command for ArchivedPages {
             if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
                 pages.push(node);
             }
-            nodes.extend(
-                OrderedChildren(node)
-                    .apply(world)
-                    .unwrap()
-                    .into_iter()
-                    .rev(),
-            );
+            let Ok(children) = OrderedChildren(node).apply(world);
+            nodes.extend(children.into_iter().rev());
         }
         Ok(pages)
     }

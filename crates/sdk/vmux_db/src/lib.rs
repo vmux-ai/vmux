@@ -62,12 +62,7 @@ impl Plugin for DbPlugin {
         )
         .add_systems(
             Update,
-            (
-                dispatch_migrate,
-                dispatch_execute,
-                dispatch_query,
-                dispatch_fts_search,
-            )
+            (start_migrate, start_execute, start_query, start_fts_search)
                 .chain()
                 .in_set(DbStageSet::CoreDispatch),
         )
@@ -214,7 +209,7 @@ fn admit_fts_search(
     }
 }
 
-fn dispatch_migrate(
+fn start_migrate(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingMigrate)>,
     dbs: Query<(
         &Location,
@@ -255,7 +250,7 @@ fn dispatch_migrate(
     }
 }
 
-fn dispatch_execute(
+fn start_execute(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingExecute)>,
     dbs: Query<(
         &Location,
@@ -297,7 +292,7 @@ fn dispatch_execute(
     }
 }
 
-fn dispatch_query(
+fn start_query(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingQuery)>,
     dbs: Query<(
         &Location,
@@ -340,7 +335,7 @@ fn dispatch_query(
     }
 }
 
-fn dispatch_fts_search(
+fn start_fts_search(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingFtsSearch)>,
     dbs: Query<(
         &Location,

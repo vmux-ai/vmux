@@ -27,23 +27,33 @@ use crate::repository::{Read, ReadOutput};
 
 pub(super) struct ScanPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ScanPhase {
+    Collect,
+    Discover,
+}
+
 impl bevy_app::Plugin for ScanPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, submit.in_set(JobSet::Submit))
-            .add_systems(
-                Update,
-                (
-                    collect,
-                    collect_worktrees,
-                    collect_common,
-                    collect_root,
-                    schedule,
-                    normalize,
-                    discover,
-                )
-                    .chain()
-                    .in_set(Step::Scan),
-            );
+        app.configure_sets(
+            Update,
+            (ScanPhase::Collect, ScanPhase::Discover)
+                .chain()
+                .in_set(Step::Scan),
+        )
+        .add_systems(Update, submit.in_set(JobSet::Submit))
+        .add_systems(
+            Update,
+            (collect, collect_worktrees, collect_common, collect_root)
+                .chain()
+                .in_set(ScanPhase::Collect),
+        )
+        .add_systems(
+            Update,
+            (schedule, normalize, discover)
+                .chain()
+                .in_set(ScanPhase::Discover),
+        );
     }
 }
 

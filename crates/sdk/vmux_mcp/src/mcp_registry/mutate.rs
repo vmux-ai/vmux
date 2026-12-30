@@ -15,21 +15,31 @@ use crate::mcp_config::{ConfigFile, ServerOverride, TrustStore};
 
 pub(super) struct MutatePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MutatePhase {
+    Config,
+    Trust,
+}
+
 impl Plugin for MutatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                start_save,
-                apply_save,
-                start_delete,
-                apply_delete,
-                start_trust,
-                apply_trust,
-                finish_write,
-            )
+            (MutatePhase::Config, MutatePhase::Trust)
                 .chain()
                 .in_set(Stage::Mutate),
+        )
+        .add_systems(
+            Update,
+            (start_save, apply_save, start_delete, apply_delete)
+                .chain()
+                .in_set(MutatePhase::Config),
+        )
+        .add_systems(
+            Update,
+            (start_trust, apply_trust, finish_write)
+                .chain()
+                .in_set(MutatePhase::Trust),
         );
     }
 }

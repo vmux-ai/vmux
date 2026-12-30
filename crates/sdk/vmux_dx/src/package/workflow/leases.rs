@@ -36,20 +36,32 @@ use vmux_job::{
 
 pub(super) struct LeasesPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LeasePhase {
+    Cleanup,
+    Retire,
+}
+
 impl bevy_app::Plugin for LeasesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<CleanupOutcome>::default())
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    collect_guards,
-                    cleanup_guards,
-                    submit_guards,
-                    retire_guards,
-                    forget_witnesses,
-                )
+                (LeasePhase::Cleanup, LeasePhase::Retire)
                     .chain()
                     .in_set(DecideStep::Leases),
+            )
+            .add_systems(
+                Update,
+                (collect_guards, cleanup_guards, submit_guards)
+                    .chain()
+                    .in_set(LeasePhase::Cleanup),
+            )
+            .add_systems(
+                Update,
+                (retire_guards, forget_witnesses)
+                    .chain()
+                    .in_set(LeasePhase::Retire),
             );
     }
 }

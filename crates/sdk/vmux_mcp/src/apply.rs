@@ -17,16 +17,27 @@ use vmux_tool::{
 
 pub(crate) struct ApplyPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Install,
+    Finish,
+}
+
 impl Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, route.in_set(ToolOperationRouteSet))
-            .add_systems(
-                Update,
-                (cancel, next, collect, link, finish)
-                    .chain()
-                    .after(ToolTaskSet::Apply),
-            )
-            .add_systems(PostUpdate, release.after(vmux_job::JobSet::Cleanup));
+        app.configure_sets(
+            Update,
+            (ApplyPhase::Install, ApplyPhase::Finish)
+                .chain()
+                .after(ToolTaskSet::Apply),
+        )
+        .add_systems(Update, route.in_set(ToolOperationRouteSet))
+        .add_systems(
+            Update,
+            (cancel, next, collect).chain().in_set(ApplyPhase::Install),
+        )
+        .add_systems(Update, (link, finish).chain().in_set(ApplyPhase::Finish))
+        .add_systems(PostUpdate, release.after(vmux_job::JobSet::Cleanup));
     }
 }
 

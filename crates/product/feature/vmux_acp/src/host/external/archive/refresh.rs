@@ -85,9 +85,7 @@ fn refresh(
                 EntityTarget::<Source>::new(source),
                 vmux_ecs::OperationRetained,
                 context,
-                vmux_ecs::OperationBundle::try_new("provider archive read")
-                    .expect("archive read operation kind")
-                    .running(),
+                vmux_ecs::OperationBundle::named("provider archive read").running(),
             ))
             .id();
         if !BlockingTaskSpawned::from((

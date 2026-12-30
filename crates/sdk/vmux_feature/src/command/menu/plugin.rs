@@ -18,7 +18,7 @@ impl Plugin for CommandMenuPlugin {
         app.add_message::<MenuCommandSelected>()
             .add_systems(
                 Update,
-                dispatch_selection
+                invoke_selection
                     .in_set(WriteCommandRequests)
                     .run_if(on_message::<MenuCommandSelected>),
             )
@@ -77,7 +77,7 @@ fn sync_resolved(
     }
 }
 
-fn dispatch_selection(
+fn invoke_selection(
     mut selections: MessageReader<MenuCommandSelected>,
     menus: Query<&ResolvedMenu>,
     mut invocations: MessageWriter<CommandInvocation>,

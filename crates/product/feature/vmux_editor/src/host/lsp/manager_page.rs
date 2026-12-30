@@ -176,7 +176,7 @@ fn start_install_jobs(
         let work = commands
             .spawn((
                 Name::new(format!("LSP install: {name}")),
-                OperationBundle::try_new("lsp.package.install").unwrap(),
+                OperationBundle::named("lsp.package.install"),
                 OperationRetained,
                 install_runtime::PendingInstall {
                     package,

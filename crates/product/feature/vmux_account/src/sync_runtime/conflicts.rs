@@ -25,24 +25,36 @@ use crate::{Location, Profile, Root, SyncEnabled};
 
 pub(super) struct ConflictsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ConflictsPhase {
+    Request,
+    Complete,
+}
+
 impl bevy_app::Plugin for ConflictsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             BlockingTaskPlugin::<ReplaceOutcome>::default(),
             WakeOnAddPlugin::<Replace>::default(),
         ))
+        .configure_sets(
+            Update,
+            (ConflictsPhase::Request, ConflictsPhase::Complete)
+                .chain()
+                .in_set(SyncPhase::Conflicts),
+        )
         .add_systems(Update, submit_replace.in_set(JobSet::Submit))
         .add_systems(
             Update,
-            (
-                resolve_local,
-                resolve_remote,
-                import_remote,
-                receive_resolution,
-                finish_adoption,
-            )
+            (resolve_local, resolve_remote, import_remote)
                 .chain()
-                .in_set(SyncPhase::Conflicts),
+                .in_set(ConflictsPhase::Request),
+        )
+        .add_systems(
+            Update,
+            (receive_resolution, finish_adoption)
+                .chain()
+                .in_set(ConflictsPhase::Complete),
         );
     }
 }

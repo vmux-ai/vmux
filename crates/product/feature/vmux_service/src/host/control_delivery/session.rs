@@ -94,7 +94,7 @@ fn prepare(
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("control.connect").expect("Control connect kind"),
+                OperationBundle::named("control.connect"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 input,
@@ -148,7 +148,7 @@ fn connect(
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("control.connect").expect("Control connect kind"),
+                OperationBundle::named("control.connect"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 input,
@@ -229,7 +229,7 @@ fn connected(
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("control.hello").expect("Control hello kind"),
+                OperationBundle::named("control.hello"),
                 ChildOf(parent.parent()),
                 OwnerChannel(parent.parent()),
                 input,

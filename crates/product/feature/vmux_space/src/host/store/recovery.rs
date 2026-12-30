@@ -86,7 +86,10 @@ fn prune_restored(
         if candidate.archetype().components().len() != expected {
             continue;
         }
-        let parent = candidate.get::<ChildOf>().unwrap().parent();
+        let Some(child_of) = candidate.get::<ChildOf>() else {
+            continue;
+        };
+        let parent = child_of.parent();
         if sessions.contains(parent) {
             parents.entry(parent).or_default().push(entity);
         }

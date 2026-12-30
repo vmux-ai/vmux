@@ -338,10 +338,9 @@ impl<'a> SpaceProjectFilter<'a> {
             let is_active = selected
                 .as_ref()
                 .is_some_and(|(selected, _)| selected == &id);
-            let path = if is_active {
-                active.unwrap().to_string()
-            } else {
-                record.directory.to_string_lossy().into_owned()
+            let path = match active {
+                Some(active) if is_active => active.to_string(),
+                _ => record.directory.to_string_lossy().into_owned(),
             };
             rows.push(ProjectRow {
                 path,
