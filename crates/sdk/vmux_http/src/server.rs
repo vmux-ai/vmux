@@ -105,7 +105,7 @@ impl ServerLauncher<'_, '_> {
             active_connections: Arc::clone(&active_connections),
             drain_waker: Arc::clone(&drain_waker),
         };
-        let accept_task = AsyncTaskHandle::spawn(&handle, accept.into_future());
+        let accept_task = AsyncTaskHandle::from(handle.spawn(accept.into_future()));
         self.commands.entity(entity).insert((
             ServerBound(local_addr),
             receiver,

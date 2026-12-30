@@ -412,7 +412,7 @@ fn serve_raw_connections(
 ) {
     for (entity, peer) in &peers {
         let connection = peer.connection.clone();
-        let task = AsyncTaskHandle::spawn(&runtime.0, async move {
+        let task = AsyncTaskHandle::from(runtime.0.spawn(async move {
             let codec = FrameStream::new(64 * 1024);
             let Ok((mut send, mut recv)) = connection.accept_bi().await else {
                 return;
@@ -422,7 +422,7 @@ fn serve_raw_connections(
                 let _ = codec.open(&mut send, &response).await;
                 let _ = send.finish();
             }
-        });
+        }));
         commands.entity(entity).insert(RawEchoStarted);
         commands.spawn((ChildOf(entity), task));
     }

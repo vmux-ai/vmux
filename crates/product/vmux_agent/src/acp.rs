@@ -264,7 +264,8 @@ fn retire_stale(
 ) {
     for (entity, sid, task, startup_failed, close_input) in &sessions {
         if requests.iter().any(|request| request.sid == sid.0)
-            && (startup_failed.is_some() || task.is_finished())
+            && (startup_failed.is_some()
+                || task.0.as_ref().is_none_or(|handle| handle.is_finished()))
         {
             if let Some(close_input) = close_input {
                 let _ = close_input.0.send(());

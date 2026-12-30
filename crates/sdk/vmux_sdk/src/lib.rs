@@ -87,7 +87,7 @@ pub mod task {
         CancelToken, CancelWorkerGroup, CancellationGroup, Capture, JobSet, JobWake, JobsPlugin,
         Lane, SpawnError, WorkerPool, WorkerPools, WorkerRuntime, WorkerTask, WorkerTaskAttempt,
         WorkerTaskError, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
-        blocking, process,
+        process, worker,
     };
 }
 

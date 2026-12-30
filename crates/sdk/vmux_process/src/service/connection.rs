@@ -261,7 +261,7 @@ impl<'a> From<(&'a mut ProcessConnection, ClientMessage)> for ProcessSubscriptio
                         if connection.attached.contains_key(&process_id) {
                             connection
                                 .directory_tasks
-                                .retain(|task| !task.is_finished());
+                                .retain(|task| !task.0.as_ref().is_none_or(|h| h.is_finished()));
                             let listing = DirectoryListing::from((
                                 connection.processes.clone(),
                                 connection.outbound.clone(),

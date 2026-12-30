@@ -607,7 +607,6 @@ crates/sdk/vmux_ecs/src/task/io.rs|AsyncIoTask|2
 crates/sdk/vmux_ecs/src/task/io.rs|AsyncIoTaskSet|2
 crates/sdk/vmux_ecs/src/task/io.rs|TaskError|5
 crates/sdk/vmux_ecs/src/task/tokio_task.rs|AsyncRuntime|2
-crates/sdk/vmux_ecs/src/task/tokio_task.rs|AsyncTaskHandle|6
 crates/sdk/vmux_ecs/src/timestamp.rs|ArchivedAt|2
 crates/sdk/vmux_ecs/src/timestamp.rs|CreatedAt|2
 crates/sdk/vmux_ecs/src/timestamp.rs|ExpiresAt|1

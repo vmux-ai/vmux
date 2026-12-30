@@ -474,7 +474,7 @@ impl DrainDeadline {
             || world
                 .query_filtered::<&AsyncTaskHandle, With<ShutdownPending>>()
                 .iter(world)
-                .any(|task| !task.is_finished())
+                .any(|task| !task.0.as_ref().is_none_or(|handle| handle.is_finished()))
     }
 }
 

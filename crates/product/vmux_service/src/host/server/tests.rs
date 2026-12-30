@@ -131,7 +131,7 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                     .world_mut()
                     .query_filtered::<&AsyncTaskHandle, With<Daemon>>()
                     .iter(app.world())
-                    .all(|task| task.is_finished())
+                    .all(|task| task.0.as_ref().is_none_or(|handle| handle.is_finished()))
             {
                 break;
             }

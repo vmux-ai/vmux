@@ -9,7 +9,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use vmux_api::control::ControlCredentialSet;
 use vmux_contract::service::{Operations, Protocols, Remote};
-use vmux_ecs::AsyncTaskHandle;
+use vmux_ecs::{AsyncTaskHandle, AsyncTaskOutcome};
 use vmux_process::{Runtime, RuntimeHandle, Service};
 use vmux_transport::{Executor, Register, Wake};
 
@@ -295,8 +295,8 @@ fn reap_clients(
             .ok()
             .map(|wake| Waker::from(Arc::new(DaemonWaker(wake.0.clone()))));
         let finished = match waker.as_ref() {
-            Some(waker) => task.poll_outcome(waker).is_some(),
-            None => task.is_finished(),
+            Some(waker) => AsyncTaskOutcome::try_from((&mut *task, waker)).is_ok(),
+            None => task.0.as_ref().is_none_or(|handle| handle.is_finished()),
         };
         if finished {
             commands.entity(entity).despawn();

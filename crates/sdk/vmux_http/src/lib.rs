@@ -270,9 +270,7 @@ pub(crate) struct ServerRuntime {
 impl Drop for ServerRuntime {
     fn drop(&mut self) {
         let _ = self.shutdown.send(true);
-        if let Some(task) = self.accept_task.take() {
-            task.abort();
-        }
+        drop(self.accept_task.take());
     }
 }
 
@@ -348,9 +346,7 @@ fn begin_shutdown(
             *guard = Some(wake.0.clone());
         }
         let _ = runtime.shutdown.send(true);
-        if let Some(task) = runtime.accept_task.take() {
-            task.abort();
-        }
+        drop(runtime.accept_task.take());
         if let Some(receiver) = receiver {
             receiver.close();
         }

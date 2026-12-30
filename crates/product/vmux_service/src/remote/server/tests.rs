@@ -148,7 +148,9 @@ async fn an_observed_stop_waits_for_owned_io_and_preserves_unrelated_local_work(
             .world()
             .get::<AsyncTaskHandle>(dialer)
             .unwrap()
-            .is_finished()
+            .0
+            .as_ref()
+            .is_none_or(|handle| handle.is_finished())
     );
     finish.send(()).unwrap();
     let ServiceMessage::RemoteObserved(stopped) = fixture.receive().await else {

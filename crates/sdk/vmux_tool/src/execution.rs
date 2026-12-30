@@ -40,13 +40,13 @@ impl Executor<'_> {
             .expect("AsyncRuntime resource is required for AsyncToolExecution");
         let (sender, receiver) = ChannelSender::unbounded();
         let wake = self.wake.as_deref().cloned();
-        let task = vmux_ecs::AsyncTaskHandle::spawn(runtime.as_ref(), async move {
+        let task = vmux_ecs::AsyncTaskHandle::from(runtime.spawn(async move {
             let result = future.await;
             let _ = sender.send(result);
             if let Some(wake) = wake {
                 wake.0.unpark();
             }
-        });
+        }));
         AsyncToolExecution {
             task,
             receiver: receiver.0,

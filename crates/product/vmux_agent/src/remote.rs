@@ -387,14 +387,16 @@ fn drain(
         return;
     };
     for (_, task, joined) in &tasks {
-        if joined.is_none() {
-            task.abort();
+        if joined.is_none()
+            && let Some(handle) = &task.0
+        {
+            handle.abort();
         }
     }
     loan.executor.block_on(async {
         for (entity, mut task, joined) in &mut tasks {
             if joined.is_none() {
-                let _ = task.join().await;
+                let _ = (&mut *task).await;
             }
             commands.entity(entity).despawn();
         }
@@ -409,7 +411,7 @@ fn collect(
     mut commands: Commands,
 ) {
     for (entity, mut task, notify) in &mut tasks {
-        let Some(outcome) = task.poll_outcome(&notify.0) else {
+        let Ok(outcome) = AsyncTaskOutcome::try_from((&mut *task, &notify.0)) else {
             continue;
         };
         let result = match outcome {

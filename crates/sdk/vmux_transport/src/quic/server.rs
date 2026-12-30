@@ -261,15 +261,16 @@ fn start_servers(
         };
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (drain_waker, _) = watch::channel(wake.as_ref().map(|wake| wake.0.clone()));
-        let accept_task = AsyncTaskHandle::spawn(
-            &handle,
-            AcceptTask {
-                server: entity,
-                endpoint: endpoint.clone(),
-                sender: incoming_tx.clone(),
-                shutdown: shutdown_rx,
-            }
-            .into_future(),
+        let accept_task = AsyncTaskHandle::from(
+            handle.spawn(
+                AcceptTask {
+                    server: entity,
+                    endpoint: endpoint.clone(),
+                    sender: incoming_tx.clone(),
+                    shutdown: shutdown_rx,
+                }
+                .into_future(),
+            ),
         );
         let mut target = commands.entity(entity);
         target.insert((
@@ -340,17 +341,18 @@ fn accept_incoming(
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
         let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
-        let task = AsyncTaskHandle::spawn(
-            &runtime.runtime,
-            HandshakeTask {
-                server: attempt.server,
-                peer,
-                timeout: runtime.handshake_timeout,
-                incoming,
-                sender: handshake_tx.clone(),
-                guard,
-            }
-            .into_future(),
+        let task = AsyncTaskHandle::from(
+            runtime.runtime.spawn(
+                HandshakeTask {
+                    server: attempt.server,
+                    peer,
+                    timeout: runtime.handshake_timeout,
+                    incoming,
+                    sender: handshake_tx.clone(),
+                    guard,
+                }
+                .into_future(),
+            ),
         );
         commands.entity(peer).insert(task);
         *count += 1;
@@ -403,22 +405,23 @@ fn complete_handshakes(
                 let (finish_tx, finish_rx) = mpsc::channel(64);
                 let (clear_tx, clear_rx) = watch::channel(false);
                 let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
-                let peer_task = AsyncTaskHandle::spawn(
-                    &runtime.runtime,
-                    PeerTask {
-                        server: outcome.server,
-                        peer: outcome.peer,
-                        connection: connection.clone(),
-                        send_rx,
-                        finish_rx,
-                        clear_rx,
-                        framed_streams: runtime.framed_streams,
-                        max_frame_bytes: runtime.max_frame_bytes,
-                        frames: frames_tx.clone(),
-                        closed: closed_tx.clone(),
-                        guard,
-                    }
-                    .into_future(),
+                let peer_task = AsyncTaskHandle::from(
+                    runtime.runtime.spawn(
+                        PeerTask {
+                            server: outcome.server,
+                            peer: outcome.peer,
+                            connection: connection.clone(),
+                            send_rx,
+                            finish_rx,
+                            clear_rx,
+                            framed_streams: runtime.framed_streams,
+                            max_frame_bytes: runtime.max_frame_bytes,
+                            frames: frames_tx.clone(),
+                            closed: closed_tx.clone(),
+                            guard,
+                        }
+                        .into_future(),
+                    ),
                 );
                 commands
                     .entity(outcome.peer)

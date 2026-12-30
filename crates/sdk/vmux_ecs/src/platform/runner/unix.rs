@@ -27,7 +27,7 @@ fn install_signals(
         return;
     };
     let shutdown_tx = target.shutdown_tx.clone();
-    let task = AsyncTaskHandle::spawn(&target.runtime, async move {
+    let task = AsyncTaskHandle::from(target.runtime.spawn(async move {
         match unix::signal(SignalKind::terminate()) {
             Ok(mut sigterm) => {
                 tokio::select! {
@@ -41,7 +41,7 @@ fn install_signals(
             }
         }
         let _ = shutdown_tx.send(()).await;
-    });
+    }));
     commands.spawn((SignalListener, task));
 }
 

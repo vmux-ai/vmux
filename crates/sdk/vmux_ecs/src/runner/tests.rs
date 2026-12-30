@@ -102,14 +102,14 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
-    let task = AsyncTaskHandle::spawn(rt.handle(), async move {
+    let task = AsyncTaskHandle::from(rt.handle().spawn(async move {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
         wake_handle.wake();
         time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
-    });
+    }));
 
     let mut app = App::new();
     app.add_plugins(ShutdownPlugin)
@@ -282,14 +282,14 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
-    let task = AsyncTaskHandle::spawn(&Handle::current(), async move {
+    let task = AsyncTaskHandle::from(Handle::current().spawn(async move {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
         wake_handle.wake();
         time::sleep(Duration::from_millis(15)).await;
         task_flag.store(true, Ordering::SeqCst);
-    });
+    }));
 
     let mut app = App::new();
     app.add_plugins(ShutdownPlugin)

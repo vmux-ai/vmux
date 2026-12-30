@@ -132,9 +132,10 @@ impl fmt::Display for AsyncTaskOutcome {
     }
 }
 
-struct AbortHandle(Option<JoinHandle<()>>);
+#[derive(Component)]
+pub struct AsyncTaskHandle(pub Option<JoinHandle<()>>);
 
-impl Drop for AbortHandle {
+impl Drop for AsyncTaskHandle {
     fn drop(&mut self) {
         if let Some(handle) = self.0.take() {
             handle.abort();
@@ -142,54 +143,51 @@ impl Drop for AbortHandle {
     }
 }
 
-#[derive(Component)]
-pub struct AsyncTaskHandle(AbortHandle);
-
-impl AsyncTaskHandle {
-    pub fn spawn<F>(runtime: &Handle, future: F) -> Self
-    where
-        F: Future<Output = ()> + Send + 'static,
-    {
-        Self::from(runtime.spawn(future))
-    }
-
-    pub fn is_finished(&self) -> bool {
-        self.0.0.as_ref().is_none_or(JoinHandle::is_finished)
-    }
-
-    pub fn abort(&self) {
-        if let Some(handle) = &self.0.0 {
-            handle.abort();
-        }
-    }
-
-    pub fn take_outcome(&mut self) -> Option<AsyncTaskOutcome> {
-        if !self.0.0.as_ref()?.is_finished() {
-            return None;
-        }
-        self.poll_outcome(Waker::noop())
-    }
-
-    pub fn poll_outcome(&mut self, waker: &Waker) -> Option<AsyncTaskOutcome> {
-        let handle = self.0.0.as_mut()?;
-        let mut context = Context::from_waker(waker);
-        let Poll::Ready(result) = Pin::new(handle).poll(&mut context) else {
-            return None;
-        };
-        self.0.0.take();
-        Some(AsyncTaskOutcome::from(result))
-    }
-
-    pub async fn join(&mut self) -> Option<AsyncTaskOutcome> {
-        let result = self.0.0.as_mut()?.await;
-        self.0.0.take();
-        Some(AsyncTaskOutcome::from(result))
+impl From<JoinHandle<()>> for AsyncTaskHandle {
+    fn from(handle: JoinHandle<()>) -> Self {
+        Self(Some(handle))
     }
 }
 
-impl From<JoinHandle<()>> for AsyncTaskHandle {
-    fn from(handle: JoinHandle<()>) -> Self {
-        Self(AbortHandle(Some(handle)))
+impl TryFrom<&mut AsyncTaskHandle> for AsyncTaskOutcome {
+    type Error = ();
+
+    fn try_from(task: &mut AsyncTaskHandle) -> Result<Self, Self::Error> {
+        if !task.0.as_ref().is_some_and(JoinHandle::is_finished) {
+            return Err(());
+        }
+        Self::try_from((task, Waker::noop()))
+    }
+}
+
+impl TryFrom<(&mut AsyncTaskHandle, &Waker)> for AsyncTaskOutcome {
+    type Error = ();
+
+    fn try_from((task, waker): (&mut AsyncTaskHandle, &Waker)) -> Result<Self, Self::Error> {
+        let handle = task.0.as_mut().ok_or(())?;
+        let mut context = Context::from_waker(waker);
+        let Poll::Ready(result) = Pin::new(handle).poll(&mut context) else {
+            return Err(());
+        };
+        task.0.take();
+        Ok(Self::from(result))
+    }
+}
+
+impl Future for AsyncTaskHandle {
+    type Output = Option<AsyncTaskOutcome>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let Some(handle) = self.0.as_mut() else {
+            return Poll::Ready(None);
+        };
+        match Pin::new(handle).poll(context) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(result) => {
+                self.0.take();
+                Poll::Ready(Some(AsyncTaskOutcome::from(result)))
+            }
+        }
     }
 }
 
@@ -217,7 +215,7 @@ mod tests {
     fn wait_outcome(task: &mut AsyncTaskHandle) -> AsyncTaskOutcome {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if let Some(outcome) = task.take_outcome() {
+            if let Ok(outcome) = AsyncTaskOutcome::try_from(&mut *task) {
                 return outcome;
             }
             assert!(Instant::now() < deadline);
@@ -236,11 +234,11 @@ mod tests {
         let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
         let mut world = World::new();
         let entity = world
-            .spawn(AsyncTaskHandle::spawn(runtime.handle(), async move {
+            .spawn(AsyncTaskHandle::from(runtime.spawn(async move {
                 let _notice = DropNotice(dropped_tx);
                 started_tx.send(()).unwrap();
                 future::pending::<()>().await;
-            }))
+            })))
             .id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         world.entity_mut(entity).despawn();
@@ -254,23 +252,25 @@ mod tests {
             .enable_time()
             .build()
             .unwrap();
-        let mut completed = AsyncTaskHandle::spawn(runtime.handle(), async {});
+        let mut completed = AsyncTaskHandle::from(runtime.spawn(async {}));
         assert_eq!(wait_outcome(&mut completed), AsyncTaskOutcome::Completed);
-        assert!(completed.is_finished());
-        assert_eq!(completed.take_outcome(), None);
+        assert!(completed.0.as_ref().is_none_or(JoinHandle::is_finished));
+        assert_eq!(AsyncTaskOutcome::try_from(&mut completed).ok(), None);
 
-        let mut panicked = AsyncTaskHandle::spawn(runtime.handle(), async {
+        let mut panicked = AsyncTaskHandle::from(runtime.spawn(async {
             panic!("async worker panic");
-        });
+        }));
         assert_eq!(wait_outcome(&mut panicked), AsyncTaskOutcome::Panicked);
 
         let (started_tx, started_rx) = mpsc::sync_channel(1);
-        let mut canceled = AsyncTaskHandle::spawn(runtime.handle(), async move {
+        let mut canceled = AsyncTaskHandle::from(runtime.spawn(async move {
             started_tx.send(()).unwrap();
             future::pending::<()>().await;
-        });
+        }));
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        canceled.abort();
+        if let Some(handle) = &canceled.0 {
+            handle.abort();
+        }
         assert_eq!(wait_outcome(&mut canceled), AsyncTaskOutcome::Canceled);
     }
 
@@ -299,11 +299,14 @@ mod tests {
         let mut task = AsyncTaskHandle::from(runtime.spawn_blocking(move || {
             release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         }));
-        assert_eq!(task.poll_outcome(&waker), None);
+        assert_eq!(AsyncTaskOutcome::try_from((&mut task, &waker)).ok(), None);
         release_tx.send(()).unwrap();
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(task.poll_outcome(&waker), Some(AsyncTaskOutcome::Completed));
-        assert_eq!(task.poll_outcome(&waker), None);
+        assert_eq!(
+            AsyncTaskOutcome::try_from((&mut task, &waker)).ok(),
+            Some(AsyncTaskOutcome::Completed)
+        );
+        assert_eq!(AsyncTaskOutcome::try_from((&mut task, &waker)).ok(), None);
     }
 
     #[test]
@@ -313,27 +316,29 @@ mod tests {
             .enable_time()
             .build()
             .unwrap();
-        let mut completed = AsyncTaskHandle::spawn(runtime.handle(), async {});
+        let mut completed = AsyncTaskHandle::from(runtime.spawn(async {}));
         assert_eq!(
-            runtime.block_on(completed.join()),
+            runtime.block_on(&mut completed),
             Some(AsyncTaskOutcome::Completed)
         );
-        assert_eq!(runtime.block_on(completed.join()), None);
+        assert_eq!(runtime.block_on(&mut completed), None);
 
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
-        let mut canceled = AsyncTaskHandle::spawn(runtime.handle(), async move {
+        let mut canceled = AsyncTaskHandle::from(runtime.spawn(async move {
             let _notice = DropNotice(dropped_tx);
             started_tx.send(()).unwrap();
             future::pending::<()>().await;
-        });
+        }));
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        canceled.abort();
+        if let Some(handle) = &canceled.0 {
+            handle.abort();
+        }
         assert_eq!(
-            runtime.block_on(canceled.join()),
+            runtime.block_on(&mut canceled),
             Some(AsyncTaskOutcome::Canceled)
         );
         dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert_eq!(runtime.block_on(canceled.join()), None);
+        assert_eq!(runtime.block_on(&mut canceled), None);
     }
 }

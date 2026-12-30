@@ -42,21 +42,22 @@ fn install(
     let winit_wake = winit_wake.map(|proxy| (**proxy).clone());
     let job_wake = job_wake.map(|wake| wake.0.clone());
     let sender = sender.clone();
-    let task = AsyncTaskHandle::spawn(
-        &runtime.handle,
-        ShutdownSignalFuture::from(ShutdownSignalRequest {
-            sender,
-            wake: move || {
-                #[cfg(not(target_os = "ios"))]
-                if let Some(wake) = winit_wake {
-                    let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
-                }
-                if let Some(wake) = job_wake {
-                    wake.wake_by_ref();
-                }
-            },
-        })
-        .0,
+    let task = AsyncTaskHandle::from(
+        runtime.handle.spawn(
+            ShutdownSignalFuture::from(ShutdownSignalRequest {
+                sender,
+                wake: move || {
+                    #[cfg(not(target_os = "ios"))]
+                    if let Some(wake) = winit_wake {
+                        let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
+                    }
+                    if let Some(wake) = job_wake {
+                        wake.wake_by_ref();
+                    }
+                },
+            })
+            .0,
+        ),
     );
     commands.insert_resource(ShutdownSignal { _task: task });
 }

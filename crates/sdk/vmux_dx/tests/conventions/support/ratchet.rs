@@ -320,10 +320,6 @@ fn lookup_base_count_with_promotion(
             "crates/sdk/vmux_ecs/src/task/tokio_task.rs|TokioRuntime",
         ),
         (
-            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|AsyncTaskHandle",
-            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|TokioTaskHandle",
-        ),
-        (
             "crates/sdk/vmux_job/src/worker.rs|CancelToken",
             "crates/sdk/vmux_job/src/blocking.rs|CancelToken",
         ),

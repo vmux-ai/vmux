@@ -301,7 +301,7 @@ fn reap(
     mut commands: Commands,
 ) {
     for (entity, task) in &sessions {
-        if task.is_finished() {
+        if task.0.as_ref().is_none_or(|handle| handle.is_finished()) {
             commands.entity(entity).despawn();
         }
     }
@@ -339,8 +339,10 @@ fn shutdown(
 ) {
     runtime.0.block_on(async {
         for (entity, mut task) in &mut tasks {
-            task.abort();
-            let _ = task.join().await;
+            if let Some(handle) = &task.0 {
+                handle.abort();
+            }
+            let _ = (&mut *task).await;
             commands.entity(entity).despawn();
         }
     });
