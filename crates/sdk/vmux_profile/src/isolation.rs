@@ -1,9 +1,54 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use crate::Paths;
 use crate::platform::NativeHome;
 use crate::storage::fs::PreparedBrowserProfile;
+use crate::{Environment, Paths};
+
+pub(crate) struct CefDirectory(pub(crate) PathBuf);
+
+impl From<&Paths> for CefDirectory {
+    fn from(paths: &Paths) -> Self {
+        let profile = paths.profile();
+        if paths.test || paths.build == "release" {
+            Self(profile)
+        } else {
+            Self(profile.join("cef").join("local"))
+        }
+    }
+}
+
+pub(crate) struct BrowserProfilePrepared;
+
+impl TryFrom<&Paths> for BrowserProfilePrepared {
+    type Error = io::Error;
+
+    fn try_from(paths: &Paths) -> io::Result<Self> {
+        let destination = CefDirectory::from(paths).0;
+        let mut existing = destination.as_path();
+        while !existing.exists() {
+            let Some(parent) = existing.parent() else {
+                break;
+            };
+            existing = parent;
+        }
+        if existing.exists()
+            && paths.data.exists()
+            && !existing
+                .canonicalize()?
+                .starts_with(paths.data.canonicalize()?)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Vmux browser profile resolves outside VMUX_DATA_DIR; copy its contents instead of linking to live data",
+            ));
+        }
+        if paths.test || paths.build == "release" {
+            return Ok(Self);
+        }
+        PreparedBrowserProfile::try_from(destination.as_path()).map(|_| Self)
+    }
+}
 
 impl Paths {
     pub fn tool_home(&self) -> PathBuf {
@@ -19,7 +64,7 @@ impl Paths {
     }
 
     pub fn isolates_agent_home(&self) -> bool {
-        self.isolated() && !crate::Environment::current().demo_agent_auth
+        self.isolated() && !Environment::current().demo_agent_auth
     }
 
     pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {
@@ -32,47 +77,8 @@ impl Paths {
     }
 
     pub fn cef_cache(&self) -> Option<String> {
-        let dir = self.cef_directory();
+        let dir = CefDirectory::from(self).0;
         let resolved = dir.canonicalize().unwrap_or(dir);
         resolved.to_str().map(str::to_owned)
-    }
-
-    pub(crate) fn cef_directory(&self) -> PathBuf {
-        let profile = self.profile();
-        if self.test || self.build == "release" {
-            profile
-        } else {
-            profile.join("cef").join("local")
-        }
-    }
-
-    pub fn prepare_browser_profile(&self) -> io::Result<()> {
-        let destination = self.cef_directory();
-        self.validate_browser_directory(&destination)?;
-        if self.test || self.build == "release" {
-            return Ok(());
-        }
-        PreparedBrowserProfile::try_from(destination.as_path()).map(|_| ())
-    }
-
-    fn validate_browser_directory(&self, directory: &Path) -> io::Result<()> {
-        let mut existing = directory;
-        while !existing.exists() {
-            let Some(parent) = existing.parent() else {
-                return Ok(());
-            };
-            existing = parent;
-        }
-        if self.data.exists()
-            && !existing
-                .canonicalize()?
-                .starts_with(self.data.canonicalize()?)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "Vmux browser profile resolves outside VMUX_DATA_DIR; copy its contents instead of linking to live data",
-            ));
-        }
-        Ok(())
     }
 }

@@ -30,7 +30,7 @@ use crate::account_credentials::AccountCredentialsError;
 use crate::linux_layout::{LinuxDataBase, LinuxHomeDir, LinuxRemoteAppDataBase};
 use crate::linux_secrets::{
     LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
-    LinuxKeyringTarget, LinuxSecretText,
+    LinuxKeyringSearchCommand, LinuxKeyringSearchFound, LinuxKeyringTarget, LinuxSecretText,
 };
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 use crate::{Product, RemoteAppPaths};
@@ -174,11 +174,11 @@ impl From<LinuxKeyringSearch<'_>> for bool {
             return false;
         };
         for backend in backends {
-            if let Some(command) = target.search_command(backend)
+            if let Some(command) = LinuxKeyringSearchCommand::from((target, backend)).0
                 && let Ok(output) =
                     LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, None))
             {
-                return output.parse_search_exists();
+                return LinuxKeyringSearchFound::from(&output).0;
             }
         }
         false

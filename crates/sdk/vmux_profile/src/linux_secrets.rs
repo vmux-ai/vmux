@@ -33,11 +33,11 @@ pub enum LinuxKeyringBackend {
     KWallet,
 }
 
-impl LinuxKeyringBackend {
-    pub fn program(self) -> &'static str {
-        match self {
-            Self::SecretService => "secret-tool",
-            Self::KWallet => "kwallet-query",
+impl From<LinuxKeyringBackend> for &'static str {
+    fn from(backend: LinuxKeyringBackend) -> Self {
+        match backend {
+            LinuxKeyringBackend::SecretService => "secret-tool",
+            LinuxKeyringBackend::KWallet => "kwallet-query",
         }
     }
 }
@@ -94,6 +94,43 @@ pub struct LinuxKeyringEnvironment {
     pub kde_full_session: Option<String>,
 }
 
+struct DesktopSession(bool);
+
+impl From<&LinuxKeyringEnvironment> for DesktopSession {
+    fn from(env: &LinuxKeyringEnvironment) -> Self {
+        Self(
+            [
+                env.dbus_session_bus_address.as_deref(),
+                env.display.as_deref(),
+                env.wayland_display.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|value| !value.trim().is_empty()),
+        )
+    }
+}
+
+struct KdeSession(bool);
+
+impl From<&LinuxKeyringEnvironment> for KdeSession {
+    fn from(env: &LinuxKeyringEnvironment) -> Self {
+        if env.kde_full_session.as_deref().is_some_and(|value| {
+            let trimmed = value.trim();
+            trimmed.eq_ignore_ascii_case("true")
+                || trimmed == "1"
+                || trimmed.eq_ignore_ascii_case("yes")
+        }) {
+            return Self(true);
+        }
+        Self(env.xdg_current_desktop.as_deref().is_some_and(|desktop| {
+            desktop
+                .split(':')
+                .any(|entry| entry.trim().to_ascii_lowercase().contains("kde"))
+        }))
+    }
+}
+
 impl LinuxKeyringEnvironment {
     pub fn from_env() -> Self {
         let mut env = Self::default();
@@ -110,48 +147,21 @@ impl LinuxKeyringEnvironment {
         env
     }
 
-    pub fn has_desktop_session(&self) -> bool {
-        [
-            self.dbus_session_bus_address.as_deref(),
-            self.display.as_deref(),
-            self.wayland_display.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|value| !value.trim().is_empty())
-    }
-
-    pub fn is_kde_session(&self) -> bool {
-        if self.kde_full_session.as_deref().is_some_and(|value| {
-            let trimmed = value.trim();
-            trimmed.eq_ignore_ascii_case("true")
-                || trimmed == "1"
-                || trimmed.eq_ignore_ascii_case("yes")
-        }) {
-            return true;
-        }
-        self.xdg_current_desktop.as_deref().is_some_and(|desktop| {
-            desktop
-                .split(':')
-                .any(|entry| entry.trim().to_ascii_lowercase().contains("kde"))
-        })
-    }
-
     pub fn planned_backends(&self) -> Result<Vec<LinuxKeyringBackend>, LinuxKeyringError> {
-        if !self.has_desktop_session() {
+        if !DesktopSession::from(self).0 {
             return Err(LinuxKeyringError::Headless(
                 "Linux keyring unavailable in headless session (DBUS_SESSION_BUS_ADDRESS, DISPLAY, and WAYLAND_DISPLAY are unset); start a desktop session with Freedesktop Secret Service (org.freedesktop.secrets) or KWallet".to_string(),
             ));
         }
         let mut backends = vec![LinuxKeyringBackend::SecretService];
-        if self.is_kde_session() {
+        if KdeSession::from(self).0 {
             backends.push(LinuxKeyringBackend::KWallet);
         }
         Ok(backends)
     }
 
     pub fn unavailable_diagnostic(&self, detail: &str) -> LinuxKeyringError {
-        let guidance = if self.is_kde_session() {
+        let guidance = if KdeSession::from(self).0 {
             "install libsecret-tools (`secret-tool`) with an org.freedesktop.secrets provider or kwallet-tools (`kwallet-query`) with KWallet running"
         } else {
             "install libsecret-tools (`secret-tool`) and ensure an org.freedesktop.secrets keyring daemon (such as gnome-keyring) is running"
@@ -172,6 +182,34 @@ pub struct LinuxKeyringTarget {
     service: String,
     account: String,
     label: String,
+}
+
+pub struct LinuxKeyringClearCommand(pub Option<LinuxKeyringCommand>);
+
+impl From<(&LinuxKeyringTarget, LinuxKeyringBackend)> for LinuxKeyringClearCommand {
+    fn from((target, backend): (&LinuxKeyringTarget, LinuxKeyringBackend)) -> Self {
+        Self(
+            matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
+                backend,
+                program: <&str>::from(backend),
+                args: Vec::<String>::from(SecretToolArgs(target, "clear", None)),
+            }),
+        )
+    }
+}
+
+pub struct LinuxKeyringSearchCommand(pub Option<LinuxKeyringCommand>);
+
+impl From<(&LinuxKeyringTarget, LinuxKeyringBackend)> for LinuxKeyringSearchCommand {
+    fn from((target, backend): (&LinuxKeyringTarget, LinuxKeyringBackend)) -> Self {
+        Self(
+            matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
+                backend,
+                program: <&str>::from(backend),
+                args: Vec::<String>::from(SecretToolArgs(target, "search", None)),
+            }),
+        )
+    }
 }
 
 impl LinuxKeyringTarget {
@@ -202,18 +240,6 @@ impl LinuxKeyringTarget {
         })
     }
 
-    pub fn service(&self) -> &str {
-        &self.service
-    }
-
-    pub fn account(&self) -> &str {
-        &self.account
-    }
-
-    pub fn label(&self) -> &str {
-        &self.label
-    }
-
     pub fn lookup_command(&self, backend: LinuxKeyringBackend) -> LinuxKeyringCommand {
         let args = match backend {
             LinuxKeyringBackend::SecretService => {
@@ -223,7 +249,7 @@ impl LinuxKeyringTarget {
         };
         LinuxKeyringCommand {
             backend,
-            program: backend.program(),
+            program: <&str>::from(backend),
             args,
         }
     }
@@ -239,25 +265,9 @@ impl LinuxKeyringTarget {
         };
         LinuxKeyringCommand {
             backend,
-            program: backend.program(),
+            program: <&str>::from(backend),
             args,
         }
-    }
-
-    pub fn clear_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
-        matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
-            backend,
-            program: backend.program(),
-            args: Vec::<String>::from(SecretToolArgs(self, "clear", None)),
-        })
-    }
-
-    pub fn search_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
-        matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
-            backend,
-            program: backend.program(),
-            args: Vec::<String>::from(SecretToolArgs(self, "search", None)),
-        })
     }
 }
 
@@ -302,6 +312,14 @@ pub struct LinuxKeyringOutput {
     pub stderr: String,
 }
 
+pub struct LinuxKeyringSearchFound(pub bool);
+
+impl From<&LinuxKeyringOutput> for LinuxKeyringSearchFound {
+    fn from(output: &LinuxKeyringOutput) -> Self {
+        Self(output.status_code == Some(0) && !output.stdout.trim().is_empty())
+    }
+}
+
 impl LinuxKeyringOutput {
     pub fn parse_lookup(&self) -> Result<Option<Zeroizing<Vec<u8>>>, LinuxKeyringError> {
         if let Some(error) = Option::<LinuxKeyringError>::from(StderrClassification(self)) {
@@ -325,14 +343,6 @@ impl LinuxKeyringOutput {
 
     pub fn parse_write(&self) -> Result<(), LinuxKeyringError> {
         KeyringStatusParsed::try_from((self, "store")).map(|_| ())
-    }
-
-    pub fn parse_clear(&self) -> Result<(), LinuxKeyringError> {
-        KeyringStatusParsed::try_from((self, "clear")).map(|_| ())
-    }
-
-    pub fn parse_search_exists(&self) -> bool {
-        self.status_code == Some(0) && !self.stdout.trim().is_empty()
     }
 }
 
@@ -493,9 +503,9 @@ mod tests {
     fn plans_secret_service_and_kwallet_commands_with_attributes() {
         let target =
             LinuxKeyringTarget::new("ai.vmux.safe-storage", "root", "Vmux Safe Storage").unwrap();
-        assert_eq!(target.service(), "ai.vmux.safe-storage");
-        assert_eq!(target.account(), "root");
-        assert_eq!(target.label(), "Vmux Safe Storage");
+        assert_eq!(target.service, "ai.vmux.safe-storage");
+        assert_eq!(target.account, "root");
+        assert_eq!(target.label, "Vmux Safe Storage");
 
         let lookup = target.lookup_command(LinuxKeyringBackend::SecretService);
         assert_eq!(lookup.program, "secret-tool");
@@ -524,8 +534,8 @@ mod tests {
             ]
         );
 
-        let clear = target
-            .clear_command(LinuxKeyringBackend::SecretService)
+        let clear = LinuxKeyringClearCommand::from((&target, LinuxKeyringBackend::SecretService))
+            .0
             .unwrap();
         assert_eq!(clear.program, "secret-tool");
         assert_eq!(
@@ -539,8 +549,8 @@ mod tests {
             ]
         );
 
-        let search = target
-            .search_command(LinuxKeyringBackend::SecretService)
+        let search = LinuxKeyringSearchCommand::from((&target, LinuxKeyringBackend::SecretService))
+            .0
             .unwrap();
         assert_eq!(
             search.args,
@@ -566,10 +576,14 @@ mod tests {
             kw_store.args,
             vec!["kdewallet", "-f", "ai.vmux.safe-storage", "-w", "root"]
         );
-        assert!(target.clear_command(LinuxKeyringBackend::KWallet).is_none());
         assert!(
-            target
-                .search_command(LinuxKeyringBackend::KWallet)
+            LinuxKeyringClearCommand::from((&target, LinuxKeyringBackend::KWallet))
+                .0
+                .is_none()
+        );
+        assert!(
+            LinuxKeyringSearchCommand::from((&target, LinuxKeyringBackend::KWallet))
+                .0
                 .is_none()
         );
     }
@@ -586,7 +600,7 @@ mod tests {
     #[test]
     fn selects_backends_for_gnome_kde_and_headless_sessions() {
         let headless = LinuxKeyringEnvironment::default();
-        assert!(!headless.has_desktop_session());
+        assert!(!DesktopSession::from(&headless).0);
         let error = headless.planned_backends().unwrap_err();
         assert!(matches!(error, LinuxKeyringError::Headless(_)));
         assert!(error.to_string().contains("org.freedesktop.secrets"));
@@ -596,7 +610,7 @@ mod tests {
             xdg_current_desktop: Some("GNOME".into()),
             ..Default::default()
         };
-        assert!(!gnome.is_kde_session());
+        assert!(!KdeSession::from(&gnome).0);
         assert_eq!(
             gnome.planned_backends().unwrap(),
             vec![LinuxKeyringBackend::SecretService]
@@ -607,7 +621,7 @@ mod tests {
             xdg_current_desktop: Some("plasma:KDE".into()),
             ..Default::default()
         };
-        assert!(kde_desktop.is_kde_session());
+        assert!(KdeSession::from(&kde_desktop).0);
         assert_eq!(
             kde_desktop.planned_backends().unwrap(),
             vec![
@@ -621,7 +635,7 @@ mod tests {
             kde_full_session: Some("true".into()),
             ..Default::default()
         };
-        assert!(kde_flag.is_kde_session());
+        assert!(KdeSession::from(&kde_flag).0);
         assert_eq!(
             kde_flag.planned_backends().unwrap(),
             vec![
@@ -738,6 +752,6 @@ mod tests {
                 .into(),
             stderr: String::new(),
         };
-        assert!(search_hit.parse_search_exists());
+        assert!(LinuxKeyringSearchFound::from(&search_hit).0);
     }
 }

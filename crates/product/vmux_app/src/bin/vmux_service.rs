@@ -8,16 +8,16 @@ use tokio::signal::unix::{self, SignalKind};
 use tokio::sync::mpsc;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 use vmux_path::{AtomicFile, SecurePath};
-use vmux_profile::driver::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::logging::{PanicHook, RollingLog, SubscriberInstalled};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
-use vmux_profile::{DataLease, ServicePaths};
+use vmux_profile::{DaemonLease, DataLease, ServicePaths};
 use vmux_service::server::{Daemon, ExitSignal, SocketListener};
 use vmux_service::{DaemonBinary, DaemonIdentity};
 use vmux_transport::{Executor, Wake};
 
 fn main() {
-    PanicHook::install_for_service();
-    let _lease = match DataLease::daemon() {
+    let _ = PanicHook::from(());
+    let _lease = match DataLease::try_from(DaemonLease) {
         Ok(lease) => lease,
         Err(error) => {
             eprintln!("Cannot start Vmux service: {error}");
@@ -42,7 +42,7 @@ fn main() {
             .map_err(|error| format!("failed to create service dir: {error}"))?;
         let _ = SecurePath::restrict_dir(&dir);
 
-        RollingLog::for_service(&paths).init_subscriber("info", false);
+        let _ = SubscriberInstalled::from((&RollingLog::from(&paths), "info", false));
 
         let socket = paths.socket();
         let _ = fs::remove_file(&socket);
