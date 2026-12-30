@@ -16,16 +16,34 @@ use super::package::Lease;
 
 pub(super) struct InstalledLaunchPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PreparationPhase {
+    Setup,
+    Finalize,
+}
+
 impl Plugin for InstalledLaunchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(BlockingTaskPlugin::<LoginEnvironmentOutcome>::default())
-            .add_systems(
+            .configure_sets(
                 Update,
-                (invalidate, start, written, environment, completed)
+                (PreparationPhase::Setup, PreparationPhase::Finalize)
                     .chain()
                     .in_set(PreparationSet)
                     .after(InstalledSet)
                     .before(JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (invalidate, start, written)
+                    .chain()
+                    .in_set(PreparationPhase::Setup),
+            )
+            .add_systems(
+                Update,
+                (environment, completed)
+                    .chain()
+                    .in_set(PreparationPhase::Finalize),
             )
             .add_systems(Update, submit_environment.in_set(JobSet::Submit))
             .add_systems(PostUpdate, release.after(JobSet::Cleanup));

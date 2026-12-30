@@ -46,7 +46,7 @@ impl Plugin for WorkflowRunPlugin {
                 Update,
                 (
                     sync_command_bar_entries,
-                    handle_command_bar_choice,
+                    run_command_bar_choice,
                     sync_active_runs,
                 ),
             );
@@ -296,7 +296,7 @@ fn sync_command_bar_entries(
     }
 }
 
-fn handle_command_bar_choice(
+fn run_command_bar_choice(
     mut chosen: PopulatedMessageReader<ContributedCommandChosen>,
     mut commands: Commands,
 ) {

@@ -51,7 +51,7 @@ impl Command for GroupAllocation {
         }
         let mut pending = vec![(intent.root, tab)];
         while let Some((archive_parent, live_parent)) = pending.pop() {
-            let children = OrderedChildren(archive_parent).apply(world).unwrap();
+            let Ok(children) = OrderedChildren(archive_parent).apply(world);
             for archive in children {
                 if world.get::<vmux_contract::ArchivedPage>(archive).is_some() {
                     continue;
@@ -138,16 +138,22 @@ impl Command for SingleAllocation {
                     .collect::<Vec<_>>();
                 let live = candidates
                     .into_iter()
-                    .find(|&leaf| InSpace(leaf, intent.space).apply(world).unwrap())
-                    .and_then(|leaf| FirstLeaf(leaf).apply(world).unwrap())
+                    .find(|&leaf| {
+                        let Ok(in_space) = InSpace(leaf, intent.space).apply(world);
+                        in_space
+                    })
+                    .and_then(|leaf| {
+                        let Ok(first) = FirstLeaf(leaf).apply(world);
+                        first
+                    })
                     .or_else(|| {
-                        ReattachAllocation {
+                        let Ok(reattached) = (ReattachAllocation {
                             intent,
                             operation,
                             leaf: node,
-                        }
-                        .apply(world)
-                        .unwrap()
+                        })
+                        .apply(world);
+                        reattached
                     });
                 let live = match live {
                     Some(live) => live,
@@ -190,7 +196,8 @@ impl Command for SingleAllocation {
                 .apply(world);
                 break;
             }
-            nodes.extend(OrderedChildren(node).apply(world).unwrap());
+            let Ok(children) = OrderedChildren(node).apply(world);
+            nodes.extend(children);
         }
     }
 }
@@ -236,7 +243,10 @@ impl Command for ReattachAllocation {
             .filter_map(|(pane, value)| (value.0 == id).then_some(pane))
             .collect::<Vec<_>>()
             .into_iter()
-            .find(|&pane| InSpace(pane, intent.space).apply(world).unwrap())
+            .find(|&pane| {
+                let Ok(in_space) = InSpace(pane, intent.space).apply(world);
+                in_space
+            })
         else {
             return Ok(None);
         };
@@ -258,14 +268,13 @@ impl Command for ReattachAllocation {
             if let Some(existing) = existing {
                 live = existing;
             } else {
-                if (PromotionCheck {
+                let Ok(needs_promotion) = (PromotionCheck {
                     parent,
                     live,
                     operation,
                 })
-                .apply(world)
-                .unwrap()
-                {
+                .apply(world);
+                if needs_promotion {
                     world
                         .entity_mut(parent)
                         .insert(Promotion { operation, live });
@@ -297,7 +306,7 @@ impl Command for ReattachAllocation {
                 .entity_mut(archive)
                 .insert(RestoreBinding { operation, live });
         }
-        Ok(FirstLeaf(live).apply(world).unwrap())
+        FirstLeaf(live).apply(world)
     }
 }
 
@@ -325,8 +334,8 @@ impl Command for PromotionCheck {
         if live_split.direction != archived_split.0 {
             return Ok(true);
         }
-        let archived_children = OrderedChildren(parent).apply(world).unwrap().len();
-        if archived_children != 2 {
+        let Ok(archived_children) = OrderedChildren(parent).apply(world);
+        if archived_children.len() != 2 {
             return Ok(false);
         }
         let existing_panes = world

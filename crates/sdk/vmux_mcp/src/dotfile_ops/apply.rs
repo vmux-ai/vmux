@@ -25,20 +25,31 @@ use vmux_tool::{OperationFailed, OperationFinished};
 
 pub(super) struct ApplyPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Mutate,
+    Persist,
+}
+
 impl Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                retry_cleanup,
-                cancel_files,
-                mutate,
-                (link_effects, unlink_effects),
-                save,
-                saved,
-            )
+            (ApplyPhase::Mutate, ApplyPhase::Persist)
                 .chain()
                 .in_set(Stage::Apply),
+        )
+        .add_systems(
+            Update,
+            (retry_cleanup, cancel_files, mutate)
+                .chain()
+                .in_set(ApplyPhase::Mutate),
+        )
+        .add_systems(
+            Update,
+            ((link_effects, unlink_effects), save, saved)
+                .chain()
+                .in_set(ApplyPhase::Persist),
         )
         .add_observer(cleanup_failed)
         .add_observer(config_failed);

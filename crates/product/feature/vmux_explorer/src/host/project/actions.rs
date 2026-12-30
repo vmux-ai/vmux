@@ -146,9 +146,7 @@ fn create(
     });
     let requester = commands
         .spawn((
-            OperationBundle::try_new("project.create")
-                .unwrap()
-                .running(),
+            OperationBundle::named("project.create").running(),
             PendingSource::from((root, &operation)),
             ChildOf(webview),
             pending,
@@ -200,16 +198,14 @@ fn import(
     });
     let operation = commands
         .spawn((
-            OperationBundle::try_new("project.import")
-                .unwrap()
-                .running(),
+            OperationBundle::named("project.import").running(),
             ChildOf(webview),
             pending,
         ))
         .id();
     let dialog = commands
         .spawn((
-            OperationBundle::try_new("project.import.dialog").unwrap(),
+            OperationBundle::named("project.import.dialog"),
             ChildOf(operation),
             OperationTarget::new(webview),
             FolderPickSpec::default().titled(vmux_i18n::translate("project-import")),
@@ -274,7 +270,7 @@ fn clone(
     });
     let requester = commands
         .spawn((
-            OperationBundle::try_new("project.clone").unwrap().running(),
+            OperationBundle::named("project.clone").running(),
             PendingSource::from((root, &operation)),
             ChildOf(webview),
             pending,
@@ -367,9 +363,7 @@ fn delete(
             exclude_url: None,
         });
         commands.spawn((
-            OperationBundle::try_new("project.delete")
-                .unwrap()
-                .running(),
+            OperationBundle::named("project.delete").running(),
             Deletion,
             pending,
             PendingProjectRemoval {
@@ -405,9 +399,7 @@ fn delete(
         result
     });
     commands.spawn((
-        OperationBundle::try_new("project.delete")
-            .unwrap()
-            .running(),
+        OperationBundle::named("project.delete").running(),
         Deletion,
         ChildOf(webview),
         pending,

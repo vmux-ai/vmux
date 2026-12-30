@@ -15,20 +15,32 @@ use crate::host::project_store::{
 
 pub(super) struct PipelinePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PipelinePhase {
+    Intake,
+    Finish,
+}
+
 impl Plugin for PipelinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                prepare,
-                finish_picks.after(NativeDialogSet::Collect),
-                finish_preparations,
-                finish_provisions,
-                finish_validations,
-            )
+            (PipelinePhase::Intake, PipelinePhase::Finish)
                 .chain()
                 .after(StoreSet::Load)
                 .before(StoreSet::Write),
+        )
+        .add_systems(
+            Update,
+            (prepare, finish_picks.after(NativeDialogSet::Collect))
+                .chain()
+                .in_set(PipelinePhase::Intake),
+        )
+        .add_systems(
+            Update,
+            (finish_preparations, finish_provisions, finish_validations)
+                .chain()
+                .in_set(PipelinePhase::Finish),
         )
         .add_systems(Update, finish_commits.after(StoreSet::Write));
     }

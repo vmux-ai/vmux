@@ -242,7 +242,7 @@ fn offer(
         delivery.operation = Some(operation_id);
         let operation = commands
             .spawn((
-                OperationBundle::try_new("control.credential.offer").expect("Control offer kind"),
+                OperationBundle::named("control.credential.offer"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 Captured {
@@ -325,8 +325,7 @@ fn withdraw(
         delivery.operation = Some(operation_id);
         let operation = commands
             .spawn((
-                OperationBundle::try_new("control.credential.withdraw")
-                    .expect("Control withdraw kind"),
+                OperationBundle::named("control.credential.withdraw"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 Captured {

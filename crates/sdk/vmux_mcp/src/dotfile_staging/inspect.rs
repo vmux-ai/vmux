@@ -21,16 +21,31 @@ struct ObservedRoot(PathBuf);
 
 pub(super) struct InspectPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InspectPhase {
+    Discover,
+    Verify,
+}
+
 impl Plugin for InspectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (observe_roots, roots_observed, enumerate, select_packages).chain(),
-                (target_observed, directory_read, file_observed, preflight).chain(),
-            )
+            (InspectPhase::Discover, InspectPhase::Verify)
                 .chain()
                 .in_set(Stage::Inspect),
+        )
+        .add_systems(
+            Update,
+            (observe_roots, roots_observed, enumerate, select_packages)
+                .chain()
+                .in_set(InspectPhase::Discover),
+        )
+        .add_systems(
+            Update,
+            (target_observed, directory_read, file_observed, preflight)
+                .chain()
+                .in_set(InspectPhase::Verify),
         );
     }
 }

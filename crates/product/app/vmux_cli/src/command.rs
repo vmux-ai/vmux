@@ -154,7 +154,7 @@ fn parse_arguments(
             Err(CliParseError::Canceled(message)) => {
                 eprintln!("vmux: {message}");
                 exits.write(CliExitRequest(AppExit::Error(
-                    NonZero::<u8>::new(130).unwrap(),
+                    NonZero::new(130).unwrap_or(NonZero::<u8>::MIN),
                 )));
                 commands.entity(entity).despawn();
             }

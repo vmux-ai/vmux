@@ -26,25 +26,36 @@ use crate::{Account, Location, Owner, Profile, Root};
 
 pub(super) struct InventoryPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InventoryPhase {
+    Load,
+    Apply,
+}
+
 impl bevy_app::Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             BlockingTaskPlugin::<LoadOutcome>::default(),
             WakeOnAddPlugin::<PendingLoad>::default(),
         ))
+        .configure_sets(
+            Update,
+            (InventoryPhase::Load, InventoryPhase::Apply)
+                .chain()
+                .in_set(SyncPhase::Inventory),
+        )
         .add_systems(Update, submit_load.in_set(JobSet::Submit))
         .add_systems(
             Update,
-            (
-                refresh,
-                load,
-                receive_load,
-                restore_outbound,
-                restore_checkpoints,
-                finish_load,
-            )
+            (refresh, load, receive_load)
                 .chain()
-                .in_set(SyncPhase::Inventory),
+                .in_set(InventoryPhase::Load),
+        )
+        .add_systems(
+            Update,
+            (restore_outbound, restore_checkpoints, finish_load)
+                .chain()
+                .in_set(InventoryPhase::Apply),
         );
     }
 }
@@ -256,7 +267,7 @@ fn load(
             inventory,
         };
         commands.spawn((
-            OperationBundle::try_new("account.profile-outbox-read").unwrap(),
+            OperationBundle::named("account.profile-outbox-read"),
             ChildOf(root),
             request,
             PendingLoad,
@@ -362,7 +373,7 @@ fn restore_outbound(
                 continue;
             }
             let mut entity = commands.spawn((
-                OperationBundle::try_new("account.profile-transfer").unwrap(),
+                OperationBundle::named("account.profile-transfer"),
                 Outbound,
                 Target(entry.profile_id),
                 entry.origin.clone(),

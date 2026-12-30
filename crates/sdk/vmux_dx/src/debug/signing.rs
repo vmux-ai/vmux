@@ -24,19 +24,31 @@ use vmux_ecs::JobWake;
 
 pub(super) struct SigningPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SigningPhase {
+    Prepare,
+    Sign,
+}
+
 impl bevy_app::Plugin for SigningPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                prepare_signature,
-                copy_binary,
-                inspect_format,
-                sign_bundle,
-                signature_format,
-            )
+            (SigningPhase::Prepare, SigningPhase::Sign)
                 .chain()
                 .in_set(DecideStep::Signing),
+        )
+        .add_systems(
+            Update,
+            (prepare_signature, copy_binary, inspect_format)
+                .chain()
+                .in_set(SigningPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (sign_bundle, signature_format)
+                .chain()
+                .in_set(SigningPhase::Sign),
         );
     }
 }
