@@ -12,6 +12,8 @@ use tokio::signal::unix::{self as unix_signal, SignalKind};
 #[cfg(feature = "shutdown-signal")]
 use vmux_ecs::channel::MessageSender;
 
+#[cfg(feature = "shutdown-signal")]
+use super::ShutdownSignalFuture;
 #[cfg(feature = "relaunch")]
 use crate::relaunch::UnixRelaunchSpec;
 #[cfg(feature = "shutdown-signal")]
@@ -26,14 +28,16 @@ pub(super) struct UnixRelaunch<'a> {
 }
 
 #[cfg(feature = "relaunch")]
-impl UnixRelaunch<'_> {
-    pub(super) fn spawn(self) -> Result<(), String> {
+impl TryFrom<UnixRelaunch<'_>> for () {
+    type Error = String;
+
+    fn try_from(relaunch: UnixRelaunch<'_>) -> Result<Self, Self::Error> {
         let args = Vec::<OsString>::from(UnixRelaunchSpec {
-            exe: self.exe,
+            exe: relaunch.exe,
             pid: process::id(),
-            dyld_library_path: self.dyld_library_path,
-            profile: Some(self.profile),
-            data_dir: self.data_dir,
+            dyld_library_path: relaunch.dyld_library_path,
+            profile: Some(relaunch.profile),
+            data_dir: relaunch.data_dir,
         });
         process::Command::new("sh")
             .args(&args)
@@ -50,20 +54,22 @@ pub(super) struct UnixShutdownSignal<F> {
 }
 
 #[cfg(feature = "shutdown-signal")]
-impl<F: FnOnce() + Send> UnixShutdownSignal<F> {
-    pub(super) async fn run(self) {
-        let mut terminate =
-            unix_signal::signal(SignalKind::terminate()).expect("install termination signal");
-        tokio::select! {
-            _ = signal::ctrl_c() => {}
-            _ = terminate.recv() => {}
-        }
-        let _ = self.sender.send(ShutdownRequested);
-        (self.wake)();
-        tokio::select! {
-            _ = signal::ctrl_c() => {}
-            _ = terminate.recv() => {}
-        }
-        process::exit(130);
+impl<F: FnOnce() + Send + 'static> From<UnixShutdownSignal<F>> for ShutdownSignalFuture {
+    fn from(shutdown: UnixShutdownSignal<F>) -> Self {
+        Self(Box::pin(async move {
+            let mut terminate =
+                unix_signal::signal(SignalKind::terminate()).expect("install termination signal");
+            tokio::select! {
+                _ = signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            let _ = shutdown.sender.send(ShutdownRequested);
+            (shutdown.wake)();
+            tokio::select! {
+                _ = signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            process::exit(130);
+        }))
     }
 }

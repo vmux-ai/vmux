@@ -9,6 +9,8 @@ use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::CropRect;
 pub(crate) use crate::platform::Completion;
+#[cfg(test)]
+use crate::platform::RecordingControlApplied;
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
@@ -96,6 +98,23 @@ pub(crate) enum TestCaptureHandle {
 }
 
 #[cfg(test)]
+impl From<(&TestCaptureHandle, bool)> for RecordingControlApplied {
+    fn from((handle, paused): (&TestCaptureHandle, bool)) -> Self {
+        match handle {
+            TestCaptureHandle::Native(handle) => Self::from((handle, paused)),
+            TestCaptureHandle::Mock { pause, resume, .. } => {
+                if paused {
+                    pause();
+                } else {
+                    resume();
+                }
+                Self
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 impl TestCaptureHandle {
     pub(crate) fn new(
         pause: impl Fn() + Send + Sync + 'static,
@@ -106,20 +125,6 @@ impl TestCaptureHandle {
             pause: Arc::new(pause),
             resume: Arc::new(resume),
             finish: Arc::new(finish),
-        }
-    }
-
-    pub(crate) fn pause(&self) {
-        match self {
-            Self::Native(handle) => handle.pause(),
-            Self::Mock { pause, .. } => pause(),
-        }
-    }
-
-    pub(crate) fn resume(&self) {
-        match self {
-            Self::Native(handle) => handle.resume(),
-            Self::Mock { resume, .. } => resume(),
         }
     }
 

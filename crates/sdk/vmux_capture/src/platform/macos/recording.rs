@@ -23,9 +23,10 @@ use vmux_ecs::time::Clock;
 
 use super::av_writer::{AvWriterFinish, SendCell};
 use super::recording_encode::{EncodeConfig, EncodeState};
-use super::{NativeWindow, ScreenCaptureAccess};
-use crate::platform::gif_encode::{GifEncoder, GifFrame};
-use crate::recording::lifecycle::Source;
+use super::{NativeWindow, ScreenCaptureAccess, ScreenCaptureReady};
+use crate::platform::gif_encode::{GifEncoded, GifEncoder, GifFrame};
+use crate::platform::{CompletionDelivered, RecordingControlApplied};
+use crate::recording::lifecycle::{OpenSubmissionOutcome, Source};
 use crate::recording::ports::{CaptureHandle, Completion, Encoded, OpenRequest, Opened};
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
@@ -45,19 +46,18 @@ struct RecordingState {
 #[derive(Clone)]
 pub(crate) struct RecordingHandle(Arc<RecordingState>);
 
-impl RecordingHandle {
-    pub(crate) fn open(request: OpenRequest, completion: Completion) -> Result<(), String> {
-        let access = ScreenCaptureAccess::MACOS_14;
-        if !access.os_supported() {
-            return Err("recording requires macOS 14 or later".into());
+impl From<(OpenRequest, Completion)> for OpenSubmissionOutcome {
+    fn from((request, completion): (OpenRequest, Completion)) -> Self {
+        if let Err(error) = ScreenCaptureReady::try_from((
+            ScreenCaptureAccess::MACOS_14,
+            "recording requires macOS 14 or later",
+            PERMISSION_MSG,
+        )) {
+            return Self(Err(error));
         }
-        if !access.preflight() {
-            access.request();
-            return Err(PERMISSION_MSG.into());
-        }
-        let window_id = NativeWindow(request.window)
-            .number()
-            .ok_or("cannot resolve native window")?;
+        let Some(window_id) = Option::<u32>::from(NativeWindow(request.window)) else {
+            return Self(Err("cannot resolve native window".into()));
+        };
         let handler = RcBlock::new(
             move |content: *mut SCShareableContent, _error: *mut NSError| {
                 if let Err((handle, error)) = SendCell::<Retained<SCStream>>::try_from((
@@ -66,34 +66,35 @@ impl RecordingHandle {
                     &completion,
                     content,
                 )) {
-                    completion.opened(Opened {
-                        attempt: request.attempt,
-                        handle,
-                        result: Err(error),
-                    });
+                    let _ = CompletionDelivered::from((
+                        &completion,
+                        Opened {
+                            attempt: request.attempt,
+                            handle,
+                            result: Err(error),
+                        },
+                    ));
                 }
             },
         );
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
-        Ok(())
+        Self(Ok(()))
     }
+}
 
-    pub(crate) fn pause(&self) {
-        self.0
+impl From<(&RecordingHandle, bool)> for RecordingControlApplied {
+    fn from((handle, paused): (&RecordingHandle, bool)) -> Self {
+        handle
+            .0
             .encode
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .paused = true;
+            .paused = paused;
+        Self
     }
+}
 
-    pub(crate) fn resume(&self) {
-        self.0
-            .encode
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .paused = false;
-    }
-
+impl RecordingHandle {
     pub(crate) fn finish(&self) {
         let state = self.0.clone();
         {
@@ -193,13 +194,14 @@ impl TryFrom<(&OpenRequest, Completion)> for RecordingState {
                     fps: request.gif_fps,
                 };
                 Some(IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
-                    encoder.run(move || {
+                    GifEncoded::try_from((encoder, move || {
                         let file = OpenOptions::new()
                             .write(true)
                             .create_new(true)
                             .open(&path)?;
                         Ok(BufWriter::new(file))
-                    })
+                    }))
+                    .map(|_| ())
                 }))
             }
             _ => None,
@@ -322,11 +324,14 @@ impl TryFrom<(u32, &OpenRequest, &Completion, *mut SCShareableContent)>
                 let description = unsafe { (*error).localizedDescription() };
                 Err(format!("startCapture failed: {description}"))
             };
-            callback_state.completion.opened(Opened {
-                attempt: callback_state.attempt,
-                handle: Some(CaptureHandle::from(RecordingHandle(callback_state.clone()))),
-                result,
-            });
+            let _ = CompletionDelivered::from((
+                &callback_state.completion,
+                Opened {
+                    attempt: callback_state.attempt,
+                    handle: Some(CaptureHandle::from(RecordingHandle(callback_state.clone()))),
+                    result,
+                },
+            ));
         });
         unsafe { stream.startCaptureWithCompletionHandler(Some(&start_block)) };
         Ok(Self(stream))
@@ -345,13 +350,16 @@ impl From<(Arc<RecordingState>, Option<String>)> for AvWriterFinish {
             .and_then(|task| future::block_on(task).err());
         if finish.appended == 0 {
             unsafe { finish.writer.0.cancelWriting() };
-            state.completion.encoded(Encoded {
-                attempt: state.attempt,
-                result: Err(
-                    "recording captured no frames (grant Screen Recording permission and retry)"
-                        .into(),
-                ),
-            });
+            let _ = CompletionDelivered::from((
+                &state.completion,
+                Encoded {
+                    attempt: state.attempt,
+                    result: Err(
+                        "recording captured no frames (grant Screen Recording permission and retry)"
+                            .into(),
+                    ),
+                },
+            ));
             return finish;
         }
         let prior_error = stream_error.or(gif_error);
@@ -376,10 +384,13 @@ impl From<(Arc<RecordingState>, Option<String>)> for AvWriterFinish {
                 .start;
             let result =
                 finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
-            target.completion.encoded(Encoded {
-                attempt: target.attempt,
-                result,
-            });
+            let _ = CompletionDelivered::from((
+                &target.completion,
+                Encoded {
+                    attempt: target.attempt,
+                    result,
+                },
+            ));
         };
         if unsafe { finish.writer.0.status() } != AVAssetWriterStatus::Writing {
             deliver(

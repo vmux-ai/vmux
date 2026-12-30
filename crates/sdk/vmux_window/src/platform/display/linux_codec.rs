@@ -13,58 +13,63 @@ impl TryFrom<&str> for WlrRandrOutput {
     type Error = String;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let field: for<'a> fn(&'a JsonValue, &str) -> Option<&'a JsonValue> =
+            |value, key| match value {
+                JsonValue::Object(entries) => {
+                    entries.iter().find_map(|(k, v)| (k == key).then_some(v))
+                }
+                _ => None,
+            };
         let root = JsonValue::try_from(raw)?;
-        let outputs = root
-            .as_array()
+        let outputs = Option::<&[JsonValue]>::from(&root)
             .ok_or_else(|| "wlr-randr output must be a json array".to_string())?;
         let mut snapshots = Vec::new();
         for item in outputs {
-            if item.field("enabled").and_then(JsonValue::as_bool) == Some(false) {
+            if field(item, "enabled").and_then(Option::<bool>::from) == Some(false) {
                 continue;
             }
-            let Some(name) = item.field("name").and_then(JsonValue::as_str) else {
+            let Some(name) = field(item, "name").and_then(Option::<&str>::from) else {
                 continue;
             };
-            let description = item
-                .field("description")
-                .and_then(JsonValue::as_str)
+            let description = field(item, "description")
+                .and_then(Option::<&str>::from)
                 .filter(|desc| !desc.trim().is_empty())
                 .unwrap_or(name);
-            let x = item
-                .field("position")
-                .and_then(|pos| pos.field("x"))
-                .and_then(JsonValue::as_i64)
+            let pos = field(item, "position");
+            let x = pos
+                .and_then(|pos| field(pos, "x"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0) as i32;
-            let y = item
-                .field("position")
-                .and_then(|pos| pos.field("y"))
-                .and_then(JsonValue::as_i64)
+            let y = pos
+                .and_then(|pos| field(pos, "y"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0) as i32;
-            let scale = item
-                .field("scale")
-                .and_then(JsonValue::as_f64)
+            let scale = field(item, "scale")
+                .and_then(Option::<f64>::from)
                 .filter(|&value| value.is_finite() && value > 0.0)
                 .unwrap_or(1.0) as f32;
 
-            let modes = item.field("modes").and_then(JsonValue::as_array);
+            let modes = field(item, "modes").and_then(Option::<&[JsonValue]>::from);
             let current_mode = modes.and_then(|list| {
                 list.iter()
-                    .find(|mode| mode.field("current").and_then(JsonValue::as_bool) == Some(true))
+                    .find(|mode| {
+                        field(mode, "current").and_then(Option::<bool>::from) == Some(true)
+                    })
                     .or_else(|| list.first())
             });
             let width = current_mode
-                .and_then(|mode| mode.field("width"))
-                .and_then(JsonValue::as_i64)
+                .and_then(|mode| field(mode, "width"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0)
                 .max(0) as u32;
             let height = current_mode
-                .and_then(|mode| mode.field("height"))
-                .and_then(JsonValue::as_i64)
+                .and_then(|mode| field(mode, "height"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0)
                 .max(0) as u32;
             let refresh = current_mode
-                .and_then(|mode| mode.field("refresh"))
-                .and_then(JsonValue::as_f64)
+                .and_then(|mode| field(mode, "refresh"))
+                .and_then(Option::<f64>::from)
                 .filter(|&hz| hz.is_finite() && hz > 0.0)
                 .map(|hz| hz as f32);
 
@@ -103,67 +108,52 @@ impl TryFrom<&str> for HyprctlMonitorsOutput {
     type Error = String;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let field: for<'a> fn(&'a JsonValue, &str) -> Option<&'a JsonValue> =
+            |value, key| match value {
+                JsonValue::Object(entries) => {
+                    entries.iter().find_map(|(k, v)| (k == key).then_some(v))
+                }
+                _ => None,
+            };
         let root = JsonValue::try_from(raw)?;
-        let monitors = root
-            .as_array()
+        let monitors = Option::<&[JsonValue]>::from(&root)
             .ok_or_else(|| "hyprctl monitors output must be a json array".to_string())?;
         let mut snapshots = Vec::new();
         for item in monitors {
-            if item.field("disabled").and_then(JsonValue::as_bool) == Some(true) {
+            if field(item, "disabled").and_then(Option::<bool>::from) == Some(true) {
                 continue;
             }
-            let Some(name) = item.field("name").and_then(JsonValue::as_str) else {
+            let Some(name) = field(item, "name").and_then(Option::<&str>::from) else {
                 continue;
             };
-            let description = item
-                .field("description")
-                .and_then(JsonValue::as_str)
+            let description = field(item, "description")
+                .and_then(Option::<&str>::from)
                 .filter(|desc| !desc.trim().is_empty())
                 .unwrap_or(name);
-            let x = item.field("x").and_then(JsonValue::as_i64).unwrap_or(0) as i32;
-            let y = item.field("y").and_then(JsonValue::as_i64).unwrap_or(0) as i32;
-            let width = item
-                .field("width")
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let height = item
-                .field("height")
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let scale = item
-                .field("scale")
-                .and_then(JsonValue::as_f64)
+            let i64_at = |key: &str| field(item, key).and_then(Option::<i64>::from).unwrap_or(0);
+            let x = i64_at("x") as i32;
+            let y = i64_at("y") as i32;
+            let width = i64_at("width").max(0) as u32;
+            let height = i64_at("height").max(0) as u32;
+            let scale = field(item, "scale")
+                .and_then(Option::<f64>::from)
                 .filter(|&value| value.is_finite() && value > 0.0)
                 .unwrap_or(1.0) as f32;
-            let refresh = item
-                .field("refreshRate")
-                .and_then(JsonValue::as_f64)
+            let refresh = field(item, "refreshRate")
+                .and_then(Option::<f64>::from)
                 .filter(|&hz| hz.is_finite() && hz > 0.0)
                 .map(|hz| hz as f32);
-            let reserved = item.field("reserved").and_then(JsonValue::as_array);
-            let inset_left = reserved
-                .and_then(|arr| arr.first())
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let inset_top = reserved
-                .and_then(|arr| arr.get(1))
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let inset_right = reserved
-                .and_then(|arr| arr.get(2))
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let inset_bottom = reserved
-                .and_then(|arr| arr.get(3))
-                .and_then(JsonValue::as_i64)
-                .unwrap_or(0)
-                .max(0) as u32;
-            let is_primary = item.field("focused").and_then(JsonValue::as_bool) == Some(true);
+            let reserved = field(item, "reserved").and_then(Option::<&[JsonValue]>::from);
+            let inset = |idx: usize| {
+                reserved
+                    .and_then(|arr| arr.get(idx))
+                    .and_then(Option::<i64>::from)
+                    .unwrap_or(0)
+                    .max(0) as u32
+            };
+            let (inset_left, inset_top, inset_right, inset_bottom) =
+                (inset(0), inset(1), inset(2), inset(3));
+            let is_primary = field(item, "focused").and_then(Option::<bool>::from) == Some(true);
 
             snapshots.push(DisplaySnapshot {
                 id: DisplayId(format!("hyprland:{name}")),
@@ -206,26 +196,30 @@ impl TryFrom<&str> for SwayOutputs {
     type Error = String;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
+        let field: for<'a> fn(&'a JsonValue, &str) -> Option<&'a JsonValue> =
+            |value, key| match value {
+                JsonValue::Object(entries) => {
+                    entries.iter().find_map(|(k, v)| (k == key).then_some(v))
+                }
+                _ => None,
+            };
         let root = JsonValue::try_from(raw)?;
-        let outputs = root
-            .as_array()
+        let outputs = Option::<&[JsonValue]>::from(&root)
             .ok_or_else(|| "swaymsg output must be a json array".to_string())?;
         let mut snapshots = Vec::new();
         for item in outputs {
-            if item.field("active").and_then(JsonValue::as_bool) != Some(true) {
+            if field(item, "active").and_then(Option::<bool>::from) != Some(true) {
                 continue;
             }
-            let Some(name) = item.field("name").and_then(JsonValue::as_str) else {
+            let Some(name) = field(item, "name").and_then(Option::<&str>::from) else {
                 continue;
             };
-            let make = item
-                .field("make")
-                .and_then(JsonValue::as_str)
+            let make = field(item, "make")
+                .and_then(Option::<&str>::from)
                 .unwrap_or("")
                 .trim();
-            let model = item
-                .field("model")
-                .and_then(JsonValue::as_str)
+            let model = field(item, "model")
+                .and_then(Option::<&str>::from)
                 .unwrap_or("")
                 .trim();
             let friendly = match (make.is_empty(), model.is_empty()) {
@@ -234,36 +228,35 @@ impl TryFrom<&str> for SwayOutputs {
                 (true, false) => model.to_string(),
                 (true, true) => name.to_string(),
             };
-            let rect = item.field("rect");
-            let current_mode = item.field("current_mode");
+            let rect = field(item, "rect");
+            let current_mode = field(item, "current_mode");
             let x = rect
-                .and_then(|r| r.field("x"))
-                .and_then(JsonValue::as_i64)
+                .and_then(|r| field(r, "x"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0) as i32;
             let y = rect
-                .and_then(|r| r.field("y"))
-                .and_then(JsonValue::as_i64)
+                .and_then(|r| field(r, "y"))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0) as i32;
             let width = rect
-                .and_then(|r| r.field("width"))
-                .or_else(|| current_mode.and_then(|m| m.field("width")))
-                .and_then(JsonValue::as_i64)
+                .and_then(|r| field(r, "width"))
+                .or_else(|| current_mode.and_then(|m| field(m, "width")))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0)
                 .max(0) as u32;
             let height = rect
-                .and_then(|r| r.field("height"))
-                .or_else(|| current_mode.and_then(|m| m.field("height")))
-                .and_then(JsonValue::as_i64)
+                .and_then(|r| field(r, "height"))
+                .or_else(|| current_mode.and_then(|m| field(m, "height")))
+                .and_then(Option::<i64>::from)
                 .unwrap_or(0)
                 .max(0) as u32;
-            let scale = item
-                .field("scale")
-                .and_then(JsonValue::as_f64)
+            let scale = field(item, "scale")
+                .and_then(Option::<f64>::from)
                 .filter(|&value| value.is_finite() && value > 0.0)
                 .unwrap_or(1.0) as f32;
             let refresh = current_mode
-                .and_then(|m| m.field("refresh"))
-                .and_then(JsonValue::as_f64)
+                .and_then(|m| field(m, "refresh"))
+                .and_then(Option::<f64>::from)
                 .filter(|&hz| hz.is_finite() && hz > 0.0)
                 .map(|raw_hz| {
                     if raw_hz > 1000.0 {
@@ -272,8 +265,8 @@ impl TryFrom<&str> for SwayOutputs {
                         raw_hz as f32
                     }
                 });
-            let is_primary = item.field("primary").and_then(JsonValue::as_bool) == Some(true)
-                || item.field("focused").and_then(JsonValue::as_bool) == Some(true);
+            let is_primary = field(item, "primary").and_then(Option::<bool>::from) == Some(true)
+                || field(item, "focused").and_then(Option::<bool>::from) == Some(true);
 
             snapshots.push(DisplaySnapshot {
                 id: DisplayId(format!("sway:{name}")),

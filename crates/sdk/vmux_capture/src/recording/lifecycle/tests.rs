@@ -125,11 +125,14 @@ impl Fixture {
             .take()
             .expect("an accepted native open");
         let handle = Arc::new(HandleFixture::default());
-        completion.opened(Opened {
-            attempt: request.attempt,
-            handle: Some(CaptureHandle::from(handle.control())),
-            result: Ok(Instant::now()),
-        });
+        let _ = CompletionDelivered::from((
+            &completion,
+            Opened {
+                attempt: request.attempt,
+                handle: Some(CaptureHandle::from(handle.control())),
+                result: Ok(Instant::now()),
+            },
+        ));
         self.native = Some((request, completion, handle));
         self.app.update();
     }
@@ -142,11 +145,14 @@ impl Fixture {
             .unwrap()
             .take()
             .expect("an accepted native open");
-        completion.opened(Opened {
-            attempt: request.attempt,
-            handle: None,
-            result: Err(error.into()),
-        });
+        let _ = CompletionDelivered::from((
+            &completion,
+            Opened {
+                attempt: request.attempt,
+                handle: None,
+                result: Err(error.into()),
+            },
+        ));
         self.app.update();
     }
 
@@ -165,10 +171,13 @@ impl Fixture {
         if gif_present && let Some(path) = &request.temp_gif {
             fs::write(path, b"independent GIF fixture bytes").unwrap();
         }
-        completion.encoded(Encoded {
-            attempt: request.attempt,
-            result: result.map_err(str::to_string),
-        });
+        let _ = CompletionDelivered::from((
+            completion,
+            Encoded {
+                attempt: request.attempt,
+                result: result.map_err(str::to_string),
+            },
+        ));
         self.app.update();
     }
 
@@ -435,10 +444,13 @@ fn a_stale_encoded_receipt_cannot_clear_a_new_recording() {
     };
     fixture.start([16; 16], false);
     fixture.opened();
-    old_completion.encoded(Encoded {
-        attempt: old_attempt,
-        result: Err("duplicate old error".into()),
-    });
+    let _ = CompletionDelivered::from((
+        &old_completion,
+        Encoded {
+            attempt: old_attempt,
+            result: Err("duplicate old error".into()),
+        },
+    ));
     fixture.app.update();
     let mut statuses = fixture.app.world_mut().query::<&RecordingStatus>();
     assert_eq!(

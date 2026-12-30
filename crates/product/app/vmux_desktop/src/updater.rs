@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -51,12 +52,22 @@ impl UpdatePlugin {
 
 impl Default for UpdatePlugin {
     fn default() -> Self {
-        let config = UpdateConfig::new(env!("CARGO_PKG_VERSION"))
-            .with_pubkey(Self::default_pubkey())
-            .with_endpoint(STABLE_CHANNEL, vmux_profile::Product::stable_endpoint())
-            .with_endpoint(PREVIEW_CHANNEL, vmux_profile::Product::preview_endpoint())
-            .with_initial_delay(Duration::from_secs(5))
-            .with_poll_interval(Duration::from_secs(3600));
+        let config = UpdateConfig {
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            pubkey: Self::default_pubkey(),
+            endpoints: BTreeMap::from([
+                (
+                    STABLE_CHANNEL.to_string(),
+                    vmux_profile::Product::stable_endpoint().to_string(),
+                ),
+                (
+                    PREVIEW_CHANNEL.to_string(),
+                    vmux_profile::Product::preview_endpoint().to_string(),
+                ),
+            ]),
+            initial_delay: Duration::from_secs(5),
+            poll_interval: Duration::from_secs(3600),
+        };
         Self { config }
     }
 }
@@ -226,9 +237,20 @@ mod tests {
         app.add_message::<CheckForUpdatesRequest>().add_plugins((
             TimePlugin,
             UpdatePlugin {
-                config: UpdateConfig::new("1.0.0")
-                    .with_endpoint(STABLE_CHANNEL, "https://example.com/stable.json")
-                    .with_endpoint(PREVIEW_CHANNEL, "https://example.com/preview.json"),
+                config: UpdateConfig {
+                    current_version: "1.0.0".into(),
+                    endpoints: BTreeMap::from([
+                        (
+                            STABLE_CHANNEL.to_string(),
+                            "https://example.com/stable.json".to_string(),
+                        ),
+                        (
+                            PREVIEW_CHANNEL.to_string(),
+                            "https://example.com/preview.json".to_string(),
+                        ),
+                    ]),
+                    ..Default::default()
+                },
             },
         ));
         app.world_mut().spawn(GeneralSettings {
@@ -251,7 +273,13 @@ mod tests {
         *app.world_mut()
             .query::<&mut UpdateStatus>()
             .single_mut(app.world_mut())
-            .expect("single UpdateStatus") = UpdateStatus::downloading("2.0.0".into(), 42, 100);
+            .expect("single UpdateStatus") = UpdateStatus {
+            phase: UpdatePhase::Downloading,
+            version: Some("2.0.0".into()),
+            downloaded: 42,
+            total: 100,
+            error: None,
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(
@@ -269,7 +297,11 @@ mod tests {
         *app.world_mut()
             .query::<&mut UpdateStatus>()
             .single_mut(app.world_mut())
-            .expect("single UpdateStatus") = UpdateStatus::failed("boom".into());
+            .expect("single UpdateStatus") = UpdateStatus {
+            phase: UpdatePhase::Failed,
+            error: Some("boom".into()),
+            ..Default::default()
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(states.single(app.world()).unwrap().stage, UpdateStage::Idle);
@@ -282,7 +314,11 @@ mod tests {
         *app.world_mut()
             .query::<&mut UpdateStatus>()
             .single_mut(app.world_mut())
-            .expect("single UpdateStatus") = UpdateStatus::ready_to_restart("2.0.0".into());
+            .expect("single UpdateStatus") = UpdateStatus {
+            phase: UpdatePhase::ReadyToRestart,
+            version: Some("2.0.0".into()),
+            ..Default::default()
+        };
         app.update();
         let mut states = app.world_mut().query::<&UpdateState>();
         assert_eq!(

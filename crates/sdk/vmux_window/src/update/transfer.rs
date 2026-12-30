@@ -16,7 +16,8 @@ use super::minisign::VerifiedSignature;
 use super::storage::UpdateBundleInstaller;
 use super::{
     DownloadOutcome, InstallOutcome, ManifestOutcome, PendingDownload, PendingInstall,
-    PendingManifestCheck, UpdateChecker, UpdateEndpoint, UpdateRelease, UpdateSet, UpdateStatus,
+    PendingManifestCheck, UpdateChecker, UpdateEndpoint, UpdatePhase, UpdateRelease, UpdateSet,
+    UpdateStatus,
 };
 
 #[vmux_ecs::system_set]
@@ -178,7 +179,11 @@ fn finish_manifest(
         if let Some(error) = error {
             checker.in_flight = false;
             tracing::debug!("update check failed: {error}");
-            **status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus {
+                phase: UpdatePhase::Failed,
+                error: Some(error.to_string()),
+                ..Default::default()
+            };
             continue;
         }
         let Some(mut outcome) = outcome else {
@@ -187,7 +192,10 @@ fn finish_manifest(
         match outcome.0.take() {
             None => {
                 checker.in_flight = false;
-                **status = UpdateStatus::up_to_date();
+                **status = UpdateStatus {
+                    phase: UpdatePhase::UpToDate,
+                    ..Default::default()
+                };
                 tracing::debug!("no update available");
             }
             Some(release) => {
@@ -253,11 +261,13 @@ fn start_download(
                 };
                 if next_marker > marker {
                     marker = next_marker;
-                    let _ = sender.send(UpdateStatus::downloading(
-                        version.clone(),
+                    let _ = sender.send(UpdateStatus {
+                        phase: UpdatePhase::Downloading,
+                        version: Some(version.clone()),
                         downloaded,
                         total,
-                    ));
+                        error: None,
+                    });
                     if let Some(waker) = waker.as_ref() {
                         waker.wake_by_ref();
                     }
@@ -289,13 +299,21 @@ fn finish_download(
         if let Some(error) = error {
             checker.in_flight = false;
             tracing::debug!("update check failed: {error}");
-            **status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus {
+                phase: UpdatePhase::Failed,
+                error: Some(error.to_string()),
+                ..Default::default()
+            };
             continue;
         }
         let Some(mut outcome) = outcome else {
             continue;
         };
-        **status = UpdateStatus::installing(download.version.clone());
+        **status = UpdateStatus {
+            phase: UpdatePhase::Installing,
+            version: Some(download.version.clone()),
+            ..Default::default()
+        };
         commands.entity(entity).insert(PendingInstall {
             version: download.version.clone(),
             archive: mem::take(&mut outcome.0),
@@ -329,7 +347,7 @@ fn start_install(
                     signature_b64.as_str(),
                     pubkey_b64.as_str(),
                 ))?;
-                let installed = UpdateBundleInstaller(archive).install(version)?;
+                let installed = String::try_from(UpdateBundleInstaller { archive, version })?;
                 Ok(InstallOutcome(installed))
             }));
     }
@@ -355,10 +373,18 @@ fn finish_install(
         checker.in_flight = false;
         if let Some(error) = error {
             tracing::debug!("update check failed: {error}");
-            **status = UpdateStatus::failed(error.to_string());
+            **status = UpdateStatus {
+                phase: UpdatePhase::Failed,
+                error: Some(error.to_string()),
+                ..Default::default()
+            };
         } else if let Some(InstallOutcome(version)) = outcome {
             tracing::info!("update v{version} installed, will take effect on next launch");
-            **status = UpdateStatus::ready_to_restart(version.clone());
+            **status = UpdateStatus {
+                phase: UpdatePhase::ReadyToRestart,
+                version: Some(version.clone()),
+                ..Default::default()
+            };
             checker.done = true;
         }
     }

@@ -45,21 +45,30 @@ pub struct TrimRange {
     pub end_ms: u64,
 }
 
-impl TrimRange {
-    pub fn new(start_ms: u64, end_ms: u64) -> Result<Self, StudioError> {
+impl TryFrom<(u64, u64)> for TrimRange {
+    type Error = StudioError;
+
+    fn try_from((start_ms, end_ms): (u64, u64)) -> Result<Self, Self::Error> {
         if end_ms <= start_ms {
             return Err(StudioError::InvalidTrimRange { start_ms, end_ms });
         }
         Ok(Self { start_ms, end_ms })
     }
+}
 
-    pub fn duration_ms(self) -> u64 {
-        self.end_ms.saturating_sub(self.start_ms)
+impl From<TrimRange> for u64 {
+    fn from(range: TrimRange) -> Self {
+        range.end_ms.saturating_sub(range.start_ms)
     }
+}
 
-    pub fn effective_duration_ms(self, rate: f32) -> u64 {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StudioDurationMs(pub u64);
+
+impl From<(TrimRange, f32)> for StudioDurationMs {
+    fn from((range, rate): (TrimRange, f32)) -> Self {
         let clamped = rate.clamp(0.25, 4.0) as f64;
-        ((self.duration_ms() as f64) / clamped).round().max(1.0) as u64
+        Self(((u64::from(range) as f64) / clamped).round().max(1.0) as u64)
     }
 }
 
@@ -103,8 +112,11 @@ pub struct StudioExportPlan {
     pub keyframe_interval_frames: Option<u32>,
 }
 
-impl StudioExportPlan {
-    pub fn r2_object_key(slug: &str, sha256_hex: &str, ext: &str) -> String {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StudioR2Key(pub String);
+
+impl From<(&str, &str, &str)> for StudioR2Key {
+    fn from((slug, sha256_hex, ext): (&str, &str, &str)) -> Self {
         let safe_slug: String = slug
             .trim()
             .chars()
@@ -118,16 +130,16 @@ impl StudioExportPlan {
             .collect::<String>()
             .to_ascii_lowercase();
         let clean_ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
-        format!("demos/{safe_slug}-{short_hash}.{clean_ext}")
+        Self(format!("demos/{safe_slug}-{short_hash}.{clean_ext}"))
     }
+}
 
-    pub fn r2_upload_args(
-        bucket: &str,
-        key: &str,
-        local_path: &Path,
-        content_type: &str,
-    ) -> Vec<String> {
-        vec![
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StudioExportArgs(pub Vec<String>);
+
+impl From<(&str, &str, &Path, &str)> for StudioExportArgs {
+    fn from((bucket, key, local_path, content_type): (&str, &str, &Path, &str)) -> Self {
+        Self(vec![
             "r2".to_string(),
             "object".to_string(),
             "put".to_string(),
@@ -138,9 +150,12 @@ impl StudioExportPlan {
             content_type.to_string(),
             "--cache-control".to_string(),
             "public, max-age=31536000, immutable".to_string(),
-        ]
+        ])
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StudioApplied;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StudioTimeline {
@@ -149,80 +164,104 @@ pub struct StudioTimeline {
     pub chapters: Vec<StudioChapter>,
 }
 
-impl StudioTimeline {
-    pub fn total_duration_ms(&self) -> u64 {
-        self.clips
+impl From<&StudioTimeline> for u64 {
+    fn from(timeline: &StudioTimeline) -> Self {
+        timeline
+            .clips
             .iter()
-            .map(|clip| clip.trim.effective_duration_ms(clip.rate))
+            .map(|clip| StudioDurationMs::from((clip.trim, clip.rate)).0)
             .sum()
     }
+}
 
-    pub fn trim_clip(&mut self, clip_id: &str, trim: TrimRange) -> Result<(), StudioError> {
-        let clip = self
+impl TryFrom<(&mut StudioTimeline, &str, TrimRange)> for StudioApplied {
+    type Error = StudioError;
+
+    fn try_from(
+        (timeline, clip_id, trim): (&mut StudioTimeline, &str, TrimRange),
+    ) -> Result<Self, Self::Error> {
+        let clip = timeline
             .clips
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .ok_or_else(|| StudioError::UnknownClip(clip_id.to_string()))?;
         clip.trim = trim;
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn set_speed(&mut self, clip_id: &str, rate: f32) -> Result<(), StudioError> {
+impl TryFrom<(&mut StudioTimeline, &str, f32)> for StudioApplied {
+    type Error = StudioError;
+
+    fn try_from(
+        (timeline, clip_id, rate): (&mut StudioTimeline, &str, f32),
+    ) -> Result<Self, Self::Error> {
         if !rate.is_finite() || !(0.25..=4.0).contains(&rate) {
             return Err(StudioError::InvalidPlaybackRate(rate));
         }
-        let clip = self
+        let clip = timeline
             .clips
             .iter_mut()
             .find(|clip| clip.id == clip_id)
             .ok_or_else(|| StudioError::UnknownClip(clip_id.to_string()))?;
         clip.rate = rate;
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn add_chapter(
-        &mut self,
-        title: impl Into<String>,
-        start_ms: u64,
-    ) -> Result<(), StudioError> {
-        let title = title.into();
+impl TryFrom<(&mut StudioTimeline, String, u64)> for StudioApplied {
+    type Error = StudioError;
+
+    fn try_from(
+        (timeline, title, start_ms): (&mut StudioTimeline, String, u64),
+    ) -> Result<Self, Self::Error> {
         let trimmed = title.trim();
         if trimmed.is_empty() {
             return Err(StudioError::EmptyChapterTitle);
         }
-        self.chapters.push(StudioChapter {
+        timeline.chapters.push(StudioChapter {
             title: trimmed.to_string(),
             start_ms,
             end_ms: None,
         });
-        self.chapters.sort_by_key(|chapter| chapter.start_ms);
-        let total = self.total_duration_ms();
-        for idx in 0..self.chapters.len() {
-            let next_start = self
+        timeline.chapters.sort_by_key(|chapter| chapter.start_ms);
+        let total = u64::from(&*timeline);
+        for idx in 0..timeline.chapters.len() {
+            let next_start = timeline
                 .chapters
                 .get(idx + 1)
                 .map(|next| next.start_ms)
-                .or_else(|| (total > self.chapters[idx].start_ms).then_some(total));
-            self.chapters[idx].end_ms = next_start;
+                .or_else(|| (total > timeline.chapters[idx].start_ms).then_some(total));
+            timeline.chapters[idx].end_ms = next_start;
         }
-        Ok(())
-    }
-
-    pub fn chapters_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(&self.chapters)
-    }
-
-    pub fn ffmpeg_export_args(&self, plan: &StudioExportPlan) -> Result<Vec<String>, StudioError> {
-        let primary = self.clips.first().ok_or(StudioError::EmptyTimeline)?;
-        Ok(primary.build_ffmpeg_args(plan))
+        Ok(Self)
     }
 }
 
-impl StudioClip {
-    fn build_ffmpeg_args(&self, plan: &StudioExportPlan) -> Vec<String> {
-        let start_sec = format!("{:.3}", self.trim.start_ms as f64 / 1000.0);
-        let duration_sec = format!("{:.3}", self.trim.duration_ms() as f64 / 1000.0);
-        let rate = self.rate.clamp(0.25, 4.0);
+impl TryFrom<&StudioTimeline> for String {
+    type Error = serde_json::Error;
+
+    fn try_from(timeline: &StudioTimeline) -> Result<Self, Self::Error> {
+        serde_json::to_string_pretty(&timeline.chapters)
+    }
+}
+
+impl TryFrom<(&StudioTimeline, &StudioExportPlan)> for StudioExportArgs {
+    type Error = StudioError;
+
+    fn try_from(
+        (timeline, plan): (&StudioTimeline, &StudioExportPlan),
+    ) -> Result<Self, Self::Error> {
+        let primary = timeline.clips.first().ok_or(StudioError::EmptyTimeline)?;
+        Ok(Self::from((primary, plan)))
+    }
+}
+
+impl From<(&StudioClip, &StudioExportPlan)> for StudioExportArgs {
+    fn from((clip, plan): (&StudioClip, &StudioExportPlan)) -> Self {
+        let start_sec = format!("{:.3}", clip.trim.start_ms as f64 / 1000.0);
+        let duration_sec = format!("{:.3}", u64::from(clip.trim) as f64 / 1000.0);
+        let rate = clip.rate.clamp(0.25, 4.0);
         let scale = format!(
             "scale='min({},iw)':-2:flags=lanczos",
             plan.max_width.max(320)
@@ -239,7 +278,7 @@ impl StudioClip {
             "-t".to_string(),
             duration_sec,
             "-i".to_string(),
-            self.source_path.to_string_lossy().into_owned(),
+            clip.source_path.to_string_lossy().into_owned(),
             "-vf".to_string(),
             vf,
         ];
@@ -303,7 +342,7 @@ impl StudioClip {
             }
         }
         args.push(plan.output_path.to_string_lossy().into_owned());
-        args
+        Self(args)
     }
 }
 
@@ -348,7 +387,8 @@ fn apply_trims(
 ) {
     for request in requests.read() {
         if let Ok(mut project) = projects.get_mut(request.project)
-            && let Err(error) = project.0.trim_clip(&request.clip_id, request.trim)
+            && let Err(error) =
+                StudioApplied::try_from((&mut project.0, request.clip_id.as_str(), request.trim))
         {
             tracing::warn!("ignoring invalid studio trim: {error}");
         }
@@ -361,7 +401,8 @@ fn apply_speeds(
 ) {
     for request in requests.read() {
         if let Ok(mut project) = projects.get_mut(request.project)
-            && let Err(error) = project.0.set_speed(&request.clip_id, request.rate)
+            && let Err(error) =
+                StudioApplied::try_from((&mut project.0, request.clip_id.as_str(), request.rate))
         {
             tracing::warn!("ignoring invalid studio speed: {error}");
         }
@@ -374,9 +415,8 @@ fn apply_chapters(
 ) {
     for request in requests.read() {
         if let Ok(mut project) = projects.get_mut(request.project)
-            && let Err(error) = project
-                .0
-                .add_chapter(request.title.clone(), request.start_ms)
+            && let Err(error) =
+                StudioApplied::try_from((&mut project.0, request.title.clone(), request.start_ms))
         {
             tracing::warn!("ignoring invalid studio chapter: {error}");
         }
@@ -394,18 +434,18 @@ mod tests {
             clips: vec![StudioClip {
                 id: "main".to_string(),
                 source_path: PathBuf::from("/tmp/raw.mp4"),
-                trim: TrimRange::new(1_000, 21_000).unwrap(),
+                trim: TrimRange::try_from((1_000, 21_000)).unwrap(),
                 rate: 1.0,
                 label: "Main capture".to_string(),
             }],
             chapters: Vec::new(),
         };
-        assert_eq!(timeline.total_duration_ms(), 20_000);
-        timeline.set_speed("main", 2.0).unwrap();
-        assert_eq!(timeline.total_duration_ms(), 10_000);
+        assert_eq!(u64::from(&timeline), 20_000);
+        StudioApplied::try_from((&mut timeline, "main", 2.0)).unwrap();
+        assert_eq!(u64::from(&timeline), 10_000);
 
-        timeline.add_chapter("Verify diff", 5_000).unwrap();
-        timeline.add_chapter("Start prompt", 0).unwrap();
+        StudioApplied::try_from((&mut timeline, "Verify diff".to_string(), 5_000)).unwrap();
+        StudioApplied::try_from((&mut timeline, "Start prompt".to_string(), 0)).unwrap();
         assert_eq!(timeline.chapters[0].title, "Start prompt");
         assert_eq!(timeline.chapters[0].end_sec_ms(), Some(5_000));
         assert_eq!(timeline.chapters[1].title, "Verify diff");
@@ -421,7 +461,7 @@ mod tests {
             faststart: true,
             keyframe_interval_frames: Some(15),
         };
-        let args = timeline.ffmpeg_export_args(&plan).unwrap();
+        let args = StudioExportArgs::try_from((&timeline, &plan)).unwrap().0;
         assert!(args.contains(&"+faststart".to_string()));
         assert!(args.windows(2).any(|pair| pair == ["-g", "15"]));
         assert!(args.windows(2).any(|pair| pair == ["-keyint_min", "15"]));
@@ -437,17 +477,20 @@ mod tests {
             output_path: PathBuf::from("/tmp/out.webp"),
             ..plan
         };
-        let webp_args = timeline.ffmpeg_export_args(&webp_plan).unwrap();
+        let webp_args = StudioExportArgs::try_from((&timeline, &webp_plan))
+            .unwrap()
+            .0;
         assert!(webp_args.windows(2).any(|pair| pair == ["-c:v", "libwebp"]));
 
-        let key = StudioExportPlan::r2_object_key("make-a-pr", "A1B2C3D4E5F60000", "mp4");
+        let key = StudioR2Key::from(("make-a-pr", "A1B2C3D4E5F60000", "mp4")).0;
         assert_eq!(key, "demos/make-a-pr-a1b2c3d4.mp4");
-        let r2_args = StudioExportPlan::r2_upload_args(
+        let r2_args = StudioExportArgs::from((
             "vmux-media",
-            &key,
+            key.as_str(),
             Path::new("/tmp/out.mp4"),
             "video/mp4",
-        );
+        ))
+        .0;
         assert!(
             r2_args
                 .windows(2)
@@ -471,7 +514,7 @@ mod tests {
                 clips: vec![StudioClip {
                     id: "c1".into(),
                     source_path: PathBuf::from("/tmp/capture.mp4"),
-                    trim: TrimRange::new(0, 12_000).unwrap(),
+                    trim: TrimRange::try_from((0, 12_000)).unwrap(),
                     rate: 1.0,
                     label: "Take 1".into(),
                 }],
@@ -483,7 +526,7 @@ mod tests {
             .write(StudioTrimRequest {
                 project: entity,
                 clip_id: "c1".into(),
-                trim: TrimRange::new(2_000, 10_000).unwrap(),
+                trim: TrimRange::try_from((2_000, 10_000)).unwrap(),
             });
         app.world_mut()
             .resource_mut::<Messages<StudioSpeedRequest>>()
@@ -502,7 +545,7 @@ mod tests {
         app.update();
 
         let project = app.world().get::<StudioProject>(entity).unwrap();
-        assert_eq!(project.0.total_duration_ms(), 5_000);
+        assert_eq!(u64::from(&project.0), 5_000);
         assert_eq!(project.0.chapters.len(), 1);
         assert_eq!(project.0.chapters[0].end_ms, Some(5_000));
     }

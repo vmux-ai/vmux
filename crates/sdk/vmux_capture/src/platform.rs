@@ -58,24 +58,39 @@ impl From<(ChannelSender<Opened>, ChannelSender<Encoded>)> for Completion {
 }
 
 #[cfg(feature = "recording")]
-impl Completion {
-    #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn opened(&self, receipt: Opened) {
-        if let Err(error) = self.opened.send(receipt)
+#[derive(Clone, Copy)]
+pub(crate) struct CompletionDelivered;
+
+#[cfg(feature = "recording")]
+#[derive(Clone, Copy)]
+pub(crate) struct RecordingControlApplied;
+
+#[cfg(all(feature = "recording", any(target_os = "macos", test)))]
+impl From<(&Completion, Opened)> for CompletionDelivered {
+    fn from((completion, receipt): (&Completion, Opened)) -> Self {
+        if let Err(error) = completion.opened.send(receipt)
             && let Some(handle) = error.into_inner().handle
         {
             handle.0.finish();
         }
+        Self
     }
+}
 
-    #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn encoded(&self, receipt: Encoded) {
-        let _ = self.encoded.send(receipt);
+#[cfg(all(feature = "recording", any(target_os = "macos", test)))]
+impl From<(&Completion, Encoded)> for CompletionDelivered {
+    fn from((completion, receipt): (&Completion, Encoded)) -> Self {
+        let _ = completion.encoded.send(receipt);
+        Self
     }
+}
 
-    pub(crate) fn set_waker(&self, waker: &Waker) {
-        self.opened.bind_waker(waker.clone());
-        self.encoded.bind_waker(waker.clone());
+#[cfg(feature = "recording")]
+impl From<(&Completion, &Waker)> for CompletionDelivered {
+    fn from((completion, waker): (&Completion, &Waker)) -> Self {
+        completion.opened.bind_waker(waker.clone());
+        completion.encoded.bind_waker(waker.clone());
+        Self
     }
 }
 

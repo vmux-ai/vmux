@@ -77,21 +77,26 @@ pub(super) struct OsVersionInfoW {
     _sz_csd_version: [u16; 128],
 }
 
-impl OsVersionInfoW {
-    pub(super) fn current_build() -> WindowsBuild {
-        let mut info = Self {
+impl Default for OsVersionInfoW {
+    fn default() -> Self {
+        Self {
             _dw_os_version_info_size: mem::size_of::<Self>() as u32,
             _dw_major_version: 0,
             _dw_minor_version: 0,
             dw_build_number: 0,
             _dw_platform_id: 0,
             _sz_csd_version: [0; 128],
-        };
+        }
+    }
+}
+
+impl From<OsVersionInfoW> for WindowsBuild {
+    fn from(mut info: OsVersionInfoW) -> Self {
         let status = unsafe { RtlGetVersion(&mut info) };
         if status == 0 {
-            WindowsBuild(info.dw_build_number)
+            Self(info.dw_build_number)
         } else {
-            WindowsBuild(0)
+            Self(0)
         }
     }
 }
@@ -99,19 +104,21 @@ impl OsVersionInfoW {
 #[derive(Clone, Copy)]
 pub(super) struct PersonalizeRegistry(isize);
 
-impl PersonalizeRegistry {
-    pub(super) const fn current_user() -> Self {
+impl Default for PersonalizeRegistry {
+    fn default() -> Self {
         Self(HKEY_CURRENT_USER)
     }
+}
 
-    pub(super) fn read_appearance(self) -> SystemAppearance {
+impl From<PersonalizeRegistry> for SystemAppearance {
+    fn from(registry: PersonalizeRegistry) -> Self {
         let subkey: Vec<u16> = PERSONALIZE_SUBKEY.encode_utf16().collect();
         let value_name: Vec<u16> = APPS_USE_LIGHT_THEME_VALUE.encode_utf16().collect();
         let mut value: u32 = 0;
         let mut size = mem::size_of::<u32>() as u32;
         let status = unsafe {
             RegGetValueW(
-                self.0,
+                registry.0,
                 subkey.as_ptr(),
                 value_name.as_ptr(),
                 RRF_RT_REG_DWORD,
@@ -121,9 +128,9 @@ impl PersonalizeRegistry {
             )
         };
         if status == 0 {
-            SystemAppearance::from(AppsUseLightTheme(value))
+            Self::from(AppsUseLightTheme(value))
         } else {
-            SystemAppearance::Unknown
+            Self::Unknown
         }
     }
 }
@@ -131,36 +138,40 @@ impl PersonalizeRegistry {
 #[derive(Clone, Copy)]
 pub(super) struct Win32Window(isize);
 
-impl Win32Window {
-    pub(super) fn from_entity(window_entity: Entity) -> Option<Self> {
-        WINIT_WINDOWS.with_borrow(|windows| {
-            let window = windows.get_window(window_entity)?;
-            let handle = HasWindowHandle::window_handle(&**window).ok()?;
-            match handle.as_raw() {
-                RawWindowHandle::Win32(win32) => Some(Self(win32.hwnd.get())),
-                _ => None,
-            }
-        })
-    }
+impl TryFrom<Entity> for Win32Window {
+    type Error = ();
 
-    #[cfg(feature = "menu-native")]
-    pub(super) const fn raw_hwnd(self) -> isize {
-        self.0
+    fn try_from(window_entity: Entity) -> Result<Self, Self::Error> {
+        WINIT_WINDOWS
+            .with_borrow(|windows| {
+                let window = windows.get_window(window_entity)?;
+                let handle = HasWindowHandle::window_handle(&**window).ok()?;
+                match handle.as_raw() {
+                    RawWindowHandle::Win32(win32) => Some(Self(win32.hwnd.get())),
+                    _ => None,
+                }
+            })
+            .ok_or(())
     }
+}
 
-    pub(super) fn apply_backdrop(
-        self,
-        plan: DwmBackdropPlan,
-        fallback: ColorRef,
-    ) -> BackdropOutcome {
-        if self.0 == 0 {
-            return BackdropOutcome::Unsupported;
+#[cfg(feature = "menu-native")]
+impl From<Win32Window> for isize {
+    fn from(window: Win32Window) -> Self {
+        window.0
+    }
+}
+
+impl From<(Win32Window, DwmBackdropPlan, ColorRef)> for BackdropOutcome {
+    fn from((window, plan, fallback): (Win32Window, DwmBackdropPlan, ColorRef)) -> Self {
+        if window.0 == 0 {
+            return Self::Unsupported;
         }
         let set_u32 = |call: DwmAttributeCall| -> bool {
             let value = call.value;
             let hr = unsafe {
                 DwmSetWindowAttribute(
-                    self.0,
+                    window.0,
                     call.attribute,
                     (&raw const value).cast::<c_void>(),
                     mem::size_of::<u32>() as u32,
@@ -180,19 +191,19 @@ impl Win32Window {
         let mut outcome = plan.outcome;
         if let Some(call) = plan.system_backdrop
             && !set_u32(call)
-            && outcome == BackdropOutcome::Applied
+            && outcome == Self::Applied
         {
-            outcome = BackdropOutcome::SolidFallback;
+            outcome = Self::SolidFallback;
             let _ = set_u32(DwmAttributeCall {
                 attribute: DWMWA_CAPTION_COLOR,
                 value: fallback.0,
             });
         }
         let margins = plan.frame_margins;
-        let _ = unsafe { DwmExtendFrameIntoClientArea(self.0, &raw const margins) };
+        let _ = unsafe { DwmExtendFrameIntoClientArea(window.0, &raw const margins) };
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
         unsafe {
-            SetWindowPos(self.0, 0, 0, 0, 0, 0, flags);
+            SetWindowPos(window.0, 0, 0, 0, 0, 0, flags);
         }
         outcome
     }

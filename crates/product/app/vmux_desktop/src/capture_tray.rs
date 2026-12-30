@@ -96,7 +96,12 @@ impl From<RecordingIndicatorIcon> for TrayIconData {
                 rgba.extend_from_slice(&px);
             }
         }
-        Self::from_rgba(rgba, 16, 16)
+        Self {
+            rgba,
+            width: 16,
+            height: 16,
+            ..Default::default()
+        }
     }
 }
 
@@ -108,13 +113,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
         .unwrap_or_else(Locale::preferred);
     commands.spawn((
         Name::new("Tray item pause"),
-        TrayItem::new(
-            ITEM_PAUSE,
-            locale.translate("tray-pause-recording"),
-            false,
-            2,
-        )
-        .with_separator_before(),
+        TrayItem {
+            id: ITEM_PAUSE.into(),
+            label: locale.translate("tray-pause-recording"),
+            enabled: false,
+            separator_before: true,
+            order: 2,
+        },
         LocalizedTrayItem("tray-pause-recording"),
         CommandDefinition::new(ITEM_PAUSE, "Pause Recording", "Tray")
             .hidden()
@@ -123,12 +128,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     ));
     commands.spawn((
         Name::new("Tray item resume"),
-        TrayItem::new(
-            ITEM_RESUME,
-            locale.translate("tray-resume-recording"),
-            false,
-            3,
-        ),
+        TrayItem {
+            id: ITEM_RESUME.into(),
+            label: locale.translate("tray-resume-recording"),
+            enabled: false,
+            separator_before: false,
+            order: 3,
+        },
         LocalizedTrayItem("tray-resume-recording"),
         CommandDefinition::new(ITEM_RESUME, "Resume Recording", "Tray")
             .hidden()
@@ -137,12 +143,13 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
     ));
     commands.spawn((
         Name::new("Tray item finish"),
-        TrayItem::new(
-            ITEM_FINISH,
-            locale.translate("tray-finish-recording"),
-            false,
-            4,
-        ),
+        TrayItem {
+            id: ITEM_FINISH.into(),
+            label: locale.translate("tray-finish-recording"),
+            enabled: false,
+            separator_before: false,
+            order: 4,
+        },
         LocalizedTrayItem("tray-finish-recording"),
         CommandDefinition::new(ITEM_FINISH, "Finish Recording", "Tray")
             .hidden()
@@ -198,40 +205,60 @@ fn apply_idle(
     mut item_updates: MessageWriter<TrayItemUpdate>,
 ) {
     if let Some(default_icon) = default_icons.iter().next() {
-        icon_updates.write(TrayIconUpdate::new(
-            default_icon.data.clone(),
-            default_icon.template,
-        ));
+        icon_updates.write(TrayIconUpdate {
+            icon: default_icon.data.clone(),
+            as_template: default_icon.template,
+        });
     }
-    item_updates.write(TrayItemUpdate::enabled(ITEM_PAUSE, false));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_RESUME, false));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_FINISH, false));
+    for id in [ITEM_PAUSE, ITEM_RESUME, ITEM_FINISH] {
+        item_updates.write(TrayItemUpdate {
+            id: id.into(),
+            label: None,
+            enabled: Some(false),
+        });
+    }
 }
 
 fn apply_recording(
     mut icon_updates: MessageWriter<TrayIconUpdate>,
     mut item_updates: MessageWriter<TrayItemUpdate>,
 ) {
-    icon_updates.write(TrayIconUpdate::new(
-        TrayIconData::from(RecordingIndicatorIcon),
-        false,
-    ));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_PAUSE, true));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_RESUME, false));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_FINISH, true));
+    icon_updates.write(TrayIconUpdate {
+        icon: TrayIconData::from(RecordingIndicatorIcon),
+        as_template: false,
+    });
+    for (id, enabled) in [
+        (ITEM_PAUSE, true),
+        (ITEM_RESUME, false),
+        (ITEM_FINISH, true),
+    ] {
+        item_updates.write(TrayItemUpdate {
+            id: id.into(),
+            label: None,
+            enabled: Some(enabled),
+        });
+    }
 }
 
 fn apply_paused(
     mut icon_updates: MessageWriter<TrayIconUpdate>,
     mut item_updates: MessageWriter<TrayItemUpdate>,
 ) {
-    icon_updates.write(TrayIconUpdate::new(
-        TrayIconData::from(RecordingIndicatorIcon),
-        false,
-    ));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_PAUSE, false));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_RESUME, true));
-    item_updates.write(TrayItemUpdate::enabled(ITEM_FINISH, true));
+    icon_updates.write(TrayIconUpdate {
+        icon: TrayIconData::from(RecordingIndicatorIcon),
+        as_template: false,
+    });
+    for (id, enabled) in [
+        (ITEM_PAUSE, false),
+        (ITEM_RESUME, true),
+        (ITEM_FINISH, true),
+    ] {
+        item_updates.write(TrayItemUpdate {
+            id: id.into(),
+            label: None,
+            enabled: Some(enabled),
+        });
+    }
 }
 
 #[cfg(test)]
@@ -279,7 +306,12 @@ mod tests {
             .add_message::<RecordingResumeRequest>()
             .add_message::<RecordingFinishRequest>();
         app.world_mut().spawn(DefaultTrayIcon {
-            data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
+            data: TrayIconData {
+                rgba: vec![0; 16 * 16 * 4],
+                width: 16,
+                height: 16,
+                ..Default::default()
+            },
             template: true,
         });
         app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));

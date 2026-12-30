@@ -136,11 +136,6 @@ pub struct FilePickSpec {
 }
 
 impl FilePickSpec {
-    pub fn titled(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
-    }
-
     pub fn in_directory(mut self, directory: impl Into<PathBuf>) -> Self {
         self.directory = Some(directory.into());
         self
@@ -656,7 +651,11 @@ mod tests {
             .world_mut()
             .spawn((
                 OperationBundle::named("dialog.files"),
-                FilePickSpec::default().titled("File").multiple(true),
+                FilePickSpec {
+                    title: Some("File".into()),
+                    multiple: true,
+                    ..Default::default()
+                },
             ))
             .id();
         let failed_msg_op = app

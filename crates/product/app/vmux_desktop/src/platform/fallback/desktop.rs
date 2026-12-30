@@ -25,7 +25,7 @@ fn configure(
         profile_id: None,
     };
     let config = DesktopRuntimeConfig {
-        app_id: identity.linux_app_id(),
+        app_id: String::from(&identity),
         ..Default::default()
     };
     if let Some(entity) = existing.iter().next() {

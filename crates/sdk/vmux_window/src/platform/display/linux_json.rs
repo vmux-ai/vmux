@@ -12,44 +12,43 @@ pub(crate) enum JsonValue {
     Object(Vec<(String, JsonValue)>),
 }
 
-impl JsonValue {
-    pub(crate) fn field(&self, key: &str) -> Option<&Self> {
-        let Self::Object(entries) = self else {
-            return None;
-        };
-        entries
-            .iter()
-            .find_map(|(name, value)| (name == key).then_some(value))
-    }
-
-    pub(crate) fn as_str(&self) -> Option<&str> {
-        match self {
-            Self::String(value) => Some(value.as_str()),
+impl<'a> From<&'a JsonValue> for Option<&'a str> {
+    fn from(value: &'a JsonValue) -> Self {
+        match value {
+            JsonValue::String(text) => Some(text.as_str()),
             _ => None,
         }
     }
+}
 
-    pub(crate) fn as_f64(&self) -> Option<f64> {
-        match self {
-            Self::Number(value) => Some(*value),
+impl From<&JsonValue> for Option<f64> {
+    fn from(value: &JsonValue) -> Self {
+        match value {
+            JsonValue::Number(num) => Some(*num),
             _ => None,
         }
     }
+}
 
-    pub(crate) fn as_i64(&self) -> Option<i64> {
-        self.as_f64().map(|value| value.round() as i64)
+impl From<&JsonValue> for Option<i64> {
+    fn from(value: &JsonValue) -> Self {
+        Option::<f64>::from(value).map(|num| num.round() as i64)
     }
+}
 
-    pub(crate) fn as_bool(&self) -> Option<bool> {
-        match self {
-            Self::Bool(value) => Some(*value),
+impl From<&JsonValue> for Option<bool> {
+    fn from(value: &JsonValue) -> Self {
+        match value {
+            JsonValue::Bool(flag) => Some(*flag),
             _ => None,
         }
     }
+}
 
-    pub(crate) fn as_array(&self) -> Option<&[Self]> {
-        match self {
-            Self::Array(items) => Some(items.as_slice()),
+impl<'a> From<&'a JsonValue> for Option<&'a [JsonValue]> {
+    fn from(value: &'a JsonValue) -> Self {
+        match value {
+            JsonValue::Array(items) => Some(items.as_slice()),
             _ => None,
         }
     }

@@ -5,10 +5,15 @@ use std::process;
 
 use super::archive::UpdateArchiveUnpacker;
 
-pub(crate) struct UpdateBundleInstaller(pub(crate) Vec<u8>);
+pub(crate) struct UpdateBundleInstaller {
+    pub(crate) archive: Vec<u8>,
+    pub(crate) version: String,
+}
 
-impl UpdateBundleInstaller {
-    pub(crate) fn install(self, version: String) -> Result<String, String> {
+impl TryFrom<UpdateBundleInstaller> for String {
+    type Error = Self;
+
+    fn try_from(installer: UpdateBundleInstaller) -> Result<Self, Self::Error> {
         let exe = env::current_exe().map_err(|error| format!("install failed: {error}"))?;
         let target_bundle = exe
             .ancestors()
@@ -25,8 +30,10 @@ impl UpdateBundleInstaller {
         let backup_dir = parent.join(format!(".vmux-update-backup-{stamp}"));
         let _ = fs::remove_dir_all(&stage_dir);
         let _ = fs::remove_dir_all(&backup_dir);
-        let staged_bundle =
-            PathBuf::try_from(UpdateArchiveUnpacker(self.0.as_slice(), &stage_dir))?;
+        let staged_bundle = PathBuf::try_from(UpdateArchiveUnpacker(
+            installer.archive.as_slice(),
+            &stage_dir,
+        ))?;
         fs::rename(&target_bundle, &backup_dir).map_err(|error| {
             let _ = fs::remove_dir_all(&stage_dir);
             format!("install failed: {error}")
@@ -38,6 +45,6 @@ impl UpdateBundleInstaller {
         }
         let _ = fs::remove_dir_all(&backup_dir);
         let _ = fs::remove_dir_all(&stage_dir);
-        Ok(version)
+        Ok(installer.version)
     }
 }

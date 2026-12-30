@@ -127,7 +127,10 @@ fn check(
     else {
         disarm(&mut checker, &mut commands);
         if status.phase != UpdatePhase::Unavailable {
-            **status = UpdateStatus::unavailable();
+            **status = UpdateStatus {
+                phase: UpdatePhase::Unavailable,
+                ..Default::default()
+            };
         }
         return;
     };
@@ -152,7 +155,10 @@ fn check(
     disarm(&mut checker, &mut commands);
     checker.next_poll_delay = config.poll_interval;
     checker.in_flight = true;
-    **status = UpdateStatus::checking();
+    **status = UpdateStatus {
+        phase: UpdatePhase::Checking,
+        ..Default::default()
+    };
     commands.entity(entity).insert(PendingManifestCheck {
         current_version: config.current_version.clone(),
         endpoint,

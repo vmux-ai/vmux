@@ -24,7 +24,7 @@ pub(crate) use linux::{MIN_FOREGROUND_CEF_WAKE_INTERVAL, STARTS_HIDDEN_FOR_NATIV
 #[cfg(target_os = "macos")]
 pub use macos::DesktopPlatformPlugin;
 #[cfg(all(target_os = "macos", test))]
-pub(crate) use macos::EditMenuHandles;
+pub(crate) use macos::EditMenuEnabled;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
     MIN_FOREGROUND_CEF_WAKE_INTERVAL, MacosDeepLinkPlugin as DeepLinkPlatformPlugin,

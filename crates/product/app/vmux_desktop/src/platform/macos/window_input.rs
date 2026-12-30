@@ -1,5 +1,6 @@
-use std::cell::{RefCell, RefMut};
+use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
+use std::ops::Deref;
 use std::rc::Rc;
 
 use bevy_ecs::prelude::*;
@@ -43,14 +44,23 @@ pub(super) struct QueuedWindowInput {
     live_resize: Option<bool>,
 }
 
-impl QueuedWindowInput {
-    pub(super) fn read_input(
-        self,
-        handles: &mut HashMap<u64, Retained<NSEvent>>,
-    ) -> Option<WindowInput> {
-        let mut input = WindowInput {
-            window: self.window,
-            token: self.token,
+impl Deref for WindowInputInbox {
+    type Target = RefCell<WindowInputMailbox>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl TryFrom<(QueuedWindowInput, &mut HashMap<u64, Retained<NSEvent>>)> for WindowInput {
+    type Error = ();
+
+    fn try_from(
+        (queued, handles): (QueuedWindowInput, &mut HashMap<u64, Retained<NSEvent>>),
+    ) -> Result<Self, Self::Error> {
+        let mut input = Self {
+            window: queued.window,
+            token: queued.token,
             kind: WindowInputKind::Cancel,
             frame: Default::default(),
             screen: Default::default(),
@@ -62,22 +72,22 @@ impl QueuedWindowInput {
             fullscreen: false,
             preference: None,
         };
-        if let Some(active) = self.live_resize {
+        if let Some(active) = queued.live_resize {
             input.kind = if active {
                 WindowInputKind::LiveResizeStart
             } else {
                 WindowInputKind::LiveResizeEnd
             };
-            return Some(input);
+            return Ok(input);
         }
-        let event = self.event?;
-        let mtm = MainThreadMarker::new()?;
-        let window = event.window(mtm)?;
+        let event = queued.event.ok_or(())?;
+        let mtm = MainThreadMarker::new().ok_or(())?;
+        let window = event.window(mtm).ok_or(())?;
         input.kind = match event.r#type() {
             NSEventType::LeftMouseDown => WindowInputKind::Down,
             NSEventType::LeftMouseDragged => WindowInputKind::Drag,
             NSEventType::LeftMouseUp => WindowInputKind::Up,
-            _ => return None,
+            _ => return Err(()),
         };
         input.frame = window.frame().into();
         input.screen = window
@@ -86,7 +96,7 @@ impl QueuedWindowInput {
             .unwrap_or(input.frame);
         let cursor = window.convertPointToScreen(event.locationInWindow());
         input.cursor = Vec2::new(cursor.x as f32, cursor.y as f32);
-        let position = WindowInputInbox::physical_position(&event)?;
+        let position = PhysicalPosition::from(&*event).0.ok_or(())?;
         input.position = Vec2::new(position.0, position.1);
         let minimum = window.minSize();
         input.minimum = Vec2::new(
@@ -99,8 +109,8 @@ impl QueuedWindowInput {
         input.preference = NSUserDefaults::standardUserDefaults()
             .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
             .map(|value| value.to_string());
-        handles.insert(self.token, event);
-        Some(input)
+        handles.insert(queued.token, event);
+        Ok(input)
     }
 }
 
@@ -121,62 +131,17 @@ impl Extend<(Entity, bool)> for WindowInputMailbox {
     }
 }
 
-impl WindowInputMailbox {
-    fn suppress(&mut self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
-        match event.r#type() {
-            NSEventType::LeftMouseDown => {
-                let drag = position.is_some_and(|position| {
-                    bool::from(vmux_browser::DragPointQuery(
-                        &self.drag_regions,
-                        window,
-                        position.x,
-                        position.y,
-                    ))
-                });
-                let cursor = NSEvent::mouseLocation();
-                let edge = self.resize_regions.iter().any(|(owner, frame)| {
-                    *owner == window
-                        && cursor.x >= frame.x
-                        && cursor.x <= frame.x + frame.width
-                        && cursor.y >= frame.y
-                        && cursor.y <= frame.y + frame.height
-                });
-                let pane = position.is_some_and(|position| {
-                    self.pane_grips.iter().any(|(owner, grip)| {
-                        *owner == window && NodeRect::from(grip).contains(position)
-                    })
-                });
-                if drag || edge || pane {
-                    if !self.suppressed.contains(&window) {
-                        self.suppressed.push(window);
-                    }
-                    return true;
-                }
-                self.suppressed.retain(|owner| *owner != window);
-                false
-            }
-            NSEventType::LeftMouseDragged => {
-                self.captured.contains(&window) || self.suppressed.contains(&window)
-            }
-            NSEventType::LeftMouseUp => {
-                let suppressed =
-                    self.captured.contains(&window) || self.suppressed.contains(&window);
-                self.suppressed.retain(|owner| *owner != window);
-                suppressed
-            }
-            _ => false,
-        }
-    }
-}
+#[derive(Clone, Copy)]
+pub(super) struct PhysicalPosition(pub(super) Option<(f32, f32)>);
 
-impl WindowInputInbox {
-    pub(crate) fn mailbox_mut(&self) -> RefMut<'_, WindowInputMailbox> {
-        self.0.borrow_mut()
-    }
-
-    pub(crate) fn physical_position(event: &NSEvent) -> Option<(f32, f32)> {
-        let mtm = MainThreadMarker::new()?;
-        let mut window = event.window(mtm)?;
+impl From<&NSEvent> for PhysicalPosition {
+    fn from(event: &NSEvent) -> Self {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Self(None);
+        };
+        let Some(mut window) = event.window(mtm) else {
+            return Self(None);
+        };
         let screen = window.convertPointToScreen(event.locationInWindow());
         for _ in 0..8 {
             let Some(parent) = window.parentWindow() else {
@@ -184,7 +149,9 @@ impl WindowInputInbox {
             };
             window = parent;
         }
-        let content = window.contentView()?;
+        let Some(content) = window.contentView() else {
+            return Self(None);
+        };
         let point = content.convertPoint_fromView(window.convertPointFromScreen(screen), None);
         let scale = window.backingScaleFactor();
         let x = point.x * scale;
@@ -194,56 +161,46 @@ impl WindowInputInbox {
             content.bounds().size.height - point.y
         } * scale;
         if x.is_finite() && y.is_finite() {
-            Some((x as f32, y as f32))
+            Self(Some((x as f32, y as f32)))
         } else {
-            None
+            Self(None)
         }
     }
+}
 
-    pub(crate) fn was_windowed(&self, window: Entity) -> bool {
-        self.0.borrow().windowed.contains(&window)
-    }
+#[derive(Clone, Copy)]
+pub(super) struct WindowInboxReset;
 
-    pub(crate) fn layout_inside(&self, window: Entity) -> bool {
-        self.0.borrow().layout.contains(&window)
-    }
-
-    pub(crate) fn grip_inside(&self, window: Entity, position: Vec2) -> bool {
-        self.0
-            .borrow()
-            .pane_grips
-            .iter()
-            .any(|(owner, grip)| *owner == window && NodeRect::from(grip).contains(position))
-    }
-
-    pub(crate) fn cancel_captured(&self) {
-        let mut mailbox = self.0.borrow_mut();
+impl From<(&WindowInputInbox, bool)> for WindowInboxReset {
+    fn from((inbox, deactivate): (&WindowInputInbox, bool)) -> Self {
+        let mut mailbox = inbox.0.borrow_mut();
         mailbox.pending.clear();
         mailbox.suppressed.clear();
         mailbox.reset = true;
+        if deactivate {
+            mailbox.handles.clear();
+            mailbox.deactivated = true;
+        }
+        Self
     }
+}
 
-    pub(crate) fn deactivate(&self) {
-        let mut mailbox = self.0.borrow_mut();
-        mailbox.pending.clear();
-        mailbox.handles.clear();
-        mailbox.suppressed.clear();
-        mailbox.reset = true;
-        mailbox.deactivated = true;
-    }
+#[derive(Clone, Copy)]
+pub(super) struct QueuedToken(pub(super) u64);
 
-    pub(crate) fn queue(&self, window: Entity, event: &NSEvent) -> u64 {
+impl From<(&WindowInputInbox, Entity, &NSEvent)> for QueuedToken {
+    fn from((inbox, window, event): (&WindowInputInbox, Entity, &NSEvent)) -> Self {
         if !matches!(
             event.r#type(),
             NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
         ) {
-            return 0;
+            return Self(0);
         }
         let Some(event) = (unsafe { Retained::retain(event as *const NSEvent as *mut NSEvent) })
         else {
-            return 0;
+            return Self(0);
         };
-        let mut mailbox = self.0.borrow_mut();
+        let mut mailbox = inbox.0.borrow_mut();
         mailbox.next = mailbox.next.wrapping_add(1).max(1);
         let token = mailbox.next;
         if mailbox.pending.len() == 256 {
@@ -256,14 +213,62 @@ impl WindowInputInbox {
             event: Some(event),
             live_resize: None,
         });
-        token
+        Self(token)
     }
+}
 
-    pub(crate) fn queue_resize(&self, window: Entity, active: bool) {
-        self.0.borrow_mut().extend([(window, active)]);
-    }
+#[derive(Clone, Copy)]
+pub(super) struct SuppressedInput(pub(super) bool);
 
-    pub(crate) fn suppress(&self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
-        self.0.borrow_mut().suppress(window, event, position)
+impl From<(&WindowInputInbox, Entity, &NSEvent, Option<Vec2>)> for SuppressedInput {
+    fn from(
+        (inbox, window, event, position): (&WindowInputInbox, Entity, &NSEvent, Option<Vec2>),
+    ) -> Self {
+        let mut mailbox = inbox.0.borrow_mut();
+        let suppressed = match event.r#type() {
+            NSEventType::LeftMouseDown => {
+                let drag = position.is_some_and(|position| {
+                    bool::from(vmux_browser::DragPointQuery(
+                        &mailbox.drag_regions,
+                        window,
+                        position.x,
+                        position.y,
+                    ))
+                });
+                let cursor = NSEvent::mouseLocation();
+                let edge = mailbox.resize_regions.iter().any(|(owner, frame)| {
+                    *owner == window
+                        && cursor.x >= frame.x
+                        && cursor.x <= frame.x + frame.width
+                        && cursor.y >= frame.y
+                        && cursor.y <= frame.y + frame.height
+                });
+                let pane = position.is_some_and(|position| {
+                    mailbox.pane_grips.iter().any(|(owner, grip)| {
+                        *owner == window && NodeRect::from(grip).contains(position)
+                    })
+                });
+                if drag || edge || pane {
+                    if !mailbox.suppressed.contains(&window) {
+                        mailbox.suppressed.push(window);
+                    }
+                    true
+                } else {
+                    mailbox.suppressed.retain(|owner| *owner != window);
+                    false
+                }
+            }
+            NSEventType::LeftMouseDragged => {
+                mailbox.captured.contains(&window) || mailbox.suppressed.contains(&window)
+            }
+            NSEventType::LeftMouseUp => {
+                let suppressed =
+                    mailbox.captured.contains(&window) || mailbox.suppressed.contains(&window);
+                mailbox.suppressed.retain(|owner| *owner != window);
+                suppressed
+            }
+            _ => false,
+        };
+        Self(suppressed)
     }
 }

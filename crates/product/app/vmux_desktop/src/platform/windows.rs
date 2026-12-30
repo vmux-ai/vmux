@@ -1,4 +1,5 @@
 use std::env::{self, consts};
+use std::path::Path;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -8,7 +9,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogOutcome, MessageDialogSpec};
 
-use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
+use crate::launch::{AppIdentityConfig, CefLayoutQuery, CefRuntimeLayout, DesktopRuntimeConfig};
 use crate::platform::{
     AfterPanicHook, BeforePanicHook, DesktopEnvConfig, MediaPermissionPromptOutcome,
     MediaPermissionPromptRequest, ProcessDesktopEnv, WindowAppId, WindowFocused,
@@ -46,7 +47,7 @@ impl From<()> for BeforePanicHook {
             override_id: DesktopEnvConfig::from(()).app_id,
             profile_id: None,
         };
-        let wide = identity.windows_aumid_wide();
+        let wide = Vec::<u16>::from(&identity);
         unsafe {
             let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
         }
@@ -130,7 +131,7 @@ fn configure(
         override_id: env.app_id.clone(),
         profile_id: None,
     };
-    let wide = identity.windows_aumid_wide();
+    let wide = Vec::<u16>::from(&identity);
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
@@ -142,9 +143,9 @@ fn configure(
         arch: consts::ARCH.to_string(),
         ..Default::default()
     };
-    let layout = query.resolve_windows(|path| path.is_file());
+    let layout = CefRuntimeLayout::from((&query, "windows", Path::is_file));
     let config = DesktopRuntimeConfig {
-        app_id: identity.windows_aumid(),
+        app_id: String::from(&identity),
         cef_runtime_dir: layout.runtime_dir,
         cef_subprocess_exe: layout.subprocess_exe,
         cef_library_search_paths: layout.library_search_paths,

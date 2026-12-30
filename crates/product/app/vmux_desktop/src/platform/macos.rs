@@ -23,7 +23,7 @@ use vmux_cef::prelude::HostWindow;
 use vmux_contract::overlay::PopupDismissRequest;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_flex::prelude::*;
-use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
+use vmux_input::{PointerButtons, PointerInbox, PointerUpdated, WheelInbox};
 use vmux_layout::pane::{Pane, PaneSplit};
 use vmux_layout::window::WindowHierarchy;
 use vmux_setting::{ResolvedScheme, SystemAppearance};
@@ -35,14 +35,17 @@ use crate::platform::{
 };
 
 pub use desktop::DesktopPlatformPlugin;
-use input::{InputMonitor, InputWake, PointerMonitor, WakeThrottle, WheelHistoryScroll};
+use input::{
+    HandledNativeEvent, InputMonitor, InputWake, PointerMonitor, WakeRequest, WakeThrottle,
+    WheelHistoryScroll, WheelRecorded,
+};
 #[cfg(test)]
-pub(crate) use menu::EditMenuHandles;
+pub(crate) use menu::EditMenuEnabled;
 pub(crate) use menu::MacosMenuPlugin;
 pub(crate) use surface::MacosSurfacePlugin;
 pub(crate) use url::MacosDeepLinkPlugin;
 use window::MacWindow;
-use window_input::{WindowInputInbox, WindowInputPlugin};
+use window_input::{WindowInboxReset, WindowInputInbox, WindowInputPlugin};
 
 mod desktop;
 #[cfg(feature = "native-glass")]
@@ -204,8 +207,8 @@ fn install_activation_monitor(
     let wheel = WheelHistoryScroll(wheel.clone());
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
         pointers.0.cancel();
-        windows.deactivate();
-        wheel.cancel(None);
+        let _ = WindowInboxReset::from((&windows, true));
+        let _ = WheelRecorded::from((&wheel, None));
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     });
     let token = unsafe {
@@ -229,7 +232,7 @@ fn activate_primary_window(primary_window: Query<(Entity, &Window), With<Primary
         return;
     }
     if DesktopEnvConfig::from(()).background {
-        MacWindow(window_entity).order_behind_normal();
+        let _ = bool::from(MacWindow(window_entity));
         return;
     }
     let Some(mtm) = MainThreadMarker::new() else {
@@ -390,9 +393,9 @@ fn install_input_wake_monitor(
     };
     let proxy = (**proxy).clone();
     let runtime = runtime.map(|rt| rt.clone()).unwrap_or_default();
-    let wake = WakeThrottle::spawn(&runtime, move || {
+    let wake = WakeThrottle::from((&runtime, move || {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
-    });
+    }));
     let local = InputMonitor {
         pointer: PointerMonitor(pointer_inbox.clone()),
         wheel: WheelHistoryScroll(wheel_inbox.clone()),
@@ -403,20 +406,24 @@ fn install_input_wake_monitor(
             throttle: wake.clone(),
         },
     };
-    let local_block =
-        block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent { local.local(event) });
+    let local_block = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        HandledNativeEvent::from((&local, event)).0
+    });
     let global_pointer = pointer_inbox.clone();
     let global_window_inputs = window_inputs.clone();
     let global_wake = wake.clone();
     let global_block = block2::RcBlock::new(move |event: NonNull<NSEvent>| {
         let event_type = unsafe { event.as_ref() }.r#type();
         if event_type == NSEventType::LeftMouseUp {
-            global_window_inputs.cancel_captured();
+            let _ = WindowInboxReset::from((&global_window_inputs, false));
         }
-        global_pointer
-            .0
-            .release_outside(PointerMonitor::mouse_buttons());
-        global_wake.request(InputWake::MOUSE_MOVE_WAKE_INTERVAL);
+        let pressed = NSEvent::pressedMouseButtons();
+        global_pointer.0.release_outside(PointerButtons {
+            left: pressed & 1 != 0,
+            right: pressed & (1 << 1) != 0,
+            middle: pressed & (1 << 2) != 0,
+        });
+        let _ = WakeRequest::from((&global_wake, InputWake::MOUSE_MOVE_WAKE_INTERVAL));
     });
     let mouse_mask = NSEventMask::MouseMoved
         | NSEventMask::LeftMouseDown
@@ -481,7 +488,7 @@ fn install_live_resize_monitor(
                 .0
                 .source((&*object as *const AnyObject) as isize)
         {
-            start_inputs.queue_resize(window, true);
+            start_inputs.borrow_mut().extend([(window, true)]);
         }
         let _ = start_proxy.send_event(WinitUserEvent::WakeUp);
     });
@@ -494,7 +501,7 @@ fn install_live_resize_monitor(
                 .0
                 .source((&*object as *const AnyObject) as isize)
         {
-            end_inputs.queue_resize(window, false);
+            end_inputs.borrow_mut().extend([(window, false)]);
         }
         let _ = end_proxy.send_event(WinitUserEvent::WakeUp);
     });
