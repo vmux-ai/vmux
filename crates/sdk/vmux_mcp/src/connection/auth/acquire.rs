@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{AsyncIoTask, TaskError};
@@ -230,7 +232,7 @@ fn prepare(
         if !matches!(phase.0, Phase::Prepare) {
             continue;
         }
-        if cancellation.is_some_and(|c| c.0.load(std::sync::atomic::Ordering::Acquire)) {
+        if cancellation.is_some_and(|c| c.0.load(Ordering::Acquire)) {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),
                 PhaseState(Phase::Complete),

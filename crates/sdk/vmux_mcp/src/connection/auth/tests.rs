@@ -1,11 +1,17 @@
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, mpsc};
+use std::task::Wake;
+use std::thread;
 use std::time::Duration;
 
 use super::*;
 use bevy_tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_profile::mcp_credentials::McpCredentialAccess;
+use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use vmux_tool::io::ObservationIoPlugin;
 
 #[test]
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
@@ -23,7 +29,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
     let port = listener.local_addr().unwrap().port();
     let base = format!("http://127.0.0.1:{port}");
     let server_base = base.clone();
-    let server_thread = std::thread::spawn(move || {
+    let server_thread = thread::spawn(move || {
         for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(&mut stream);
@@ -56,10 +62,10 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
     let http = Http(client);
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -106,7 +112,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
             Instant::now() < deadline,
             "UI OAuth discovery did not finish"
         );
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     let discovered = app.world().get::<AuthorizationServer>(operation).unwrap();
     assert_eq!(
@@ -117,16 +123,16 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
     server_thread.join().unwrap();
 }
 
-struct CompletionWake(std::sync::mpsc::Sender<()>);
+struct CompletionWake(mpsc::Sender<()>);
 
 impl CompletionWake {
     fn install(self, app: &mut App) {
-        app.insert_resource(vmux_ecs::JobWake(std::sync::Arc::new(self).into()));
+        app.insert_resource(vmux_ecs::JobWake(Arc::new(self).into()));
     }
 }
 
-impl std::task::Wake for CompletionWake {
-    fn wake(self: std::sync::Arc<Self>) {
+impl Wake for CompletionWake {
+    fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }
 }
@@ -134,18 +140,18 @@ impl std::task::Wake for CompletionWake {
 #[test]
 fn pending_io_wakes_the_reactive_host_before_the_next_input() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
-    let (notify, notified) = std::sync::mpsc::channel();
+    let (notify, notified) = mpsc::channel();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
     CompletionWake(notify).install(&mut app);
-    let (release, wait) = std::sync::mpsc::channel();
+    let (release, wait) = mpsc::channel();
     let operation = app
         .world_mut()
         .spawn(AsyncIoTask::spawn(async move {
@@ -175,10 +181,10 @@ fn pending_io_wakes_the_reactive_host_before_the_next_input() {
 fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -258,16 +264,16 @@ fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() 
 fn retained_credentials_do_not_replace_the_profile_during_commit() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
     let credentials = McpCredentials {
         access: McpCredentialAccess::default(),
-        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+        storage: McpCredentialStorage::at(
             vmux_profile::Profile::named("native-commit-contract"),
             vmux_profile::Paths::current(),
         ),
@@ -345,10 +351,10 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
         .to_string();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -387,8 +393,8 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
         ))
         .id();
     app.update();
-    let sender = std::thread::spawn(move || {
-        let mut stream = std::net::TcpStream::connect(address).unwrap();
+    let sender = thread::spawn(move || {
+        let mut stream = TcpStream::connect(address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
@@ -403,7 +409,7 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
     while app.world().get::<Active>(operation).is_some() {
         app.update();
         assert!(Instant::now() < deadline, "OAuth denial did not drain");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(sender.join().unwrap().starts_with("HTTP/1.1 400"));
     assert_eq!(
@@ -426,10 +432,10 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
     let transaction = future::block_on(access.transaction()).unwrap();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -447,7 +453,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
             ..Default::default()
         })
         .id();
-    let (release, wait) = std::sync::mpsc::channel();
+    let (release, wait) = mpsc::channel();
     let operation = app
         .world_mut()
         .spawn((
@@ -498,7 +504,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
             Instant::now() < deadline,
             "credential lease or accepted IO did not retire"
         );
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(app.world().get::<CredentialLease>(operation).is_none());
     assert!(app.world().get::<OperationRetained>(operation).is_none());
@@ -518,10 +524,10 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
 fn missing_native_issuer_refuses_authentication_before_http_registration() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -602,20 +608,17 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     let store_lease = future::block_on(store.execution.lease_async());
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
     let profile = vmux_profile::Profile::named("native-auth-contract");
     let credentials = McpCredentials {
         access: access.clone(),
-        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
-            profile,
-            vmux_profile::Paths::current(),
-        ),
+        storage: McpCredentialStorage::at(profile, vmux_profile::Paths::current()),
     };
     let owner = app.world_mut().spawn_empty().id();
     let server = app
@@ -677,7 +680,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     while app.world().get::<Active>(operation).is_some() {
         app.update();
         assert!(Instant::now() < deadline, "manifest rollback did not drain");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
         crate::ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
@@ -701,10 +704,10 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
     ));
@@ -714,7 +717,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     let profile = vmux_profile::Profile::named("cancel-acquire-contract");
     let credentials = McpCredentials {
         access: access.clone(),
-        storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+        storage: McpCredentialStorage::at(
             profile.clone(),
             vmux_profile::Paths::at(profile, temp.path().join("profiles")),
         ),
@@ -729,7 +732,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
             ..Default::default()
         })
         .id();
-    let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let cancelled = Arc::new(AtomicBool::new(true));
     let operation = app
         .world_mut()
         .spawn((

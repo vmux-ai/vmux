@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
+use std::ops::Not;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::Waker;
 
 use bevy_ecs::prelude::Component;
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -14,7 +17,7 @@ pub struct DotfilesManifest {
     pub packages: Vec<String>,
 }
 
-impl std::ops::Not for &DotfilesManifest {
+impl Not for &DotfilesManifest {
     type Output = bool;
 
     fn not(self) -> Self::Output {
@@ -65,8 +68,8 @@ impl fmt::Display for ToolsManifestError {
     }
 }
 
-impl std::error::Error for ToolsManifestError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for ToolsManifestError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Migration(error) => Some(error),
             _ => None,
@@ -163,11 +166,11 @@ impl TryFrom<&ToolsManifest> for String {
         let mut manifest = manifest.clone();
         let () = (&mut manifest).into();
         manifest.version = ToolsManifest::VERSION;
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         let mut source =
-            ron::ser::to_string_pretty(&manifest, pretty).map_err(|error| error.to_string())?;
+            ser::to_string_pretty(&manifest, pretty).map_err(|error| error.to_string())?;
         source.push('\n');
         Ok(source)
     }
@@ -376,15 +379,19 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{self, SyncSender};
+    use std::task::Wake;
+    use std::time::Duration;
+
     use super::*;
 
     struct Notify {
         execution: Weak<Execution>,
-        sender: std::sync::mpsc::SyncSender<bool>,
+        sender: SyncSender<bool>,
     }
 
     impl Notify {
-        fn waker(store: &Store, sender: std::sync::mpsc::SyncSender<bool>) -> Waker {
+        fn waker(store: &Store, sender: SyncSender<bool>) -> Waker {
             Waker::from(Arc::new(Self {
                 execution: Arc::downgrade(&store.execution.0),
                 sender,
@@ -392,7 +399,7 @@ mod tests {
         }
     }
 
-    impl std::task::Wake for Notify {
+    impl Wake for Notify {
         fn wake(self: Arc<Self>) {
             let available = self
                 .execution
@@ -408,16 +415,12 @@ mod tests {
         let store = Store::new(root.path(), root.path());
         let other = Store::new(root.path(), root.path());
         let lease = store.execution.lease().unwrap();
-        let (sender, receiver) = std::sync::mpsc::sync_channel(8);
+        let (sender, receiver) = mpsc::sync_channel(8);
         let waker = Notify::waker(&other, sender);
         other.execution.bind_waker(waker.clone());
         assert!(receiver.try_recv().is_err());
         drop(lease);
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_secs(2))
-                .unwrap()
-        );
+        assert!(receiver.recv_timeout(Duration::from_secs(2)).unwrap());
         other.execution.bind_waker(waker);
         assert!(receiver.try_recv().is_err());
     }
@@ -427,13 +430,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = Store::new(root.path(), root.path());
         drop(store.execution.lease().unwrap());
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        let (sender, receiver) = mpsc::sync_channel(1);
         store.execution.bind_waker(Notify::waker(&store, sender));
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_secs(2))
-                .unwrap()
-        );
+        assert!(receiver.recv_timeout(Duration::from_secs(2)).unwrap());
     }
 
     #[test]
@@ -443,28 +442,22 @@ mod tests {
         let other = Store::new(root.path(), root.path());
         let held = store.execution.lease().unwrap();
         let pool = bevy_tasks::TaskPoolBuilder::new().num_threads(1).build();
-        let (started_tx, started_rx) = std::sync::mpsc::sync_channel(1);
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let waiting = pool.spawn(async move {
             started_tx.send(()).unwrap();
             let _lease = other.execution.lease_async().await;
             ready_tx.send(()).unwrap();
         });
-        started_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
-        let (progress_tx, progress_rx) = std::sync::mpsc::sync_channel(1);
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        let (progress_tx, progress_rx) = mpsc::sync_channel(1);
         let progress = pool.spawn(async move {
             progress_tx.send(()).unwrap();
         });
-        progress_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        progress_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(ready_rx.try_recv().is_err());
         drop(held);
-        ready_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         drop((waiting, progress));
     }
 }

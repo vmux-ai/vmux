@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
+use std::mem;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -82,7 +83,7 @@ impl Receipt {
     fn cleanup_private(&self) -> Result<(), String> {
         let mut pending = {
             let mut queue = self.private.lock().map_err(|error| error.to_string())?;
-            std::mem::take(&mut *queue)
+            mem::take(&mut *queue)
         };
         while let Some(directory) = pending.pop() {
             if let Err(error) = <()>::try_from(&directory) {

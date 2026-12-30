@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::slice;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
@@ -89,7 +90,7 @@ fn append(
     for message in &request.messages {
         state
             .p1()
-            .append(&mut index, &request.session, std::slice::from_ref(message));
+            .append(&mut index, &request.session, slice::from_ref(message));
     }
 }
 

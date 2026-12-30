@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
@@ -13,6 +14,7 @@ use vmux_job::{
     WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
+use vmux_tool::storage::LegacyToolsMigration;
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
 use super::{LayerKind, MCP_FILE_LIMIT, ResolvedServers, Stage};
@@ -99,7 +101,7 @@ fn submit_workspace_root(
                 let result = if cancel.is_canceled() {
                     Err("workspace root lookup canceled".into())
                 } else {
-                    let diagnostic = vmux_tool::storage::LegacyToolsMigration(&job.config_dir)
+                    let diagnostic = LegacyToolsMigration(&job.config_dir)
                         .migrate()
                         .err()
                         .map(|error| error.to_string());
@@ -324,7 +326,7 @@ fn collect(
                 (None, None) => None,
             };
             if let Some(bytes) = bytes {
-                match std::str::from_utf8(bytes) {
+                match str::from_utf8(bytes) {
                     Ok(text) => match read.kind {
                         LayerKind::Trust => match TrustStore::parse(text) {
                             Ok(store) => input.trust = store,

@@ -10,7 +10,7 @@ use vmux_tool::state::{
     ToolsRefreshRequest, ToolsSelectRequest, ToolsSnapshot, ToolsUiState, ToolsView,
     ToolsViewModeRequest,
 };
-use vmux_tool::tool_inventory::{Registry, Sequence};
+use vmux_tool::tool_inventory::{RefreshRequest, Registry, Sequence};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -138,7 +138,7 @@ fn ready(
         commands.entity(entity).insert(state);
     }
     if let Some(registry) = refresh {
-        commands.trigger(vmux_tool::tool_inventory::RefreshRequest {
+        commands.trigger(RefreshRequest {
             entity: registry,
             refresh_catalogs: false,
         });
@@ -271,7 +271,7 @@ fn refresh(
         state.revision = state.revision.wrapping_add(1).max(1);
         commands.entity(trigger.event_target()).insert(state);
     }
-    commands.trigger(vmux_tool::tool_inventory::RefreshRequest {
+    commands.trigger(RefreshRequest {
         entity: registry,
         refresh_catalogs: trigger.event().payload.refresh,
     });

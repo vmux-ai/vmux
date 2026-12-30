@@ -163,26 +163,29 @@ impl From<ServerResponder<'_>> for () {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, mpsc};
+    use std::task::Wake;
+    use std::time::Duration;
+
+    use serde_json::json;
+    use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
     use super::*;
-    use serde_json::json;
-    use std::path::{Path, PathBuf};
 
     struct Harness {
         reader: Reader,
         diagnostics: crate::DiagnosticsInbox,
         sent: crossbeam_channel::Receiver<Value>,
-        apply_edits: vmux_ecs::channel::AsyncChannel<ApplyEditInput>,
-        logs: vmux_ecs::channel::AsyncChannel<ServerLogInput>,
+        apply_edits: AsyncChannel<ApplyEditInput>,
+        logs: AsyncChannel<ServerLogInput>,
     }
 
     impl Harness {
         fn start() -> Self {
             let (outgoing, sent) = crossbeam_channel::unbounded();
-            let (apply_edit_tx, apply_edits) =
-                vmux_ecs::channel::ChannelSender::<ApplyEditInput>::unbounded();
-            let (log_tx, logs) = vmux_ecs::channel::ChannelSender::<ServerLogInput>::unbounded();
+            let (apply_edit_tx, apply_edits) = ChannelSender::<ApplyEditInput>::unbounded();
+            let (log_tx, logs) = ChannelSender::<ServerLogInput>::unbounded();
             let (diagnostics, inbox) = DiagnosticsSender::channel();
             let reader = Reader::from((
                 PendingReplies::default(),
@@ -224,7 +227,7 @@ mod tests {
             response: crossbeam_channel::Receiver<Value>,
             delivered: mpsc::Sender<Value>,
         ) -> Self {
-            self.reader.wake = Some(Waker::from(std::sync::Arc::new(ResponseWake {
+            self.reader.wake = Some(Waker::from(Arc::new(ResponseWake {
                 response,
                 delivered,
             })));
@@ -237,8 +240,8 @@ mod tests {
         delivered: mpsc::Sender<Value>,
     }
 
-    impl std::task::Wake for ResponseWake {
-        fn wake(self: std::sync::Arc<Self>) {
+    impl Wake for ResponseWake {
+        fn wake(self: Arc<Self>) {
             self.delivered
                 .send(
                     self.response
@@ -301,7 +304,7 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         h.reader.pending.lock().unwrap().insert(7, tx);
         h.dispatch(json!({"jsonrpc": "2.0", "id": 7, "result": {}}));
-        let got = rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let got = rx.recv_timeout(Duration::from_secs(1)).unwrap();
         assert_eq!(got["id"], 7);
         assert!(
             h.reader.pending.lock().unwrap().is_empty(),

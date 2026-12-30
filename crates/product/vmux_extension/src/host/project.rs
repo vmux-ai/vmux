@@ -299,7 +299,7 @@ mod tests {
     use super::*;
     use crate::host::bridge::BridgeAuthorization;
     use crate::host::manager_page::popup;
-    use crate::host::method::{ExtensionCall, ExtensionResponse};
+    use crate::host::method::{ExtensionCall, ExtensionMethodRuntimePlugin, ExtensionResponse};
     use crate::host::tabs::ExtensionTabsPlugin;
     use crate::host::windows::{CloseExtensionWindowRequest, ExtensionWindowsPlugin};
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
@@ -378,7 +378,7 @@ mod tests {
             format!("chrome-extension://{id}/popup/index.html?singleActionPopout=fido#/fido2");
         let mut app = App::new();
         app.add_plugins((
-            crate::host::method::ExtensionMethodRuntimePlugin,
+            ExtensionMethodRuntimePlugin,
             ExtensionProjectPlugin,
             ExtensionTabsPlugin,
             ExtensionWindowsPlugin,

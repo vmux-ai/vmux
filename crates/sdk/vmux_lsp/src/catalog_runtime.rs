@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -278,7 +279,7 @@ fn cached(
             _ => None,
         };
         if let Some(bytes) = bytes
-            && std::str::from_utf8(bytes)
+            && str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
@@ -415,7 +416,7 @@ fn decoded(
             _ => None,
         };
         if let Some(bytes) = bytes
-            && std::str::from_utf8(bytes)
+            && str::from_utf8(bytes)
                 .ok()
                 .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
@@ -469,7 +470,7 @@ fn publish(
             continue;
         }
         if let Some(bytes) = &received.0 {
-            let Ok(text) = std::str::from_utf8(bytes) else {
+            let Ok(text) = str::from_utf8(bytes) else {
                 continue;
             };
             let Ok(loaded) = crate::catalog::PackageCatalog(text).parse() else {
@@ -509,14 +510,18 @@ mod tests {
     use super::*;
     use bevy_app::prelude::{App, Plugin};
     use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, With};
+    use std::fs;
+    use std::thread;
     use std::time::{Duration, Instant};
+    use vmux_os::installer::http::ArtifactHttpPlugin;
     use vmux_profile::Profile;
+    use vmux_tool::io::ObservationIoPlugin;
 
     struct OfflineFixturePlugin;
 
     impl Plugin for OfflineFixturePlugin {
         fn build(&self, app: &mut App) {
-            app.add_plugins(vmux_os::installer::http::ArtifactHttpPlugin)
+            app.add_plugins(ArtifactHttpPlugin)
                 .add_observer(refuse_network);
         }
     }
@@ -541,12 +546,12 @@ mod tests {
             let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
             let cache = paths.lsp().join("registries/registry.json");
             let bytes = br#"[{"name":"server","description":"Cached server","source":{"id":"pkg:npm/server@1.2.3"}}]"#.to_vec();
-            std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
-            std::fs::write(&cache, &bytes).unwrap();
+            fs::create_dir_all(cache.parent().unwrap()).unwrap();
+            fs::write(&cache, &bytes).unwrap();
             let mut app = App::new();
             app.add_plugins((
                 vmux_job::JobsPlugin,
-                vmux_tool::io::ObservationIoPlugin,
+                ObservationIoPlugin,
                 CatalogRuntimePlugin,
                 OfflineFixturePlugin,
             ));
@@ -576,7 +581,7 @@ mod tests {
                     return entity;
                 }
                 assert!(Instant::now() < deadline, "cached catalog did not publish");
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
         }
     }
@@ -594,7 +599,7 @@ mod tests {
         assert_eq!(packages[0].0.name.as_ref(), "server");
         assert_eq!(packages[0].0.source_id, "pkg:npm/server@1.2.3");
         assert_eq!(packages[0].1.parent(), catalog);
-        assert_eq!(std::fs::read(&fixture.cache).unwrap(), fixture.bytes);
+        assert_eq!(fs::read(&fixture.cache).unwrap(), fixture.bytes);
     }
 
     #[test]
@@ -616,7 +621,7 @@ mod tests {
                 break;
             }
             assert!(Instant::now() < deadline, "failed refresh did not settle");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         let world = fixture.app.world_mut();
         let after = world
@@ -624,7 +629,7 @@ mod tests {
             .iter(world)
             .collect::<Vec<_>>();
         assert_eq!(after, before);
-        assert_eq!(std::fs::read(&fixture.cache).unwrap(), fixture.bytes);
+        assert_eq!(fs::read(&fixture.cache).unwrap(), fixture.bytes);
         assert!(world.get::<Catalog>(catalog).unwrap().ready);
     }
 }

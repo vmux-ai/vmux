@@ -471,6 +471,8 @@ fn cancel_vault_rename(trigger: On<CancelVaultRename>, mut commands: Commands) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -504,8 +506,8 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
         let new = root.join("renamed.md");
-        std::fs::write(&old, "# Alpha\n").unwrap();
-        std::fs::write(root.join("source.md"), "See [[Alpha|the note]].\n").unwrap();
+        fs::write(&old, "# Alpha\n").unwrap();
+        fs::write(root.join("source.md"), "See [[Alpha|the note]].\n").unwrap();
 
         let mut app = App::new();
         app.add_plugins((
@@ -528,14 +530,14 @@ mod tests {
         while app.world().resource::<BridgeResults>().prepared.is_empty() {
             assert!(Instant::now() < deadline, "prepare timed out");
             app.update();
-            std::thread::yield_now();
+            thread::yield_now();
         }
         assert_eq!(
             app.world().resource::<BridgeResults>().prepared,
             vec![Ok(())]
         );
 
-        std::fs::rename(&old, &new).unwrap();
+        fs::rename(&old, &new).unwrap();
         app.world_mut().trigger(ApplyVaultRename {
             entity: op,
             old,
@@ -545,14 +547,14 @@ mod tests {
         while app.world().resource::<BridgeResults>().completed.is_empty() {
             assert!(Instant::now() < deadline, "apply timed out");
             app.update();
-            std::thread::yield_now();
+            thread::yield_now();
         }
         assert_eq!(
             app.world().resource::<BridgeResults>().completed,
             vec![Ok(())]
         );
         assert_eq!(
-            std::fs::read_to_string(root.join("source.md")).unwrap(),
+            fs::read_to_string(root.join("source.md")).unwrap(),
             "See [[renamed|the note]].\n"
         );
     }
@@ -562,7 +564,7 @@ mod tests {
         let dir = vmux_test::TempDir::new("vmux-knowledge-bridge-complete").unwrap();
         let root = dir.path().canonicalize().unwrap();
         let note = root.join("roadmap.md");
-        std::fs::write(&note, "# Roadmap\n").unwrap();
+        fs::write(&note, "# Roadmap\n").unwrap();
 
         let mut app = App::new();
         app.add_plugins((

@@ -198,6 +198,8 @@ fn spawn_bridge_pages(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::host::bridge::{
         BridgeAuthorization, BridgeRegistration, ExtensionBridgePlugin, ExtensionBridgeServer,
@@ -209,6 +211,7 @@ mod tests {
     use vmux_cef::prelude::{
         PrivatePreloadScripts, WebviewMaxFrameRate, WebviewSize, WebviewSource,
     };
+    use vmux_contract::layout::surface::Browser;
 
     #[test]
     fn spawns_bridge_for_separately_owned_runtime_and_server() {
@@ -216,7 +219,7 @@ mod tests {
         let mut app = App::new();
         let runtime = PreparedRuntime {
             extension_id: extension_id.into(),
-            dir: std::path::PathBuf::from("runtime"),
+            dir: PathBuf::from("runtime"),
             runtime_hash: "runtime-hash".into(),
             source_hash: "source-hash".into(),
             permissions: Vec::new(),
@@ -285,11 +288,7 @@ mod tests {
         assert_eq!(size.0, Vec2::ONE);
         assert_eq!(frame_rate.0, 1);
         assert_eq!(*visibility, Visibility::Hidden);
-        assert!(
-            app.world()
-                .get::<vmux_contract::layout::surface::Browser>(entity)
-                .is_none()
-        );
+        assert!(app.world().get::<Browser>(entity).is_none());
         assert!(app.world().get::<InfrastructureWebview>(entity).is_some());
         assert_eq!(
             app.world_mut()
@@ -324,7 +323,7 @@ mod tests {
         let mut app = App::new();
         let runtime = PreparedRuntime {
             extension_id: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),
-            dir: std::path::PathBuf::from("runtime"),
+            dir: PathBuf::from("runtime"),
             runtime_hash: "runtime-hash".into(),
             source_hash: "source-hash".into(),
             permissions: Vec::new(),

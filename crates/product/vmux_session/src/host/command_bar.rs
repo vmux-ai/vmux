@@ -519,6 +519,7 @@ impl From<SessionWhen<'_>> for String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::command_bar::OpenId;
 
     struct ResumePicker {
         app: App,
@@ -553,8 +554,10 @@ mod tests {
                     });
                 }
             }
-            picker.app.world_mut().trigger(
-                UiStateWrite::<vmux_api::command_bar::CommandBarUiState>::from_event(
+            picker
+                .app
+                .world_mut()
+                .trigger(UiStateWrite::<CommandBarUiState>::from_event(
                     picker.view,
                     &ResumableSessions {
                         request_id: 1,
@@ -562,8 +565,7 @@ mod tests {
                         sessions,
                         ..Default::default()
                     },
-                ),
-            );
+                ));
             picker.app.update();
             picker
         }
@@ -571,7 +573,7 @@ mod tests {
         fn query(&mut self, query: &str) {
             self.app.world_mut().trigger(CommandBarQueryChanged {
                 target: self.view,
-                open_id: vmux_api::command_bar::OpenId(1),
+                open_id: OpenId(1),
                 query: query.to_string(),
                 start: true,
                 open: None,

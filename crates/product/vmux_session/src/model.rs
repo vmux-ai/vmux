@@ -112,7 +112,7 @@ impl Plugin for EntityPlugin {
                 track_canonicalization_removals,
                 track_canonicalization_changes,
                 canonicalize_provider_sessions,
-                bevy_ecs::schedule::ApplyDeferred,
+                ApplyDeferred,
             )
                 .chain()
                 .in_set(CanonicalizeSet),

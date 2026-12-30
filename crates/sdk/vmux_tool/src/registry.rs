@@ -1,10 +1,13 @@
+use std::error::Error;
 use std::fmt;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use vmux_api::protocol::{AgentCommandTool, AgentRequest};
 use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder, ToolCallSet};
@@ -27,15 +30,9 @@ impl Plugin for ToolRegistryPlugin {
                 .chain(),
         )
         .add_systems(Startup, spawn.in_set(ToolStartupRegistrySet))
-        .add_systems(
-            Startup,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolStartupRegistryFlushSet),
-        )
+        .add_systems(Startup, ApplyDeferred.in_set(ToolStartupRegistryFlushSet))
         .add_systems(Startup, register.in_set(ToolStartupManifestSet))
-        .add_systems(
-            Startup,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolStartupManifestFlushSet),
-        )
+        .add_systems(Startup, ApplyDeferred.in_set(ToolStartupManifestFlushSet))
         .configure_sets(
             Update,
             (
@@ -58,19 +55,10 @@ impl Plugin for ToolRegistryPlugin {
             ),
         )
         .add_systems(Update, (catalogs, invocations).in_set(ToolResolveSet))
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolResolveFlush),
-        )
+        .add_systems(Update, ApplyDeferred.in_set(ToolResolveFlush))
         .add_systems(Update, parse.in_set(ToolRequestSet))
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolRequestFlush),
-        )
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(DispatchFlush),
-        );
+        .add_systems(Update, ApplyDeferred.in_set(ToolRequestFlush))
+        .add_systems(Update, ApplyDeferred.in_set(DispatchFlush));
     }
 }
 
@@ -100,7 +88,7 @@ impl<T: Input> From<PhantomData<fn() -> T>> for InputRegistration {
     }
 }
 
-pub trait Input: Component + serde::de::DeserializeOwned {
+pub trait Input: Component + DeserializeOwned {
     const NAME: &'static str;
 }
 
@@ -406,7 +394,7 @@ impl fmt::Display for ToolRegistryError {
     }
 }
 
-impl std::error::Error for ToolRegistryError {}
+impl Error for ToolRegistryError {}
 
 impl Definition {
     pub fn merge_commands(

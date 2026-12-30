@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::Path;
 
 use crate::uri::FilePath;
@@ -88,8 +89,8 @@ pub enum PlanRefusal {
     OutsideWorkspace,
 }
 
-impl std::fmt::Display for PlanRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for PlanRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ResourceOperation => f.write_str("resource operations are not supported"),
             Self::UnsupportedUri => f.write_str("only file:// documents can be edited"),
@@ -100,6 +101,8 @@ impl std::fmt::Display for PlanRefusal {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     impl WorkspaceEditPlan {
@@ -121,8 +124,8 @@ mod tests {
         #[allow(clippy::mutable_key_type)]
         fn changes(
             entries: Vec<(&Path, &str)>,
-        ) -> std::collections::HashMap<lsp_types::Uri, Vec<lsp_types::TextEdit>> {
-            let mut changes = std::collections::HashMap::new();
+        ) -> HashMap<lsp_types::Uri, Vec<lsp_types::TextEdit>> {
+            let mut changes = HashMap::new();
             for (path, text) in entries {
                 changes.insert(Self::uri(path), vec![Self::edit(text)]);
             }

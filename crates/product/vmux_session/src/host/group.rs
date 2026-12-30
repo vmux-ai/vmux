@@ -1,4 +1,4 @@
-use std::iter;
+use std::{iter, mem};
 
 use vmux_api::chat::{ChatBlock, ChatItem, ChatTurn};
 use vmux_api::prompt_media::ChatAttachment;
@@ -7,7 +7,7 @@ use vmux_api::protocol::AgentAttachment;
 use vmux_api::protocol::AgentPromptEnvelope;
 #[cfg(test)]
 use vmux_api::session::SubagentBlock;
-use vmux_api::session::{AssistantBlock, Message};
+use vmux_api::session::{AssistantBlock, EventId, Message};
 
 pub(super) struct ChatItemPage {
     pub items: Vec<ChatItem>,
@@ -22,7 +22,7 @@ pub(super) struct ChatMessages<'a> {
     message_times: &'a [u64],
     durations: &'a [u32],
     running: bool,
-    event_ids: &'a [vmux_api::session::EventId],
+    event_ids: &'a [EventId],
 }
 
 impl<'a> ChatMessages<'a> {
@@ -43,7 +43,7 @@ impl<'a> ChatMessages<'a> {
         }
     }
 
-    pub(super) fn with_event_ids(mut self, event_ids: &'a [vmux_api::session::EventId]) -> Self {
+    pub(super) fn with_event_ids(mut self, event_ids: &'a [EventId]) -> Self {
         self.event_ids = event_ids;
         self
     }
@@ -179,7 +179,7 @@ impl From<(&ChatMessages<'_>, PageRange)> for ChatItemPage {
                     let event_id = index
                         .checked_sub(messages.imported.len())
                         .and_then(|index| messages.event_ids.get(index))
-                        .map(vmux_api::session::EventId::as_str)
+                        .map(EventId::as_str)
                         .unwrap_or_default();
                     (message, created_at_ms, event_id)
                 }),
@@ -365,7 +365,7 @@ impl<'b> Extend<(&'b [AssistantBlock], &'b str)> for PageBuilder<'_> {
                             if let Some((attempt, total)) = reconnect {
                                 if !prose.trim().is_empty() {
                                     turn.blocks.push(ChatBlock::Text(
-                                        std::mem::take(&mut prose).trim().to_string(),
+                                        mem::take(&mut prose).trim().to_string(),
                                     ));
                                 } else {
                                     prose.clear();

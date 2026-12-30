@@ -1,7 +1,10 @@
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::TimePlugin;
+use vmux_api::session::AssistantBlock;
 use vmux_ecs::page::PageReady;
+
+use crate::host::handoff::HandoffEventBatch;
 
 #[derive(Resource, Default)]
 struct Published(crate::state::ChatUiState);
@@ -38,11 +41,8 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffEventBatch::from((
-        session,
-        vec![vmux_api::session::Message::user("retained history")],
-    ))
-    .0
+    for event in
+        HandoffEventBatch::from((session, vec![SessionMessage::user("retained history")])).0
     {
         app.world_mut().spawn(event);
     }
@@ -162,13 +162,10 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
 }
 
 #[derive(Resource, Default)]
-struct Opened(Vec<vmux_api::command_bar::OpenRequest>);
+struct Opened(Vec<OpenRequest>);
 
 impl Opened {
-    fn record(
-        event: On<vmux_ecs::UiEvent<vmux_api::command_bar::OpenRequest>>,
-        mut opened: ResMut<Self>,
-    ) {
+    fn record(event: On<vmux_ecs::UiEvent<OpenRequest>>, mut opened: ResMut<Self>) {
         opened.0.push(event.payload.clone());
     }
 }
@@ -293,10 +290,10 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffEventBatch::from((
+    for event in HandoffEventBatch::from((
         session,
         (0..40)
-            .map(|index| vmux_api::session::Message::user(format!("message {index}")))
+            .map(|index| SessionMessage::user(format!("message {index}")))
             .collect(),
     ))
     .0
@@ -328,11 +325,9 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
         .add_observer(Published::record);
     let mut messages = Vec::new();
     for index in 0..80 {
-        messages.push(vmux_api::session::Message::user(format!("message {index}")));
-        messages.push(vmux_api::session::Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::Text(format!(
-                "response {index}"
-            ))],
+        messages.push(SessionMessage::user(format!("message {index}")));
+        messages.push(SessionMessage::Assistant {
+            blocks: vec![AssistantBlock::Text(format!("response {index}"))],
         });
     }
     let session = app
@@ -352,7 +347,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffEventBatch::from((session, messages)).0 {
+    for event in HandoffEventBatch::from((session, messages)).0 {
         app.world_mut().spawn(event);
     }
     let stack = app.world_mut().spawn_empty().id();
@@ -523,10 +518,10 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffEventBatch::from((
+    for event in HandoffEventBatch::from((
         session,
         (0..40)
-            .map(|index| vmux_api::session::Message::user(format!("message {index}")))
+            .map(|index| SessionMessage::user(format!("message {index}")))
             .collect(),
     ))
     .0
@@ -586,7 +581,7 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
 
 #[test]
 fn streaming_snapshots_wait_for_frame_interval() {
-    let wait = Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1));
+    let wait = Some(PushState::STREAM_INTERVAL - Duration::from_millis(1));
     assert!(!bool::from(super::PushSchedule {
         streaming: true,
         urgent: false,
@@ -601,7 +596,7 @@ fn streaming_snapshots_wait_for_frame_interval() {
 
 #[test]
 fn state_changes_and_completed_turns_push_immediately() {
-    let zero = Some(std::time::Duration::ZERO);
+    let zero = Some(Duration::ZERO);
     assert!(bool::from(super::PushSchedule {
         streaming: true,
         urgent: true,
@@ -624,9 +619,9 @@ fn snapshot_reports_grouped_imported_item_boundary() {
         first_prompt: None,
     };
     let imported_messages = vec![
-        vmux_api::session::Message::user("one"),
-        vmux_api::session::Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::ToolUse {
+        SessionMessage::user("one"),
+        SessionMessage::Assistant {
+            blocks: vec![AssistantBlock::ToolUse {
                 call_id: "call-1".into(),
                 name: "run".into(),
                 args: "{}".into(),
@@ -635,7 +630,7 @@ fn snapshot_reports_grouped_imported_item_boundary() {
                 kind: None,
             }],
         },
-        vmux_api::session::Message::ToolResult {
+        SessionMessage::ToolResult {
             call_id: "call-1".into(),
             content: "two".into(),
             is_error: false,
@@ -904,7 +899,7 @@ fn session_without_open_view_does_not_schedule_stream_flush_deadline() {
     assert!(app.world().get::<PushState>(session).unwrap().pending);
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());
     let clock = app.world().resource::<Clock>();
-    let deadline = Deadline::<StreamFlush>::after(clock, std::time::Duration::from_millis(25));
+    let deadline = Deadline::<StreamFlush>::after(clock, Duration::from_millis(25));
     app.world_mut().entity_mut(session).insert(deadline);
     app.update();
     assert!(app.world().get::<Deadline<StreamFlush>>(session).is_none());

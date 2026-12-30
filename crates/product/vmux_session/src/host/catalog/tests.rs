@@ -1,6 +1,9 @@
 use super::*;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::page::HostsPage;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{EntityTarget, PageTransition};
+use vmux_manifest::command::CommandBarWorkDirectory;
 use vmux_session::{AgentId, ProviderSessionId, Session};
 use vmux_test::{Driver, TempDir, TestCorePlugins};
 
@@ -35,7 +38,7 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
     let mut app = App::new();
     app.add_plugins((
         TestCorePlugins,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
         crate::SessionHostPlugin,
         CatalogPlugin,
@@ -122,7 +125,7 @@ fn create_requests_a_session_and_opens_its_canonical_route() {
         .world_mut()
         .spawn((ChildOf(stack), SessionManagerView))
         .id();
-    let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let cwd = env::current_dir().unwrap().canonicalize().unwrap();
 
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page: webview,
@@ -192,7 +195,7 @@ fn session_view_cannot_create_sessions() {
 fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         crate::DomainPlugin,
         CatalogPlugin,
@@ -287,7 +290,7 @@ fn manager_creation_uses_the_requested_agent() {
             },
         ))
         .id();
-    let cwd = std::env::current_dir().unwrap();
+    let cwd = env::current_dir().unwrap();
 
     app.world_mut().trigger(vmux_ecs::UiEvent {
         page: webview,
@@ -310,9 +313,9 @@ fn manager_creation_uses_the_requested_agent() {
 fn page_ready_limits_full_catalog_to_manager_views() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -348,9 +351,9 @@ fn page_ready_limits_full_catalog_to_manager_views() {
 fn transitioning_manager_route_gains_ownership_before_activation() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -365,7 +368,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
                 ..Default::default()
             },
             EntityTarget::<Session>::new(session),
-            vmux_manifest::command::CommandBarWorkDirectory("/tmp/project".into()),
+            CommandBarWorkDirectory("/tmp/project".into()),
         ))
         .id();
     let webview = app
@@ -385,11 +388,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
 
     assert!(app.world().entity(webview).contains::<SessionManagerView>());
     assert!(app.world().get::<EntityTarget<Session>>(stack).is_none());
-    assert!(
-        app.world()
-            .get::<vmux_manifest::command::CommandBarWorkDirectory>(stack)
-            .is_none()
-    );
+    assert!(app.world().get::<CommandBarWorkDirectory>(stack).is_none());
 
     app.world_mut().entity_mut(webview).insert(PageMetadata {
         url: Route::Session(SessionId("session-1".into())).url("vmux"),
@@ -407,9 +406,9 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
 fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -452,9 +451,9 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
 fn hidden_prewarm_manager_route_stays_unclaimed() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_manifest::RegistryPlugin,
         vmux_ecs::OperationPlugin,
         crate::SessionHostPlugin,
@@ -551,7 +550,7 @@ fn explicit_scope_projection_excludes_unrelated_sessions() {
 
 #[test]
 fn directory_picker_starts_at_the_nearest_existing_directory() {
-    let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let cwd = env::current_dir().unwrap().canonicalize().unwrap();
     let missing = cwd.join("missing/session/project");
     let requested = missing.to_string_lossy();
 

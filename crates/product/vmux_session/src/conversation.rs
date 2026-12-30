@@ -99,7 +99,7 @@ impl Plugin for ConversationPlugin {
                     collect_snapshots,
                     collect_appends,
                     collect_operations,
-                    bevy_ecs::schedule::ApplyDeferred,
+                    ApplyDeferred,
                 )
                     .chain()
                     .after(ServiceMessageSet)
@@ -108,7 +108,7 @@ impl Plugin for ConversationPlugin {
             )
             .add_systems(
                 Update,
-                (accept, bevy_ecs::schedule::ApplyDeferred)
+                (accept, ApplyDeferred)
                     .chain()
                     .in_set(AcceptSet)
                     .in_set(crate::history::Ready),

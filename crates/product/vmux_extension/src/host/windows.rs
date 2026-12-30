@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, de};
 
 use crate::protocol::ExtensionApiError;
 
@@ -177,8 +177,8 @@ struct WindowUpdateFields {
 impl<'de> Deserialize<'de> for WindowUpdateInfo {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let map = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
-        let fields: WindowUpdateFields = serde_json::from_value(serde_json::Value::Object(map))
-            .map_err(serde::de::Error::custom)?;
+        let fields: WindowUpdateFields =
+            serde_json::from_value(serde_json::Value::Object(map)).map_err(de::Error::custom)?;
         Ok(Self {
             left: fields.left,
             top: fields.top,

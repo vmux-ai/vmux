@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::prelude::*;
 pub use vmux_contract::session::preferences::{AgentPreferences, ModelSelectionSet, ProfileSet};
@@ -58,7 +60,7 @@ fn bind(
     let Some(request) = requests.read().last() else {
         return;
     };
-    let directory = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&request.0));
+    let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&request.0));
     let mut selected = None;
     for (entity, cwd, active) in &roots {
         if cwd.0 == directory {

@@ -1,9 +1,13 @@
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use vmux_api::extension::{ExtPinRequest, ExtUninstallRequest};
 use vmux_ecs::{OperationBundle, OperationState};
+use vmux_job::Lane;
 use vmux_test::{Driver, JobWake, TempDir, TestCorePlugins};
 
 use crate::core::{
@@ -195,7 +199,7 @@ impl Host {
             .app
             .world()
             .resource::<vmux_job::WorkerRuntime>()
-            .try_spawn(vmux_job::worker::Lane::Short, None, move || {
+            .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
             })
@@ -290,7 +294,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
 
     impl Drop for OwnedDir {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.0);
         }
     }
 
@@ -337,7 +341,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
     host.app.update();
     assert!(temporary_path.is_dir());
     assert_eq!(
-        std::fs::read_to_string(source.join("manifest.json")).unwrap(),
+        fs::read_to_string(source.join("manifest.json")).unwrap(),
         manifest
     );
     release.send(()).unwrap();
@@ -364,7 +368,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         .join("packages")
         .join(Host::ID)
         .join("1/source/manifest.json");
-    assert_eq!(std::fs::read_to_string(destination).unwrap(), manifest);
+    assert_eq!(fs::read_to_string(destination).unwrap(), manifest);
     drop(blocker);
 }
 
@@ -374,8 +378,8 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
     let mut host = Host::new(directory.path());
     host.load();
     let source = directory.path().join("staging/first/unpacked");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&source).unwrap();
+    fs::write(
         source.join("manifest.json"),
         r#"{"name":"Example","version":"1"}"#,
     )
@@ -399,10 +403,7 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
         crate::core::PreparedInstallBundle::from((staged.ticket, "personal".into(), entry.clone())),
     );
     host.app.update();
-    assert_eq!(
-        host.complete(staged.operation),
-        vmux_ecs::OperationState::Succeeded
-    );
+    assert_eq!(host.complete(staged.operation), OperationState::Succeeded);
     let index = Index::try_from(FileStore(directory.path())).unwrap();
     assert!(index.entries[0].profile_enabled.contains_key("personal"));
     let destination = directory
@@ -410,10 +411,10 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
         .join("packages")
         .join(Host::ID)
         .join("1/source");
-    let before = std::fs::read(destination.join("manifest.json")).unwrap();
+    let before = fs::read(destination.join("manifest.json")).unwrap();
     let source = directory.path().join("staging/second/unpacked");
-    std::fs::create_dir_all(&source).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&source).unwrap();
+    fs::write(
         source.join("manifest.json"),
         r#"{"name":"Changed","version":"1"}"#,
     )
@@ -422,10 +423,7 @@ fn staged_source_is_immutable_and_catalog_commit_waits_for_index_io() {
     changed.source_hash = String::try_from(SourceDigest(&source)).unwrap();
     let refused = host.stage(&source, changed);
     assert!(refused.result.unwrap_err().contains("different source"));
-    assert_eq!(
-        std::fs::read(destination.join("manifest.json")).unwrap(),
-        before
-    );
+    assert_eq!(fs::read(destination.join("manifest.json")).unwrap(), before);
     assert_eq!(Index::try_from(FileStore(directory.path())).unwrap(), index);
 }
 
@@ -540,7 +538,7 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
         )));
         if alias {
             let path = directory.path().join("alias");
-            std::os::unix::fs::symlink(directory.path(), &path).unwrap();
+            symlink(directory.path(), &path).unwrap();
             host.app
                 .world_mut()
                 .entity_mut(host.root)
@@ -606,8 +604,8 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     let repair = host.write();
     host.finish(&old, Ok(()));
     let path = directory.path().join("index.json");
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
     let failure = <()>::try_from(WriteIndex(FileStore(directory.path()), &repair.snapshot));
     assert!(failure.is_err());
     host.finish(&repair, failure);
@@ -625,7 +623,7 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
             .dirty
             .is_some()
     );
-    std::fs::remove_dir(&path).unwrap();
+    fs::remove_dir(&path).unwrap();
     <()>::try_from(WriteIndex(FileStore(directory.path()), &old.snapshot)).unwrap();
     assert!(
         Index::try_from(FileStore(directory.path()))
@@ -663,7 +661,7 @@ fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
         r#"{{"entries":[{{"id":"{}","name":"Legacy","version":"1","popup":null,"icon":null,"enabled":true,"permissions":["tabs"]}}]}}"#,
         Host::ID
     );
-    std::fs::write(directory.path().join("index.json"), source).unwrap();
+    fs::write(directory.path().join("index.json"), source).unwrap();
     let mut host = Host::new(directory.path());
     host.load();
     let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
@@ -713,12 +711,12 @@ fn deleting_one_association_preserves_another_profile_and_shared_package_files()
         r#"{{"version":3,"entries":[{{"id":"{}","name":"Shared","version":"1","popup":null,"icon":null,"enabled":false,"profile_enabled":{{"personal":false,"work":false}}}}]}}"#,
         Host::ID
     );
-    std::fs::write(directory.path().join("index.json"), source).unwrap();
+    fs::write(directory.path().join("index.json"), source).unwrap();
     let personal = directory.path().join("runtime/personal").join(Host::ID);
     let work = directory.path().join("runtime/work").join(Host::ID);
     let package = directory.path().join("packages").join(Host::ID);
     for path in [&personal, &work, &package] {
-        std::fs::create_dir_all(path).unwrap();
+        fs::create_dir_all(path).unwrap();
     }
     let mut host = Host::new(directory.path());
     host.load();
@@ -754,11 +752,11 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
         r#"{{"version":3,"entries":[{{"id":"{}","name":"Shared","version":"1","popup":null,"icon":null,"enabled":false,"profile_enabled":{{"personal":false}}}}]}}"#,
         Host::ID
     );
-    std::fs::write(&path, &source).unwrap();
+    fs::write(&path, &source).unwrap();
     let mut host = Host::new(directory.path());
     host.load();
-    std::fs::remove_file(&path).unwrap();
-    std::fs::create_dir(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
     let operation = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
@@ -783,8 +781,8 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
             .copied()
             .unwrap_or(false)
     );
-    std::fs::remove_dir(&path).unwrap();
-    std::fs::write(&path, source).unwrap();
+    fs::remove_dir(&path).unwrap();
+    fs::write(&path, source).unwrap();
     let retry = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
@@ -809,8 +807,8 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
 fn migrates_legacy_package_without_generated_files() {
     let root = TempDir::new("vmux-ext-fs-migrate").unwrap();
     let legacy = root.path().join(Host::ID);
-    std::fs::create_dir_all(&legacy).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(
         legacy.join("manifest.json"),
         serde_json::json!({
             "manifest_version": 3,
@@ -821,10 +819,10 @@ fn migrates_legacy_package_without_generated_files() {
         .to_string(),
     )
     .unwrap();
-    std::fs::write(legacy.join("background.js"), "original").unwrap();
-    std::fs::write(legacy.join("vmux_patch.js"), "patch").unwrap();
-    std::fs::write(legacy.join("vmux_sw_deadbeef.js"), "loader").unwrap();
-    std::fs::write(
+    fs::write(legacy.join("background.js"), "original").unwrap();
+    fs::write(legacy.join("vmux_patch.js"), "patch").unwrap();
+    fs::write(legacy.join("vmux_sw_deadbeef.js"), "loader").unwrap();
+    fs::write(
         legacy.join("vmux_shim.json"),
         serde_json::json!({
             "original": "background.js",
@@ -846,8 +844,7 @@ fn migrates_legacy_package_without_generated_files() {
         PathBuf::from(SourceDir(root.path(), Host::ID, "1"))
     );
     let manifest: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(migrated.join("manifest.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&fs::read_to_string(migrated.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["background"]["service_worker"], "background.js");
     assert!(!migrated.join("vmux_patch.js").exists());
     assert!(!migrated.join("vmux_shim.json").exists());

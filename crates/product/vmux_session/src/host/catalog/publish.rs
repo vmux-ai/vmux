@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
+use vmux_api::address::{PageAddress, PageAddressPublish};
+use vmux_api::session::PlanSnapshot;
+use vmux_contract::workspace::ProjectSessionActivity;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
 use vmux_git::RepoInfoCache;
@@ -73,7 +76,7 @@ pub(super) struct NavigationProjection<'a> {
     pub(super) catalog: &'a CatalogSnapshot,
     pub(super) page: &'a PageMetadata,
     pub(super) repos: &'a SessionRepositories,
-    pub(super) plan: Option<vmux_api::session::PlanSnapshot>,
+    pub(super) plan: Option<PlanSnapshot>,
 }
 
 impl From<NavigationProjection<'_>> for SessionDetailUiState {
@@ -272,8 +275,8 @@ fn detail(
         });
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
-            payload: vmux_api::address::PageAddressPublish {
-                address: vmux_api::address::PageAddress::from(crate::state::SessionDetailAddress {
+            payload: PageAddressPublish {
+                address: PageAddress::from(crate::state::SessionDetailAddress {
                     detail: &state,
                     url: page.url.clone(),
                 }),
@@ -288,10 +291,7 @@ fn detail(
 fn sync_project_activity(
     mut revision: ResMut<crate::catalog::CatalogRevision>,
     sources: crate::catalog::CatalogSources,
-    mut entities: Query<(
-        Entity,
-        &mut vmux_contract::workspace::ProjectSessionActivity,
-    )>,
+    mut entities: Query<(Entity, &mut ProjectSessionActivity)>,
     mut commands: Commands,
 ) {
     if revision.activity_seen == revision.current {
@@ -308,7 +308,7 @@ fn sync_project_activity(
         }
         active.insert(
             session.id.clone(),
-            vmux_contract::workspace::ProjectSessionActivity {
+            ProjectSessionActivity {
                 session_id: session.id.clone(),
                 cwd: PathBuf::from(&session.cwd),
                 ongoing: !projection.stale && !projection.terminal,

@@ -1,9 +1,10 @@
-use std::io::{BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{self, Child, ChildStderr, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::thread::JoinHandle;
+use std::task::Waker;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use vmux_profile::Paths;
@@ -19,7 +20,7 @@ use crate::uri::{FilePath, FileUri};
 use crate::{DiagnosticsSender, PendingReplies};
 
 struct StderrDrain {
-    stderr: std::process::ChildStderr,
+    stderr: ChildStderr,
     server: String,
 }
 
@@ -31,7 +32,7 @@ impl From<StderrDrain> for () {
         loop {
             raw.clear();
             match BufRead::read_until(
-                &mut std::io::Read::take(&mut reader, MAX_LINE_BYTES),
+                &mut Read::take(&mut reader, MAX_LINE_BYTES),
                 b'\n',
                 &mut raw,
             ) {
@@ -149,12 +150,12 @@ impl From<&serde_json::Value> for Capabilities {
 }
 
 impl TryFrom<(&ServerClient, &Path)> for Capabilities {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from((client, root): (&ServerClient, &Path)) -> std::io::Result<Self> {
+    fn try_from((client, root): (&ServerClient, &Path)) -> io::Result<Self> {
         let root_uri = FileUri::try_from(root).map(|uri| uri.0).unwrap_or_default();
         let params = serde_json::json!({
-            "processId": std::process::id(),
+            "processId": process::id(),
             "rootUri": root_uri,
             "capabilities": lsp_types::ClientCapabilities::from(ClientCapabilitiesSpec),
             "clientInfo": { "name": "vmux" }
@@ -188,12 +189,10 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .remove(&id);
-            std::io::Error::new(std::io::ErrorKind::TimedOut, "lsp request timed out")
+            io::Error::new(io::ErrorKind::TimedOut, "lsp request timed out")
         })?;
         if let Some(error) = reply.get("error").filter(|v| !v.is_null()) {
-            return Err(std::io::Error::other(format!(
-                "lsp initialize failed: {error}"
-            )));
+            return Err(io::Error::other(format!("lsp initialize failed: {error}")));
         }
         let _ = client.outgoing.send(serde_json::json!({
             "jsonrpc": "2.0",
@@ -205,16 +204,16 @@ impl TryFrom<(&ServerClient, &Path)> for Capabilities {
 }
 
 struct ProcessMonitor {
-    child: std::process::Child,
+    child: Child,
     cmd_rx: crossbeam_channel::Receiver<()>,
     exited: Arc<AtomicBool>,
     pending: PendingReplies,
-    wake: Option<std::task::Waker>,
+    wake: Option<Waker>,
 }
 
 impl From<ProcessMonitor> for JoinHandle<()> {
     fn from(mut monitor: ProcessMonitor) -> Self {
-        std::thread::spawn(move || {
+        thread::spawn(move || {
             loop {
                 match monitor.cmd_rx.recv_timeout(Duration::from_millis(250)) {
                     Ok(()) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
@@ -259,11 +258,11 @@ impl
         &Path,
         DiagnosticsSender,
         ServerInputSender,
-        Option<std::task::Waker>,
+        Option<Waker>,
         &EnvConfig,
     )> for ServerClient
 {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
     fn try_from(
         (spec, root, diagnostics, inputs, wake, env): (
@@ -271,10 +270,10 @@ impl
             &Path,
             DiagnosticsSender,
             ServerInputSender,
-            Option<std::task::Waker>,
+            Option<Waker>,
             &EnvConfig,
         ),
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         let path = ServerPathEnv::from(&PackageStore::from(Paths::current().lsp())).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
             program: &spec.command,
@@ -294,9 +293,7 @@ impl
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
-            return Err(std::io::Error::other(
-                "language server stdio is unavailable",
-            ));
+            return Err(io::Error::other("language server stdio is unavailable"));
         };
         let pending = PendingReplies::default();
         let (outgoing, out_rx) = crossbeam_channel::unbounded::<serde_json::Value>();
@@ -307,7 +304,7 @@ impl
             transport: Some(identity),
             ..inputs
         };
-        let writer = std::thread::spawn(move || {
+        let writer = thread::spawn(move || {
             while let Ok(msg) = out_rx.recv() {
                 if Frame::new(msg).write(&mut stdin).is_err() {
                     break;
@@ -323,7 +320,7 @@ impl
             wake.clone(),
         ));
         let (reader_exited, reader_wake) = (exited.clone(), wake.clone());
-        let reader = std::thread::spawn(move || {
+        let reader = thread::spawn(move || {
             let mut r = BufReader::new(stdout);
             while let Ok(Some(frame)) = Frame::read(&mut r) {
                 let () = ServerResponder {
@@ -343,7 +340,7 @@ impl
             }
         });
         let server = spec.command.clone();
-        let stderr_thread = std::thread::spawn(move || {
+        let stderr_thread = thread::spawn(move || {
             let () = StderrDrain { stderr, server }.into();
         });
         let (monitor_cmd, cmd_rx) = crossbeam_channel::bounded::<()>(1);
@@ -385,7 +382,7 @@ impl ServerClient {
         root: &Path,
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         Self::try_from((spec, root, diagnostics, inputs, None, &EnvConfig::default()))
     }
 
@@ -394,9 +391,9 @@ impl ServerClient {
         root: &Path,
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
-        wake: Option<std::task::Waker>,
+        wake: Option<Waker>,
         env: &EnvConfig,
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         Self::try_from((spec, root, diagnostics, inputs, wake, env))
     }
 

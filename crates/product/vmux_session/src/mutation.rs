@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 pub use vmux_contract::session::Record;
+use vmux_contract::session::RecordBundle;
 pub use vmux_ecs::revision::{BaseRevision, Revision};
 use vmux_ecs::{
     ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, LastActivatedAt, OperationState,
@@ -367,7 +368,7 @@ struct RecordCommit {
 
 fn record_commit(event: On<RecordCommit>, mut commands: Commands) {
     let request = &event.request;
-    let record = vmux_contract::session::RecordBundle::try_new(
+    let record = RecordBundle::try_new(
         event.entity,
         Uuid(request.operation.clone()),
         event.current,
@@ -397,6 +398,8 @@ fn receive(mut requests: PopulatedMessageReader<Request>, mut commands: Commands
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]
@@ -452,7 +455,7 @@ mod tests {
             Mutation::create(Creation {
                 name: "Initial".into(),
                 description: String::new(),
-                cwd: std::path::PathBuf::from("/tmp/project"),
+                cwd: PathBuf::from("/tmp/project"),
                 agent: None,
                 stage: StageId("active".into()),
                 created_at: 100,
@@ -505,7 +508,7 @@ mod tests {
             .unwrap();
         assert_eq!(name.as_str(), "Final");
         assert_eq!(description.0, "Committed summary");
-        assert_eq!(cwd.0, std::path::PathBuf::from("/tmp/project"));
+        assert_eq!(cwd.0, PathBuf::from("/tmp/project"));
         assert_eq!(archived.0, 200);
         assert_eq!(*revision, Revision(4));
     }

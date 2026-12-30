@@ -26,18 +26,21 @@ impl From<WakeDrivenRunner> for AppRunner {
 
 #[cfg(test)]
 mod tests {
-    use bevy_ecs::prelude::{MessageWriter, Query, Res, ResMut};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
     use std::time::Duration;
 
     use bevy_app::prelude::*;
+    use bevy_ecs::prelude::{MessageWriter, Query, Res, ResMut};
+    use tokio::runtime::{Builder, Runtime};
+    use tokio::sync::oneshot;
     use vmux_ecs::ParkOutcome;
+    use vmux_manifest::manifest::{FeatureDeclaration, FeatureManifest, ManifestPlugin, Registry};
 
     use super::*;
 
     #[derive(bevy_ecs::prelude::Resource)]
-    struct BeginDrain(Option<tokio::sync::oneshot::Sender<()>>);
+    struct BeginDrain(Option<oneshot::Sender<()>>);
 
     impl BeginDrain {
         fn begin(mut state: ResMut<Self>) {
@@ -54,7 +57,7 @@ mod tests {
         let (processes, inboxes) = vmux_process::Runtime::new(wake_tx);
         let finalized = Arc::new(AtomicBool::new(false));
         let done = finalized.clone();
-        let (begin, started) = tokio::sync::oneshot::channel();
+        let (begin, started) = oneshot::channel();
         let task = rt.spawn(async move {
             started.await.unwrap();
             assert!(processes.list().await.unwrap().is_empty());
@@ -109,15 +112,13 @@ mod tests {
     struct Feature;
 
     impl Feature {
-        const MANIFEST: vmux_manifest::manifest::FeatureDeclaration<Self> =
-            vmux_manifest::manifest::FeatureDeclaration::new(
-                "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
-                || {
-                    static CACHE: std::sync::OnceLock<vmux_manifest::manifest::FeatureManifest> =
-                        std::sync::OnceLock::new();
-                    &CACHE
-                },
-            );
+        const MANIFEST: FeatureDeclaration<Self> = FeatureDeclaration::new(
+            "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
+            || {
+                static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+                &CACHE
+            },
+        );
     }
 
     #[derive(bevy_ecs::prelude::Resource)]
@@ -125,7 +126,7 @@ mod tests {
 
     impl Frozen {
         fn check(
-            registries: Query<&vmux_manifest::manifest::Registry>,
+            registries: Query<&Registry>,
             frozen: Res<Self>,
             mut exits: MessageWriter<AppExit>,
         ) {
@@ -149,7 +150,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             vmux_manifest::RegistryPlugin,
-            vmux_manifest::manifest::ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
         ))
         .insert_resource(Frozen(frozen.clone()))
         .add_systems(Update, Frozen::check)
@@ -163,8 +164,8 @@ mod tests {
     }
 
     impl WakeDrivenRunner {
-        fn test_runtime() -> tokio::runtime::Runtime {
-            tokio::runtime::Builder::new_multi_thread()
+        fn test_runtime() -> Runtime {
+            Builder::new_multi_thread()
                 .worker_threads(1)
                 .enable_all()
                 .build()

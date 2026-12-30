@@ -4,6 +4,8 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Added, Commands, Component as EcsComponent, Entity, Query, With, Without};
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "host")]
+use vmux_tool::observation::Handler;
 use vmux_tool::state::{
     AdoptRequest, ImportRequest, InstallRequest, LinkRequest, UninstallRequest, UnlinkRequest,
     UpdateRequest,
@@ -61,9 +63,7 @@ fn spawn_provider(mut commands: Commands) {
         .spawn((ProviderBinding::new::<crate::Feature>(1), DotfileProvider))
         .id();
     #[cfg(feature = "host")]
-    commands
-        .entity(provider)
-        .insert(vmux_tool::observation::Handler);
+    commands.entity(provider).insert(Handler);
     #[cfg(not(feature = "host"))]
     let _ = provider;
 }

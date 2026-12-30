@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{AsyncIoTask, TaskError};
@@ -333,7 +335,7 @@ fn write(
             .into_iter()
             .flatten()
             .cloned()
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
         let casks = manifest
@@ -343,7 +345,7 @@ fn write(
             .into_iter()
             .flatten()
             .cloned()
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
         if written.is_some() || formulae.is_empty() && casks.is_empty() && !brewfile.exists {

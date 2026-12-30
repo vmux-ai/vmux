@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 use crate::markdown::NoteBlocks;
 use crate::{RawNote, RawSnapshot};
@@ -378,8 +380,8 @@ fn refresh_preserves_note_identity_and_retires_removed_references() {
     let mut fixture = GraphFixture::new();
     let alpha = fixture.note("projects/alpha.md");
     let source = fixture.note("projects/source.md");
-    std::fs::remove_file(fixture.directory.path().join("projects/source.md")).unwrap();
-    std::fs::write(
+    fs::remove_file(fixture.directory.path().join("projects/source.md")).unwrap();
+    fs::write(
         fixture.directory.path().join("projects/alpha.md"),
         "# Replaced\n\nNew body\n",
     )
@@ -398,7 +400,7 @@ fn refresh_preserves_note_identity_and_retires_removed_references() {
 #[test]
 fn anchor_parsing_ignores_fences_and_requires_terminal_whitespace_delimited_blocks() {
     let mut fixture = GraphFixture::new();
-    std::fs::write(
+    fs::write(
         fixture.directory.path().join("projects/alpha.md"),
         "# Alpha\nvalid ^block-id\n2^10\nx ^ y\n`code ^bad`\n```\n# Hidden\n````\n# Visible\n",
     )
@@ -464,12 +466,12 @@ fn scoped_rename_catalog_does_not_replace_the_live_catalog_and_retirement_is_sco
 #[test]
 fn relative_markdown_links_share_resolution_backlinks_broken_state_and_block_projection() {
     let mut fixture = GraphFixture::new();
-    std::fs::write(
+    fs::write(
         fixture.directory.path().join("projects/alpha.md"),
         "---\ntitle: Alpha Project\n---\n\n# Getting Started\n\nBody ^alpha-block\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         fixture.directory.path().join("projects/source.md"),
         "# Source\n\nRead [Guide](alpha.md#getting-started), [Block](./alpha.md#^alpha-block), [Missing](missing.md), [Escape](../../../etc/passwd), [Web](https://vmux.ai), and `[[Fake]]`.\n",
     )

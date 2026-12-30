@@ -1,4 +1,7 @@
 #[cfg(feature = "ecs")]
+use std::hash::Hash;
+
+#[cfg(feature = "ecs")]
 pub use crate::MinimalPlugins;
 #[cfg(feature = "mobile")]
 pub use crate::MobilePlugins;
@@ -145,10 +148,10 @@ pub trait EcsValue: EcsData + Clone {}
 impl<T: EcsData + Clone> EcsValue for T {}
 
 #[cfg(feature = "ecs")]
-pub trait EcsKey: EcsValue + Eq + std::hash::Hash {}
+pub trait EcsKey: EcsValue + Eq + Hash {}
 
 #[cfg(feature = "ecs")]
-impl<T: EcsValue + Eq + std::hash::Hash> EcsKey for T {}
+impl<T: EcsValue + Eq + Hash> EcsKey for T {}
 
 #[cfg(feature = "ecs")]
 pub trait EcsComponent: Component + EcsValue + Default {}

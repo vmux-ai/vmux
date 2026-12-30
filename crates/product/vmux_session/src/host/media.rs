@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::command_bar::CommandBarUiState;
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, NativeDialogSet};
@@ -22,13 +23,13 @@ use search::ComposerFileQuery;
 #[cfg(test)]
 use super::session::ChatAttachmentProjection;
 use super::session::{ChatMediaProjection, SessionView, SessionViews};
-use crate as vmux_session;
 use crate::event::{
     ChatAttachPaths, ChatMediaListRequest, ChatMediaQueryRequest, ChatPasteMedia, ChatPickFiles,
     ChatRemoveAttachment,
 };
 #[cfg(test)]
 use crate::event::{ChatAttachment, ChatItem, ChatMediaEntries, ChatMediaEntry};
+use crate::state::ChatUiState;
 
 pub(crate) mod attachments;
 pub(crate) mod hydration;
@@ -152,12 +153,10 @@ fn query(
             None
         }
     };
-    commands.trigger(
-        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-            webview,
-            &projection.0,
-        ),
-    );
+    commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+        webview,
+        &projection.0,
+    ));
     let Some((request_id, query)) = request else {
         return;
     };
@@ -167,12 +166,10 @@ fn query(
         .map(|cwd| cwd.0.clone())
     else {
         projection.0.loading = false;
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                webview,
-                &projection.0,
-            ),
-        );
+        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &projection.0,
+        ));
         return;
     };
     commands.spawn((
@@ -304,16 +301,15 @@ fn drain_list_tasks(
             }
             projection.0.entries.clone_from(&entries.entries);
             projection.0.loading = false;
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                    pending.webview,
-                    &projection.0,
-                ),
-            );
+            commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+                pending.webview,
+                &projection.0,
+            ));
         } else {
-            commands.trigger(vmux_ecs::UiStateWrite::<
-                vmux_api::command_bar::CommandBarUiState,
-            >::from_event(pending.webview, entries));
+            commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
+                pending.webview,
+                entries,
+            ));
         }
         if entries
             .entries
@@ -359,17 +355,16 @@ fn drain_preview_tasks(
                 {
                     projection.0.entries.clone_from(&entries.entries);
                     projection.0.loading = false;
-                    commands.trigger(
-                        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                            pending.webview,
-                            &projection.0,
-                        ),
-                    );
+                    commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+                        pending.webview,
+                        &projection.0,
+                    ));
                 }
             } else {
-                commands.trigger(vmux_ecs::UiStateWrite::<
-                    vmux_api::command_bar::CommandBarUiState,
-                >::from_event(pending.webview, entries));
+                commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
+                    pending.webview,
+                    entries,
+                ));
             }
         }
         commands.entity(entity).despawn();

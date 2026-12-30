@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,7 +46,7 @@ impl fmt::Display for McpProxyError {
     }
 }
 
-impl std::error::Error for McpProxyError {}
+impl Error for McpProxyError {}
 
 impl From<McpOauthError> for McpProxyError {
     fn from(error: McpOauthError) -> Self {
@@ -165,9 +166,11 @@ impl TryFrom<(&Path, &Path, Option<&Path>, &str)> for ProxyServerTarget {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::io::{Cursor, Read, Write};
+    use std::io::{self, BufReader, Cursor, Read, Write};
     use std::net::TcpListener;
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread;
+    use std::time::Instant;
 
     use serde_json::{Value, json};
     use vmux_profile::mcp_credentials::McpOauthCredentials;
@@ -181,7 +184,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{port}");
-        let server_thread = std::thread::spawn(move || {
+        let server_thread = thread::spawn(move || {
             for step in 0..3 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 4096];
@@ -272,11 +275,11 @@ mod tests {
 
     struct DelayedEofReader {
         data: Cursor<Vec<u8>>,
-        wait_on_eof: Option<std::sync::mpsc::Receiver<()>>,
+        wait_on_eof: Option<mpsc::Receiver<()>>,
     }
 
     impl Read for DelayedEofReader {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let count = self.data.read(buf)?;
             if count == 0
                 && let Some(rx) = self.wait_on_eof.take()
@@ -292,9 +295,9 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{port}");
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let (eof_tx, eof_rx) = std::sync::mpsc::channel::<()>();
-        let server_thread = std::thread::spawn(move || {
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let (eof_tx, eof_rx) = mpsc::channel::<()>();
+        let server_thread = thread::spawn(move || {
             let (mut sse_stream, _) = listener.accept().unwrap();
             let mut buf = [0u8; 4096];
             let count = sse_stream.read(&mut buf).unwrap();
@@ -357,14 +360,14 @@ mod tests {
         ));
         let output = Arc::new(Mutex::new(Vec::<u8>::new()));
         let watcher_out = Arc::clone(&output);
-        let watcher = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + Duration::from_secs(2);
-            while watcher_out.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(10));
+        let watcher = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while watcher_out.lock().unwrap().is_empty() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
             }
             let _ = eof_tx.send(());
         });
-        let mut input = std::io::BufReader::new(DelayedEofReader {
+        let mut input = BufReader::new(DelayedEofReader {
             data: Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n".to_vec()),
             wait_on_eof: Some(eof_rx),
         });
@@ -391,7 +394,7 @@ mod tests {
         let bad_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let bad_port = bad_listener.local_addr().unwrap().port();
         let bad_url = format!("http://127.0.0.1:{bad_port}/sse");
-        let bad_thread = std::thread::spawn(move || {
+        let bad_thread = thread::spawn(move || {
             let (mut stream, _) = bad_listener.accept().unwrap();
             let mut buf = [0u8; 4096];
             let _ = stream.read(&mut buf);

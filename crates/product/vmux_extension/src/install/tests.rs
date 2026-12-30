@@ -1,14 +1,18 @@
-use std::io::Write;
+use std::fs;
+use std::io::{Cursor, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::catalog::ExtensionCatalog;
 use crate::crx::ChromeExtensionId;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
 use vmux_test::{Driver, TempDir, TestCorePlugins};
+use zip::write::SimpleFileOptions;
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, StagingDirectory};
 use super::*;
@@ -51,11 +55,11 @@ impl PackageInstaller {
 
         let mut zip_bytes = Vec::new();
         {
-            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut zip_bytes));
-            zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+            let mut zip = zip::ZipWriter::new(Cursor::new(&mut zip_bytes));
+            zip.start_file("manifest.json", SimpleFileOptions::default())
                 .unwrap();
             zip.write_all(manifest.as_bytes()).unwrap();
-            zip.start_file("background.js", zip::write::SimpleFileOptions::default())
+            zip.start_file("background.js", SimpleFileOptions::default())
                 .unwrap();
             zip.write_all(b"chrome.runtime.onInstalled.addListener(() => {});")
                 .unwrap();
@@ -90,7 +94,7 @@ impl PackageInstaller {
     }
 }
 
-fn test_staging(path: std::path::PathBuf) -> Arc<StagingDirectory> {
+fn test_staging(path: PathBuf) -> Arc<StagingDirectory> {
     IoTaskPool::get_or_init(TaskPool::new);
     Arc::new(StagingDirectory(path))
 }
@@ -116,13 +120,13 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
         ))
         .is_err()
     );
-    let installed = std::path::PathBuf::from(crate::filesystem::SourceDir(
+    let installed = PathBuf::from(crate::filesystem::SourceDir(
         root.path(),
         &fixture_id,
         "1.0",
     ));
-    std::fs::create_dir_all(&installed).unwrap();
-    std::fs::write(installed.join("background.js"), "previous").unwrap();
+    fs::create_dir_all(&installed).unwrap();
+    fs::write(installed.join("background.js"), "previous").unwrap();
     let output = InstallOutput::try_from((
         PackageInstaller {
             id: fixture_id.clone(),
@@ -134,12 +138,12 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     .unwrap();
     assert!(output.source.join("manifest.json").exists());
     assert_eq!(
-        std::fs::read_to_string(installed.join("background.js")).unwrap(),
+        fs::read_to_string(installed.join("background.js")).unwrap(),
         "previous"
     );
     let failed = root.path().join("staging/failed");
-    std::fs::create_dir_all(&failed).unwrap();
-    std::fs::write(failed.join("download.crx"), "invalid archive").unwrap();
+    fs::create_dir_all(&failed).unwrap();
+    fs::write(failed.join("download.crx"), "invalid archive").unwrap();
     let result = InstallOutput::try_from((
         PackageInstaller {
             id: fixture_id,
@@ -158,7 +162,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     );
     assert_eq!(
         output.entry.public_key_b64,
-        Some(base64::engine::general_purpose::STANDARD.encode(&fixture_spki))
+        Some(STANDARD.encode(&fixture_spki))
     );
     assert!(
         !output
@@ -173,7 +177,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     package::StagingDirectory::await_removal(&staged);
     assert!(!staged.exists());
     assert_eq!(
-        std::fs::read_to_string(installed.join("background.js")).unwrap(),
+        fs::read_to_string(installed.join("background.js")).unwrap(),
         "previous"
     );
 }
@@ -224,7 +228,7 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
         .expect("unpack timed out");
     assert!(app.world().get::<UnpackOutcome>(entity).unwrap().0.is_err());
     assert!(!staged.join("unpacked").exists());
-    assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
+    assert_eq!(fs::read(crx_path).unwrap(), fixture_bytes);
     assert!(
         store::Index::try_from(crate::filesystem::FileStore(directory.path()))
             .unwrap()

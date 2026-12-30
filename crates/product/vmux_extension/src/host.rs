@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::env;
 use std::time::Duration;
 
 use crate::core::Scope;
@@ -18,6 +19,7 @@ use load::LoadedPreparedRuntimes;
 pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
+use vmux_api::extension::ExtensionsUiState;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
@@ -52,7 +54,7 @@ pub(crate) struct ProcessExtensionEnv;
 impl From<ProcessExtensionEnv> for ExtensionEnvConfig {
     fn from(_: ProcessExtensionEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "VMUX_EXTENSION_CONFORMANCE" => {
                     config.conformance = cfg!(feature = "conformance") && value == "1";
@@ -119,7 +121,7 @@ impl Plugin for ExtensionHostPlugin {
             }
             Err(error) => {
                 bevy_log::error!(%error, "failed to prepare extensions; starting without them");
-                unsafe { std::env::remove_var("VMUX_LOAD_EXTENSIONS") };
+                unsafe { env::remove_var("VMUX_LOAD_EXTENSIONS") };
                 PreparedExtensions::default()
             }
         };
@@ -148,7 +150,7 @@ impl Plugin for ExtensionHostPlugin {
             AgentRequestRoutePlugin::<AgentBrowserInstallExtension>::default(),
             FilesystemPlugin,
             crate::catalog::ExtensionCatalogPlugin,
-            vmux_ecs::UiStatePlugin::<vmux_api::extension::ExtensionsUiState>::default(),
+            vmux_ecs::UiStatePlugin::<ExtensionsUiState>::default(),
             bridge::ExtensionBridgePlugin::new(profile, registrations),
             bridge_page::ExtensionBridgePagePlugin,
             method::ExtensionMethodRuntimePlugin,

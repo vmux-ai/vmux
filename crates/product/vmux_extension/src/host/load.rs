@@ -1,6 +1,8 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
+use vmux_api::extension::ExtensionsUiState;
 use vmux_path::BoundedFile;
 
 use crate::filesystem::{FileStore, LegacyPackageMigration, SourceDir, WriteLoadedIds};
@@ -46,7 +48,7 @@ pub(crate) struct PreparedRuntimeSnapshot<'a> {
     pub(crate) loaded: &'a [String],
 }
 
-impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiState {
+impl From<PreparedRuntimeSnapshot<'_>> for ExtensionsUiState {
     fn from(input: PreparedRuntimeSnapshot<'_>) -> Self {
         let mut state =
             ProjectedExtensionsUiState::from((input.index, input.profile, input.loaded)).0;
@@ -190,9 +192,9 @@ impl TryFrom<PreparedRuntimeLoader<'_>> for LoadedPreparedRuntimes {
             loaded.push(runtime.extension_id.clone());
         }
         if directories.is_empty() {
-            unsafe { std::env::remove_var("VMUX_LOAD_EXTENSIONS") };
+            unsafe { env::remove_var("VMUX_LOAD_EXTENSIONS") };
         } else {
-            unsafe { std::env::set_var("VMUX_LOAD_EXTENSIONS", directories.join(",")) };
+            unsafe { env::set_var("VMUX_LOAD_EXTENSIONS", directories.join(",")) };
         }
         <()>::try_from(WriteLoadedIds {
             store: FileStore(&source_root),
@@ -247,6 +249,9 @@ impl TryFrom<(CatalogPermissionsMigration<'_>, &snapshot::Index)> for PreparedEv
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+
     use super::*;
     use crate::{CatalogSnapshot, CorePlugin, ExtensionSchedule, Root, Seed};
     use bevy_app::prelude::App;
@@ -257,7 +262,7 @@ mod tests {
     fn preparation_failure_disables_only_the_broken_extension() {
         let mut entries = Vec::new();
         for id in ["broken", "working"] {
-            let mut profile_enabled = std::collections::BTreeMap::new();
+            let mut profile_enabled = BTreeMap::new();
             profile_enabled.insert("personal".to_string(), true);
             entries.push(snapshot::ExtEntry {
                 id: id.to_string(),
@@ -317,7 +322,7 @@ mod tests {
     fn same_identity_updates_and_grant_changes_require_a_prepared_runtime_refresh() {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let mut index = snapshot::Index::default();
-        let mut profile_enabled = std::collections::BTreeMap::new();
+        let mut profile_enabled = BTreeMap::new();
         profile_enabled.insert("personal".to_string(), true);
         index.entries.push(snapshot::ExtEntry {
             id: id.to_string(),
@@ -336,7 +341,7 @@ mod tests {
             .id();
         let loaded = vec![id.to_string()];
         assert!(
-            !vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+            !ExtensionsUiState::from(PreparedRuntimeSnapshot {
                 runtimes: world
                     .get::<PreparedExtensions>(entity)
                     .map(|prepared| prepared.0.as_slice()),
@@ -348,7 +353,7 @@ mod tests {
         );
         index.entries[0].source_hash = "updated-source-hash".into();
         assert!(
-            vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+            ExtensionsUiState::from(PreparedRuntimeSnapshot {
                 runtimes: world
                     .get::<PreparedExtensions>(entity)
                     .map(|prepared| prepared.0.as_slice()),
@@ -367,7 +372,7 @@ mod tests {
             },
         );
         assert!(
-            vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+            ExtensionsUiState::from(PreparedRuntimeSnapshot {
                 runtimes: world
                     .get::<PreparedExtensions>(entity)
                     .map(|prepared| prepared.0.as_slice()),
@@ -383,7 +388,7 @@ mod tests {
             .entity_mut(entity)
             .insert(PreparedExtensions(vec![updated]));
         assert!(
-            !vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+            !ExtensionsUiState::from(PreparedRuntimeSnapshot {
                 runtimes: world
                     .get::<PreparedExtensions>(entity)
                     .map(|prepared| prepared.0.as_slice()),
@@ -399,7 +404,7 @@ mod tests {
     fn infrastructure_failure_keeps_extensions_enabled() {
         let mut entries = Vec::new();
         for id in ["broken", "working"] {
-            let mut profile_enabled = std::collections::BTreeMap::new();
+            let mut profile_enabled = BTreeMap::new();
             profile_enabled.insert("personal".to_string(), true);
             entries.push(snapshot::ExtEntry {
                 id: id.to_string(),
@@ -450,8 +455,8 @@ mod tests {
         ];
         for (id, permission) in ids.iter().zip(["storage", "bookmarks"]) {
             let source = PathBuf::from(SourceDir(root.path(), id, "1"));
-            std::fs::create_dir_all(&source).unwrap();
-            std::fs::write(
+            fs::create_dir_all(&source).unwrap();
+            fs::write(
                 source.join("manifest.json"),
                 serde_json::json!({
                     "manifest_version": 3,
@@ -463,7 +468,7 @@ mod tests {
             )
             .unwrap();
         }
-        std::fs::write(
+        fs::write(
             root.path().join("index.json"),
             serde_json::json!({
                 "version": 2,

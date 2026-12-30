@@ -2,6 +2,8 @@ use bevy_ecs::prelude::*;
 #[cfg(host)]
 use vmux_api::chat::SlashCommand;
 #[cfg(host)]
+use vmux_api::mcp::McpServersRequest;
+#[cfg(host)]
 use vmux_api::prompt_media::InlineMediaQuery;
 
 #[cfg(host)]
@@ -273,7 +275,7 @@ fn project_queries(
     if !selectors.mcp_open && mcp_open {
         commands.trigger(vmux_ecs::UiEvent {
             page: webview,
-            payload: vmux_api::mcp::McpServersRequest,
+            payload: McpServersRequest,
         });
     }
     selectors.mcp_open = mcp_open;
