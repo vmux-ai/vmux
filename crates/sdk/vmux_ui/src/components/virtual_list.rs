@@ -114,11 +114,25 @@ pub fn VirtualList(
             let total = layout.total_height();
             drop(layout);
             if delta > 0.0 {
-                let next_offset = ScrollAnchor {
-                    scroll_top: *scroll_offset.peek(),
-                    viewport_height: active_viewport,
-                }
-                .apply_delta(delta, total);
+                let total_h = if total.is_finite() && total > 0.0 {
+                    total
+                } else {
+                    0.0
+                };
+                let viewport = if active_viewport.is_finite() && active_viewport > 0.0 {
+                    active_viewport
+                } else {
+                    0.0
+                };
+                let current = *scroll_offset.peek();
+                let current = if current.is_finite() && current > 0.0 {
+                    current
+                } else {
+                    0.0
+                };
+                let max_top = (total_h - viewport).max(0.0);
+                let next_offset =
+                    (current + if delta.is_finite() { delta } else { 0.0 }).clamp(0.0, max_top);
                 scroll_offset.set(next_offset);
                 if !horizontal {
                     ScrollIntoView::element_to(&sync_id, next_offset);
@@ -352,11 +366,29 @@ pub fn VirtualList(
                                             (d, layout.total_height())
                                         };
                                         if delta.abs() >= 0.5 {
-                                            let next_offset = ScrollAnchor {
-                                                scroll_top: current_offset,
-                                                viewport_height: active_viewport,
-                                            }
-                                            .apply_delta(delta, total);
+                                            let total_h = if total.is_finite() && total > 0.0 {
+                                                total
+                                            } else {
+                                                0.0
+                                            };
+                                            let viewport = if active_viewport.is_finite()
+                                                && active_viewport > 0.0
+                                            {
+                                                active_viewport
+                                            } else {
+                                                0.0
+                                            };
+                                            let current = if current_offset.is_finite()
+                                                && current_offset > 0.0
+                                            {
+                                                current_offset
+                                            } else {
+                                                0.0
+                                            };
+                                            let max_top = (total_h - viewport).max(0.0);
+                                            let next_offset = (current
+                                                + if delta.is_finite() { delta } else { 0.0 })
+                                            .clamp(0.0, max_top);
                                             scroll_offset.set(next_offset);
                                             if !horizontal {
                                                 ScrollIntoView::element_to(&row_resize_id, next_offset);

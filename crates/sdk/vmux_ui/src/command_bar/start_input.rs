@@ -36,7 +36,7 @@ pub(super) fn PaletteStartBox(
     let start_submission_enabled = (!q.trim().is_empty() || !attachments.is_empty())
         && !workspace_selection_pending
         && workspace_selection_error.is_empty();
-    let chips = ComposerChips::build(&composer, open_id);
+    let chips = ComposerChips::from((&composer, open_id));
     let opened_menu = if projection.menus.agent {
         Some(ComposerMenuKind::Agent)
     } else if projection.menus.model {

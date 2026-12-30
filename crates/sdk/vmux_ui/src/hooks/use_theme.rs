@@ -24,7 +24,7 @@ pub fn use_theme() -> Signal<String> {
             ));
         }
         if is_html {
-            let scheme = data.scheme.as_str();
+            let scheme = <&str>::from(data.scheme);
             let preset = data.preset.as_str();
             HostBinding::run_script(format!(
                 "document.documentElement.dataset.theme='{scheme}';document.documentElement.dataset.preset='{preset}';document.documentElement.style.colorScheme='{scheme}';"

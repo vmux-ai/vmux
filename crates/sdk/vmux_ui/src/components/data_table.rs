@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::cn::cn;
 use crate::components::skeleton::Skeleton;
 use crate::components::virtual_list::{VirtualList, VirtualListRow};
@@ -39,12 +41,53 @@ pub fn DataTable(
     #[props(default)] class: String,
 ) -> Element {
     let selectable = on_toggle_row.is_some();
-    let visible_cols = DataTableQuery::visible_columns(&columns, &hidden_columns);
-    let visible = DataTableQuery {
-        filter,
-        sort: sort.clone(),
+    let visible_cols: Vec<(usize, DataTableColumn)> = columns
+        .iter()
+        .enumerate()
+        .filter(|(_, col)| !col.hidden && !hidden_columns.iter().any(|id| id == &col.id))
+        .map(|(idx, col)| (idx, col.clone()))
+        .collect();
+    let needle = filter.trim().to_lowercase();
+    let mut visible: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            needle.is_empty()
+                || row
+                    .cells
+                    .iter()
+                    .any(|cell| cell.to_lowercase().contains(&needle))
+        })
+        .map(|(index, _)| index)
+        .collect();
+    if let Some(spec) = &sort
+        && let Some(col_idx) = columns.iter().position(|col| col.id == spec.column_id)
+    {
+        visible.sort_by(|&a, &b| {
+            let left = rows
+                .get(a)
+                .and_then(|row| row.cells.get(col_idx))
+                .map(String::as_str)
+                .unwrap_or("");
+            let right = rows
+                .get(b)
+                .and_then(|row| row.cells.get(col_idx))
+                .map(String::as_str)
+                .unwrap_or("");
+            let left_num = left.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+            let right_num = right.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+            let ord = match (left_num, right_num) {
+                (Some(l), Some(r)) => l.total_cmp(&r),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => left.cmp(right),
+            };
+            match spec.direction {
+                SortDirection::Ascending => ord,
+                SortDirection::Descending => ord.reverse(),
+            }
+        });
     }
-    .visible_indices(&columns, &rows);
     let total_visible = visible.len();
     let selected_visible_count = visible
         .iter()

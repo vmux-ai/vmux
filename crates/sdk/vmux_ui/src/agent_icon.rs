@@ -224,107 +224,13 @@ impl AgentIcon {
         }
     }
 
-    pub fn has_color(self) -> bool {
-        self.color_svg().is_some()
-    }
-
-    pub fn mono_svg(self) -> &'static str {
-        match self {
-            Self::Amp => include_str!("../assets/agent-icons/amp.svg"),
-            Self::Antigravity => include_str!("../assets/agent-icons/antigravity.svg"),
-            Self::Anthropic => include_str!("../assets/agent-icons/anthropic.svg"),
-            Self::Claude => include_str!("../assets/agent-icons/claude.svg"),
-            Self::Cline => include_str!("../assets/agent-icons/cline.svg"),
-            Self::CodeBuddy => include_str!("../assets/agent-icons/codebuddy.svg"),
-            Self::Codex => include_str!("../assets/agent-icons/codex.svg"),
-            Self::Cursor => include_str!("../assets/agent-icons/cursor.svg"),
-            Self::DeepSeek => include_str!("../assets/agent-icons/deepseek.svg"),
-            Self::Devin => include_str!("../assets/agent-icons/devin.svg"),
-            Self::Gemini => include_str!("../assets/agent-icons/gemini.svg"),
-            Self::GitHubCopilot => include_str!("../assets/agent-icons/githubcopilot.svg"),
-            Self::Glm => include_str!("../assets/agent-icons/glmv.svg"),
-            Self::Google => include_str!("../assets/agent-icons/google.svg"),
-            Self::Goose => include_str!("../assets/agent-icons/goose.svg"),
-            Self::Grok => include_str!("../assets/agent-icons/grok.svg"),
-            Self::HuggingFace => include_str!("../assets/agent-icons/huggingface.svg"),
-            Self::Junie => include_str!("../assets/agent-icons/junie.svg"),
-            Self::KiloCode => include_str!("../assets/agent-icons/kilocode.svg"),
-            Self::Kimi => include_str!("../assets/agent-icons/kimi.svg"),
-            Self::Kiro => include_str!("../assets/agent-icons/kiro.svg"),
-            Self::Lovable => include_str!("../assets/agent-icons/lovable.svg"),
-            Self::MetaAi => include_str!("../assets/agent-icons/metaai.svg"),
-            Self::Minimax => include_str!("../assets/agent-icons/minimax.svg"),
-            Self::Mistral => include_str!("../assets/agent-icons/mistral.svg"),
-            Self::Nova => include_str!("../assets/agent-icons/nova.svg"),
-            Self::Ollama => include_str!("../assets/agent-icons/ollama.svg"),
-            Self::OpenAi => include_str!("../assets/agent-icons/openai.svg"),
-            Self::OpenCode => include_str!("../assets/agent-icons/opencode.svg"),
-            Self::Perplexity => include_str!("../assets/agent-icons/perplexity.svg"),
-            Self::Poolside => include_str!("../assets/agent-icons/poolside.svg"),
-            Self::Qoder => include_str!("../assets/agent-icons/qoder.svg"),
-            Self::Qwen => include_str!("../assets/agent-icons/qwen.svg"),
-            Self::Replit => include_str!("../assets/agent-icons/replit.svg"),
-            Self::RooCode => include_str!("../assets/agent-icons/roocode.svg"),
-            Self::Snowflake => include_str!("../assets/agent-icons/snowflake.svg"),
-            Self::Trae => include_str!("../assets/agent-icons/trae.svg"),
-            Self::V0 => include_str!("../assets/agent-icons/v0.svg"),
-            Self::Windsurf => include_str!("../assets/agent-icons/windsurf.svg"),
-        }
-    }
-
-    pub fn color_svg(self) -> Option<&'static str> {
-        match self {
-            Self::Amp => Some(include_str!("../assets/agent-icons/amp-color.svg")),
-            Self::Antigravity => Some(include_str!("../assets/agent-icons/antigravity-color.svg")),
-            Self::Claude => Some(include_str!("../assets/agent-icons/claude-color.svg")),
-            Self::CodeBuddy => Some(include_str!("../assets/agent-icons/codebuddy-color.svg")),
-            Self::Codex => Some(include_str!("../assets/agent-icons/codex-color.svg")),
-            Self::DeepSeek => Some(include_str!("../assets/agent-icons/deepseek-color.svg")),
-            Self::Devin => Some(include_str!("../assets/agent-icons/devin-color.svg")),
-            Self::Gemini => Some(include_str!("../assets/agent-icons/gemini-color.svg")),
-            Self::Glm => Some(include_str!("../assets/agent-icons/glmv-color.svg")),
-            Self::Google => Some(include_str!("../assets/agent-icons/google-color.svg")),
-            Self::HuggingFace => Some(include_str!("../assets/agent-icons/huggingface-color.svg")),
-            Self::Junie => Some(include_str!("../assets/agent-icons/junie-color.svg")),
-            Self::Kimi => Some(include_str!("../assets/agent-icons/kimi-color.svg")),
-            Self::Kiro => Some(include_str!("../assets/agent-icons/kiro-color.svg")),
-            Self::Lovable => Some(include_str!("../assets/agent-icons/lovable-color.svg")),
-            Self::MetaAi => Some(include_str!("../assets/agent-icons/metaai-color.svg")),
-            Self::Minimax => Some(include_str!("../assets/agent-icons/minimax-color.svg")),
-            Self::Mistral => Some(include_str!("../assets/agent-icons/mistral-color.svg")),
-            Self::Nova => Some(include_str!("../assets/agent-icons/nova-color.svg")),
-            Self::Perplexity => Some(include_str!("../assets/agent-icons/perplexity-color.svg")),
-            Self::Poolside => Some(include_str!("../assets/agent-icons/poolside-color.svg")),
-            Self::Qoder => Some(include_str!("../assets/agent-icons/qoder-color.svg")),
-            Self::Qwen => Some(include_str!("../assets/agent-icons/qwen-color.svg")),
-            Self::Replit => Some(include_str!("../assets/agent-icons/replit-color.svg")),
-            Self::Snowflake => Some(include_str!("../assets/agent-icons/snowflake-color.svg")),
-            Self::Trae => Some(include_str!("../assets/agent-icons/trae-color.svg")),
-            _ => None,
-        }
-    }
-
-    pub fn svg(self, variant: AgentIconVariant) -> &'static str {
-        match variant {
-            AgentIconVariant::Color => self.color_svg().unwrap_or_else(|| self.mono_svg()),
-            AgentIconVariant::Mono => self.mono_svg(),
-        }
-    }
-
-    pub fn scoped_svg(self, variant: AgentIconVariant, scope: usize) -> Cow<'static, str> {
-        let markup = self.svg(variant);
-        if !markup.contains("url(#") {
-            return Cow::Borrowed(markup);
-        }
-        let prefix = format!("ai-{scope}-");
-        let rewritten = markup
-            .replace("id=\"", &format!("id=\"{prefix}"))
-            .replace("url(#", &format!("url(#{prefix}"));
-        Cow::Owned(rewritten)
-    }
-
     pub fn data_uri(self, variant: AgentIconVariant) -> String {
-        let raw = self.svg(variant);
+        let raw = match variant {
+            AgentIconVariant::Color => {
+                Option::<&'static str>::from(self).unwrap_or_else(|| <&'static str>::from(self))
+            }
+            AgentIconVariant::Mono => <&'static str>::from(self),
+        };
         let standalone = if raw.contains("currentColor") {
             Cow::Owned(raw.replace("currentColor", "#8b949e"))
         } else {
@@ -337,6 +243,92 @@ impl AgentIcon {
     }
 }
 
+impl From<AgentIcon> for &'static str {
+    fn from(value: AgentIcon) -> Self {
+        match value {
+            AgentIcon::Amp => include_str!("../assets/agent-icons/amp.svg"),
+            AgentIcon::Antigravity => include_str!("../assets/agent-icons/antigravity.svg"),
+            AgentIcon::Anthropic => include_str!("../assets/agent-icons/anthropic.svg"),
+            AgentIcon::Claude => include_str!("../assets/agent-icons/claude.svg"),
+            AgentIcon::Cline => include_str!("../assets/agent-icons/cline.svg"),
+            AgentIcon::CodeBuddy => include_str!("../assets/agent-icons/codebuddy.svg"),
+            AgentIcon::Codex => include_str!("../assets/agent-icons/codex.svg"),
+            AgentIcon::Cursor => include_str!("../assets/agent-icons/cursor.svg"),
+            AgentIcon::DeepSeek => include_str!("../assets/agent-icons/deepseek.svg"),
+            AgentIcon::Devin => include_str!("../assets/agent-icons/devin.svg"),
+            AgentIcon::Gemini => include_str!("../assets/agent-icons/gemini.svg"),
+            AgentIcon::GitHubCopilot => include_str!("../assets/agent-icons/githubcopilot.svg"),
+            AgentIcon::Glm => include_str!("../assets/agent-icons/glmv.svg"),
+            AgentIcon::Google => include_str!("../assets/agent-icons/google.svg"),
+            AgentIcon::Goose => include_str!("../assets/agent-icons/goose.svg"),
+            AgentIcon::Grok => include_str!("../assets/agent-icons/grok.svg"),
+            AgentIcon::HuggingFace => include_str!("../assets/agent-icons/huggingface.svg"),
+            AgentIcon::Junie => include_str!("../assets/agent-icons/junie.svg"),
+            AgentIcon::KiloCode => include_str!("../assets/agent-icons/kilocode.svg"),
+            AgentIcon::Kimi => include_str!("../assets/agent-icons/kimi.svg"),
+            AgentIcon::Kiro => include_str!("../assets/agent-icons/kiro.svg"),
+            AgentIcon::Lovable => include_str!("../assets/agent-icons/lovable.svg"),
+            AgentIcon::MetaAi => include_str!("../assets/agent-icons/metaai.svg"),
+            AgentIcon::Minimax => include_str!("../assets/agent-icons/minimax.svg"),
+            AgentIcon::Mistral => include_str!("../assets/agent-icons/mistral.svg"),
+            AgentIcon::Nova => include_str!("../assets/agent-icons/nova.svg"),
+            AgentIcon::Ollama => include_str!("../assets/agent-icons/ollama.svg"),
+            AgentIcon::OpenAi => include_str!("../assets/agent-icons/openai.svg"),
+            AgentIcon::OpenCode => include_str!("../assets/agent-icons/opencode.svg"),
+            AgentIcon::Perplexity => include_str!("../assets/agent-icons/perplexity.svg"),
+            AgentIcon::Poolside => include_str!("../assets/agent-icons/poolside.svg"),
+            AgentIcon::Qoder => include_str!("../assets/agent-icons/qoder.svg"),
+            AgentIcon::Qwen => include_str!("../assets/agent-icons/qwen.svg"),
+            AgentIcon::Replit => include_str!("../assets/agent-icons/replit.svg"),
+            AgentIcon::RooCode => include_str!("../assets/agent-icons/roocode.svg"),
+            AgentIcon::Snowflake => include_str!("../assets/agent-icons/snowflake.svg"),
+            AgentIcon::Trae => include_str!("../assets/agent-icons/trae.svg"),
+            AgentIcon::V0 => include_str!("../assets/agent-icons/v0.svg"),
+            AgentIcon::Windsurf => include_str!("../assets/agent-icons/windsurf.svg"),
+        }
+    }
+}
+
+impl From<AgentIcon> for Option<&'static str> {
+    fn from(value: AgentIcon) -> Self {
+        match value {
+            AgentIcon::Amp => Some(include_str!("../assets/agent-icons/amp-color.svg")),
+            AgentIcon::Antigravity => {
+                Some(include_str!("../assets/agent-icons/antigravity-color.svg"))
+            }
+            AgentIcon::Claude => Some(include_str!("../assets/agent-icons/claude-color.svg")),
+            AgentIcon::CodeBuddy => Some(include_str!("../assets/agent-icons/codebuddy-color.svg")),
+            AgentIcon::Codex => Some(include_str!("../assets/agent-icons/codex-color.svg")),
+            AgentIcon::DeepSeek => Some(include_str!("../assets/agent-icons/deepseek-color.svg")),
+            AgentIcon::Devin => Some(include_str!("../assets/agent-icons/devin-color.svg")),
+            AgentIcon::Gemini => Some(include_str!("../assets/agent-icons/gemini-color.svg")),
+            AgentIcon::Glm => Some(include_str!("../assets/agent-icons/glmv-color.svg")),
+            AgentIcon::Google => Some(include_str!("../assets/agent-icons/google-color.svg")),
+            AgentIcon::HuggingFace => {
+                Some(include_str!("../assets/agent-icons/huggingface-color.svg"))
+            }
+            AgentIcon::Junie => Some(include_str!("../assets/agent-icons/junie-color.svg")),
+            AgentIcon::Kimi => Some(include_str!("../assets/agent-icons/kimi-color.svg")),
+            AgentIcon::Kiro => Some(include_str!("../assets/agent-icons/kiro-color.svg")),
+            AgentIcon::Lovable => Some(include_str!("../assets/agent-icons/lovable-color.svg")),
+            AgentIcon::MetaAi => Some(include_str!("../assets/agent-icons/metaai-color.svg")),
+            AgentIcon::Minimax => Some(include_str!("../assets/agent-icons/minimax-color.svg")),
+            AgentIcon::Mistral => Some(include_str!("../assets/agent-icons/mistral-color.svg")),
+            AgentIcon::Nova => Some(include_str!("../assets/agent-icons/nova-color.svg")),
+            AgentIcon::Perplexity => {
+                Some(include_str!("../assets/agent-icons/perplexity-color.svg"))
+            }
+            AgentIcon::Poolside => Some(include_str!("../assets/agent-icons/poolside-color.svg")),
+            AgentIcon::Qoder => Some(include_str!("../assets/agent-icons/qoder-color.svg")),
+            AgentIcon::Qwen => Some(include_str!("../assets/agent-icons/qwen-color.svg")),
+            AgentIcon::Replit => Some(include_str!("../assets/agent-icons/replit-color.svg")),
+            AgentIcon::Snowflake => Some(include_str!("../assets/agent-icons/snowflake-color.svg")),
+            AgentIcon::Trae => Some(include_str!("../assets/agent-icons/trae-color.svg")),
+            _ => None,
+        }
+    }
+}
+
 #[component]
 pub fn ProviderIconView(
     icon: AgentIcon,
@@ -344,7 +336,21 @@ pub fn ProviderIconView(
     #[props(default)] class: String,
 ) -> Element {
     let scope = use_hook(|| current_scope_id().0);
-    let markup = icon.scoped_svg(variant, scope);
+    let raw = match variant {
+        AgentIconVariant::Color => {
+            Option::<&'static str>::from(icon).unwrap_or_else(|| <&'static str>::from(icon))
+        }
+        AgentIconVariant::Mono => <&'static str>::from(icon),
+    };
+    let markup = if !raw.contains("url(#") {
+        Cow::Borrowed(raw)
+    } else {
+        let prefix = format!("ai-{scope}-");
+        Cow::Owned(
+            raw.replace("id=\"", &format!("id=\"{prefix}"))
+                .replace("url(#", &format!("url(#{prefix}")),
+        )
+    };
     let class = cn([
         "inline-flex shrink-0 items-center justify-center [&>svg]:size-full",
         class.as_str(),
@@ -367,11 +373,11 @@ mod tests {
     fn every_declared_agent_icon_parses_and_provides_valid_svg() {
         for &name in AgentIcon::VARIANT_NAMES {
             let icon = AgentIcon::parse(name).expect(name);
-            let mono = icon.mono_svg();
+            let mono = <&str>::from(icon);
             assert!(mono.contains("<svg"), "{name} mono");
             assert!(mono.contains("viewBox="), "{name} mono viewBox");
             assert!(mono.contains("currentColor"), "{name} mono currentColor");
-            if let Some(color) = icon.color_svg() {
+            if let Some(color) = Option::<&str>::from(icon) {
                 assert!(color.contains("<svg"), "{name} color");
                 assert!(color.contains("viewBox="), "{name} color viewBox");
             }
@@ -420,14 +426,33 @@ mod tests {
         assert_eq!(AgentIcon::from_id(""), None);
     }
 
+    #[component]
+    fn TwoGeminiIcons() -> Element {
+        rsx! {
+            div {
+                ProviderIconView { icon: AgentIcon::Gemini, variant: AgentIconVariant::Color }
+                ProviderIconView { icon: AgentIcon::Gemini, variant: AgentIconVariant::Color }
+            }
+        }
+    }
+
     #[test]
     fn scoped_svg_isolates_gradient_ids_per_component_instance() {
-        let first = AgentIcon::Gemini.scoped_svg(AgentIconVariant::Color, 7);
-        let second = AgentIcon::Gemini.scoped_svg(AgentIconVariant::Color, 8);
-        assert!(first.contains("id=\"ai-7-"));
-        assert!(first.contains("url(#ai-7-"));
-        assert!(second.contains("id=\"ai-8-"));
-        assert!(second.contains("url(#ai-8-"));
-        assert_ne!(first, second);
+        let mut dom = VirtualDom::new(TwoGeminiIcons);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let ids: Vec<&str> = html
+            .split("id=\"ai-")
+            .skip(1)
+            .filter_map(|part| part.split('-').next())
+            .collect();
+        assert!(ids.len() >= 2, "{html}");
+        assert!(
+            ids.iter().any(|&id| id != ids[0]),
+            "expected distinct scope prefixes across instances: {ids:?}"
+        );
+        for scope in [ids[0], ids[ids.len() - 1]] {
+            assert!(html.contains(&format!("url(#ai-{scope}-")), "{html}");
+        }
     }
 }

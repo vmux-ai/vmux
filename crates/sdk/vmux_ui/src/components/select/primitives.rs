@@ -22,18 +22,7 @@ struct SelectState {
     roving_loop: ReadSignal<bool>,
     listbox_id: Signal<String>,
     trigger_ref: Signal<Option<Rc<MountedData>>>,
-}
-
-impl SelectState {
-    fn close_and_focus_trigger(mut self) {
-        self.open.set(false);
-        self.focused_index.set(None);
-        if let Some(trigger) = (self.trigger_ref)() {
-            spawn(async move {
-                let _ = trigger.set_focus(true).await;
-            });
-        }
-    }
+    close_and_focus: Callback<()>,
 }
 
 struct SelectValueContext<T: Clone + PartialEq + 'static> {
@@ -154,6 +143,17 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         }
     });
     let mut focused_on_dismiss = focused_index;
+    let mut close_open = open;
+    let mut close_focus = focused_index;
+    let close_and_focus = use_callback(move |()| {
+        close_open.set(false);
+        close_focus.set(None);
+        if let Some(trigger) = trigger_ref() {
+            spawn(async move {
+                let _ = trigger.set_focus(true).await;
+            });
+        }
+    });
     let state = use_context_provider(|| SelectState {
         open,
         disabled: props.disabled,
@@ -165,6 +165,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
         roving_loop: props.roving_loop,
         listbox_id,
         trigger_ref,
+        close_and_focus,
     });
     use_context_provider(|| SelectValueContext { value, set_value });
     Dismissal::use_listener(
@@ -188,7 +189,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
             "data-disabled": (props.disabled)(),
             onkeydown: move |event: KeyboardEvent| {
                 if event.key() == Key::Escape && open() {
-                    state.close_and_focus_trigger();
+                    (state.close_and_focus).call(());
                     event.prevent_default();
                 }
             },
@@ -269,7 +270,7 @@ pub fn SelectTrigger(props: SelectTriggerProps) -> Element {
                         event.prevent_default();
                     }
                     Key::Escape => {
-                        state.close_and_focus_trigger();
+                        (state.close_and_focus).call(());
                         event.prevent_default();
                     }
                     _ => {}
@@ -331,7 +332,7 @@ pub fn SelectList(props: SelectListProps) -> Element {
                 let looping = (state.roving_loop)();
                 match ListKeyNav::intent_optional(len, (state.focused_index)(), looping, &event.key()) {
                     Some(ListNavIntent::Move(next)) => state.focused_index.set(Some(next)),
-                    Some(ListNavIntent::Cancel) => state.close_and_focus_trigger(),
+                    Some(ListNavIntent::Cancel) => (state.close_and_focus).call(()),
                     _ => return,
                 }
                 event.prevent_default();
@@ -443,7 +444,7 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
                 };
                 if activate && !disabled {
                     value_ctx.set_value.call(Some((props.value)()));
-                    state.close_and_focus_trigger();
+                    (state.close_and_focus).call(());
                     event.prevent_default();
                 }
             },

@@ -34,66 +34,153 @@ fn sample_rows() -> Vec<DataTableRow> {
     ]
 }
 
+#[component]
+fn SortCycleFixture() -> Element {
+    let mut sort = use_signal(|| None::<SortSpec>);
+    let state = match sort() {
+        Some(spec) => format!("{}:{:?}", spec.column_id, spec.direction),
+        None => "none".to_string(),
+    };
+    rsx! {
+        DataTable {
+            columns: sample_columns(),
+            rows: sample_rows(),
+            sort: sort(),
+            virtualized: false,
+            on_sort_change: move |next| sort.set(next),
+        }
+        div { "state={state}" }
+    }
+}
+
 #[test]
 fn sort_spec_cycles_ascending_descending_none_and_resets_on_column_switch() {
-    let first = SortSpec::toggle(None, "name");
-    assert_eq!(
-        first,
-        Some(SortSpec {
-            column_id: "name".into(),
-            direction: SortDirection::Ascending,
+    dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+    let mut dom = VirtualDom::new(SortCycleFixture);
+    let rendered = dom.rebuild_to_vec();
+    let find_sort = |col: &str| {
+        rendered.edits.iter().find_map(|edit| match edit {
+            Mutation::SetAttribute {
+                name: "data-vmux-sort-col",
+                value: AttributeValue::Text(text),
+                id,
+                ..
+            } if text == col => Some(*id),
+            _ => None,
         })
-    );
-    let second = SortSpec::toggle(first.as_ref(), "name");
-    assert_eq!(
-        second,
-        Some(SortSpec {
-            column_id: "name".into(),
-            direction: SortDirection::Descending,
-        })
-    );
-    assert_eq!(SortSpec::toggle(second.as_ref(), "name"), None);
-    assert_eq!(
-        SortSpec::toggle(second.as_ref(), "status"),
-        Some(SortSpec {
-            column_id: "status".into(),
-            direction: SortDirection::Ascending,
-        })
-    );
+    };
+    let name_btn = find_sort("name").expect("name sort button");
+    let count_btn = find_sort("count").expect("count sort button");
+    let click = || {
+        Event::new(
+            EventData::Mouse(SerializedMouseData::default()).into_any(),
+            true,
+        )
+    };
+
+    dom.runtime().handle_event("click", click(), name_btn);
+    dom.render_immediate_to_vec();
+    assert!(dioxus_ssr::render(&dom).contains("state=name:Ascending"));
+
+    dom.runtime().handle_event("click", click(), name_btn);
+    dom.render_immediate_to_vec();
+    assert!(dioxus_ssr::render(&dom).contains("state=name:Descending"));
+
+    dom.runtime().handle_event("click", click(), count_btn);
+    dom.render_immediate_to_vec();
+    assert!(dioxus_ssr::render(&dom).contains("state=count:Ascending"));
+
+    dom.runtime().handle_event("click", click(), count_btn);
+    dom.render_immediate_to_vec();
+    assert!(dioxus_ssr::render(&dom).contains("state=count:Descending"));
+
+    dom.runtime().handle_event("click", click(), count_btn);
+    dom.render_immediate_to_vec();
+    assert!(dioxus_ssr::render(&dom).contains("state=none"));
+}
+
+#[component]
+fn FilteredSortedFixture(filter: String, sort: Option<SortSpec>) -> Element {
+    rsx! {
+        DataTable {
+            columns: sample_columns(),
+            rows: sample_rows(),
+            filter,
+            sort,
+            virtualized: false,
+        }
+    }
 }
 
 #[test]
 fn data_table_query_filters_case_insensitively_and_sorts_numerically() {
-    let columns = sample_columns();
-    let rows = sample_rows();
+    let mut filtered_dom = VirtualDom::new_with_props(
+        FilteredSortedFixture,
+        FilteredSortedFixtureProps {
+            filter: "SDK".into(),
+            sort: Some(SortSpec {
+                column_id: "name".into(),
+                direction: SortDirection::Descending,
+            }),
+        },
+    );
+    filtered_dom.rebuild_in_place();
+    let filtered_html = dioxus_ssr::render(&filtered_dom);
+    let pos_ui = filtered_html.find("vmux_ui").expect("vmux_ui");
+    let pos_query = filtered_html.find("vmux_query").expect("vmux_query");
+    assert!(pos_ui < pos_query, "{filtered_html}");
+    assert!(!filtered_html.contains("vmux_desktop"), "{filtered_html}");
 
-    let query = DataTableQuery {
-        filter: "SDK".into(),
-        sort: Some(SortSpec {
-            column_id: "name".into(),
-            direction: SortDirection::Descending,
-        }),
-    };
-    assert_eq!(query.visible_indices(&columns, &rows), vec![0, 1]);
+    let mut numeric_dom = VirtualDom::new_with_props(
+        FilteredSortedFixture,
+        FilteredSortedFixtureProps {
+            filter: String::new(),
+            sort: Some(SortSpec {
+                column_id: "count".into(),
+                direction: SortDirection::Ascending,
+            }),
+        },
+    );
+    numeric_dom.rebuild_in_place();
+    let numeric_html = dioxus_ssr::render(&numeric_dom);
+    let row2 = numeric_html
+        .find("data-vmux-data-table-row=\"2\"")
+        .expect("row 2");
+    let row1 = numeric_html
+        .find("data-vmux-data-table-row=\"1\"")
+        .expect("row 1");
+    let row3 = numeric_html
+        .find("data-vmux-data-table-row=\"3\"")
+        .expect("row 3");
+    assert!(row2 < row1 && row1 < row3, "{numeric_html}");
+}
 
-    let numeric_asc = DataTableQuery {
-        filter: String::new(),
-        sort: Some(SortSpec {
-            column_id: "count".into(),
-            direction: SortDirection::Ascending,
-        }),
-    };
-    assert_eq!(numeric_asc.visible_indices(&columns, &rows), vec![1, 0, 2]);
+#[component]
+fn HiddenColumnsFixture() -> Element {
+    let mut columns = sample_columns();
+    columns[0].hidden = true;
+    rsx! {
+        DataTable {
+            columns,
+            rows: sample_rows(),
+            hidden_columns: vec!["tier".to_string()],
+            virtualized: false,
+        }
+    }
 }
 
 #[test]
 fn visible_columns_preserves_original_cell_indices_when_hiding_columns() {
-    let mut columns = sample_columns();
-    columns[0] = columns[0].clone().hidden(true);
-    let visible = DataTableQuery::visible_columns(&columns, &["tier".to_string()]);
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].0, 2);
-    assert_eq!(visible[0].1.id, "count");
+    let mut dom = VirtualDom::new(HiddenColumnsFixture);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains(">Count<"), "{html}");
+    assert!(html.contains(">12<"), "{html}");
+    assert!(html.contains(">100<"), "{html}");
+    assert!(!html.contains(">Name<"), "{html}");
+    assert!(!html.contains(">Tier<"), "{html}");
+    assert!(!html.contains(">vmux_ui<"), "{html}");
+    assert!(!html.contains(">sdk<"), "{html}");
 }
 
 #[component]

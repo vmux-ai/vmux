@@ -18,11 +18,6 @@ impl SegmentedControlItem {
             icon: None,
         }
     }
-
-    pub fn with_icon(mut self, icon: LineIcon) -> Self {
-        self.icon = Some(icon);
-        self
-    }
 }
 
 #[component]

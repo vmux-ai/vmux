@@ -35,17 +35,6 @@ impl Surface {
 pub enum Dismissal {}
 
 impl Dismissal {
-    pub fn use_open(
-        open: ReadSignal<Option<bool>>,
-        default_open: bool,
-        on_open_change: Callback<bool>,
-    ) -> (Memo<bool>, Callback<bool>) {
-        let (open, set_open) =
-            crate::primitives::use_controlled_state(open, default_open, on_open_change);
-        Self::use_listener(open(), EventHandler::new(move |()| set_open.call(false)));
-        (open, set_open)
-    }
-
     pub fn use_listener(open: bool, on_dismiss: EventHandler<()>) {
         let mut task = use_signal(|| None::<Task>);
         let dismiss = use_callback(move |()| on_dismiss.call(()));

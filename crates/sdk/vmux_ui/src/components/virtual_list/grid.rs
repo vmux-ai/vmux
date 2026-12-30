@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-use super::layout::{VirtualLayout, VirtualRange, VirtualScrollTarget};
+use super::layout::{VirtualLayout, VirtualRange};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GridVirtualRange {
@@ -25,68 +25,6 @@ pub struct GridVirtualCell {
 pub struct GridVirtualizer {
     pub rows: VirtualLayout,
     pub cols: VirtualLayout,
-}
-
-impl GridVirtualizer {
-    pub fn fixed(
-        row_count: usize,
-        row_height: f64,
-        col_count: usize,
-        col_width: f64,
-        row_overscan: usize,
-        col_overscan: usize,
-    ) -> Self {
-        Self {
-            rows: VirtualLayout::fixed(row_count, row_height, row_overscan),
-            cols: VirtualLayout::fixed(col_count, col_width, col_overscan),
-        }
-    }
-
-    pub fn visible_range(
-        &self,
-        scroll_top: f64,
-        viewport_height: f64,
-        scroll_left: f64,
-        viewport_width: f64,
-    ) -> GridVirtualRange {
-        GridVirtualRange {
-            rows: self.rows.visible_range(scroll_top, viewport_height),
-            cols: self.cols.visible_range(scroll_left, viewport_width),
-        }
-    }
-
-    pub fn cells(&self, range: GridVirtualRange) -> Vec<GridVirtualCell> {
-        let row_len = range.rows.end.saturating_sub(range.rows.start);
-        let col_len = range.cols.end.saturating_sub(range.cols.start);
-        let mut cells = Vec::with_capacity(row_len.saturating_mul(col_len));
-        for row in range.rows.start..range.rows.end {
-            let offset_top = self.rows.item_offset(row);
-            let height = self.rows.item_height(row);
-            for col in range.cols.start..range.cols.end {
-                cells.push(GridVirtualCell {
-                    row,
-                    col,
-                    offset_top,
-                    offset_left: self.cols.item_offset(col),
-                    height,
-                    width: self.cols.item_height(col),
-                });
-            }
-        }
-        cells
-    }
-
-    pub fn scroll_to_cell(&self, row: VirtualScrollTarget, col: VirtualScrollTarget) -> (f64, f64) {
-        (row.resolve(&self.rows), col.resolve(&self.cols))
-    }
-
-    pub fn measure_row(&mut self, row: usize, height: f64, scroll_top: f64) -> f64 {
-        self.rows.measure_item(row, height, scroll_top)
-    }
-
-    pub fn measure_col(&mut self, col: usize, width: f64, scroll_left: f64) -> f64 {
-        self.cols.measure_item(col, width, scroll_left)
-    }
 }
 
 #[component]
@@ -115,14 +53,10 @@ pub fn VirtualGrid(
     let mut measured_width = use_signal(|| viewport_width);
     let mut last_range = use_signal(|| None::<GridVirtualRange>);
 
-    let grid = GridVirtualizer::fixed(
-        row_count,
-        row_height,
-        col_count,
-        col_width,
-        row_overscan,
-        col_overscan,
-    );
+    let grid = GridVirtualizer {
+        rows: VirtualLayout::fixed(row_count, row_height, row_overscan),
+        cols: VirtualLayout::fixed(col_count, col_width, col_overscan),
+    };
     let active_height = {
         let value = measured_height();
         if value.is_finite() && value > 0.0 {
@@ -139,7 +73,10 @@ pub fn VirtualGrid(
             viewport_width
         }
     };
-    let range = grid.visible_range(scroll_top(), active_height, scroll_left(), active_width);
+    let range = GridVirtualRange {
+        rows: grid.rows.visible_range(scroll_top(), active_height),
+        cols: grid.cols.visible_range(scroll_left(), active_width),
+    };
     use_effect(use_reactive!(|range| {
         if *last_range.peek() != Some(range) {
             last_range.set(Some(range));
@@ -148,7 +85,23 @@ pub fn VirtualGrid(
             }
         }
     }));
-    let cells = grid.cells(range);
+    let row_len = range.rows.end.saturating_sub(range.rows.start);
+    let col_len = range.cols.end.saturating_sub(range.cols.start);
+    let mut cells = Vec::with_capacity(row_len.saturating_mul(col_len));
+    for row in range.rows.start..range.rows.end {
+        let offset_top = grid.rows.item_offset(row);
+        let height = grid.rows.item_height(row);
+        for col in range.cols.start..range.cols.end {
+            cells.push(GridVirtualCell {
+                row,
+                col,
+                offset_top,
+                offset_left: grid.cols.item_offset(col),
+                height,
+                width: grid.cols.item_height(col),
+            });
+        }
+    }
 
     rsx! {
         div {

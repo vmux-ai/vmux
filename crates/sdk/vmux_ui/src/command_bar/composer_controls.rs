@@ -1,18 +1,14 @@
 use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use crate::components::composer_bar::ComposerChip;
-use crate::components::project_picker::ProjectPick;
 use crate::hooks::send;
 use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
-    CommandPaletteAgent, CommandPaletteAgentMenuToggleRequest,
-    CommandPaletteBranchMenuToggleRequest, CommandPaletteComposer,
-    CommandPaletteMenuActivateRequest, CommandPaletteModelMenuToggleRequest,
+    CommandPaletteAgentMenuToggleRequest, CommandPaletteBranchMenuToggleRequest,
+    CommandPaletteComposer, CommandPaletteModelMenuToggleRequest,
     CommandPalettePermissionMenuToggleRequest, CommandPaletteProjectMenuToggleRequest, OpenId,
 };
-use vmux_api::protocol::AcpModeOption;
-use vmux_api::session::ModelOptionEntry;
-use vmux_api::space::{ProjectBranch, ProjectRow};
+use vmux_api::space::ProjectRow;
 
 pub(super) struct ComposerChips {
     pub(super) agent: ComposerChip,
@@ -22,8 +18,8 @@ pub(super) struct ComposerChips {
     pub(super) branch: Option<ComposerChip>,
 }
 
-impl ComposerChips {
-    pub(super) fn build(composer: &CommandPaletteComposer, open_id: OpenId) -> Self {
+impl From<(&CommandPaletteComposer, OpenId)> for ComposerChips {
+    fn from((composer, open_id): (&CommandPaletteComposer, OpenId)) -> Self {
         if composer.loading {
             return Self {
                 agent: ComposerChip::loading(),
@@ -106,67 +102,5 @@ impl ComposerChips {
             project,
             branch,
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct MenuSelection(OpenId);
-
-impl MenuSelection {
-    pub(super) fn new(open_id: OpenId) -> Self {
-        Self(open_id)
-    }
-
-    pub(super) fn activate(self, index: usize) {
-        let _ = send(&CommandPaletteMenuActivateRequest {
-            open_id: self.0,
-            index: index as u32,
-        });
-        PromptFocus::end(PROMPT_INPUT_ID);
-    }
-
-    pub(super) fn agent(self, options: &[CommandPaletteAgent], url: &str) {
-        let Some(index) = options.iter().position(|option| option.url == url) else {
-            return;
-        };
-        self.activate(index);
-    }
-
-    pub(super) fn model(self, models: &[ModelOptionEntry], id: &str) {
-        let Some(index) = models.iter().position(|model| model.id == id) else {
-            return;
-        };
-        self.activate(index);
-    }
-
-    pub(super) fn permission(self, modes: &[AcpModeOption], id: &str) {
-        let Some(index) = modes.iter().position(|mode| mode.id == id) else {
-            return;
-        };
-        self.activate(index);
-    }
-
-    pub(super) fn project(self, projects: &[ProjectRow], pick: &ProjectPick) {
-        let mut index = 0;
-        for project in projects {
-            if project.depth != 0 {
-                continue;
-            }
-            if project.path == pick.project {
-                self.activate(index);
-                return;
-            }
-            index += 1;
-        }
-    }
-
-    pub(super) fn branch(self, branches: &[ProjectBranch], pick: &ProjectPick) {
-        let Some(index) = branches
-            .iter()
-            .position(|branch| branch.branch == pick.branch && branch.checkout == pick.checkout)
-        else {
-            return;
-        };
-        self.activate(index);
     }
 }
