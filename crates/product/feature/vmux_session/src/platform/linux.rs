@@ -27,7 +27,7 @@ impl TryFrom<(&Path, &mut OpenOptions)> for RegularReadPrepared {
     type Error = io::Error;
 
     fn try_from((_path, options): (&Path, &mut OpenOptions)) -> io::Result<Self> {
-        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)?;
+        let _ = UnixRegularReadFlags::from(options);
         Ok(Self(()))
     }
 }
@@ -37,6 +37,6 @@ impl TryFrom<(&File, &mut [u8], u64)> for FileReadAtBytes {
     type Error = io::Error;
 
     fn try_from((file, buf, offset): (&File, &mut [u8], u64)) -> io::Result<Self> {
-        UnixReadAt { file, offset }.read(buf).map(Self)
+        UnixReadAt::try_from((file, buf, offset)).map(|bytes| Self(bytes.0))
     }
 }

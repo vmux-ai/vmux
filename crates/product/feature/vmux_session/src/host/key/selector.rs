@@ -9,16 +9,11 @@ impl ChatLists<'_, '_> {
         match SelectorMode::from_draft(draft) {
             SelectorMode::Mcp(query) => {
                 let entries = self.mcp_entries(webview, query);
-                Some(ActiveChatList {
-                    kind: ChatListKind::Mcp,
-                    composer_menu: None,
-                    identity: ActiveChatList::key(
-                        query,
-                        entries.iter().map(|entry| entry.id.as_str()),
-                    ),
-                    len: entries.len(),
-                    initial: 0,
-                })
+                Some(ActiveChatList::from((
+                    ChatListKind::Mcp,
+                    query,
+                    entries.iter().map(|entry| entry.id.as_str()).collect(),
+                )))
             }
             SelectorMode::Resume(query) => {
                 let projection = self.resumes.get(webview).ok();
@@ -37,32 +32,22 @@ impl ChatLists<'_, '_> {
             }
             SelectorMode::Models(query) => {
                 let entries = self.model_entries(webview, query);
-                Some(ActiveChatList {
-                    kind: ChatListKind::Model,
-                    composer_menu: None,
-                    identity: ActiveChatList::key(
-                        query,
-                        entries.iter().map(|entry| entry.id.as_str()),
-                    ),
-                    len: entries.len(),
-                    initial: 0,
-                })
+                Some(ActiveChatList::from((
+                    ChatListKind::Model,
+                    query,
+                    entries.iter().map(|entry| entry.id.as_str()).collect(),
+                )))
             }
             SelectorMode::Commands(query) => {
                 let entries = self.command_entries(webview, query);
                 if entries.is_empty() {
                     return None;
                 }
-                Some(ActiveChatList {
-                    kind: ChatListKind::Command,
-                    composer_menu: None,
-                    identity: ActiveChatList::key(
-                        query,
-                        entries.iter().map(|entry| entry.command.name()),
-                    ),
-                    len: entries.len(),
-                    initial: 0,
-                })
+                Some(ActiveChatList::from((
+                    ChatListKind::Command,
+                    query,
+                    entries.iter().map(|entry| entry.command.name()).collect(),
+                )))
             }
             SelectorMode::None => None,
         }

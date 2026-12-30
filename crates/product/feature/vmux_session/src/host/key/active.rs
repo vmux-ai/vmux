@@ -29,13 +29,11 @@ impl ChatLists<'_, '_> {
             });
         }
         if let Ok(choice) = self.choices.get(webview) {
-            return Some(ActiveChatList {
-                kind: ChatListKind::Choice,
-                composer_menu: None,
-                identity: ActiveChatList::key(&choice.question, &choice.options),
-                len: choice.options.len(),
-                initial: 0,
-            });
+            return Some(ActiveChatList::from((
+                ChatListKind::Choice,
+                choice.question.as_str(),
+                choice.options.iter().map(String::as_str).collect(),
+            )));
         }
         if let Some(query) = InlineMediaQuery::parse(draft) {
             let projection = self.media.get(webview).ok();

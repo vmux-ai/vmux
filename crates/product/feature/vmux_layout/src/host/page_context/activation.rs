@@ -292,7 +292,7 @@ fn finish_selection(
                 .remove::<PendingWorkspaceSelection>();
         }
         context.publish(
-            ProjectActivationOutcome::from_result(activation.branch.clone(), result),
+            ProjectActivationOutcome::from((activation.branch.clone(), result)),
             activation.webview,
             target.map(|target| target.entity()),
         );

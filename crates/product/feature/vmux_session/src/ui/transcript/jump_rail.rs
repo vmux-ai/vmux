@@ -15,9 +15,9 @@ pub(super) struct TurnAnchor {
 
 pub(super) struct JumpRailTicks(pub(super) usize);
 
-impl JumpRailTicks {
-    pub(super) fn sample(self) -> Vec<usize> {
-        let total = self.0;
+impl From<JumpRailTicks> for Vec<usize> {
+    fn from(ticks: JumpRailTicks) -> Self {
+        let total = ticks.0;
         if total <= MAX_RAIL_TICKS {
             return (0..total).collect();
         }
@@ -30,13 +30,20 @@ impl JumpRailTicks {
     }
 }
 
+#[cfg(test)]
+impl JumpRailTicks {
+    pub(super) fn sample(self) -> Vec<usize> {
+        Vec::from(self)
+    }
+}
+
 #[component]
 pub(super) fn TurnJumpRail(
     anchors: Vec<TurnAnchor>,
     on_jump: EventHandler<(usize, String)>,
 ) -> Element {
     let title = translate("agent-jump-to-turn");
-    let sampled_ticks = JumpRailTicks(anchors.len()).sample();
+    let sampled_ticks = Vec::from(JumpRailTicks(anchors.len()));
     let item_count = anchors.len();
     rsx! {
         nav {

@@ -65,8 +65,8 @@ pub(super) struct BaseAttempt(pub(super) usize);
 #[derive(Component)]
 pub(super) struct ResolvedBase(pub(super) String);
 
-impl ResolvedBase {
-    pub(super) fn native(reference: &str) -> Self {
+impl From<&str> for ResolvedBase {
+    fn from(reference: &str) -> Self {
         let reference = reference
             .strip_prefix("refs/remotes/origin/")
             .or_else(|| reference.strip_prefix("refs/heads/"))
@@ -196,8 +196,8 @@ pub(super) struct ProjectActivationOutcome {
     error: String,
 }
 
-impl ProjectActivationOutcome {
-    pub(super) fn from_result(branch: String, result: Result<(String, String), String>) -> Self {
+impl From<(String, Result<(String, String), String>)> for ProjectActivationOutcome {
+    fn from((branch, result): (String, Result<(String, String), String>)) -> Self {
         match result {
             Ok((path, branch)) => Self {
                 path,

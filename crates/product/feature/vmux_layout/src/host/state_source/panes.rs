@@ -89,8 +89,8 @@ impl PaneRows<'_, '_> {
                 .is_ok_and(|children| children.contains(&browser))
             && let Ok((metadata, loading, identity, diff, agent)) = self.browsers.get(browser)
         {
-            let presentation = PagePresentation::resolve(pending, Some(metadata), identity)
-                .unwrap_or_else(|| PagePresentation::from_metadata(metadata, identity));
+            let presentation = PagePresentation::try_from((pending, Some(metadata), identity))
+                .unwrap_or_else(|()| PagePresentation::from((metadata, identity)));
             let projected = presentation.metadata;
             let same_page = projected.url == metadata.url;
             return StackNode {

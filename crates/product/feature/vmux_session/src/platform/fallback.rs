@@ -38,7 +38,7 @@ impl TryFrom<(&Path, &mut OpenOptions)> for RegularReadPrepared {
         #[cfg(unix)]
         {
             let _ = path;
-            UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)?;
+            let _ = UnixRegularReadFlags::from(options);
             Ok(Self(()))
         }
         #[cfg(not(unix))]
@@ -60,7 +60,7 @@ impl TryFrom<(&File, &mut [u8], u64)> for FileReadAtBytes {
     fn try_from((file, buf, offset): (&File, &mut [u8], u64)) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            UnixReadAt { file, offset }.read(buf).map(Self)
+            UnixReadAt::try_from((file, buf, offset)).map(|bytes| Self(bytes.0))
         }
         #[cfg(not(unix))]
         {

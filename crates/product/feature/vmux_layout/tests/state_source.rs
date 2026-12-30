@@ -760,7 +760,7 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
     let identity = PageIdentity::from("Old page identity");
 
     let projected =
-        PagePresentation::resolve(Some(&pending), Some(&presented), Some(&identity)).unwrap();
+        PagePresentation::try_from((Some(&pending), Some(&presented), Some(&identity))).unwrap();
 
     assert_eq!(projected.metadata.url, "vmux://projects/");
     assert!(projected.identity.is_none());
@@ -819,18 +819,18 @@ fn reported_title_wins_unless_it_is_absent_or_blank() {
         title: "host".to_string(),
         ..Default::default()
     };
-    assert_eq!(PagePresentation::from_metadata(&meta, None).title, "host");
+    assert_eq!(PagePresentation::from((&meta, None)).title, "host");
     assert_eq!(
-        PagePresentation::from_metadata(&meta, Some(&PageIdentity::from("reported"))).title,
+        PagePresentation::from((&meta, Some(&PageIdentity::from("reported")))).title,
         "reported"
     );
     assert_eq!(
-        PagePresentation::from_metadata(&meta, Some(&PageIdentity::from(""))).title,
+        PagePresentation::from((&meta, Some(&PageIdentity::from("")))).title,
         "host",
         "a page that blanks its own title has nothing to say, so the host name stands"
     );
     assert_eq!(
-        PagePresentation::from_metadata(&meta, Some(&PageIdentity::default())).title,
+        PagePresentation::from((&meta, Some(&PageIdentity::default()))).title,
         "host",
         "an identity reporting only an icon must not blank the title"
     );

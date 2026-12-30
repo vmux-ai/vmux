@@ -82,23 +82,8 @@ pub struct PagePresentation<'a> {
     pub title: String,
 }
 
-impl<'a> PagePresentation<'a> {
-    pub fn resolve(
-        pending: Option<&'a PageMetadata>,
-        presented: Option<&'a PageMetadata>,
-        identity: Option<&'a PageIdentity>,
-    ) -> Option<Self> {
-        let metadata = pending
-            .filter(|metadata| !metadata.url.is_empty())
-            .or(presented)?;
-        let identity = presented
-            .is_some_and(|presented| presented.url == metadata.url)
-            .then_some(identity)
-            .flatten();
-        Some(Self::from_metadata(metadata, identity))
-    }
-
-    pub fn from_metadata(metadata: &'a PageMetadata, identity: Option<&'a PageIdentity>) -> Self {
+impl<'a> From<(&'a PageMetadata, Option<&'a PageIdentity>)> for PagePresentation<'a> {
+    fn from((metadata, identity): (&'a PageMetadata, Option<&'a PageIdentity>)) -> Self {
         let title = match identity.and_then(|identity| identity.title.as_deref()) {
             Some(title) if !title.is_empty() => title.to_string(),
             _ => metadata.title.clone(),
@@ -108,6 +93,34 @@ impl<'a> PagePresentation<'a> {
             identity,
             title,
         }
+    }
+}
+
+impl<'a>
+    TryFrom<(
+        Option<&'a PageMetadata>,
+        Option<&'a PageMetadata>,
+        Option<&'a PageIdentity>,
+    )> for PagePresentation<'a>
+{
+    type Error = ();
+
+    fn try_from(
+        (pending, presented, identity): (
+            Option<&'a PageMetadata>,
+            Option<&'a PageMetadata>,
+            Option<&'a PageIdentity>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let metadata = pending
+            .filter(|metadata| !metadata.url.is_empty())
+            .or(presented)
+            .ok_or(())?;
+        let identity = presented
+            .is_some_and(|presented| presented.url == metadata.url)
+            .then_some(identity)
+            .flatten();
+        Ok(Self::from((metadata, identity)))
     }
 }
 

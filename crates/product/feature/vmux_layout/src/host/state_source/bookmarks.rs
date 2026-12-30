@@ -13,55 +13,50 @@ use vmux_ecs::{Collapsed, PageMetadata, Uuid};
 #[derive(serde::Serialize, serde::Deserialize)]
 struct BookmarkFolders(Vec<BookmarkFolderChoice>);
 
-impl BookmarkFolders {
-    fn from_nodes(nodes: &[BookmarkNode]) -> Self {
-        let folders = nodes
+impl From<&[BookmarkNode]> for BookmarkFolders {
+    fn from(nodes: &[BookmarkNode]) -> Self {
+        let folders: Vec<&BookmarkFolderRow> = nodes
             .iter()
             .filter_map(|node| match node {
-                BookmarkNode::Folder(folder) => Some(folder.clone()),
+                BookmarkNode::Folder(folder) => Some(folder),
                 BookmarkNode::Entry(_) => None,
             })
-            .collect::<Vec<_>>();
+            .collect();
         let mut output = Vec::new();
-        Self::collect(&folders, None, "", &[], &mut HashSet::new(), &mut output);
-        Self(output)
-    }
-
-    fn collect(
-        folders: &[BookmarkFolderRow],
-        parent: Option<&str>,
-        parent_label: &str,
-        ancestors: &[String],
-        visited: &mut HashSet<String>,
-        output: &mut Vec<BookmarkFolderChoice>,
-    ) {
-        for folder in folders
+        let mut visited = HashSet::new();
+        let mut stack: Vec<(&BookmarkFolderRow, String, Vec<String>)> = folders
             .iter()
-            .filter(|folder| folder.parent.as_deref() == parent)
-        {
+            .copied()
+            .filter(|folder| folder.parent.is_none())
+            .rev()
+            .map(|folder| (folder, String::new(), Vec::new()))
+            .collect();
+        while let Some((folder, parent_label, ancestors)) = stack.pop() {
             if !visited.insert(folder.uuid.clone()) {
                 continue;
             }
-            let label = match parent_label.is_empty() {
-                true => folder.name.clone(),
-                false => format!("{parent_label} / {}", folder.name),
+            let label = if parent_label.is_empty() {
+                folder.name.clone()
+            } else {
+                format!("{parent_label} / {}", folder.name)
             };
             output.push(BookmarkFolderChoice {
                 uuid: folder.uuid.clone(),
                 label: label.clone(),
-                ancestors: ancestors.to_vec(),
+                ancestors: ancestors.clone(),
             });
-            let mut child_ancestors = ancestors.to_vec();
+            let mut child_ancestors = ancestors;
             child_ancestors.push(folder.uuid.clone());
-            Self::collect(
-                folders,
-                Some(&folder.uuid),
-                &label,
-                &child_ancestors,
-                visited,
-                output,
-            );
+            for child in folders
+                .iter()
+                .copied()
+                .filter(|candidate| candidate.parent.as_deref() == Some(folder.uuid.as_str()))
+                .rev()
+            {
+                stack.push((child, label.clone(), child_ancestors.clone()));
+            }
         }
+        Self(output)
     }
 }
 
@@ -183,7 +178,7 @@ impl BookmarkRows<'_, '_> {
         for (_, node) in roots {
             nodes.push(node);
         }
-        let folders = BookmarkFolders::from_nodes(&nodes).0;
+        let folders = BookmarkFolders::from(nodes.as_slice()).0;
         BookmarkStateEvent {
             pins: pin_rows,
             roots: nodes,

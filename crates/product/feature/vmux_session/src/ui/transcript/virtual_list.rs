@@ -23,6 +23,7 @@ pub(super) struct PrependTracker {
     last_delta: Option<(u64, usize)>,
 }
 
+#[cfg(test)]
 impl PrependTracker {
     pub(super) fn observe(
         &mut self,
@@ -59,8 +60,8 @@ pub(super) struct TranscriptVirtualPlan {
     pub scroll_align: VirtualScrollAlign,
 }
 
-impl TranscriptVirtualPlan {
-    pub(super) fn compute(turn_count: usize, at_bottom: bool, jump_target: Option<usize>) -> Self {
+impl From<(usize, bool, Option<usize>)> for TranscriptVirtualPlan {
+    fn from((turn_count, at_bottom, jump_target): (usize, bool, Option<usize>)) -> Self {
         let mut pinned_indices = Vec::new();
         if turn_count > 0 {
             pinned_indices.push(turn_count - 1);
@@ -86,6 +87,13 @@ impl TranscriptVirtualPlan {
     }
 }
 
+#[cfg(test)]
+impl TranscriptVirtualPlan {
+    pub(super) fn compute(turn_count: usize, at_bottom: bool, jump_target: Option<usize>) -> Self {
+        Self::from((turn_count, at_bottom, jump_target))
+    }
+}
+
 #[component]
 pub(super) fn TranscriptTurnList(
     turns: Vec<Turn>,
@@ -104,11 +112,30 @@ pub(super) fn TranscriptTurnList(
 ) -> Element {
     let prepend_tracker = use_hook(|| Rc::new(RefCell::new(PrependTracker::default())));
     let turn_count = turns.len();
-    let prepend_delta =
-        prepend_tracker
-            .borrow_mut()
-            .observe(generation, prepend_revision, turn_count);
-    let plan = TranscriptVirtualPlan::compute(turn_count, at_bottom, jump_target);
+    let prepend_delta = {
+        let mut tracker = prepend_tracker.borrow_mut();
+        if !tracker.initialized || tracker.generation != generation {
+            tracker.initialized = true;
+            tracker.generation = generation;
+            tracker.revision = prepend_revision;
+            tracker.turn_count = turn_count;
+            tracker.last_delta = None;
+            None
+        } else {
+            if prepend_revision > tracker.revision {
+                let delta = turn_count.saturating_sub(tracker.turn_count);
+                tracker.revision = prepend_revision;
+                tracker.turn_count = turn_count;
+                if delta > 0 {
+                    tracker.last_delta = Some((prepend_revision, delta));
+                }
+            } else {
+                tracker.turn_count = turn_count;
+            }
+            tracker.last_delta
+        }
+    };
+    let plan = TranscriptVirtualPlan::from((turn_count, at_bottom, jump_target));
     let can_load_older = (loaded_start > 0 || has_older) && !history_loading;
 
     rsx! {

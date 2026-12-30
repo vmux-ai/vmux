@@ -115,41 +115,6 @@ fn select_by_index(
     }
 }
 
-#[derive(Clone, Copy)]
-struct DisplayPanesKey(KeyCode);
-
-impl DisplayPanesKey {
-    fn digit(self) -> Option<usize> {
-        match self.0 {
-            KeyCode::Digit0 | KeyCode::Numpad0 => Some(0),
-            KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
-            KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
-            KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
-            KeyCode::Digit4 | KeyCode::Numpad4 => Some(4),
-            KeyCode::Digit5 | KeyCode::Numpad5 => Some(5),
-            KeyCode::Digit6 | KeyCode::Numpad6 => Some(6),
-            KeyCode::Digit7 | KeyCode::Numpad7 => Some(7),
-            KeyCode::Digit8 | KeyCode::Numpad8 => Some(8),
-            KeyCode::Digit9 | KeyCode::Numpad9 => Some(9),
-            _ => None,
-        }
-    }
-
-    fn is_modifier(self) -> bool {
-        matches!(
-            self.0,
-            KeyCode::ControlLeft
-                | KeyCode::ControlRight
-                | KeyCode::ShiftLeft
-                | KeyCode::ShiftRight
-                | KeyCode::AltLeft
-                | KeyCode::AltRight
-                | KeyCode::SuperLeft
-                | KeyCode::SuperRight
-        )
-    }
-}
-
 fn select_by_key(
     mut keys: PopulatedMessageReader<KeyboardInput>,
     active_tab: ActiveTabParam,
@@ -167,11 +132,34 @@ fn select_by_key(
         return;
     };
     for key in keys.read() {
-        let code = DisplayPanesKey(key.key_code);
-        if key.state != ButtonState::Pressed || code.is_modifier() {
+        let is_modifier = matches!(
+            key.key_code,
+            KeyCode::ControlLeft
+                | KeyCode::ControlRight
+                | KeyCode::ShiftLeft
+                | KeyCode::ShiftRight
+                | KeyCode::AltLeft
+                | KeyCode::AltRight
+                | KeyCode::SuperLeft
+                | KeyCode::SuperRight
+        );
+        if key.state != ButtonState::Pressed || is_modifier {
             continue;
         }
-        if let Some(index) = code.digit()
+        let digit = match key.key_code {
+            KeyCode::Digit0 | KeyCode::Numpad0 => Some(0),
+            KeyCode::Digit1 | KeyCode::Numpad1 => Some(1),
+            KeyCode::Digit2 | KeyCode::Numpad2 => Some(2),
+            KeyCode::Digit3 | KeyCode::Numpad3 => Some(3),
+            KeyCode::Digit4 | KeyCode::Numpad4 => Some(4),
+            KeyCode::Digit5 | KeyCode::Numpad5 => Some(5),
+            KeyCode::Digit6 | KeyCode::Numpad6 => Some(6),
+            KeyCode::Digit7 | KeyCode::Numpad7 => Some(7),
+            KeyCode::Digit8 | KeyCode::Numpad8 => Some(8),
+            KeyCode::Digit9 | KeyCode::Numpad9 => Some(9),
+            _ => None,
+        };
+        if let Some(index) = digit
             && let Some(&pane) = overlay.panes.get(index)
             && panes.contains(pane)
         {

@@ -250,11 +250,11 @@ impl PaneSummaryQuery<'_, '_> {
             .and_then(|(_, _, cwd, _)| cwd)
             .map(|cwd| cwd.0.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let Some(page) = PagePresentation::resolve(
+        let Ok(page) = PagePresentation::try_from((
             pending,
             presented.map(|(meta, _, _, _)| meta),
             presented.and_then(|(_, identity, _, _)| identity),
-        ) else {
+        )) else {
             return ("Pane".to_string(), String::new(), cwd);
         };
         (
