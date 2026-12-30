@@ -6,17 +6,76 @@ use std::process::ExitCode;
 use vmux_vm::{EngineClient, NativeVm, NetworkProxy, Settings};
 
 fn main() -> ExitCode {
-    let invocation = match Invocation::read() {
+    let invocation = match Invocation::try_from(env::args_os()) {
         Ok(invocation) => invocation,
-        Err(error) => return Invocation::failed(error),
+        Err(error) => {
+            eprintln!("vmux container engine: {error}");
+            return ExitCode::FAILURE;
+        }
     };
-    let settings: Settings = match invocation.settings() {
+    let settings = if matches!(invocation.command.as_str(), "network" | "native" | "run") {
+        Settings::load(&invocation.path)
+    } else {
+        let path = invocation.path.join("settings.ron");
+        if path.exists() || invocation.path.join("settings.json").exists() {
+            Settings::load(&path)
+        } else {
+            Ok(Settings::new(
+                invocation.path.clone(),
+                invocation.shared.clone(),
+            ))
+        }
+    };
+    let settings = match settings {
         Ok(settings) => settings,
-        Err(error) => return Invocation::failed(error),
+        Err(error) => {
+            eprintln!("vmux container engine: {error}");
+            return ExitCode::FAILURE;
+        }
     };
-    match invocation.run(settings) {
+    let outcome = if invocation.command == "network" {
+        invocation
+            .shared
+            .to_string_lossy()
+            .parse::<u16>()
+            .map_err(io::Error::other)
+            .and_then(|ssh_port| NetworkProxy { settings, ssh_port }.run())
+    } else if invocation.command == "native" {
+        NativeVm::new(settings).run()
+    } else if invocation.command == "run" {
+        env::current_exe().and_then(|helper| {
+            EngineClient::try_from((EngineClient::new(settings), helper)).map(|_| ())
+        })
+    } else {
+        let engine = EngineClient::new(settings);
+        match invocation.command.as_str() {
+            "prepare" => engine.prepare(),
+            "start" => env::current_exe().and_then(|helper| {
+                let status = engine.start(&helper)?;
+                println!("Docker ready: unix://{}", status.socket.display());
+                Ok(())
+            }),
+            "stop" => engine.stop(),
+            "status" => {
+                let status = engine.status();
+                println!(
+                    "running={} docker_ready={} socket={} log={}",
+                    status.running,
+                    status.docker_ready,
+                    status.socket.display(),
+                    status.log.display()
+                );
+                Ok(())
+            }
+            _ => Err(io::Error::other("unknown VM command")),
+        }
+    };
+    match outcome {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => Invocation::failed(error),
+        Err(error) => {
+            eprintln!("vmux container engine: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -26,9 +85,11 @@ struct Invocation {
     shared: PathBuf,
 }
 
-impl Invocation {
-    fn read() -> io::Result<Self> {
-        let mut arguments = env::args_os().skip(1);
+impl TryFrom<env::ArgsOs> for Invocation {
+    type Error = io::Error;
+
+    fn try_from(args: env::ArgsOs) -> io::Result<Self> {
+        let mut arguments = args.skip(1);
         let command = arguments
             .next()
             .and_then(|value| value.into_string().ok())
@@ -51,65 +112,5 @@ impl Invocation {
             path,
             shared,
         })
-    }
-
-    fn settings(&self) -> io::Result<Settings> {
-        if matches!(self.command.as_str(), "network" | "native" | "run") {
-            return Settings::load(&self.path);
-        }
-        let path = self.path.join("settings.ron");
-        if path.exists() || self.path.join("settings.json").exists() {
-            Settings::load(&path)
-        } else {
-            Ok(Settings::new(self.path.clone(), self.shared.clone()))
-        }
-    }
-
-    fn failed(error: io::Error) -> ExitCode {
-        eprintln!("vmux container engine: {error}");
-        ExitCode::FAILURE
-    }
-
-    fn run(self, settings: Settings) -> io::Result<()> {
-        if self.command == "network" {
-            let port = self
-                .shared
-                .to_string_lossy()
-                .parse::<u16>()
-                .map_err(io::Error::other)?;
-            return NetworkProxy {
-                settings,
-                ssh_port: port,
-            }
-            .run();
-        }
-        if self.command == "native" || self.command == "run" {
-            if self.command == "native" {
-                return NativeVm::new(settings).run();
-            }
-            return EngineClient::new(settings).foreground(&env::current_exe()?);
-        }
-        let engine = EngineClient::new(settings);
-        match self.command.as_str() {
-            "prepare" => engine.prepare(),
-            "start" => {
-                let status = engine.start(&env::current_exe()?)?;
-                println!("Docker ready: unix://{}", status.socket.display());
-                Ok(())
-            }
-            "stop" => engine.stop(),
-            "status" => {
-                let status = engine.status();
-                println!(
-                    "running={} docker_ready={} socket={} log={}",
-                    status.running,
-                    status.docker_ready,
-                    status.socket.display(),
-                    status.log.display()
-                );
-                Ok(())
-            }
-            _ => Err(io::Error::other("unknown VM command")),
-        }
     }
 }

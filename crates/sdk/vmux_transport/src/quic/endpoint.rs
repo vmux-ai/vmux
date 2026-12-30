@@ -12,7 +12,7 @@ use quinn::{
 use ring::digest;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::ring::default_provider;
-use rustls::crypto::{CryptoProvider, verify_tls13_signature};
+use rustls::crypto::verify_tls13_signature;
 use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::version::TLS13;
@@ -43,10 +43,15 @@ impl SelfSignedIdentity {
     pub fn generate(subject_alt_names: Vec<String>) -> Result<Self, QuicEndpointError> {
         let certified = rcgen::generate_simple_self_signed(subject_alt_names)
             .map_err(|error| QuicEndpointError::CertificateGeneration(error.to_string()))?;
+        let digest = digest::digest(&digest::SHA256, certified.cert.der().as_ref());
+        let mut fingerprint = String::with_capacity(digest.as_ref().len() * 2);
+        for byte in digest.as_ref() {
+            let _ = write!(fingerprint, "{byte:02x}");
+        }
         Ok(Self {
             certificate_pem: certified.cert.pem(),
             private_key_pem: certified.signing_key.serialize_pem(),
-            fingerprint: Self::fingerprint_of(certified.cert.der()),
+            fingerprint,
         })
     }
 
@@ -54,29 +59,20 @@ impl SelfSignedIdentity {
         certificate_pem: String,
         private_key_pem: String,
     ) -> Result<Self, QuicEndpointError> {
-        let fingerprint = Self::fingerprint_of_pem(&certificate_pem)?;
+        let certificate = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
+            .next()
+            .ok_or(QuicEndpointError::MissingCertificate)?
+            .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
+        let digest = digest::digest(&digest::SHA256, certificate.as_ref());
+        let mut fingerprint = String::with_capacity(digest.as_ref().len() * 2);
+        for byte in digest.as_ref() {
+            let _ = write!(fingerprint, "{byte:02x}");
+        }
         Ok(Self {
             certificate_pem,
             private_key_pem,
             fingerprint,
         })
-    }
-
-    pub fn fingerprint_of_pem(certificate_pem: &str) -> Result<String, QuicEndpointError> {
-        let certificate = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
-            .next()
-            .ok_or(QuicEndpointError::MissingCertificate)?
-            .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
-        Ok(Self::fingerprint_of(&certificate))
-    }
-
-    pub fn fingerprint_of(certificate: &CertificateDer<'_>) -> String {
-        let digest = digest::digest(&digest::SHA256, certificate.as_ref());
-        let mut hex = String::with_capacity(digest.as_ref().len() * 2);
-        for byte in digest.as_ref() {
-            let _ = write!(hex, "{byte:02x}");
-        }
-        hex
     }
 
     pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
@@ -88,8 +84,8 @@ impl SelfSignedIdentity {
         &self,
         address: SocketAddr,
     ) -> Result<Endpoint, QuicEndpointError> {
-        let config = self.server_config_offering(vec![ALPN.to_vec(), PROBE_ALPN.to_vec()])?;
-        BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
+        let bind = ServerBind::try_from((self, vec![ALPN.to_vec(), PROBE_ALPN.to_vec()], address))?;
+        BoundEndpoint::try_from(bind).map(|bound| bound.0)
     }
 
     pub fn server_endpoint_on(
@@ -106,39 +102,8 @@ impl SelfSignedIdentity {
     }
 
     pub fn server_config(&self) -> Result<ServerConfig, QuicEndpointError> {
-        self.server_config_offering(vec![ALPN.to_vec()])
-    }
-
-    fn server_config_offering(
-        &self,
-        alpn_protocols: Vec<Vec<u8>>,
-    ) -> Result<ServerConfig, QuicEndpointError> {
-        let certificates: Vec<CertificateDer<'static>> =
-            CertificateDer::pem_slice_iter(self.certificate_pem.as_bytes())
-                .collect::<Result<_, _>>()
-                .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
-        let key: PrivateKeyDer<'static> =
-            match PrivateKeyDer::from_pem_slice(self.private_key_pem.as_bytes()) {
-                Ok(key) => key,
-                Err(PemError::NoItemsFound) => {
-                    return Err(QuicEndpointError::MissingPrivateKey);
-                }
-                Err(error) => return Err(QuicEndpointError::PrivateKeyParse(error.to_string())),
-            };
-
-        let mut crypto = rustls::ServerConfig::builder_with_provider(Trust::crypto_provider())
-            .with_protocol_versions(&[&TLS13])
-            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?
-            .with_no_client_auth()
-            .with_single_cert(certificates, key)
-            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
-        crypto.alpn_protocols = alpn_protocols;
-
-        let quic = QuicServerConfig::try_from(crypto)
-            .map_err(|error| QuicEndpointError::QuicServerConfig(error.to_string()))?;
-        let mut config = ServerConfig::with_crypto(Arc::new(quic));
-        config.transport_config(Trust::transport_config());
-        Ok(config)
+        let address = (Ipv4Addr::UNSPECIFIED, 0).into();
+        ServerBind::try_from((self, vec![ALPN.to_vec()], address)).map(|bind| bind.config)
     }
 }
 
@@ -155,7 +120,6 @@ impl Trust {
         } else {
             (Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
         let mut trust = self.clone();
         if matches!(self, Self::Relay)
             && remote.ip().is_loopback()
@@ -164,8 +128,7 @@ impl Trust {
         {
             trust = Self::Desktop { fingerprint };
         }
-        endpoint.set_default_client_config(trust.client_config()?);
-        Ok(endpoint)
+        BoundEndpoint::try_from(ClientBind::try_from((local, &trust, ALPN))?).map(|bound| bound.0)
     }
 
     pub fn endpoint_on(
@@ -178,7 +141,8 @@ impl Trust {
             is_server: false,
         })?
         .0;
-        endpoint.set_default_client_config(self.client_config()?);
+        let config = ClientBind::try_from(((Ipv4Addr::UNSPECIFIED, 0).into(), self, ALPN))?.config;
+        endpoint.set_default_client_config(config);
         Ok(endpoint)
     }
 
@@ -192,8 +156,7 @@ impl Trust {
         } else {
             (Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut endpoint = BoundEndpoint::try_from(ClientBind(local))?.0;
-        endpoint.set_default_client_config(self.client_config_offering(PROBE_ALPN)?);
+        let endpoint = BoundEndpoint::try_from(ClientBind::try_from((local, self, PROBE_ALPN))?)?.0;
 
         let connection = endpoint
             .connect(remote, server_name)
@@ -204,44 +167,42 @@ impl Trust {
         endpoint.wait_idle().await;
         Ok(())
     }
+}
 
-    fn client_config(&self) -> Result<ClientConfig, QuicEndpointError> {
-        self.client_config_offering(ALPN)
-    }
+struct BoundEndpoint(Endpoint);
 
-    fn client_config_offering(&self, alpn: &[u8]) -> Result<ClientConfig, QuicEndpointError> {
-        let builder = rustls::ClientConfig::builder_with_provider(Self::crypto_provider())
+struct ServerBind {
+    config: ServerConfig,
+    address: SocketAddr,
+}
+
+impl TryFrom<(&SelfSignedIdentity, Vec<Vec<u8>>, SocketAddr)> for ServerBind {
+    type Error = QuicEndpointError;
+
+    fn try_from(
+        (identity, alpn_protocols, address): (&SelfSignedIdentity, Vec<Vec<u8>>, SocketAddr),
+    ) -> Result<Self, Self::Error> {
+        let certificates: Vec<CertificateDer<'static>> =
+            CertificateDer::pem_slice_iter(identity.certificate_pem.as_bytes())
+                .collect::<Result<_, _>>()
+                .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
+        let key: PrivateKeyDer<'static> =
+            match PrivateKeyDer::from_pem_slice(identity.private_key_pem.as_bytes()) {
+                Ok(key) => key,
+                Err(PemError::NoItemsFound) => {
+                    return Err(QuicEndpointError::MissingPrivateKey);
+                }
+                Err(error) => return Err(QuicEndpointError::PrivateKeyParse(error.to_string())),
+            };
+        let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(default_provider()))
             .with_protocol_versions(&[&TLS13])
+            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?
+            .with_no_client_auth()
+            .with_single_cert(certificates, key)
             .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
-
-        let mut crypto = match self {
-            Self::Desktop { fingerprint } => builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(PinnedCertificate {
-                    expected: fingerprint.to_ascii_lowercase(),
-                }))
-                .with_no_client_auth(),
-            Self::Relay => {
-                let roots = rustls::RootCertStore {
-                    roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-                };
-                builder.with_root_certificates(roots).with_no_client_auth()
-            }
-        };
-        crypto.alpn_protocols = vec![alpn.to_vec()];
-
-        let quic = QuicClientConfig::try_from(crypto)
-            .map_err(|error| QuicEndpointError::QuicClientConfig(error.to_string()))?;
-        let mut config = ClientConfig::new(Arc::new(quic));
-        config.transport_config(Self::transport_config());
-        Ok(config)
-    }
-
-    fn crypto_provider() -> Arc<CryptoProvider> {
-        Arc::new(default_provider())
-    }
-
-    fn transport_config() -> Arc<TransportConfig> {
+        crypto.alpn_protocols = alpn_protocols;
+        let quic = QuicServerConfig::try_from(crypto)
+            .map_err(|error| QuicEndpointError::QuicServerConfig(error.to_string()))?;
         let mut transport = TransportConfig::default();
         transport.max_idle_timeout(Some(
             Duration::from_millis(MAX_IDLE_TIMEOUT_MS as u64)
@@ -252,18 +213,56 @@ impl Trust {
         transport.receive_window(RECEIVE_WINDOW.into());
         transport.max_concurrent_bidi_streams(MAX_CONCURRENT_BIDI_STREAMS.into());
         transport.max_concurrent_uni_streams(MAX_CONCURRENT_UNI_STREAMS.into());
-        Arc::new(transport)
+        let mut config = ServerConfig::with_crypto(Arc::new(quic));
+        config.transport_config(Arc::new(transport));
+        Ok(Self { config, address })
     }
 }
 
-struct BoundEndpoint(Endpoint);
-
-struct ServerBind {
-    config: ServerConfig,
+struct ClientBind {
     address: SocketAddr,
+    config: ClientConfig,
 }
 
-struct ClientBind(SocketAddr);
+impl TryFrom<(SocketAddr, &Trust, &[u8])> for ClientBind {
+    type Error = QuicEndpointError;
+
+    fn try_from((address, trust, alpn): (SocketAddr, &Trust, &[u8])) -> Result<Self, Self::Error> {
+        let builder = rustls::ClientConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_protocol_versions(&[&TLS13])
+            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
+        let mut crypto = match trust {
+            Trust::Desktop { fingerprint } => builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(PinnedCertificate {
+                    expected: fingerprint.to_ascii_lowercase(),
+                }))
+                .with_no_client_auth(),
+            Trust::Relay => {
+                let roots = rustls::RootCertStore {
+                    roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+                };
+                builder.with_root_certificates(roots).with_no_client_auth()
+            }
+        };
+        crypto.alpn_protocols = vec![alpn.to_vec()];
+        let quic = QuicClientConfig::try_from(crypto)
+            .map_err(|error| QuicEndpointError::QuicClientConfig(error.to_string()))?;
+        let mut transport = TransportConfig::default();
+        transport.max_idle_timeout(Some(
+            Duration::from_millis(MAX_IDLE_TIMEOUT_MS as u64)
+                .try_into()
+                .expect("idle timeout fits"),
+        ));
+        transport.keep_alive_interval(Some(Duration::from_millis(KEEP_ALIVE_MS)));
+        transport.receive_window(RECEIVE_WINDOW.into());
+        transport.max_concurrent_bidi_streams(MAX_CONCURRENT_BIDI_STREAMS.into());
+        transport.max_concurrent_uni_streams(MAX_CONCURRENT_UNI_STREAMS.into());
+        let mut config = ClientConfig::new(Arc::new(quic));
+        config.transport_config(Arc::new(transport));
+        Ok(Self { address, config })
+    }
+}
 
 struct AbstractBind {
     server_config: Option<ServerConfig>,
@@ -285,9 +284,10 @@ impl TryFrom<ClientBind> for BoundEndpoint {
     type Error = QuicEndpointError;
 
     fn try_from(bind: ClientBind) -> Result<Self, Self::Error> {
-        Endpoint::client(bind.0)
-            .map(Self)
-            .map_err(|error| QuicEndpointError::ClientBind(error.to_string()))
+        let mut endpoint = Endpoint::client(bind.address)
+            .map_err(|error| QuicEndpointError::ClientBind(error.to_string()))?;
+        endpoint.set_default_client_config(bind.config);
+        Ok(Self(endpoint))
     }
 }
 
@@ -319,24 +319,16 @@ pub struct QuicAddress<'a> {
 }
 
 impl<'a> QuicAddress<'a> {
-    pub const fn new(host: &'a str, port: u16) -> Self {
-        Self { host, port }
-    }
-
-    pub async fn resolve(&self) -> Result<SocketAddr, QuicEndpointError> {
-        let all: Vec<SocketAddr> = lookup_host((self.host, self.port))
-            .await
-            .map_err(|e| QuicEndpointError::ResolveFailed(self.host.into(), e.to_string()))?
-            .collect();
-        let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
-        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(self.host.into()))
-    }
-
     pub async fn resolve_preferring_ipv4(
         host: &'a str,
         port: u16,
     ) -> Result<SocketAddr, QuicEndpointError> {
-        Self::new(host, port).resolve().await
+        let all: Vec<SocketAddr> = lookup_host((host, port))
+            .await
+            .map_err(|e| QuicEndpointError::ResolveFailed(host.into(), e.to_string()))?
+            .collect();
+        let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
+        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(host.into()))
     }
 }
 
@@ -345,8 +337,8 @@ struct PinnedCertificate {
     expected: String,
 }
 
-impl PinnedCertificate {
-    fn matches(&self, presented: &str) -> bool {
+impl PartialEq<str> for PinnedCertificate {
+    fn eq(&self, presented: &str) -> bool {
         let (left, right) = (presented.as_bytes(), self.expected.as_bytes());
         if left.len() != right.len() {
             return false;
@@ -368,7 +360,12 @@ impl ServerCertVerifier for PinnedCertificate {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        if self.matches(&SelfSignedIdentity::fingerprint_of(end_entity)) {
+        let digest = digest::digest(&digest::SHA256, end_entity.as_ref());
+        let mut fingerprint = String::with_capacity(digest.as_ref().len() * 2);
+        for byte in digest.as_ref() {
+            let _ = write!(fingerprint, "{byte:02x}");
+        }
+        if *self == *fingerprint {
             Ok(ServerCertVerified::assertion())
         } else {
             Err(rustls::Error::General(
@@ -396,12 +393,12 @@ impl ServerCertVerifier for PinnedCertificate {
             message,
             cert,
             dss,
-            &Trust::crypto_provider().signature_verification_algorithms,
+            &default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        Trust::crypto_provider()
+        default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -440,24 +437,21 @@ mod tests {
         .unwrap();
 
         assert_eq!(reloaded.fingerprint, minted.fingerprint);
-        assert_eq!(
-            SelfSignedIdentity::fingerprint_of_pem(&minted.certificate_pem).unwrap(),
-            minted.fingerprint
-        );
     }
 
-    #[test]
-    fn configs_build_for_both_ends() {
+    #[tokio::test]
+    async fn configs_build_for_both_ends() {
         let identity =
             SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+        let remote: SocketAddr = (Ipv4Addr::LOCALHOST, 443).into();
 
         identity.server_config().unwrap();
         Trust::Desktop {
             fingerprint: identity.fingerprint.clone(),
         }
-        .client_config()
+        .endpoint(remote)
         .unwrap();
-        Trust::Relay.client_config().unwrap();
+        Trust::Relay.endpoint(remote).unwrap();
     }
 
     #[test]
@@ -466,8 +460,8 @@ mod tests {
             expected: "abcd".into(),
         };
 
-        assert!(pin.matches("abcd"));
-        assert!(!pin.matches("abce"));
-        assert!(!pin.matches("abc"));
+        assert!(pin == *"abcd");
+        assert!(pin != *"abce");
+        assert!(pin != *"abc");
     }
 }

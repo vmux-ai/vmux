@@ -8,10 +8,11 @@ use bevy_ecs::prelude::Message;
 
 use serde::{Deserialize, Serialize};
 
-use crate::http::UnixHttp;
+use crate::http::{Response, UnixHttp};
+use crate::platform::{UnixHttpRequest, UnixHttpResponse};
 
 #[derive(Clone)]
-pub struct Client(UnixHttp);
+pub struct Client(pub(crate) UnixHttp);
 
 impl Client {
     pub fn new(socket: &Path) -> Self {
@@ -48,21 +49,13 @@ impl Client {
         }
     }
 
-    pub fn start(&self, id: &str) -> io::Result<()> {
-        let id = Id::new(id)?;
-        let http = self.0.clone().timeout(Duration::from_secs(30));
-        let response = http.post(&id.endpoint("/start"), &[])?;
-        if response.status == 304 {
-            return Ok(());
-        }
-        response.require_success()?;
-        Ok(())
-    }
-
     pub fn stop(&self, id: &str) -> io::Result<()> {
-        let id = Id::new(id)?;
-        let http = self.0.clone().timeout(Duration::from_secs(30));
-        let response = http.post(&id.endpoint("/stop?t=10"), &[])?;
+        let id = Id::try_from(id)?;
+        let http = UnixHttp {
+            socket: self.0.socket.clone(),
+            timeout: Duration::from_secs(30),
+        };
+        let response = http.post(&format!("/containers/{}/stop?t=10", id.0), &[])?;
         if response.status == 304 {
             return Ok(());
         }
@@ -71,46 +64,65 @@ impl Client {
     }
 
     pub fn restart(&self, id: &str) -> io::Result<()> {
-        let id = Id::new(id)?;
-        let http = self.0.clone().timeout(Duration::from_secs(30));
-        let response = http.post(&id.endpoint("/restart?t=10"), &[])?;
+        let id = Id::try_from(id)?;
+        let http = UnixHttp {
+            socket: self.0.socket.clone(),
+            timeout: Duration::from_secs(30),
+        };
+        let response = http.post(&format!("/containers/{}/restart?t=10", id.0), &[])?;
         response.require_success()?;
         Ok(())
     }
 
     pub fn remove(&self, id: &str) -> io::Result<()> {
-        let id = Id::new(id)?;
-        let http = self.0.clone().timeout(Duration::from_secs(30));
-        let response = http.delete(&id.endpoint("?force=false&v=false"))?;
-        response.require_success()?;
+        let id = Id::try_from(id)?;
+        let path = format!("/containers/{}?force=false&v=false", id.0);
+        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
+            socket: &self.0.socket,
+            timeout: Duration::from_secs(30),
+            method: "DELETE",
+            path: &path,
+            body: &[],
+        })?
+        .0;
+        Response::try_from(bytes)?.require_success()?;
         Ok(())
-    }
-
-    pub fn start_many(&self, ids: &[String]) -> io::Result<()> {
-        crate::batch::Runtime::new(self.clone()).run(ids, None)
     }
 
     pub fn start_many_owned(&self, ids: &[String], owner: &crate::Owner) -> io::Result<()> {
         crate::batch::Runtime::new(self.clone()).run(ids, Some(owner))
     }
 
-    pub(crate) fn inspect(&self, id: &str) -> io::Result<RunState> {
-        let id = Id::new(id)?;
-        let body = self.0.get(&id.endpoint("/json"))?.require_success()?;
-        let observation: Readiness = serde_json::from_slice(&body).map_err(io::Error::other)?;
-        Ok(observation.state)
-    }
-
     pub fn logs(&self, id: &str) -> io::Result<String> {
-        let id = Id::new(id)?;
-        let inspection = self.0.get(&id.endpoint("/json"))?.require_success()?;
+        let id = Id::try_from(id)?;
+        let inspection = self
+            .0
+            .get(&format!("/containers/{}/json", id.0))?
+            .require_success()?;
         let inspection: Inspection =
             serde_json::from_slice(&inspection).map_err(io::Error::other)?;
         let body = self
             .0
-            .get(&id.endpoint("/logs?stdout=1&stderr=1&tail=200&timestamps=1"))?
+            .get(&format!(
+                "/containers/{}/logs?stdout=1&stderr=1&tail=200&timestamps=1",
+                id.0
+            ))?
             .require_success()?;
         Output::try_from((body.as_slice(), inspection.config.tty)).map(|output| output.0)
+    }
+}
+
+impl TryFrom<(&Client, &str)> for RunState {
+    type Error = io::Error;
+
+    fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
+        let id = Id::try_from(id)?;
+        let body = client
+            .0
+            .get(&format!("/containers/{}/json", id.0))?
+            .require_success()?;
+        let observation: Readiness = serde_json::from_slice(&body).map_err(io::Error::other)?;
+        Ok(observation.state)
     }
 }
 
@@ -138,7 +150,7 @@ impl TryFrom<&[u8]> for ContainerList {
             serde_json::from_slice(bytes).map_err(io::Error::other)?;
         let mut containers = Vec::new();
         for response in responses {
-            Id::new(&response.id)?;
+            Id::try_from(response.id.as_str())?;
             let name = match response.names.first() {
                 Some(name) => name.trim_start_matches('/').to_string(),
                 None => response.id.get(..12).unwrap_or(&response.id).to_string(),
@@ -281,10 +293,12 @@ struct Binding {
     ip: String,
 }
 
-struct Id<'a>(&'a str);
+pub(crate) struct Id<'a>(pub(crate) &'a str);
 
-impl<'a> Id<'a> {
-    fn new(value: &'a str) -> io::Result<Self> {
+impl<'a> TryFrom<&'a str> for Id<'a> {
+    type Error = io::Error;
+
+    fn try_from(value: &'a str) -> io::Result<Self> {
         if value.len() < 12
             || value.len() > 64
             || !value.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -295,10 +309,6 @@ impl<'a> Id<'a> {
             ));
         }
         Ok(Self(value))
-    }
-
-    fn endpoint(&self, suffix: &str) -> String {
-        format!("/containers/{}{suffix}", self.0)
     }
 }
 

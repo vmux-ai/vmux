@@ -1,12 +1,19 @@
 use std::error::Error;
 use std::fmt;
-use std::io;
+use std::io::{self, ErrorKind};
 
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::quic::endpoint::RECEIVE_WINDOW;
 use crate::quic::{FRAME_VERSION, MessageType};
+
+const PEER_GONE: [ErrorKind; 4] = [
+    ErrorKind::UnexpectedEof,
+    ErrorKind::ConnectionReset,
+    ErrorKind::ConnectionAborted,
+    ErrorKind::BrokenPipe,
+];
 
 #[derive(Clone, Copy, Debug)]
 pub struct LengthPrefixed {
@@ -15,80 +22,6 @@ pub struct LengthPrefixed {
 
 #[derive(Clone, Copy, Debug)]
 struct FrameLimit(usize);
-
-struct RetryIo<'a, T>(&'a mut T);
-
-impl<R: AsyncReadExt + Unpin> RetryIo<'_, R> {
-    async fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
-        let mut offset = 0;
-        while offset < buf.len() {
-            match self.0.read(&mut buf[offset..]).await {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "truncated frame",
-                    ));
-                }
-                Ok(n) => offset += n,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    async fn read_exact_into(&mut self, body: &mut Vec<u8>, expected: usize) -> io::Result<()> {
-        let mut chunk = [0u8; 8192];
-        let mut remaining = expected;
-        while remaining > 0 {
-            let want = remaining.min(chunk.len());
-            match self.0.read(&mut chunk[..want]).await {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::UnexpectedEof,
-                        "truncated frame",
-                    ));
-                }
-                Ok(n) => {
-                    body.extend_from_slice(&chunk[..n]);
-                    remaining -= n;
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-}
-
-impl<W: AsyncWriteExt + Unpin> RetryIo<'_, W> {
-    async fn write_all(&mut self, mut buf: &[u8]) -> io::Result<()> {
-        while !buf.is_empty() {
-            match self.0.write(buf).await {
-                Ok(0) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "failed to write whole buffer",
-                    ));
-                }
-                Ok(n) => buf = &buf[n..],
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
-    }
-
-    async fn flush(&mut self) -> io::Result<()> {
-        loop {
-            match self.0.flush().await {
-                Ok(()) => return Ok(()),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
-    }
-}
 
 struct FramePrefix([u8; 4]);
 
@@ -130,49 +63,6 @@ impl TryFrom<(FrameLimit, [u8; 4])> for FrameLength {
     }
 }
 
-impl FrameLimit {
-    fn is_peer_gone(error: &io::Error) -> bool {
-        matches!(
-            error.kind(),
-            io::ErrorKind::UnexpectedEof
-                | io::ErrorKind::ConnectionReset
-                | io::ErrorKind::ConnectionAborted
-                | io::ErrorKind::BrokenPipe
-        )
-    }
-
-    async fn fill_or_end<R: AsyncReadExt + Unpin>(
-        reader: &mut R,
-        buffer: &mut [u8],
-    ) -> io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]).await {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
-        }
-        RetryIo(reader).read_exact(&mut buffer[1..]).await?;
-        Ok(true)
-    }
-
-    fn fill_or_end_blocking<R: io::Read>(reader: &mut R, buffer: &mut [u8]) -> io::Result<bool> {
-        loop {
-            match reader.read(&mut buffer[..1]) {
-                Ok(0) => return Ok(false),
-                Ok(_) => break,
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) if Self::is_peer_gone(&error) => return Ok(false),
-                Err(error) => return Err(error),
-            }
-        }
-        reader.read_exact(&mut buffer[1..])?;
-        Ok(true)
-    }
-}
-
 impl LengthPrefixed {
     const INITIAL_CAPACITY_CAP: usize = 64 * 1024;
 
@@ -186,24 +76,30 @@ impl LengthPrefixed {
         body: &[u8],
     ) -> io::Result<()> {
         let prefix = FramePrefix::try_from((FrameLimit(self.max_frame_bytes), body.len()))?.0;
-        let mut writer = RetryIo(writer);
-        writer.write_all(&prefix).await?;
-        writer.write_all(body).await?;
-        writer.flush().await
+        for mut slice in [prefix.as_slice(), body] {
+            while !slice.is_empty() {
+                match writer.write(slice).await {
+                    Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
+                    Ok(n) => slice = &slice[n..],
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+        while let Err(e) = writer.flush().await {
+            if e.kind() != ErrorKind::Interrupted {
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 
     pub async fn read<R: AsyncReadExt + Unpin>(
         self,
         reader: &mut R,
     ) -> io::Result<Option<Vec<u8>>> {
-        let mut length = [0u8; 4];
-        if !FrameLimit::fill_or_end(reader, &mut length).await? {
-            return Ok(None);
-        }
-        let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
-        let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
-        RetryIo(reader).read_exact_into(&mut body, expected).await?;
-        Ok(Some(body))
+        let mut body = Vec::new();
+        Ok(self.read_into(reader, &mut body).await?.then_some(body))
     }
 
     pub async fn read_into<R: AsyncReadExt + Unpin>(
@@ -211,14 +107,33 @@ impl LengthPrefixed {
         reader: &mut R,
         body: &mut Vec<u8>,
     ) -> io::Result<bool> {
-        let mut length = [0u8; 4];
-        if !FrameLimit::fill_or_end(reader, &mut length).await? {
-            return Ok(false);
+        let (mut length, mut offset) = ([0u8; 4], 0);
+        while offset < 4 {
+            match reader.read(&mut length[offset..]).await {
+                Ok(0) if offset == 0 => return Ok(false),
+                Ok(0) => return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated")),
+                Ok(n) => offset += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if offset == 0 && PEER_GONE.contains(&e.kind()) => return Ok(false),
+                Err(e) => return Err(e),
+            }
         }
         let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         body.clear();
         body.reserve(expected.min(Self::INITIAL_CAPACITY_CAP));
-        RetryIo(reader).read_exact_into(body, expected).await?;
+        let (mut chunk, mut remaining) = ([0u8; 8192], expected);
+        while remaining > 0 {
+            let want = remaining.min(chunk.len());
+            match reader.read(&mut chunk[..want]).await {
+                Ok(0) => return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated")),
+                Ok(n) => {
+                    body.extend_from_slice(&chunk[..n]);
+                    remaining -= n;
+                }
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
         Ok(true)
     }
 
@@ -231,17 +146,21 @@ impl LengthPrefixed {
 
     pub fn read_blocking<R: io::Read>(self, reader: &mut R) -> io::Result<Option<Vec<u8>>> {
         let mut length = [0u8; 4];
-        if !FrameLimit::fill_or_end_blocking(reader, &mut length)? {
-            return Ok(None);
+        loop {
+            match reader.read(&mut length[..1]) {
+                Ok(0) => return Ok(None),
+                Ok(_) => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if PEER_GONE.contains(&e.kind()) => return Ok(None),
+                Err(e) => return Err(e),
+            }
         }
+        reader.read_exact(&mut length[1..])?;
         let expected = FrameLength::try_from((FrameLimit(self.max_frame_bytes), length))?.0;
         let mut body = Vec::with_capacity(expected.min(Self::INITIAL_CAPACITY_CAP));
         io::Read::read_to_end(&mut io::Read::take(reader, expected as u64), &mut body)?;
         if body.len() != expected {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "truncated frame",
-            ));
+            return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated"));
         }
         Ok(Some(body))
     }
@@ -322,6 +241,36 @@ impl fmt::Display for RoundTripError {
 
 impl Error for RoundTripError {}
 
+impl From<quinn::ConnectionError> for RoundTripError {
+    fn from(error: quinn::ConnectionError) -> Self {
+        Self::OpenStream(error)
+    }
+}
+
+impl From<serde_json::Error> for RoundTripError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Encode(error)
+    }
+}
+
+impl From<io::Error> for RoundTripError {
+    fn from(error: io::Error) -> Self {
+        Self::Write(error)
+    }
+}
+
+impl From<quinn::ClosedStream> for RoundTripError {
+    fn from(error: quinn::ClosedStream) -> Self {
+        Self::Finish(error)
+    }
+}
+
+impl From<FrameError> for RoundTripError {
+    fn from(error: FrameError) -> Self {
+        Self::Receive(error)
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct FrameStream {
     codec: LengthPrefixed,
@@ -337,85 +286,99 @@ impl FrameStream {
         }
     }
 
-    pub async fn round_trip_json<Req, Resp>(
+    pub async fn round_trip_json<Req: serde::Serialize, Resp: DeserializeOwned>(
         self,
         connection: &quinn::Connection,
         request_type: MessageType,
         request: &Req,
         response_type: MessageType,
-    ) -> Result<Resp, RoundTripError>
-    where
-        Req: serde::Serialize,
-        Resp: DeserializeOwned,
-    {
-        let frame = Frame::json(request_type, request).map_err(RoundTripError::Encode)?;
-        if frame.body.len() > self.codec.max_frame_bytes {
-            return Err(RoundTripError::FrameTooLarge {
-                len: frame.body.len(),
-                max: self.codec.max_frame_bytes,
-            });
+    ) -> Result<Resp, RoundTripError> {
+        let frame = Frame::json(request_type, request)?;
+        let (len, max) = (frame.body.len(), self.codec.max_frame_bytes);
+        if len > max {
+            return Err(RoundTripError::FrameTooLarge { len, max });
         }
-        let (mut send, mut recv) = connection
-            .open_bi()
-            .await
-            .map_err(RoundTripError::OpenStream)?;
-        self.open(&mut send, &frame)
-            .await
-            .map_err(RoundTripError::Write)?;
-        send.finish().map_err(RoundTripError::Finish)?;
-        self.accept(&mut recv)
-            .await
-            .map_err(RoundTripError::Receive)?
-            .read_json(response_type)
-            .map_err(RoundTripError::Receive)
+        let (mut send, mut recv) = connection.open_bi().await?;
+        self.open(&mut send, &frame).await?;
+        send.finish()?;
+        Ok(self.accept(&mut recv).await?.read_json(response_type)?)
     }
 
-    pub async fn open<W>(self, writer: &mut W, frame: &Frame) -> io::Result<()>
-    where
-        W: AsyncWriteExt + Unpin,
-    {
+    pub async fn open<W: AsyncWriteExt + Unpin>(
+        self,
+        writer: &mut W,
+        frame: &Frame,
+    ) -> io::Result<()> {
         FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
-        RetryIo(writer).write_all(&[FRAME_VERSION]).await?;
+        loop {
+            match writer.write(&[FRAME_VERSION]).await {
+                Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
+                Ok(_) => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
         self.send(writer, frame).await
     }
 
-    pub async fn send<W>(self, writer: &mut W, frame: &Frame) -> io::Result<()>
-    where
-        W: AsyncWriteExt + Unpin,
-    {
+    pub async fn send<W: AsyncWriteExt + Unpin>(
+        self,
+        writer: &mut W,
+        frame: &Frame,
+    ) -> io::Result<()> {
         FramePrefix::try_from((FrameLimit(self.codec.max_frame_bytes), frame.body.len()))?;
-        RetryIo(writer)
-            .write_all(&frame.message_type.0.to_le_bytes())
-            .await?;
+        let tag = frame.message_type.0.to_le_bytes();
+        let mut slice = tag.as_slice();
+        while !slice.is_empty() {
+            match writer.write(slice).await {
+                Ok(0) => return Err(io::Error::new(ErrorKind::WriteZero, "short write")),
+                Ok(n) => slice = &slice[n..],
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            }
+        }
         self.codec.write(writer, &frame.body).await
     }
 
-    pub async fn accept<R>(self, reader: &mut R) -> Result<Frame, FrameError>
-    where
-        R: AsyncReadExt + Unpin,
-    {
+    pub async fn accept<R: AsyncReadExt + Unpin>(
+        self,
+        reader: &mut R,
+    ) -> Result<Frame, FrameError> {
         let mut version = [0u8; 1];
-        RetryIo(reader).read_exact(&mut version).await?;
+        loop {
+            match reader.read(&mut version).await {
+                Ok(0) => return Err(FrameError::Truncated),
+                Ok(_) => break,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) => return Err(FrameError::from(e)),
+            }
+        }
         if version[0] != FRAME_VERSION {
             return Err(FrameError::UnsupportedVersion(version[0]));
         }
-        match self.next(reader).await? {
-            Some(frame) => Ok(frame),
-            None => Err(FrameError::Truncated),
-        }
+        self.next(reader).await?.ok_or(FrameError::Truncated)
     }
 
-    pub async fn next<R>(self, reader: &mut R) -> Result<Option<Frame>, FrameError>
-    where
-        R: AsyncReadExt + Unpin,
-    {
-        let mut message_type = [0u8; 2];
-        if !FrameLimit::fill_or_end(reader, &mut message_type).await? {
-            return Ok(None);
+    pub async fn next<R: AsyncReadExt + Unpin>(
+        self,
+        reader: &mut R,
+    ) -> Result<Option<Frame>, FrameError> {
+        let (mut message_type, mut offset) = ([0u8; 2], 0);
+        while offset < 2 {
+            match reader.read(&mut message_type[offset..]).await {
+                Ok(0) if offset == 0 => return Ok(None),
+                Ok(0) => return Err(FrameError::Truncated),
+                Ok(n) => offset += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(e) if offset == 0 && PEER_GONE.contains(&e.kind()) => return Ok(None),
+                Err(e) => return Err(FrameError::from(e)),
+            }
         }
-        let Some(body) = self.codec.read(reader).await? else {
-            return Err(FrameError::Truncated);
-        };
+        let body = self
+            .codec
+            .read(reader)
+            .await?
+            .ok_or(FrameError::Truncated)?;
         Ok(Some(Frame::new(
             MessageType(u16::from_le_bytes(message_type)),
             body,

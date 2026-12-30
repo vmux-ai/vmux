@@ -7,8 +7,8 @@ use crate::platform::{UnixHttpRequest, UnixHttpResponse};
 
 #[derive(Clone)]
 pub(crate) struct UnixHttp {
-    socket: PathBuf,
-    timeout: Duration,
+    pub(crate) socket: PathBuf,
+    pub(crate) timeout: Duration,
 }
 
 impl UnixHttp {
@@ -19,28 +19,23 @@ impl UnixHttp {
         }
     }
 
-    pub(crate) fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
-        self
-    }
-
     pub(crate) fn get(&self, path: &str) -> io::Result<Response> {
-        self.request("GET", path, &[])
-    }
-
-    pub(crate) fn post(&self, path: &str, body: &[u8]) -> io::Result<Response> {
-        self.request("POST", path, body)
-    }
-
-    pub(crate) fn delete(&self, path: &str) -> io::Result<Response> {
-        self.request("DELETE", path, &[])
-    }
-
-    fn request(&self, method: &str, path: &str, body: &[u8]) -> io::Result<Response> {
         let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
             socket: &self.socket,
             timeout: self.timeout,
-            method,
+            method: "GET",
+            path,
+            body: &[],
+        })?
+        .0;
+        Response::try_from(bytes)
+    }
+
+    pub(crate) fn post(&self, path: &str, body: &[u8]) -> io::Result<Response> {
+        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
+            socket: &self.socket,
+            timeout: self.timeout,
+            method: "POST",
             path,
             body,
         })?

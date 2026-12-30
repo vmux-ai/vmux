@@ -8,13 +8,18 @@ use std::process::Child;
 pub use preparation::Owner;
 pub(crate) use preparation::Preparation;
 
-use shutdown::{EngineProbe, EngineShutdown, OwnedShutdown};
-use startup::EngineStartup;
-#[cfg(test)]
-use startup::{EngineLocks, ReadinessWait};
+use shutdown::{EngineShutdown, OwnedShutdown};
+use startup::{EngineStartup, ReadinessWait};
 
 use crate::Settings;
-use crate::engine::Phase;
+#[cfg(test)]
+use crate::SettingsPaths;
+use crate::engine::{Phase, Runtime};
+use crate::http::UnixHttp;
+#[cfg(test)]
+use crate::platform::StopCommandSent;
+#[cfg(test)]
+use crate::storage::fs::ProcessFs;
 
 mod preparation;
 mod shutdown;
@@ -34,50 +39,65 @@ pub struct EngineClient {
     settings: Settings,
 }
 
+impl TryFrom<(EngineClient, PathBuf)> for EngineClient {
+    type Error = io::Error;
+
+    fn try_from((client, helper): (EngineClient, PathBuf)) -> io::Result<Self> {
+        Runtime::new(client.settings.clone(), helper).run()?;
+        Ok(client)
+    }
+}
+
 impl EngineClient {
     pub fn new(settings: Settings) -> Self {
         Self { settings }
     }
 
     pub fn prepare(&self) -> io::Result<()> {
-        EngineStartup::new(&self.settings).prepare()
+        EngineStartup::try_from((&self.settings, &Preparation::new(None)))?;
+        Ok(())
     }
 
     pub fn configure(&self) -> io::Result<Settings> {
-        EngineStartup::new(&self.settings).configure()
+        EngineStartup::try_from(&self.settings).map(|configured| configured.0)
     }
 
     pub fn start(&self, helper: &Path) -> io::Result<Status> {
-        EngineStartup::new(&self.settings).start(helper, None)
+        ReadinessWait::try_from((&self.settings, helper, None)).map(|wait| wait.0)
     }
 
     pub fn start_owned(&self, helper: &Path, owner: &Owner) -> io::Result<Status> {
-        EngineStartup::new(&self.settings).start(helper, Some(owner))
-    }
-
-    pub fn foreground(&self, helper: &Path) -> io::Result<()> {
-        crate::engine::Runtime::new(self.settings.clone(), helper.to_path_buf()).run()
+        ReadinessWait::try_from((&self.settings, helper, Some(owner))).map(|wait| wait.0)
     }
 
     pub fn stop(&self) -> io::Result<()> {
-        EngineShutdown::new(&self.settings).stop()
+        EngineShutdown::try_from(&self.settings)?;
+        Ok(())
     }
 
     pub fn stop_owned(&self, owner: &Owner) -> io::Result<()> {
-        OwnedShutdown::new(&self.settings).stop(owner)
+        OwnedShutdown::try_from((&self.settings, owner))?;
+        Ok(())
     }
 
     pub fn status(&self) -> Status {
-        EngineProbe::new(&self.settings).status()
+        Status::from(&self.settings)
     }
 
     #[cfg(test)]
     pub(crate) fn request_stop(&self) -> io::Result<()> {
-        EngineProbe::new(&self.settings).request_stop()
+        StopCommandSent::try_from((
+            SettingsPaths::from(&self.settings).control_socket.as_path(),
+            "VM refused shutdown",
+        ))
+        .map(|sent| sent.0)
     }
 
     pub(crate) fn ping(path: &Path) -> bool {
-        EngineProbe::ping(path)
+        match UnixHttp::new(path).get("/_ping") {
+            Ok(response) => matches!(response.require_success(), Ok(body) if body == b"OK"),
+            Err(_) => false,
+        }
     }
 
     #[cfg(test)]
@@ -86,17 +106,17 @@ impl EngineClient {
         child: Option<&mut Child>,
         preparation: &Preparation<'_>,
     ) -> io::Result<Status> {
-        ReadinessWait::new(&self.settings).wait_ready(child, preparation)
+        ReadinessWait::try_from((&self.settings, child, preparation)).map(|wait| wait.0)
     }
 
     #[cfg(test)]
     fn lock(&self) -> io::Result<File> {
-        EngineLocks::new(&self.settings.directory).lock_named("engine.lock")
+        ProcessFs::new(&self.settings.directory).open_lease("engine.lock")
     }
 
     #[cfg(test)]
     fn lock_named(&self, name: &str) -> io::Result<File> {
-        EngineLocks::new(&self.settings.directory).lock_named(name)
+        ProcessFs::new(&self.settings.directory).open_lease(name)
     }
 }
 
