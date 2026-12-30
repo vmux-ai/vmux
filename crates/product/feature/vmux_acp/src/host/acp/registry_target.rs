@@ -14,6 +14,7 @@ impl FromStr for Registry {
 }
 
 impl Distribution {
+    #[cfg(test)]
     pub fn host_target() -> Option<&'static str> {
         match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => Some("darwin-aarch64"),
@@ -27,7 +28,16 @@ impl Distribution {
     }
 
     pub fn binary_for_host(&self) -> Option<&BinaryTarget> {
-        self.binary.as_ref()?.get(Self::host_target()?)
+        let target = match (consts::OS, consts::ARCH) {
+            ("macos", "aarch64") => "darwin-aarch64",
+            ("macos", "x86_64") => "darwin-x86_64",
+            ("linux", "aarch64") => "linux-aarch64",
+            ("linux", "x86_64") => "linux-x86_64",
+            ("windows", "aarch64") => "windows-aarch64",
+            ("windows", "x86_64") => "windows-x86_64",
+            _ => return None,
+        };
+        self.binary.as_ref()?.get(target)
     }
 
     pub fn installable(&self) -> bool {

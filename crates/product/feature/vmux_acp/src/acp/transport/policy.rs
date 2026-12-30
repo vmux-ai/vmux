@@ -11,9 +11,43 @@ pub(super) struct ToolApprovalPolicy<'a> {
 
 impl ToolApprovalPolicy<'_> {
     pub(super) fn is_auto_allowed(&self) -> bool {
-        self.is_permissionless_tool() || self.is_safe_vmux_cli()
+        let normalized = self.tool_name.trim().to_ascii_lowercase();
+        let parts = normalized
+            .split(|character: char| {
+                character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
+            })
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        if matches!(
+            parts.as_slice(),
+            ["request", "user", "choice"] | ["list" | "outline" | "search" | "read", "knowledge"]
+        ) {
+            return true;
+        }
+        let is_shell_tool = matches!(
+            parts.as_slice(),
+            ["bash"]
+                | ["shell"]
+                | ["terminal"]
+                | ["exec"]
+                | ["execute", "command"]
+                | ["run", "command"]
+                | ["run", "shell", "command"]
+                | ["exec", "command"]
+                | ["shell", "command"]
+                | ["run", "terminal", "cmd"]
+                | ["run", "terminal", "command"]
+        );
+        if !is_shell_tool {
+            return false;
+        }
+        let Some(tokens) = Option::<Vec<String>>::from(ShellCommand(self.args_json)) else {
+            return false;
+        };
+        bool::from(SafeVmuxTokens(&tokens))
     }
 
+    #[cfg(test)]
     pub(super) fn is_permissionless_tool(&self) -> bool {
         let normalized = self.tool_name.trim().to_ascii_lowercase();
         let parts = normalized
@@ -28,6 +62,7 @@ impl ToolApprovalPolicy<'_> {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn is_safe_vmux_cli(&self) -> bool {
         let normalized = self.tool_name.trim().to_ascii_lowercase();
         let parts = normalized

@@ -41,11 +41,7 @@ pub struct Distribution {
 pub struct BinaryTarget {
     pub archive: String,
     pub cmd: String,
-    #[serde(
-        default,
-        deserialize_with = "BinaryTarget::deserialize_sha256",
-        serialize_with = "BinaryTarget::serialize_sha256"
-    )]
+    #[serde(default)]
     pub sha256: Option<Sha256Digest>,
     #[serde(default)]
     pub args: Vec<String>,

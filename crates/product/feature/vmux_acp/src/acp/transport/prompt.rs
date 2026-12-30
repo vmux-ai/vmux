@@ -46,10 +46,73 @@ impl IntoFuture for MediaBase64Read {
     }
 }
 
+struct PromptBlocks {
+    capabilities: PromptCapabilities,
+    text: String,
+    context: Option<String>,
+    attachments: Vec<AgentAttachment>,
+}
+
+impl IntoFuture for PromptBlocks {
+    type Output = Vec<ContentBlock>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut blocks = Vec::with_capacity(self.attachments.len() + 1);
+            let mut remaining_media_bytes = PROMPT_MEDIA_TOTAL_LIMIT;
+            let text = AgentPromptEnvelope::compose(&self.text, self.context.as_deref());
+            if !text.is_empty() {
+                blocks.push(ContentBlock::Text(TextContent::new(text)));
+            }
+            for attachment in &self.attachments {
+                let uri = AcpAttachment(attachment).uri();
+                let media_supported = (self.capabilities.image
+                    && attachment.mime_type.starts_with("image/"))
+                    || (self.capabilities.audio && attachment.mime_type.starts_with("audio/"));
+                let limit = PROMPT_MEDIA_FILE_LIMIT.min(remaining_media_bytes);
+                let media = if media_supported && attachment.size <= limit && limit > 0 {
+                    MediaBase64Read {
+                        path: attachment.path.clone(),
+                        limit,
+                    }
+                    .await
+                } else {
+                    None
+                };
+                if let Some((data, size)) = media {
+                    remaining_media_bytes = remaining_media_bytes.saturating_sub(size);
+                    if self.capabilities.image && attachment.mime_type.starts_with("image/") {
+                        blocks.push(ContentBlock::Image(
+                            ImageContent::new(data, attachment.mime_type.clone()).uri(uri),
+                        ));
+                        continue;
+                    }
+                    if self.capabilities.audio && attachment.mime_type.starts_with("audio/") {
+                        blocks.push(ContentBlock::Audio(AudioContent::new(
+                            data,
+                            attachment.mime_type.clone(),
+                        )));
+                        continue;
+                    }
+                }
+                blocks.push(ContentBlock::ResourceLink(
+                    ResourceLink::new(attachment.name.clone(), uri)
+                        .mime_type(Some(attachment.mime_type.clone()))
+                        .size(i64::try_from(attachment.size).ok()),
+                ));
+            }
+            blocks
+        })
+    }
+}
+
+#[cfg(test)]
 pub(super) struct PromptBuilder {
     capabilities: PromptCapabilities,
 }
 
+#[cfg(test)]
 impl PromptBuilder {
     pub(super) fn new(capabilities: PromptCapabilities) -> Self {
         Self { capabilities }
@@ -61,50 +124,13 @@ impl PromptBuilder {
         context: Option<&str>,
         attachments: &[AgentAttachment],
     ) -> Vec<ContentBlock> {
-        let mut blocks = Vec::with_capacity(attachments.len() + 1);
-        let mut remaining_media_bytes = PROMPT_MEDIA_TOTAL_LIMIT;
-        let text = AgentPromptEnvelope::compose(text, context);
-        if !text.is_empty() {
-            blocks.push(ContentBlock::Text(TextContent::new(text)));
+        PromptBlocks {
+            capabilities: self.capabilities.clone(),
+            text: text.to_string(),
+            context: context.map(str::to_string),
+            attachments: attachments.to_vec(),
         }
-        for attachment in attachments {
-            let uri = AcpAttachment(attachment).uri();
-            let media_supported = (self.capabilities.image
-                && attachment.mime_type.starts_with("image/"))
-                || (self.capabilities.audio && attachment.mime_type.starts_with("audio/"));
-            let limit = PROMPT_MEDIA_FILE_LIMIT.min(remaining_media_bytes);
-            let media = if media_supported && attachment.size <= limit && limit > 0 {
-                MediaBase64Read {
-                    path: attachment.path.clone(),
-                    limit,
-                }
-                .await
-            } else {
-                None
-            };
-            if let Some((data, size)) = media {
-                remaining_media_bytes = remaining_media_bytes.saturating_sub(size);
-                if self.capabilities.image && attachment.mime_type.starts_with("image/") {
-                    blocks.push(ContentBlock::Image(
-                        ImageContent::new(data, attachment.mime_type.clone()).uri(uri),
-                    ));
-                    continue;
-                }
-                if self.capabilities.audio && attachment.mime_type.starts_with("audio/") {
-                    blocks.push(ContentBlock::Audio(AudioContent::new(
-                        data,
-                        attachment.mime_type.clone(),
-                    )));
-                    continue;
-                }
-            }
-            blocks.push(ContentBlock::ResourceLink(
-                ResourceLink::new(attachment.name.clone(), uri)
-                    .mime_type(Some(attachment.mime_type.clone()))
-                    .size(i64::try_from(attachment.size).ok()),
-            ));
-        }
-        blocks
+        .await
     }
 }
 
@@ -118,6 +144,7 @@ impl PromptDispatch {
         Self { cx, shared }
     }
 
+    #[cfg(test)]
     pub(super) async fn ensure_session<F, Fut, E>(
         session_id: &mut Option<SessionId>,
         create: F,
@@ -145,37 +172,31 @@ impl PromptDispatch {
         preferred_mode: Option<String>,
     ) -> Result<(), agent_client_protocol::Error> {
         let my_gen = self.shared.prompt.begin(&self.shared.projection);
-        let ensured = Self::ensure_session(session_id, || {
+        let (active_session_id, created) = if let Some(sid) = session_id.clone() {
+            (sid, false)
+        } else {
             let mut new_session = NewSessionRequest::new(self.shared.cwd());
             new_session.mcp_servers = mcp_servers.to_vec();
-            let shared = self.shared.clone();
-            let cx = self.cx.clone();
-            async move {
-                cx.send_request(new_session)
-                    .block_task()
-                    .await
-                    .map(|response| {
-                        let config_options = response.config_options.as_deref().unwrap_or_default();
-                        shared.projection.config_state(AcpConfigStateInput {
-                            config_options: config_options.to_vec(),
-                            modes: response.modes.clone(),
-                        });
-                        response.session_id
-                    })
-            }
-        })
-        .await;
-        let (active_session_id, created) = match ensured {
-            Ok(value) => value,
-            Err(err) => {
-                if self.shared.prompt.active_gen.load(Ordering::SeqCst) == my_gen {
-                    self.shared
-                        .projection
-                        .status(AgentRunStatus::Errored(format!(
-                            "acp session/new failed: {err}"
-                        )));
+            match self.cx.send_request(new_session).block_task().await {
+                Ok(response) => {
+                    let config_options = response.config_options.as_deref().unwrap_or_default();
+                    self.shared.projection.config_state(AcpConfigStateInput {
+                        config_options: config_options.to_vec(),
+                        modes: response.modes.clone(),
+                    });
+                    *session_id = Some(response.session_id.clone());
+                    (response.session_id, true)
                 }
-                return Ok(());
+                Err(err) => {
+                    if self.shared.prompt.active_gen.load(Ordering::SeqCst) == my_gen {
+                        self.shared
+                            .projection
+                            .status(AgentRunStatus::Errored(format!(
+                                "acp session/new failed: {err}"
+                            )));
+                    }
+                    return Ok(());
+                }
             }
         };
         if created {
@@ -186,7 +207,7 @@ impl PromptDispatch {
         }
         let cx_prompt = self.cx.clone();
         let shared = self.shared.clone();
-        let builder = PromptBuilder::new(prompt_capabilities.clone());
+        let capabilities = prompt_capabilities.clone();
         self.cx.spawn(async move {
             PreferredModeDispatch {
                 cx: cx_prompt.clone(),
@@ -195,12 +216,14 @@ impl PromptDispatch {
                 preferred_mode,
             }
             .await;
-            let prompt = PromptRequest::new(
-                active_session_id,
-                builder
-                    .build_blocks(&text, context.as_deref(), &attachments)
-                    .await,
-            );
+            let blocks = PromptBlocks {
+                capabilities,
+                text,
+                context,
+                attachments,
+            }
+            .await;
+            let prompt = PromptRequest::new(active_session_id, blocks);
             let errored = match cx_prompt.send_request(prompt).block_task().await {
                 Ok(_) => None,
                 Err(err) => Some(err.to_string()),
