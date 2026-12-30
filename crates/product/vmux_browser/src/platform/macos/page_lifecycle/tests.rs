@@ -463,10 +463,10 @@ fn native_document_timestamps_preserve_only_a_later_history_gesture() {
         );
         let events = fixture.events();
         let expected = if begin_after_document {
-            vec![crate::NavigationRequest::surface(
+            vec![crate::NavigationRequest::from((
                 fixture.surface,
                 crate::NavigationOperation::Back,
-            )]
+            ))]
         } else {
             Vec::new()
         };
@@ -521,10 +521,10 @@ fn old_native_history_requests_and_stale_document_generations_cannot_consume_new
         );
         assert_eq!(
             fixture.events(),
-            vec![crate::NavigationRequest::surface(
+            vec![crate::NavigationRequest::from((
                 fixture.surface,
                 crate::NavigationOperation::Back
-            )]
+            ))]
         );
     }
 }
@@ -564,10 +564,10 @@ fn native_navigation_and_document_batches_keep_history_correlated_to_the_new_rev
     );
     assert_eq!(
         fixture.events(),
-        vec![crate::NavigationRequest::surface(
+        vec![crate::NavigationRequest::from((
             fixture.surface,
             crate::NavigationOperation::Back
-        )]
+        ))]
     );
 }
 

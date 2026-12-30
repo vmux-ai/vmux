@@ -1,111 +1,149 @@
+use super::normal::NormalCommands;
 use super::operator::{PendingTarget, RepeatedFind};
 use super::*;
 
-impl VimInput<'_> {
-    pub(super) fn normal_prefix(&mut self, key: &str) -> Option<Vec<EditCommand>> {
-        if self.parser.register_pending {
-            self.parser.register_pending = false;
-            if let Some(c) = Self::single_char(key) {
-                self.parser.register = Some(c);
+impl TryFrom<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalCommands {
+    type Error = ();
+
+    fn try_from(
+        (input, key, out): (&mut VimInput<'_>, &str, &mut Vec<EditCommand>),
+    ) -> Result<Self, Self::Error> {
+        let single_char = key.chars().next().filter(|c| key.len() == c.len_utf8());
+        if input.parser.register_pending {
+            input.parser.register_pending = false;
+            if let Some(c) = single_char {
+                input.parser.register = Some(c);
             }
-            return Some(vec![]);
+            return Ok(Self);
         }
 
-        if self.parser.replace_pending {
-            self.parser.replace_pending = false;
-            let count = self.take_count();
-            if let Some(ch) = Self::single_char(key) {
-                return Some(vec![ReplaceChar { ch, count }]);
+        if input.parser.replace_pending {
+            input.parser.replace_pending = false;
+            let count = input.parser.count.take().unwrap_or(1);
+            if let Some(ch) = single_char {
+                out.push(ReplaceChar { ch, count });
             }
-            return Some(vec![]);
+            return Ok(Self);
         }
 
-        if let Some(c) = Self::single_char(key)
+        if let Some(c) = single_char
             && c.is_ascii_digit()
-            && !(c == '0' && self.parser.count.is_none())
+            && !(c == '0' && input.parser.count.is_none())
         {
             let d = c as usize - '0' as usize;
-            let next = self
+            let next = input
                 .parser
                 .count
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(d)
-                .min(Self::MAX_COUNT);
-            self.parser.count = Some(next);
-            return Some(vec![]);
+                .min(VimInput::MAX_COUNT);
+            input.parser.count = Some(next);
+            return Ok(Self);
         }
 
-        if !self.awaits_literal_key() {
-            if let Some((forward, till)) = Self::find_prefix(key) {
-                self.parser.pending_find = Some((forward, till));
-                return Some(vec![]);
+        let awaits_literal = input.parser.pending_object.is_some()
+            || input.parser.macro_pending.is_some()
+            || input.parser.mark_pending.is_some()
+            || input.parser.register_pending
+            || input.parser.replace_pending
+            || input.parser.g_pending
+            || input.parser.z_pending;
+        if !awaits_literal {
+            let find = match key {
+                "f" => Some((true, false)),
+                "F" => Some((false, false)),
+                "t" => Some((true, true)),
+                "T" => Some((false, true)),
+                _ => None,
+            };
+            if let Some((forward, till)) = find {
+                input.parser.pending_find = Some((forward, till));
+                return Ok(Self);
             }
             if key == ";" || key == "," {
-                return Some(RepeatedFind::from((&mut *self, key == ",")).0);
+                out.extend(RepeatedFind::from((&mut *input, key == ",")).0);
+                return Ok(Self);
             }
         }
 
-        if !self.parser.g_pending
-            && let Some(operator) = self.parser.pending_op.take()
+        if !input.parser.g_pending
+            && let Some(operator) = input.parser.pending_op.take()
         {
-            return Some(PendingTarget::from((&mut *self, operator, key)).0);
+            out.extend(PendingTarget::from((&mut *input, operator, key)).0);
+            return Ok(Self);
         }
 
-        None
+        Err(())
     }
+}
 
-    pub(super) fn normal_g(&mut self, key: &str) -> Vec<EditCommand> {
-        if self.parser.pending_op.is_none()
-            && let Some((operator, op_key)) = Self::g_operator(key)
+impl From<(&mut VimInput<'_>, &str)> for PendingTarget {
+    fn from((input, key): (&mut VimInput<'_>, &str)) -> Self {
+        let g_op = match key {
+            "u" => Some((Operator::Lower, 'u')),
+            "U" => Some((Operator::Upper, 'U')),
+            "~" => Some((Operator::ToggleCase, '~')),
+            _ => None,
+        };
+        if input.parser.pending_op.is_none()
+            && let Some((operator, op_key)) = g_op
         {
-            self.start_operator(operator, op_key);
-            return vec![];
+            input.parser.pending_op = Some(operator);
+            input.parser.pending_op_key = Some(op_key);
+            input.parser.op_count = input.parser.count.take();
+            return Self(vec![]);
         }
-        match key {
+        Self(match key {
             "g" => {
-                let motion = if self.parser.count.is_some() || self.parser.op_count.is_some() {
-                    let n = if self.parser.pending_op.is_some() {
-                        self.take_operator_count()
+                let motion = if input.parser.count.is_some() || input.parser.op_count.is_some() {
+                    let n = if input.parser.pending_op.is_some() {
+                        input
+                            .parser
+                            .op_count
+                            .take()
+                            .unwrap_or(1)
+                            .saturating_mul(input.parser.count.take().unwrap_or(1))
+                            .clamp(1, VimInput::MAX_COUNT)
                     } else {
-                        self.take_count()
+                        input.parser.count.take().unwrap_or(1)
                     };
                     Motion::GotoLine(n.saturating_sub(1) as u32)
                 } else {
                     Motion::DocStart
                 };
-                self.motion_command(motion)
+                PendingTarget::from((input, motion)).0
             }
             "d" => vec![GotoDefinition],
             "r" => vec![FindReferences],
             "R" => vec![BeginRename],
-            "e" => self.motion_command(Motion::WordEndPrev),
-            "E" => self.motion_command(Motion::BigWordEndPrev),
-            "_" => self.motion_command(Motion::LastNonBlank),
-            "0" => self.motion_command(Motion::LineStart),
-            "$" => self.motion_command(Motion::LineEnd),
-            "j" => self.motion_command(Motion::Down),
-            "k" => self.motion_command(Motion::Up),
+            "e" => PendingTarget::from((input, Motion::WordEndPrev)).0,
+            "E" => PendingTarget::from((input, Motion::BigWordEndPrev)).0,
+            "_" => PendingTarget::from((input, Motion::LastNonBlank)).0,
+            "0" => PendingTarget::from((input, Motion::LineStart)).0,
+            "$" => PendingTarget::from((input, Motion::LineEnd)).0,
+            "j" => PendingTarget::from((input, Motion::Down)).0,
+            "k" => PendingTarget::from((input, Motion::Up)).0,
             "-" | "+" => vec![UndoTime {
                 forward: key == "+",
-                count: self.take_count(),
+                count: input.parser.count.take().unwrap_or(1),
             }],
             ";" | "," => vec![ChangeList {
                 back: key == ";",
-                count: self.take_count(),
+                count: input.parser.count.take().unwrap_or(1),
             }],
             "J" => vec![JoinLines {
-                count: self.take_count(),
+                count: input.parser.count.take().unwrap_or(1),
                 spaces: false,
             }],
             _ => {
                 (
-                    self.parser.pending_op,
-                    self.parser.pending_op_key,
-                    self.parser.op_count,
+                    input.parser.pending_op,
+                    input.parser.pending_op_key,
+                    input.parser.op_count,
                 ) = (None, None, None);
                 vec![]
             }
-        }
+        })
     }
 }

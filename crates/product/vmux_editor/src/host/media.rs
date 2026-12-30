@@ -2,6 +2,9 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::thread;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
@@ -136,7 +139,7 @@ fn send_initial(
             &FileMediaEvent {
                 kind: media.kind,
                 mime: media.mime.clone(),
-                url: FileViewPath(&file.path).raw_media_url(),
+                url: format!("{}?vmux-raw=1", String::from(FileViewPath(&file.path))),
                 abs_path: file.path.to_string_lossy().into_owned(),
             },
         ));
@@ -268,7 +271,7 @@ fn load_file_preview(
     if !is_native_video && let Some(browsers) = browsers.as_deref() {
         browsers.detach_media_overlay(&entity);
     }
-    if request.thumb && PreviewSource(&path).is_image() {
+    if request.thumb && MediaKind::image_mime(&path.to_string_lossy()).is_some() {
         let within_cap = FileMetadata::try_from(path.as_path())
             .map(|metadata| metadata.0.is_file() && metadata.0.len() <= PreviewImage::BYTES_CAP)
             .unwrap_or(false);
@@ -281,7 +284,7 @@ fn load_file_preview(
                 .map(|file| file.0)
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
-                .and_then(|bytes| PreviewImage(&bytes).thumbnail(PreviewImage::THUMB_MAX_EDGE))?;
+                .and_then(|bytes| Vec::try_from(PreviewImage(&bytes)))?;
             Ok(ThumbOutput {
                 path: requested_path,
                 bytes,
@@ -303,7 +306,11 @@ fn load_file_preview(
         return;
     }
     let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
-    let mut kind = PreviewSource(&path).build(dark);
+    let mut kind = PreviewKind::from(PreviewSource {
+        path: &path,
+        cap: PreviewImage::BYTES_CAP,
+        dark,
+    });
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation
     {
@@ -349,7 +356,7 @@ fn drain_thumb_tasks(
                 path: output.path.clone(),
                 thumb: true,
                 kind: PreviewKind::Image {
-                    url: PreviewImage(&output.bytes).data_url("image/png"),
+                    url: format!("data:image/png;base64,{}", STANDARD.encode(&output.bytes)),
                 },
             });
         }

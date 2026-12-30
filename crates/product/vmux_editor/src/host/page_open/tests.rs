@@ -285,7 +285,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
 
     let page = stack.page();
     assert_eq!(stack.path(page), readme);
-    assert_eq!(stack.url(page), FileViewPath(&readme).url());
+    assert_eq!(stack.url(page), String::from(FileViewPath(&readme)));
     stack.open("vmux://files/");
     let page = stack.page();
     assert_eq!(stack.path(page), working.path().join("README.md"));

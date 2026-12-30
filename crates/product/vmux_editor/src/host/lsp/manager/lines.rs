@@ -14,16 +14,17 @@ use crate::rope::{LineCount, LineSlice, Rope};
 pub(crate) struct LspLine(String);
 
 impl LspLine {
-    pub(crate) fn new(text: String) -> Self {
+    pub(crate) const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
+}
+
+impl From<String> for LspLine {
+    fn from(text: String) -> Self {
         Self(text.trim_end_matches(['\r', '\n']).to_string())
     }
+}
 
-    #[cfg(test)]
-    pub(super) fn from_file_line(line: &FileLine) -> Self {
-        Self::new(line.spans.iter().map(|span| span.text.as_str()).collect())
-    }
-
-    pub(crate) fn from_rope(rope: &Rope, line: u32) -> Self {
+impl From<(&Rope, u32)> for LspLine {
+    fn from((rope, line): (&Rope, u32)) -> Self {
         let line = line as usize;
         if line >= LineCount::from(rope).0 {
             return Self::default();
@@ -36,10 +37,10 @@ impl LspLine {
                 .collect(),
         )
     }
+}
 
-    const MAX_PREVIEW_FILE_BYTES: u64 = 2 * 1024 * 1024;
-
-    pub(crate) fn read(path: &Path, line: u32) -> Self {
+impl From<(&Path, u32)> for LspLine {
+    fn from((path, line): (&Path, u32)) -> Self {
         let Some(content) = BoundedRegularFile::try_from((path, Self::MAX_PREVIEW_FILE_BYTES))
             .ok()
             .and_then(|file| file.0)
@@ -47,12 +48,24 @@ impl LspLine {
         else {
             return Self::default();
         };
-        Self::new(
+        Self::from(
             content
                 .lines()
                 .nth(line as usize)
                 .unwrap_or_default()
                 .to_string(),
+        )
+    }
+}
+
+#[cfg(test)]
+impl LspLine {
+    pub(super) fn from_file_line(line: &FileLine) -> Self {
+        Self::from(
+            line.spans
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect::<String>(),
         )
     }
 
@@ -119,7 +132,7 @@ impl From<LspReferencesParser<'_>> for Vec<RefItem> {
                     .and_then(|bytes| String::from_utf8(bytes).ok())
             });
             let text = match content.as_deref() {
-                Some(text) => LspLine::new(
+                Some(text) => LspLine::from(
                     text.lines()
                         .nth(line as usize)
                         .unwrap_or_default()
@@ -127,7 +140,15 @@ impl From<LspReferencesParser<'_>> for Vec<RefItem> {
                 ),
                 None => LspLine::default(),
             };
-            let col = text.char_col(utf16_col);
+            let mut utf16 = 0u32;
+            let mut col = 0u32;
+            for character in text.as_ref().chars() {
+                if utf16 >= utf16_col {
+                    break;
+                }
+                utf16 += character.len_utf16() as u32;
+                col += 1;
+            }
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -171,19 +192,19 @@ mod tests {
 
     #[test]
     fn lsp_line_strips_crlf_cr_and_lf_for_utf16_and_char_columns() {
-        let crlf = LspLine::new("let 😀 = 1;\r\n".to_string());
+        let crlf = LspLine::from("let 😀 = 1;\r\n".to_string());
         assert_eq!(crlf.as_ref(), "let 😀 = 1;");
         assert_eq!(crlf.utf16_col(u32::MAX), 11);
         assert_eq!(crlf.char_col(11), 10);
         assert_eq!(crlf.char_col(99), 10);
 
-        let cr = LspLine::new("abc\r".to_string());
+        let cr = LspLine::from("abc\r".to_string());
         assert_eq!(cr.as_ref(), "abc");
         assert_eq!(cr.utf16_col(u32::MAX), 3);
 
         let rope = Rope::from("first\r\nlet 🦀 = 2;\r\n");
-        let line0 = LspLine::from_rope(&rope, 0);
-        let line1 = LspLine::from_rope(&rope, 1);
+        let line0 = LspLine::from((&rope, 0));
+        let line1 = LspLine::from((&rope, 1));
         assert_eq!(line0.as_ref(), "first");
         assert_eq!(line0.utf16_col(u32::MAX), 5);
         assert_eq!(line1.as_ref(), "let 🦀 = 2;");
@@ -197,8 +218,8 @@ mod tests {
         let temp = vmux_test::TempDir::new("vmux-ed-c-host-lsp-manager-lines").unwrap();
         let file = temp.path().join("crlf.rs");
         fs::write(&file, "fn a() {}\r\nlet 😀 = 1;\r\n").unwrap();
-        let line0 = LspLine::read(&file, 0);
-        let line1 = LspLine::read(&file, 1);
+        let line0 = LspLine::from((file.as_path(), 0));
+        let line1 = LspLine::from((file.as_path(), 1));
         assert_eq!(line0.as_ref(), "fn a() {}");
         assert_eq!(line1.as_ref(), "let 😀 = 1;");
         assert_eq!(line1.utf16_col(u32::MAX), 11);

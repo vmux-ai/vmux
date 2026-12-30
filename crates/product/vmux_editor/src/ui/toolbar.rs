@@ -3,6 +3,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_contract::event::{ExplorerCloseEditor, FileOpenEvent, OpenEditorItem};
 use vmux_ui::file_icon::TypeIcon;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::ime::use_ime_guard;
@@ -33,7 +34,7 @@ pub(super) fn FindBar(
     total: u32,
     index: u32,
 ) -> Element {
-    let document_revision = FileUiRevision::from(FileUi::current()).0;
+    let document_revision = FileUiRevision::from(FileUi::from(())).0;
     let document_revision = document_revision();
     let ime = use_ime_guard();
     let key_query = query.clone();
@@ -86,7 +87,7 @@ pub(super) fn FindBar(
                                 forward,
                             });
                             if vim {
-                                EditorFocus::FILE.request();
+                                FocusClaim::from(EditorFocus::FILE).request();
                             }
                         }
                         Key::Escape => {
@@ -96,7 +97,7 @@ pub(super) fn FindBar(
                                 done: true,
                                 ..Default::default()
                             });
-                            EditorFocus::FILE.request();
+                            FocusClaim::from(EditorFocus::FILE).request();
                         }
                         _ => {}
                     }
@@ -175,7 +176,7 @@ pub(super) fn FindBar(
                         done: true,
                         ..Default::default()
                     });
-                    EditorFocus::FILE.request();
+                    FocusClaim::from(EditorFocus::FILE).request();
                 },
                 "✕"
             }

@@ -350,83 +350,25 @@ impl From<(&BookmarkStateEvent, Option<&StackNode>)> for BookmarkUiProjection {
     }
 }
 
-impl ActiveWorkspaceProject {
-    pub(super) fn active(projects: &TabBoundaryState) -> Option<Self> {
+impl TryFrom<&TabBoundaryState> for ActiveWorkspaceProject {
+    type Error = ();
+
+    fn try_from(projects: &TabBoundaryState) -> Result<Self, Self::Error> {
         let index = projects
             .projects
             .iter()
-            .position(|project| project.depth == 0 && project.is_active)?;
+            .position(|project| project.depth == 0 && project.is_active)
+            .ok_or(())?;
         let root = projects.projects[index].clone();
         let boundary = projects
             .boundary
             .as_ref()
             .filter(|boundary| boundary.effective_dir == root.path);
-        Some(Self {
-            children: Self::children(projects, index),
-            choices: Self::choices(projects),
-            project_dir: boundary.map(|b| b.project_dir.clone()).unwrap_or_default(),
-            branch: boundary.map(|b| b.branch.clone()).unwrap_or_default(),
-            branches: boundary
-                .map(|_| projects.branches.clone())
-                .unwrap_or_default(),
-            root,
-            expanded: false,
-        })
-    }
-
-    pub(super) fn viewed(
-        projects: &TabBoundaryState,
-        path: &str,
-        name: &str,
-        branch: &str,
-    ) -> Option<Self> {
-        let index = projects.projects.iter().position(|project| {
-            project.depth == 0
-                && project.kind == ProjectRowKind::Project
-                && (project.path == path || project.display_path == path)
-        });
-        let root = index
-            .map(|index| projects.projects[index].clone())
-            .unwrap_or_else(|| ProjectRow {
-                path: path.to_string(),
-                label: name.to_string(),
-                display_path: path.to_string(),
-                is_active: true,
-                branch: branch.to_string(),
-                ..Default::default()
-            });
-        let mut choices = Self::choices(projects);
-        if !choices.iter().any(|choice| choice.path == root.path) {
-            choices.push(root.clone());
-        }
-        let branches = projects
-            .boundary
-            .as_ref()
-            .filter(|boundary| boundary.effective_dir == path || boundary.project_dir == path)
-            .map(|_| projects.branches.clone())
-            .unwrap_or_default();
-        Some(Self {
-            children: index
-                .map(|index| Self::children(projects, index))
-                .unwrap_or_default(),
-            root,
-            choices,
-            project_dir: path.to_string(),
-            branch: branch.to_string(),
-            branches,
-            expanded: false,
-        })
-    }
-
-    fn children(projects: &TabBoundaryState, index: usize) -> Vec<ProjectRow> {
-        projects.projects[index + 1..]
+        let children = projects.projects[index + 1..]
             .iter()
             .take_while(|project| project.depth > 0)
             .cloned()
-            .collect()
-    }
-
-    fn choices(projects: &TabBoundaryState) -> Vec<ProjectRow> {
+            .collect();
         let mut choices: Vec<ProjectRow> = Vec::new();
         for project in &projects.projects {
             if project.depth != 0 || project.missing || project.kind != ProjectRowKind::Project {
@@ -449,7 +391,86 @@ impl ActiveWorkspaceProject {
             projected.is_worktree = false;
             choices.push(projected);
         }
-        choices
+        Ok(Self {
+            children,
+            choices,
+            project_dir: boundary.map(|b| b.project_dir.clone()).unwrap_or_default(),
+            branch: boundary.map(|b| b.branch.clone()).unwrap_or_default(),
+            branches: boundary
+                .map(|_| projects.branches.clone())
+                .unwrap_or_default(),
+            root,
+            expanded: false,
+        })
+    }
+}
+
+impl From<(&TabBoundaryState, &str, &str, &str)> for ActiveWorkspaceProject {
+    fn from((projects, path, name, branch): (&TabBoundaryState, &str, &str, &str)) -> Self {
+        let index = projects.projects.iter().position(|project| {
+            project.depth == 0
+                && project.kind == ProjectRowKind::Project
+                && (project.path == path || project.display_path == path)
+        });
+        let root = index
+            .map(|index| projects.projects[index].clone())
+            .unwrap_or_else(|| ProjectRow {
+                path: path.to_string(),
+                label: name.to_string(),
+                display_path: path.to_string(),
+                is_active: true,
+                branch: branch.to_string(),
+                ..Default::default()
+            });
+        let mut choices: Vec<ProjectRow> = Vec::new();
+        for project in &projects.projects {
+            if project.depth != 0 || project.missing || project.kind != ProjectRowKind::Project {
+                continue;
+            }
+            let existing = choices.iter_mut().find(|held| {
+                if !held.identity.is_empty() && !project.identity.is_empty() {
+                    return held.identity == project.identity;
+                }
+                held.display_path == project.display_path
+            });
+            if let Some(existing) = existing {
+                if project.is_active && !existing.is_active {
+                    existing.clone_from(project);
+                    existing.is_worktree = false;
+                }
+                continue;
+            }
+            let mut projected = project.clone();
+            projected.is_worktree = false;
+            choices.push(projected);
+        }
+        if !choices.iter().any(|choice| choice.path == root.path) {
+            choices.push(root.clone());
+        }
+        let branches = projects
+            .boundary
+            .as_ref()
+            .filter(|boundary| boundary.effective_dir == path || boundary.project_dir == path)
+            .map(|_| projects.branches.clone())
+            .unwrap_or_default();
+        let children = index
+            .map(|index| {
+                projects.projects[index + 1..]
+                    .iter()
+                    .take_while(|project| project.depth > 0)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            children,
+            root,
+            choices,
+            project_dir: path.to_string(),
+            branch: branch.to_string(),
+            branches,
+            expanded: false,
+        }
     }
 }
 

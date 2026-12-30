@@ -16,7 +16,7 @@ impl TryFrom<(&mut HashSet<Entity>, &LayoutNode)> for LayoutNodeValidator {
     fn try_from((seen, root): (&mut HashSet<Entity>, &LayoutNode)) -> Result<Self, Self::Error> {
         let mut validate_id = |id: Option<&str>, expected: NodeKind| -> Result<(), String> {
             let Some(id) = id else { return Ok(()) };
-            let (kind, entity) = NodeIdParser(id).parse()?;
+            let (kind, entity) = <(NodeKind, Entity)>::try_from(NodeIdParser(id))?;
             if kind != expected {
                 return Err(format!("update_layout: WrongKindForPosition {id}"));
             }
@@ -87,7 +87,7 @@ impl<'a> TryFrom<(&'a mut HashSet<Entity>, &Reconcile)> for NodeValidator<'a> {
         let mut active = 0;
         for tab in &reconcile.snapshot.tabs {
             if let Some(id) = tab.id.as_deref() {
-                let (kind, entity) = NodeIdParser(id).parse()?;
+                let (kind, entity) = <(NodeKind, Entity)>::try_from(NodeIdParser(id))?;
                 if kind != NodeKind::Tab {
                     return Err(format!("update_layout: WrongKindForPosition {id}"));
                 }
@@ -114,7 +114,7 @@ impl<'a> TryFrom<(&'a mut HashSet<Entity>, &Reconcile)> for NodeValidator<'a> {
             (focus.stack.as_deref(), NodeKind::Stack),
         ] {
             if let Some(id) = id {
-                let (kind, entity) = NodeIdParser(id).parse()?;
+                let (kind, entity) = <(NodeKind, Entity)>::try_from(NodeIdParser(id))?;
                 if kind != expected || !seen.contains(&entity) {
                     return Err(format!("update_layout: FocusReferencesUnknownId {id}"));
                 }
@@ -162,13 +162,23 @@ impl<'a> TryFrom<(&'a mut HashSet<Entity>, &Reconcile)> for NodeValidator<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct NodeIdParser<'a>(pub(super) &'a str);
 
-impl NodeIdParser<'_> {
-    pub(super) fn parse(self) -> Result<(NodeKind, Entity), String> {
-        let (kind, bits) = NodeKind::parse_id(self.0)
-            .map_err(|_| format!("update_layout: InvalidIdFormat {}", self.0))?;
+impl TryFrom<NodeIdParser<'_>> for (NodeKind, Entity) {
+    type Error = String;
+
+    fn try_from(parser: NodeIdParser<'_>) -> Result<Self, Self::Error> {
+        let (kind, bits) = NodeKind::parse_id(parser.0)
+            .map_err(|_| format!("update_layout: InvalidIdFormat {}", parser.0))?;
         let entity = Entity::try_from_bits(bits)
-            .ok_or_else(|| format!("update_layout: InvalidIdFormat {}", self.0))?;
+            .ok_or_else(|| format!("update_layout: InvalidIdFormat {}", parser.0))?;
         Ok((kind, entity))
+    }
+}
+
+impl TryFrom<NodeIdParser<'_>> for Entity {
+    type Error = String;
+
+    fn try_from(parser: NodeIdParser<'_>) -> Result<Self, Self::Error> {
+        Ok(<(NodeKind, Entity)>::try_from(parser)?.1)
     }
 }
 
@@ -199,20 +209,18 @@ impl CurrentLayout<'_, '_> {
             if matches!(tab.root, LayoutNode::Split { id: None, .. })
                 && let Some(id) = tab.id.as_deref()
             {
-                let tab = NodeIdParser(id).parse()?.1;
+                let tab = Entity::try_from(NodeIdParser(id))?;
                 if let Some(root) = self.root_split(tab).filter(|root| retained.insert(*root)) {
                     roots.insert(tab, root);
                 }
             }
         }
+        let close_err = "update_layout: close requires confirmation or presentation drain";
         for &entity in &current {
-            if !retained.contains(&entity)
-                && (self.retiring(entity)
-                    || self.is_stack(entity) && (self.protected(entity) || self.uncaptured(entity)))
-            {
-                return Err(
-                    "update_layout: close requires confirmation or presentation drain".into(),
-                );
+            let blocked = self.retiring(entity)
+                || self.is_stack(entity) && (self.protected(entity) || self.uncaptured(entity));
+            if !retained.contains(&entity) && blocked {
+                return Err(close_err.into());
             }
         }
         Ok((retained, roots))
@@ -220,7 +228,7 @@ impl CurrentLayout<'_, '_> {
 
     fn check_kind(&self, id: Option<&str>, expected: NodeKind) -> Result<(), String> {
         let Some(id) = id else { return Ok(()) };
-        if !self.matches(NodeIdParser(id).parse()?.1, expected) {
+        if !self.matches(Entity::try_from(NodeIdParser(id))?, expected) {
             return Err(format!("update_layout: WrongKindForPosition {id}"));
         }
         Ok(())

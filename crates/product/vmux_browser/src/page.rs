@@ -78,8 +78,10 @@ impl RendererRecovery {
     const MAX_ATTEMPTS: u8 = 3;
     const RESET_AFTER: Duration = Duration::from_secs(30);
     const RETRY_BASE: Duration = Duration::from_millis(250);
+}
 
-    fn after(previous: Option<&Self>, now: Instant) -> Self {
+impl From<(Option<&RendererRecovery>, Instant)> for RendererRecovery {
+    fn from((previous, now): (Option<&RendererRecovery>, Instant)) -> Self {
         let attempts = previous
             .filter(|recovery| {
                 now.saturating_duration_since(recovery.last_failure) < Self::RESET_AFTER
@@ -129,7 +131,7 @@ fn recover_renderers(
         if previous.is_some_and(|recovery| recovery.exhausted) {
             continue;
         }
-        let recovery = RendererRecovery::after(previous, now);
+        let recovery = RendererRecovery::from((previous, now));
         let retry_at = recovery.retry_at;
         let exhausted = recovery.exhausted;
         let Ok(mut webview_commands) = commands.get_entity(webview) else {
@@ -202,9 +204,10 @@ fn apply_pending_navigation(
     for update in updates.read() {
         if let Some((entity, displaced)) = pending.remove(&update.webview) {
             commands.entity(entity).despawn();
-            if let Some(response) = PageOpenResponse(Some(displaced.request_id)).service_request(
+            if let Ok(response) = vmux_transport::ServiceRequest::try_from(PageOpenResponse(
+                Some(displaced.request_id),
                 Err("navigation snapshot superseded by a newer request".to_string()),
-            ) {
+            )) {
                 service_requests.write(response);
             }
         }
@@ -242,9 +245,10 @@ fn respond_open_tasks(
         let stack_entry = stacks.get(task.stack).ok();
         let current = stack_entry.is_some_and(|(navigation, _)| navigation.0 == task.id);
         if !current {
-            if let Some(response) = PageOpenResponse(task.request_id)
-                .service_request(Err("page open superseded by a newer request".to_string()))
-            {
+            if let Ok(response) = vmux_transport::ServiceRequest::try_from(PageOpenResponse(
+                task.request_id,
+                Err("page open superseded by a newer request".to_string()),
+            )) {
                 commands.write_message(response);
             }
             commands.entity(entity).despawn();
@@ -252,16 +256,19 @@ fn respond_open_tasks(
         }
         commands.entity(task.stack).remove::<PageRestore>();
         if let Some(error) = error {
-            if let Some(response) =
-                PageOpenResponse(task.request_id).service_request(Err(error.message.clone()))
-            {
+            if let Ok(response) = vmux_transport::ServiceRequest::try_from(PageOpenResponse(
+                task.request_id,
+                Err(error.message.clone()),
+            )) {
                 commands.write_message(response);
             }
             commands.entity(entity).despawn();
             continue;
         }
         let Some(await_snapshot) = await_snapshot else {
-            if let Some(response) = PageOpenResponse(task.request_id).service_request(Ok(())) {
+            if let Ok(response) =
+                vmux_transport::ServiceRequest::try_from(PageOpenResponse(task.request_id, Ok(())))
+            {
                 commands.write_message(response);
             }
             commands.entity(entity).despawn();
@@ -293,7 +300,9 @@ fn respond_open_tasks(
             } else {
                 Err("page opened without a snapshot-capable webview".to_string())
             };
-            if let Some(response) = PageOpenResponse(task.request_id).service_request(outcome) {
+            if let Ok(response) =
+                vmux_transport::ServiceRequest::try_from(PageOpenResponse(task.request_id, outcome))
+            {
                 commands.write_message(response);
             }
             commands.entity(entity).despawn();

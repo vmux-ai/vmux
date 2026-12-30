@@ -1,4 +1,3 @@
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -18,6 +17,7 @@ use vmux_contract::overlay::PopupDismissRequest;
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::PageReady;
+use vmux_ecs::time::Clock;
 use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_page::{
     Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
@@ -56,7 +56,7 @@ impl Plugin for PageRendererPlugin {
             )
             .add_systems(
                 PostUpdate,
-                (drain_dirty_renders, render)
+                (drain_dirty_renders, render, collect_retired)
                     .chain()
                     .after(NativeFinalizeSet)
                     .after(WryWebViewSet::Sync),
@@ -71,7 +71,7 @@ impl Plugin for PageRendererPlugin {
 }
 
 pub(crate) struct PageRenderer {
-    retired: Vec<RetiredPage>,
+    pub(super) retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,
     retirement_wake_task: Option<WorkerTask<()>>,
     retirement_wake_pool: WorkerPool,
@@ -88,7 +88,7 @@ impl Default for PageRenderer {
     }
 }
 
-struct RetiredPage {
+pub(super) struct RetiredPage {
     _surface: WryWebView,
     expires_at: Instant,
 }
@@ -110,101 +110,51 @@ impl From<(WryWebView, Instant)> for RetiredPage {
     }
 }
 
-impl PageRenderer {
-    pub(super) fn appearance(scheme: ResolvedScheme) -> Appearance {
-        match scheme {
-            ResolvedScheme::Light => Appearance::Light,
-            ResolvedScheme::Dark => Appearance::Dark,
-        }
+fn collect_retired(
+    mut renderer: NonSendMut<PageRenderer>,
+    clock: Option<Res<Clock>>,
+    proxy: Option<Res<EventLoopProxyWrapper>>,
+) {
+    let now = clock
+        .as_deref()
+        .map_or_else(Instant::now, |clock| clock.now());
+    renderer.retired.retain(|surface| surface.expires_at > now);
+    let _ = renderer
+        .retirement_wake_task
+        .take_if(|task| task.is_finished());
+    let (Some(proxy), Some(deadline)) = (
+        proxy.as_deref(),
+        renderer
+            .retired
+            .iter()
+            .map(|surface| surface.expires_at)
+            .min(),
+    ) else {
+        return;
+    };
+    if renderer
+        .retirement_wake_pending
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
     }
-
-    pub(super) fn retire_page(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) -> bool {
-        let mut retired = false;
-        if let Some(surface) = views.replacements.remove(&entity) {
-            self.retired.push(RetiredPage::from((surface, now)));
-            retired = true;
-        }
-        if let Some(surface) = views.active.remove(&entity) {
-            self.retired.push(RetiredPage::from((surface, now)));
-            retired = true;
-        }
-        if retired {
-            self.collect_retired(now, proxy);
-        }
-        retired
-    }
-
-    pub(super) fn install_page(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        surface: WryWebView,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) {
-        let Some(current) = views.active.insert(entity, surface) else {
-            return;
-        };
-        current.disable_interaction();
-        if let Entry::Vacant(e) = views.replacements.entry(entity) {
-            e.insert(current);
-        } else {
-            self.retired.push(RetiredPage::from((current, now)));
-            self.collect_retired(now, proxy);
-        }
-    }
-
-    pub(super) fn commit_replacement(
-        &mut self,
-        views: &mut WryWebViews,
-        entity: Entity,
-        now: Instant,
-        proxy: Option<&EventLoopProxyWrapper>,
-    ) {
-        let Some(surface) = views.replacements.remove(&entity) else {
-            return;
-        };
-        self.retired.push(RetiredPage::from((surface, now)));
-        self.collect_retired(now, proxy);
-    }
-
-    pub(super) fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
-        self.retired.retain(|surface| surface.expires_at > now);
-        let _ = self.retirement_wake_task.take_if(|task| task.is_finished());
-        let (Some(proxy), Some(deadline)) = (
-            proxy,
-            self.retired.iter().map(|surface| surface.expires_at).min(),
-        ) else {
-            return;
-        };
-        if self
+    let delay = deadline.saturating_duration_since(now);
+    let pending = renderer.retirement_wake_pending.clone();
+    let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
+    match renderer
+        .retirement_wake_pool
+        .try_spawn_with_cancel(None, move |cancel| {
+            thread::sleep(delay);
+            pending.store(false, Ordering::Release);
+            if !cancel.is_canceled() {
+                let _ = proxy.send_event(WinitUserEvent::WakeUp);
+            }
+        }) {
+        Ok(task) => renderer.retirement_wake_task = Some(task),
+        Err(_) => renderer
             .retirement_wake_pending
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return;
-        }
-        let delay = deadline.saturating_duration_since(now);
-        let pending = self.retirement_wake_pending.clone();
-        let proxy: EventLoopProxy<WinitUserEvent> = (**proxy).clone();
-        match self
-            .retirement_wake_pool
-            .try_spawn_with_cancel(None, move |cancel| {
-                thread::sleep(delay);
-                pending.store(false, Ordering::Release);
-                if !cancel.is_canceled() {
-                    let _ = proxy.send_event(WinitUserEvent::WakeUp);
-                }
-            }) {
-            Ok(task) => self.retirement_wake_task = Some(task),
-            Err(_) => self.retirement_wake_pending.store(false, Ordering::Release),
-        }
+            .store(false, Ordering::Release),
     }
 }
 
@@ -393,7 +343,10 @@ fn sync_appearance(
     if !appearance.is_changed() {
         return;
     }
-    let next = PageRenderer::appearance(appearance.0);
+    let next = match appearance.0 {
+        ResolvedScheme::Light => Appearance::Light,
+        ResolvedScheme::Dark => Appearance::Dark,
+    };
     info!("browser_platform: colour scheme set to {next:?}");
     for mut surface in &mut surfaces {
         if surface.0 != next {

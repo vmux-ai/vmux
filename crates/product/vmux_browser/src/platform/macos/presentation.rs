@@ -20,10 +20,11 @@ use vmux_ecs::{CascadeRemovePlugin, PagePresented, PageTransition, UiStateFlushS
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use super::renderer::PageRenderer;
+use super::renderer::{PageRenderer, RetiredPage};
 use super::surface_state::{
-    AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory,
-    SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
+    AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_RETRY_INTERVAL,
+    SURFACE_SETTLE_TIMEOUT, SurfaceHistory, SurfacePresentation, SurfaceSettleAttempt,
+    SurfaceSettleDeadline,
 };
 use crate::host::LayoutPointerCapture;
 use crate::present::{AllCorners, FocusRing, NativeSurfaceSet, PaneFrame, WindowFrameQueries};
@@ -100,17 +101,6 @@ struct HostedPresentation {
     blocked: Has<SurfaceBlocked>,
     transitioning: Has<PageTransition>,
     revealing: Has<PendingWebviewReveal>,
-}
-
-pub(super) struct PaintsInFront(pub(super) bool);
-
-impl From<PagePlacement> for PaintsInFront {
-    fn from(placement: PagePlacement) -> Self {
-        Self(matches!(
-            placement,
-            PagePlacement::Layout | PagePlacement::Modal
-        ))
-    }
 }
 
 pub(super) struct PointerOrder(pub(super) Option<SiblingOrder>);
@@ -237,9 +227,13 @@ fn collect(
         .collect::<Vec<_>>();
     let held = views.active.len();
     for entity in stale {
-        renderer.retire_page(&mut views, entity, now, proxy.as_deref());
+        if let Some(surface) = views.replacements.remove(&entity) {
+            renderer.retired.push(RetiredPage::from((surface, now)));
+        }
+        if let Some(surface) = views.active.remove(&entity) {
+            renderer.retired.push(RetiredPage::from((surface, now)));
+        }
     }
-    renderer.collect_retired(now, proxy.as_deref());
     for entity in &histories {
         if !views.active.contains_key(&entity) {
             commands.entity(entity).try_remove::<SurfaceHistory>();
@@ -266,20 +260,22 @@ fn place(
     let radius = settings
         .iter()
         .next()
-        .map_or(LayoutSettings::default().radius, |settings| settings.radius)
-        as f64;
+        .map_or(LayoutSettings::default().radius, |s| s.radius) as f64;
     for mut item in &mut hosted {
-        let entity = item.entity;
+        let (entity, generation) = (item.entity, item.generation.0);
         let Some(surface) = views.active.get(&entity) else {
             continue;
         };
-        let native = PlatformWebView(&surface.raw);
-        let pending = item.handoff.is_some_and(|h| !h.retain_visible);
-        let layer = frame_queries.presentation(entity);
+        let (native, pending, layer) = (
+            PlatformWebView(&surface.raw),
+            item.handoff.is_some_and(|h| !h.retain_visible),
+            frame_queries.presentation(entity),
+        );
+        let capturing_win = capturing.iter().any(|host| host.0 == item.page.window);
         let next = NextSurfacePresentation::from((
             &item,
             windows.get(item.page.window).ok(),
-            capturing.iter().any(|host| host.0 == item.page.window),
+            capturing_win,
             radius,
             layer,
         ))
@@ -291,29 +287,19 @@ fn place(
             && !item.transitioning
             && !item.revealing
             && !views.replacements.contains_key(&entity);
+        let rect = Option::<wry::Rect>::from(native);
+        let rev = surface.navigation_revision();
         let cached = reusable
             && layer == PresentationLayer::Incoming
-            && item.history.cached.is_some_and(|cached| {
-                cached.matches(
-                    item.generation.0,
-                    surface.navigation_revision(),
-                    next,
-                    Option::<wry::Rect>::from(native),
-                )
-            });
+            && item
+                .history
+                .cached
+                .is_some_and(|c| c == (generation, rev, next, rect));
         let previous = item.history.applied;
         let same = !item.page.is_changed()
-            && previous.is_some_and(|current| {
-                current.generation == item.generation.0 && current.presentation == next
-            });
-        let applied = AppliedSurfacePresentation::from((
-            previous,
-            surface,
-            item.generation.0,
-            next,
-            same,
-            pending,
-        ));
+            && previous.is_some_and(|c| c.generation == generation && c.presentation == next);
+        let applied =
+            AppliedSurfacePresentation::from((previous, surface, generation, next, same, pending));
         item.history.applied = Some(applied);
         if applied.settled {
             item.history.attempt = None;
@@ -322,7 +308,7 @@ fn place(
                 .try_remove::<Deadline<SurfaceSettleDeadline>>();
             commands.trigger(PresentationCompleted {
                 surface: entity,
-                generation: item.generation.0,
+                generation,
                 presentation: next,
                 pending,
                 reusable,
@@ -332,12 +318,20 @@ fn place(
         }
         let mut target = commands.entity(entity);
         target.try_remove::<(SurfacePresentationReady, SurfaceTransitionReady)>();
-        if SurfaceSettleAttempt::should_retry(
-            &mut item.history.attempt,
-            item.generation.0,
-            next,
-            now,
-        ) {
+        let retry = match item.history.attempt.as_mut() {
+            Some(c) if c.generation == generation && c.presentation == next => {
+                now.saturating_duration_since(c.started) < SURFACE_SETTLE_TIMEOUT
+            }
+            _ => {
+                item.history.attempt = Some(SurfaceSettleAttempt {
+                    generation,
+                    presentation: next,
+                    started: now,
+                });
+                true
+            }
+        };
+        if retry {
             target.try_insert(Deadline::<SurfaceSettleDeadline>::after(
                 &clock,
                 SURFACE_SETTLE_RETRY_INTERVAL,
@@ -352,7 +346,7 @@ fn place(
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(SurfaceHandoffFailed);
         item.history.applied = Some(AppliedSurfacePresentation {
-            generation: item.generation.0,
+            generation,
             presentation: SurfacePresentation::Hidden,
             settled: true,
         });
@@ -376,7 +370,6 @@ fn confirm(
     views: Option<NonSendMut<WryWebViews>>,
     renderer: Option<NonSendMut<PageRenderer>>,
     clock: Res<Clock>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     let entity = completed.surface;
@@ -438,7 +431,7 @@ fn confirm(
                 && entry.frame == frame
         });
         if !remembered
-            && SurfacePresentation::frame_matches(frame, Option::<wry::Rect>::from(native))
+            && Option::<wry::Rect>::from(native).is_some_and(|rect| frame == rect)
             && native.presentation_settled(1.0)
         {
             history.cached = Some(CachedNativeFrame {
@@ -454,8 +447,10 @@ fn confirm(
             applied.presentation,
             SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
         )
+        && let Some(surface) = views.replacements.remove(&entity)
     {
-        let now = clock.now();
-        renderer.commit_replacement(&mut views, entity, now, proxy.as_deref());
+        renderer
+            .retired
+            .push(RetiredPage::from((surface, clock.now())));
     }
 }

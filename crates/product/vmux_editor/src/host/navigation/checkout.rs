@@ -105,5 +105,10 @@ fn preview(
             .insert(CheckoutPreview(state.clone()));
         commands.trigger(FileUiStateWrite::from_event(entity, &state));
     }
-    commands.trigger(FileNavigateRequest::new(entity, PathBuf::from(path), 0));
+    commands.trigger(FileNavigateRequest {
+        entity,
+        path: PathBuf::from(path),
+        top_line: 0,
+        page_url: None,
+    });
 }

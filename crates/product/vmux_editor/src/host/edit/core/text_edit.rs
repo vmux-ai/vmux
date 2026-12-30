@@ -63,8 +63,8 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for InsertedText {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
         let _ = CheckpointRecorded::from((&mut *core, Group::Insert));
         let primary = PrimarySelection::from(&*core.carets).0;
-        if !primary.is_empty() {
-            let r = primary.range();
+        if primary.anchor != primary.head {
+            let r = Range::from(primary);
             let _ = BufferRemoved::from((&mut *core, r.clone()));
             let _ = CaretSet::from((&mut *core, r.start));
         }

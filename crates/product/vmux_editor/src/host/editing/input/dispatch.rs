@@ -129,11 +129,7 @@ fn decode_key(
             .iter()
             .any(|command| !PreviewAllowed::from(command).0)
     {
-        VimInput {
-            parser: &mut parser,
-            mode: core.mode.value,
-        }
-        .reset();
+        let () = From::from(&mut *parser);
         parser.pending_change.clear();
         parser.in_change = false;
         return;

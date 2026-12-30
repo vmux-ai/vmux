@@ -4,6 +4,7 @@ use std::os::unix::fs::symlink;
 use std::time::Duration;
 
 use super::*;
+use crate::edit::highlight_cache::HighlightCache;
 use crate::host::editor::{Edit, EditorBundle};
 use crate::host::encoding::DecodedText;
 use crate::host::language::{LanguagePlugin, LspChangeElapsed};
@@ -22,16 +23,16 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
         FileView {
             path: alias.clone(),
         },
-        EditorBundle::new(
-            crate::edit::Document::new(
+        EditorBundle::from((
+            crate::edit::Document::from((
                 alias.clone(),
                 "Rust".into(),
                 "disk text\n",
                 EditMode::Normal,
-            ),
-            HighlightCache::plain(&alias),
+            )),
+            HighlightCache::from((alias.as_path(), true, true)),
             crate::fold::FoldState::default(),
-        ),
+        )),
     ));
     assert_eq!(
         fixture.message(0, "textDocument/didOpen", 1)["params"]["textDocument"]["uri"],
@@ -94,16 +95,16 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
         .version;
     let path = fixture.roots[0].join("main.rs");
     fixture.app.world_mut().entity_mut(owner).insert((
-        EditorBundle::new(
-            crate::edit::Document::new(
+        EditorBundle::from((
+            crate::edit::Document::from((
                 path.clone(),
                 "Rust".into(),
                 "edited buffer\n",
                 EditMode::Normal,
-            ),
-            HighlightCache::plain(&path),
+            )),
+            HighlightCache::from((path.as_path(), true, true)),
             crate::fold::FoldState::default(),
-        ),
+        )),
         vmux_ecs::Dirty::<LspChangeElapsed>::new(),
     ));
     fixture.app.update();
@@ -166,16 +167,16 @@ fn decoded_reload_resynchronizes_before_initial_metadata_requests() {
             .app
             .world_mut()
             .entity_mut(owner)
-            .insert(EditorBundle::new(
-                crate::edit::Document::new(
+            .insert(EditorBundle::from((
+                crate::edit::Document::from((
                     path.clone(),
                     "Rust".into(),
-                    &decoded.text,
+                    decoded.text.as_str(),
                     EditMode::Normal,
-                ),
-                HighlightCache::plain(&path),
+                )),
+                HighlightCache::from((path.as_path(), true, true)),
                 crate::fold::FoldState::default(),
-            ));
+            )));
         assert_eq!(
             fixture.message(0, "textDocument/didOpen", 2)["params"]["textDocument"]["text"],
             text
@@ -207,7 +208,8 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     let revision = Edit::read(fixture.app.world(), owner)
         .unwrap()
         .core
-        .content_version();
+        .revision
+        .content;
     fixture
         .app
         .world_mut()
@@ -223,7 +225,8 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
         Edit::read(fixture.app.world(), owner)
             .unwrap()
             .core
-            .content_version(),
+            .revision
+            .content,
     );
     let (transport, captured) = ProbeTransport::transport(
         Default::default(),
@@ -287,7 +290,8 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
     let revision = Edit::read(fixture.app.world(), first)
         .unwrap()
         .core
-        .content_version();
+        .revision
+        .content;
     fixture
         .app
         .world_mut()

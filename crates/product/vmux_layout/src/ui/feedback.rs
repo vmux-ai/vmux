@@ -11,7 +11,9 @@ use crate::event::{
 
 #[component]
 pub(super) fn FeedbackShell() -> Element {
-    let feedback = LayoutUi::current().use_selector(|state| state.feedback.clone())();
+    let feedback = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.feedback.clone())();
     rsx! {
         FeedbackShellView { feedback }
     }

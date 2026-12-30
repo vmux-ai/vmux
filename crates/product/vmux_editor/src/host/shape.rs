@@ -28,8 +28,10 @@ pub struct BufferShape {
 impl BufferShape {
     const SAMPLE_LINES: usize = 2000;
     const WIDTHS: &'static [u16] = &[2, 4, 8];
+}
 
-    pub fn detect(rope: &Rope) -> Self {
+impl From<&Rope> for BufferShape {
+    fn from(rope: &Rope) -> Self {
         let total = LineCount::from(rope).0.min(Self::SAMPLE_LINES);
         let mut crlf = 0usize;
         let mut tabs = 0usize;
@@ -146,7 +148,7 @@ fn file_set(
         indent: wanted.indent,
         line_ending: wanted.line_ending,
     };
-    edit.set_shape(shape);
+    edit.cache.indent_width = shape.indent.width;
     commands.trigger(ReshapeRequest {
         entity,
         document: Some(edit.core.revision.identity),
@@ -176,7 +178,7 @@ mod tests {
     fn two_space_source_is_not_read_as_four() {
         let rope = Rope::from("fn a() {\n  let x = 1;\n  if x {\n    y();\n  }\n}\n");
 
-        let shape = BufferShape::detect(&rope);
+        let shape = BufferShape::from(&rope);
 
         assert!(shape.indent.spaces);
         assert_eq!(shape.indent.width, 2);
@@ -189,7 +191,7 @@ mod tests {
             "fn a() {\n    let x = 1;\n    if x {\n        y();\n    }\n}\n\nfn b() {\n    z();\n}\n",
         );
 
-        let shape = BufferShape::detect(&rope);
+        let shape = BufferShape::from(&rope);
 
         assert!(shape.indent.spaces);
         assert_eq!(shape.indent.width, 4);
@@ -199,14 +201,14 @@ mod tests {
     fn eight_space_source_is_not_read_as_four() {
         let rope = Rope::from("fn a() {\n        x();\n}\n");
 
-        assert_eq!(BufferShape::detect(&rope).indent.width, 8);
+        assert_eq!(BufferShape::from(&rope).indent.width, 8);
     }
 
     #[test]
     fn a_tab_indented_file_reports_tabs() {
         let rope = Rope::from("fn a() {\n\tlet x = 1;\n\tlet y = 2;\n}\n");
 
-        let shape = BufferShape::detect(&rope);
+        let shape = BufferShape::from(&rope);
 
         assert!(!shape.indent.spaces);
     }
@@ -215,7 +217,7 @@ mod tests {
     fn windows_line_endings_are_reported_as_crlf() {
         let rope = Rope::from("a\r\nb\r\nc\r\n");
 
-        assert_eq!(BufferShape::detect(&rope).line_ending, FileLineEnding::Crlf);
+        assert_eq!(BufferShape::from(&rope).line_ending, FileLineEnding::Crlf);
     }
 
     impl BufferShape {
@@ -240,7 +242,7 @@ mod tests {
         }
 
         fn reindent_detected(self, text: &str) -> String {
-            let from = Self::detect(&Rope::from(text)).indent;
+            let from = Self::from(&Rope::from(text)).indent;
             ReindentedText::from((&self, from, text)).0
         }
     }
@@ -307,7 +309,7 @@ mod tests {
     #[test]
     fn reshaping_to_the_shape_a_buffer_already_has_is_a_no_op() {
         let text = "fn a() {\n    b();\n        c();\n}\n";
-        let shape = BufferShape::detect(&Rope::from(text));
+        let shape = BufferShape::from(&Rope::from(text));
 
         assert_eq!(shape.reindent_detected(text), text);
     }

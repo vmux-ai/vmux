@@ -81,7 +81,9 @@ impl Command for TabCapture {
                     ))
                     .id();
                 if let Some(axis) = axis {
-                    world.entity_mut(archive).insert(topology::Split::new(axis));
+                    world
+                        .entity_mut(archive)
+                        .insert(topology::Split::from(axis));
                 } else {
                     world.entity_mut(archive).insert(topology::Leaf);
                 }

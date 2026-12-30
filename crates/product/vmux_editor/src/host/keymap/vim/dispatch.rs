@@ -16,7 +16,7 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for VimDispatch
             .map(|c| vec![c])
             .or_else(|| VimDesktopShortcut::from(k).0);
         if let Some(commands) = shortcut {
-            input.reset();
+            let () = From::from(&mut *input.parser);
             out.extend(commands);
         } else if let Some(commands) = ControlChord::from((&mut *input, k)).0 {
             out.extend(commands);
@@ -37,12 +37,12 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for VimDispatch
                         ]);
                     }
                     EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock => {
-                        input.reset();
+                        let () = From::from(&mut *input.parser);
                         input.mode = EditMode::Normal;
                         out.push(EditCommand::SetMode(EditMode::Normal));
                     }
                     EditMode::Normal | EditMode::CommandLine => {
-                        input.reset();
+                        let () = From::from(&mut *input.parser);
                         out.push(EditCommand::CollapseCarets);
                     }
                 }

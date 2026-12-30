@@ -29,14 +29,14 @@ pub struct Document {
     pub input: VimKeymap,
 }
 
-impl Document {
-    pub fn new(path: PathBuf, language: String, text: &str, mode: EditMode) -> Self {
+impl From<(PathBuf, String, &str, EditMode)> for Document {
+    fn from((path, language, text, mode): (PathBuf, String, &str, EditMode)) -> Self {
         let buffer = TextBuffer::from((path, language, text));
         let fold_view = FoldView::from((
             &FoldState::default(),
             LineCount::from(&buffer.rope).0 as u32,
         ));
-        let tree = History::from((buffer.rope.clone(), vec![Selection::caret(0)], 0));
+        let tree = History::from((buffer.rope.clone(), vec![Selection::from(0)], 0));
         Self {
             buffer,
             carets: Carets::default(),
@@ -79,7 +79,7 @@ pub struct Carets {
 impl Default for Carets {
     fn default() -> Self {
         Self {
-            selections: vec![Selection::caret(0)],
+            selections: vec![Selection::from(0)],
             active: 0,
             memory: vec![CaretMemory::default()],
             block_insert: None,
@@ -90,7 +90,7 @@ impl Default for Carets {
 impl From<usize> for Carets {
     fn from(at: usize) -> Self {
         Self {
-            selections: vec![Selection::caret(at)],
+            selections: vec![Selection::from(at)],
             active: 0,
             memory: vec![CaretMemory::default()],
             block_insert: None,

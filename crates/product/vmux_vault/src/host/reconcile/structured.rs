@@ -5,7 +5,7 @@ use super::{
     PendingTomlMerge, ProposedMutation, ReconcileEntry, ReconcilePhase, ReconcileSession,
     RemoteFile, ResolvedJson, ResolvedToml, TomlField, TomlFieldKey,
 };
-use crate::storage::EntryKind;
+use crate::storage::{EntryKind, LocalEntry};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
@@ -247,7 +247,7 @@ fn finish_toml_merge(
         match serialized {
             Some(bytes) => {
                 commands.entity(target.entity()).insert((
-                    ProposedMutation(Some(local_entry.with_data(bytes))),
+                    ProposedMutation(Some(LocalEntry::from((local_entry, bytes)))),
                     AutomaticMerge,
                 ));
             }
@@ -452,7 +452,7 @@ fn finish_json_merge(
         match serialized {
             Some(bytes) => {
                 commands.entity(target.entity()).insert((
-                    ProposedMutation(Some(local_entry.with_data(bytes))),
+                    ProposedMutation(Some(LocalEntry::from((local_entry, bytes)))),
                     AutomaticMerge,
                 ));
             }

@@ -55,10 +55,12 @@ pub fn Page() -> Element {
     use_theme();
     use_toolbar_anchor();
     use_workflow_modal_handle();
-    let layout_ui = LayoutUi::use_state();
-    layout_ui.provide();
-    let layout = layout_ui.use_selector(|state| state.layout.unwrap_or_default());
-    let active_page = layout_ui.use_selector(|state| {
+    let layout_ui = LayoutUi::from(());
+    use_context_provider(|| layout_ui);
+    let layout = layout_ui
+        .binding
+        .use_selector(|state| state.layout.unwrap_or_default());
+    let active_page = layout_ui.binding.use_selector(|state| {
         state
             .side_sheet
             .as_ref()
@@ -155,7 +157,9 @@ fn LayoutOverlayHost(
 
 #[component]
 fn AuthenticationPopup() -> Element {
-    let popup = LayoutUi::current().use_selector(|state| state.browser_modal.clone())();
+    let popup = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.browser_modal.clone())();
     if popup.id.is_empty() {
         return rsx! {};
     }
@@ -164,7 +168,7 @@ fn AuthenticationPopup() -> Element {
 
 #[component]
 fn ExtensionPopup() -> Element {
-    let popup = LayoutUi::current().use_selector(|state| {
+    let popup = use_context::<LayoutUi>().binding.use_selector(|state| {
         (
             state.extension_popup.clone(),
             state.extension_popup_size.clone(),
@@ -193,7 +197,9 @@ pub(super) fn LayoutDropdown(
     on_dismiss: EventHandler<()>,
     children: Element,
 ) -> Element {
-    let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
+    let dismiss_revision = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.overlay_dismiss_revision);
     let mut is_open = use_signal(|| open);
     if *is_open.peek() != open {
         is_open.set(open);

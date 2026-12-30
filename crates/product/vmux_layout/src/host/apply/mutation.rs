@@ -11,7 +11,7 @@ use crate::host::zoom::{PaneZoomAnimation, PaneZoomTransition};
 use crate::pane::{
     Pane, PaneBundle, PaneSize, PaneSplit, PaneSplitBundle, PaneSplitDirection, Zoomed,
 };
-use crate::protocol::{self as proto, LayoutNode};
+use crate::protocol::{self as proto, LayoutNode, NodeKind};
 use crate::stack::{Stack, StackBundle};
 use crate::tab::{Tab, TabBundle};
 
@@ -32,7 +32,7 @@ impl Command for ApplyLayoutTabs {
         let mut tabs = Vec::new();
         for tab in &self.tabs {
             let target = match tab.id.as_deref() {
-                Some(id) => NodeIdParser(id).parse()?.1,
+                Some(id) => <(NodeKind, Entity)>::try_from(NodeIdParser(id))?.1,
                 None => world
                     .spawn((TabBundle::default(), CreatedAt::now(), LastActivatedAt(0)))
                     .id(),
@@ -148,7 +148,7 @@ impl Command for ApplyLayoutSplit {
             proto::SplitDirection::Column => PaneSplitDirection::Column,
         };
         let target = match self.id.as_deref() {
-            Some(id) => Some(NodeIdParser(id).parse()?.1),
+            Some(id) => Some(<(NodeKind, Entity)>::try_from(NodeIdParser(id))?.1),
             None => self.reuse,
         };
         let entity = match target {
@@ -230,7 +230,7 @@ impl Command for ApplyLayoutPane {
 
     fn apply(self, world: &mut World) -> Self::Out {
         let entity = match self.id.as_deref() {
-            Some(id) => NodeIdParser(id).parse()?.1,
+            Some(id) => <(NodeKind, Entity)>::try_from(NodeIdParser(id))?.1,
             None => world
                 .spawn((PaneBundle::default(), LastActivatedAt(0)))
                 .id(),
@@ -274,7 +274,7 @@ impl Command for ApplyLayoutStack {
 
     fn apply(self, world: &mut World) -> Self::Out {
         if let Some(id) = self.stack.id.as_deref() {
-            let entity = NodeIdParser(id).parse()?.1;
+            let entity = <(NodeKind, Entity)>::try_from(NodeIdParser(id))?.1;
             world
                 .entity_mut(entity)
                 .insert(ChildOf(self.parent))
@@ -344,7 +344,7 @@ impl Command for ApplyLayoutFocus {
             .as_deref()
             .or(self.0.pane.as_deref())
             .or(self.0.tab.as_deref())
-            && let Ok((_, entity)) = NodeIdParser(id).parse()
+            && let Ok((_, entity)) = <(NodeKind, Entity)>::try_from(NodeIdParser(id))
         {
             world.trigger(vmux_ecs::ActivateRequest { entity });
         }

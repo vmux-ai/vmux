@@ -19,7 +19,6 @@ use crate::host::edit::buffer::WikiPrefix;
 use crate::host::edit::core::{PrimarySelection, SelectedLines};
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::feedback::ClearEditFailure;
-use crate::host::markdown::ParsedNote;
 use crate::host::panel::CompletionResult;
 use crate::lsp::manager::{
     BuiltLspRequest, LspCodeActionRequest, LspLine, LspRequestInput, LspSynced, ReqKind,
@@ -63,7 +62,7 @@ fn hover(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -77,7 +76,7 @@ fn hover(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -99,7 +98,7 @@ fn definition(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -110,7 +109,7 @@ fn definition(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -132,7 +131,7 @@ fn references(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -146,7 +145,7 @@ fn references(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -206,7 +205,7 @@ fn completion(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -220,7 +219,7 @@ fn completion(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -242,7 +241,7 @@ fn declaration(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -253,7 +252,7 @@ fn declaration(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -275,7 +274,7 @@ fn type_definition(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -286,7 +285,7 @@ fn type_definition(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -308,7 +307,7 @@ fn implementation(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -319,7 +318,7 @@ fn implementation(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -346,7 +345,7 @@ fn format_document(
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -360,7 +359,7 @@ fn format_document(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -385,11 +384,14 @@ fn format_selection(
         return;
     };
     let SelectedLines(from, to) = SelectedLines::from((edit.core.buffer, edit.core.carets));
-    let end_col = LspLine::from_rope(&edit.core.buffer.rope, to).utf16_col(u32::MAX);
+    let end_col = LspLine::from((&edit.core.buffer.rope, to))
+        .as_ref()
+        .encode_utf16()
+        .count() as u32;
     if let Some(request) = BuiltLspRequest::from(LspRequestInput {
         entity,
         path: &edit.core.buffer.path,
-        content_version: edit.core.content_version(),
+        content_version: edit.core.revision.content,
         synced,
         unsent,
         lookup: &lookup,
@@ -409,7 +411,7 @@ fn format_selection(
     })
     .0
     {
-        commands.spawn(request.bundle());
+        commands.queue(request);
     }
 }
 
@@ -446,7 +448,7 @@ fn wiki_completion(
         return;
     };
     if !edit.core.buffer.path.starts_with(&vault.root)
-        || !ParsedNote::supports(&edit.core.buffer.path)
+        || !vmux_markdown::Parser::supports_path(&edit.core.buffer.path)
     {
         return;
     }
@@ -479,10 +481,11 @@ fn apply_knowledge_completion(trigger: On<KnowledgeCompletionResponse>, mut comm
             kind: "knowledge".to_string(),
         });
     }
-    commands.trigger(CompletionResult::new(
-        trigger.event_target(),
+    commands.trigger(CompletionResult {
+        entity: trigger.event_target(),
         items,
-        response.replace_from_col,
-        response.line,
-    ));
+        replace_from_col: response.replace_from_col,
+        line: response.line,
+        origin: None,
+    });
 }

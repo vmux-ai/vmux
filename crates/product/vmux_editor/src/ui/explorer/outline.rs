@@ -11,12 +11,16 @@ use vmux_ui::components::tree_row::{
 use vmux_ui::components::virtual_list::{
     VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
 };
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::transport::HostEffect;
 
 use super::files::TreeIndentGuides;
-use super::rows::{StickySection, TreeFocus};
+use super::rows::{
+    CaretSymbol, ExplorerRowId, OutlineGoto, StickyAncestors, StickySection, TreeFocus,
+};
 use super::{OutlineGlyph, TreeMenu};
 
 const OUTLINE_ROW_HEIGHT: f64 = 22.0;
@@ -28,10 +32,12 @@ pub(super) fn ExplorerOutlineSection(
     caret_line: u32,
     show_files: bool,
     show_outline: bool,
-    outline_focus: TreeFocus,
-    outline_sticky: StickySection,
+    mut outline_focus: TreeFocus,
+    mut outline_sticky: StickySection,
 ) -> Element {
-    let outline_state = FileUi::current().use_value(|state| state.explorer.outline.as_ref());
+    let outline_state = FileUi::from(())
+        .binding
+        .use_selector(|state| state.explorer.outline.clone());
     let items = outline_state
         .read()
         .as_ref()
@@ -42,7 +48,7 @@ pub(super) fn ExplorerOutlineSection(
         depths.push(row.depth);
     }
     let mut sticky_outline = Vec::new();
-    for index in StickySection::ancestor_chain(&depths, (outline_sticky.top)()) {
+    for index in StickyAncestors::from((depths.as_slice(), (outline_sticky.top)())).0 {
         sticky_outline.push(items[index].clone());
     }
     let focused_symbol = outline_focus.key.cloned();
@@ -71,8 +77,8 @@ pub(super) fn ExplorerOutlineSection(
                     StickyOutline {
                         rows: sticky_outline,
                         on_pick: move |row: OutlineRow| {
-                            outline_focus.at(TreeFocus::outline_key(&row));
-                            TreeFocus::goto_line(row.line);
+                            outline_focus.key.set(format!("{}-{}", row.line, row.name));
+                            let () = From::from(OutlineGoto(row.line));
                         },
                     }
                     ExplorerOutlineVirtualList {
@@ -87,7 +93,9 @@ pub(super) fn ExplorerOutlineSection(
                             } else {
                                 range.start.saturating_add(OUTLINE_OVERSCAN)
                             };
-                            outline_sticky.set_top(visible_top);
+                            if *outline_sticky.top.peek() != visible_top {
+                                outline_sticky.top.set(visible_top);
+                            }
                         })),
                     }
                 }
@@ -105,12 +113,12 @@ pub(super) fn ExplorerOutlineVirtualList(
     outline_focus: TreeFocus,
     #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
 ) -> Element {
-    let caret_symbol = TreeFocus::caret_symbol(&items, caret_line);
+    let caret_symbol = CaretSymbol::from((items.as_slice(), caret_line)).0;
     let mut keys = Vec::with_capacity(items.len());
     let mut caret_index = None;
     let mut focused_index = None;
     for (index, row) in items.iter().enumerate() {
-        let key = TreeFocus::outline_key(row);
+        let key = format!("{}-{}", row.line, row.name);
         if key == caret_symbol && caret_index.is_none() {
             caret_index = Some(index);
         }
@@ -170,10 +178,10 @@ fn ExplorerOutlineItemRow(
     caret_symbol: String,
     focused_symbol: String,
     keys: Vec<String>,
-    outline_focus: TreeFocus,
+    mut outline_focus: TreeFocus,
 ) -> Element {
     let line = row.line;
-    let key = TreeFocus::outline_key(&row);
+    let key = format!("{}-{}", row.line, row.name);
     let key_step = key.clone();
     let accent = <&str>::from(TreeRowAccent::from((
         key == caret_symbol,
@@ -182,7 +190,7 @@ fn ExplorerOutlineItemRow(
     let pad = (row.depth as u32) * 12 + 20;
     rsx! {
         div {
-            id: "{TreeFocus::row_id(&key)}",
+            id: "{ExplorerRowId::from(key.as_str()).0}",
             tabindex: "-1",
             class: "{FILE_TREE_ROW_BASE} {accent}",
             style: "padding-left:{pad}px;",
@@ -193,18 +201,34 @@ fn ExplorerOutlineItemRow(
                     Key::Enter => {
                         e.prevent_default();
                         e.stop_propagation();
-                        TreeFocus::goto_line(line);
+                        let () = From::from(OutlineGoto(line));
                         return;
                     }
                     _ => return,
                 };
                 e.prevent_default();
                 e.stop_propagation();
-                outline_focus.step(&keys, forward);
+                if !keys.is_empty() {
+                    let current = outline_focus.key.peek().clone();
+                    let at = keys.iter().position(|k| *k == current);
+                    let next = match (at, forward) {
+                        (Some(index), true) => (index + 1).min(keys.len() - 1),
+                        (Some(index), false) => index.saturating_sub(1),
+                        (None, true) => 0,
+                        (None, false) => keys.len() - 1,
+                    };
+                    let next_key = keys[next].clone();
+                    let id = ExplorerRowId::from(next_key.as_str()).0;
+                    outline_focus.key.set(next_key);
+                    let _ = bool::from(HostEffect::ScrollIntoView {
+                        element: id.clone(),
+                    });
+                    FocusClaim::new(id).request();
+                }
             },
             onclick: move |_| {
-                outline_focus.at(key_step.clone());
-                TreeFocus::goto_line(line);
+                outline_focus.key.set(key_step.clone());
+                let () = From::from(OutlineGoto(line));
             },
             TreeIndentGuides { depth: row.depth, base: 26 }
             OutlineGlyph { kind: row.kind }
@@ -464,7 +488,7 @@ pub(super) fn StickyOutline(rows: Vec<OutlineRow>, on_pick: EventHandler<Outline
     rsx! {
         StickyOverlay {
             for row in rows {
-                StickyOutlineRow { key: "{TreeFocus::outline_key(&row)}", row, on_pick }
+                StickyOutlineRow { key: "{row.line}-{row.name}", row, on_pick }
             }
         }
     }

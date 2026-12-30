@@ -200,12 +200,12 @@ impl Fixture {
     fn new(text: &str) -> Self {
         let mut world = World::new();
         let entity = world
-            .spawn(Document::new(
+            .spawn(Document::from((
                 PathBuf::from("a.txt"),
                 "Plain Text".into(),
                 text,
                 EditMode::Insert,
-            ))
+            )))
             .id();
         Self { world, entity }
     }
@@ -286,7 +286,7 @@ impl EditCoreItem<'_, '_> {
         }
 
         let mut order: Vec<usize> = (0..self.carets.selections.len()).collect();
-        order.sort_by_key(|&i| Reverse(self.carets.selections[i].range().start));
+        order.sort_by_key(|&i| Reverse(Range::from(self.carets.selections[i]).start));
 
         let was_active = self.carets.active;
         let mut outcome = EditOutcome::default();
@@ -337,12 +337,13 @@ impl EditCoreItem<'_, '_> {
                 let collapse_selection = !matches!(
                     self.mode.value,
                     EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
-                ) && !selection.is_empty();
+                ) && selection.anchor != selection.head;
                 let h = if collapse_selection {
                     self.memory().preferred_vertical_col = None;
+                    let range = Range::from(selection);
                     match Option::<bool>::from(m) {
-                        Some(true) => selection.range().start,
-                        Some(false) => selection.range().end,
+                        Some(true) => range.start,
+                        Some(false) => range.end,
                         None => self.resolve_motion(selection.head, m),
                     }
                 } else {
@@ -408,7 +409,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::DeleteBack => {
-                if self.primary().is_empty() {
+                if self.primary().anchor == self.primary().head {
                     let head = self.primary().head;
                     if head > 0 {
                         let _ = CheckpointRecorded::from((&mut *self, Group::Delete));
@@ -422,7 +423,7 @@ impl EditCoreItem<'_, '_> {
                 }
             }
             EditCommand::DeleteForward => {
-                if !self.primary().is_empty() {
+                if self.primary().anchor != self.primary().head {
                     text_changed = self.delete_selection();
                 } else {
                     let head = self.primary().head;

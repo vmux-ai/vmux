@@ -7,6 +7,7 @@ use vmux_ecs::Dirty;
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::scroll::{EDITOR_OVERSCAN_K, OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan};
 use vmux_git::DiffSource;
+use vmux_markdown::Parser as MarkdownParser;
 
 use super::document::Edited;
 use super::{document, effects, input};
@@ -99,7 +100,7 @@ fn project(
     if text_changed {
         let regions = Vec::from(FoldIndent(&edit.core.buffer.rope));
         let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
-        edit.sync_fold_view();
+        let () = From::from(&mut edit);
     }
     {
         let total = LineCount::from(&edit.core.buffer.rope).0 as u32;
@@ -111,7 +112,7 @@ fn project(
         .line;
         if LineHidden::from((&FoldView::from((&*edit.folds, total)), caret_line)).0 {
             let _ = FoldRevealed::from((&mut *edit.folds, caret_line));
-            edit.sync_fold_view();
+            let () = From::from(&mut edit);
             fold_changed = true;
         }
     }
@@ -125,11 +126,11 @@ fn project(
     }
     let overscan = Overscan::new(vp.rows, EDITOR_OVERSCAN_K, OVERSCAN_FLOOR, OVERSCAN_CAP).rows();
     if text_changed || fold_changed || vp.top_row.abs_diff(top_before) > overscan / 2 {
-        commands.trigger(ViewportRenderRequest::new(entity));
+        commands.trigger(ViewportRenderRequest::from(entity));
     }
     if text_changed || cursor_stale || fold_changed {
         commands.trigger(CursorRenderRequest::from(entity));
-        if ParsedNote::supports(&edit.core.buffer.path) {
+        if MarkdownParser::supports_path(&edit.core.buffer.path) {
             commands.entity(entity).remove::<NoteSent>();
         }
     }
@@ -150,8 +151,9 @@ fn project(
         commands.trigger(FileUiStateWrite::from_event(entity, &dirty));
     }
     if text_changed {
-        edit.refresh_parsed_note();
-        let markdown = edit.is_note();
+        edit.cache.parsed_note = MarkdownParser::supports_path(&edit.core.buffer.path)
+            .then(|| ParsedNote::from((edit.core.buffer.rope.to_string().as_str(), edit.hl.dark)));
+        let markdown = edit.cache.parsed_note.is_some();
         let mut entity_commands = commands.entity(entity);
         entity_commands
             .insert(Dirty::<LspChangeElapsed>::new())

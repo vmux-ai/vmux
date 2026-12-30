@@ -1,9 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
-#[cfg(target_os = "windows")]
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
+use crate::platform::SamplerDiscovered;
 
 const TICKS_PER_SECOND: u64 = 10_000_000;
 const NANOS_PER_TICK: u128 = 100;
@@ -170,44 +169,63 @@ impl From<(&WinProcessTree, Vec<u32>, usize)> for SelectedPids {
 
 #[derive(Default)]
 pub(super) struct WinSamplerState {
-    discovered: bool,
+    pub(super) discovered: bool,
     local: HashMap<u32, WinLocalProcess>,
     counters: HashMap<u32, WinProcessCounter>,
 }
 
-impl WinSamplerState {
-    pub(super) fn needs_initial_discovery(&self) -> bool {
-        !self.discovered
-    }
-
-    pub(super) fn discover_with(
-        &mut self,
-        entries: &[ProcessEntryRecord],
-        mut read_exe: impl FnMut(u32) -> String,
-        mut read_metrics: impl FnMut(u32) -> Option<WinProcessMetrics>,
-    ) {
-        self.discovered = true;
-        self.local.clear();
+impl<E, M> From<(&mut WinSamplerState, &[ProcessEntryRecord], E, M)> for SamplerDiscovered
+where
+    E: FnMut(u32) -> String,
+    M: FnMut(u32) -> Option<WinProcessMetrics>,
+{
+    fn from(
+        (state, entries, mut read_exe, mut read_metrics): (
+            &mut WinSamplerState,
+            &[ProcessEntryRecord],
+            E,
+            M,
+        ),
+    ) -> Self {
+        state.discovered = true;
+        state.local.clear();
         for entry in entries {
             let executable = read_exe(entry.pid);
             let metrics = read_metrics(entry.pid);
             if let Ok(local) = WinLocalProcess::try_from((entry, executable, metrics)) {
-                self.local.insert(entry.pid, local);
+                state.local.insert(entry.pid, local);
             }
         }
+        Self(())
     }
+}
 
-    pub(super) fn snapshot_with(
-        &mut self,
-        entries: &[ProcessEntryRecord],
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-        now: Instant,
-        now_unix_secs: u64,
-        mut read_metrics: impl FnMut(u32) -> Option<WinProcessMetrics>,
-    ) -> ProcessSnapshot {
+impl<M>
+    From<(
+        &mut WinSamplerState,
+        &[ProcessEntryRecord],
+        Vec<u32>,
+        usize,
+        Instant,
+        u64,
+        M,
+    )> for ProcessSnapshot
+where
+    M: FnMut(u32) -> Option<WinProcessMetrics>,
+{
+    fn from(
+        (state, entries, service_roots, tree_limit, now, now_unix_secs, mut read_metrics): (
+            &mut WinSamplerState,
+            &[ProcessEntryRecord],
+            Vec<u32>,
+            usize,
+            Instant,
+            u64,
+            M,
+        ),
+    ) -> Self {
         let tree = WinProcessTree::from(entries);
-        let mut roots: Vec<u32> = self.local.keys().copied().collect();
+        let mut roots: Vec<u32> = state.local.keys().copied().collect();
         roots.extend(service_roots);
         let pids = SelectedPids::from((&tree, roots, tree_limit)).0;
         let mut samples = HashMap::new();
@@ -223,7 +241,7 @@ impl WinSamplerState {
                 sampled_at: now,
                 cpu_nanos,
             };
-            let cpu = match self.counters.get(pid).copied() {
+            let cpu = match state.counters.get(pid).copied() {
                 Some(prev) if prev.creation_ticks == creation_ticks => {
                     let elapsed = now.saturating_duration_since(prev.sampled_at);
                     if elapsed.is_zero() {
@@ -235,7 +253,7 @@ impl WinSamplerState {
                 }
                 _ => 0.0,
             };
-            self.counters.insert(*pid, next);
+            state.counters.insert(*pid, next);
             samples.insert(
                 *pid,
                 ProcSample {
@@ -244,7 +262,7 @@ impl WinSamplerState {
                     mem: metrics.working_set_bytes,
                 },
             );
-            if let Some(details) = self.local.get(pid) {
+            if let Some(details) = state.local.get(pid) {
                 if details.creation_ticks == 0 || details.creation_ticks == creation_ticks {
                     local.push((*pid, LocalProcess::from((details, now_unix_secs))));
                 } else {
@@ -253,22 +271,14 @@ impl WinSamplerState {
             }
         }
         for pid in stale {
-            self.local.remove(&pid);
+            state.local.remove(&pid);
         }
-        self.counters.retain(|pid, _| pids.contains(pid));
-        ProcessSnapshot {
+        state.counters.retain(|pid, _| pids.contains(pid));
+        Self {
             samples,
             local,
             cpu_ready: false,
         }
-    }
-
-    #[cfg(target_os = "windows")]
-    pub(super) fn current_unix_secs() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs()
     }
 }
 
@@ -424,21 +434,28 @@ mod tests {
         ]);
 
         let mut sampler = WinSamplerState::default();
-        assert!(sampler.needs_initial_discovery());
-        sampler.discover_with(
-            &entries,
+        assert!(!sampler.discovered);
+        let _ = SamplerDiscovered::from((
+            &mut sampler,
+            entries.as_slice(),
             |pid| match pid {
                 100 => r"C:\Program Files\Vmux\vmux_desktop.exe".to_string(),
                 _ => String::new(),
             },
             |pid| metrics.get(&pid).copied(),
-        );
-        assert!(!sampler.needs_initial_discovery());
+        ));
+        assert!(sampler.discovered);
 
         let t0 = Instant::now();
-        let first = sampler.snapshot_with(&entries, Vec::new(), 64, t0, 1_500, |pid| {
-            metrics.get(&pid).copied()
-        });
+        let first = ProcessSnapshot::from((
+            &mut sampler,
+            entries.as_slice(),
+            Vec::new(),
+            64,
+            t0,
+            1_500,
+            |pid| metrics.get(&pid).copied(),
+        ));
         assert_eq!(first.local.len(), 1);
         assert_eq!(first.local[0].0, 100);
         assert_eq!(
@@ -464,26 +481,28 @@ mod tests {
             },
         );
 
-        let second = sampler.snapshot_with(
-            &entries,
+        let second = ProcessSnapshot::from((
+            &mut sampler,
+            entries.as_slice(),
             Vec::new(),
             64,
             t0 + Duration::from_secs(1),
             1_501,
             |pid| metrics.get(&pid).copied(),
-        );
+        ));
         assert!((second.samples.get(&100).unwrap().cpu - 50.0).abs() < 0.01);
         assert_eq!(second.samples.get(&200).unwrap().cpu, 0.0);
 
         metrics.get_mut(&100).unwrap().times.creation = filetime_for_unix_secs(1_502);
-        let third = sampler.snapshot_with(
-            &entries,
+        let third = ProcessSnapshot::from((
+            &mut sampler,
+            entries.as_slice(),
             Vec::new(),
             64,
             t0 + Duration::from_secs(2),
             1_502,
             |pid| metrics.get(&pid).copied(),
-        );
+        ));
         assert!(third.local.is_empty());
     }
 }

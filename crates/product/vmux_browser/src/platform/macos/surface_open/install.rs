@@ -1,3 +1,4 @@
+use std::collections::hash_map::Entry;
 use std::mem;
 use std::time::Duration;
 
@@ -6,22 +7,20 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_log::prelude::*;
 use bevy_time::prelude::*;
-use bevy_winit::EventLoopProxyWrapper;
 use vmux_cef::core::prelude::{
     BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,
 };
 use vmux_contract::layout::surface::{SurfaceHandoff, SurfaceHandoffFailed};
 use vmux_ecs::time::Clock;
 use vmux_page::{
-    PageCatalog, PageInteractiveState, PageNavigationCommitted, PageRouteState,
+    PageCatalog, PageInteractiveState, PageNavigationCommitted, PagePlacement, PageRouteState,
     PageSurfaceAppearance, PlatformWebView, WryWebViews,
 };
 
 use super::super::MacosUpdateSet;
 use super::super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::super::page_discovery::OpenScratch;
-use super::super::presentation::PaintsInFront;
-use super::super::renderer::PageRenderer;
+use super::super::renderer::{PageRenderer, RetiredPage};
 use super::{
     BuiltSurface, BuiltSurfaceQueue, InstalledSurface, ReplacedSurfaceComponents, SurfaceOpenPhase,
 };
@@ -55,7 +54,6 @@ fn attach_built_surfaces(
     mut renderer: NonSendMut<PageRenderer>,
     mut browsers: NonSendMut<Browsers>,
     clock: Res<Clock>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
     for entity in queue.failed.drain(..) {
@@ -81,7 +79,7 @@ fn attach_built_surfaces(
         webview_state.interactive.sync_pending |= build.blocked;
         let ipc_epoch = webview_state.interactive.ipc_epoch;
         let navigation_revision = surface.navigation_revision();
-        if PaintsInFront::from(placement).0 {
+        if matches!(placement, PagePlacement::Layout | PagePlacement::Modal) {
             let () = PlatformWebView(&surface.raw).into();
         }
         browsers.set_externally_hosted(entity);
@@ -89,7 +87,14 @@ fn attach_built_surfaces(
             "browser_platform: hosting {} for {entity:?} as {placement:?}, {appearance:?}",
             page.url
         );
-        renderer.install_page(&mut views, entity, surface, now, proxy.as_deref());
+        if let Some(current) = views.active.insert(entity, surface) {
+            current.disable_interaction();
+            if let Entry::Vacant(entry) = views.replacements.entry(entity) {
+                entry.insert(current);
+            } else {
+                renderer.retired.push(RetiredPage::from((current, now)));
+            }
+        }
         commands.entity(entity).insert((
             webview_state,
             HostedSurface {
@@ -128,7 +133,6 @@ fn retire_released_surfaces(
     mut renderer: NonSendMut<PageRenderer>,
     mut browsers: NonSendMut<Browsers>,
     clock: Res<Clock>,
-    proxy: Option<Res<EventLoopProxyWrapper>>,
     mut scratch: Single<&mut OpenScratch>,
     mut commands: Commands,
 ) {
@@ -138,7 +142,12 @@ fn retire_released_surfaces(
     }
     let now = clock.now();
     for entity in &released {
-        renderer.retire_page(&mut views, *entity, now, proxy.as_deref());
+        if let Some(surface) = views.replacements.remove(entity) {
+            renderer.retired.push(RetiredPage::from((surface, now)));
+        }
+        if let Some(surface) = views.active.remove(entity) {
+            renderer.retired.push(RetiredPage::from((surface, now)));
+        }
         browsers.unset_externally_hosted(*entity);
     }
     for entity in released {

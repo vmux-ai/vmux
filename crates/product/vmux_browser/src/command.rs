@@ -69,20 +69,22 @@ pub enum NavigationOperation {
     Stop,
 }
 
+impl From<(Entity, NavigationOperation)> for NavigationRequest {
+    fn from((webview, operation): (Entity, NavigationOperation)) -> Self {
+        Self {
+            target_kind: NavigationTargetKind::Surface,
+            target: webview,
+            operation,
+        }
+    }
+}
+
+#[cfg(test)]
 impl NavigationRequest {
-    #[cfg(test)]
     pub fn focused(operation: NavigationOperation) -> Self {
         Self {
             target_kind: NavigationTargetKind::Origin,
             target: Entity::PLACEHOLDER,
-            operation,
-        }
-    }
-
-    pub fn surface(webview: Entity, operation: NavigationOperation) -> Self {
-        Self {
-            target_kind: NavigationTargetKind::Surface,
-            target: webview,
             operation,
         }
     }

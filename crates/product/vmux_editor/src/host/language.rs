@@ -182,8 +182,13 @@ struct LspPosition {
 impl From<(u32, String, usize)> for LspPosition {
     fn from((line, line_text, char_col): (u32, String, usize)) -> Self {
         let char_col = char_col.min(line_text.chars().count());
-        let text = LspLine::new(line_text);
-        let utf16_col = text.utf16_col(char_col as u32);
+        let text = LspLine::from(line_text);
+        let utf16_col = text
+            .as_ref()
+            .chars()
+            .take(char_col)
+            .map(|character| character.len_utf16() as u32)
+            .sum();
         Self {
             line,
             utf16_col,
@@ -278,16 +283,16 @@ mod tests {
                 .world_mut()
                 .spawn((
                     FileView { path: path.clone() },
-                    EditorBundle::new(
-                        crate::edit::Document::new(
+                    EditorBundle::from((
+                        crate::edit::Document::from((
                             path.clone(),
                             "Rust".into(),
                             name,
                             crate::edit::EditMode::Normal,
-                        ),
-                        HighlightCache::plain(&path),
+                        )),
+                        HighlightCache::from((path.as_path(), true, true)),
                         crate::fold::FoldState::default(),
-                    ),
+                    )),
                 ))
                 .id();
             views.push(entity);

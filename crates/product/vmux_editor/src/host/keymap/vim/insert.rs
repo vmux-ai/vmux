@@ -110,7 +110,7 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for InsertComma
     fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
         if input.parser.register_pending {
             input.parser.register_pending = false;
-            if let Some(reg) = VimInput::single_char(&k.key) {
+            if let Some(reg) = k.key.chars().next().filter(|c| k.key.len() == c.len_utf8()) {
                 out.push(Put {
                     before: true,
                     count: 1,

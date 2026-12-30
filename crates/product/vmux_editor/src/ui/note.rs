@@ -11,6 +11,7 @@ use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_api::editor::KeymapKind;
 use vmux_contract::event::{FileNoteEditRequest, NoteBlock};
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
 use vmux_ui::text_run::TextRun;
@@ -45,7 +46,7 @@ pub(super) fn use_note_cursor(
     editing: Memo<bool>,
     edit_line: Memo<Option<u32>>,
 ) -> NoteCursor {
-    let revision = FileUiRevision::from(FileUi::current()).0;
+    let revision = FileUiRevision::from(FileUi::from(())).0;
     NoteCursor {
         active,
         editing,
@@ -81,7 +82,7 @@ impl From<NoteActivate> for () {
         let _ = send(&FileNoteEditRequest);
         spawn(async move {
             Platform::sleep(0).await;
-            EditorFocus::FILE.request();
+            FocusClaim::from(EditorFocus::FILE).request();
             if activate.center {
                 let anchors = [
                     CaretStyle::ID.to_string(),
@@ -158,7 +159,7 @@ impl From<RenderedPlacement> for () {
                 extend: placement.extend,
                 add: false,
             });
-            EditorFocus::FILE.request();
+            FocusClaim::from(EditorFocus::FILE).request();
         });
     }
 }
@@ -322,7 +323,7 @@ impl From<SourcePlacement> for () {
                 extend: placement.extend,
                 add: false,
             });
-            EditorFocus::FILE.request();
+            FocusClaim::from(EditorFocus::FILE).request();
         });
     }
 }
@@ -364,7 +365,7 @@ impl From<ListPlacement> for () {
                 extend: false,
                 add: false,
             });
-            EditorFocus::FILE.request();
+            FocusClaim::from(EditorFocus::FILE).request();
         });
     }
 }
@@ -407,7 +408,7 @@ impl From<BlockPlacement> for () {
                 extend: false,
                 add: false,
             });
-            EditorFocus::FILE.request();
+            FocusClaim::from(EditorFocus::FILE).request();
         });
     }
 }

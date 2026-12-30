@@ -208,25 +208,25 @@ fn page_open_snapshot_waits_for_its_requested_surface() {
 #[test]
 fn renderer_recovery_uses_bounded_exponential_backoff() {
     let now = std::time::Instant::now();
-    let first = RendererRecovery::after(None, now);
+    let first = RendererRecovery::from((None, now));
     assert_eq!(
         first.retry_at.unwrap().duration_since(now),
         std::time::Duration::from_millis(250)
     );
 
-    let second = RendererRecovery::after(Some(&first), now);
+    let second = RendererRecovery::from((Some(&first), now));
     assert_eq!(
         second.retry_at.unwrap().duration_since(now),
         std::time::Duration::from_millis(500)
     );
 
-    let third = RendererRecovery::after(Some(&second), now);
+    let third = RendererRecovery::from((Some(&second), now));
     assert_eq!(
         third.retry_at.unwrap().duration_since(now),
         std::time::Duration::from_secs(1)
     );
 
-    let exhausted = RendererRecovery::after(Some(&third), now);
+    let exhausted = RendererRecovery::from((Some(&third), now));
     assert!(exhausted.exhausted);
     assert!(exhausted.retry_at.is_none());
 }
@@ -234,9 +234,9 @@ fn renderer_recovery_uses_bounded_exponential_backoff() {
 #[test]
 fn renderer_recovery_resets_after_a_stable_window() {
     let started = std::time::Instant::now();
-    let previous = RendererRecovery::after(None, started);
+    let previous = RendererRecovery::from((None, started));
     let recovered =
-        RendererRecovery::after(Some(&previous), started + RendererRecovery::RESET_AFTER);
+        RendererRecovery::from((Some(&previous), started + RendererRecovery::RESET_AFTER));
 
     assert_eq!(recovered.attempts, 1);
     assert!(!recovered.exhausted);
@@ -329,7 +329,7 @@ fn navigation_url_policy_rejects_disallowed_schemes() {
         "about:blank",
     ] {
         assert!(
-            attach::NavigationUrlPolicy(allowed).is_allowed(),
+            bool::from(attach::NavigationUrlPolicy(allowed)),
             "{allowed}"
         );
     }
@@ -341,7 +341,7 @@ fn navigation_url_policy_rejects_disallowed_schemes() {
         "https://example.com/\nfoo",
     ] {
         assert!(
-            !attach::NavigationUrlPolicy(blocked).is_allowed(),
+            !bool::from(attach::NavigationUrlPolicy(blocked)),
             "{blocked}"
         );
     }

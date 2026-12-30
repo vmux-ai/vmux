@@ -44,15 +44,17 @@ pub struct VaultStatus {
 
 impl From<&VaultStorage> for VaultStatus {
     fn from(storage: &VaultStorage) -> Self {
-        Self::from((storage.root(), storage.repository(), |_: &str| {
-            Err(super::keys::LOCKED.into())
-        }))
+        Self::from((
+            storage.root.as_path(),
+            storage.repository.as_path(),
+            |_: &str| Err(super::keys::LOCKED.into()),
+        ))
     }
 }
 
 impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> From<(&Path, &Path, F)> for VaultStatus {
     fn from((root, repository, load_key): (&Path, &Path, F)) -> Self {
-        let vault = VaultRepositoryPath::at(repository);
+        let vault = VaultRepositoryPath::from(repository);
         let initialized = repository.join(".git").is_dir();
         let manifest = initialized
             .then(|| RemoteManifest::try_from(&vault))
@@ -152,18 +154,23 @@ impl From<(&VaultStorage, &KeyObservation<'_>, bool)> for VaultStatus {
     fn from(
         (storage, keys, load_repositories): (&VaultStorage, &KeyObservation<'_>, bool),
     ) -> Self {
-        let mut status = Self::from((storage.root(), storage.repository(), |vault_id: &str| {
-            let (reply, response) = ChannelSender::bounded(1);
-            keys.0
-                .observe
-                .send(ObserveKeyRequest {
-                    origin: keys.0.origin,
-                    vault_id: vault_id.to_string(),
-                    reply,
-                })
-                .map_err(|_| "Vault key operation retired".to_string())?;
-            block_on(response.recv()).ok_or_else(|| "Vault key operation retired".to_string())?
-        }));
+        let mut status = Self::from((
+            storage.root.as_path(),
+            storage.repository.as_path(),
+            |vault_id: &str| {
+                let (reply, response) = ChannelSender::bounded(1);
+                keys.0
+                    .observe
+                    .send(ObserveKeyRequest {
+                        origin: keys.0.origin,
+                        vault_id: vault_id.to_string(),
+                        reply,
+                    })
+                    .map_err(|_| "Vault key operation retired".to_string())?;
+                block_on(response.recv())
+                    .ok_or_else(|| "Vault key operation retired".to_string())?
+            },
+        ));
         if load_repositories && (!status.initialized || status.remote.is_empty()) {
             match <(String, Vec<String>, Vec<VaultRepository>)>::try_from(
                 &GitHubAccountQuery::default(),

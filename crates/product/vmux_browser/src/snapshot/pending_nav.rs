@@ -68,8 +68,9 @@ fn drive(
                 .get(stack)
                 .is_ok_and(|current| current.0 == navigation)
         {
-            if let Some(response) = PageOpenResponse(Some(nav.request_id)).service_request(Err(
-                "navigation snapshot superseded by a newer page".to_string(),
+            if let Ok(response) = vmux_transport::ServiceRequest::try_from(PageOpenResponse(
+                Some(nav.request_id),
+                Err("navigation snapshot superseded by a newer page".to_string()),
             )) {
                 commands.write_message(response);
             }

@@ -73,7 +73,7 @@ impl From<(&str, bool, &Path)> for ResolvedPageUrl {
                 || restored
                 || clean.trim_end_matches('/') == knowledge
             {
-                FileViewPath(path).url()
+                String::from(FileViewPath(path))
             } else if let Some(fragment) = fragment
                 && url::Url::parse(clean)
                     .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
@@ -109,11 +109,11 @@ struct FileViewBundle {
 impl From<(WorkspaceKind, &str, PathBuf)> for FileViewBundle {
     fn from((workspace, url, path): (WorkspaceKind, &str, PathBuf)) -> Self {
         let file = FileView { path };
-        let icon = FileViewPath(&file.path).page_icon();
+        let icon = vmux_api::PageIcon::from(FileViewPath(&file.path));
         let title = if url.starts_with("vmux://") {
             url.to_string()
         } else {
-            FileViewPath(&file.path).page_title()
+            FileViewPath(&file.path).to_string()
         };
         Self {
             file,
@@ -239,7 +239,7 @@ fn resolve_file_target(
             ResolvedPageUrl::from((task.url.as_str(), restored.is_some(), path.as_path())).0;
         commands.entity(task.stack).insert(workspace_kind);
         if !path.is_dir() {
-            let title = FileViewPath(&path).page_title();
+            let title = FileViewPath(&path).to_string();
             record_writer.write(RecordVisitRequest {
                 url: page_url.clone(),
                 title,
@@ -304,11 +304,16 @@ fn open_resolved_file(
                     commands.entity(view).insert(resolved.workspace);
                 }
                 if file_view.path != resolved.path {
-                    let mut req = FileNavigateRequest::new(view, resolved.path.clone(), 0);
-                    if resolved.page_url.starts_with("vmux://") {
-                        req = req.with_page_url(resolved.page_url.clone());
-                    }
-                    commands.trigger(req);
+                    let page_url = resolved
+                        .page_url
+                        .starts_with("vmux://")
+                        .then(|| resolved.page_url.clone());
+                    commands.trigger(FileNavigateRequest {
+                        entity: view,
+                        path: resolved.path.clone(),
+                        top_line: 0,
+                        page_url,
+                    });
                 } else if resolved.page_url.starts_with("vmux://") {
                     metadata.title.clone_from(&resolved.page_url);
                     metadata.url.clone_from(&resolved.page_url);

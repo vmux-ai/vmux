@@ -20,76 +20,81 @@ pub(super) struct BlockingRun {
     pub(super) profile: Option<String>,
 }
 
-impl BlockingRun {
-    pub(super) async fn execute(mut self) -> Result<Value, String> {
-        let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
-        let connection = ServiceConnection::connect(&socket)
-            .await
-            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
-        let request_id = AgentRequestId::new();
-        let mut token = String::with_capacity(32);
-        for byte in request_id.0 {
-            let _ = write!(&mut token, "{byte:02x}");
-        }
-        self.run.done_marker = Some(token.clone());
-        let request = if self.placement_override {
-            AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(self.run)))
-        } else {
-            AgentRequest::try_from(AgentPayload(&self.run))
-        }?;
-        connection
-            .send(&ClientMessage::AgentRequest {
-                request_id,
-                anchor: None,
-                request,
-            })
-            .await
-            .map_err(|error| format!("cannot send run command: {error}"))?;
+impl IntoFuture for BlockingRun {
+    type Output = Result<Value, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
-        let process_id = loop {
-            let Some(message) = connection
-                .recv()
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+            let connection = ServiceConnection::connect(&socket)
                 .await
-                .map_err(|error| format!("cannot read service response: {error}"))?
-            else {
-                return Err("vmux_service disconnected".to_string());
-            };
-            match message {
-                ServiceMessage::AgentCommandResult {
-                    request_id: received,
-                    result,
-                } if received == request_id => match result {
-                    AgentCommandResult::Text(process_id) => break process_id,
-                    AgentCommandResult::Error(message) => return Err(message),
-                    other => return Err(format!("run: unexpected result: {other:?}")),
-                },
-                ServiceMessage::Error { message } => return Err(message),
-                _ => {}
+                .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+            let request_id = AgentRequestId::new();
+            let mut token = String::with_capacity(32);
+            for byte in request_id.0 {
+                let _ = write!(&mut token, "{byte:02x}");
             }
-        };
+            self.run.done_marker = Some(token.clone());
+            let request = if self.placement_override {
+                AgentRequest::try_from(AgentPayload(&AgentRunWithPlacementOverride(self.run)))
+            } else {
+                AgentRequest::try_from(AgentPayload(&self.run))
+            }?;
+            connection
+                .send(&ClientMessage::AgentRequest {
+                    request_id,
+                    anchor: None,
+                    request,
+                })
+                .await
+                .map_err(|error| format!("cannot send run command: {error}"))?;
 
-        let process_id = process_id
-            .parse::<ProcessId>()
-            .map_err(|_| format!("run: service returned an invalid terminal id: {process_id}"))?;
-        let session = BlockingRunSession {
-            connection,
-            process_id,
-            token,
-            run_block_timeout: self.run_block_timeout,
-        };
-        let (exit, timed_out, output) = session.await?;
-        let mut text = format!("terminal: {process_id}\n");
-        match exit {
-            Some(code) => text.push_str(&format!("exit: {code}\n")),
-            None if timed_out => text.push_str(&format!(
-                "note: still running after {}s; call read({process_id}) to read more\n",
-                self.run_block_timeout.as_secs()
-            )),
-            None => {}
-        }
-        text.push_str("output:\n");
-        text.push_str(&output);
-        Ok(json!({ "content": [{"type": "text", "text": text}] }))
+            let process_id = loop {
+                let Some(message) = connection
+                    .recv()
+                    .await
+                    .map_err(|error| format!("cannot read service response: {error}"))?
+                else {
+                    return Err("vmux_service disconnected".to_string());
+                };
+                match message {
+                    ServiceMessage::AgentCommandResult {
+                        request_id: received,
+                        result,
+                    } if received == request_id => match result {
+                        AgentCommandResult::Text(process_id) => break process_id,
+                        AgentCommandResult::Error(message) => return Err(message),
+                        other => return Err(format!("run: unexpected result: {other:?}")),
+                    },
+                    ServiceMessage::Error { message } => return Err(message),
+                    _ => {}
+                }
+            };
+
+            let process_id = process_id.parse::<ProcessId>().map_err(|_| {
+                format!("run: service returned an invalid terminal id: {process_id}")
+            })?;
+            let session = BlockingRunSession {
+                connection,
+                process_id,
+                token,
+                run_block_timeout: self.run_block_timeout,
+            };
+            let (exit, timed_out, output) = session.await?;
+            let mut text = format!("terminal: {process_id}\n");
+            match exit {
+                Some(code) => text.push_str(&format!("exit: {code}\n")),
+                None if timed_out => text.push_str(&format!(
+                    "note: still running after {}s; call read({process_id}) to read more\n",
+                    self.run_block_timeout.as_secs()
+                )),
+                None => {}
+            }
+            text.push_str("output:\n");
+            text.push_str(&output);
+            Ok(json!({ "content": [{"type": "text", "text": text}] }))
+        })
     }
 }
 

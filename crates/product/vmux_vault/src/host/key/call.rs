@@ -132,11 +132,11 @@ mod tests {
         }));
 
         entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(NativeCallPoll(&mut call).poll().is_none());
+        assert!(Option::<Result<u32, String>>::from(NativeCallPoll(&mut call)).is_none());
         assert_eq!(signal.wakes.load(Ordering::SeqCst), 0);
 
         release_tx.send(()).unwrap();
         assert!(signal.wait_for(1, Duration::from_secs(3)));
-        assert_eq!(NativeCallPoll(&mut call).poll(), Some(Ok(42)));
+        assert_eq!(Option::from(NativeCallPoll(&mut call)), Some(Ok(42)));
     }
 }

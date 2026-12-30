@@ -6,11 +6,13 @@ use vmux_contract::event::*;
 use vmux_ui::components::tree_row::{FILE_TREE_ROW_BASE, FILE_TREE_STICKY_SURFACE, TreeRowAccent};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::file_icon::TypeIcon;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate_with};
+use vmux_ui::transport::HostEffect;
 
 use super::files::Chevron;
-use super::rows::TreeFocus;
+use super::rows::{ExplorerRowId, TreeFocus};
 use super::search::SearchState;
 
 const SEARCH_ROW_HEIGHT: f64 = 22.0;
@@ -297,7 +299,7 @@ fn SearchFileHeader(header: SearchFileHeaderRow) -> Element {
 fn SearchHitRow(
     path: String,
     hit: ExplorerSearchMatch,
-    hit_focus: TreeFocus,
+    mut hit_focus: TreeFocus,
     hit_keys: Vec<String>,
     opened: String,
     focused: String,
@@ -312,7 +314,7 @@ fn SearchHitRow(
     let hit_key = hit.clone();
     rsx! {
         div {
-            id: "{TreeFocus::row_id(&key)}",
+            id: "{ExplorerRowId::from(key.as_str()).0}",
             tabindex: "-1",
             class: "{FILE_TREE_ROW_BASE} {accent} pl-6",
             title: "{path}:{hit.line}",
@@ -335,10 +337,26 @@ fn SearchHitRow(
                 };
                 event.prevent_default();
                 event.stop_propagation();
-                hit_focus.step(&hit_keys, forward);
+                if !hit_keys.is_empty() {
+                    let current = hit_focus.key.peek().clone();
+                    let at = hit_keys.iter().position(|k| *k == current);
+                    let next = match (at, forward) {
+                        (Some(index), true) => (index + 1).min(hit_keys.len() - 1),
+                        (Some(index), false) => index.saturating_sub(1),
+                        (None, true) => 0,
+                        (None, false) => hit_keys.len() - 1,
+                    };
+                    let next_key = hit_keys[next].clone();
+                    let id = ExplorerRowId::from(next_key.as_str()).0;
+                    hit_focus.key.set(next_key);
+                    let _ = bool::from(HostEffect::ScrollIntoView {
+                        element: id.clone(),
+                    });
+                    FocusClaim::new(id).request();
+                }
             },
             onclick: move |_| {
-                hit_focus.at(key_click.clone());
+                hit_focus.key.set(key_click.clone());
                 let _ = send(&ExplorerSearchOpen {
                     path: path_click.clone(),
                     line: hit_click.line,

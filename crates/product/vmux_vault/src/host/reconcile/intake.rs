@@ -9,7 +9,7 @@ use super::{
     RelativePath, RemoteFile, RequireValidRon, ResolvedRon, RonField, RonFieldKey,
     UnclassifiedEntry,
 };
-use crate::storage::{EntryKind, LocalEntry, RonMap};
+use crate::storage::{EntryKind, LocalEntry};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use ron::ser::{self, PrettyConfig};
@@ -151,10 +151,9 @@ fn classify_entries(
             continue;
         };
         commands.entity(entity).remove::<UnclassifiedEntry>();
-        let local_changed = !LocalEntry::same(local.0.as_ref(), baseline.0.as_ref());
-        let remote_changed = !LocalEntry::same(remote.0.as_ref(), baseline.0.as_ref());
-        if local_changed && remote_changed && !LocalEntry::same(local.0.as_ref(), remote.0.as_ref())
-        {
+        let local_changed = local.0.as_ref() != baseline.0.as_ref();
+        let remote_changed = remote.0.as_ref() != baseline.0.as_ref();
+        if local_changed && remote_changed && local.0.as_ref() != remote.0.as_ref() {
             match (local.0.as_ref(), remote.0.as_ref()) {
                 (Some(local_entry), Some(remote_entry))
                     if local_entry.kind == EntryKind::File
@@ -322,9 +321,18 @@ fn expand_ron_fields(
                         ParentField(entity),
                         RonFieldKey(key.clone()),
                         RonField {
-                            baseline: RonMap(baseline).get(&key).cloned(),
-                            local: RonMap(local).get(&key).cloned(),
-                            remote: RonMap(remote).get(&key).cloned(),
+                            baseline: baseline
+                                .iter()
+                                .find_map(|(candidate, value)| (candidate == &key).then_some(value))
+                                .cloned(),
+                            local: local
+                                .iter()
+                                .find_map(|(candidate, value)| (candidate == &key).then_some(value))
+                                .cloned(),
+                            remote: remote
+                                .iter()
+                                .find_map(|(candidate, value)| (candidate == &key).then_some(value))
+                                .cloned(),
                         },
                     ));
                 }
@@ -412,7 +420,7 @@ fn finish_ron_merge(
         match serialized {
             Some(bytes) => {
                 commands.entity(target.entity()).insert((
-                    ProposedMutation(Some(local_entry.with_data(bytes))),
+                    ProposedMutation(Some(LocalEntry::from((local_entry, bytes)))),
                     AutomaticMerge,
                 ));
             }

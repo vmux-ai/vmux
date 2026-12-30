@@ -115,10 +115,11 @@ impl From<&mut EditCoreItem<'_, '_>> for OverlappingCaretsMerged {
             return Self;
         }
         let active = PrimarySelection::from(&*core.carets).0;
-        let active_range = active.range();
-        core.carets
-            .selections
-            .sort_by_key(|s| (s.range().start, s.range().end, s.head));
+        let active_range = Range::from(active);
+        core.carets.selections.sort_by_key(|s| {
+            let range = Range::from(*s);
+            (range.start, range.end, s.head)
+        });
         let mut merged: Vec<Selection> = Vec::with_capacity(core.carets.selections.len());
         for sel in core.carets.selections.drain(..) {
             if let Some(prev) = merged.last_mut()
@@ -137,7 +138,7 @@ impl From<&mut EditCoreItem<'_, '_>> for OverlappingCaretsMerged {
             .position(|s| *s == active)
             .or_else(|| {
                 core.carets.selections.iter().position(|s| {
-                    let range = s.range();
+                    let range = Range::from(*s);
                     range.start <= active_range.start && active_range.end <= range.end
                 })
             })
@@ -150,8 +151,8 @@ struct SelectionMerge(Option<Selection>);
 
 impl From<(Selection, Selection)> for SelectionMerge {
     fn from((first, other): (Selection, Selection)) -> Self {
-        let a = first.range();
-        let b = other.range();
+        let a = Range::from(first);
+        let b = Range::from(other);
         let overlaps = if a.is_empty() && b.is_empty() {
             first.head == other.head
         } else {
@@ -196,7 +197,7 @@ mod merge_tests {
             Some(Selection { anchor: 7, head: 1 })
         );
 
-        let caret = Selection::caret(3);
+        let caret = Selection::from(3);
         assert_eq!(SelectionMerge::from((a, caret)).0, Some(a));
 
         let adj = Selection { anchor: 5, head: 8 };

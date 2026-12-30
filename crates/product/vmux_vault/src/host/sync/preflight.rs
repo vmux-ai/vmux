@@ -2,7 +2,7 @@ use super::super::key::{
     AcceptedStorage, EcsKeyCall, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     BaselineReadTask, ManifestReadTask, PushAttempt, RecoveryCheckTask, SyncAcquireKey,
@@ -78,12 +78,12 @@ fn submit_check_repo(
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let task = ManifestReadTask::from((wake, job_wake.as_deref(), move || {
             if !repository.join(".git").is_dir() {
                 return Err("Vault is not connected to Git".to_string());
             }
-            RemoteManifest::try_from(&VaultRepositoryPath::at(&repository))
+            RemoteManifest::try_from(&VaultRepositoryPath::from(repository.as_path()))
         }));
         commands.entity(entity).insert(task);
     }
@@ -145,7 +145,7 @@ fn submit_check_origin(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["remote".into(), "get-url".into(), "origin".into()],
             },
         ));
@@ -172,7 +172,7 @@ fn drain_check_origin(
         }
         let origin = result
             .ok()
-            .and_then(|outcome| outcome.text().ok())
+            .and_then(|outcome| String::try_from(outcome).ok())
             .unwrap_or_default();
         if origin.is_empty() {
             commands
@@ -206,7 +206,7 @@ fn submit_check_branch(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec!["branch".into(), "--show-current".into()],
             },
         ));
@@ -231,7 +231,7 @@ fn drain_check_branch(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        let branch = result.and_then(ProcessOutcome::text);
+        let branch = result.and_then(String::try_from);
         match branch {
             Ok(branch) if !branch.is_empty() => {
                 commands
@@ -323,10 +323,12 @@ fn drain_key_load(
                 ));
             }
             Err(error) => {
-                let repository = storage.0.repository().to_path_buf();
+                let repository = storage.0.repository.clone();
                 let task = RecoveryCheckTask::from((wake, job_wake.as_deref(), move || {
-                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
-                        .is_ok_and(|envelope| envelope.is_some())
+                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::from(
+                        repository.as_path(),
+                    ))
+                    .is_ok_and(|envelope| envelope.is_some())
                 }));
                 commands
                     .entity(entity)
@@ -389,14 +391,14 @@ fn submit_baseline(
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = BaselineReadTask::from((wake, job_wake.as_deref(), move || {
             let files = BTreeMap::<String, LocalEntry>::try_from(VaultLocalState(&repository))
                 .unwrap_or_else(|_| {
                     let mut files = BTreeMap::new();
                     let _ = RemoteManifest::try_from((
-                        &VaultRepositoryPath::at(&repository),
+                        &VaultRepositoryPath::from(repository.as_path()),
                         key.as_slice(),
                         &mut files,
                     ));

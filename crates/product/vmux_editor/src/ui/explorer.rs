@@ -30,11 +30,18 @@ pub fn ExplorerPanel(
     caret_line: u32,
     view: ReadSignal<SidebarView>,
 ) -> Element {
-    let notice =
-        FileUi::current().use_value(|state: &FileUiState| Some(&state.explorer.explorer_notice));
-    let panel = FileUi::current().use_value(|state| state.explorer.explorer_panel.as_ref());
-    let prompt = FileUi::current().use_value(|state| Some(&state.explorer.explorer_prompt));
-    let results = FileUi::current().use_value(|state| Some(&state.explorer.explorer_search));
+    let notice = FileUi::from(())
+        .binding
+        .use_selector(|state: &FileUiState| Some(state.explorer.explorer_notice.clone()));
+    let panel = FileUi::from(())
+        .binding
+        .use_selector(|state| state.explorer.explorer_panel);
+    let prompt = FileUi::from(())
+        .binding
+        .use_selector(|state| Some(state.explorer.explorer_prompt.clone()));
+    let results = FileUi::from(())
+        .binding
+        .use_selector(|state| Some(state.explorer.explorer_search.clone()));
     let search = SearchState {
         results: results.into(),
     };
@@ -50,7 +57,7 @@ pub fn ExplorerPanel(
     let outline_sticky = StickySection {
         top: use_signal(|| 0usize),
     };
-    let tree_focus = TreeFocus {
+    let mut tree_focus = TreeFocus {
         key: use_signal(String::new),
     };
     let outline_focus = TreeFocus {
@@ -67,7 +74,7 @@ pub fn ExplorerPanel(
         }
     });
 
-    let mut tree_event = use_file_ui_field(FileUi::current(), |state| {
+    let mut tree_event = use_file_ui_field(FileUi::from(()), |state| {
         state.explorer.explorer_tree.as_ref()
     });
     use_effect(move || {
@@ -75,7 +82,9 @@ pub fn ExplorerPanel(
             let () = From::from(TreeRowsReconcile(tree, e.rows));
         }
     });
-    let focus_event = FileUi::current().use_value(|state| state.explorer.explorer_focus.as_ref());
+    let focus_event = FileUi::from(())
+        .binding
+        .use_selector(|state| state.explorer.explorer_focus.clone());
     use_versioned_effect(
         move || {
             let focus = focus_event()?;
@@ -83,7 +92,7 @@ pub fn ExplorerPanel(
         },
         move |(path, reveal)| {
             if visible() {
-                tree_focus.at(path.clone());
+                tree_focus.key.set(path.clone());
                 let () = From::from(TreeFocusSchedule {
                     path,
                     generation: focus_generation,

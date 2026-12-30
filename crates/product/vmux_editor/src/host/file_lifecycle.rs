@@ -17,7 +17,6 @@ use super::explorer::{ExplorerState, OutlineRows};
 pub(super) use super::file_loading::FileLoadTask;
 use super::file_loading::FileLoadingPlugin;
 use super::file_watch::{EditorFileWatchPlugin, Watch as EditorWatch};
-use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
 use crate::lsp::manager::{DiagSent, LintRan, LspStatusSent};
@@ -110,8 +109,8 @@ pub struct FileBuffer {
     pub language: String,
 }
 
-impl FileBuffer {
-    pub(super) fn failed(reason: LoadFailure, message: String) -> Self {
+impl From<(LoadFailure, String)> for FileBuffer {
+    fn from((reason, message): (LoadFailure, String)) -> Self {
         let marker = match reason {
             LoadFailure::Fatal => LoadFailure::FATAL,
             LoadFailure::Undecodable => LoadFailure::UNDECODABLE,
@@ -181,7 +180,7 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
         .remove::<LspStatusSent>()
         .remove::<DiagSent>()
         .insert(Dirty::<ExplorerState>::new());
-    if ParsedNote::supports(&file.path) {
+    if vmux_markdown::Parser::supports_path(&file.path) {
         commands.entity(entity).insert(Dirty::<OutlineRows>::new());
     }
 }
@@ -247,7 +246,7 @@ fn reload_changed_files(
             .is_some_and(|browsers| browsers.can_emit_to(&entity));
 
         if file.path.is_dir() {
-            let entries = DirectoryPath(&file.path).read();
+            let entries = Vec::try_from(DirectoryPath(&file.path)).unwrap_or_default();
             commands
                 .entity(entity)
                 .insert(FileDir { entries })
@@ -264,7 +263,10 @@ fn reload_changed_files(
                     .duration_since(UNIX_EPOCH)
                     .map(|duration| duration.as_millis())
                     .unwrap_or(0);
-                let url = format!("{}&v={nonce}", FileViewPath(&file.path).raw_media_url());
+                let url = format!(
+                    "{}?vmux-raw=1&v={nonce}",
+                    String::from(FileViewPath(&file.path))
+                );
                 commands.trigger(vmux_contract::FileUiStateWrite::from_event(
                     entity,
                     &FileMediaEvent {

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{JobSet, WorkerTaskFailed, WorkerTaskRunning};
 
-use super::edit::highlight_cache::{HighlightCache, PlainHighlightCache};
+use super::edit::highlight_cache::HighlightCache;
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
 use super::explorer::OutlineRows;
 pub(super) use super::file_jobs::FileLoadTask;
@@ -21,11 +21,12 @@ use super::file_lifecycle::{
 use super::fold::{FoldRegionsUpdated, FoldView};
 use super::highlight::{HighlightScheme, Highlighter};
 use super::keymap::{EditorKeymap, KeymapConfig};
-use super::markdown::ParsedNote;
 use super::media::FileMedia;
 use super::note::NoteSent;
 use super::parked_edits::{Parked, ParkedBuffer, RestoreParkedBuffer, SelectedParkedBuffer};
+use crate::edit::EditMode;
 use crate::encoding::DecodedText;
+use crate::keymap::vim::VimKeymap;
 use crate::rope::LineCount;
 
 pub(super) struct FileLoadingPlugin;
@@ -96,7 +97,7 @@ fn accept(
     parked: Query<ParkedBuffer, With<Parked>>,
     mut commands: Commands,
 ) {
-    let keymap = KeymapConfig::resolve(settings.iter().next());
+    let keymap = KeymapConfig::from(settings.iter().next());
     for (entity, file, forced, children) in &files {
         let encoding =
             forced.and_then(|encoding| (encoding.path == file.path).then_some(encoding.encoding));
@@ -107,10 +108,10 @@ fn accept(
                     commands.queue(RestoreParkedBuffer {
                         owner: entity,
                         entity: parked_entity,
-                        keymap: keymap.keymap(),
+                        keymap: EditorKeymap(keymap.kind),
                     });
                     commands.entity(entity).remove::<MissingFileView>();
-                    if ParsedNote::supports(path) {
+                    if vmux_markdown::Parser::supports_path(path) {
                         commands
                             .entity(entity)
                             .remove::<NoteSent>()
@@ -184,7 +185,7 @@ fn cancel(
                 };
                 commands
                     .entity(target.entity())
-                    .insert(FileBuffer::failed(LoadFailure::Fatal, message.into()))
+                    .insert(FileBuffer::from((LoadFailure::Fatal, message.into())))
                     .remove::<MissingFileView>();
             }
             commands.entity(target.entity()).remove::<FileLoadTask>();
@@ -396,7 +397,7 @@ fn read(
             }
         };
         let decoded = match encoding {
-            Some(encoding) => DecodedText::forced(bytes, encoding),
+            Some(encoding) => DecodedText::from((bytes.as_slice(), encoding)),
             None => match DecodedText::try_from(bytes.as_slice()) {
                 Ok(decoded) => decoded,
                 Err(()) => {
@@ -419,7 +420,7 @@ fn loaded(
     mut revisions: Query<&mut FileDocumentRevision>,
     mut commands: Commands,
 ) {
-    let keymap = KeymapConfig::resolve(settings.iter().next());
+    let keymap = KeymapConfig::from(settings.iter().next());
     let dark = schemes.iter().next().is_none_or(|scheme| scheme.dark);
     for (op, text, heavy) in &texts {
         let Some((view, path, _)) = ActiveLoad::from((op, &operations, &views)).0 else {
@@ -428,17 +429,14 @@ fn loaded(
         if let Ok(mut revision) = revisions.get_mut(view) {
             revision.0 = revision.0.wrapping_add(1).max(1);
         }
-        let highlight = match heavy {
-            true => PlainHighlightCache::from((path, dark)).0,
-            false => HighlightCache::from((path, dark)),
-        };
-        let mut core = crate::edit::Document::new(
+        let highlight = HighlightCache::from((path, dark, heavy));
+        let mut core = crate::edit::Document::from((
             path.to_path_buf(),
             highlight.language.clone(),
-            &text.0.text,
-            keymap.initial_mode(),
-        );
-        core.input = keymap.parser();
+            text.0.text.as_str(),
+            EditMode::from(&keymap),
+        ));
+        core.input = VimKeymap::from(&keymap);
         core.buffer.encoding = text.0.encoding;
         let mut folds = crate::fold::FoldState::default();
         if !heavy {
@@ -446,11 +444,11 @@ fn loaded(
         }
         core.viewport.fold_view =
             FoldView::from((&folds, LineCount::from(&core.buffer.rope).0 as u32));
-        let editor_keymap: EditorKeymap = keymap.keymap();
+        let editor_keymap = EditorKeymap(keymap.kind);
         commands
             .entity(view)
             .insert((
-                EditorBundle::new(core, highlight, folds),
+                EditorBundle::from((core, highlight, folds)),
                 editor_keymap,
                 vmux_git::DiffSource {
                     content: text.0.text.clone(),
@@ -458,7 +456,7 @@ fn loaded(
                 },
             ))
             .remove::<(FileLoadTask, MissingFileView)>();
-        if ParsedNote::supports(path) {
+        if vmux_markdown::Parser::supports_path(path) {
             commands
                 .entity(view)
                 .remove::<NoteSent>()
@@ -480,7 +478,7 @@ fn failed(
         };
         commands
             .entity(view)
-            .insert(FileBuffer::failed(*reason, message.clone()))
+            .insert(FileBuffer::from((*reason, message.clone())))
             .remove::<FileLoadTask>();
         if *missing {
             commands.entity(view).insert(MissingFileView);

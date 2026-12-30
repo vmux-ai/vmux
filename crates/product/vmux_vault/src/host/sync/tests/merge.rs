@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 use super::{IsolatedKeyFixture, VaultHarness};
-use crate::storage::{INDEX_FILE, MANIFEST_FILE, RemoteManifest, RonMap, VaultRepositoryPath};
+use crate::storage::{INDEX_FILE, MANIFEST_FILE, RemoteManifest, VaultRepositoryPath};
 use vmux_test::TempDir;
 
 #[test]
@@ -34,7 +34,12 @@ fn initialization_commits_only_encrypted_paths_and_content() {
     let bytes = fs::read(repo.join(INDEX_FILE)).unwrap();
     assert!(!bytes.windows(7).any(|w| w == b"Private"));
     let mut files = BTreeMap::new();
-    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[3; 32][..], &mut files)).unwrap();
+    RemoteManifest::try_from((
+        &VaultRepositoryPath::from(repo.as_path()),
+        &[3; 32][..],
+        &mut files,
+    ))
+    .unwrap();
     assert_eq!(files["settings.ron"].data, b"(secret: true)\n");
     assert_eq!(files["knowledge/private.md"].data, b"# Private\n");
     assert!(!files.contains_key("workspace/project/secret.txt"));
@@ -96,7 +101,12 @@ fn stale_encrypted_commit_is_discarded_and_regenerated_from_plaintext() {
     harness.sync().unwrap();
 
     let mut files = BTreeMap::new();
-    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[15; 32][..], &mut files)).unwrap();
+    RemoteManifest::try_from((
+        &VaultRepositoryPath::from(repo.as_path()),
+        &[15; 32][..],
+        &mut files,
+    ))
+    .unwrap();
     assert_eq!(files["settings.ron"].data, b"(value: 2)\n");
     assert_eq!(
         VaultHarness::git(&repo, &["status", "--short"]).unwrap(),
@@ -135,7 +145,12 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
         "(remote: true)\n"
     );
     let mut files = BTreeMap::new();
-    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[5; 32][..], &mut files)).unwrap();
+    RemoteManifest::try_from((
+        &VaultRepositoryPath::from(repo.as_path()),
+        &[5; 32][..],
+        &mut files,
+    ))
+    .unwrap();
     assert!(files.contains_key("settings.ron"));
     assert!(files.contains_key("knowledge/local.md"));
 }
@@ -170,11 +185,15 @@ fn existing_encrypted_vault_merges_structured_files_by_key() {
         panic!("settings must remain a RON map");
     };
     assert_eq!(
-        RonMap(&settings).get(&ron::Value::String("local".to_string())),
+        settings
+            .iter()
+            .find_map(|(k, v)| { (*k == ron::Value::String("local".to_string())).then_some(v) }),
         Some(&ron::Value::Bool(true))
     );
     assert_eq!(
-        RonMap(&settings).get(&ron::Value::String("remote".to_string())),
+        settings
+            .iter()
+            .find_map(|(k, v)| { (*k == ron::Value::String("remote".to_string())).then_some(v) }),
         Some(&ron::Value::Bool(true))
     );
 }
@@ -215,8 +234,9 @@ fn same_structured_key_prefers_the_local_value() {
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
-    let value = RonMap(&settings)
-        .get(&ron::Value::String("value".to_string()))
+    let value = settings
+        .iter()
+        .find_map(|(k, v)| (*k == ron::Value::String("value".to_string())).then_some(v))
         .cloned()
         .unwrap()
         .into_rust::<i64>()
@@ -425,8 +445,9 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
-    let a = RonMap(&settings)
-        .get(&ron::Value::String("a".to_string()))
+    let a = settings
+        .iter()
+        .find_map(|(k, v)| (*k == ron::Value::String("a".to_string())).then_some(v))
         .cloned()
         .unwrap()
         .into_rust::<i64>()
@@ -497,8 +518,9 @@ fn reconcile_advances_in_memory_baseline_across_push_retry() {
     let ron::Value::Map(settings) = ron::from_str::<ron::Value>(&source).unwrap() else {
         panic!("settings must remain a RON map");
     };
-    let a = RonMap(&settings)
-        .get(&ron::Value::String("a".to_string()))
+    let a = settings
+        .iter()
+        .find_map(|(k, v)| (*k == ron::Value::String("a".to_string())).then_some(v))
         .cloned()
         .unwrap()
         .into_rust::<i64>()

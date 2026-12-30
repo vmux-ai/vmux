@@ -55,7 +55,7 @@ impl Drop for ActiveSimulatorTask {
     }
 }
 
-struct SimulatorReplyGuard {
+pub(super) struct SimulatorReplyGuard {
     id: u64,
     current: Arc<AtomicU64>,
     reply: Option<AssetReply>,
@@ -79,8 +79,8 @@ pub(super) struct SimulatorFrame {
     pub(super) bytes: Vec<u8>,
 }
 
-impl SimulatorFrameProxy {
-    pub(super) fn new(pool: SimulatorFramePool) -> Self {
+impl From<SimulatorFramePool> for SimulatorFrameProxy {
+    fn from(pool: SimulatorFramePool) -> Self {
         let current_job = Arc::new(AtomicU64::new(0));
         Self {
             active: ActiveSimulatorTask {
@@ -91,21 +91,25 @@ impl SimulatorFrameProxy {
             pool,
         }
     }
+}
 
-    pub(super) fn fetch(&self, request: SimulatorFrameRequest, reply: AssetReply) {
-        let previous = self
+impl From<(&SimulatorFrameProxy, SimulatorFrameRequest, AssetReply)> for SimulatorReplyGuard {
+    fn from(
+        (proxy, request, reply): (&SimulatorFrameProxy, SimulatorFrameRequest, AssetReply),
+    ) -> Self {
+        let previous = proxy
             .current_job
             .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
                 Some(current.wrapping_add(1).max(1))
             })
             .unwrap_or_default();
         let id = previous.wrapping_add(1).max(1);
-        let mut guard = SimulatorReplyGuard {
+        let mut guard = Self {
             id,
-            current: self.current_job.clone(),
+            current: proxy.current_job.clone(),
             reply: Some(reply),
         };
-        if let Some(task) = self.pool.0.spawn(None, move || {
+        if let Some(task) = proxy.pool.0.spawn(None, move || {
             let Some(reply) = guard.reply.take() else {
                 return;
             };
@@ -130,13 +134,18 @@ impl SimulatorFrameProxy {
                 }
             }
         }) {
-            let previous_task = self
+            let previous_task = proxy
                 .active
                 .task
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .replace(task);
             drop(previous_task);
+        }
+        Self {
+            id,
+            current: proxy.current_job.clone(),
+            reply: None,
         }
     }
 }
@@ -147,18 +156,23 @@ impl SimulatorFrameRequest {
     const READ_TIMEOUT: Duration = Duration::from_secs(5);
     const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
     const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
+}
 
-    pub(super) fn parse(request_url: &str, page_url: &str) -> Result<Option<Self>, &'static str> {
-        let parsed = url::Url::parse(request_url).map_err(|_| "simulator frame URL is invalid")?;
+impl TryFrom<(&str, &str)> for SimulatorFrameRequest {
+    type Error = Option<&'static str>;
+
+    fn try_from((request_url, page_url): (&str, &str)) -> Result<Self, Self::Error> {
+        let parsed =
+            url::Url::parse(request_url).map_err(|_| Some("simulator frame URL is invalid"))?;
         if parsed.path() != Self::PATH {
-            return Ok(None);
+            return Err(None);
         }
         if parsed.scheme() != "vmux" {
-            return Err("simulator frame URL is unavailable");
+            return Err(Some("simulator frame URL is unavailable"));
         }
-        let page = url::Url::parse(page_url).map_err(|_| "simulator page URL is invalid")?;
+        let page = url::Url::parse(page_url).map_err(|_| Some("simulator page URL is invalid"))?;
         if page.scheme() != "vmux" || page.host_str() != Some("simulator") {
-            return Err("simulator frames are unavailable to this page");
+            return Err(Some("simulator frames are unavailable to this page"));
         }
         let mut port = None;
         let mut capability = None;
@@ -172,22 +186,22 @@ impl SimulatorFrameRequest {
             }
         }
         let Some(port) = port else {
-            return Err("simulator frame port is invalid");
+            return Err(Some("simulator frame port is invalid"));
         };
         if port == 0 {
-            return Err("simulator frame port is invalid");
+            return Err(Some("simulator frame port is invalid"));
         }
         let Some(capability) = capability else {
-            return Err("simulator frame capability is missing");
+            return Err(Some("simulator frame capability is missing"));
         };
         if capability.len() != 32 || !capability.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("simulator frame capability is invalid");
+            return Err(Some("simulator frame capability is invalid"));
         }
-        Ok(Some(Self {
+        Ok(Self {
             port,
             capability,
             after: after.unwrap_or(0),
-        }))
+        })
     }
 }
 

@@ -74,9 +74,9 @@ fn submit_init_check(
 ) {
     for op in &ops {
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let task = InitCheckTask::from((wake, job_wake.as_deref(), move || {
-            let vault = VaultRepositoryPath::at(&repository);
+            let vault = VaultRepositoryPath::from(repository.as_path());
             match RemoteManifest::try_from(&vault) {
                 Ok(manifest) => Ok(Some(manifest)),
                 Err(_) => {
@@ -244,10 +244,12 @@ fn drain_init_key(
                 });
             }
             Err(error) => {
-                let repository = storage.0.repository().to_path_buf();
+                let repository = storage.0.repository.clone();
                 let task = RecoveryCheckTask::from((wake, job_wake.as_deref(), move || {
-                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
-                        .is_ok_and(|envelope| envelope.is_some())
+                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::from(
+                        repository.as_path(),
+                    ))
+                    .is_ok_and(|envelope| envelope.is_some())
                 }));
                 commands
                     .entity(entity)
@@ -312,12 +314,12 @@ fn submit_init_load_previous(
     mut commands: Commands,
 ) {
     for (entity, storage, loan, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
             let mut files = BTreeMap::new();
             let _ = RemoteManifest::try_from((
-                &VaultRepositoryPath::at(&repository),
+                &VaultRepositoryPath::from(repository.as_path()),
                 key.as_slice(),
                 &mut files,
             ));
@@ -382,14 +384,14 @@ fn submit_write_snapshot(
     mut commands: Commands,
 ) {
     for (entity, storage, vault_id, loan, files, previous, wake) in &ops {
-        let repository = storage.0.repository().to_path_buf();
+        let repository = storage.0.repository.clone();
         let vault_id = vault_id.0.clone();
         let key = Zeroizing::new(loan.key.to_vec());
         let files = files.0.clone();
         let previous = previous.map(|p| p.0.clone());
         let task = SnapshotWriteTask::from((wake, job_wake.as_deref(), move || {
             VaultRepositoryPath::try_from((
-                &VaultRepositoryPath::at(&repository),
+                &VaultRepositoryPath::from(repository.as_path()),
                 vault_id.as_str(),
                 key.as_slice(),
                 &files,

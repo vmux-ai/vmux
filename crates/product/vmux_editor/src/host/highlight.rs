@@ -3,11 +3,10 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use bevy_ecs::prelude::Component;
-use syntect::highlighting::{Style, Theme};
-use syntect::parsing::{SyntaxReference, SyntaxSet};
+use syntect::parsing::SyntaxReference;
 use syntect::util::LinesWithEndings;
 use vmux_contract::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
-use vmux_syntax::{CachedTheme, GrammarPack, HighlightSpan, HighlightedLines, ResolvedGrammar};
+use vmux_syntax::{CachedTheme, HighlightedLines, ResolvedGrammar};
 
 use crate::platform::BoundedRegularFile;
 
@@ -59,8 +58,7 @@ impl TryFrom<(&Path, bool)> for HighlightedFile {
             return Err(LoadError::Binary);
         };
         let mut out = if bytes.len() as u64 > Highlighter::MAX_HIGHLIGHT_BYTES {
-            let theme = Highlighter::theme(dark);
-            let fg = Highlighter::foreground(theme, dark);
+            let fg = <[u8; 3]>::from(Highlighter { dark });
             let mut lines = Vec::new();
             for (idx, line) in LinesWithEndings::from(decoded.text.as_str()).enumerate() {
                 lines.push(FileLine {
@@ -90,8 +88,12 @@ impl TryFrom<(&Path, bool)> for HighlightedFile {
 impl From<(&str, &Path, bool)> for HighlightedFile {
     fn from((content, path, dark): (&str, &Path, bool)) -> Self {
         Self {
-            lines: RenderedLines::from((Highlighter { dark }, Highlighter::syntax(path), content))
-                .0,
+            lines: RenderedLines::from((
+                Highlighter { dark },
+                ResolvedGrammar::from(path).0,
+                content,
+            ))
+            .0,
             encoding: FileEncoding::Utf8,
         }
     }
@@ -114,44 +116,28 @@ impl fmt::Display for LoadError {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Highlighter {
-    dark: bool,
+    pub(crate) dark: bool,
 }
 
 impl Highlighter {
     pub(crate) const MAX_VIEW_BYTES: u64 = 50 * 1024 * 1024;
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
+}
 
-    pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        GrammarPack::default().0
-    }
-
-    pub(crate) fn syntax(path: &Path) -> &'static SyntaxReference {
-        ResolvedGrammar::from(path).0
-    }
-
-    pub(crate) fn theme(dark: bool) -> &'static Theme {
-        CachedTheme::from(dark).0
-    }
-
-    pub(crate) fn foreground(theme: &Theme, dark: bool) -> [u8; 3] {
-        theme.settings.foreground.map_or(
-            if dark {
-                [0xe6, 0xed, 0xf3]
-            } else {
-                [0x1f, 0x23, 0x28]
-            },
-            |color| [color.r, color.g, color.b],
-        )
-    }
-
-    pub(crate) fn span(style: Style, text: &str) -> StyledSpan {
-        let span = HighlightSpan::from((style, text));
-        StyledSpan {
-            text: span.text,
-            fg: span.fg,
-            bold: span.bold,
-            italic: span.italic,
-        }
+impl From<Highlighter> for [u8; 3] {
+    fn from(highlighter: Highlighter) -> Self {
+        CachedTheme::from(highlighter.dark)
+            .0
+            .settings
+            .foreground
+            .map_or(
+                if highlighter.dark {
+                    [0xe6, 0xed, 0xf3]
+                } else {
+                    [0x1f, 0x23, 0x28]
+                },
+                |color| [color.r, color.g, color.b],
+            )
     }
 }
 
@@ -209,7 +195,7 @@ mod tests {
     #[test]
     fn highlights_rust_keywords_distinctly() {
         let out = HighlightedFile::from(("fn main() {}\n", Path::new("a.rs"), true));
-        assert_eq!(Highlighter::syntax(Path::new("a.rs")).name, "Rust");
+        assert_eq!(ResolvedGrammar::from(Path::new("a.rs")).0.name, "Rust");
         assert_eq!(out.lines.len(), 1);
         assert_eq!(out.lines[0].line_no, 0);
         let joined: String = out.lines[0].spans.iter().map(|s| s.text.as_str()).collect();
@@ -225,7 +211,10 @@ mod tests {
     fn recognizes_toml() {
         let out =
             HighlightedFile::from(("[package]\nname = \"x\"\n", Path::new("Cargo.toml"), true));
-        assert_eq!(Highlighter::syntax(Path::new("Cargo.toml")).name, "TOML");
+        assert_eq!(
+            ResolvedGrammar::from(Path::new("Cargo.toml")).0.name,
+            "TOML"
+        );
         let colors: HashSet<_> = out
             .lines
             .iter()
@@ -240,7 +229,7 @@ mod tests {
             "a.ts", "a.tsx", "a.go", "a.py", "a.kt", "a.swift", "a.zig", "mcp.ron",
         ] {
             assert_ne!(
-                Highlighter::syntax(Path::new(file)).name,
+                ResolvedGrammar::from(Path::new(file)).0.name,
                 "Plain Text",
                 "{file} not recognized"
             );
@@ -265,7 +254,7 @@ mod tests {
     fn unknown_extension_is_plaintext_single_span() {
         let out = HighlightedFile::from(("just text\n", Path::new("notes.xyzzy"), true));
         assert_eq!(
-            Highlighter::syntax(Path::new("notes.xyzzy")).name,
+            ResolvedGrammar::from(Path::new("notes.xyzzy")).0.name,
             "Plain Text"
         );
         assert_eq!(out.lines.len(), 1);
@@ -306,7 +295,7 @@ mod tests {
             .unwrap();
         let out = HighlightedFile::try_from((p.as_path(), true)).unwrap();
         assert_eq!(
-            Highlighter::syntax(&p).name,
+            ResolvedGrammar::from(p.as_path()).0.name,
             "Rust",
             "the language is still recognised"
         );
@@ -321,7 +310,7 @@ mod tests {
         let dir = vmux_test::TempDir::new("vmux-ed-hl-read").unwrap();
         let p = dir.write_file("sample.rs", "fn x() {}\n").unwrap();
         let out = HighlightedFile::try_from((p.as_path(), true)).unwrap();
-        assert_eq!(Highlighter::syntax(&p).name, "Rust");
+        assert_eq!(ResolvedGrammar::from(p.as_path()).0.name, "Rust");
         assert_eq!(out.lines.len(), 1);
     }
 

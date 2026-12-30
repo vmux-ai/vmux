@@ -120,13 +120,15 @@ pub(crate) struct LspPendingRequest {
     buffers: Option<BufferSnapshot>,
 }
 
-impl LspPendingRequest {
-    pub(crate) fn bundle(self) -> impl Bundle {
-        (
+impl Command for LspPendingRequest {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        world.spawn((
             self.request.bundle(),
             self.buffers.unwrap_or_default(),
             self.projection,
-        )
+        ));
     }
 }
 
@@ -147,12 +149,6 @@ pub struct LspOrigin {
 pub(crate) struct BufferSnapshot(
     pub(crate) Vec<(Entity, uuid::Uuid, Option<Entity>, PathBuf, bool)>,
 );
-
-impl LspOrigin {
-    pub(crate) fn server(&self) -> Entity {
-        self.stamp.core.server
-    }
-}
 
 pub(crate) struct GuardedResponse<E: Event> {
     pub(crate) origin: LspOrigin,

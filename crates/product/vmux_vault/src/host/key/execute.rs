@@ -56,7 +56,7 @@ impl Plugin for ExecutePlugin {
 
 fn drain_read(mut jobs: Populated<(Entity, &mut ReadTask)>, mut commands: Commands) {
     for (entity, mut task) in &mut jobs {
-        let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
+        let Some(result) = Option::from(super::NativeCallPoll(&mut task.0)) else {
             continue;
         };
         commands
@@ -72,7 +72,7 @@ fn drain_observe(
     mut commands: Commands,
 ) {
     for (entity, io, mut task) in &mut jobs {
-        let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
+        let Some(result) = Option::from(super::NativeCallPoll(&mut task.0)) else {
             continue;
         };
         commands.entity(entity).remove::<ObserveTask>();
@@ -100,7 +100,7 @@ fn drain_generate(
     mut commands: Commands,
 ) {
     for (entity, io, mut task) in &mut jobs {
-        let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
+        let Some(result) = Option::from(super::NativeCallPoll(&mut task.0)) else {
             continue;
         };
         commands.entity(entity).remove::<GenerateTask>();
@@ -129,7 +129,7 @@ fn drain_store(
     mut commands: Commands,
 ) {
     for (entity, io, buffer, mut task) in &mut jobs {
-        let Some(result) = super::NativeCallPoll(&mut task.0).poll() else {
+        let Some(result) = Option::from(super::NativeCallPoll(&mut task.0)) else {
             continue;
         };
         commands.entity(entity).remove::<(StoreTask, StoreBuffer)>();

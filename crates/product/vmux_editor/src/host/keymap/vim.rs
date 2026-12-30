@@ -173,9 +173,9 @@ impl TryFrom<(&mut VimInput<'_>, &str)> for EditCommand {
     fn try_from((input, key): (&mut VimInput<'_>, &str)) -> Result<Self, Self::Error> {
         Ok(match key {
             "x" | "X" | "D" | "C" | "s" | "S" | "Y" => {
-                let n = input.take_count();
+                let n = input.parser.count.take().unwrap_or(1);
                 if matches!(key, "C" | "s" | "S") {
-                    input.enter_insert();
+                    input.mode = EditMode::Insert;
                 }
                 let (op, target) = match key {
                     "x" => (Operator::Delete, Target::Motion(Motion::Right, n)),
@@ -186,24 +186,24 @@ impl TryFrom<(&mut VimInput<'_>, &str)> for EditCommand {
                     "S" => (Operator::Change, Target::Line(n)),
                     _ => (Operator::Yank, Target::Line(n)),
                 };
-                input.op(op, target)
+                EditCommand::from((&mut *input, op, target))
             }
             "J" => JoinLines {
-                count: input.take_count(),
+                count: input.parser.count.take().unwrap_or(1),
                 spaces: true,
             },
             "p" | "P" => {
-                let count = input.take_count();
+                let count = input.parser.count.take().unwrap_or(1);
                 Put {
                     before: key == "P",
                     count,
-                    register: input.take_register(),
+                    register: input.parser.register.take(),
                 }
             }
             "G" => Move(input.parser.count.take().map_or(Motion::DocEnd, |n| {
                 Motion::GotoLine(n.saturating_sub(1) as u32)
             })),
-            "|" => Move(Motion::Column(input.take_count())),
+            "|" => Move(Motion::Column(input.parser.count.take().unwrap_or(1))),
             "*" | "#" => SearchWord {
                 forward: key == "*",
             },
@@ -217,108 +217,28 @@ impl TryFrom<(&mut VimInput<'_>, &str)> for EditCommand {
     }
 }
 
-impl VimInput<'_> {
-    pub(super) const MAX_COUNT: usize = 10_000;
-
-    fn motion_for(key: &str) -> Option<Motion> {
-        Motion::try_from(key).ok()
+impl From<(&mut VimInput<'_>, Operator, Target)> for EditCommand {
+    fn from((input, operator, target): (&mut VimInput<'_>, Operator, Target)) -> Self {
+        Self::Op {
+            operator,
+            target,
+            register: input.parser.register.take(),
+        }
     }
+}
 
-    fn find_prefix(key: &str) -> Option<(bool, bool)> {
-        Some(match key {
-            "f" => (true, false),
-            "F" => (false, false),
-            "t" => (true, true),
-            "T" => (false, true),
-            _ => return None,
-        })
-    }
-
-    fn g_operator(key: &str) -> Option<(Operator, char)> {
-        Some(match key {
-            "u" => (Operator::Lower, 'u'),
-            "U" => (Operator::Upper, 'U'),
-            "~" => (Operator::ToggleCase, '~'),
-            _ => return None,
-        })
-    }
-
-    fn text_object_kind(key: &str) -> Option<TextObjectKind> {
-        TextObjectKind::try_from(key).ok()
-    }
-
-    fn single_char(key: &str) -> Option<char> {
-        let mut chars = key.chars();
-        let c = chars.next()?;
-        chars.next().is_none().then_some(c)
-    }
-
-    fn take_count(&mut self) -> usize {
-        self.parser.count.take().unwrap_or(1)
-    }
-
-    fn take_operator_count(&mut self) -> usize {
-        let outer = self.parser.op_count.take().unwrap_or(1);
-        let inner = self.parser.count.take().unwrap_or(1);
-        outer.saturating_mul(inner).clamp(1, Self::MAX_COUNT)
-    }
-
-    fn take_register(&mut self) -> Option<char> {
-        self.parser.register.take()
-    }
-
-    pub(crate) fn reset(&mut self) {
-        let p = &mut *self.parser;
+impl From<&mut VimKeymap> for () {
+    fn from(p: &mut VimKeymap) -> Self {
         (p.count, p.op_count, p.pending_op, p.pending_op_key) = (None, None, None, None);
         (p.pending_object, p.pending_find, p.register, p.block_insert) = (None, None, None, None);
         (p.register_pending, p.replace_pending) = (false, false);
         (p.g_pending, p.z_pending) = (false, false);
         p.block_text.clear();
     }
+}
 
-    fn awaits_literal_key(&self) -> bool {
-        self.parser.pending_object.is_some()
-            || self.parser.macro_pending.is_some()
-            || self.parser.mark_pending.is_some()
-            || self.parser.register_pending
-            || self.parser.replace_pending
-            || self.parser.g_pending
-            || self.parser.z_pending
-    }
-
-    fn start_operator(&mut self, operator: Operator, key: char) {
-        self.parser.pending_op = Some(operator);
-        self.parser.pending_op_key = Some(key);
-        self.parser.op_count = self.parser.count.take();
-    }
-
-    fn enter_insert(&mut self) {
-        self.mode = EditMode::Insert;
-    }
-
-    fn op(&mut self, operator: Operator, target: Target) -> EditCommand {
-        EditCommand::Op {
-            operator,
-            target,
-            register: self.take_register(),
-        }
-    }
-
-    fn motion_command(&mut self, m: Motion) -> Vec<EditCommand> {
-        if let Some(operator) = self.parser.pending_op.take() {
-            let count = self.take_operator_count();
-            (self.parser.pending_op_key, self.parser.pending_object) = (None, None);
-            if operator == Operator::Change {
-                self.enter_insert();
-            }
-            return vec![self.op(operator, Target::Motion(m, count))];
-        }
-        let visual = matches!(
-            self.mode,
-            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
-        );
-        repeat_n(if visual { Select(m) } else { Move(m) }, self.take_count()).collect()
-    }
+impl VimInput<'_> {
+    pub(super) const MAX_COUNT: usize = 10_000;
 }
 
 #[derive(Clone, Copy)]
@@ -353,7 +273,7 @@ impl From<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalKeyCommand
         }
         match key {
             "i" | "a" | "I" | "A" | "o" | "O" => {
-                input.enter_insert();
+                input.mode = EditMode::Insert;
                 match key {
                     "i" => out.push(SetMode(EditMode::Insert)),
                     "a" => out.extend([SetMode(EditMode::Insert), Move(Motion::Right)]),
@@ -364,8 +284,12 @@ impl From<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalKeyCommand
                 }
             }
             "~" => {
-                let n = input.take_count();
-                out.push(input.op(Operator::ToggleCase, Target::Motion(Motion::Right, n)));
+                let n = input.parser.count.take().unwrap_or(1);
+                out.push(EditCommand::from((
+                    &mut *input,
+                    Operator::ToggleCase,
+                    Target::Motion(Motion::Right, n),
+                )));
                 out.extend(repeat_n(Move(Motion::RightBounded), n));
             }
             "g" | "z" | "\"" | "r" | "@" | "m" | "`" | "'" => match key {
@@ -388,7 +312,7 @@ impl From<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalKeyCommand
                 out.push(SetMode(mode));
             }
             "." if !input.parser.replaying => {
-                let times = input.take_count();
+                let times = input.parser.count.take().unwrap_or(1);
                 let body = mem::take(&mut input.parser.last_change);
                 input.parser.replaying = true;
                 for _ in 0..times.max(1) {
@@ -417,9 +341,9 @@ impl From<(&mut VimInput<'_>, &str, &mut Vec<EditCommand>)> for NormalKeyCommand
                     input.parser.macro_pending = Some(true);
                 }
             }
-            "u" => out.extend(repeat_n(Undo, input.take_count())),
+            "u" => out.extend(repeat_n(Undo, input.parser.count.take().unwrap_or(1))),
             "Escape" => {
-                input.reset();
+                let () = From::from(&mut *input.parser);
                 out.push(CollapseCarets);
             }
             _ => {}

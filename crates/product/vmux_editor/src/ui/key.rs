@@ -35,12 +35,5 @@ pub(crate) fn use_file_keys(
 
 #[derive(Clone, Copy)]
 pub struct FileKeys {
-    claim: KeyClaim,
-}
-
-impl FileKeys {
-    pub fn offer(&self, event: &Event<KeyboardData>) -> bool {
-        self.claim.on_keydown(event, |_| false);
-        !event.default_action_enabled()
-    }
+    pub claim: KeyClaim,
 }

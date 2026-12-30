@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use vmux_api::editor::EditMode;
 use vmux_contract::event::*;
 use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 
 use super::frame::EditorLoadingSkeleton;
@@ -302,7 +303,7 @@ pub(super) fn WorkspaceTextPane(
                             let mut field = ws.vp.dom.field;
                             field.set(Some(event.data()));
                             if (ws.doc.file_view_mode)() != FileViewMode::Note || !(ws.doc.is_markdown)() {
-                                EditorFocus::FILE.request();
+                                FocusClaim::from(EditorFocus::FILE).request();
                             }
                         },
                         class: "absolute z-10 min-w-[2ch] resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 outline-none {field_caret}",
@@ -346,7 +347,8 @@ pub(super) fn WorkspaceTextPane(
                             if ws.ime.swallows(&e) {
                                 return;
                             }
-                            if ws.keys.offer(&e) {
+                            ws.keys.claim.on_keydown(&e, |_| false);
+                            if !e.default_action_enabled() {
                                 return;
                             }
                             let _ = bool::from(EditorInput(document_revision, &e, (ws.cn.ed_mode)()));
@@ -378,7 +380,7 @@ pub(super) fn WorkspaceTextPane(
                                                 for line in b.lines.iter() {
                                                     div { key: "{line.line_no}",
                                                         for (si, s) in line.spans.iter().enumerate() {
-                                                            span { key: "{si}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
+                                                            span { key: "{si}", style: "{String::from(StyledSpanStyle(s))}", "{s.text}" }
                                                         }
                                                     }
                                                 }

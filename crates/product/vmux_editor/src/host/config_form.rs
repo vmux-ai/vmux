@@ -1,7 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
-use vmux_contract::event::{FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet};
+use vmux_contract::event::{
+    ConfigFormat, FileConfigEvent, FileErrorEvent, FileViewMode, FileViewModeSet,
+};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
@@ -49,7 +51,7 @@ fn on_edit(
     if revision.0 != trigger.event().payload.revision {
         return;
     }
-    let Some(format) = ConfigPath(&edit.core.buffer.path).format() else {
+    let Ok(format) = ConfigFormat::try_from(ConfigPath(&edit.core.buffer.path)) else {
         return;
     };
     let text = edit.core.buffer.rope.to_string();
@@ -111,7 +113,7 @@ fn on_view_mode_set(
     let entity = trigger.event().page;
     if trigger.event().payload.mode == FileViewMode::Form
         && let Ok(file) = files.get(entity)
-        && ConfigPath(&file.path).format().is_some()
+        && ConfigFormat::try_from(ConfigPath(&file.path)).is_ok()
     {
         commands.entity(entity).remove::<ConfigFormSent>();
     }
@@ -130,7 +132,7 @@ fn invalidate_on_buffer_change(
     mut commands: Commands,
 ) {
     for (entity, file, edit, fp) in &mut files {
-        if ConfigPath(&file.path).format().is_none() {
+        if ConfigFormat::try_from(ConfigPath(&file.path)).is_err() {
             continue;
         }
         let text = edit.core.buffer.rope.to_string();
@@ -168,7 +170,7 @@ fn send(
 ) {
     let _ = mode;
     for (entity, file, revision, edit) in &pending {
-        let Some(format) = ConfigPath(&file.path).format() else {
+        let Ok(format) = ConfigFormat::try_from(ConfigPath(&file.path)) else {
             commands.entity(entity).insert(ConfigFormSent);
             continue;
         };

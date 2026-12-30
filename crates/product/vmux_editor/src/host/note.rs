@@ -13,10 +13,11 @@ use vmux_contract::event::{
 use vmux_contract::knowledge::{LiveKnowledgeVault, NoteGraphResolved, ResolveNoteGraphRequest};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_markdown::Parser as MarkdownParser;
 
 use crate::event::DocumentPropertyInput;
+use crate::host::edit::core::CaretCursorPos;
 use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
-use crate::host::markdown::ParsedNote;
 use crate::host::note_links::{NoteBlockLinkApplier, NoteBlockLinkCollector};
 use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
 
@@ -134,14 +135,14 @@ fn render(
     let Ok((_, file, edit, reveal, editing, presentation)) = notes.get(entity) else {
         return;
     };
-    if !ParsedNote::supports(&file.path) {
+    if !MarkdownParser::supports_path(&file.path) {
         commands.entity(entity).insert(NoteSent);
         return;
     }
     if !browsers.can_emit_to(&entity) {
         return;
     }
-    let Some(note) = edit.parsed_note() else {
+    let Some(note) = edit.cache.parsed_note.clone() else {
         commands.entity(entity).insert(NoteSent);
         return;
     };
@@ -159,7 +160,7 @@ fn render(
         properties: note.properties,
         properties_open: presentation.properties_open,
         property_drafts: presentation.drafts.values().cloned().collect(),
-        cursor_line: edit.cursor_line(),
+        cursor_line: CaretCursorPos::from(&edit.core).0.line,
         editing: editing.is_some(),
         reveal_line: reveal.map(|line| line.0),
     };
@@ -207,7 +208,7 @@ fn emit_resolved(
     if file.path != resolved.path || !browsers.can_emit_to(&entity) {
         return;
     }
-    let Some(mut note) = edit.parsed_note() else {
+    let Some(mut note) = edit.cache.parsed_note.clone() else {
         commands.entity(entity).insert(NoteSent);
         return;
     };

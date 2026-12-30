@@ -151,7 +151,7 @@ fn on_page(request: On<CapturePage>, intents: Query<&PageCaptureIntent>, mut com
             let split = commands
                 .spawn((
                     topology::Id(step.split_id.clone()),
-                    topology::Split::new(step.axis),
+                    topology::Split::from(step.axis),
                     Order(order),
                     topology::Weight(weight),
                     ChildOf(parent),

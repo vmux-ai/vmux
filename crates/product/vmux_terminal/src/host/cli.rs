@@ -1,4 +1,5 @@
 use std::env;
+use std::future::IntoFuture;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -378,7 +379,7 @@ fn route_send(
                     profile: prepared.profile,
                     out_path: None,
                 },
-                executor.spawn(execution.execute()),
+                executor.spawn(execution.into_future()),
             ));
             continue;
         }

@@ -1,4 +1,3 @@
-use std::fmt::Write;
 use std::path::PathBuf;
 use std::str;
 #[cfg(test)]
@@ -20,10 +19,10 @@ pub(crate) const LOCKED: &str = "This Vault is locked on this device. Unlock it 
 
 #[derive(Clone)]
 pub(crate) struct NativeKeyAccess {
-    directory: PathBuf,
+    pub(crate) directory: PathBuf,
     context: VaultKeyContext,
     #[cfg(test)]
-    fixture: Option<Arc<dyn NativeKeyFixture>>,
+    pub(crate) fixture: Option<Arc<dyn NativeKeyFixture>>,
 }
 
 impl Default for NativeKeyAccess {
@@ -45,20 +44,8 @@ impl Default for NativeKeyAccess {
     }
 }
 
+#[cfg(test)]
 impl NativeKeyAccess {
-    pub(crate) fn path(&self, vault_id: &str) -> PathBuf {
-        #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
-            return fixture.path(vault_id);
-        }
-        let mut name = String::with_capacity(vault_id.len() * 2);
-        for byte in vault_id.as_bytes() {
-            let _ = write!(name, "{byte:02x}");
-        }
-        self.directory.join("vault").join(format!("{name}.bin"))
-    }
-
-    #[cfg(test)]
     pub(crate) fn fixture(directory: PathBuf, fixture: Arc<dyn NativeKeyFixture>) -> Self {
         Self {
             context: CreatedVaultKeyContext::from(directory.clone()).0,

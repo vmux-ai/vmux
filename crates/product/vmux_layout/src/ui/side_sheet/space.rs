@@ -284,7 +284,9 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
         let _ = send(&SpaceFormCloseRequest);
     };
     let enter = submit.clone();
-    let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
+    let dismiss_revision = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.overlay_dismiss_revision);
     use_versioned_effect_from_current(
         *dismiss_revision.peek(),
         move || Some((dismiss_revision(), ())),

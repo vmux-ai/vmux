@@ -861,7 +861,7 @@ fn layout_fixed_offsets_use_computed_header_rect() {
         inverse_scale_factor: 0.5,
         ..Default::default()
     };
-    let offsets = LayoutFixedOffsets::from_node(&computed, 1_600.0).expect("offsets");
+    let offsets = LayoutFixedOffsets::try_from((&computed, 1_600.0)).expect("offsets");
 
     assert_eq!(offsets.left, 8.0);
     assert_eq!(offsets.top, 0.0);
@@ -882,7 +882,7 @@ fn layout_state_padding_reads_effective_window_node_padding() {
     };
 
     assert_eq!(
-        LayoutWindowPadding::from_node(&node),
+        LayoutWindowPadding::from(&node),
         LayoutWindowPadding {
             top: 10.0,
             right: 11.0,

@@ -14,12 +14,12 @@ use bevy_window::PrimaryWindow;
 use bevy_winit::WINIT_WINDOWS;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::HostWindow;
-use vmux_contract::ResolvedColorScheme;
 use vmux_contract::layout::surface::{
     SurfaceBlocked, SurfaceHandoff, SurfacePaintReady, SurfacePresentationReady,
     SurfaceTransitionReady, WarmPageSpare,
 };
 use vmux_contract::layout::tab::Layer as PresentationLayer;
+use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, PageTransition};
@@ -30,10 +30,9 @@ use vmux_page::{
 use wry::dpi::{LogicalPosition, LogicalSize};
 
 use super::MacosUpdateSet;
-use super::embedder::ReadyPageEmbedder;
+use super::embedder::{BuiltEmbedding, ReadyPageEmbedder};
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::page_discovery::OpenScratch;
-use super::renderer::PageRenderer;
 use crate::HostedPageLifecycle;
 use crate::present::WindowFrameQueries;
 
@@ -203,7 +202,8 @@ fn resolve_wanted(
             current = parent;
         }
         let Some(window_entity) = host_window.or(primary_window) else {
-            scratch.discovery.retry(entity);
+            scratch.discovery.claims.remove(&entity);
+            scratch.discovery.retry.insert(entity);
             if !scratch.reported_waiting {
                 scratch.reported_waiting = true;
                 info!("browser_platform: waiting, page has no host window entity");
@@ -392,7 +392,8 @@ fn build_wanted(
         Ok(embedder) => embedder,
         Err(reason) => {
             for build in pending.read() {
-                scratch.discovery.retry(build.entity);
+                scratch.discovery.claims.remove(&build.entity);
+                scratch.discovery.retry.insert(build.entity);
             }
             if !scratch.reported_waiting {
                 scratch.reported_waiting = true;
@@ -401,7 +402,10 @@ fn build_wanted(
             return;
         }
     };
-    let appearance = PageRenderer::appearance(appearance.0);
+    let appearance = match appearance.0 {
+        ResolvedScheme::Light => Appearance::Light,
+        ResolvedScheme::Dark => Appearance::Dark,
+    };
     let bounds = wry::Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: LogicalSize::new(1.0, 1.0).into(),
@@ -424,6 +428,7 @@ fn build_wanted(
         };
         scratch.generations = scratch.generations.wrapping_add(1).max(1);
         let generation = scratch.generations;
+        let embed = BuiltEmbedding::from((embedder, entity, generation, build.url.clone())).0;
         let built = {
             let views = state.p1();
             WINIT_WINDOWS.with(|winit_windows| {
@@ -433,7 +438,7 @@ fn build_wanted(
                     WryWebViewBuilder {
                         page,
                         bounds,
-                        embed: embedder.embed(entity, &build.url, generation),
+                        embed,
                         instance,
                         appearance,
                         interactive: !build.blocked,
@@ -444,7 +449,8 @@ fn build_wanted(
         };
         match built {
             None => {
-                scratch.discovery.retry(entity);
+                scratch.discovery.claims.remove(&entity);
+                scratch.discovery.retry.insert(entity);
                 if !scratch.reported_waiting {
                     scratch.reported_waiting = true;
                     info!("browser_platform: waiting, primary window has no winit window yet");

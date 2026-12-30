@@ -1,3 +1,4 @@
+use std::future::IntoFuture;
 use std::slice;
 
 use bevy_app::prelude::*;
@@ -175,21 +176,21 @@ fn run(
             if command.trim().is_empty() {
                 return Err("run.command is empty".to_string());
             }
-            if let Some(interpreter) = args.shell.as_ref().filter(|value| !value.trim().is_empty())
-            {
-                command = HostQuote(host_shell.map_or("", |shell| shell.0.as_str()))
-                    .hand_to(interpreter, &command)?;
+            if let Some(interpreter) = args.shell.as_ref().filter(|v| !v.trim().is_empty()) {
+                let host_shell = host_shell.map_or("", |s| s.0.as_str());
+                command = String::try_from(HostQuote {
+                    host_shell,
+                    interpreter,
+                    script: &command,
+                })?;
             }
-            let direction = args
-                .direction
-                .map(Into::into)
-                .unwrap_or(AgentPaneDirection::Right);
+            let direction = args.direction.map_or(AgentPaneDirection::Right, Into::into);
             let beside = parse_target(
-                args.beside.clone().filter(|value| value != "self"),
+                args.beside.clone().filter(|v| v != "self"),
                 "run.beside",
                 "page",
             )?;
-            let mode = args.mode.map(Into::into).unwrap_or(PlacementMode::Auto);
+            let mode = args.mode.map_or(PlacementMode::Auto, Into::into);
             Ok((
                 AgentRun {
                     anchor,
@@ -216,7 +217,7 @@ fn run(
                                 run_block_timeout: request.run_block_timeout,
                                 profile: request.profile.clone(),
                             }
-                            .execute(),
+                            .into_future(),
                         ),
                     );
                 } else {

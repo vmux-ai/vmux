@@ -1,5 +1,7 @@
 #[cfg(target_os = "windows")]
 use std::path::Path;
+#[cfg(target_os = "windows")]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "windows")]
 use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
@@ -26,35 +28,39 @@ impl From<()> for DefaultShell {
 #[cfg(target_os = "windows")]
 impl From<&WindowsProcessSamplerBackend> for SamplerNeedsDiscovery {
     fn from(backend: &WindowsProcessSamplerBackend) -> Self {
-        Self(backend.0.needs_initial_discovery())
+        Self(!backend.0.discovered)
     }
 }
 
 #[cfg(target_os = "windows")]
 impl From<&mut WindowsProcessSamplerBackend> for SamplerDiscovered {
     fn from(backend: &mut WindowsProcessSamplerBackend) -> Self {
-        let snapshot = win32::Win32ProcessSnapshot::capture();
-        backend.0.discover_with(
-            snapshot.entries(),
-            |pid| win32::Win32ProcessQuery(pid).read_executable(),
-            |pid| win32::Win32ProcessQuery(pid).read_metrics(),
-        );
-        Self(())
+        let snapshot = win32::Win32ProcessSnapshot::from(());
+        Self::from((
+            &mut backend.0,
+            snapshot.entries.as_slice(),
+            |pid| String::from(win32::Win32ProcessQuery(pid)),
+            |pid| proc_codec::WinProcessMetrics::try_from(win32::Win32ProcessQuery(pid)).ok(),
+        ))
     }
 }
 
 #[cfg(target_os = "windows")]
 impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
     fn from(request: SamplerSnapshotRequest<'_>) -> Self {
-        let snapshot = win32::Win32ProcessSnapshot::capture();
-        let now_unix_secs = proc_codec::WinSamplerState::current_unix_secs();
-        request.backend.0.snapshot_with(
-            snapshot.entries(),
+        let snapshot = win32::Win32ProcessSnapshot::from(());
+        let now_unix_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        Self::from((
+            &mut request.backend.0,
+            snapshot.entries.as_slice(),
             request.service_roots,
             request.tree_limit,
             request.now,
             now_unix_secs,
-            |pid| win32::Win32ProcessQuery(pid).read_metrics(),
-        )
+            |pid| proc_codec::WinProcessMetrics::try_from(win32::Win32ProcessQuery(pid)).ok(),
+        ))
     }
 }

@@ -19,15 +19,22 @@ pub(crate) enum ConfigNode {
 
 pub(crate) struct ConfigPath<'a>(pub(crate) &'a Path);
 
-impl ConfigPath<'_> {
-    pub(crate) fn format(self) -> Option<ConfigFormat> {
-        let ext = self.0.extension()?.to_str()?.to_ascii_lowercase();
+impl TryFrom<ConfigPath<'_>> for ConfigFormat {
+    type Error = ();
+
+    fn try_from(path: ConfigPath<'_>) -> Result<Self, Self::Error> {
+        let ext = path
+            .0
+            .extension()
+            .and_then(|e| e.to_str())
+            .ok_or(())?
+            .to_ascii_lowercase();
         match ext.as_str() {
-            "ron" => Some(ConfigFormat::Ron),
-            "toml" => Some(ConfigFormat::Toml),
-            "json" => Some(ConfigFormat::Json),
-            "yaml" | "yml" => Some(ConfigFormat::Yaml),
-            _ => None,
+            "ron" => Ok(ConfigFormat::Ron),
+            "toml" => Ok(ConfigFormat::Toml),
+            "json" => Ok(ConfigFormat::Json),
+            "yaml" | "yml" => Ok(ConfigFormat::Yaml),
+            _ => Err(()),
         }
     }
 }

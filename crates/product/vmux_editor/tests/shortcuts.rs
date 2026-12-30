@@ -1,6 +1,7 @@
 #![cfg(feature = "host")]
 
 use std::fs;
+use std::ops::Range;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -257,9 +258,9 @@ fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
         .write_message(CommandInvocation::new(editor, "editor_select_all"));
     app.update();
     let carets = app.world().get::<Carets>(editor).unwrap();
-    let selection = carets.selections[0];
-    assert_eq!(selection.range().start, 0);
-    assert!(selection.range().end > 0);
+    let selection = Range::from(carets.selections[0]);
+    assert_eq!(selection.start, 0);
+    assert!(selection.end > 0);
 
     app.world_mut()
         .write_message(CommandInvocation::new(editor, "editor_cut"));

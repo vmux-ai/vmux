@@ -168,7 +168,7 @@ fn selecting_all_occurrences_skips_the_ones_inside_longer_words() {
         .map(|s| {
             let text = c.buffer.rope.to_string();
             let chars: Vec<char> = text.chars().collect();
-            let r = s.range();
+            let r = Range::from(*s);
             chars[r.start..r.end].iter().collect::<String>()
         })
         .map(|s| Box::leak(s.into_boxed_str()) as &str)

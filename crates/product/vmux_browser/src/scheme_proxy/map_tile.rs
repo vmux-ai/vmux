@@ -16,7 +16,7 @@ const TILE_WORKER_COUNT: usize = 4;
 const TILE_QUEUE_CAPACITY: usize = 128;
 const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
-const TRANSPARENT_PNG: &[u8] = &[
+pub(crate) const TRANSPARENT_PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
     0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
@@ -77,11 +77,11 @@ pub(super) enum MapTileTheme {
     Dark,
 }
 
-impl MapTileTheme {
-    fn slug(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
+impl From<MapTileTheme> for &'static str {
+    fn from(theme: MapTileTheme) -> Self {
+        match theme {
+            MapTileTheme::Light => "light",
+            MapTileTheme::Dark => "dark",
         }
     }
 }
@@ -94,75 +94,35 @@ pub(crate) struct MapTileRequest {
     y: u32,
 }
 
-impl MapTileRequest {
-    fn upstream_url(self) -> String {
+impl From<MapTileRequest> for String {
+    fn from(request: MapTileRequest) -> Self {
         format!(
             "https://tile.openstreetmap.org/{}/{}/{}.png",
-            self.zoom, self.x, self.y
+            request.zoom, request.x, request.y
         )
     }
+}
 
-    fn cache_path(self) -> PathBuf {
+impl From<MapTileRequest> for PathBuf {
+    fn from(request: MapTileRequest) -> Self {
         Paths::current()
             .shared_data()
             .join("cache")
             .join("map-tiles-osm")
-            .join(self.theme.slug())
-            .join(self.zoom.to_string())
-            .join(self.x.to_string())
-            .join(format!("{}.png", self.y))
-    }
-
-    fn is_offline_test() -> bool {
-        SessionEnvironment::is_test() && Paths::current().isolates_agent_home()
-    }
-
-    fn load_or_fetch(self, client: Option<&Client>) -> Vec<u8> {
-        let cache = self.cache_path();
-        if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
-            && cached.starts_with(PNG_MAGIC)
-        {
-            return cached;
-        }
-        if Self::is_offline_test() {
-            return TRANSPARENT_PNG.to_vec();
-        }
-        let Some(client) = client else {
-            return TRANSPARENT_PNG.to_vec();
-        };
-        let Ok(url) = url::Url::parse(&self.upstream_url()) else {
-            return TRANSPARENT_PNG.to_vec();
-        };
-        let Ok(response) = client.send(ClientRequest::get(url)) else {
-            return TRANSPARENT_PNG.to_vec();
-        };
-        if !response.status().is_success() {
-            return TRANSPARENT_PNG.to_vec();
-        }
-        let Ok(bytes) = response.read_bounded(MAX_TILE_BYTES, "map tile") else {
-            return TRANSPARENT_PNG.to_vec();
-        };
-        if !bytes.starts_with(PNG_MAGIC) {
-            return TRANSPARENT_PNG.to_vec();
-        }
-        let _ = AtomicFile::write(&cache, &bytes);
-        bytes
-    }
-
-    fn png_response(data: Vec<u8>) -> SchemeResponse {
-        SchemeResponse {
-            mime_type: "image/png".to_string(),
-            status_code: 200,
-            data,
-        }
+            .join(<&'static str>::from(request.theme))
+            .join(request.zoom.to_string())
+            .join(request.x.to_string())
+            .join(format!("{}.png", request.y))
     }
 }
 
-impl MapTileProxyEnvelope {
-    pub(crate) fn parse(request_url: &str) -> Result<Option<MapTileRequest>, &'static str> {
-        let parsed = url::Url::parse(request_url).map_err(|_| "map tile URL is invalid")?;
+impl TryFrom<&str> for MapTileRequest {
+    type Error = Option<&'static str>;
+
+    fn try_from(request_url: &str) -> Result<Self, Self::Error> {
+        let parsed = url::Url::parse(request_url).map_err(|_| Some("map tile URL is invalid"))?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("map") {
-            return Ok(None);
+            return Err(None);
         }
         let path = parsed.path().trim_start_matches('/');
         let mut parts = path.split('/');
@@ -174,52 +134,29 @@ impl MapTileProxyEnvelope {
             parts.next(),
             parts.next(),
         ) else {
-            return Err("map tile path is invalid");
+            return Err(Some("map tile path is invalid"));
         };
         let theme = match theme_s {
             "light" => MapTileTheme::Light,
             "dark" => MapTileTheme::Dark,
-            _ => return Err("map tile theme is unsupported"),
+            _ => return Err(Some("map tile theme is unsupported")),
         };
         let Some(y_s) = y_png.strip_suffix(".png") else {
-            return Err("map tile must be a png");
+            return Err(Some("map tile must be a png"));
         };
-        let zoom = z_s.parse::<u8>().map_err(|_| "map tile zoom is invalid")?;
-        let x = x_s.parse::<u32>().map_err(|_| "map tile x is invalid")?;
-        let y = y_s.parse::<u32>().map_err(|_| "map tile y is invalid")?;
+        let zoom = z_s
+            .parse::<u8>()
+            .map_err(|_| Some("map tile zoom is invalid"))?;
+        let x = x_s
+            .parse::<u32>()
+            .map_err(|_| Some("map tile x is invalid"))?;
+        let y = y_s
+            .parse::<u32>()
+            .map_err(|_| Some("map tile y is invalid"))?;
         if zoom > 18 || x >= (1u32 << zoom) || y >= (1u32 << zoom) {
-            return Err("map tile coordinates out of range");
+            return Err(Some("map tile coordinates out of range"));
         }
-        Ok(Some(MapTileRequest { theme, zoom, x, y }))
-    }
-
-    pub(crate) fn enqueue(self, sender: &MapTileProxySender) {
-        if let Err(error) = sender.0.send(self) {
-            let _ = error
-                .into_inner()
-                .responser
-                .0
-                .send(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
-        }
-    }
-
-    pub(crate) fn handle_cef(url: &str, responser: Responser, sender: &MapTileProxySender) -> bool {
-        match Self::parse(url) {
-            Ok(Some(request)) => {
-                Self { request, responser }.enqueue(sender);
-                true
-            }
-            Ok(None) => false,
-            Err(error) => {
-                bevy_log::error!("map tile asset rejected url={url}: {error}");
-                let _ = responser.0.send(SchemeResponse {
-                    mime_type: "text/plain".to_string(),
-                    status_code: 400,
-                    data: error.as_bytes().to_vec(),
-                });
-                true
-            }
-        }
+        Ok(Self { theme, zoom, x, y })
     }
 }
 
@@ -233,19 +170,48 @@ fn drain(
         let request = envelope.request;
         let client = runtime.client.clone();
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        if let Some(task) = runtime
-            .pool
-            .spawn(waker, move || request.load_or_fetch(client.as_ref()))
-        {
+        let task = runtime.pool.spawn(waker, move || {
+            let cache = PathBuf::from(request);
+            if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
+                && cached.starts_with(PNG_MAGIC)
+            {
+                return cached;
+            }
+            if SessionEnvironment::is_test() && Paths::current().isolates_agent_home() {
+                return TRANSPARENT_PNG.to_vec();
+            }
+            let Some(client) = client.as_ref() else {
+                return TRANSPARENT_PNG.to_vec();
+            };
+            let Ok(url) = url::Url::parse(&String::from(request)) else {
+                return TRANSPARENT_PNG.to_vec();
+            };
+            let Ok(response) = client.send(ClientRequest::get(url)) else {
+                return TRANSPARENT_PNG.to_vec();
+            };
+            if !response.status().is_success() {
+                return TRANSPARENT_PNG.to_vec();
+            }
+            let Ok(bytes) = response.read_bounded(MAX_TILE_BYTES, "map tile") else {
+                return TRANSPARENT_PNG.to_vec();
+            };
+            if !bytes.starts_with(PNG_MAGIC) {
+                return TRANSPARENT_PNG.to_vec();
+            }
+            let _ = AtomicFile::write(&cache, &bytes);
+            bytes
+        });
+        if let Some(task) = task {
             commands.spawn(MapTileInFlight {
                 responser: envelope.responser,
                 task,
             });
         } else {
-            let _ = envelope
-                .responser
-                .0
-                .send(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
+            let _ = envelope.responser.0.send(SchemeResponse {
+                mime_type: "image/png".to_string(),
+                status_code: 200,
+                data: TRANSPARENT_PNG.to_vec(),
+            });
         }
     }
 }
@@ -258,7 +224,11 @@ fn complete(mut in_flight: Populated<(Entity, &mut MapTileInFlight)>, mut comman
             None if entry.task.is_finished() => TRANSPARENT_PNG.to_vec(),
             None => continue,
         };
-        let _ = entry.responser.0.send(MapTileRequest::png_response(bytes));
+        let _ = entry.responser.0.send(SchemeResponse {
+            mime_type: "image/png".to_string(),
+            status_code: 200,
+            data: bytes,
+        });
         commands.entity(entity).despawn();
     }
 }
@@ -269,32 +239,40 @@ mod tests {
 
     #[test]
     fn parses_valid_tiles_and_rejects_invalid_requests() {
-        let req = MapTileProxyEnvelope::parse("vmux://map/tiles/light/13/3888/3124.png")
-            .unwrap()
-            .unwrap();
+        let req = MapTileRequest::try_from("vmux://map/tiles/light/13/3888/3124.png").unwrap();
         assert_eq!(req.theme, MapTileTheme::Light);
         assert_eq!((req.zoom, req.x, req.y), (13, 3888, 3124));
         assert_eq!(
-            req.upstream_url(),
+            String::from(req),
             "https://tile.openstreetmap.org/13/3888/3124.png"
         );
 
-        let dark = MapTileProxyEnvelope::parse("vmux://map/tiles/dark/2/3/1.png")
-            .unwrap()
-            .unwrap();
+        let dark = MapTileRequest::try_from("vmux://map/tiles/dark/2/3/1.png").unwrap();
         assert_eq!(
-            dark.upstream_url(),
+            String::from(dark),
             "https://tile.openstreetmap.org/2/3/1.png"
         );
 
         assert_eq!(
-            MapTileProxyEnvelope::parse("vmux://editor/assets/index.css").unwrap(),
-            None
+            MapTileRequest::try_from("vmux://editor/assets/index.css"),
+            Err(None)
         );
-        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/osm/2/0/0.png").is_err());
-        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/19/0/0.png").is_err());
-        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/2/4/0.png").is_err());
-        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/2/0/0.svg").is_err());
+        assert!(matches!(
+            MapTileRequest::try_from("vmux://map/tiles/osm/2/0/0.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            MapTileRequest::try_from("vmux://map/tiles/light/19/0/0.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            MapTileRequest::try_from("vmux://map/tiles/light/2/4/0.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            MapTileRequest::try_from("vmux://map/tiles/light/2/0/0.svg"),
+            Err(Some(_))
+        ));
     }
 
     #[test]
@@ -304,11 +282,17 @@ mod tests {
         app.world_mut().resource_mut::<MapTileProxyRuntime>().client = None;
         let sender = app.world().resource::<MapTileProxySender>().clone();
         let (tx, rx) = ChannelSender::bounded(1);
-        assert!(MapTileProxyEnvelope::handle_cef(
-            "vmux://map/tiles/light/18/262143/262143.png",
-            Responser(tx),
-            &sender,
-        ));
+        let request =
+            MapTileRequest::try_from("vmux://map/tiles/light/18/262143/262143.png").unwrap();
+        assert!(
+            sender
+                .0
+                .send(MapTileProxyEnvelope {
+                    request,
+                    responser: Responser(tx),
+                })
+                .is_ok()
+        );
         let mut response = None;
         for _ in 0..200 {
             app.update();

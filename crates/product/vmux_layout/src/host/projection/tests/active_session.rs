@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::space::ProjectRow;
-use vmux_contract::event::team::TeamMemberRow;
+use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
 use vmux_contract::git_url::GIT_PAGE_URL;
 use vmux_contract::page::ActiveTaskProjection;
 
@@ -340,7 +340,23 @@ fn active_session_matches_the_agent_by_entity_id() {
         },
     ];
 
-    let agent = ActiveSession::agent_for(&page, &team).unwrap();
+    let panes = PaneTreeState {
+        panes: vec![PaneNode {
+            id: 1,
+            is_active: true,
+            collapsed: false,
+            bookmarks_expanded: false,
+            stacks: vec![page],
+        }],
+    };
+    let team = TeamUiState {
+        members: team,
+        ..Default::default()
+    };
+    let agent = ActiveSession::try_from((&panes, &TabBoundaryState::default(), &team))
+        .unwrap()
+        .agent
+        .unwrap();
 
     assert_eq!(agent.id, "second");
 }
@@ -358,14 +374,31 @@ fn active_terminal_does_not_present_a_stale_agent() {
         is_dirty: false,
         bg_color: None,
     };
-    let team = vec![TeamMemberRow {
-        id: "agent".into(),
-        name: "Codex".into(),
-        url: "vmux://sessions/codex/".into(),
+    let panes = PaneTreeState {
+        panes: vec![PaneNode {
+            id: 1,
+            is_active: true,
+            collapsed: false,
+            bookmarks_expanded: false,
+            stacks: vec![page],
+        }],
+    };
+    let team = TeamUiState {
+        members: vec![TeamMemberRow {
+            id: "agent".into(),
+            name: "Codex".into(),
+            url: "vmux://sessions/codex/".into(),
+            ..Default::default()
+        }],
         ..Default::default()
-    }];
+    };
 
-    assert_eq!(ActiveSession::agent_for(&page, &team), None);
+    assert_eq!(
+        ActiveSession::try_from((&panes, &TabBoundaryState::default(), &team))
+            .unwrap()
+            .agent,
+        None
+    );
 }
 
 #[test]
@@ -389,7 +422,7 @@ fn active_project_choices_reuse_projected_repository_identity() {
         ..Default::default()
     };
 
-    let projected = ActiveWorkspaceProject::active(&projects).unwrap();
+    let projected = ActiveWorkspaceProject::try_from(&projects).unwrap();
 
     assert_eq!(projected.root, active);
     assert_eq!(projected.choices.len(), 1);
@@ -413,7 +446,7 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
         name: "vmux".into(),
         branch: "main".into(),
     };
-    let mut active = ActiveSession {
+    let active = ActiveSession {
         page: StackNode {
             id: 1,
             agent_id: None,
@@ -436,12 +469,13 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
         pane_id: 1,
     };
 
-    active.project_workspace(
+    let active = ActiveSession::from((
+        active,
         &TabBoundaryState::default(),
         Some(&selection),
         Some(&pending),
         true,
-    );
+    ));
 
     assert_eq!(
         active
@@ -463,7 +497,7 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
         "feature".into(),
         2,
     ));
-    let mut active = ActiveSession {
+    let active = ActiveSession {
         page: active.page,
         task: None,
         agent: None,
@@ -472,12 +506,13 @@ fn git_selection_keeps_a_nested_projects_pending_branch() {
         pane_id: 1,
     };
 
-    active.project_workspace(
+    let active = ActiveSession::from((
+        active,
         &TabBoundaryState::default(),
         Some(&selection),
         Some(&pending),
         true,
-    );
+    ));
 
     assert_eq!(
         active

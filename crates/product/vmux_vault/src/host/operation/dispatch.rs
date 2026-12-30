@@ -129,7 +129,7 @@ fn connect_github(
                 },
                 canceled: cancellation,
             })
-            .map(VaultOperationOutput::message);
+            .map(VaultOperationOutput::from);
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -352,7 +352,7 @@ fn connect_cloud(
                 commands.entity(entity).insert((
                     OperationTarget::new(namespace),
                     OperationTargetRevision(generation.value),
-                    VaultOperationOutcome(Ok(VaultOperationOutput::message(
+                    VaultOperationOutcome(Ok(VaultOperationOutput::from(
                         root.to_string_lossy().into_owned(),
                     ))),
                 ));
@@ -412,7 +412,7 @@ fn finish_cloud_folder_pick(
                         root.canonicalize()
                             .is_ok_and(|root| selected == root || selected.starts_with(root))
                     }) {
-                        Ok(VaultOperationOutput::message(
+                        Ok(VaultOperationOutput::from(
                             selected.to_string_lossy().into_owned(),
                         ))
                     } else {

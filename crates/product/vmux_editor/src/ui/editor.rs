@@ -10,6 +10,7 @@ use vmux_contract::event::{
 };
 use vmux_git::event::GitLineStatus;
 use vmux_ui::diff::DiffTone;
+use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -174,7 +175,7 @@ fn EditorLineRow(
     hover_pos: Signal<Option<(u32, u32)>>,
     hover_diag: Signal<Option<FileDiagnostic>>,
 ) -> Element {
-    let document_revision = FileUiRevision::from(FileUi::current()).0;
+    let document_revision = FileUiRevision::from(FileUi::from(())).0;
     let document_revision = document_revision();
     let mut ctx_menu = ctx_menu;
     let mut editor_dragging = editor_dragging;
@@ -267,7 +268,7 @@ fn EditorLineRow(
                         add: e.modifiers().alt(),
                     });
                 }
-                EditorFocus::FILE.request();
+                FocusClaim::from(EditorFocus::FILE).request();
             },
             oncontextmenu: move |e: Event<MouseData>| {
                 e.prevent_default();
@@ -354,7 +355,7 @@ fn EditorLineRow(
             span { class: "{text_class}", style: "{text_style}",
                 IndentGuides { levels: line.indent_levels }
                 for (i, s) in line.spans.iter().enumerate() {
-                    span { key: "{i}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
+                    span { key: "{i}", style: "{String::from(StyledSpanStyle(s))}", "{s.text}" }
                 }
                 for (di, d) in diagnostics.iter().enumerate() {
                     {
@@ -444,7 +445,7 @@ fn StickyScopeRow(
             span { class: "pointer-events-none relative whitespace-pre pr-8",
                 IndentGuides { levels: line.indent_levels }
                 for (i, s) in line.spans.iter().enumerate() {
-                    span { key: "{i}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
+                    span { key: "{i}", style: "{String::from(StyledSpanStyle(s))}", "{s.text}" }
                 }
             }
         }

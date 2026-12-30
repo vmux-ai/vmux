@@ -193,12 +193,12 @@ mod tests {
             app.add_plugins((DocumentPlugin, InputPlugin));
             let entity = app
                 .world_mut()
-                .spawn(Document::new(
+                .spawn(Document::from((
                     PathBuf::from("history.txt"),
                     "Plain Text".into(),
                     text,
                     EditMode::Insert,
-                ))
+                )))
                 .id();
             Self { app, entity }
         }

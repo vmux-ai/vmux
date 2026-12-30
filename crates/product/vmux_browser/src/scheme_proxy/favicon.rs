@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::str;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +40,20 @@ impl Plugin for FaviconProxyPlugin {
                     && next.username().is_empty()
                     && next.password().is_none()
                     && next.host_str().is_some_and(|h| {
-                        FaviconProxyRequest::is_public_dns_host(&h.to_ascii_lowercase())
+                        let host = h.to_ascii_lowercase();
+                        !host.is_empty()
+                            && host.len() <= 253
+                            && host.contains('.')
+                            && !host.contains("..")
+                            && !host.starts_with('.')
+                            && !host.ends_with('.')
+                            && !host.ends_with(".local")
+                            && !host.ends_with(".internal")
+                            && !host.ends_with(".localhost")
+                            && host.parse::<Ipv4Addr>().is_err()
+                            && host
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
                     });
                 Ok(allowed)
             })),
@@ -87,181 +101,88 @@ pub(crate) struct FaviconProxyRequest {
     cache_key: String,
 }
 
-impl FaviconProxyRequest {
-    fn is_public_dns_host(host: &str) -> bool {
-        if host.is_empty()
-            || host.len() > 253
-            || !host.contains('.')
-            || host.contains("..")
-            || host.starts_with('.')
-            || host.ends_with('.')
-            || host.ends_with(".local")
-            || host.ends_with(".internal")
-            || host.ends_with(".localhost")
-            || host.parse::<Ipv4Addr>().is_ok()
-        {
-            return false;
-        }
-        host.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
-    }
-
-    fn detect_mime(bytes: &[u8]) -> Option<&'static str> {
-        if bytes.starts_with(PNG_MAGIC) {
-            return Some("image/png");
-        }
-        if bytes.starts_with(ICO_MAGIC) {
-            return Some("image/x-icon");
-        }
-        if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-            return Some("image/gif");
-        }
-        if bytes.starts_with(JPEG_MAGIC) {
-            return Some("image/jpeg");
-        }
-        if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-            return Some("image/webp");
-        }
-        let text = std::str::from_utf8(bytes).ok()?.trim_start();
-        let lower = text.to_ascii_lowercase();
-        let is_svg =
-            (lower.starts_with("<svg") || lower.starts_with("<?xml")) && lower.contains("<svg");
-        let is_unsafe = lower.contains("<script")
-            || lower.contains("javascript:")
-            || lower.contains("<foreignobject")
-            || lower.contains("onload=")
-            || lower.contains("onerror=");
-        (is_svg && !is_unsafe).then_some("image/svg+xml")
-    }
-
-    fn candidate_urls(&self) -> Vec<String> {
-        let mut urls = Vec::with_capacity(3);
-        if let Some(original) = &self.original_url {
+impl From<&FaviconProxyRequest> for Vec<String> {
+    fn from(request: &FaviconProxyRequest) -> Self {
+        let mut urls = Self::with_capacity(3);
+        if let Some(original) = &request.original_url {
             urls.push(original.clone());
         }
-        let site_ico = format!("https://{}/favicon.ico", self.host);
+        let site_ico = format!("https://{}/favicon.ico", request.host);
         if !urls.iter().any(|u| u == &site_ico) {
             urls.push(site_ico);
         }
         urls.push(format!(
             "https://www.google.com/s2/favicons?domain={}&sz=64",
-            self.host
+            request.host
         ));
         urls
     }
-
-    fn fetch_candidate(client: &Client, url: &str) -> Option<(Vec<u8>, &'static str)> {
-        let parsed = url::Url::parse(url).ok()?;
-        let response = client.send(ClientRequest::get(parsed)).ok()?;
-        if !response.status().is_success() {
-            return None;
-        }
-        let bytes = response.read_bounded(MAX_FAVICON_BYTES, "favicon").ok()?;
-        let mime = Self::detect_mime(&bytes)?;
-        Some((bytes, mime))
-    }
-
-    fn load_or_fetch(&self, client: Option<&Client>) -> Option<(Vec<u8>, &'static str)> {
-        let paths = Paths::current();
-        let cache = paths
-            .shared_data()
-            .join("cache")
-            .join("favicons")
-            .join(format!("{}.bin", self.cache_key));
-        if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_FAVICON_BYTES as u64)
-            && let Some(mime) = Self::detect_mime(&cached)
-        {
-            return Some((cached, mime));
-        }
-        if SessionEnvironment::is_test() && paths.isolates_agent_home() {
-            return None;
-        }
-        let client = client?;
-        for candidate in self.candidate_urls() {
-            if let Some((bytes, mime)) = Self::fetch_candidate(client, &candidate) {
-                let _ = AtomicFile::write(&cache, &bytes);
-                return Some((bytes, mime));
-            }
-        }
-        None
-    }
 }
 
-impl FaviconProxyEnvelope {
-    pub(crate) fn parse(request_url: &str) -> Result<Option<FaviconProxyRequest>, &'static str> {
-        let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
+impl TryFrom<&str> for FaviconProxyRequest {
+    type Error = Option<&'static str>;
+
+    fn try_from(request_url: &str) -> Result<Self, Self::Error> {
+        let is_public_dns_host = |host: &str| -> bool {
+            !host.is_empty()
+                && host.len() <= 253
+                && host.contains('.')
+                && !host.contains("..")
+                && !host.starts_with('.')
+                && !host.ends_with('.')
+                && !host.ends_with(".local")
+                && !host.ends_with(".internal")
+                && !host.ends_with(".localhost")
+                && host.parse::<Ipv4Addr>().is_err()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+        };
+        let parsed = url::Url::parse(request_url).map_err(|_| Some("favicon URL is invalid"))?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
-            return Ok(None);
+            return Err(None);
         }
         let path = parsed.path().trim_start_matches('/');
         if let Some(encoded) = path.strip_prefix("url/") {
-            let decoded =
-                FaviconSource::parse_proxy_url(encoded).ok_or("favicon URL payload is invalid")?;
-            let target = url::Url::parse(&decoded).map_err(|_| "favicon target URL is invalid")?;
+            let decoded = FaviconSource::parse_proxy_url(encoded)
+                .ok_or(Some("favicon URL payload is invalid"))?;
+            let target =
+                url::Url::parse(&decoded).map_err(|_| Some("favicon target URL is invalid"))?;
             if !matches!(target.scheme(), "http" | "https")
                 || !target.username().is_empty()
                 || target.password().is_some()
             {
-                return Err("favicon target URL is rejected");
+                return Err(Some("favicon target URL is rejected"));
             }
             let host = target
                 .host_str()
-                .ok_or("favicon target host is missing")?
+                .ok_or(Some("favicon target host is missing"))?
                 .to_ascii_lowercase();
-            if !FaviconProxyRequest::is_public_dns_host(&host) {
-                return Err("favicon target host is invalid");
+            if !is_public_dns_host(&host) {
+                return Err(Some("favicon target host is invalid"));
             }
             let digest = FaviconSource::url_digest(&decoded);
-            return Ok(Some(FaviconProxyRequest {
+            return Ok(Self {
                 original_url: Some(decoded),
                 host,
                 cache_key: format!("url-{digest}"),
-            }));
+            });
         }
         let Some(rest) = path.strip_prefix("host/") else {
-            return Err("favicon path is invalid");
+            return Err(Some("favicon path is invalid"));
         };
         let Some(raw_host) = rest.strip_suffix(".png") else {
-            return Err("favicon must end with .png");
+            return Err(Some("favicon must end with .png"));
         };
         let host = raw_host.to_ascii_lowercase();
-        if !FaviconProxyRequest::is_public_dns_host(&host) {
-            return Err("favicon host is invalid");
+        if !is_public_dns_host(&host) {
+            return Err(Some("favicon host is invalid"));
         }
-        Ok(Some(FaviconProxyRequest {
+        Ok(Self {
             original_url: None,
             cache_key: format!("host-{host}"),
             host,
-        }))
-    }
-
-    pub(crate) fn enqueue(self, sender: &FaviconProxySender) {
-        if let Err(error) = sender.0.send(self) {
-            let _ = error.into_inner().responser.0.send(SchemeResponse {
-                mime_type: "text/plain".to_string(),
-                status_code: 404,
-                data: Vec::new(),
-            });
-        }
-    }
-
-    pub(crate) fn handle_cef(url: &str, responser: Responser, sender: &FaviconProxySender) -> bool {
-        match Self::parse(url) {
-            Ok(Some(request)) => {
-                Self { request, responser }.enqueue(sender);
-                true
-            }
-            Ok(None) => false,
-            Err(error) => {
-                bevy_log::error!("favicon proxy asset rejected url={url}: {error}");
-                let _ = responser.0.send(SchemeResponse {
-                    mime_type: "text/plain".to_string(),
-                    status_code: 400,
-                    data: error.as_bytes().to_vec(),
-                });
-                true
-            }
-        }
+        })
     }
 }
 
@@ -274,31 +195,80 @@ fn drain(
 ) {
     let mut queued: HashMap<String, (FaviconProxyRequest, Vec<Responser>)> = HashMap::new();
     while let Some(envelope) = receiver.0.try_recv() {
-        let mut responser = Some(envelope.responser);
-        for mut existing in &mut in_flight {
-            if existing.cache_key == envelope.request.cache_key {
-                if let Some(responser) = responser.take() {
-                    existing.waiters.push(responser);
-                }
-                break;
-            }
-        }
-        let Some(responser) = responser else {
+        if let Some(mut existing) = in_flight
+            .iter_mut()
+            .find(|item| item.cache_key == envelope.request.cache_key)
+        {
+            existing.waiters.push(envelope.responser);
             continue;
-        };
+        }
         queued
             .entry(envelope.request.cache_key.clone())
             .or_insert_with(|| (envelope.request, Vec::new()))
             .1
-            .push(responser);
+            .push(envelope.responser);
     }
     for (cache_key, (request, waiters)) in queued {
         let client = runtime.client.clone();
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        if let Some(task) = runtime
-            .pool
-            .spawn(waker, move || request.load_or_fetch(client.as_ref()))
-        {
+        let task = runtime.pool.spawn(waker, move || {
+            let detect_mime = |bytes: &[u8]| -> Option<&'static str> {
+                if bytes.starts_with(PNG_MAGIC) {
+                    return Some("image/png");
+                } else if bytes.starts_with(ICO_MAGIC) {
+                    return Some("image/x-icon");
+                } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+                    return Some("image/gif");
+                } else if bytes.starts_with(JPEG_MAGIC) {
+                    return Some("image/jpeg");
+                } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+                    return Some("image/webp");
+                }
+                let lower = str::from_utf8(bytes)
+                    .ok()?
+                    .trim_start()
+                    .to_ascii_lowercase();
+                let is_svg = (lower.starts_with("<svg") || lower.starts_with("<?xml"))
+                    && lower.contains("<svg");
+                let is_unsafe = [
+                    "<script",
+                    "javascript:",
+                    "<foreignobject",
+                    "onload=",
+                    "onerror=",
+                ]
+                .iter()
+                .any(|bad| lower.contains(bad));
+                (is_svg && !is_unsafe).then_some("image/svg+xml")
+            };
+            let paths = Paths::current();
+            let cache = paths
+                .shared_data()
+                .join("cache/favicons")
+                .join(format!("{}.bin", request.cache_key));
+            if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_FAVICON_BYTES as u64)
+                && let Some(mime) = detect_mime(&cached)
+            {
+                return Some((cached, mime));
+            }
+            if SessionEnvironment::is_test() && paths.isolates_agent_home() {
+                return None;
+            }
+            let client = client.as_ref()?;
+            for candidate in Vec::<String>::from(&request) {
+                if let Ok(parsed) = url::Url::parse(&candidate)
+                    && let Ok(response) = client.send(ClientRequest::get(parsed))
+                    && response.status().is_success()
+                    && let Ok(bytes) = response.read_bounded(MAX_FAVICON_BYTES, "favicon")
+                    && let Some(mime) = detect_mime(&bytes)
+                {
+                    let _ = AtomicFile::write(&cache, &bytes);
+                    return Some((bytes, mime));
+                }
+            }
+            None
+        });
+        if let Some(task) = task {
             commands.spawn(FaviconInFlight {
                 cache_key,
                 waiters,
@@ -346,30 +316,75 @@ fn complete(mut in_flight: Populated<(Entity, &mut FaviconInFlight)>, mut comman
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::process;
+
     use super::*;
+
+    fn serve_cached(app: &mut App, host: &str, bytes: &[u8]) -> SchemeResponse {
+        let cache = Paths::current()
+            .shared_data()
+            .join("cache")
+            .join("favicons")
+            .join(format!("host-{host}.bin"));
+        let _ = AtomicFile::write(&cache, bytes);
+        let sender = app.world().resource::<FaviconProxySender>().clone();
+        let (tx, rx) = ChannelSender::bounded(1);
+        let request =
+            FaviconProxyRequest::try_from(format!("vmux://favicon/host/{host}.png").as_str())
+                .unwrap();
+        let _ = sender.0.send(FaviconProxyEnvelope {
+            request,
+            responser: Responser(tx),
+        });
+        let mut out = None;
+        for _ in 0..200 {
+            app.update();
+            if let Some(response) = rx.try_recv() {
+                out = Some(response);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let _ = fs::remove_file(&cache);
+        out.unwrap()
+    }
 
     #[test]
     fn parses_public_dns_favicon_hosts_and_rejects_private_or_malformed() {
-        let req = FaviconProxyEnvelope::parse("vmux://favicon/host/github.com.png")
-            .unwrap()
-            .unwrap();
+        let req = FaviconProxyRequest::try_from("vmux://favicon/host/github.com.png").unwrap();
         assert_eq!(req.host, "github.com");
         assert_eq!(
-            req.candidate_urls(),
+            Vec::<String>::from(&req),
             vec![
                 "https://github.com/favicon.ico",
                 "https://www.google.com/s2/favicons?domain=github.com&sz=64",
             ]
         );
         assert_eq!(
-            FaviconProxyEnvelope::parse("vmux://history/assets/favicons/history.svg").unwrap(),
-            None
+            FaviconProxyRequest::try_from("vmux://history/assets/favicons/history.svg"),
+            Err(None)
         );
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/127.0.0.1.png").is_err());
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/localhost.png").is_err());
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/foo.local.png").is_err());
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/a..b.com.png").is_err());
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/github.com.svg").is_err());
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/host/127.0.0.1.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/host/localhost.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/host/foo.local.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/host/a..b.com.png"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/host/github.com.svg"),
+            Err(Some(_))
+        ));
     }
 
     #[test]
@@ -380,55 +395,59 @@ mod tests {
             "vmux",
         )
         .unwrap();
-        let req = FaviconProxyEnvelope::parse(&proxy_url).unwrap().unwrap();
+        let req = FaviconProxyRequest::try_from(proxy_url.as_str()).unwrap();
         assert_eq!(req.host, "en.wikipedia.org");
         assert_eq!(
-            req.candidate_urls(),
+            Vec::<String>::from(&req),
             vec![
                 "https://en.wikipedia.org/static/favicon/wikipedia.ico",
                 "https://en.wikipedia.org/favicon.ico",
                 "https://www.google.com/s2/favicons?domain=en.wikipedia.org&sz=64",
             ]
         );
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/url/not_valid_base64!!!").is_err());
-        assert!(FaviconProxyEnvelope::parse("vmux://favicon/url/").is_err());
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/url/not_valid_base64!!!"),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            FaviconProxyRequest::try_from("vmux://favicon/url/"),
+            Err(Some(_))
+        ));
     }
 
     #[test]
     fn detects_valid_favicon_mimes_and_rejects_html_or_scripted_svg() {
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(PNG_MAGIC),
-            Some("image/png")
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(ICO_MAGIC),
-            Some("image/x-icon")
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(b"GIF89a..."),
-            Some("image/gif")
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(JPEG_MAGIC),
-            Some("image/jpeg")
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(b"RIFF\x00\x00\x00\x00WEBP"),
-            Some("image/webp")
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
-            Some("image/svg+xml")
-        );
-        assert_eq!(FaviconProxyRequest::detect_mime(b"<html>404</html>"), None);
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(b"<svg><script>alert(1)</script></svg>"),
-            None
-        );
-        assert_eq!(
-            FaviconProxyRequest::detect_mime(b"<svg onload=\"alert(1)\"/>"),
-            None
-        );
+        let mut app = App::new();
+        app.add_plugins(FaviconProxyPlugin);
+        app.world_mut().resource_mut::<FaviconProxyRuntime>().client = None;
+        let pid = process::id();
+        for (idx, (bytes, expected)) in [
+            (PNG_MAGIC.as_slice(), Some("image/png")),
+            (ICO_MAGIC.as_slice(), Some("image/x-icon")),
+            (b"GIF89a...".as_slice(), Some("image/gif")),
+            (JPEG_MAGIC.as_slice(), Some("image/jpeg")),
+            (b"RIFF\x00\x00\x00\x00WEBP".as_slice(), Some("image/webp")),
+            (
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".as_slice(),
+                Some("image/svg+xml"),
+            ),
+            (b"<html>404</html>".as_slice(), None),
+            (b"<svg><script>alert(1)</script></svg>".as_slice(), None),
+            (b"<svg onload=\"alert(1)\"/>".as_slice(), None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let host = format!("mime-{pid}-{idx}.example.invalid");
+            let response = serve_cached(&mut app, &host, bytes);
+            match expected {
+                Some(mime) => {
+                    assert_eq!(response.status_code, 200);
+                    assert_eq!(response.mime_type, mime);
+                }
+                None => assert_eq!(response.status_code, 404),
+            }
+        }
     }
 
     #[test]
@@ -440,16 +459,26 @@ mod tests {
         let (tx1, rx1) = ChannelSender::bounded(1);
         let (tx2, rx2) = ChannelSender::bounded(1);
         let url = "vmux://favicon/host/dedup-test.example.invalid.png";
-        assert!(FaviconProxyEnvelope::handle_cef(
-            url,
-            Responser(tx1),
-            &sender
-        ));
-        assert!(FaviconProxyEnvelope::handle_cef(
-            url,
-            Responser(tx2),
-            &sender
-        ));
+        let req1 = FaviconProxyRequest::try_from(url).unwrap();
+        let req2 = FaviconProxyRequest::try_from(url).unwrap();
+        assert!(
+            sender
+                .0
+                .send(FaviconProxyEnvelope {
+                    request: req1,
+                    responser: Responser(tx1),
+                })
+                .is_ok()
+        );
+        assert!(
+            sender
+                .0
+                .send(FaviconProxyEnvelope {
+                    request: req2,
+                    responser: Responser(tx2),
+                })
+                .is_ok()
+        );
         let mut r1 = None;
         let mut r2 = None;
         for _ in 0..200 {

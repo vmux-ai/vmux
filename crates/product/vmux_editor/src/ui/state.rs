@@ -4,22 +4,14 @@ use vmux_ui::hooks::UiStateBinding;
 
 #[derive(Clone, Copy)]
 pub(crate) struct FileUi {
-    binding: UiStateBinding<FileUiState>,
+    pub(crate) binding: UiStateBinding<FileUiState>,
 }
 
-impl FileUi {
-    pub(crate) fn current() -> Self {
+impl From<()> for FileUi {
+    fn from((): ()) -> Self {
         Self {
             binding: use_context(),
         }
-    }
-
-    pub(crate) fn use_value<T>(self, select: fn(&FileUiState) -> Option<&T>) -> Memo<Option<T>>
-    where
-        T: Clone + PartialEq + 'static,
-    {
-        self.binding
-            .use_selector(move |state| select(state).cloned())
     }
 }
 
@@ -43,7 +35,7 @@ where
     T: Clone + PartialEq + 'static,
 {
     FileUiField {
-        value: ui.use_value(select),
+        value: ui.binding.use_selector(move |state| select(state).cloned()),
         handled: use_signal(|| None),
     }
 }

@@ -257,16 +257,14 @@ fn reads(
         let Ok(port) = ports.get(origin.operation) else {
             continue;
         };
-        let io = KeyIo {
-            namespace: origin.namespace,
-            namespace_generation: origin.generation,
+        let io = KeyIo::from((
+            origin,
             owner,
-            generation: generation.value,
-            path: access.0.path(&vault_id.0),
-            vault_id: vault_id.0.clone(),
-            access: access.0.clone(),
-            wake: port.wake.clone(),
-        };
+            generation.value,
+            vault_id.0.as_str(),
+            &access.0,
+            port.wake.clone(),
+        ));
         if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }
@@ -341,16 +339,14 @@ fn creates(
         let Ok(port) = ports.get(origin.operation) else {
             continue;
         };
-        let mut io = KeyIo {
-            namespace: origin.namespace,
-            namespace_generation: origin.generation,
+        let mut io = KeyIo::from((
+            origin,
             owner,
-            generation: generation.value,
-            path: access.0.path(&vault_id.0),
-            vault_id: vault_id.0.clone(),
-            access: access.0.clone(),
-            wake: port.wake.clone(),
-        };
+            generation.value,
+            vault_id.0.as_str(),
+            &access.0,
+            port.wake.clone(),
+        ));
         if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }
@@ -401,16 +397,14 @@ fn stores(
         let Ok(port) = ports.get(origin.operation) else {
             continue;
         };
-        let mut io = KeyIo {
-            namespace: origin.namespace,
-            namespace_generation: origin.generation,
+        let mut io = KeyIo::from((
+            origin,
             owner,
-            generation: generation.value,
-            path: access.0.path(&vault_id.0),
-            vault_id: vault_id.0.clone(),
-            access: access.0.clone(),
-            wake: port.wake.clone(),
-        };
+            generation.value,
+            vault_id.0.as_str(),
+            &access.0,
+            port.wake.clone(),
+        ));
         if ios.iter().any(|existing| existing.path == io.path) || claimed_paths.contains(&io.path) {
             continue;
         }

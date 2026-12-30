@@ -21,6 +21,7 @@ use vmux_test::{TempDir, TestCorePlugins};
 
 use crate::EditorSettings;
 use crate::encoding::EncodingPlugin;
+use crate::host::edit::core::CaretCursorPos;
 use crate::host::edit::{EditCommand, Motion};
 use crate::host::editing::{ClipboardHandle, EditExecutionPlugin, EditRequest};
 use crate::host::explorer::{ExplorerState, RestoreEditors, TabsPlugin};
@@ -37,10 +38,10 @@ fn document_revision_changes_only_when_the_path_changes() {
     };
     let mut revision = FileDocumentRevision::default();
 
-    let _ = FilePathReplaced::from((&mut view, &mut revision, PathBuf::from("/w/src/main.rs")));
+    let _ = FileView::from((&mut view, &mut revision, PathBuf::from("/w/src/main.rs")));
     assert_eq!(revision.0, 1);
 
-    let _ = FilePathReplaced::from((&mut view, &mut revision, PathBuf::from("/w/src/lib.rs")));
+    let _ = FileView::from((&mut view, &mut revision, PathBuf::from("/w/src/lib.rs")));
     assert_eq!(revision.0, 2);
 }
 
@@ -54,11 +55,11 @@ fn document_kind_is_owned_by_the_file_view() {
     };
 
     assert_eq!(
-        FileViewPath(&markdown.path).document_kind(),
+        FileDocumentKind::from(FileViewPath(&markdown.path)),
         FileDocumentKind::Markdown
     );
     assert_eq!(
-        FileViewPath(&source.path).document_kind(),
+        FileDocumentKind::from(FileViewPath(&source.path)),
         FileDocumentKind::Text
     );
 }
@@ -471,7 +472,7 @@ fn archiving_the_editor_moves_unsaved_buffers_and_undo_without_saving() {
         .world_mut()
         .get_mut::<PageMetadata>(session.entity)
         .unwrap()
-        .url = FileViewPath(&session.dir.path().join("main.rs")).url();
+        .url = String::from(FileViewPath(&session.dir.path().join("main.rs")));
     session.write("main.rs", "original\n");
     session.write("lib.rs", "other\n");
     session.settle();
@@ -695,16 +696,24 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
     EditRequest::new(session.entity, vec![EditCommand::Move(Motion::GotoLine(1))])
         .emit_world(session.app.world_mut());
     session.app.world_mut().flush();
-    let line = Edit::read(session.app.world(), session.entity)
-        .unwrap()
-        .cursor_line();
+    let line = CaretCursorPos::from(
+        &Edit::read(session.app.world(), session.entity)
+            .unwrap()
+            .core,
+    )
+    .0
+    .line;
     assert_eq!(line, 1);
     session.navigate_to("1.rs");
     session.navigate_to("0.rs");
     assert_eq!(
-        Edit::read(session.app.world(), session.entity)
-            .unwrap()
-            .cursor_line(),
+        CaretCursorPos::from(
+            &Edit::read(session.app.world(), session.entity)
+                .unwrap()
+                .core
+        )
+        .0
+        .line,
         line
     );
     for index in 1..11 {
@@ -712,9 +721,13 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
     }
     session.navigate_to("0.rs");
     assert_eq!(
-        Edit::read(session.app.world(), session.entity)
-            .unwrap()
-            .cursor_line(),
+        CaretCursorPos::from(
+            &Edit::read(session.app.world(), session.entity)
+                .unwrap()
+                .core
+        )
+        .0
+        .line,
         0
     );
     assert_eq!(session.text(), "first\nsecond\n");

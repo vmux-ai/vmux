@@ -1,7 +1,7 @@
 use super::super::VaultOperationOutput;
 use super::super::key::{AcceptedStorage, KeyCanceled, KeyNamespace, VaultKey, VaultNamespace};
 use super::super::process::{
-    GitProcessTask, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
+    GitProcessTask, RepoClaim, VaultOperationOutcome, VaultStorageWake, VaultWake,
 };
 use super::{
     BaselineReadTask, CollectFilesTask, LocalStateWriteTask, ManifestReadTask, PushAttempt,
@@ -14,9 +14,10 @@ use super::{
     SyncResolveRemoteHead, SyncValidateLog, SyncValidateManifest, SyncVerifyRemoteRef,
     SyncWriteLocalState, SyncWriteSnapshot,
 };
-use crate::storage::{VaultGitExec, VaultLocalState};
+use crate::storage::{LocalEntry, VaultGitExec, VaultLocalStateFile, VaultSync};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::task::Waker;
 use vmux_ecs::{Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll};
@@ -77,7 +78,7 @@ fn submit_git_add(
             op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(op.storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository.clone()),
                 args: vec!["add".into(), "--all".into()],
             },
         )));
@@ -103,7 +104,7 @@ fn drain_git_add(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(SyncGitStatus);
             }
@@ -135,7 +136,7 @@ fn submit_git_status(
             op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(op.storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository.clone()),
                 args: vec!["status".into(), "--porcelain".into()],
             },
         )));
@@ -159,7 +160,7 @@ fn drain_git_status(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(status) if status.is_empty() => {
                 commands.entity(entity).insert(SyncPush);
             }
@@ -194,7 +195,7 @@ fn submit_git_commit(
             op.wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(op.storage.0.repository().to_path_buf()),
+                dir: Some(op.storage.0.repository.clone()),
                 args: vec![
                     "-c".into(),
                     "commit.gpgSign=false".into(),
@@ -224,7 +225,7 @@ fn drain_git_commit(
             wake.0.as_ref().unwrap_or(Waker::noop()).wake_by_ref();
             continue;
         }
-        match result.and_then(ProcessOutcome::text) {
+        match result.and_then(String::try_from) {
             Ok(_) => {
                 commands.entity(entity).insert(SyncPush);
             }
@@ -257,7 +258,7 @@ fn submit_push(
             wake,
             job_wake.as_deref(),
             VaultGitExec {
-                dir: Some(storage.0.repository().to_path_buf()),
+                dir: Some(storage.0.repository.clone()),
                 args: vec![
                     "push".into(),
                     "-u".into(),
@@ -341,8 +342,7 @@ fn drain_push(
                             )));
                     }
                 } else {
-                    let error = outcome
-                        .text()
+                    let error = String::try_from(outcome)
                         .err()
                         .unwrap_or_else(|| "Vault push failed".to_string());
                     commands
@@ -375,14 +375,17 @@ fn submit_local_state(
     mut commands: Commands,
 ) {
     for op in &ops {
-        let root = op.storage.0.root().to_path_buf();
-        let repository = op.storage.0.repository().to_path_buf();
+        let root = op.storage.0.root.clone();
+        let repository = op.storage.0.repository.clone();
         commands
             .entity(op.entity)
             .insert(LocalStateWriteTask::from((
                 op.wake,
                 job_wake.as_deref(),
-                move || VaultLocalState(&repository).write(&root),
+                move || {
+                    let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))?;
+                    <()>::try_from(VaultLocalStateFile(&repository, &files))
+                },
             )));
     }
 }
@@ -427,7 +430,7 @@ fn drain_local_state(
                         |counts| String::from(counts.0),
                     )
                 };
-                Ok(VaultOperationOutput::message(message))
+                Ok(VaultOperationOutput::from(message))
             }
             Err(error) => Err(error),
         };

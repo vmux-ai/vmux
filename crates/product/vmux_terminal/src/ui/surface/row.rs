@@ -20,13 +20,12 @@ pub(super) fn TerminalRow(
     cursor_style: CursorStyle,
 ) -> Element {
     let line = &row.line;
-    let selected_cols = RowSelection {
+    let selected_cols = Option::from(RowSelection {
         range: selection(),
         doc_row,
         history,
         total_cols: cols(),
-    }
-    .cols();
+    });
 
     rsx! {
         div {
@@ -104,7 +103,7 @@ fn TermSpanView(
         && cursor.col >= span.col
         && cursor.col < end_col
     {
-        let (start, end) = super::SpanCursorRange(span).range(cursor.col);
+        let (start, end) = <(usize, usize)>::from(super::SpanCursorRange(span, cursor.col));
         let chars = span.text.chars().collect::<Vec<_>>();
         let before = chars[..start.min(chars.len())].iter().collect::<String>();
         let after = chars.get(end..).unwrap_or(&[]).iter().collect::<String>();
@@ -149,26 +148,28 @@ fn TermSpanView(
     }
 }
 
-pub(super) struct TerminalExcerpt<'a>(pub(super) &'a BTreeMap<u32, TerminalRowState>);
+pub(super) struct TerminalExcerpt<'a>(
+    pub(super) &'a BTreeMap<u32, TerminalRowState>,
+    pub(super) Option<TermSelectionRange>,
+    pub(super) u32,
+    pub(super) &'a str,
+);
 
-impl TerminalExcerpt<'_> {
-    pub(super) fn row_text(row: &TerminalRowState) -> String {
-        let mut text = String::new();
+impl From<&TerminalRowState> for String {
+    fn from(row: &TerminalRowState) -> Self {
+        let mut text = Self::new();
         for span in &row.line.spans {
             text.push_str(&span.text);
         }
         text
     }
+}
 
-    pub(super) fn extract(
-        &self,
-        selection: Option<TermSelectionRange>,
-        history: u32,
-        pattern: &str,
-    ) -> String {
+impl From<TerminalExcerpt<'_>> for String {
+    fn from(TerminalExcerpt(rows, selection, history, pattern): TerminalExcerpt<'_>) -> Self {
         let mut lines = Vec::new();
-        for (doc_row, row) in self.0 {
-            let line = Self::row_text(row).trim_end().to_string();
+        for (doc_row, row) in rows {
+            let line = Self::from(row).trim_end().to_string();
             if line.is_empty() {
                 continue;
             }

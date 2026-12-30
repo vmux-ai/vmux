@@ -31,12 +31,14 @@ pub(crate) struct VaultGitExec {
     pub(crate) args: Vec<String>,
 }
 
-impl VaultGitExec {
-    pub(crate) fn run(self) -> Result<Output, String> {
+impl TryFrom<VaultGitExec> for Output {
+    type Error = String;
+
+    fn try_from(exec: VaultGitExec) -> Result<Self, String> {
         let mut cmd = Command::new("git");
         GitEnv::scrub(&mut cmd);
         cmd.args(GIT_PROTO_ARGS);
-        if let Some(dir) = self.dir {
+        if let Some(dir) = exec.dir {
             cmd.current_dir(dir);
             if let Some(exe) = vmux_path::Executable::find("gh") {
                 let cfg = vmux_profile::Paths::current()
@@ -54,7 +56,7 @@ impl VaultGitExec {
                 }
             }
         }
-        cmd.args(&self.args)
+        cmd.args(&exec.args)
             .output()
             .map_err(|error| format!("failed to run git: {error}"))
     }
@@ -65,8 +67,10 @@ pub(crate) struct VaultGhExec {
     pub(crate) args: Vec<String>,
 }
 
-impl VaultGhExec {
-    pub(crate) fn run(self) -> Result<Output, String> {
+impl TryFrom<VaultGhExec> for Output {
+    type Error = String;
+
+    fn try_from(exec: VaultGhExec) -> Result<Self, String> {
         let exe = vmux_path::Executable::find("gh")
             .ok_or_else(|| "GitHub CLI is not installed".to_string())?
             .into_path();
@@ -81,10 +85,10 @@ impl VaultGhExec {
         }
         cmd.env("GH_CONFIG_DIR", cfg)
             .env("GH_NO_UPDATE_NOTIFIER", "1");
-        if let Some(dir) = self.dir {
+        if let Some(dir) = exec.dir {
             cmd.current_dir(dir);
         }
-        cmd.args(&self.args)
+        cmd.args(&exec.args)
             .output()
             .map_err(|error| format!("failed to run gh: {error}"))
     }
@@ -95,15 +99,17 @@ pub(crate) struct BareFolderInit<'a> {
     pub(crate) remote_arg: &'a str,
 }
 
-impl BareFolderInit<'_> {
-    pub(crate) fn run(&self) -> Result<Output, String> {
-        fs::create_dir_all(self.folder).map_err(|error| error.to_string())?;
+impl TryFrom<BareFolderInit<'_>> for Output {
+    type Error = String;
+
+    fn try_from(init: BareFolderInit<'_>) -> Result<Self, String> {
+        fs::create_dir_all(init.folder).map_err(|error| error.to_string())?;
         let mut command = Command::new("git");
         GitEnv::scrub(&mut command);
         command
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(GIT_PROTO_ARGS)
-            .args(["init", "--bare", "--", self.remote_arg])
+            .args(["init", "--bare", "--", init.remote_arg])
             .output()
             .map_err(|error| format!("failed to run git: {error}"))
     }

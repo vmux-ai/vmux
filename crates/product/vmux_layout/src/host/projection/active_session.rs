@@ -6,19 +6,19 @@ use bevy_ecs::system::Commands;
 #[cfg(test)]
 use bevy_ecs::system::SystemParam;
 use vmux_api::{RoutePattern, VmuxRoute};
-use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
+use vmux_contract::event::team::TeamUiState;
 use vmux_contract::page::ActiveTaskProjection;
 use vmux_contract::team::TeamProjection;
 use vmux_ecs::{CascadeRemovePlugin, UiStateWrite};
 use vmux_git::state::{CheckedOutBranch, RepositoryName, RepositoryPath};
 
 use crate::cef::{Browser, LayoutCef};
-#[cfg(test)]
-use crate::event::ActiveTask;
 use crate::event::{
-    ActiveSession, ActiveSessionState, ActiveWorkspaceProject, PaneTreeState, StackNode,
-    TabBoundary, TabBoundaryState,
+    ActiveSession, ActiveSessionState, ActiveWorkspaceProject, PaneTreeState, TabBoundary,
+    TabBoundaryState,
 };
+#[cfg(test)]
+use crate::event::{ActiveTask, StackNode};
 use crate::hosted_page::StackSurface;
 use crate::page_context::{PendingWorkspaceSelection, ProjectDirPath};
 use crate::side_sheet::SideSheetSectionsExpanded;
@@ -105,98 +105,54 @@ struct ActiveSessionLayoutData {
     seen: Option<&'static ActiveSessionSeen>,
 }
 
-impl ActiveSession {
-    fn from_projections(
-        panes: &PaneTreeState,
-        projects: &TabBoundaryState,
-        team: &TeamUiState,
-    ) -> Option<Self> {
+impl TryFrom<(&PaneTreeState, &TabBoundaryState, &TeamUiState)> for ActiveSession {
+    type Error = ();
+
+    fn try_from(
+        (panes, projects, team): (&PaneTreeState, &TabBoundaryState, &TeamUiState),
+    ) -> Result<Self, Self::Error> {
         let pane = panes
             .panes
             .iter()
             .find(|pane| pane.is_active)
-            .or_else(|| panes.panes.first())?;
+            .or_else(|| panes.panes.first())
+            .ok_or(())?;
         let page = pane
             .stacks
             .iter()
-            .find(|stack| stack.is_active && !stack.url.is_empty())?
+            .find(|stack| stack.is_active && !stack.url.is_empty())
+            .ok_or(())?
             .clone();
-        Some(Self {
+        let agent = page
+            .agent_id
+            .as_deref()
+            .and_then(|agent_id| {
+                team.members.iter().find(|member| {
+                    !member.is_user
+                        && member.id == agent_id
+                        && VmuxRoute::parse(&page.url).is_some()
+                        && VmuxRoute::parse(&member.url).is_some()
+                        && (RoutePattern::new(&page.url, true).matches(&member.url)
+                            || RoutePattern::new(&member.url, true).matches(&page.url))
+                })
+            })
+            .or_else(|| {
+                team.members
+                    .iter()
+                    .filter(|member| !member.is_user && !member.url.is_empty())
+                    .find(|member| {
+                        page.url.trim_end_matches('/') == member.url.trim_end_matches('/')
+                    })
+            })
+            .cloned();
+        Ok(Self {
             task: None,
-            agent: Self::agent_for(&page, &team.members),
-            project: ActiveWorkspaceProject::active(projects),
+            agent,
+            project: ActiveWorkspaceProject::try_from(projects).ok(),
             boundary: projects.boundary.clone(),
             page,
             pane_id: pane.id,
         })
-    }
-
-    pub(super) fn agent_for(page: &StackNode, team: &[TeamMemberRow]) -> Option<TeamMemberRow> {
-        if let Some(agent_id) = page.agent_id.as_deref()
-            && let Some(agent) = team
-                .iter()
-                .find(|member| !member.is_user && member.id == agent_id)
-            && Self::same_page_family(&page.url, &agent.url)
-        {
-            return Some(agent.clone());
-        }
-        team.iter()
-            .filter(|member| !member.is_user && !member.url.is_empty())
-            .find(|member| page.url.trim_end_matches('/') == member.url.trim_end_matches('/'))
-            .cloned()
-    }
-
-    fn same_page_family(page: &str, member: &str) -> bool {
-        if VmuxRoute::parse(page).is_none() || VmuxRoute::parse(member).is_none() {
-            return false;
-        }
-        RoutePattern::new(page, true).matches(member)
-            || RoutePattern::new(member, true).matches(page)
-    }
-
-    pub(super) fn project_workspace(
-        &mut self,
-        projects: &TabBoundaryState,
-        selection: Option<&GitPageSelection>,
-        pending: Option<&PendingWorkspaceSelection>,
-        focused: bool,
-    ) {
-        let pending_matches = pending.is_some_and(|pending| {
-            self.project.as_ref().is_some_and(|project| {
-                pending.project_dir == String::from(ProjectDirPath(&project.project_dir))
-            }) || self.boundary.as_ref().is_some_and(|boundary| {
-                pending.project_dir == String::from(ProjectDirPath(&boundary.project_dir))
-            }) || selection.is_some_and(|selection| {
-                pending.project_dir == String::from(ProjectDirPath(&selection.path))
-            })
-        });
-        if let Some(selection) = selection {
-            self.project = ActiveWorkspaceProject::viewed(
-                projects,
-                &selection.path,
-                &selection.name,
-                &selection.branch,
-            );
-            let boundary = self.boundary.get_or_insert_with(TabBoundary::default);
-            boundary.effective_dir.clone_from(&selection.path);
-            boundary.project_dir.clone_from(&selection.path);
-            boundary.repository.clone_from(&selection.name);
-            boundary.is_git_repo = true;
-            boundary.branch.clone_from(&selection.branch);
-        }
-        if !focused || !pending_matches {
-            return;
-        }
-        let Some(pending) = pending else {
-            return;
-        };
-        let branch = pending.branch.as_str();
-        if let Some(project) = self.project.as_mut() {
-            project.branch = branch.to_string();
-        }
-        if let Some(boundary) = self.boundary.as_mut() {
-            boundary.branch = branch.to_string();
-        }
     }
 }
 
@@ -289,22 +245,23 @@ fn derive(
         let panes = panes.as_deref().map_or(&empty_panes, |v| &v.0);
         let projects = projects.as_deref().map_or(&empty_projects, |v| &v.0);
         let team = team.as_deref().map_or(&empty_team, |v| &v.0);
-        let mut session = ActiveSession::from_projections(panes, projects, team).or_else(|| {
-            let previous = current?.0.session.as_ref()?;
-            let pending = panes.panes.iter().any(|pane| {
-                pane.is_active
-                    && pane
-                        .stacks
+        let mut session = ActiveSession::try_from((panes, projects, team))
+            .ok()
+            .or_else(|| {
+                let previous = current?.0.session.as_ref()?;
+                let pending = panes.panes.iter().any(|pane| {
+                    pane.is_active
+                        && pane.stacks.iter().any(|stack| {
+                            stack.is_active && (stack.url.is_empty() || stack.is_loading)
+                        })
+                });
+                (pending
+                    && panes
+                        .panes
                         .iter()
-                        .any(|stack| stack.is_active && (stack.url.is_empty() || stack.is_loading))
+                        .any(|pane| pane.stacks.iter().any(|stack| stack.id == previous.page.id)))
+                .then(|| previous.clone())
             });
-            (pending
-                && panes
-                    .panes
-                    .iter()
-                    .any(|pane| pane.stacks.iter().any(|stack| stack.id == previous.page.id)))
-            .then(|| previous.clone())
-        });
         if let Some(active) = session.as_mut() {
             let stack = Entity::from_bits(active.page.id);
             active.task = tasks.get(stack).ok().map(|projection| projection.0.clone());
@@ -312,6 +269,62 @@ fn derive(
         commands
             .entity(entity)
             .insert((ActiveSessionDraft(session), ActiveSessionSeen(revision.0)));
+    }
+}
+
+impl
+    From<(
+        ActiveSession,
+        &TabBoundaryState,
+        Option<&GitPageSelection>,
+        Option<&PendingWorkspaceSelection>,
+        bool,
+    )> for ActiveSession
+{
+    fn from(
+        (mut active, projects, selection, pending_selection, is_focused_pane): (
+            ActiveSession,
+            &TabBoundaryState,
+            Option<&GitPageSelection>,
+            Option<&PendingWorkspaceSelection>,
+            bool,
+        ),
+    ) -> Self {
+        let pending_matches = pending_selection.is_some_and(|pending| {
+            active.project.as_ref().is_some_and(|project| {
+                pending.project_dir == String::from(ProjectDirPath(&project.project_dir))
+            }) || active.boundary.as_ref().is_some_and(|boundary| {
+                pending.project_dir == String::from(ProjectDirPath(&boundary.project_dir))
+            }) || selection.is_some_and(|selection| {
+                pending.project_dir == String::from(ProjectDirPath(&selection.path))
+            })
+        });
+        if let Some(selection) = selection {
+            active.project = Some(ActiveWorkspaceProject::from((
+                projects,
+                selection.path.as_str(),
+                selection.name.as_str(),
+                selection.branch.as_str(),
+            )));
+            let boundary = active.boundary.get_or_insert_with(TabBoundary::default);
+            boundary.effective_dir.clone_from(&selection.path);
+            boundary.project_dir.clone_from(&selection.path);
+            boundary.repository.clone_from(&selection.name);
+            boundary.is_git_repo = true;
+            boundary.branch.clone_from(&selection.branch);
+        }
+        if is_focused_pane
+            && pending_matches
+            && let Some(pending) = pending_selection
+        {
+            if let Some(project) = active.project.as_mut() {
+                project.branch.clone_from(&pending.branch);
+            }
+            if let Some(boundary) = active.boundary.as_mut() {
+                boundary.branch.clone_from(&pending.branch);
+            }
+        }
+        active
     }
 }
 
@@ -336,7 +349,7 @@ fn enrich(
     let pending_selection = focus.tab.and_then(|tab| selections.get(tab).ok());
     let focused_pane = focus.pane.map(Entity::to_bits);
     for (mut draft, projects) in &mut drafts {
-        let Some(active) = draft.0.as_mut() else {
+        let Some(active) = draft.0.take() else {
             continue;
         };
         let stack = Entity::from_bits(active.page.id);
@@ -349,12 +362,14 @@ fn enrich(
             })
         });
         let projects = projects.map_or(&empty_projects, |v| &v.0);
-        active.project_workspace(
+        let is_focused = focused_pane == Some(active.pane_id);
+        let mut active = ActiveSession::from((
+            active,
             projects,
             selection.as_ref(),
             pending_selection,
-            focused_pane == Some(active.pane_id),
-        );
+            is_focused,
+        ));
         if let Some(project) = active.project.as_mut() {
             let pane = Entity::from_bits(active.pane_id);
             project.expanded = spaces
@@ -364,6 +379,7 @@ fn enrich(
                 .unwrap_or_default()
                 .projects;
         }
+        draft.0 = Some(active);
     }
 }
 

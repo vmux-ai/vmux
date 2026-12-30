@@ -12,10 +12,10 @@ use vmux_diff::{SideBySideDiff, SideBySideKind};
 use vmux_ecs::UiPageReady;
 use vmux_ecs::page::PageReady;
 use vmux_i18n::translate;
+use vmux_markdown::Parser as MarkdownParser;
 
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 use crate::host::file_lifecycle::EditorFileLoadedSet;
-use crate::host::markdown::ParsedNote;
 
 pub(crate) struct MarkdownDiffPlugin;
 
@@ -61,7 +61,7 @@ fn sync_baseline(
     mut commands: Commands,
 ) {
     for (entity, file, edit, baseline) in &mut files {
-        if !ParsedNote::supports(&file.path) {
+        if !MarkdownParser::supports_path(&file.path) {
             if baseline.is_some() {
                 commands.entity(entity).remove::<MarkdownRevisionBaseline>();
             }
@@ -93,7 +93,7 @@ fn publish_diff(
     mut commands: Commands,
 ) {
     for (entity, file, edit, mut baseline) in &mut files {
-        if !ParsedNote::supports(&file.path) || !browsers.can_emit_to(&entity) {
+        if !MarkdownParser::supports_path(&file.path) || !browsers.can_emit_to(&entity) {
             continue;
         }
         let current = edit.core.buffer.rope.to_string();

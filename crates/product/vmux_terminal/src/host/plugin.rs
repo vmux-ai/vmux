@@ -131,6 +131,7 @@ enum CopyModeBinding<'a> {
     Key(CopyModeKeyInput<'a>),
     Pending(CopyModePendingKey, CopyModeKeyInput<'a>),
     Prompt(&'a mut CopyModePrompt, CopyModeKeyInput<'a>),
+    State(&'a mut CopyModeInputState, CopyModeKeyInput<'a>),
 }
 
 #[cfg(test)]
@@ -265,7 +266,7 @@ impl From<&CopyModeBinding<'_>> for Option<CopyModeKey> {
                     _ => None,
                 }
             }
-            CopyModeBinding::Prompt(..) => None,
+            CopyModeBinding::Prompt(..) | CopyModeBinding::State(..) => None,
         }
     }
 }
@@ -275,7 +276,8 @@ impl From<&CopyModeBinding<'_>> for Option<char> {
         let input = match binding {
             CopyModeBinding::Key(input)
             | CopyModeBinding::Pending(_, input)
-            | CopyModeBinding::Prompt(_, input) => input,
+            | CopyModeBinding::Prompt(_, input)
+            | CopyModeBinding::State(_, input) => input,
         };
         match input.key {
             Key::Character(s) => s.chars().next(),
@@ -292,7 +294,8 @@ impl PartialEq<char> for CopyModeBinding<'_> {
         let input = match self {
             CopyModeBinding::Key(input)
             | CopyModeBinding::Pending(_, input)
-            | CopyModeBinding::Prompt(_, input) => input,
+            | CopyModeBinding::Prompt(_, input)
+            | CopyModeBinding::State(_, input) => input,
         };
         match *expected {
             '_' => input.shift && input.key_code == KeyCode::Minus,
@@ -318,18 +321,21 @@ impl PartialEq<char> for CopyModeBinding<'_> {
     }
 }
 
-impl CopyModeInputState {
-    fn map_keys(&mut self, input: CopyModeKeyInput<'_>) -> Vec<CopyModeKey> {
-        if let Some(prompt) = self.prompt.as_mut() {
+impl From<CopyModeBinding<'_>> for Vec<CopyModeKey> {
+    fn from(binding: CopyModeBinding<'_>) -> Self {
+        let CopyModeBinding::State(state, input) = binding else {
+            return Self::new();
+        };
+        if let Some(prompt) = state.prompt.as_mut() {
             let (close, key) =
                 <(bool, Option<CopyModeKey>)>::from(CopyModeBinding::Prompt(prompt, input));
             if close {
-                self.prompt = None;
+                state.prompt = None;
             }
             return key.into_iter().collect();
         }
         let binding = CopyModeBinding::Key(input);
-        let pending_resolved = self.pending_key.take().and_then(|pending| {
+        let pending_resolved = state.pending_key.take().and_then(|pending| {
             Option::<CopyModeKey>::from(&CopyModeBinding::Pending(pending, input))
         });
         let resolved = if pending_resolved.is_some() {
@@ -337,16 +343,16 @@ impl CopyModeInputState {
         } else if let Some(digit) = Option::<char>::from(&binding)
             .and_then(|ch| ch.to_digit(10))
             .map(|d| d as u16)
-            && (!matches!(digit, 0) || self.count.is_some())
+            && (!matches!(digit, 0) || state.count.is_some())
             && !input.ctrl
         {
-            let next = self
+            let next = state
                 .count
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(digit);
-            self.count = Some(next.min(999));
-            return Vec::new();
+            state.count = Some(next.min(999));
+            return Self::new();
         } else if !input.ctrl {
             for (ch, pending) in [
                 ('g', CopyModePendingKey::G),
@@ -356,8 +362,8 @@ impl CopyModeInputState {
                 ('T', CopyModePendingKey::TillBackward),
             ] {
                 if binding == ch {
-                    self.pending_key = Some(pending);
-                    return Vec::new();
+                    state.pending_key = Some(pending);
+                    return Self::new();
                 }
             }
             for (ch, kind) in [
@@ -366,11 +372,11 @@ impl CopyModeInputState {
                 (':', CopyModePromptKind::GotoLine),
             ] {
                 if binding == ch {
-                    self.prompt = Some(CopyModePrompt {
+                    state.prompt = Some(CopyModePrompt {
                         kind,
                         input: String::new(),
                     });
-                    return Vec::new();
+                    return Self::new();
                 }
             }
             Option::<CopyModeKey>::from(&binding)
@@ -378,7 +384,7 @@ impl CopyModeInputState {
             Option::<CopyModeKey>::from(&binding)
         };
         let Some(key) = resolved else {
-            return Vec::new();
+            return Self::new();
         };
         let repeatable = !matches!(
             key,
@@ -392,9 +398,9 @@ impl CopyModeInputState {
                 | K::Exit
         );
         let repeat = if repeatable {
-            self.count.take().unwrap_or(1)
+            state.count.take().unwrap_or(1)
         } else {
-            self.count = None;
+            state.count = None;
             1
         };
         vec![key; repeat as usize]

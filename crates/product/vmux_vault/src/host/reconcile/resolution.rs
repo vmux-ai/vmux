@@ -138,7 +138,7 @@ fn drain_text_merge(
                         .is_some_and(|s| ron::from_str::<IgnoredAny>(s).is_ok());
                 if valid && let Some(local_entry) = &local.0 {
                     commands.entity(entity).insert((
-                        ProposedMutation(Some(local_entry.with_data(bytes))),
+                        ProposedMutation(Some(LocalEntry::from((local_entry, bytes)))),
                         AutomaticMerge,
                     ));
                 } else {

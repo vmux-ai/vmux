@@ -75,7 +75,7 @@ impl From<&LspRequestedEdit> for ApplyWorkspaceEdit {
         Self {
             request: None,
             target: Some(rename.entity),
-            server: rename.origin.map(|origin| origin.server()),
+            server: rename.origin.map(|origin| origin.stamp.core.server),
             transport: None,
             origin: rename.origin,
             root: rename.root.clone(),
@@ -115,7 +115,7 @@ fn apply(
             OriginCurrent::from((
                 &origin,
                 row.view.path.as_path(),
-                row.editor.core.content_version(),
+                row.editor.core.revision.content,
                 &lookup,
             ))
             .0
@@ -187,7 +187,7 @@ fn apply(
             },
         });
     } else if let (Some(target), Some(reason)) = (request.target, refusal) {
-        commands.trigger(EditFailure::new(target, reason));
+        commands.trigger(EditFailure { target, reason });
     }
 }
 

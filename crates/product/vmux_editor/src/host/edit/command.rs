@@ -360,23 +360,21 @@ pub struct Selection {
     pub head: usize,
 }
 
-impl Selection {
-    pub fn caret(at: usize) -> Self {
+impl From<usize> for Selection {
+    fn from(at: usize) -> Self {
         Self {
             anchor: at,
             head: at,
         }
     }
+}
 
-    pub fn is_empty(&self) -> bool {
-        self.anchor == self.head
-    }
-
-    pub fn range(&self) -> Range<usize> {
-        if self.anchor <= self.head {
-            self.anchor..self.head
+impl From<Selection> for Range<usize> {
+    fn from(sel: Selection) -> Self {
+        if sel.anchor <= sel.head {
+            sel.anchor..sel.head
         } else {
-            self.head..self.anchor
+            sel.head..sel.anchor
         }
     }
 }
@@ -387,14 +385,16 @@ mod tests {
 
     #[test]
     fn selection_range_normalizes_direction() {
-        assert_eq!(Selection { anchor: 2, head: 5 }.range(), 2..5);
-        assert_eq!(Selection { anchor: 5, head: 2 }.range(), 2..5);
+        assert_eq!(Range::from(Selection { anchor: 2, head: 5 }), 2..5);
+        assert_eq!(Range::from(Selection { anchor: 5, head: 2 }), 2..5);
     }
 
     #[test]
     fn caret_is_empty() {
-        assert!(Selection::caret(3).is_empty());
-        assert!(!Selection { anchor: 1, head: 2 }.is_empty());
+        let caret = Selection::from(3);
+        assert_eq!(caret.anchor, caret.head);
+        let span = Selection { anchor: 1, head: 2 };
+        assert_ne!(span.anchor, span.head);
     }
 
     #[test]

@@ -438,10 +438,10 @@ struct RowSelection {
     total_cols: u16,
 }
 
-impl RowSelection {
-    fn cols(self) -> Option<(usize, usize)> {
-        let sel = self.range?;
-        let row = u16::try_from(self.doc_row.checked_sub(self.history)?).ok()?;
+impl From<RowSelection> for Option<(usize, usize)> {
+    fn from(selection: RowSelection) -> Self {
+        let sel = selection.range?;
+        let row = u16::try_from(selection.doc_row.checked_sub(selection.history)?).ok()?;
         let (lo_row, hi_row) = (
             sel.start_row.min(sel.end_row),
             sel.start_row.max(sel.end_row),
@@ -464,22 +464,22 @@ impl RowSelection {
         let (start, end_exclusive) = if sel.is_block || sr == er {
             (sc as usize, ec as usize + 1)
         } else if row == sr {
-            (sc as usize, self.total_cols as usize)
+            (sc as usize, selection.total_cols as usize)
         } else if row == er {
             (0, ec as usize + 1)
         } else {
-            (0, self.total_cols as usize)
+            (0, selection.total_cols as usize)
         };
         (end_exclusive > start).then_some((start, end_exclusive))
     }
 }
 
-pub(super) struct SpanCursorRange<'a>(pub(super) &'a TermSpan);
+pub(super) struct SpanCursorRange<'a>(pub(super) &'a TermSpan, pub(super) u16);
 
-impl SpanCursorRange<'_> {
-    pub(super) fn range(self, col: u16) -> (usize, usize) {
-        let target_grid_col = col.saturating_sub(self.0.col);
-        let chars: Vec<char> = self.0.text.chars().collect();
+impl From<SpanCursorRange<'_>> for (usize, usize) {
+    fn from(SpanCursorRange(span, col): SpanCursorRange<'_>) -> Self {
+        let target_grid_col = col.saturating_sub(span.col);
+        let chars: Vec<char> = span.text.chars().collect();
         let mut i = 0usize;
         let mut grid_col_acc = 0u16;
         while i < chars.len() {
@@ -610,33 +610,30 @@ mod tests {
             is_block: false,
         });
         assert_eq!(
-            RowSelection {
+            Option::<(usize, usize)>::from(RowSelection {
                 range: selection,
                 doc_row: 1,
                 history: 100,
                 total_cols: 80,
-            }
-            .cols(),
+            }),
             None
         );
         assert_eq!(
-            RowSelection {
+            Option::from(RowSelection {
                 range: selection,
                 doc_row: 101,
                 history: 100,
                 total_cols: 80,
-            }
-            .cols(),
+            }),
             Some((2, 6))
         );
         assert_eq!(
-            RowSelection {
+            Option::<(usize, usize)>::from(RowSelection {
                 range: selection,
                 doc_row: 65_537,
                 history: 0,
                 total_cols: 80,
-            }
-            .cols(),
+            }),
             None
         );
     }
@@ -675,9 +672,18 @@ mod tests {
             grid_cols: 3,
             ..Default::default()
         };
-        assert_eq!(SpanCursorRange(&combining).range(0), (0, 2));
-        assert_eq!(SpanCursorRange(&combining).range(1), (2, 3));
-        assert_eq!(SpanCursorRange(&combining).range(2), (3, 4));
+        assert_eq!(
+            <(usize, usize)>::from(SpanCursorRange(&combining, 0)),
+            (0, 2)
+        );
+        assert_eq!(
+            <(usize, usize)>::from(SpanCursorRange(&combining, 1)),
+            (2, 3)
+        );
+        assert_eq!(
+            <(usize, usize)>::from(SpanCursorRange(&combining, 2)),
+            (3, 4)
+        );
 
         let emoji = TermSpan {
             col: 0,
@@ -685,7 +691,7 @@ mod tests {
             grid_cols: 2,
             ..Default::default()
         };
-        assert_eq!(SpanCursorRange(&emoji).range(0), (0, 2));
-        assert_eq!(SpanCursorRange(&emoji).range(1), (2, 3));
+        assert_eq!(<(usize, usize)>::from(SpanCursorRange(&emoji, 0)), (0, 2));
+        assert_eq!(<(usize, usize)>::from(SpanCursorRange(&emoji, 1)), (2, 3));
     }
 }

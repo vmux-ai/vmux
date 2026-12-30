@@ -1,3 +1,4 @@
+use std::fmt::Write;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -64,18 +65,18 @@ impl Plugin for KeyAuthorityPlugin {
 
 pub(crate) struct NativeCallPoll<'a, T: Send + 'static>(pub(crate) &'a mut NativeCall<T>);
 
-impl<T: Send + 'static> NativeCallPoll<'_, T> {
-    pub(crate) fn poll(&mut self) -> Option<Result<T, String>> {
-        if let Some(result) = self.0.completed.take() {
+impl<T: Send + 'static> From<NativeCallPoll<'_, T>> for Option<Result<T, String>> {
+    fn from(poll: NativeCallPoll<'_, T>) -> Self {
+        if let Some(result) = poll.0.completed.take() {
             return Some(result);
         }
-        let task = self.0.task.as_mut()?;
-        let waker = self.0.wake.as_ref().unwrap_or(Waker::noop());
+        let task = poll.0.task.as_mut()?;
+        let waker = poll.0.wake.as_ref().unwrap_or(Waker::noop());
         let mut context = Context::from_waker(waker);
         let Poll::Ready(result) = Pin::new(task).poll(&mut context) else {
             return None;
         };
-        self.0.task = None;
+        poll.0.task = None;
         Some(result)
     }
 }
@@ -177,6 +178,57 @@ struct KeyIo {
     access: NativeKeyAccess,
     path: PathBuf,
     wake: Option<Waker>,
+}
+
+impl
+    From<(
+        KeyOrigin,
+        Entity,
+        u64,
+        &str,
+        &NativeKeyAccess,
+        Option<Waker>,
+    )> for KeyIo
+{
+    fn from(
+        (origin, owner, generation, vault_id, access, wake): (
+            KeyOrigin,
+            Entity,
+            u64,
+            &str,
+            &NativeKeyAccess,
+            Option<Waker>,
+        ),
+    ) -> Self {
+        #[cfg(test)]
+        let path = if let Some(fixture) = &access.fixture {
+            fixture.path(vault_id)
+        } else {
+            let mut name = String::with_capacity(vault_id.len() * 2);
+            for byte in vault_id.as_bytes() {
+                let _ = write!(name, "{byte:02x}");
+            }
+            access.directory.join("vault").join(format!("{name}.bin"))
+        };
+        #[cfg(not(test))]
+        let path = {
+            let mut name = String::with_capacity(vault_id.len() * 2);
+            for byte in vault_id.as_bytes() {
+                let _ = write!(name, "{byte:02x}");
+            }
+            access.directory.join("vault").join(format!("{name}.bin"))
+        };
+        Self {
+            namespace: origin.namespace,
+            namespace_generation: origin.generation,
+            owner,
+            generation,
+            path,
+            vault_id: vault_id.to_string(),
+            access: access.clone(),
+            wake,
+        }
+    }
 }
 
 #[derive(Component)]

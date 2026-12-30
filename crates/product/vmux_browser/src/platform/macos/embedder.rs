@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Wake, Waker};
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
@@ -12,16 +13,18 @@ use vmux_cef::core::prelude::{
 };
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::time::Clock;
-use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
-use vmux_ui::hooks::EventListenerError;
-
-use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
-use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxySender};
-use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileProxySender};
 use vmux_page::webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
 };
+use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
+use vmux_ui::hooks::EventListenerError;
+
+use super::simulator_frame::{
+    SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest, SimulatorReplyGuard,
+};
+use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxyRequest};
+use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileRequest, TRANSPARENT_PNG};
 
 #[derive(Resource, Clone)]
 pub(super) struct PageRenderDirtySender {
@@ -46,65 +49,16 @@ pub(super) struct PageEmbedder {
     pub(super) console: PageConsoleSender,
     pub(super) requester: SchemeRequestSender,
     pub(super) embedded_config: EmbeddedPageEnvConfig,
-    pub(super) favicon: Option<FaviconProxySender>,
-    pub(super) map_tile: Option<MapTileProxySender>,
+    pub(super) favicon: Option<ChannelSender<FaviconProxyEnvelope>>,
+    pub(super) map_tile: Option<ChannelSender<MapTileProxyEnvelope>>,
     pub(super) simulator_frames: SimulatorFramePool,
     pub(super) waker: PageWaker,
-}
-
-impl PageEmbedder {
-    pub(super) fn embed(&self, entity: Entity, url: &str, generation: u64) -> Embedding {
-        let page_url = Rc::new(RefCell::new(url.to_string()));
-        let navigation_revision = Rc::new(Cell::new(1));
-        let ipc_epoch = Rc::new(Cell::new(1));
-        let lifecycle_rev = navigation_revision.clone();
-        let lifecycle_epoch = ipc_epoch.clone();
-        let lifecycle_sender = self.lifecycle.clone();
-        let lifecycle_waker = self.waker.clone();
-        Embedding {
-            outbox: Outbox::from(PageOutbox {
-                bin_ipc: self.bin_ipc.clone(),
-                webview: entity,
-                generation,
-                page_url: page_url.clone(),
-                navigation_revision: navigation_revision.clone(),
-                ipc_epoch: ipc_epoch.clone(),
-                metadata: self.metadata.clone(),
-                console: self.console.clone(),
-                waker: self.waker.clone(),
-            }),
-            assets: Assets::from(PageAssets {
-                requester: self.requester.clone(),
-                embedded_config: self.embedded_config.clone(),
-                favicon: self.favicon.clone(),
-                map_tile: self.map_tile.clone(),
-                waker: self.waker.clone(),
-                page_url,
-                simulator_frames: SimulatorFrameProxy::new(self.simulator_frames.clone()),
-            }),
-            waker: self.waker.for_entity(entity).task,
-            lifecycle: LifecycleSink::new(move |update| {
-                let clock = Clock::real();
-                let _ = lifecycle_sender.0.send(PageLifecycleEnvelope {
-                    at: clock.now(),
-                    webview: entity,
-                    generation,
-                    navigation_revision: lifecycle_rev.get(),
-                    ipc_epoch: lifecycle_epoch.get(),
-                    update,
-                });
-                lifecycle_waker.wake();
-            }),
-            navigation_revision,
-            ipc_epoch,
-        }
-    }
 }
 
 #[derive(Clone)]
 pub(super) struct PageWaker {
     state: Arc<PageWake>,
-    task: std::task::Waker,
+    pub(super) task: Waker,
 }
 
 struct PageWake {
@@ -114,60 +68,54 @@ struct PageWake {
     dirty: Option<Entity>,
 }
 
-impl PageWaker {
-    #[cfg(test)]
-    pub(super) fn from_proxy(proxy: Option<&EventLoopProxyWrapper>) -> Self {
-        Self::from_parts(proxy, None)
-    }
-
-    pub(super) fn from_parts(
-        proxy: Option<&EventLoopProxyWrapper>,
-        dirty_renders: Option<&PageRenderDirtySender>,
-    ) -> Self {
-        Self::new(
-            proxy.map(|proxy| (*proxy).clone()),
-            dirty_renders.map(|dirty| dirty.sender.clone()),
-            dirty_renders
-                .map(|dirty| Arc::clone(&dirty.wake_pending))
-                .unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
-            None,
-        )
-    }
-
-    pub(super) fn for_entity(&self, entity: Entity) -> Self {
-        Self::new(
-            self.state.proxy.clone(),
-            self.state.dirty_tx.clone(),
-            Arc::clone(&self.state.wake_pending),
-            Some(entity),
-        )
-    }
-
-    fn new(
-        proxy: Option<EventLoopProxy<WinitUserEvent>>,
-        dirty_tx: Option<ChannelSender<Entity>>,
-        wake_pending: Arc<AtomicBool>,
-        dirty: Option<Entity>,
+impl
+    From<(
+        Option<&EventLoopProxyWrapper>,
+        Option<&PageRenderDirtySender>,
+    )> for PageWaker
+{
+    fn from(
+        (proxy, dirty_renders): (
+            Option<&EventLoopProxyWrapper>,
+            Option<&PageRenderDirtySender>,
+        ),
     ) -> Self {
         let state = Arc::new(PageWake {
-            proxy,
-            dirty_tx,
-            wake_pending,
-            dirty,
+            proxy: proxy.map(|proxy| (*proxy).clone()),
+            dirty_tx: dirty_renders.map(|dirty| dirty.sender.clone()),
+            wake_pending: dirty_renders
+                .map(|dirty| Arc::clone(&dirty.wake_pending))
+                .unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
+            dirty: None,
         });
         Self {
-            task: std::task::Waker::from(state.clone()),
+            task: Waker::from(state.clone()),
             state,
         }
     }
+}
 
-    pub(super) fn wake(&self) {
-        self.state.wake();
+impl From<(&PageWaker, Entity)> for PageWaker {
+    fn from((waker, entity): (&PageWaker, Entity)) -> Self {
+        let state = Arc::new(PageWake {
+            proxy: waker.state.proxy.clone(),
+            dirty_tx: waker.state.dirty_tx.clone(),
+            wake_pending: Arc::clone(&waker.state.wake_pending),
+            dirty: Some(entity),
+        });
+        Self {
+            task: Waker::from(state.clone()),
+            state,
+        }
     }
 }
 
-impl PageWake {
-    fn wake(&self) {
+impl Wake for PageWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
         if let (Some(entity), Some(dirty_tx)) = (self.dirty, self.dirty_tx.as_ref()) {
             let _ = dirty_tx.send(entity);
         }
@@ -181,16 +129,6 @@ impl PageWake {
     }
 }
 
-impl std::task::Wake for PageWake {
-    fn wake(self: Arc<Self>) {
-        PageWake::wake(self.as_ref());
-    }
-
-    fn wake_by_ref(self: &Arc<Self>) {
-        PageWake::wake(self.as_ref());
-    }
-}
-
 pub(super) struct PageOutbox {
     pub(super) bin_ipc: ChannelSender<BinIpcEventRaw>,
     pub(super) webview: Entity,
@@ -201,6 +139,40 @@ pub(super) struct PageOutbox {
     pub(super) metadata: PageMetadataSender,
     pub(super) console: PageConsoleSender,
     pub(super) waker: PageWaker,
+}
+
+impl
+    From<(
+        &PageEmbedder,
+        Entity,
+        u64,
+        Rc<RefCell<String>>,
+        Rc<Cell<u64>>,
+        Rc<Cell<u64>>,
+    )> for PageOutbox
+{
+    fn from(
+        (embedder, webview, generation, page_url, navigation_revision, ipc_epoch): (
+            &PageEmbedder,
+            Entity,
+            u64,
+            Rc<RefCell<String>>,
+            Rc<Cell<u64>>,
+            Rc<Cell<u64>>,
+        ),
+    ) -> Self {
+        Self {
+            bin_ipc: embedder.bin_ipc.clone(),
+            webview,
+            generation,
+            page_url,
+            navigation_revision,
+            ipc_epoch,
+            metadata: embedder.metadata.clone(),
+            console: embedder.console.clone(),
+            waker: embedder.waker.clone(),
+        }
+    }
 }
 
 impl From<PageOutbox> for Outbox {
@@ -235,7 +207,7 @@ impl From<PageOutbox> for Outbox {
                 })
                 .map_err(|_| EventListenerError::Unsupported);
             if result.is_ok() {
-                send_waker.wake();
+                send_waker.task.wake_by_ref();
             }
             result
         })
@@ -252,7 +224,7 @@ impl From<PageOutbox> for Outbox {
                 title: Some(title.to_string()),
                 favicon: None,
             });
-            title_waker.wake();
+            title_waker.task.wake_by_ref();
         })
         .with_favicon(move |url| {
             let _ = favicon_metadata.0.send(PageMetadataUpdate {
@@ -264,7 +236,7 @@ impl From<PageOutbox> for Outbox {
                 title: None,
                 favicon: Some(url.to_string()),
             });
-            favicon_waker.wake();
+            favicon_waker.task.wake_by_ref();
         })
         .with_console(move |level, text| {
             let mapped = if level == "reject" { "error" } else { level };
@@ -277,124 +249,153 @@ impl From<PageOutbox> for Outbox {
     }
 }
 
-struct PageAssets {
+pub(super) struct PageAssets {
     requester: SchemeRequestSender,
     embedded_config: EmbeddedPageEnvConfig,
-    favicon: Option<FaviconProxySender>,
-    map_tile: Option<MapTileProxySender>,
+    favicon: Option<ChannelSender<FaviconProxyEnvelope>>,
+    map_tile: Option<ChannelSender<MapTileProxyEnvelope>>,
     waker: PageWaker,
     page_url: Rc<RefCell<String>>,
     simulator_frames: SimulatorFrameProxy,
 }
 
-impl PageAssets {
-    fn forward_response(rx: ChannelReceiver<SchemeResponse>, reply: AssetReply, label: &str) {
-        let label = label.to_string();
-        bevy_tasks::IoTaskPool::get()
-            .spawn(async move {
-                match rx.recv().await {
-                    Some(response) => reply.respond(
-                        response.status_code as u16,
-                        &response.mime_type,
-                        response.data,
-                    ),
-                    None => {
-                        error!("browser_platform: {label} responder dropped");
-                        reply.fail("responder dropped");
-                    }
-                }
-            })
-            .detach();
-    }
-
-    fn fetch_scheme_asset(&self, url: &str, reply: AssetReply) {
-        let uri = asset_load_path_from_request_url_with(url, &self.embedded_config);
-        if uri.is_empty() {
-            error!("browser_platform: vmux:// url maps to no asset path, url={url}");
-            reply.fail("no asset path for url");
-            return;
+impl From<(&PageEmbedder, Rc<RefCell<String>>)> for PageAssets {
+    fn from((embedder, page_url): (&PageEmbedder, Rc<RefCell<String>>)) -> Self {
+        Self {
+            requester: embedder.requester.clone(),
+            embedded_config: embedder.embedded_config.clone(),
+            favicon: embedder.favicon.clone(),
+            map_tile: embedder.map_tile.clone(),
+            waker: embedder.waker.clone(),
+            page_url,
+            simulator_frames: SimulatorFrameProxy::from(embedder.simulator_frames.clone()),
         }
-        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
-        if self
-            .requester
-            .send(SchemeRequest {
-                uri: uri.clone(),
-                url: url.to_string(),
-                responser: Responser(tx),
-            })
-            .is_err()
-        {
-            error!("browser_platform: vmux:// request channel closed, uri={uri}");
-            reply.fail("request channel closed");
-            return;
-        }
-        self.waker.wake();
-        Self::forward_response(rx.0, reply, &format!("vmux:// uri={uri}"));
     }
 }
 
 impl From<PageAssets> for Assets {
     fn from(assets: PageAssets) -> Self {
         Self::new(move |url, reply| {
-            match FaviconProxyEnvelope::parse(url) {
-                Ok(Some(request)) => {
-                    if let Some(sender) = &assets.favicon {
-                        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
-                        FaviconProxyEnvelope {
-                            request,
-                            responser: Responser(tx),
+            let forward = |rx: ChannelReceiver<SchemeResponse>, reply: AssetReply| {
+                bevy_tasks::IoTaskPool::get()
+                    .spawn(async move {
+                        match rx.recv().await {
+                            Some(r) => reply.respond(r.status_code as u16, &r.mime_type, r.data),
+                            None => reply.fail("responder dropped"),
                         }
-                        .enqueue(sender);
-                        assets.waker.wake();
-                        PageAssets::forward_response(rx.0, reply, "favicon proxy");
-                    } else {
-                        reply.fail("favicon proxy unavailable");
+                    })
+                    .detach();
+            };
+            match FaviconProxyRequest::try_from(url) {
+                Ok(request) => {
+                    let Some(sender) = &assets.favicon else {
+                        return reply.fail("favicon proxy unavailable");
+                    };
+                    let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
+                    if let Err(err) = sender.send(FaviconProxyEnvelope {
+                        request,
+                        responser: Responser(tx),
+                    }) {
+                        let _ = err.into_inner().responser.0.send(SchemeResponse {
+                            mime_type: "text/plain".into(),
+                            status_code: 404,
+                            data: Vec::new(),
+                        });
                     }
-                    return;
+                    assets.waker.task.wake_by_ref();
+                    return forward(rx.0, reply);
                 }
-                Ok(None) => {}
-                Err(error) => {
-                    error!("favicon proxy asset rejected url={url}: {error}");
-                    reply.fail(error);
-                    return;
-                }
+                Err(Some(error)) => return reply.fail(error),
+                Err(None) => {}
             }
-            match MapTileProxyEnvelope::parse(url) {
-                Ok(Some(request)) => {
-                    if let Some(sender) = &assets.map_tile {
-                        let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
-                        MapTileProxyEnvelope {
-                            request,
-                            responser: Responser(tx),
-                        }
-                        .enqueue(sender);
-                        assets.waker.wake();
-                        PageAssets::forward_response(rx.0, reply, "map tile proxy");
-                    } else {
-                        reply.fail("map tile proxy unavailable");
+            match MapTileRequest::try_from(url) {
+                Ok(request) => {
+                    let Some(sender) = &assets.map_tile else {
+                        return reply.fail("map tile proxy unavailable");
+                    };
+                    let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
+                    if let Err(err) = sender.send(MapTileProxyEnvelope {
+                        request,
+                        responser: Responser(tx),
+                    }) {
+                        let _ = err.into_inner().responser.0.send(SchemeResponse {
+                            mime_type: "image/png".into(),
+                            status_code: 200,
+                            data: TRANSPARENT_PNG.to_vec(),
+                        });
                     }
-                    return;
+                    assets.waker.task.wake_by_ref();
+                    return forward(rx.0, reply);
                 }
-                Ok(None) => {}
-                Err(error) => {
-                    error!("map tile asset rejected url={url}: {error}");
-                    reply.fail(error);
-                    return;
-                }
+                Err(Some(error)) => return reply.fail(error),
+                Err(None) => {}
             }
-            match SimulatorFrameRequest::parse(url, &assets.page_url.borrow()) {
-                Ok(Some(request)) => {
-                    assets.simulator_frames.fetch(request, reply);
+            match SimulatorFrameRequest::try_from((url, assets.page_url.borrow().as_str())) {
+                Ok(request) => {
+                    let _ = SimulatorReplyGuard::from((&assets.simulator_frames, request, reply));
                     return;
                 }
-                Ok(None) => {}
-                Err(error) => {
-                    error!("simulator frame asset rejected url={url}: {error}");
-                    reply.fail(error);
-                    return;
-                }
+                Err(Some(error)) => return reply.fail(error),
+                Err(None) => {}
             }
-            assets.fetch_scheme_asset(url, reply);
+            let uri = asset_load_path_from_request_url_with(url, &assets.embedded_config);
+            if uri.is_empty() {
+                error!("browser_platform: vmux:// url maps to no asset path, url={url}");
+                return reply.fail("no asset path for url");
+            }
+            let (tx, rx) = ChannelSender::<SchemeResponse>::bounded(1);
+            if assets
+                .requester
+                .send(SchemeRequest {
+                    uri: uri.clone(),
+                    url: url.to_string(),
+                    responser: Responser(tx),
+                })
+                .is_err()
+            {
+                error!("browser_platform: vmux:// request channel closed, uri={uri}");
+                return reply.fail("request channel closed");
+            }
+            assets.waker.task.wake_by_ref();
+            forward(rx.0, reply);
+        })
+    }
+}
+
+pub(super) struct BuiltEmbedding(pub(super) Embedding);
+
+impl From<(&PageEmbedder, Entity, u64, String)> for BuiltEmbedding {
+    fn from((embedder, entity, generation, url): (&PageEmbedder, Entity, u64, String)) -> Self {
+        let page_url = Rc::new(RefCell::new(url));
+        let navigation_revision = Rc::new(Cell::new(1));
+        let ipc_epoch = Rc::new(Cell::new(1));
+        let (lifecycle_rev, lifecycle_epoch) = (navigation_revision.clone(), ipc_epoch.clone());
+        let (lifecycle_sender, lifecycle_waker) =
+            (embedder.lifecycle.clone(), embedder.waker.clone());
+        Self(Embedding {
+            outbox: Outbox::from(PageOutbox::from((
+                embedder,
+                entity,
+                generation,
+                page_url.clone(),
+                navigation_revision.clone(),
+                ipc_epoch.clone(),
+            ))),
+            assets: Assets::from(PageAssets::from((embedder, page_url))),
+            waker: PageWaker::from((&embedder.waker, entity)).task,
+            lifecycle: LifecycleSink::new(move |update| {
+                let _ = lifecycle_sender.0.send(PageLifecycleEnvelope {
+                    at: Clock::real().now(),
+                    webview: entity,
+                    generation,
+                    navigation_revision: lifecycle_rev.get(),
+                    ipc_epoch: lifecycle_epoch.get(),
+                    update,
+                });
+                lifecycle_waker.task.wake_by_ref();
+            }),
+            navigation_revision,
+            ipc_epoch,
         })
     }
 }

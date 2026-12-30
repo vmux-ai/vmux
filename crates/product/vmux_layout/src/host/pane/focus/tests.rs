@@ -603,7 +603,7 @@ fn click_bypasses_control_hover_lock_and_cooldown() {
         .app
         .world_mut()
         .entity_mut(fixture.right)
-        .insert(PaneHoverCooldown::start());
+        .insert(PaneHoverCooldown::default());
     fixture.pointer(Vec2::new(400.0, 225.0), true);
     fixture.app.update();
     assert_eq!(fixture.focused().stack, Some(fixture.left_stack));

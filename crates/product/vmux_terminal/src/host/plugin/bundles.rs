@@ -152,8 +152,8 @@ pub struct ReattachedTerminalBundle {
     visibility: Visibility,
 }
 
-impl ReattachedTerminalBundle {
-    pub fn new(process_id: ProcessId) -> Self {
+impl From<ProcessId> for ReattachedTerminalBundle {
+    fn from(process_id: ProcessId) -> Self {
         Self {
             terminal: Terminal,
             browser: Browser,

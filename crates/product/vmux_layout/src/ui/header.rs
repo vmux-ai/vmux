@@ -29,8 +29,8 @@ mod tab;
 
 #[component]
 pub(crate) fn HeaderView() -> Element {
-    let layout = LayoutUi::current();
-    let order = layout.use_selector(|ui| {
+    let layout = use_context::<LayoutUi>();
+    let order = layout.binding.use_selector(|ui| {
         ui.tab_strip
             .as_ref()
             .map(|strip| strip.order.clone())
@@ -44,7 +44,8 @@ pub(crate) fn HeaderView() -> Element {
     {
         let _ = bool::from(Movement("layout-tab-strip"));
     }
-    let geometry: Memo<Option<crate::event::LayoutGeometry>> = layout.use_selector(|ui| ui.layout);
+    let geometry: Memo<Option<crate::event::LayoutGeometry>> =
+        layout.binding.use_selector(|ui| ui.layout);
     let Some(state) = geometry() else {
         return rsx! {};
     };
@@ -94,8 +95,8 @@ pub(crate) fn HeaderView() -> Element {
 
 #[component]
 fn HeaderContent() -> Element {
-    let layout = LayoutUi::current();
-    let header = layout.use_selector(|ui| {
+    let layout = use_context::<LayoutUi>();
+    let header = layout.binding.use_selector(|ui| {
         (
             ui.stacks.clone(),
             ui.tab_strip.clone(),
@@ -105,12 +106,12 @@ fn HeaderContent() -> Element {
             ui.active_session.clone(),
         )
     });
-    let url_bar_hidden = layout.use_selector(|ui| {
+    let url_bar_hidden = layout.binding.use_selector(|ui| {
         ui.layout
             .is_some_and(|geometry| geometry.url_bar_hidden && !geometry.header_peek)
     })();
     let (stacks_state, tab_strip, header, extensions, remote, active_session) = header();
-    let active_loading = layout.use_selector(|state| {
+    let active_loading = layout.binding.use_selector(|state| {
         state
             .side_sheet
             .as_ref()
@@ -156,8 +157,10 @@ fn HeaderContent() -> Element {
     let extensions = extensions.extensions;
     let stacks_error = (layout.binding.error)();
     let tabs_error = stacks_error.clone();
-    let tab_order = layout.use_selector(|ui| ui.tab_strip.clone().unwrap_or_default().order);
-    let tab_active = layout.use_selector(|ui| {
+    let tab_order = layout
+        .binding
+        .use_selector(|ui| ui.tab_strip.clone().unwrap_or_default().order);
+    let tab_active = layout.binding.use_selector(|ui| {
         ui.tab_strip.as_ref().and_then(|strip| {
             strip
                 .tabs
@@ -370,8 +373,8 @@ fn HeaderContent() -> Element {
 
 #[component]
 fn CompactStacks() -> Element {
-    let layout = LayoutUi::current();
-    let state = layout.use_selector(|ui| {
+    let layout = use_context::<LayoutUi>();
+    let state = layout.binding.use_selector(|ui| {
         (
             ui.layout,
             ui.side_sheet

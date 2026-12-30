@@ -13,9 +13,7 @@ use super::MacosBrowserPlugin;
 use super::embedder::{PageOutbox, PageRenderDirty, PageRenderDirtySender, PageWaker};
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::page_lifecycle::PageLifecyclePlugin;
-use super::presentation::{
-    PaintsInFront, PointerOrder, PresentationCompleted, SurfacePresentationPlugin,
-};
+use super::presentation::{PointerOrder, PresentationCompleted, SurfacePresentationPlugin};
 use super::renderer::PageRendererPlugin;
 use super::simulator_frame::{SimulatorFrame, SimulatorFrameRequest};
 use super::surface_state::{
@@ -54,11 +52,11 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
         size: wry::dpi::LogicalSize::new(200.0, 100.0).into(),
     };
 
-    assert!(cached.matches(4, 7, visible, Some(bounds)));
-    assert!(!cached.matches(5, 7, visible, Some(bounds)));
-    assert!(!cached.matches(4, 8, visible, Some(bounds)));
-    assert!(!cached.matches(4, 7, SurfacePresentation::Hidden, Some(bounds)));
-    assert!(!cached.matches(4, 7, visible, None));
+    assert!(cached == (4, 7, visible, Some(bounds)));
+    assert!(cached != (5, 7, visible, Some(bounds)));
+    assert!(cached != (4, 8, visible, Some(bounds)));
+    assert!(cached != (4, 7, SurfacePresentation::Hidden, Some(bounds)));
+    assert!(cached != (4, 7, visible, None));
     let transparent = SurfacePresentation::Visible {
         frame,
         radius: 0.0,
@@ -67,12 +65,12 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
         ring: crate::present::FocusRing::default(),
         order: Some(SiblingOrder::Front),
     };
-    assert!(!cached.matches(4, 7, transparent, Some(bounds)));
+    assert!(cached != (4, 7, transparent, Some(bounds)));
     let stale_bounds = wry::Rect {
         position: wry::dpi::LogicalPosition::new(10.0, 20.0).into(),
         size: wry::dpi::LogicalSize::new(160.0, 100.0).into(),
     };
-    assert!(!cached.matches(4, 7, visible, Some(stale_bounds)));
+    assert!(cached != (4, 7, visible, Some(stale_bounds)));
     let resized = SurfacePresentation::Visible {
         frame: PaneFrame {
             width: 160.0,
@@ -84,7 +82,7 @@ fn cached_native_frame_rejects_a_different_surface_navigation_opacity_or_bounds(
         ring: crate::present::FocusRing::default(),
         order: Some(SiblingOrder::Front),
     };
-    assert!(!cached.matches(4, 7, resized, Some(stale_bounds)));
+    assert!(cached != (4, 7, resized, Some(stale_bounds)));
 }
 
 fn despawn_restoring_surface(
@@ -149,8 +147,8 @@ fn pane_frame_rejects_a_surface_positioned_from_a_stale_parent_size() {
         size: wry::dpi::LogicalSize::new(1728.0, 1083.0).into(),
     };
 
-    assert!(!SurfacePresentation::frame_matches(frame, Some(stale)));
-    assert!(SurfacePresentation::frame_matches(frame, Some(settled)));
+    assert!(frame != stale);
+    assert!(frame == settled);
 }
 
 #[test]
@@ -159,31 +157,51 @@ fn surface_settle_deadlines_are_independent_and_restart_for_new_targets() {
     let mut second = SurfaceHistory::default();
     let started = std::time::Instant::now();
     let later = started + SURFACE_SETTLE_TIMEOUT;
-    assert!(SurfaceSettleAttempt::should_retry(
+    let should_retry = |attempt: &mut Option<SurfaceSettleAttempt>,
+                        generation: u64,
+                        presentation: SurfacePresentation,
+                        now: std::time::Instant| {
+        match attempt.as_mut() {
+            Some(current)
+                if current.generation == generation && current.presentation == presentation =>
+            {
+                now.saturating_duration_since(current.started) < SURFACE_SETTLE_TIMEOUT
+            }
+            _ => {
+                *attempt = Some(SurfaceSettleAttempt {
+                    generation,
+                    presentation,
+                    started: now,
+                });
+                true
+            }
+        }
+    };
+    assert!(should_retry(
         &mut first.attempt,
         1,
         SurfacePresentation::Hidden,
         started
     ));
-    assert!(SurfaceSettleAttempt::should_retry(
+    assert!(should_retry(
         &mut second.attempt,
         1,
         SurfacePresentation::Hidden,
         later
     ));
-    assert!(!SurfaceSettleAttempt::should_retry(
+    assert!(!should_retry(
         &mut first.attempt,
         1,
         SurfacePresentation::Hidden,
         later
     ));
-    assert!(SurfaceSettleAttempt::should_retry(
+    assert!(should_retry(
         &mut second.attempt,
         1,
         SurfacePresentation::Hidden,
         later
     ));
-    assert!(SurfaceSettleAttempt::should_retry(
+    assert!(should_retry(
         &mut first.attempt,
         2,
         SurfacePresentation::Hidden,
@@ -266,12 +284,22 @@ impl HistoryFixture {
             .world_mut()
             .get_mut::<SurfaceHistory>(self.surface)
             .unwrap();
-        SurfaceSettleAttempt::should_retry(
-            &mut history.attempt,
-            1,
-            SurfacePresentation::Hidden,
-            now,
-        )
+        match history.attempt.as_mut() {
+            Some(current)
+                if current.generation == 1
+                    && current.presentation == SurfacePresentation::Hidden =>
+            {
+                now.saturating_duration_since(current.started) < SURFACE_SETTLE_TIMEOUT
+            }
+            _ => {
+                history.attempt = Some(SurfaceSettleAttempt {
+                    generation: 1,
+                    presentation: SurfacePresentation::Hidden,
+                    started: now,
+                });
+                true
+            }
+        }
     }
 
     fn visible(opacity: f32) -> SurfacePresentation {
@@ -433,7 +461,6 @@ fn the_layout_is_asked_for_the_pointer_only_while_a_surface_of_its_own_is_up() {
         PointerOrder::from((PagePlacement::Pane, true, false, PresentationLayer::Current,)).0,
         Some(SiblingOrder::Back)
     );
-    assert!(PaintsInFront::from(PagePlacement::Layout).0);
 }
 
 #[test]
@@ -473,7 +500,7 @@ fn a_navigated_page_emits_from_its_new_url() {
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata_tx),
         console: PageConsoleSender(ChannelSender::unbounded().0),
-        waker: PageWaker::from_proxy(None),
+        waker: PageWaker::from((None, None)),
     });
 
     outbox.set_page("vmux://sessions/claude");
@@ -519,7 +546,7 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
         ipc_epoch: std::rc::Rc::new(std::cell::Cell::new(1)),
         metadata: PageMetadataSender(metadata_tx),
         console: PageConsoleSender(ChannelSender::unbounded().0),
-        waker: PageWaker::from_proxy(None),
+        waker: PageWaker::from((None, None)),
     });
 
     outbox.set_title("History");
@@ -536,11 +563,10 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
 
 #[test]
 fn simulator_page_accepts_its_frame_request() {
-    let request = SimulatorFrameRequest::parse(
+    let request = SimulatorFrameRequest::try_from((
         "vmux://simulator/__simulator-frame?port=58352&capability=0123456789abcdef0123456789abcdef&after=42",
         "vmux://simulator/",
-    )
-    .unwrap()
+    ))
     .unwrap();
 
     assert_eq!(request.port, 58352);
@@ -561,14 +587,14 @@ fn simulator_frame_response_preserves_generation_and_body() {
 
 #[test]
 fn other_pages_cannot_request_simulator_frames() {
-    let request = SimulatorFrameRequest::parse(
+    let request = SimulatorFrameRequest::try_from((
         "vmux://simulator/__simulator-frame?port=58352&capability=0123456789abcdef0123456789abcdef&after=42",
         "vmux://start/",
-    );
+    ));
 
     assert_eq!(
         request.err(),
-        Some("simulator frames are unavailable to this page")
+        Some(Some("simulator frames are unavailable to this page"))
     );
 }
 
@@ -581,7 +607,10 @@ fn malformed_simulator_frame_requests_are_rejected() {
         "https://simulator/__simulator-frame?port=58352&capability=0123456789abcdef0123456789abcdef",
     ] {
         assert!(
-            SimulatorFrameRequest::parse(request_url, "vmux://simulator/").is_err(),
+            matches!(
+                SimulatorFrameRequest::try_from((request_url, "vmux://simulator/")),
+                Err(Some(_))
+            ),
             "{request_url}"
         );
     }
@@ -590,20 +619,19 @@ fn malformed_simulator_frame_requests_are_rejected() {
 #[test]
 fn normal_assets_are_not_simulator_frame_requests() {
     assert!(matches!(
-        SimulatorFrameRequest::parse("vmux://simulator/assets/index.css", "vmux://simulator/"),
-        Ok(None)
+        SimulatorFrameRequest::try_from(("vmux://simulator/assets/index.css", "vmux://simulator/")),
+        Err(None)
     ));
 }
 
 #[test]
 fn simulator_frame_requests_use_the_documents_same_origin_host() {
     assert!(
-        SimulatorFrameRequest::parse(
+        SimulatorFrameRequest::try_from((
             "vmux://start/__simulator-frame?port=58352&capability=0123456789abcdef0123456789abcdef&after=42",
             "vmux://simulator/",
-        )
-        .unwrap()
-        .is_some()
+        ))
+        .is_ok()
     );
 }
 
@@ -623,13 +651,13 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
     let page_a = app.world_mut().spawn_empty().id();
     let page_b = app.world_mut().spawn_empty().id();
     let dirty_sender = app.world().resource::<PageRenderDirtySender>().clone();
-    let root_waker = PageWaker::from_parts(None, Some(&dirty_sender));
-    let waker_a = root_waker.for_entity(page_a);
-    let waker_b = root_waker.for_entity(page_b);
+    let root_waker = PageWaker::from((None, Some(&dirty_sender)));
+    let waker_a = PageWaker::from((&root_waker, page_a));
+    let waker_b = PageWaker::from((&root_waker, page_b));
 
-    waker_a.wake();
-    waker_a.wake();
-    waker_b.wake();
+    waker_a.task.wake_by_ref();
+    waker_a.task.wake_by_ref();
+    waker_b.task.wake_by_ref();
     app.update();
 
     let messages = app

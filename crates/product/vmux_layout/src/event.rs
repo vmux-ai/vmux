@@ -83,8 +83,8 @@ pub struct AddressParts {
     pub rest: String,
 }
 
-impl AddressParts {
-    pub fn web(url: &str, title: &str) -> Self {
+impl From<(&str, &str)> for AddressParts {
+    fn from((url, title): (&str, &str)) -> Self {
         let host = url
             .trim()
             .strip_prefix("https://")
@@ -110,8 +110,10 @@ impl AddressParts {
             rest: title.into(),
         }
     }
+}
 
-    pub fn internal(url: &str) -> Self {
+impl From<&str> for AddressParts {
+    fn from(url: &str) -> Self {
         let url = url.trim_end_matches('/');
         let decoded = percent_encoding::percent_decode_str(url).decode_utf8_lossy();
         Self {
@@ -119,8 +121,10 @@ impl AddressParts {
             rest: decoded.into(),
         }
     }
+}
 
-    pub fn in_repo(path: &Path, root: &Path, name: &str, branch: &str) -> Self {
+impl From<(&Path, &Path, &str, &str)> for AddressParts {
+    fn from((path, root, name, branch): (&Path, &Path, &str, &str)) -> Self {
         let Ok(rest) = path.strip_prefix(root) else {
             return Self {
                 origin: String::new(),
@@ -136,8 +140,10 @@ impl AddressParts {
             rest: rest.to_string_lossy().into(),
         }
     }
+}
 
-    pub fn on_disk(path: &Path, home: &Path) -> Self {
+impl From<(&Path, &Path)> for AddressParts {
+    fn from((path, home): (&Path, &Path)) -> Self {
         match path.strip_prefix(home) {
             Ok(rest) => Self {
                 origin: "~".into(),

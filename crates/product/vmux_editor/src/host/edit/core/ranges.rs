@@ -96,7 +96,7 @@ impl From<(&TextBuffer, &Carets, ExRange)> for ResolvedExRange {
             }
             ExRange::WholeFile => 0..CharLen::from(&buffer.rope).0,
             ExRange::Selection => {
-                LinewiseRange::from((buffer, PrimarySelection::from(carets).0.range())).0
+                LinewiseRange::from((buffer, Range::from(PrimarySelection::from(carets).0))).0
             }
             ExRange::Lines(first, last) => {
                 let total = LineCount::from(&buffer.rope).0.saturating_sub(1);
@@ -162,7 +162,7 @@ impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for EditOutcome {
 impl From<(&mut EditCoreItem<'_, '_>, BufferShape)> for DocumentReshaped {
     fn from((core, to): (&mut EditCoreItem<'_, '_>, BufferShape)) -> Self {
         let source: String = RopeChars::from(&core.buffer.rope).collect();
-        let from = BufferShape::detect(&core.buffer.rope).indent;
+        let from = BufferShape::from(&core.buffer.rope).indent;
         let out = ReindentedText::from((&to, from, source.as_str())).0;
         if out == source {
             return Self(false);

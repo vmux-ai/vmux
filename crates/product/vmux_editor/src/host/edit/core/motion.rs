@@ -120,13 +120,14 @@ impl From<(&mut EditCoreItem<'_, '_>, Motion)> for CaretMoved {
         let collapse_selection = !matches!(
             core.mode.value,
             EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
-        ) && !selection.is_empty();
+        ) && selection.anchor != selection.head;
         let h = if collapse_selection {
             let slot = CaretMemoryIndex::from(&mut *core.carets).0;
             core.carets.memory[slot].preferred_vertical_col = None;
+            let range = Range::from(selection);
             match Option::<bool>::from(m) {
-                Some(true) => selection.range().start,
-                Some(false) => selection.range().end,
+                Some(true) => range.start,
+                Some(false) => range.end,
                 None => {
                     let view = EditCoreReadOnlyItem::from(&*core);
                     MotionStep::from((&view, selection.head, m)).0

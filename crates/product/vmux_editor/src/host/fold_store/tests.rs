@@ -73,19 +73,23 @@ impl Fixture {
             .spawn((Root(root), ActiveProfile(Profile::current())));
         let mut views = Vec::new();
         for _ in 0..2 {
-            let core = Document::new(
+            let core = Document::from((
                 path.clone(),
                 "Rust".into(),
                 "first:\n  one\nsecond:\n  two\n",
                 EditMode::Normal,
-            );
+            ));
             let mut folds = FoldState::default();
             let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
             views.push(
                 app.world_mut()
                     .spawn((
                         FileView { path: path.clone() },
-                        EditorBundle::new(core, HighlightCache::plain(&path), folds),
+                        EditorBundle::from((
+                            core,
+                            HighlightCache::from((path.as_path(), true, true)),
+                            folds,
+                        )),
                     ))
                     .id(),
             );
@@ -266,19 +270,23 @@ fn reloading_the_same_file_projects_its_durable_folds_into_the_new_editor() {
         .unwrap()
         .path
         .clone();
-    let core = Document::new(
+    let core = Document::from((
         path.clone(),
         "Rust".into(),
         "first:\n  one\nsecond:\n  two\n",
         EditMode::Normal,
-    );
+    ));
     let mut folds = FoldState::default();
     let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
     let source = fixture
         .app
         .world_mut()
         .spawn((
-            EditorBundle::new(core, HighlightCache::plain(&path), folds),
+            EditorBundle::from((
+                core,
+                HighlightCache::from((path.as_path(), true, true)),
+                folds,
+            )),
             ChildOf(entity),
         ))
         .id();

@@ -199,7 +199,7 @@ fn respond<E>(
     if !OriginCurrent::from((
         &origin,
         view.path.as_path(),
-        editor.core.content_version(),
+        editor.core.revision.content,
         &lookup,
     ))
     .0
@@ -235,13 +235,15 @@ fn request_code_actions(
                 d.range.start.line <= request.to_line && d.range.end.line >= request.from_line
             })
             .collect();
-        let end_col =
-            LspLine::from_rope(&row.editor.core.buffer.rope, request.to_line).utf16_col(u32::MAX);
+        let end_col = LspLine::from((&row.editor.core.buffer.rope, request.to_line))
+            .as_ref()
+            .encode_utf16()
+            .count() as u32;
         let buffers = CapturedBuffers::from((core.server, &views, &documents)).0;
         if let Some(pending) = BuiltLspRequest::from(LspRequestInput {
             entity: request.entity,
             path: &request.path,
-            content_version: row.editor.core.content_version(),
+            content_version: row.editor.core.revision.content,
             synced: row.synced,
             unsent: row.unsent,
             lookup: &lookup,
@@ -258,7 +260,7 @@ fn request_code_actions(
         })
         .0
         {
-            commands.spawn(pending.bundle());
+            commands.queue(pending);
         }
     }
 }
@@ -275,7 +277,7 @@ fn cancel_requests(
                 request.target,
                 &request.stamp,
                 view.path.as_path(),
-                editor.core.content_version(),
+                editor.core.revision.content,
                 &lookup,
             ))
             .0
@@ -448,6 +450,6 @@ fn apply_semantic_tokens(
             continue;
         }
         edit.hl.semantic = SemanticHighlight::from(message.tokens.clone());
-        commands.trigger(ViewportRenderRequest::new(message.entity));
+        commands.trigger(ViewportRenderRequest::from(message.entity));
     }
 }

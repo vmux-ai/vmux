@@ -1,3 +1,4 @@
+use super::operator::{PendingTarget, RepeatedFind};
 use super::*;
 
 impl From<(PendingMark, char)> for EditCommand {
@@ -23,7 +24,7 @@ impl From<(&mut VimInput<'_>, bool, &str, &mut Vec<EditCommand>)> for MacroKeyHa
     fn from(
         (input, record, key, out): (&mut VimInput<'_>, bool, &str, &mut Vec<EditCommand>),
     ) -> Self {
-        let Some(reg) = VimInput::single_char(key) else {
+        let Some(reg) = key.chars().next().filter(|c| key.len() == c.len_utf8()) else {
             return Self;
         };
         if record {
@@ -41,7 +42,7 @@ impl From<(&mut VimInput<'_>, bool, &str, &mut Vec<EditCommand>)> for MacroKeyHa
         let Some(body) = input.parser.macros.get(&reg).cloned() else {
             return Self;
         };
-        let times = input.take_count();
+        let times = input.parser.count.take().unwrap_or(1);
         if input.parser.replaying {
             return Self;
         }
@@ -74,11 +75,11 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for NormalComma
     fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
         let key = k.key.as_str();
         if let Some((forward, till)) = input.parser.pending_find.take() {
-            out.extend(input.resolve_find(forward, till, key));
+            out.extend(RepeatedFind::from((input, forward, till, key)).0);
             return Self;
         }
         if let Some(pending) = input.parser.mark_pending.take() {
-            if let Some(name) = VimInput::single_char(key) {
+            if let Some(name) = key.chars().next().filter(|c| key.len() == c.len_utf8()) {
                 out.push(EditCommand::from((pending, name)));
             }
             return Self;
@@ -87,13 +88,12 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for NormalComma
             let _ = MacroKeyHandled::from((input, record, key, out));
             return Self;
         }
-        if let Some(commands) = input.normal_prefix(key) {
-            out.extend(commands);
+        if NormalCommands::try_from((&mut *input, key, &mut *out)).is_ok() {
             return Self;
         }
         if input.parser.g_pending {
             input.parser.g_pending = false;
-            out.extend(input.normal_g(key));
+            out.extend(PendingTarget::from((input, key)).0);
             return Self;
         }
         if input.parser.z_pending {
@@ -113,11 +113,11 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for NormalComma
             return Self;
         }
         if key == "r" && k.mods.ctrl {
-            out.extend(repeat_n(Redo, input.take_count()));
+            out.extend(repeat_n(Redo, input.parser.count.take().unwrap_or(1)));
             return Self;
         }
-        if let Some(m) = VimInput::motion_for(key) {
-            out.extend(repeat_n(Move(m), input.take_count()));
+        if let Ok(m) = Motion::try_from(key) {
+            out.extend(repeat_n(Move(m), input.parser.count.take().unwrap_or(1)));
             return Self;
         }
         if let Some((operator, op_key)) = match key {
@@ -129,7 +129,9 @@ impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for NormalComma
             "=" => Some((Operator::Indent, '=')),
             _ => None,
         } {
-            input.start_operator(operator, op_key);
+            input.parser.pending_op = Some(operator);
+            input.parser.pending_op_key = Some(op_key);
+            input.parser.op_count = input.parser.count.take();
             return Self;
         }
         let _ = NormalKeyCommands::from((input, key, out));

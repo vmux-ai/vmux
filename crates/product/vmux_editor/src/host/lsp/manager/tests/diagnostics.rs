@@ -411,7 +411,7 @@ fn parses_folding_ranges() {
 #[test]
 fn utf16_emoji_maps_to_char_index() {
     let lines = vec![DiagnosticFixture::fline(0, "😀ab")];
-    let line = LspLine::new("😀ab".to_string());
+    let line = LspLine::from("😀ab".to_string());
     assert_eq!(line.char_col(2), 1);
     assert_eq!(line.char_col(3), 2);
     let out =
@@ -470,7 +470,7 @@ fn drain_empties_outbox() {
 #[test]
 fn char_utf16_roundtrip_surrogate_pair() {
     let text = "a😀b";
-    let line = LspLine::new(text.to_string());
+    let line = LspLine::from(text.to_string());
     assert_eq!(line.utf16_col(0), 0);
     assert_eq!(line.utf16_col(1), 1);
     assert_eq!(line.utf16_col(2), 3);
@@ -518,18 +518,18 @@ fn diagnostics_map_through_editor() {
         ))
         .id();
 
-    let core = crate::edit::Document::new(
+    let core = crate::edit::Document::from((
         path.clone(),
         "Rust".into(),
         "fn a() {}\nlet x = 1;\n",
         EditMode::Insert,
-    );
-    let hl = HighlightCache::new(&path);
+    ));
+    let hl = HighlightCache::from(path.as_path());
     let entity = app
         .world_mut()
         .spawn((
             FileView { path: path.clone() },
-            EditorBundle::new(core, hl, crate::fold::FoldState::default()),
+            EditorBundle::from((core, hl, crate::fold::FoldState::default())),
             DocumentBinding::new(document),
             ServerBinding::new(server),
         ))

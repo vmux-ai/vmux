@@ -164,7 +164,11 @@ fn project(
             }
         }
         let revision = record.map(|(_, revision)| *revision);
-        if binding.initialized && binding.revision == revision && !editor.is_changed() {
+        let editor_changed = editor.core.buffer.is_changed()
+            || editor.core.carets.is_changed()
+            || editor.folds.is_changed()
+            || editor.cache.is_changed();
+        if binding.initialized && binding.revision == revision && !editor_changed {
             continue;
         }
         if dirty {
@@ -193,11 +197,11 @@ fn project(
         }
         editor.folds.collapsed = projected.iter().copied().collect();
         let _ = FoldReconciled::from(&mut *editor.folds);
-        editor.sync_fold_view();
+        let () = From::from(&mut editor);
         binding.projected = projected;
         binding.revision = revision;
         binding.initialized = true;
-        commands.trigger(ViewportRenderRequest::new(entity));
+        commands.trigger(ViewportRenderRequest::from(entity));
         commands.trigger(CursorRenderRequest::from(entity));
     }
 }

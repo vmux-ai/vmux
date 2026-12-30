@@ -1,5 +1,5 @@
 use super::process::VaultWake;
-use crate::storage::{LocalEntry, RonMap};
+use crate::storage::LocalEntry;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
@@ -253,7 +253,10 @@ impl PartialEq for RonValueMatch<'_> {
                         return false;
                     }
                     for (key, value) in left.iter() {
-                        let Some(other) = RonMap(right).get(key) else {
+                        let Some(other) = right
+                            .iter()
+                            .find_map(|(candidate, value)| (candidate == key).then_some(value))
+                        else {
                             return false;
                         };
                         stack.push((value, other));

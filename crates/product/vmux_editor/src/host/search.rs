@@ -351,7 +351,7 @@ fn start_project(
         return;
     };
     let key = SearchQueryKey {
-        root: DirectoryPath(&file.path).project_root(),
+        root: PathBuf::from(DirectoryPath(&file.path)),
         query: trigger.query.clone(),
         regex: trigger.regex,
         case_sensitive: trigger.case_sensitive,

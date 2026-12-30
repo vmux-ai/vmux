@@ -214,7 +214,7 @@ impl TryFrom<(&TextBuffer, &[lsp_types::TextEdit])> for LspEditedText {
     fn try_from(
         (buffer, edits): (&TextBuffer, &[lsp_types::TextEdit]),
     ) -> Result<Self, Self::Error> {
-        let preserve_crlf = BufferShape::detect(&buffer.rope).line_ending == FileLineEnding::Crlf;
+        let preserve_crlf = BufferShape::from(&buffer.rope).line_ending == FileLineEnding::Crlf;
         let mut ranges = Vec::with_capacity(edits.len());
         for edit in edits {
             let start = BufferOffset::from((buffer, edit.range.start)).0;

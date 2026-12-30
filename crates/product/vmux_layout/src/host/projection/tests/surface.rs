@@ -306,14 +306,14 @@ fn header_projection_contains_render_ready_team_rows() {
         name: "Codex".into(),
         ..Default::default()
     };
-    let state = HeaderState::from_projections(
+    let state = HeaderState::from((
         &StackNavigationState::default(),
         &BookmarkStateEvent::default(),
         &TeamUiState {
             members: vec![user.clone(), agent.clone()],
             ..Default::default()
         },
-    );
+    ));
 
     assert_eq!(state.user, Some(user));
     assert_eq!(state.agents, vec![agent]);

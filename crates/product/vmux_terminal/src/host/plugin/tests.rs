@@ -16,15 +16,17 @@ use super::input_codec::{BracketedPaste, KeyStrokeCodec};
 use crate::host::state::{CopyModeInputState, TerminalCopyMode, TerminalMode};
 
 fn map_key_with_state(input: &mut CopyModeInputState, key: &Key, ctrl: bool) -> Option<K> {
-    input
-        .map_keys(CopyModeKeyInput {
+    Vec::<K>::from(CopyModeBinding::State(
+        input,
+        CopyModeKeyInput {
             key,
             key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
-        })
-        .into_iter()
-        .next()
+        },
+    ))
+    .into_iter()
+    .next()
 }
 
 pub(super) fn process_id(byte: u8) -> ProcessId {
@@ -132,60 +134,60 @@ fn vim_visual_motion_keys_map_to_copy_mode_actions() {
     let mut copy_mode = TerminalCopyMode::default();
 
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("w".into()),
-            KeyCode::KeyW
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("w".into()), KeyCode::KeyW)
         )),
         vec![K::WordForward]
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::shift(
-            &Key::Character("W".into()),
-            KeyCode::KeyW
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::shift(&Key::Character("W".into()), KeyCode::KeyW)
         )),
         vec![K::BigWordForward]
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("b".into()),
-            KeyCode::KeyB
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("b".into()), KeyCode::KeyB)
         )),
         vec![K::WordBackward]
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("e".into()),
-            KeyCode::KeyE
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("e".into()), KeyCode::KeyE)
         )),
         vec![K::WordEndForward]
     );
 
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("g".into()),
-            KeyCode::KeyG
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("g".into()), KeyCode::KeyG)
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("e".into()),
-            KeyCode::KeyE
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("e".into()), KeyCode::KeyE)
         )),
         vec![K::WordEndBackward]
     );
 
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("3".into()),
-            KeyCode::Digit3
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("3".into()), KeyCode::Digit3)
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("w".into()),
-            KeyCode::KeyW
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("w".into()), KeyCode::KeyW)
         )),
         vec![K::WordForward, K::WordForward, K::WordForward]
     );
@@ -196,16 +198,16 @@ fn shifted_minus_resolves_g_() {
     let mut copy_mode = TerminalCopyMode::default();
 
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::new(
-            &Key::Character("g".into()),
-            KeyCode::KeyG
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::new(&Key::Character("g".into()), KeyCode::KeyG)
         )),
         Vec::<K>::new()
     );
     assert_eq!(
-        copy_mode.input.map_keys(CopyModeKeyInput::shift(
-            &Key::Character("-".into()),
-            KeyCode::Minus
+        Vec::<K>::from(CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput::shift(&Key::Character("-".into()), KeyCode::Minus)
         )),
         vec![K::LastNonBlank]
     );

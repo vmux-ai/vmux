@@ -41,8 +41,8 @@ pub struct LayoutWindowPadding {
     pub left: f32,
 }
 
-impl LayoutWindowPadding {
-    pub fn from_node(node: &Node) -> Self {
+impl From<&Node> for LayoutWindowPadding {
+    fn from(node: &Node) -> Self {
         let px = |value: Val| match value {
             Val::Px(px) => px,
             _ => 0.0,
@@ -76,14 +76,16 @@ pub struct LayoutFixedOffsets {
     pub height: f32,
 }
 
-impl LayoutFixedOffsets {
-    pub fn from_node(rect: &ComputedNode, window_width_px: f32) -> Option<Self> {
+impl TryFrom<(&ComputedNode, f32)> for LayoutFixedOffsets {
+    type Error = ();
+
+    fn try_from((rect, window_width_px): (&ComputedNode, f32)) -> Result<Self, Self::Error> {
         if NodeRect::from(rect).is_empty() || window_width_px <= 0.0 {
-            return None;
+            return Err(());
         }
         let logical = NodeRect::from(LogicalComputedNode::from(rect).0);
         let window_width = window_width_px * rect.inverse_scale_factor.max(1.0e-6);
-        Some(Self {
+        Ok(Self {
             left: logical.min().x,
             top: logical.min().y,
             right: window_width - logical.max().x,
@@ -126,7 +128,7 @@ fn push(
     let window_padding = window_q
         .iter()
         .find_map(|(host, node)| (host.0 == host_window).then_some(node))
-        .map(LayoutWindowPadding::from_node)
+        .map(LayoutWindowPadding::from)
         .unwrap_or_else(|| LayoutWindowPadding::from(settings));
     let header_open = header_q.iter().any(|(entity, is_open, _)| {
         is_open && projection.hierarchy.get(entity) == Some(host_window)
@@ -145,7 +147,7 @@ fn push(
         .unwrap_or((0.0, false, false, ZenPeek::default()));
     let header_offsets = header_q.iter().find_map(|(entity, _, computed)| {
         if projection.hierarchy.get(entity) == Some(host_window) {
-            LayoutFixedOffsets::from_node(computed?, window_width_px)
+            LayoutFixedOffsets::try_from((computed?, window_width_px)).ok()
         } else {
             None
         }

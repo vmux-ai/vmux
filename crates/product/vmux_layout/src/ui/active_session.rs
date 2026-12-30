@@ -35,7 +35,9 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
         pane_id,
         ..
     } = session;
-    let projects = LayoutUi::current().use_selector(|state| state.projects.clone())();
+    let projects = use_context::<LayoutUi>()
+        .binding
+        .use_selector(|state| state.projects.clone())();
     let project =
         project.unwrap_or_else(|| ActiveWorkspaceProject::from((projects, boundary.as_ref())));
     let title = if let Some(task) = task.as_ref().filter(|task| !task.name.trim().is_empty()) {
@@ -463,8 +465,8 @@ mod tests {
 
     #[component]
     fn Controls(url: String) -> Element {
-        let layout = LayoutUi::use_state();
-        layout.provide();
+        let layout = LayoutUi::from(());
+        use_context_provider(|| layout);
         rsx! { ActiveSessionPanel {
             session: ActiveSession {
                 page: crate::event::StackNode { id: 1, agent_id: None, title: "Page".into(), url, icon: Default::default(), is_active: true, is_loading: false, is_dirty: false, bg_color: None },

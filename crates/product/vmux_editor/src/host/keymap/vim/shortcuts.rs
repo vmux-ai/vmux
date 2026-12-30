@@ -18,18 +18,23 @@ impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
             _ => None,
         };
         if let Some(direction) = direction {
-            let count = input.take_count().min(i32::MAX as usize) as i32;
-            input.reset();
+            let count = input
+                .parser
+                .count
+                .take()
+                .unwrap_or(1)
+                .min(i32::MAX as usize) as i32;
+            let () = From::from(&mut *input.parser);
             return Self(Some(vec![EditCommand::ScrollViewport(direction * count)]));
         }
         if k.key == "a" || k.key == "x" {
-            let count = input.take_count() as i64;
-            input.reset();
+            let count = input.parser.count.take().unwrap_or(1) as i64;
+            let () = From::from(&mut *input.parser);
             let delta = if k.key == "a" { count } else { -count };
             return Self(Some(vec![EditCommand::Increment(delta)]));
         }
         if k.key.eq_ignore_ascii_case("v") {
-            input.reset();
+            let () = From::from(&mut *input.parser);
             input.mode = if input.mode == EditMode::VisualBlock {
                 EditMode::Normal
             } else {
@@ -38,8 +43,8 @@ impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
             return Self(Some(vec![EditCommand::SetMode(input.mode)]));
         }
         if k.key.eq_ignore_ascii_case("o") || k.key == "i" || k.key == "Tab" {
-            let count = input.take_count();
-            input.reset();
+            let count = input.parser.count.take().unwrap_or(1);
+            let () = From::from(&mut *input.parser);
             return Self(Some(vec![EditCommand::JumpList {
                 back: k.key.eq_ignore_ascii_case("o"),
                 count,
@@ -55,7 +60,7 @@ impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
             _ => None,
         };
         if let Some(motion) = motion {
-            input.reset();
+            let () = From::from(&mut *input.parser);
             return Self(Some(
                 if matches!(
                     input.mode,

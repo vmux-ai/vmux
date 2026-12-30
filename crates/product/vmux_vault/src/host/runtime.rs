@@ -118,11 +118,11 @@ impl From<Option<Waker>> for VaultWatch {
 
 fn spawn(mut commands: Commands) {
     let storage = VaultStorage::default();
-    let _ = DirectoryTreeCreated::try_from(storage.root());
+    let _ = DirectoryTreeCreated::try_from(storage.root.as_path());
     commands.spawn((
-        vmux_ecs::Cwd(storage.root().to_path_buf()),
-        FileWatch::recursive(storage.root().to_path_buf()),
-        super::key::RepositoryDirectory(storage.repository().to_path_buf()),
+        vmux_ecs::Cwd(storage.root.clone()),
+        FileWatch::recursive(storage.root.clone()),
+        super::key::RepositoryDirectory(storage.repository.clone()),
         super::key::AcceptedStorage(storage),
         super::key::KeyNamespace(NativeKeyAccess::default()),
         Generation::<super::key::VaultNamespace>::default(),
@@ -387,9 +387,9 @@ fn drain_watch(
     let storage = accepted
         .map(|accepted| accepted.0.clone())
         .unwrap_or_default();
-    let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root()));
+    let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root.as_path()));
     let is_managed = |path: &Path| {
-        path.strip_prefix(storage.root())
+        path.strip_prefix(storage.root.as_path())
             .ok()
             .is_some_and(|relative| {
                 !relative.as_os_str().is_empty()
@@ -411,7 +411,7 @@ fn drain_watch(
                     || path
                         .strip_prefix(&resolved_root)
                         .ok()
-                        .is_some_and(|relative| is_managed(&storage.root().join(relative)))
+                        .is_some_and(|relative| is_managed(&storage.root.join(relative)))
             });
     }
     if !changed {
@@ -548,7 +548,7 @@ mod tests {
     #[test]
     fn vault_notifications_queue_only_managed_changes() {
         let storage = VaultStorage::default();
-        let root = storage.root().to_path_buf();
+        let root = storage.root.clone();
         let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())

@@ -308,12 +308,15 @@ fn term_key(
         }
     } else if mode.copy_mode || copy_mode.active {
         let key = Key::from(KeyStrokeCodec(event));
-        let mapped = copy_mode.input.map_keys(CopyModeKeyInput {
-            key: &key,
-            key_code: KeyCode::from(KeyCodeParser(&event.code)),
-            ctrl: event.mods.ctrl,
-            shift: event.mods.shift,
-        });
+        let mapped = Vec::<CopyModeKey>::from(super::CopyModeBinding::State(
+            &mut copy_mode.input,
+            CopyModeKeyInput {
+                key: &key,
+                key_code: KeyCode::from(KeyCodeParser(&event.code)),
+                ctrl: event.mods.ctrl,
+                shift: event.mods.shift,
+            },
+        ));
         for k in mapped {
             if matches!(k, CopyModeKey::Copy | CopyModeKey::Exit) {
                 *copy_mode = TerminalCopyMode::default();

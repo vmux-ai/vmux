@@ -63,8 +63,8 @@ impl Plugin for FocusPlugin {
 #[component(storage = "SparseSet")]
 pub struct PaneHoverCooldown(Instant);
 
-impl PaneHoverCooldown {
-    pub fn start() -> Self {
+impl Default for PaneHoverCooldown {
+    fn default() -> Self {
         Self(Instant::now())
     }
 }
@@ -204,7 +204,7 @@ fn select(
         });
         commands
             .entity(target)
-            .insert((PaneHoverCooldown::start(), PendingCursorWarp));
+            .insert((PaneHoverCooldown::default(), PendingCursorWarp));
     }
 }
 

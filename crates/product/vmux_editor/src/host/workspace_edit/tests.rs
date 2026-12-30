@@ -88,23 +88,23 @@ impl ApplyEdit {
 
         let mut views = Vec::new();
         for _ in 0..panes {
-            let core = Document::new(
+            let core = Document::from((
                 path.to_path_buf(),
                 "Rust".into(),
                 Self::BEFORE,
                 EditMode::Normal,
-            );
+            ));
             views.push(
                 app.world_mut()
                     .spawn((
                         FileView {
                             path: path.to_path_buf(),
                         },
-                        EditorBundle::new(
+                        EditorBundle::from((
                             core,
-                            HighlightCache::new(path),
+                            HighlightCache::from(path),
                             crate::fold::FoldState::default(),
-                        ),
+                        )),
                         EditorKeymap(KeymapKind::Vscode),
                         FileViewport {
                             top_row: 0,
@@ -260,11 +260,11 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
             FileView {
                 path: target.clone(),
             },
-            EditorBundle::new(
-                Document::new(target.clone(), "Rust".into(), "abc\n", EditMode::Normal),
-                HighlightCache::new(&target),
+            EditorBundle::from((
+                Document::from((target.clone(), "Rust".into(), "abc\n", EditMode::Normal)),
+                HighlightCache::from(target.as_path()),
                 crate::fold::FoldState::default(),
-            ),
+            )),
         ));
         let first = DocumentFixture::open(fixture.app.world_mut(), owner, &source, 1);
         let second = DocumentFixture::open(fixture.app.world_mut(), affected, &target, 1);

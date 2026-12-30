@@ -118,11 +118,12 @@ fn save_width(
 
 fn on_navigate(trigger: On<ExplorerNavigateRequest>, mut commands: Commands) {
     let event = trigger.event();
-    commands.trigger(FileNavigateRequest::new(
-        event.entity,
-        event.path.clone(),
-        event.top_line,
-    ));
+    commands.trigger(FileNavigateRequest {
+        entity: event.entity,
+        path: event.path.clone(),
+        top_line: event.top_line,
+        page_url: None,
+    });
     if let Some((line, col, end_col)) = event.selection {
         commands.entity(event.entity).insert(PendingGoto {
             line,

@@ -1,4 +1,4 @@
-use super::operator::RepeatedFind;
+use super::operator::{PendingTarget, RepeatedFind};
 use super::visual_keys::VisualOp;
 use super::*;
 use crate::edit::register::Registers;
@@ -7,13 +7,14 @@ pub(super) struct VisualPrefix(pub(super) Option<Vec<EditCommand>>);
 
 impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
     fn from((input, key): (&mut VimInput<'_>, &str)) -> Self {
+        let single_char = key.chars().next().filter(|c| key.len() == c.len_utf8());
         if let Some((forward, till)) = input.parser.pending_find.take() {
-            return Self(Some(input.resolve_find(forward, till, key)));
+            return Self(Some(RepeatedFind::from((input, forward, till, key)).0));
         }
 
         if let Some(scope) = input.parser.pending_object.take() {
-            let count = input.take_count();
-            let Some(kind) = VimInput::text_object_kind(key) else {
+            let count = input.parser.count.take().unwrap_or(1);
+            let Ok(kind) = TextObjectKind::try_from(key) else {
                 return Self(Some(vec![]));
             };
             return Self(Some(vec![SelectTextObject(TextObject {
@@ -25,7 +26,7 @@ impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
 
         if input.parser.register_pending {
             input.parser.register_pending = false;
-            if let Some(c) = VimInput::single_char(key) {
+            if let Some(c) = single_char {
                 input.parser.register = Some(c);
             }
             return Self(Some(vec![]));
@@ -33,7 +34,7 @@ impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
 
         if input.parser.replace_pending {
             input.parser.replace_pending = false;
-            if let Some(ch) = VimInput::single_char(key) {
+            if let Some(ch) = single_char {
                 input.mode = EditMode::Normal;
                 return Self(Some(vec![
                     Op {
@@ -48,7 +49,7 @@ impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
             return Self(Some(vec![]));
         }
 
-        if let Some(c) = VimInput::single_char(key)
+        if let Some(c) = single_char
             && c.is_ascii_digit()
             && !(c == '0' && input.parser.count.is_none())
         {
@@ -77,14 +78,21 @@ impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
                         vec![Select(Motion::DocStart)]
                     }
                 }
-                "e" => input.motion_command(Motion::WordEndPrev),
-                "E" => input.motion_command(Motion::BigWordEndPrev),
-                "_" => input.motion_command(Motion::LastNonBlank),
+                "e" => PendingTarget::from((input, Motion::WordEndPrev)).0,
+                "E" => PendingTarget::from((input, Motion::BigWordEndPrev)).0,
+                "_" => PendingTarget::from((input, Motion::LastNonBlank)).0,
                 _ => vec![],
             }));
         }
 
-        if let Some((forward, till)) = VimInput::find_prefix(key) {
+        let find = match key {
+            "f" => Some((true, false)),
+            "F" => Some((false, false)),
+            "t" => Some((true, true)),
+            "T" => Some((false, true)),
+            _ => None,
+        };
+        if let Some((forward, till)) = find {
             input.parser.pending_find = Some((forward, till));
             return Self(Some(vec![]));
         }
@@ -93,8 +101,8 @@ impl From<(&mut VimInput<'_>, &str)> for VisualPrefix {
             return Self(Some(RepeatedFind::from((&mut *input, key == ",")).0));
         }
 
-        if let Some(m) = VimInput::motion_for(key) {
-            let n = input.take_count();
+        if let Ok(m) = Motion::try_from(key) {
+            let n = input.parser.count.take().unwrap_or(1);
             return Self(Some(repeat_n(Select(m), n).collect()));
         }
 

@@ -30,12 +30,16 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionOperator {
                     input.parser.block_text.clear();
                     input.parser.block_insert = Some(false);
                 }
-                input.enter_insert();
-                vec![input.op(Operator::Change, Target::Selection)]
+                input.mode = EditMode::Insert;
+                vec![EditCommand::from((
+                    input,
+                    Operator::Change,
+                    Target::Selection,
+                ))]
             }),
             "D" | "X" => Some({
                 input.mode = EditMode::VisualLine;
-                let cmd = input.op(Operator::Delete, Target::Selection);
+                let cmd = EditCommand::from((&mut *input, Operator::Delete, Target::Selection));
                 input.mode = EditMode::Normal;
                 vec![
                     SetMode(EditMode::VisualLine),
@@ -44,13 +48,13 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionOperator {
                 ]
             }),
             "C" | "S" | "R" => Some({
-                input.enter_insert();
-                let cmd = input.op(Operator::Change, Target::Selection);
+                input.mode = EditMode::Insert;
+                let cmd = EditCommand::from((input, Operator::Change, Target::Selection));
                 vec![SetMode(EditMode::VisualLine), cmd]
             }),
             "Y" => Some({
                 input.mode = EditMode::Normal;
-                let cmd = input.op(Operator::Yank, Target::Selection);
+                let cmd = EditCommand::from((input, Operator::Yank, Target::Selection));
                 vec![
                     SetMode(EditMode::VisualLine),
                     cmd,
@@ -71,8 +75,8 @@ impl From<(&mut VimInput<'_>, &str)> for SelectionOperator {
                 input.mode = EditMode::Normal;
                 vec![Put {
                     before: key == "P",
-                    count: input.take_count(),
-                    register: input.take_register(),
+                    count: input.parser.count.take().unwrap_or(1),
+                    register: input.parser.register.take(),
                 }]
             }),
             "I" | "A" if input.mode == EditMode::VisualBlock => Some({

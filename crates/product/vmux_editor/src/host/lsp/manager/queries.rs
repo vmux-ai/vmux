@@ -70,7 +70,7 @@ impl<'a>
             let Ok(row) = views.get(*owner) else {
                 return Self(false);
             };
-            if row.editor.core.content_version() != *version
+            if row.editor.core.revision.content != *version
                 || PathIdentity::resolve(&row.view.path) != wanted
                 || row.binding.map(|b| b.0) != *document
             {
