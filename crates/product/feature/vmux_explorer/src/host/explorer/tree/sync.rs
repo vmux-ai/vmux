@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
@@ -135,7 +135,7 @@ fn refresh_changed_dirs(
     directories: Query<(&ChildOf, &TreeDirectory), With<ExplorerDirectoryEntries>>,
     mut commands: Commands,
 ) {
-    let mut changed_dirs = std::collections::HashSet::new();
+    let mut changed_dirs = HashSet::new();
     for event in changes.read() {
         for dir in &event.0 {
             changed_dirs.insert(dir.clone());

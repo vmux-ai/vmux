@@ -7,6 +7,8 @@ use vmux_feature::command::CommandInvocation;
 #[cfg(test)]
 use super::syntax::ParsedFixtureRequest;
 use super::syntax::{CommandBatch, ExInputRequest, KeyInputRequest};
+use crate::edit::document::Revision;
+use crate::edit::ex::ExCommand;
 use crate::edit::{EditCommand, EditCore};
 use crate::host::editing::FileFindOpenRequest;
 use crate::host::editing::document::*;
@@ -19,6 +21,8 @@ use crate::host::language::{
 };
 use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::host::status::SharedFileViewMode;
+use crate::keymap::vim::{VimInput, VimKeymap};
+use crate::keymap::vscode::VscodeKey;
 use vmux_contract::layout::tab::TabHierarchy;
 use vmux_git::RepoInfoCache;
 
@@ -52,7 +56,7 @@ fn decode_key(
         EditCore,
         Option<&Editor>,
         Option<&EditorKeymap>,
-        &mut crate::keymap::vim::VimKeymap,
+        &mut VimKeymap,
         Has<CheckoutPreview>,
     )>,
     modes: Query<&SharedFileViewMode>,
@@ -85,13 +89,10 @@ fn decode_key(
         None
     };
     let (decoded, mode) = match kind {
-        KeymapKind::Vscode => (
-            crate::keymap::vscode::VscodeKey(&input.input).handle(),
-            core.mode.value,
-        ),
+        KeymapKind::Vscode => (VscodeKey(&input.input).handle(), core.mode.value),
         KeymapKind::Vim => {
             let parser_ref = candidate.as_mut().unwrap_or(&mut parser);
-            let mut vim = crate::keymap::vim::VimInput {
+            let mut vim = VimInput {
                 parser: parser_ref,
                 mode: core.mode.value,
             };
@@ -118,7 +119,7 @@ fn decode_key(
         let _ = CommandBatch::from((&mut decoded, blocks, core.cursor_pos().line));
     }
     if read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
-        crate::keymap::vim::VimInput {
+        VimInput {
             parser: &mut parser,
             mode: core.mode.value,
         }
@@ -147,11 +148,7 @@ fn decode_key(
     }
 }
 
-fn decode_ex(
-    trigger: On<ExInputRequest>,
-    documents: Query<&crate::edit::document::Revision>,
-    mut commands: Commands,
-) {
+fn decode_ex(trigger: On<ExInputRequest>, documents: Query<&Revision>, mut commands: Commands) {
     let entity = trigger.event_target();
     let input = trigger.event();
     let Ok(revision) = documents.get(entity) else {
@@ -161,7 +158,7 @@ fn decode_ex(
         return;
     }
     let document = Some(revision.identity);
-    for command in crate::edit::ex::ExCommand::edits_from_line(&input.line) {
+    for command in ExCommand::edits_from_line(&input.line) {
         commands.trigger(DecodedCommand {
             entity,
             document,
@@ -173,7 +170,7 @@ fn decode_ex(
 #[cfg(test)]
 fn decode_fixture(
     trigger: On<ParsedFixtureRequest>,
-    documents: Query<&crate::edit::document::Revision>,
+    documents: Query<&Revision>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();

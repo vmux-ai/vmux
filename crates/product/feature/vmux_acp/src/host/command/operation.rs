@@ -1,24 +1,31 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentFileSearch, AgentFileTouched, AgentListAgents, AgentNewChat,
-    AgentPayload, AgentTurnEnded,
+    AgentPayload, AgentRequestId, AgentTurnEnded,
 };
-use vmux_contract::agent::{AgentCommandResponse, AgentReply, AgentRequestReady};
+use vmux_api::session::RemoteAgent;
+use vmux_contract::agent::{
+    AgentCommandResponse, AgentReply, AgentRequestDispatchSet, AgentRequestReady,
+};
+use vmux_contract::session::Route as SessionRoute;
+use vmux_contract::session::mutation::Rejected;
 use vmux_contract::session::surface::StartRequest;
-use vmux_contract::session::{Created, SessionId};
+use vmux_contract::session::{AgentId, Created, SessionId};
 use vmux_ecs::{OperationBundle, PageOpenTarget};
+use vmux_feature::command::{ContributedPage, ContributedPromptUrl};
 
 use super::CommandSet;
-use crate::host::acp::installed::InstalledAgent;
+use crate::host::acp::installed::{InstalledAgent, InstalledSet};
 use crate::host::acp::registry::RegistryAgent;
-use vmux_contract::session::Route as SessionRoute;
 
 pub(super) struct OperationPlugin;
 
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_contract::session::mutation::Rejected>()
+        app.add_message::<Rejected>()
             .add_observer(open_created_session)
             .add_systems(
                 Update,
@@ -31,15 +38,15 @@ impl Plugin for OperationPlugin {
                     list_agents,
                 )
                     .in_set(CommandSet::Commands)
-                    .after(crate::host::acp::installed::InstalledSet)
-                    .after(vmux_contract::agent::AgentRequestDispatchSet),
+                    .after(InstalledSet)
+                    .after(AgentRequestDispatchSet),
             );
     }
 }
 
 #[derive(Component)]
 struct PendingSessionCreation {
-    request_id: vmux_api::protocol::AgentRequestId,
+    request_id: AgentRequestId,
 }
 
 fn open_created_session(
@@ -59,7 +66,7 @@ fn open_created_session(
 }
 
 fn reject_created_session(
-    mut rejected: PopulatedMessageReader<vmux_contract::session::mutation::Rejected>,
+    mut rejected: PopulatedMessageReader<Rejected>,
     pending: Query<(Entity, &SessionId, &PendingSessionCreation)>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -124,7 +131,7 @@ fn acknowledge_turn_ended(
 
 fn create_session(
     mut requests: PopulatedMessageReader<AgentRequestReady>,
-    contributed_pages: Query<&vmux_feature::command::ContributedPage>,
+    contributed_pages: Query<&ContributedPage>,
     mut session_requests: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -135,19 +142,17 @@ fn create_session(
         else {
             continue;
         };
-        let result = match vmux_feature::command::ContributedPromptUrl::from((
+        let result = match ContributedPromptUrl::from((
             contributed_pages.iter(),
             payload.agent_url.as_deref(),
         ))
         .0
-        .and_then(|url| {
-            SessionRoute::requested_agent_id(&url)
-                .map(|agent| (url, vmux_contract::session::AgentId(agent)))
-        }) {
+        .and_then(|url| SessionRoute::requested_agent_id(&url).map(|agent| (url, AgentId(agent))))
+        {
             Some((_, agent)) => {
                 let create = StartRequest::from_prompt(
                     payload.prompt,
-                    std::path::PathBuf::new(),
+                    PathBuf::new(),
                     agent,
                     PageOpenTarget::NewStack,
                     Vec::new(),
@@ -184,7 +189,7 @@ fn list_agents(
         };
         let mut agents = Vec::new();
         for agent in &catalog {
-            agents.push(vmux_api::session::RemoteAgent {
+            agents.push(RemoteAgent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
                 url: SessionRoute::manager_for_agent("vmux", &agent.id),

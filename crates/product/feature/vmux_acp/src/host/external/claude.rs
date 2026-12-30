@@ -106,6 +106,8 @@ struct ClaudeIndexed {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     struct Fixture {
@@ -125,8 +127,8 @@ mod tests {
 
         fn write(&self, path: &str, content: &str) {
             let path = self.path().join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, content).unwrap();
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, content).unwrap();
         }
     }
 

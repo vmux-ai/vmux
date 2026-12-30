@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{FileCheckoutPreviewRequest, FileCheckoutState};
 use vmux_contract::layout::tab::TabHierarchy;
@@ -105,9 +105,5 @@ fn preview(
             .insert(CheckoutPreview(state.clone()));
         commands.trigger(FileUiStateWrite::from_event(entity, &state));
     }
-    commands.trigger(FileNavigateRequest::new(
-        entity,
-        std::path::PathBuf::from(path),
-        0,
-    ));
+    commands.trigger(FileNavigateRequest::new(entity, PathBuf::from(path), 0));
 }

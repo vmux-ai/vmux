@@ -8,12 +8,17 @@ use vmux_api::service::{
     ProcessKillAllEvent, ProcessKillEvent, ProcessNavigateEvent, ProcessSearchRequest,
     ProcessesUiState,
 };
+use vmux_contract::workspace::StackCommandSet;
 use vmux_contract::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{Dirty, Order, UiIpcEventPlugin, UiState, UiStatePlugin};
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_transport::ServiceMessageSet;
+
+#[cfg(feature = "ui")]
+use crate::ui::monitor::ProcessMonitorPage;
 
 pub use process::Usage;
 
@@ -42,10 +47,10 @@ pub struct ProcessMonitorPlugin;
 impl Plugin for ProcessMonitorPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(feature = "ui")]
-        app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
+        app.add_plugins(ProcessMonitorPage::plugin());
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[OpenServicesRequest::COMMAND_MESSAGE],
         })
         .add_message::<ServiceProcessSnapshot>()
@@ -64,10 +69,7 @@ impl Plugin for ProcessMonitorPlugin {
                 .in_set(MonitorReconcileSet)
                 .after(ServiceMessageSet),
         )
-        .add_systems(
-            Update,
-            open_services.before(vmux_contract::workspace::StackCommandSet),
-        )
+        .add_systems(Update, open_services.before(StackCommandSet))
         .add_plugins((MonitorPollingPlugin, MonitorInteractionPlugin))
         .add_plugins(HostedUiPlugin::<ProcessMonitorView>::new(
             ProcessMonitorPageManifest::manifest(),

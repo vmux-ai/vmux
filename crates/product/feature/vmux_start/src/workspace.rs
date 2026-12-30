@@ -8,6 +8,7 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandBarWorkspaceSelection, StartGoToBranch, StartSelectWorkspace,
 };
 use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
+use vmux_contract::layout::stack::LayoutFocus;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::{Cwd, PageMetadata, Pin, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::command::CommandBarWorkDirectory;
@@ -122,7 +123,7 @@ fn pin(
     directories: Query<&Cwd>,
     work_directories: Query<&CommandBarWorkDirectory>,
     tabs: Query<(&Tab, Option<&TabWorkspace>)>,
-    layout: vmux_contract::layout::stack::LayoutFocus,
+    layout: LayoutFocus,
     mut commands: Commands,
 ) {
     for (webview, metadata) in &pages {

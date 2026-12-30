@@ -1,3 +1,12 @@
+use std::fs;
+use std::io::Cursor;
+
+use vmux_api::protocol::ClientMessage;
+use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::TimePlugin;
+use vmux_feature::settings::SettingsSection;
+use vmux_session::provider::ProviderPlugin;
+
 use super::*;
 
 #[test]
@@ -41,12 +50,10 @@ fn queued_and_started_installed_catalogs_refuse_revoked_same_id_fallback_sources
         let mut canceled = false;
         for request in reader.read(requests) {
             match &request.0 {
-                vmux_api::protocol::ClientMessage::ListAcpSessions { command, .. } => {
+                ClientMessage::ListAcpSessions { command, .. } => {
                     assert_ne!(command, "old-installed")
                 }
-                vmux_api::protocol::ClientMessage::CancelAcpSessionCatalog { request_id: 99 } => {
-                    canceled = true
-                }
+                ClientMessage::CancelAcpSessionCatalog { request_id: 99 } => canceled = true,
                 _ => {}
             }
         }
@@ -65,12 +72,10 @@ fn queued_and_started_installed_catalogs_refuse_revoked_same_id_fallback_sources
 fn pending_readiness_keeps_source_until_wire_cancellation_and_reuses_its_identity() {
     let mut fixture = QueuedCatalogFixture::new(true);
     fixture.app.update();
-    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
-        fixture.app.world_mut(),
-    )
-    .unwrap()
-    .acp
-    .clear();
+    <crate::AgentSettings as SettingsSection>::get_mut_in(fixture.app.world_mut())
+        .unwrap()
+        .acp
+        .clear();
     fixture
         .app
         .world_mut()
@@ -82,7 +87,7 @@ fn pending_readiness_keeps_source_until_wire_cancellation_and_reuses_its_identit
     let mut reader = requests.get_cursor();
     assert!(reader.read(requests).any(|request| matches!(
         request.0,
-        vmux_api::protocol::ClientMessage::CancelAcpSessionCatalog { request_id: 99 }
+        ClientMessage::CancelAcpSessionCatalog { request_id: 99 }
     )));
     fixture
         .app
@@ -112,9 +117,9 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
         ),
-        vmux_session::provider::ProviderPlugin,
+        ProviderPlugin,
         CatalogPlugin,
     ));
     app.world_mut().spawn(settings);
@@ -161,7 +166,7 @@ fn configured_catalog_failure_blocks_fallback_until_the_source_is_removed() {
             .next()
             .is_none()
     );
-    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+    <crate::AgentSettings as SettingsSection>::get_mut_in(app.world_mut())
         .unwrap()
         .acp
         .clear();
@@ -183,9 +188,9 @@ fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries()
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
         ),
-        vmux_session::provider::ProviderPlugin,
+        ProviderPlugin,
         CatalogPlugin,
     ));
     app.world_mut().spawn((SessionManagerView, PageReady));
@@ -263,7 +268,7 @@ fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries()
     app.update();
     let name = app
         .world_mut()
-        .run_system_once(|entries: vmux_contract::session::provider::Entries| {
+        .run_system_once(|entries: ProviderEntries| {
             entries
                 .get("acp:codex", "native-id")
                 .map(|entry| entry.name.as_str().to_string())
@@ -321,7 +326,7 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
         claude: home.path().join(".claude"),
         vibe: home.path().join(".vibe"),
     };
-    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+    let (_, receiver) = ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -366,7 +371,7 @@ fn missing_provider_directory_upgrades_from_parent_watch() {
             .any(|watch| watch.path == home.path() && watch.mode == WatchMode::NonRecursive)
     );
 
-    std::fs::create_dir_all(&paths.codex).unwrap();
+    fs::create_dir_all(&paths.codex).unwrap();
     app.world_mut()
         .get_mut::<Runtime>(runtime)
         .unwrap()
@@ -397,8 +402,8 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
         vibe: home.path().join(".vibe"),
     };
     let sessions = paths.codex.join("sessions");
-    std::fs::create_dir_all(&sessions).unwrap();
-    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+    fs::create_dir_all(&sessions).unwrap();
+    let (_, receiver) = ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -436,7 +441,7 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
             .get(&sessions),
         Some(&true)
     );
-    std::fs::remove_dir(&sessions).unwrap();
+    fs::remove_dir(&sessions).unwrap();
     app.world_mut()
         .get_mut::<Runtime>(runtime)
         .unwrap()
@@ -449,7 +454,7 @@ fn recreated_provider_directory_replaces_the_stale_watch() {
             .watched
             .contains_key(&sessions)
     );
-    std::fs::create_dir(&sessions).unwrap();
+    fs::create_dir(&sessions).unwrap();
     app.world_mut()
         .get_mut::<Runtime>(runtime)
         .unwrap()
@@ -523,7 +528,7 @@ fn bounded_lines_skip_an_oversized_record_without_losing_the_next_one() {
     let mut input = vec![b'x'; PROVIDER_LINE_LIMIT + 1];
     input.extend_from_slice(b"\nvalid\n");
 
-    let lines = BoundedLines::new(std::io::Cursor::new(input)).collect::<Vec<_>>();
+    let lines = BoundedLines::new(Cursor::new(input)).collect::<Vec<_>>();
 
     assert_eq!(lines, vec!["valid"]);
 }
@@ -718,9 +723,9 @@ fn provider_waiting_page_retains_catalog_work_without_a_manager() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
         ),
-        vmux_session::provider::ProviderPlugin,
+        ProviderPlugin,
         CatalogPlugin,
     ));
     app.world_mut().spawn(ServiceConnected);

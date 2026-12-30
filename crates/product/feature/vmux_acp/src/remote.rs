@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -295,7 +297,7 @@ fn finish(
     mut commands: Commands,
 ) {
     for (entity, mut response, mut reply) in &mut operations {
-        let response = std::mem::replace(&mut response.0, SharedResponse::Ok);
+        let response = mem::replace(&mut response.0, SharedResponse::Ok);
         let result = match &response {
             SharedResponse::Failed(failure) => Err(format!("Remote request failed: {failure:?}")),
             _ => Ok(()),

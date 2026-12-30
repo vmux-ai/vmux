@@ -9,6 +9,7 @@ use super::{
     FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
     FilePanelPreviousRequest, FilePanelSource,
 };
+use crate::host::editing::document::CompletionInsertRequest;
 use crate::host::editor::{Edit, FileView};
 use crate::lsp::manager::{DocumentOriginCurrent, LspGoto, LspLine, OriginCurrent};
 use vmux_lsp::Lookup;
@@ -170,7 +171,7 @@ fn choose_item(
             });
         }
         Err((item, replace_from_col, line)) => {
-            commands.trigger(crate::host::editing::document::CompletionInsertRequest {
+            commands.trigger(CompletionInsertRequest {
                 entity,
                 document: Some(edit.core.revision.identity),
                 text: item.insert_text,

@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, SystemSet};
 use vmux_contract::session::SessionId;
@@ -44,8 +46,8 @@ fn prompts(
             if sid.0 != request.sid {
                 continue;
             }
-            let text = std::mem::take(&mut request.text);
-            let attachments = std::mem::take(&mut request.attachments);
+            let text = mem::take(&mut request.text);
+            let attachments = mem::take(&mut request.attachments);
             accepted = input
                 .0
                 .send(AcpPromptCommand {
@@ -85,7 +87,7 @@ fn approvals(
             accepted = input
                 .0
                 .send(AcpApprovalCommand {
-                    call_id: std::mem::take(&mut request.call_id),
+                    call_id: mem::take(&mut request.call_id),
                     decision: request.decision,
                 })
                 .is_ok();
@@ -114,7 +116,7 @@ fn configs(
                 .send(AcpConfigCommand {
                     request_id: request.request_id,
                     config_id: request.config_id.take(),
-                    value: std::mem::take(&mut request.value),
+                    value: mem::take(&mut request.value),
                 })
                 .is_ok();
             break;
@@ -137,7 +139,7 @@ fn auths(
             if sid.0 != request.sid {
                 continue;
             }
-            accepted = input.0.send(std::mem::take(&mut request.method_id)).is_ok();
+            accepted = input.0.send(mem::take(&mut request.method_id)).is_ok();
             break;
         }
         if let Some(response) = request.response.take() {

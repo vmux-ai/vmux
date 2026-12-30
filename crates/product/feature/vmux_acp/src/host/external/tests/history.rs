@@ -1,3 +1,17 @@
+use std::fs::{self, OpenOptions};
+use std::thread;
+
+use vmux_api::session::{
+    AssistantBlock, ConversationEvent as ApiConversationEvent, EventId, MemberId, Message,
+};
+use vmux_contract::session::history::{MoreRequest, Page, Window};
+use vmux_contract::session::{
+    ConversationEvent, EventIdentity, MessageContent, OperationReceived, RunError, Transcript,
+};
+use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::TimePlugin;
+use vmux_session::history::HistoryPlugin;
+
 use super::*;
 
 #[test]
@@ -62,9 +76,9 @@ fn matching_conversations_requires_the_same_family_even_with_equal_provider_ids(
 fn shared_jsonl_reader_follows_a_wrapped_chat_log_with_a_cached_path() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("projects/work");
-    std::fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root).unwrap();
     let path = root.join("thread.jsonl");
-    std::fs::write(
+    fs::write(
         &path,
         "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"first\"}}\n",
     )
@@ -82,14 +96,8 @@ fn shared_jsonl_reader_follows_a_wrapped_chat_log_with_a_cached_path() {
     .unwrap()
     .read(&paths, None, NativeReaders::default(), None, None)
     .unwrap();
-    assert_eq!(
-        first.messages(),
-        [vmux_api::session::Message::user("first")]
-    );
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap();
+    assert_eq!(first.messages(), [Message::user("first")]);
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
     file.write_all(b"{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"next\"}]}}\n").unwrap();
     let next = ConversationSource::new(
         &ProviderKind("acp:claude".into()),
@@ -107,8 +115,8 @@ fn shared_jsonl_reader_follows_a_wrapped_chat_log_with_a_cached_path() {
     .unwrap();
     assert_eq!(
         next.messages(),
-        [vmux_api::session::Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::Text("next".into())]
+        [Message::Assistant {
+            blocks: vec![AssistantBlock::Text("next".into())]
         }]
     );
 }
@@ -130,11 +138,8 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
         .get::<ConversationCursor>(fixture.session)
         .unwrap()
         .0;
-    let mut file = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .unwrap();
-    let (sender, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+    let (sender, receiver) = ChannelSender::unbounded();
     let mut watch = ConversationWatch::start(sender);
     let key = ProviderSessionKey::new(
         ProviderKind("acp:codex".into()),
@@ -151,7 +156,7 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
     let initial_deadline = Instant::now() + Duration::from_secs(2);
     while receiver.try_recv().is_none() {
         assert!(Instant::now() < initial_deadline);
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     file.write_all(b"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"live update\"}]}}\n").unwrap();
     file.flush().unwrap();
@@ -161,7 +166,7 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
             break change;
         }
         assert!(Instant::now() < update_deadline);
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     };
     assert!(matches!(
         changed,
@@ -175,16 +180,13 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
             None,
         )
         .unwrap();
-    assert_eq!(
-        read.messages(),
-        [vmux_api::session::Message::user("live update")]
-    );
+    assert_eq!(read.messages(), [Message::user("live update")]);
     watch.set_paths(HashSet::new());
-    std::thread::sleep(ConversationWatch::POLL_INTERVAL * 2);
+    thread::sleep(ConversationWatch::POLL_INTERVAL * 2);
     while receiver.try_recv().is_some() {}
     file.write_all(b"after detach\n").unwrap();
     file.flush().unwrap();
-    std::thread::sleep(ConversationWatch::POLL_INTERVAL * 3);
+    thread::sleep(ConversationWatch::POLL_INTERVAL * 3);
     assert!(receiver.try_recv().is_none());
 }
 
@@ -211,17 +213,17 @@ impl PagingFixture {
             body.push_str(&serde_json::json!({"role": role, "content": text}).to_string());
             body.push('\n');
         }
-        std::fs::write(&file, body).unwrap();
+        fs::write(&file, body).unwrap();
         let mut app = App::new();
         app.add_plugins((
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_job::JobsPlugin,
             ),
-            vmux_session::history::HistoryPlugin,
+            HistoryPlugin,
             HistoryReadPlugin,
         ));
         app.world_mut().spawn(SourcePaths {
@@ -297,15 +299,13 @@ impl PagingFixture {
         let generation = self
             .app
             .world()
-            .get::<vmux_contract::session::history::Window>(self.session)
+            .get::<Window>(self.session)
             .unwrap()
             .generation;
-        self.app
-            .world_mut()
-            .write_message(vmux_contract::session::history::MoreRequest {
-                session: SessionId::new("paged"),
-                generation,
-            });
+        self.app.world_mut().write_message(MoreRequest {
+            session: SessionId::new("paged"),
+            generation,
+        });
         self.app.update();
     }
 
@@ -316,7 +316,7 @@ impl PagingFixture {
             if !self
                 .app
                 .world()
-                .get::<vmux_contract::session::history::Window>(self.session)
+                .get::<Window>(self.session)
                 .unwrap()
                 .loading
             {
@@ -326,11 +326,11 @@ impl PagingFixture {
                 Instant::now() < deadline,
                 "older-history operation did not finish"
             );
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
-    fn transcript(&mut self) -> vmux_contract::session::Transcript {
+    fn transcript(&mut self) -> Transcript {
         let session = self.session;
         self.app
             .world_mut()
@@ -348,23 +348,23 @@ fn nonfocused_history_retries_a_failed_page_and_reaches_the_first_prompt() {
         .directory
         .path()
         .join("temporarily-unavailable.jsonl");
-    std::fs::rename(&fixture.file, &missing).unwrap();
+    fs::rename(&fixture.file, &missing).unwrap();
     fixture.request();
     fixture.finish();
     assert!(
         fixture
             .app
             .world()
-            .get::<vmux_contract::session::history::Window>(fixture.session)
+            .get::<Window>(fixture.session)
             .unwrap()
             .has_older
     );
     assert_eq!(fixture.transcript(), tail);
-    std::fs::rename(&missing, &fixture.file).unwrap();
+    fs::rename(&missing, &fixture.file).unwrap();
     while fixture
         .app
         .world()
-        .get::<vmux_contract::session::history::Window>(fixture.session)
+        .get::<Window>(fixture.session)
         .unwrap()
         .has_older
     {
@@ -373,17 +373,12 @@ fn nonfocused_history_retries_a_failed_page_and_reaches_the_first_prompt() {
     }
     let full = fixture.transcript();
     assert_eq!(full.messages.len(), 1230);
-    assert_eq!(
-        full.messages[0],
-        vmux_api::session::Message::user("First request")
-    );
+    assert_eq!(full.messages[0], Message::user("First request"));
     for (index, message) in full.messages.iter().enumerate().skip(1) {
         assert_eq!(
             *message,
-            vmux_api::session::Message::Assistant {
-                blocks: vec![vmux_api::session::AssistantBlock::Text(format!(
-                    "Answer {index}"
-                ))],
+            Message::Assistant {
+                blocks: vec![AssistantBlock::Text(format!("Answer {index}"))],
             }
         );
     }
@@ -429,7 +424,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         fixture
             .app
             .world()
-            .get::<vmux_contract::session::history::Window>(fixture.session)
+            .get::<Window>(fixture.session)
             .unwrap()
             .loading
     );
@@ -439,7 +434,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         !fixture
             .app
             .world()
-            .get::<vmux_contract::session::history::Window>(fixture.session)
+            .get::<Window>(fixture.session)
             .unwrap()
             .loading
     );
@@ -455,7 +450,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
         fixture
             .app
             .world_mut()
-            .query::<&vmux_contract::session::history::Page>()
+            .query::<&Page>()
             .iter(fixture.app.world())
             .count(),
         0
@@ -479,18 +474,18 @@ impl FailedReadFixture {
         Self::with_cached(Vec::new())
     }
 
-    fn with_cached(cached: Vec<vmux_api::session::Message>) -> Self {
+    fn with_cached(cached: Vec<Message>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let rollout = directory.path().join("sessions/2026/10/18/rollout-2026-10-18T18-16-34-01a14fcc-f46a-7c12-b000-779be98d72ae.jsonl");
-        std::fs::create_dir_all(rollout.parent().unwrap()).unwrap();
-        std::fs::write(&rollout, concat!(
+        fs::create_dir_all(rollout.parent().unwrap()).unwrap();
+        fs::write(&rollout, concat!(
             "{\"type\":\"session_meta\",\"payload\":{\"session_id\":\"01a14fcc-f46a-7c12-b000-779be98d72ae\",\"timestamp\":\"2026-10-18T16:16:34.454Z\",\"cwd\":\"/work/vmux\"}}\n",
             "{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"original conversation\"}]}}\n"
         )).unwrap();
         if !cached.is_empty() {
-            let mut body = std::fs::read_to_string(&rollout).unwrap();
+            let mut body = fs::read_to_string(&rollout).unwrap();
             body.push_str("{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"new message after cached history\"}]}}\n");
-            std::fs::write(&rollout, body).unwrap();
+            fs::write(&rollout, body).unwrap();
         }
         let workers = BlockingRuntime::default();
         let mut release = Vec::new();
@@ -513,15 +508,11 @@ impl FailedReadFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
         ))
         .insert_resource(workers)
-        .add_plugins((
-            vmux_job::JobsPlugin,
-            vmux_session::history::HistoryPlugin,
-            HistoryReadPlugin,
-        ));
+        .add_plugins((vmux_job::JobsPlugin, HistoryPlugin, HistoryReadPlugin));
         app.world_mut().spawn(SourcePaths {
             codex: directory.path().to_path_buf(),
             claude: directory.path().join("claude"),
@@ -537,23 +528,21 @@ impl FailedReadFixture {
                 AcpSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
                 CreatedAt(Timestamp("2026-10-18T16:16:34.454Z").parse()),
                 RunState::Errored,
-                vmux_contract::session::RunError("thread_active_writer".into()),
+                RunError("thread_active_writer".into()),
             ))
             .id();
         for (sequence, message) in cached.into_iter().enumerate() {
             app.world_mut()
-                .write_message(vmux_contract::session::OperationReceived(
-                    vmux_api::session::ConversationEvent {
-                        event_id: vmux_api::session::EventId::new(format!("cached-{sequence}")),
-                        session_id: SessionId::new("canonical"),
-                        actor_id: vmux_api::session::MemberId::local(&SessionId::new("canonical")),
-                        client_op_id: None,
-                        server_seq: sequence as u64,
-                        created_at_ms: 1,
-                        reply_to: None,
-                        message,
-                    },
-                ));
+                .write_message(OperationReceived(ApiConversationEvent {
+                    event_id: EventId::new(format!("cached-{sequence}")),
+                    session_id: SessionId::new("canonical"),
+                    actor_id: MemberId::local(&SessionId::new("canonical")),
+                    client_op_id: None,
+                    server_seq: sequence as u64,
+                    created_at_ms: 1,
+                    reply_to: None,
+                    message,
+                }));
         }
         app.update();
         Self {
@@ -565,7 +554,7 @@ impl FailedReadFixture {
         }
     }
 
-    fn finish(&mut self) -> Vec<vmux_api::session::Message> {
+    fn finish(&mut self) -> Vec<Message> {
         for release in self.release.drain(..) {
             release.send(()).unwrap();
         }
@@ -581,7 +570,7 @@ impl FailedReadFixture {
                 "provider history read did not finish"
             );
             self.app.update();
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         let session = self.session;
         self.app
@@ -590,7 +579,7 @@ impl FailedReadFixture {
             .unwrap()
     }
 
-    fn native(&mut self, message: vmux_api::session::Message) -> Entity {
+    fn native(&mut self, message: Message) -> Entity {
         let session = self.session;
         let read = self
             .app
@@ -650,52 +639,41 @@ impl FailedReadFixture {
 fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries() {
     let mut fixture = FailedReadFixture::new();
     fixture.finish();
-    let entity = fixture.native(vmux_api::session::Message::user("first"));
+    let entity = fixture.native(Message::user("first"));
     let sequence = fixture
         .app
         .world()
-        .get::<vmux_contract::session::EventIdentity>(entity)
+        .get::<EventIdentity>(entity)
         .unwrap()
         .sequence;
-    assert_eq!(
-        fixture.native(vmux_api::session::Message::user("updated")),
-        entity
-    );
+    assert_eq!(fixture.native(Message::user("updated")), entity);
     assert_eq!(
         fixture
             .app
             .world()
-            .get::<vmux_contract::session::EventIdentity>(entity)
+            .get::<EventIdentity>(entity)
             .unwrap()
             .sequence,
         sequence
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<vmux_contract::session::MessageContent>(entity)
-            .unwrap()
-            .0,
-        vmux_api::session::Message::user("updated")
+        fixture.app.world().get::<MessageContent>(entity).unwrap().0,
+        Message::user("updated")
     );
     let changed = fixture
         .app
         .world()
         .entity(entity)
-        .get_ref::<vmux_contract::session::MessageContent>()
+        .get_ref::<MessageContent>()
         .unwrap()
         .last_changed();
-    assert_eq!(
-        fixture.native(vmux_api::session::Message::user("updated")),
-        entity
-    );
+    assert_eq!(fixture.native(Message::user("updated")), entity);
     assert_eq!(
         fixture
             .app
             .world()
             .entity(entity)
-            .get_ref::<vmux_contract::session::MessageContent>()
+            .get_ref::<MessageContent>()
             .unwrap()
             .last_changed(),
         changed
@@ -705,10 +683,7 @@ fn native_history_updates_keep_the_record_identity_and_ignore_unchanged_entries(
 #[test]
 fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity() {
     let mut fixture = FailedReadFixture::new();
-    assert_eq!(
-        fixture.finish(),
-        [vmux_api::session::Message::user("original conversation")]
-    );
+    assert_eq!(fixture.finish(), [Message::user("original conversation")]);
     assert_eq!(
         fixture.app.world().get::<RunState>(fixture.session),
         Some(&RunState::Errored)
@@ -717,7 +692,7 @@ fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity
         fixture
             .app
             .world()
-            .get::<vmux_contract::session::RunError>(fixture.session)
+            .get::<RunError>(fixture.session)
             .map(|error| error.0.as_str()),
         Some("thread_active_writer")
     );
@@ -729,14 +704,11 @@ fn failed_codex_resume_reads_the_original_history_without_replacing_its_identity
 
 #[test]
 fn failed_codex_resume_keeps_cached_history_and_appends_new_provider_messages() {
-    let cached = vmux_api::session::Message::user("original conversation");
+    let cached = Message::user("original conversation");
     let mut fixture = FailedReadFixture::with_cached(vec![cached.clone()]);
     assert_eq!(
         fixture.finish(),
-        [
-            cached,
-            vmux_api::session::Message::user("new message after cached history")
-        ]
+        [cached, Message::user("new message after cached history")]
     );
     assert_eq!(
         fixture
@@ -791,22 +763,19 @@ fn changing_provider_identity_discards_the_previous_read_and_file_cursor() {
 fn history_that_arrives_after_local_input_is_not_retried_as_a_new_snapshot() {
     let mut fixture = FailedReadFixture::new();
     fixture.app.world_mut().spawn((
-        vmux_contract::session::ConversationEvent,
-        vmux_contract::session::EventIdentity {
-            event_id: vmux_api::session::EventId::new("local-event"),
-            actor_id: vmux_api::session::MemberId::local(&SessionId::new("canonical")),
+        ConversationEvent,
+        EventIdentity {
+            event_id: EventId::new("local-event"),
+            actor_id: MemberId::local(&SessionId::new("canonical")),
             client_op_id: None,
             sequence: 1,
             reply_to: None,
         },
-        vmux_contract::session::MessageContent(vmux_api::session::Message::user("local")),
+        MessageContent(Message::user("local")),
         CreatedAt(1),
         ChildOf(fixture.session),
     ));
-    assert_eq!(
-        fixture.finish(),
-        [vmux_api::session::Message::user("local")]
-    );
+    assert_eq!(fixture.finish(), [Message::user("local")]);
     fixture.app.update();
     assert!(
         fixture
