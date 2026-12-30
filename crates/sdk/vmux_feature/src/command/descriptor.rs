@@ -25,14 +25,11 @@ impl From<manifest::Shortcut> for CommandShortcut {
 
 impl From<manifest::CommandMcp> for CommandMcp {
     fn from(mcp: manifest::CommandMcp) -> Self {
-        let definition = Self::new(
-            mcp.description,
-            mcp.input_schema.unwrap_or_else(JsonSchema::object),
-        );
-        if mcp.allow_agent {
-            return definition.allow_agent();
+        Self {
+            description: mcp.description,
+            input_schema: mcp.input_schema.unwrap_or_else(JsonSchema::object),
+            allow_agent: mcp.allow_agent,
         }
-        definition
     }
 }
 

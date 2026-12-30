@@ -11,7 +11,7 @@ use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
 use vmux_ecs::{CommandSet, DomainSet, PipelinePlugin};
 
-use crate::manifest::{self, FeatureId, FeatureManifest};
+use crate::manifest::{FeatureId, FeatureManifest};
 
 use super::definition::{CommandDefinition, CommandDispatch, CommandInvocation};
 
@@ -127,34 +127,9 @@ where
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
-    pub(crate) type_id: fn() -> TypeId,
-    pub(crate) feature: crate::CommandBindingRegistration,
-    pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
-}
-
-impl CommandBindingRegistration {
-    pub const fn of<T, M: 'static>(
-        declaration: manifest::FeatureDeclaration<M>,
-        selector: Option<&'static str>,
-    ) -> Self
-    where
-        T: Bundle + for<'a> TryFrom<&'a str>,
-    {
-        Self {
-            type_id: TypeId::of::<T>,
-            feature: crate::CommandBindingRegistration {
-                owner: FeatureId::of::<M>,
-                source: declaration.source,
-                cache: declaration.cache,
-                selector,
-            },
-            attach: |entity, definition, commands| {
-                if let Ok(bundle) = T::try_from(definition.id.as_str()) {
-                    commands.entity(entity).insert(bundle);
-                }
-            },
-        }
-    }
+    pub type_id: fn() -> TypeId,
+    pub feature: crate::CommandBindingRegistration,
+    pub attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
 
 #[derive(Component, Clone, Copy)]
@@ -174,47 +149,10 @@ pub(crate) struct RegisteredCommandMessage {
 
 #[derive(Clone, Copy)]
 pub struct CommandMessageRegistration {
-    pub(crate) type_id: fn() -> TypeId,
-    pub(crate) owner: fn() -> FeatureId,
-    pub(crate) ids: Option<&'static [&'static str]>,
-    pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
-}
-
-impl CommandMessageRegistration {
-    pub const fn of<T, M: 'static>() -> Self
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        Self {
-            type_id: TypeId::of::<T>,
-            owner: FeatureId::of::<M>,
-            ids: None,
-            attach: |entity, definition, commands| {
-                let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &definition.id);
-                if T::try_from(&invocation).is_ok() {
-                    commands
-                        .entity(entity)
-                        .insert(CommandMessageBinding::<T>::default());
-                }
-            },
-        }
-    }
-
-    pub const fn of_ids<T, M: 'static>(ids: &'static [&'static str]) -> Self
-    where
-        T: Message + for<'a> TryFrom<&'a CommandInvocation>,
-    {
-        Self {
-            type_id: TypeId::of::<T>,
-            owner: FeatureId::of::<M>,
-            ids: Some(ids),
-            attach: |entity, _, commands| {
-                commands
-                    .entity(entity)
-                    .insert(CommandMessageBinding::<T>::default());
-            },
-        }
-    }
+    pub type_id: fn() -> TypeId,
+    pub owner: fn() -> FeatureId,
+    pub ids: Option<&'static [&'static str]>,
+    pub attach: fn(Entity, &CommandDefinition, &mut Commands),
 }
 
 fn bind(

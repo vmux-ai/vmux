@@ -15,8 +15,9 @@ fn main() {
     if std::env::var_os("VMUX_EXAMPLE_HEADLESS").is_some() {
         config = config.headless();
     }
-    let package = Package::try_parse(PACKAGE).expect("valid package");
-    let contract = Contract::new(SDK_REVISION).event::<PingRequest>();
+    let package = Package::try_from(PACKAGE).expect("valid package");
+    let mut contract = Contract::from(SDK_REVISION);
+    contract.events.push(PingRequest::PERMISSION.into());
 
     App::new()
         .add_plugins((

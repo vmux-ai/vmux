@@ -2,7 +2,7 @@ use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::command::{
     Binding, CommandDefinition, CommandDispatch, CommandInvocation, CommandRuntimePlugin, KeyCombo,
-    KeyContext, Keymap, WriteCommandRequests,
+    KeyContext, Keymap, Shortcut, WriteCommandRequests,
 };
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
@@ -211,7 +211,17 @@ fn on_resolve_shortcut(
     } else {
         KeyContext::default()
     };
-    if let Some(command) = keymap.in_context(&context).direct(&combo) {
+    let matched = (&keymap.in_context(&context))
+        .into_iter()
+        .find_map(|binding| match &binding.shortcut {
+            Shortcut::Direct(bound)
+                if *bound == combo && keymap.registered.contains(&binding.command) =>
+            {
+                Some(binding.command.clone())
+            }
+            _ => None,
+        });
+    if let Some(command) = matched {
         state.last_resolution = format!("{raw} -> {command}");
         pending.0.push(command.to_string());
     } else {

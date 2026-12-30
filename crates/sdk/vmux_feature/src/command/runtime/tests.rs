@@ -1,10 +1,12 @@
+use std::any::TypeId;
 use std::sync::OnceLock;
 
+use vmux_api::JsonSchema;
 use vmux_api::protocol::AgentCommandTool;
 
 use super::*;
 use crate::command::{Binding, CommandBindingPlugin, CommandMcp, CommandMessagePlugin};
-use crate::manifest::FeatureManifestOwner;
+use crate::manifest::{self, FeatureManifestOwner};
 
 struct Owner;
 struct Foreign;
@@ -51,13 +53,37 @@ impl TryFrom<&CommandInvocation> for BroadMessage {
     }
 }
 
-const BROAD_BINDING: CommandBindingRegistration =
-    CommandBindingRegistration::of::<BroadBinding, Owner>(Owner::MANIFEST, None);
+const BROAD_BINDING: CommandBindingRegistration = CommandBindingRegistration {
+    type_id: TypeId::of::<BroadBinding>,
+    feature: crate::CommandBindingRegistration {
+        owner: FeatureId::of::<Owner>,
+        source: Owner::MANIFEST.source,
+        cache: Owner::MANIFEST.cache,
+        selector: None,
+    },
+    attach: |entity, definition, commands| {
+        if let Ok(bundle) = BroadBinding::try_from(definition.id.as_str()) {
+            commands.entity(entity).insert(bundle);
+        }
+    },
+};
+
+const BROAD_MESSAGE: CommandMessageRegistration = CommandMessageRegistration {
+    type_id: TypeId::of::<BroadMessage>,
+    owner: FeatureId::of::<Owner>,
+    ids: None,
+    attach: |entity, definition, commands| {
+        let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &definition.id);
+        if BroadMessage::try_from(&invocation).is_ok() {
+            commands
+                .entity(entity)
+                .insert(CommandMessageBinding::<BroadMessage>::default());
+        }
+    },
+};
 
 #[test]
 fn registered_commands_bind_only_inside_their_source_lifetime() {
-    const BROAD_MESSAGE: CommandMessageRegistration =
-        CommandMessageRegistration::of::<BroadMessage, Owner>();
     let mut app = CommandTestApp::empty();
     app.add_plugins((
         manifest::RegistryPlugin,
@@ -130,8 +156,6 @@ fn registered_commands_bind_only_inside_their_source_lifetime() {
 
 #[test]
 fn separate_apps_only_bind_their_own_registered_commands() {
-    const BROAD_MESSAGE: CommandMessageRegistration =
-        CommandMessageRegistration::of::<BroadMessage, Owner>();
     let mut bound_app = CommandTestApp::empty();
     bound_app
         .add_plugins((
@@ -217,8 +241,10 @@ impl CommandTestApp {
 
     fn register(app: &mut App, definition: CommandDefinition) {
         app.add_message::<TestCommandMessage>();
-        app.world_mut()
-            .spawn(definition.message::<TestCommandMessage>());
+        app.world_mut().spawn((
+            definition,
+            CommandMessageBinding::<TestCommandMessage>::default(),
+        ));
     }
 
     fn test_toggle() -> App {
@@ -234,13 +260,25 @@ impl CommandTestApp {
         let mut app = Self::empty();
         Self::register(
             &mut app,
-            CommandDefinition::new("agent_visible", "Visible", "Agent")
-                .mcp(CommandMcp::new("Visible", vmux_api::JsonSchema::object()).allow_agent()),
+            CommandDefinition {
+                mcp: Some(CommandMcp {
+                    description: "Visible".to_string(),
+                    input_schema: JsonSchema::object(),
+                    allow_agent: true,
+                }),
+                ..CommandDefinition::new("agent_visible", "Visible", "Agent")
+            },
         );
         Self::register(
             &mut app,
-            CommandDefinition::new("user_only", "Only", "User")
-                .mcp(CommandMcp::new("User only", vmux_api::JsonSchema::object())),
+            CommandDefinition {
+                mcp: Some(CommandMcp {
+                    description: "User only".to_string(),
+                    input_schema: JsonSchema::object(),
+                    allow_agent: false,
+                }),
+                ..CommandDefinition::new("user_only", "Only", "User")
+            },
         );
         app
     }
@@ -285,7 +323,10 @@ fn alias_dispatches_with_the_canonical_id() {
     let mut app = CommandTestApp::empty();
     CommandTestApp::register(
         &mut app,
-        CommandDefinition::new("canonical", "Canonical", "Test").alias("legacy"),
+        CommandDefinition {
+            aliases: vec!["legacy".to_string()],
+            ..CommandDefinition::new("canonical", "Canonical", "Test")
+        },
     );
     let caller = app.world_mut().spawn_empty().id();
     app.world_mut()
@@ -327,7 +368,10 @@ fn aliases_cannot_collide_with_command_ids() {
     );
     CommandTestApp::register(
         &mut app,
-        CommandDefinition::new("alias_owner", "Alias", "Test").alias("duplicate"),
+        CommandDefinition {
+            aliases: vec!["duplicate".to_string()],
+            ..CommandDefinition::new("alias_owner", "Alias", "Test")
+        },
     );
     app.update();
 }

@@ -6,7 +6,7 @@ use vmux_api::input::{ClaimedKey, KeyModifiers, KeyStroke};
 #[cfg(not(target_os = "ios"))]
 use vmux_ecs::input::NativeKey;
 
-pub use context::{KeyContext, When};
+pub use context::{KeyContext, NormalizedWhen, When};
 pub use keymap::{
     Binding, ChordLookup, ChordMatch, Keymap, KeymapConflict, KeymapTable, KeymapView, Source,
 };
@@ -68,10 +68,6 @@ impl KeyCombo {
         value.parse().ok()
     }
 
-    pub fn display(&self) -> String {
-        self.to_string()
-    }
-
     pub fn code(&self) -> String {
         format!("{:?}", self.key)
     }
@@ -89,29 +85,6 @@ impl KeyCombo {
             && !self.modifiers.ctrl
             && !self.modifiers.alt
             && !self.modifiers.super_key
-    }
-
-    pub fn dismisses_command_bar(&self) -> bool {
-        self.is_bare_escape()
-            || (self.key == KeyCode::KeyC
-                && self.modifiers.ctrl
-                && !self.modifiers.shift
-                && !self.modifiers.alt
-                && !self.modifiers.super_key)
-    }
-
-    pub fn claimed(&self, command: &str) -> Option<ClaimedKey> {
-        ClaimedCombo::try_from((*self, command))
-            .ok()
-            .map(|claimed| claimed.0)
-    }
-
-    fn chord_second_after(&self, prefix: &KeyCombo) -> KeyCombo {
-        let mut second = *self;
-        second.modifiers.ctrl &= !prefix.modifiers.ctrl;
-        second.modifiers.alt &= !prefix.modifiers.alt;
-        second.modifiers.super_key &= !prefix.modifiers.super_key;
-        second
     }
 }
 
@@ -164,7 +137,8 @@ impl fmt::Display for KeyCombo {
     }
 }
 
-struct ClaimedCombo(ClaimedKey);
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaimedCombo(pub ClaimedKey);
 
 impl TryFrom<(KeyCombo, &str)> for ClaimedCombo {
     type Error = ();
@@ -280,8 +254,8 @@ pub enum Shortcut {
 impl Shortcut {
     pub fn display(&self) -> String {
         match self {
-            Self::Direct(combo) => combo.display(),
-            Self::Chord(prefix, second) => format!("{}, {}", prefix.display(), second.display()),
+            Self::Direct(combo) => combo.to_string(),
+            Self::Chord(prefix, second) => format!("{prefix}, {second}"),
         }
     }
 }

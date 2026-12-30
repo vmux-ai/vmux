@@ -77,8 +77,20 @@ impl TryFrom<Declaration> for TokenStream {
             crate_path,
         });
         let module = generated.module;
-        let (cli_commands_const, with_cli_commands) = if generated.registrations.is_empty() {
-            (TokenStream::new(), TokenStream::new())
+        let (cli_commands_const, manifest_init) = if generated.registrations.is_empty() {
+            (
+                TokenStream::new(),
+                quote! {
+                    #crate_path::manifest::FeatureDeclaration::new(
+                        Self::SOURCE,
+                        || {
+                            static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
+                                ::std::sync::OnceLock::new();
+                            &CACHE
+                        },
+                    )
+                },
+            )
         } else {
             let registrations = generated.registrations;
             (
@@ -88,7 +100,16 @@ impl TryFrom<Declaration> for TokenStream {
                     ];
                 },
                 quote! {
-                    .with_cli_commands(Self::CLI_COMMANDS)
+                    #crate_path::manifest::FeatureDeclaration {
+                        source: Self::SOURCE,
+                        cache: || {
+                            static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
+                                ::std::sync::OnceLock::new();
+                            &CACHE
+                        },
+                        cli_commands: Self::CLI_COMMANDS,
+                        marker: ::core::marker::PhantomData,
+                    }
                 },
             )
         };
@@ -99,15 +120,7 @@ impl TryFrom<Declaration> for TokenStream {
                 pub const SOURCE: &'static str = ::core::include_str!(#include_path);
                 #cli_commands_const
                 pub const MANIFEST: #crate_path::manifest::FeatureDeclaration<Self> =
-                    #crate_path::manifest::FeatureDeclaration::new(
-                        Self::SOURCE,
-                        || {
-                            static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
-                                ::std::sync::OnceLock::new();
-                            &CACHE
-                        },
-                    )
-                    #with_cli_commands;
+                    #manifest_init;
             }
 
             #module

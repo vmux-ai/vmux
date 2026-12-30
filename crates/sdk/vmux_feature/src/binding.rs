@@ -106,9 +106,15 @@ impl<M: 'static> FeaturePageBinding<M> {
             selector,
         })
     }
+}
 
-    pub fn validate(&self, states: &[&str]) -> Result<(), BindingError> {
-        let page = self.declaration()?;
+pub struct ValidPageBinding;
+
+impl<M: 'static> TryFrom<(&FeaturePageBinding<M>, &[&str])> for ValidPageBinding {
+    type Error = BindingError;
+
+    fn try_from((binding, states): (&FeaturePageBinding<M>, &[&str])) -> Result<Self, Self::Error> {
+        let page = binding.declaration()?;
         for state in states {
             if !page
                 .permissions
@@ -121,20 +127,28 @@ impl<M: 'static> FeaturePageBinding<M> {
                 });
             }
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn permissions(&self) -> Result<&'static [&'static str], BindingError> {
+impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static [&'static str] {
+    type Error = BindingError;
+
+    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
         Ok(
-            ResolvedPageRef::from((TypeId::of::<M>(), self.declaration()?))
+            ResolvedPageRef::from((TypeId::of::<M>(), binding.declaration()?))
                 .0
                 .permissions,
         )
     }
+}
 
-    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    pub fn manifest(&self) -> Result<&'static PageManifest, BindingError> {
-        let resolved = ResolvedPageRef::from((TypeId::of::<M>(), self.declaration()?)).0;
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+impl<M: 'static> TryFrom<&FeaturePageBinding<M>> for &'static PageManifest {
+    type Error = BindingError;
+
+    fn try_from(binding: &FeaturePageBinding<M>) -> Result<Self, Self::Error> {
+        let resolved = ResolvedPageRef::from((TypeId::of::<M>(), binding.declaration()?)).0;
         match resolved
             .host
             .get_or_init(|| PageManifest::try_from(resolved))
@@ -155,41 +169,27 @@ pub struct PageBindingRegistration {
     pub states: &'static [&'static str],
 }
 
-impl PageBindingRegistration {
-    pub const fn of<M: 'static>(
-        declaration: FeatureDeclaration<M>,
-        selector: Option<&'static str>,
-        states: &'static [&'static str],
-    ) -> Self {
-        Self {
-            owner: FeatureId::of::<M>,
-            source: declaration.source,
-            cache: declaration.cache,
-            type_name: type_name::<M>,
-            selector,
-            states,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
-    pub(crate) owner: fn() -> FeatureId,
-    pub(crate) source: &'static str,
-    pub(crate) cache: fn() -> &'static OnceLock<FeatureManifest>,
-    pub(crate) selector: Option<&'static str>,
+    pub owner: fn() -> FeatureId,
+    pub source: &'static str,
+    pub cache: fn() -> &'static OnceLock<FeatureManifest>,
+    pub selector: Option<&'static str>,
 }
 
-impl CommandBindingRegistration {
-    pub fn owner(&self) -> FeatureId {
-        (self.owner)()
-    }
+#[cfg(feature = "command")]
+pub(crate) struct ValidCommandBinding;
 
-    pub fn validate(&self) -> Result<(), BindingError> {
-        let Some(selector) = self.selector else {
-            return Ok(());
+#[cfg(feature = "command")]
+impl TryFrom<&CommandBindingRegistration> for ValidCommandBinding {
+    type Error = BindingError;
+
+    fn try_from(registration: &CommandBindingRegistration) -> Result<Self, Self::Error> {
+        let Some(selector) = registration.selector else {
+            return Ok(Self);
         };
-        let manifest = (self.cache)().get_or_init(|| FeatureManifest::parse(self.source));
+        let manifest =
+            (registration.cache)().get_or_init(|| FeatureManifest::parse(registration.source));
         let mut matches = 0;
         for command in &manifest.commands {
             if command.id == selector {
@@ -199,7 +199,7 @@ impl CommandBindingRegistration {
         if matches != 1 {
             return Err(BindingError::InvalidCommandCount { selector });
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -339,12 +339,12 @@ mod tests {
     #[test]
     fn selectors_share_cached_declarations_and_refuse_missing_ambiguous_or_unpermitted_bindings() {
         let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("detail"));
-        binding.validate(&["Detail"]).unwrap();
+        ValidPageBinding::try_from((&binding, &["Detail"][..])).unwrap();
         assert!(ptr::eq(
             binding.declaration().unwrap(),
             &Feature::MANIFEST.manifest().pages[1]
         ));
-        assert!(binding.validate(&["Allowed"]).is_err());
+        assert!(ValidPageBinding::try_from((&binding, &["Allowed"][..])).is_err());
         assert!(
             FeaturePageBinding::new(Feature::MANIFEST, Some("missing"))
                 .declaration()

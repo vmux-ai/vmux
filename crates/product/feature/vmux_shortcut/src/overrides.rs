@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::When;
+use vmux_feature::command::{NormalizedWhen, When};
 use vmux_profile::{ActiveProfile, ProfileDirectories};
 use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentStoreConfig,
@@ -170,7 +170,7 @@ fn on_rebind(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .and_then(When::parse)
-        .map(|when| when.normalized());
+        .map(|when| NormalizedWhen::from(&when).0);
     let next = ShortcutOverrideRecord {
         command_id: command_id.to_string(),
         scope,
@@ -203,7 +203,7 @@ fn on_clear(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .and_then(When::parse)
-        .map(|when| when.normalized());
+        .map(|when| NormalizedWhen::from(&when).0);
     let next = ShortcutOverrideRecord {
         command_id: command_id.to_string(),
         scope,
@@ -236,7 +236,7 @@ fn on_reset(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .and_then(When::parse)
-        .map(|when| when.normalized());
+        .map(|when| NormalizedWhen::from(&when).0);
     let before = doc.overrides.len();
     doc.overrides.retain(|record| {
         if record.command_id != command_id {

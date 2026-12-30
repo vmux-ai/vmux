@@ -46,23 +46,31 @@ impl KeymapFixture {
 
     fn space_keymap() -> Keymap {
         let definitions = vec![
-            CommandDefinition::new("space_next", "Next Space", "Layout > Space")
-                .hidden()
-                .direct_when("ArrowDown", Some("spaces"))
-                .direct_when("Ctrl+n", Some("spaces"))
-                .direct_when("Ctrl+j", Some("spaces")),
-            CommandDefinition::new("space_previous", "Previous Space", "Layout > Space")
-                .hidden()
-                .direct_when("ArrowUp", Some("spaces"))
-                .direct_when("Ctrl+p", Some("spaces"))
-                .direct_when("Ctrl+k", Some("spaces")),
-            CommandDefinition::new("space_attach", "Open Selected Space", "Layout > Space")
-                .hidden()
-                .direct_when("Enter", Some("spaces")),
-            CommandDefinition::new("space_delete", "Delete Selected Space", "Layout > Space")
-                .hidden()
-                .direct_when("Delete", Some("spaces"))
-                .direct_when("Backspace", Some("spaces")),
+            CommandDefinition {
+                hidden: true,
+                ..CommandDefinition::new("space_next", "Next Space", "Layout > Space")
+            }
+            .direct_when("ArrowDown", Some("spaces"))
+            .direct_when("Ctrl+n", Some("spaces"))
+            .direct_when("Ctrl+j", Some("spaces")),
+            CommandDefinition {
+                hidden: true,
+                ..CommandDefinition::new("space_previous", "Previous Space", "Layout > Space")
+            }
+            .direct_when("ArrowUp", Some("spaces"))
+            .direct_when("Ctrl+p", Some("spaces"))
+            .direct_when("Ctrl+k", Some("spaces")),
+            CommandDefinition {
+                hidden: true,
+                ..CommandDefinition::new("space_attach", "Open Selected Space", "Layout > Space")
+            }
+            .direct_when("Enter", Some("spaces")),
+            CommandDefinition {
+                hidden: true,
+                ..CommandDefinition::new("space_delete", "Delete Selected Space", "Layout > Space")
+            }
+            .direct_when("Delete", Some("spaces"))
+            .direct_when("Backspace", Some("spaces")),
         ];
         Keymap::defaults_with(&definitions)
     }
@@ -80,19 +88,6 @@ fn bare_escape_is_escape_with_no_modifier_but_shift() {
     assert!(!KeymapFixture::modified(KeyCode::Escape, KeymapFixture::CTRL).is_bare_escape());
     assert!(!KeymapFixture::modified(KeyCode::Escape, super_key).is_bare_escape());
     assert!(!KeymapFixture::combo(KeyCode::KeyH).is_bare_escape());
-}
-
-#[test]
-fn command_bar_dismisses_on_escape_and_ctrl_c_only() {
-    let super_key = Modifiers {
-        super_key: true,
-        ..Default::default()
-    };
-
-    assert!(KeymapFixture::combo(KeyCode::Escape).dismisses_command_bar());
-    assert!(KeymapFixture::modified(KeyCode::KeyC, KeymapFixture::CTRL).dismisses_command_bar());
-    assert!(!KeymapFixture::combo(KeyCode::KeyC).dismisses_command_bar());
-    assert!(!KeymapFixture::modified(KeyCode::KeyC, super_key).dismisses_command_bar());
 }
 
 #[test]
@@ -145,16 +140,25 @@ fn a_scoped_binding_wins_only_inside_its_context() {
         ],
     );
 
+    let pressed = KeymapFixture::combo(KeyCode::KeyX);
+    let direct_in = |context: &KeyContext| {
+        (&keymap.in_context(context))
+            .into_iter()
+            .find_map(|binding| match &binding.shortcut {
+                Shortcut::Direct(combo)
+                    if *combo == pressed && keymap.registered.contains(&binding.command) =>
+                {
+                    Some(binding.command.clone())
+                }
+                _ => None,
+            })
+    };
     assert_eq!(
-        keymap
-            .in_context(&KeymapFixture::context(&["chat.selector"]))
-            .direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        direct_in(&KeymapFixture::context(&["chat.selector"])),
         Some(KeymapFixture::PANE_CLOSE.to_string())
     );
     assert_eq!(
-        keymap
-            .in_context(&KeymapFixture::context(&["chat"]))
-            .direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        direct_in(&KeymapFixture::context(&["chat"])),
         Some(KeymapFixture::STACK_CLOSE.to_string())
     );
 }
@@ -222,10 +226,16 @@ fn an_explicit_second_stroke_modifier_wins_before_inherited_modifier_normalizati
 #[test]
 fn every_term_must_hold_and_a_negated_term_inverts() {
     let when = When::parse("chat && !chat.approval").unwrap();
-    assert_eq!(when.specificity(), 2);
-    assert!(when.matches(&KeymapFixture::context(&["chat"])));
-    assert!(!when.matches(&KeymapFixture::context(&["chat", "chat.approval"])));
-    assert!(!when.matches(&KeymapFixture::context(&["chat.approval"])));
+    let matches = |keys: &[&str]| {
+        let context = KeymapFixture::context(keys);
+        when.0
+            .iter()
+            .all(|term| context.0.contains(&term.key) != term.negated)
+    };
+    assert_eq!(when.0.len(), 2);
+    assert!(matches(&["chat"]));
+    assert!(!matches(&["chat", "chat.approval"]));
+    assert!(!matches(&["chat.approval"]));
 }
 
 #[test]
@@ -285,35 +295,28 @@ fn web_code_round_trips_through_resolve_key() {
 
 #[test]
 fn only_strokes_a_page_cannot_decide_for_itself_are_claimable() {
-    assert_eq!(KeymapFixture::combo(KeyCode::KeyX).claimed("test"), None);
-    assert_eq!(KeymapFixture::combo(KeyCode::Space).claimed("test"), None);
-    assert_eq!(KeymapFixture::combo(KeyCode::Digit5).claimed("test"), None);
-    assert_eq!(
-        KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::SHIFT).claimed("test"),
-        None
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::KeyX), "test")).is_err());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::Space), "test")).is_err());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::Digit5), "test")).is_err());
+    assert!(
+        ClaimedCombo::try_from((
+            KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::SHIFT),
+            "test",
+        ))
+        .is_err()
     );
 
     assert!(
-        KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL)
-            .claimed("test")
-            .is_some()
+        ClaimedCombo::try_from((
+            KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL),
+            "test",
+        ))
+        .is_ok()
     );
-    assert!(
-        KeymapFixture::combo(KeyCode::Escape)
-            .claimed("test")
-            .is_some()
-    );
-    assert!(
-        KeymapFixture::combo(KeyCode::Enter)
-            .claimed("test")
-            .is_some()
-    );
-    assert!(
-        KeymapFixture::combo(KeyCode::ArrowUp)
-            .claimed("test")
-            .is_some()
-    );
-    assert!(KeymapFixture::combo(KeyCode::F5).claimed("test").is_some());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::Escape), "test")).is_ok());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::Enter), "test")).is_ok());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::ArrowUp), "test")).is_ok());
+    assert!(ClaimedCombo::try_from((KeymapFixture::combo(KeyCode::F5), "test")).is_ok());
 }
 
 #[test]
@@ -389,9 +392,12 @@ fn a_binding_on_an_unknown_command_claims_nothing() {
 fn a_claim_matches_the_stroke_that_produced_it() {
     let claims = KeyClaimsUiState {
         keys: vec![
-            KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL)
-                .claimed("test")
-                .unwrap(),
+            ClaimedCombo::try_from((
+                KeymapFixture::modified(KeyCode::KeyX, KeymapFixture::CTRL),
+                "test",
+            ))
+            .unwrap()
+            .0,
         ],
     };
     let stroke = |mods: KeyModifiers| KeyStroke {
@@ -445,9 +451,9 @@ fn the_spaces_page_resolves_every_chord_it_hands_over() {
             Some(expected.to_string()),
             "{pressed:?}"
         );
-        let claimed = pressed
-            .claimed(expected)
-            .expect("a bound chord is claimable");
+        let claimed = ClaimedCombo::try_from((pressed, expected))
+            .expect("a bound chord is claimable")
+            .0;
         assert!(
             keymap
                 .in_context(&on_spaces)

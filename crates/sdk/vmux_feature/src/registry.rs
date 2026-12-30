@@ -209,6 +209,7 @@ impl TryFrom<&[(&str, &FeatureManifest)]> for Claims {
 
 #[cfg(test)]
 mod tests {
+    use std::any::type_name;
     use std::fs;
     use std::panic::{self, AssertUnwindSafe};
     use std::path::Path;
@@ -284,11 +285,14 @@ mod tests {
         app.add_plugins((
             RegistryPlugin,
             FeaturePlugin::new(UnpermittedPage::MANIFEST),
-            FeatureBindingPlugin::page(crate::PageBindingRegistration::of(
-                UnpermittedPage::MANIFEST,
-                None,
-                &["Denied"],
-            )),
+            FeatureBindingPlugin::page(crate::PageBindingRegistration {
+                owner: FeatureId::of::<UnpermittedPage>,
+                source: UnpermittedPage::MANIFEST.source,
+                cache: UnpermittedPage::MANIFEST.cache,
+                type_name: type_name::<UnpermittedPage>,
+                selector: None,
+                states: &["Denied"],
+            }),
         ));
         app.finish();
     }
@@ -331,8 +335,14 @@ mod tests {
         );
 
         let mut app = App::new();
-        let page =
-            crate::PageBindingRegistration::of(UnpermittedPage::MANIFEST, None, &["Allowed"]);
+        let page = crate::PageBindingRegistration {
+            owner: FeatureId::of::<UnpermittedPage>,
+            source: UnpermittedPage::MANIFEST.source,
+            cache: UnpermittedPage::MANIFEST.cache,
+            type_name: type_name::<UnpermittedPage>,
+            selector: None,
+            states: &["Allowed"],
+        };
         app.add_plugins((
             RegistryPlugin,
             FeaturePlugin::new(Feature::MANIFEST),
@@ -445,8 +455,14 @@ mod tests {
 
     #[test]
     fn external_registration_preserves_cached_bindings_and_refuses_changed_permissions_or_routes() {
-        let page_binding =
-            crate::PageBindingRegistration::of(ExternalBindings::MANIFEST, None, &["Allowed"]);
+        let page_binding = crate::PageBindingRegistration {
+            owner: FeatureId::of::<ExternalBindings>,
+            source: ExternalBindings::MANIFEST.source,
+            cache: ExternalBindings::MANIFEST.cache,
+            type_name: type_name::<ExternalBindings>,
+            selector: None,
+            states: &["Allowed"],
+        };
         let command_binding = crate::CommandBindingRegistration {
             owner: FeatureId::of::<ExternalBindings>,
             source: ExternalBindings::MANIFEST.source,

@@ -20,22 +20,7 @@ pub struct CommandShortcut {
 pub struct CommandMcp {
     pub description: String,
     pub input_schema: JsonSchema,
-    pub(super) allow_agent: bool,
-}
-
-impl CommandMcp {
-    pub fn new(description: impl Into<String>, input_schema: JsonSchema) -> Self {
-        Self {
-            description: description.into(),
-            input_schema,
-            allow_agent: false,
-        }
-    }
-
-    pub fn allow_agent(mut self) -> Self {
-        self.allow_agent = true;
-        self
-    }
+    pub allow_agent: bool,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -72,35 +57,11 @@ impl CommandDefinition {
         }
     }
 
-    pub fn alias(mut self, alias: impl Into<String>) -> Self {
-        self.aliases.push(alias.into());
-        self
-    }
-
     pub fn message<T>(self) -> (Self, CommandMessageBinding<T>)
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
         (self, CommandMessageBinding::default())
-    }
-
-    pub fn mcp(mut self, definition: CommandMcp) -> Self {
-        self.mcp = Some(definition);
-        self
-    }
-
-    pub fn allow_agent(mut self) -> Self {
-        let mcp = self
-            .mcp
-            .as_mut()
-            .expect("agent access requires an MCP command definition");
-        mcp.allow_agent = true;
-        self
-    }
-
-    pub fn accelerator(mut self, accelerator: impl Into<String>) -> Self {
-        self.accelerator = Some(accelerator.into());
-        self
     }
 
     pub fn hidden(mut self) -> Self {

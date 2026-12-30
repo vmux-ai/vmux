@@ -3,6 +3,7 @@ extern crate self as vmux_feature;
 #[cfg(feature = "manifest")]
 pub use binding::{
     BindingError, CommandBindingRegistration, FeaturePageBinding, PageBindingRegistration,
+    ValidPageBinding,
 };
 #[cfg(feature = "ecs")]
 pub use binding::{FeatureBindingPlugin, RegisteredCommandBinding, RegisteredPageBinding};

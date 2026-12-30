@@ -16,10 +16,10 @@ pub use vmux_feature::command::{
     ContributedAgentModes, ContributedCommand, ContributedPage, ContributedPromptUrl,
     DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
     LocalizedCommandName, MenuCommandSelected, MenuContribution, MenuResolveInput, MenuSection,
-    MenuSurface, MenuTarget, Modifiers, ProjectedCommandBarOpen, ReadCommandRequests,
-    RegisteredPage, ResolvedKey, ResolvedLocale, ResolvedMenu, ResolvedMenuItem,
-    ResolvedMenuItemKind, Shortcut, SortedContributedPages, Source, When, WriteCommandBarSnapshots,
-    WriteCommandRequests, command,
+    MenuSurface, MenuTarget, Modifiers, NormalizedWhen, ProjectedCommandBarOpen,
+    ReadCommandRequests, RegisteredPage, ResolvedKey, ResolvedLocale, ResolvedMenu,
+    ResolvedMenuItem, ResolvedMenuItemKind, Shortcut, SortedContributedPages, Source, When,
+    WriteCommandBarSnapshots, WriteCommandRequests, command,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::command_bar::{

@@ -205,7 +205,7 @@ fn publish_suppression(
         };
         let mut keys = HashSet::new();
         for binding in map.bindings() {
-            if binding.when.is_some() || !map.recognizes(&binding.command) {
+            if binding.when.is_some() || !map.registered.contains(&binding.command) {
                 continue;
             }
             match &binding.shortcut {

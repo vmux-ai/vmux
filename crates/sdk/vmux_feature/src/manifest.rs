@@ -29,8 +29,8 @@ pub use crate::metadata::{Dependency, Lifecycle, Metadata};
 pub use crate::registry::{Registry, RegistryPlugin};
 pub use declarations::{
     AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer, PaneContext,
-    PaneToolAction, SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability,
-    ToolDisclosure, ToolProviderManifest, WorkflowExecution, WorkflowSurface,
+    PaneContextMatch, PaneToolAction, SearchEngineManifest, Shortcut, ShortcutKind, Tool,
+    ToolAvailability, ToolDisclosure, ToolProviderManifest, WorkflowExecution, WorkflowSurface,
 };
 pub use demos::{DemoCategory, DemoChapterManifest, DemoManifest};
 pub use error::ManifestError;
@@ -315,10 +315,10 @@ pub struct AuthProvider {
 
 pub struct FeatureDeclaration<M> {
     pub source: &'static str,
-    pub(crate) cache: fn() -> &'static OnceLock<FeatureManifest>,
+    pub cache: fn() -> &'static OnceLock<FeatureManifest>,
     #[cfg(feature = "ecs")]
     pub cli_commands: &'static [crate::cli::CliCommandRegistration],
-    marker: PhantomData<fn() -> M>,
+    pub marker: PhantomData<fn() -> M>,
 }
 
 impl<M> Clone for FeatureDeclaration<M> {
@@ -341,15 +341,6 @@ impl<M: 'static> FeatureDeclaration<M> {
             cli_commands: &[],
             marker: PhantomData,
         }
-    }
-
-    #[cfg(feature = "ecs")]
-    pub const fn with_cli_commands(
-        mut self,
-        cli_commands: &'static [crate::cli::CliCommandRegistration],
-    ) -> Self {
-        self.cli_commands = cli_commands;
-        self
     }
 
     pub fn manifest(&self) -> &'static FeatureManifest {
@@ -650,13 +641,12 @@ mod tests {
             manifests[0].cli.as_ref().unwrap().default.as_deref(),
             Some("app.open")
         );
-        let providers = manifests[0]
-            .cli
-            .as_ref()
-            .unwrap()
-            .providers::<BTreeMap<String, Provider>>()
-            .unwrap()
-            .unwrap();
+        let providers = crate::cli::CliProviders::<BTreeMap<String, Provider>>::try_from(
+            manifests[0].cli.as_ref().unwrap(),
+        )
+        .unwrap()
+        .0
+        .unwrap();
         let policy = manifests[0].policy.parse::<Policy>().unwrap();
         let settings = manifests[0].settings.parse::<Policy>().unwrap();
         let session = manifests[0].session.parse::<Policy>().unwrap();

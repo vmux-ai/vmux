@@ -159,8 +159,10 @@ impl TryFrom<&ResolvedPage> for PageManifest {
 
 #[cfg(all(test, not(target_os = "ios"), feature = "page-binding"))]
 mod tests {
+    use std::ptr;
+
     use super::*;
-    use crate::FeaturePageBinding;
+    use crate::{FeaturePageBinding, ValidPageBinding};
 
     struct Feature;
 
@@ -185,10 +187,16 @@ mod tests {
     #[test]
     fn cached_metadata_preserves_logical_aliases_permissions_and_placement_behavior() {
         let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("main"));
-        let manifest = binding.manifest().unwrap();
-        assert!(std::ptr::eq(manifest, binding.manifest().unwrap()));
-        let permissions = binding.permissions().unwrap();
-        assert!(std::ptr::eq(permissions, binding.permissions().unwrap()));
+        let manifest = <&'static PageManifest>::try_from(&binding).unwrap();
+        assert!(ptr::eq(
+            manifest,
+            <&'static PageManifest>::try_from(&binding).unwrap()
+        ));
+        let permissions = <&'static [&'static str]>::try_from(&binding).unwrap();
+        assert!(ptr::eq(
+            permissions,
+            <&'static [&'static str]>::try_from(&binding).unwrap()
+        ));
         assert!(
             vmux_ecs::page::PageRouteSpecificity::from((manifest, "vmux://logical/item"))
                 .0
@@ -219,7 +227,7 @@ mod tests {
             ["files", "terminal"]
         );
         assert_eq!(manifest.icon, Some(vmux_api::BuiltinIcon::Code));
-        binding.validate(&["Allowed"]).unwrap();
-        assert!(binding.validate(&["Denied"]).is_err());
+        ValidPageBinding::try_from((&binding, &["Allowed"][..])).unwrap();
+        assert!(ValidPageBinding::try_from((&binding, &["Denied"][..])).is_err());
     }
 }

@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{DomainSet, UiIpcSet};
-use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
+use vmux_feature::command::{
+    Binding, CommandDefinition, KeyCombo, Keymap, NormalizedWhen, Shortcut, Source, When,
+};
 use vmux_store::DocumentStoreSet;
 
 use super::ShortcutSyncSet;
@@ -241,14 +243,21 @@ fn apply_overrides(
             },
             None => None,
         };
-        let target_scope = when.as_ref().map(When::normalized);
+        let target_scope = when.as_ref().map(|when| NormalizedWhen::from(when).0);
         let mut preserved_repeatable = false;
         keymap.bindings.retain(|(_, binding)| {
             if binding.command != record.command_id {
                 return true;
             }
             let matches_scope = match &target_scope {
-                Some(scope) => binding.when.as_ref().map(When::normalized).as_ref() == Some(scope),
+                Some(scope) => {
+                    binding
+                        .when
+                        .as_ref()
+                        .map(|when| NormalizedWhen::from(when).0)
+                        .as_ref()
+                        == Some(scope)
+                }
                 None => true,
             };
             if matches_scope {
@@ -286,13 +295,13 @@ fn project_global_hotkeys(
     let mut seen = BTreeSet::new();
     let mut bindings = Vec::new();
     for binding in keymap.bindings() {
-        if !keymap.recognizes(&binding.command) {
+        if !keymap.registered.contains(&binding.command) {
             continue;
         }
         let is_global = binding
             .when
             .as_ref()
-            .is_some_and(|when| when.normalized() == GLOBAL_HOTKEY_SCOPE);
+            .is_some_and(|when| NormalizedWhen::from(when).0 == GLOBAL_HOTKEY_SCOPE);
         if !is_global || !seen.insert(binding.command.clone()) {
             continue;
         }

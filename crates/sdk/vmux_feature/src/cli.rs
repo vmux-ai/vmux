@@ -1,10 +1,12 @@
 use std::error::Error;
 use std::fmt;
+use std::str::FromStr;
 
 #[cfg(feature = "ecs")]
-use bevy_ecs::prelude::{Commands, Component, Entity, In, Name};
+use bevy_ecs::prelude::{Commands, Entity, In, Name};
 #[cfg(feature = "ecs")]
 use bevy_ecs::system::SystemId;
+use ron::error::SpannedError;
 use ron::extensions::Extensions;
 use ron::value::RawValue;
 use serde::Deserialize;
@@ -64,9 +66,25 @@ pub struct CliManifest {
     providers: Option<Box<RawValue>>,
 }
 
-impl CliManifest {
-    pub fn providers<T: DeserializeOwned>(&self) -> Result<Option<T>, CliManifestError> {
-        self.providers
+impl FromStr for CliManifest {
+    type Err = SpannedError;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        ron::Options::default()
+            .with_default_extension(Extensions::IMPLICIT_SOME)
+            .from_str(source)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CliProviders<T>(pub Option<T>);
+
+impl<T: DeserializeOwned> TryFrom<&CliManifest> for CliProviders<T> {
+    type Error = CliManifestError;
+
+    fn try_from(manifest: &CliManifest) -> Result<Self, Self::Error> {
+        let parsed = manifest
+            .providers
             .as_deref()
             .map(|value| {
                 ron::Options::default()
@@ -74,7 +92,8 @@ impl CliManifest {
                     .from_str(value.get_ron())
             })
             .transpose()
-            .map_err(|error| CliManifestError::InvalidProviders(error.to_string()))
+            .map_err(|error| CliManifestError::InvalidProviders(error.to_string()))?;
+        Ok(Self(parsed))
     }
 }
 
@@ -223,23 +242,6 @@ pub struct CliCommandRegistration {
 }
 
 #[cfg(feature = "ecs")]
-impl CliCommandRegistration {
-    pub const fn of<T>(command: &'static str) -> Self
-    where
-        T: Component + for<'a> TryFrom<&'a CliInvocation, Error = CliCommandParseError>,
-    {
-        Self {
-            command,
-            insert: |entity, invocation, commands| {
-                let parsed = T::try_from(invocation)?;
-                commands.entity(entity).insert(parsed);
-                Ok(())
-            },
-        }
-    }
-}
-
-#[cfg(feature = "ecs")]
 #[derive(bevy_ecs::prelude::Component, Clone, Copy)]
 pub struct RegisteredCliCommand {
     pub command: &'static str,
@@ -299,10 +301,7 @@ mod tests {
 
     #[test]
     fn parses_nested_command_manifest() {
-        let manifest = ron::Options::default()
-            .with_default_extension(Extensions::IMPLICIT_SOME)
-            .from_str::<CliManifest>(
-                r#"(
+        let manifest = r#"(
                     default: Some("app.open"),
                     commands: [(
                         id: "tool",
@@ -316,9 +315,9 @@ mod tests {
                             )],
                         )],
                     )],
-                )"#,
-            )
-            .unwrap();
+                )"#
+        .parse::<CliManifest>()
+        .unwrap();
 
         assert_eq!(manifest.default.as_deref(), Some("app.open"));
         assert_eq!(manifest.commands[0].commands[0].id, "tool.import.npm");

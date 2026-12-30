@@ -98,7 +98,16 @@ fn registration_tokens(
     quote! {
         impl #ident {
             pub const COMMAND_MESSAGE: ::vmux_feature::command::CommandMessageRegistration =
-                ::vmux_feature::command::CommandMessageRegistration::of_ids::<#ident, #owner>(&[#(#ids),*]);
+                ::vmux_feature::command::CommandMessageRegistration {
+                    type_id: ::core::any::TypeId::of::<#ident>,
+                    owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                    ids: ::core::option::Option::Some(&[#(#ids),*]),
+                    attach: |entity, _, commands| {
+                        commands.entity(entity).insert(
+                            ::vmux_feature::command::CommandMessageBinding::<#ident>::default(),
+                        );
+                    },
+                };
         }
     }
 }
@@ -191,10 +200,24 @@ pub(super) fn expand_unit_binding(
 
         impl #impl_generics #ident #type_generics #where_clause {
             pub const COMMAND_BINDING: ::vmux_feature::command::CommandBindingRegistration =
-                ::vmux_feature::command::CommandBindingRegistration::of::<Self, #owner>(
-                    #owner::MANIFEST,
-                    ::core::option::Option::Some(#id),
-                );
+                ::vmux_feature::command::CommandBindingRegistration {
+                    type_id: ::core::any::TypeId::of::<Self>,
+                    feature: ::vmux_feature::CommandBindingRegistration {
+                        owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                        source: #owner::MANIFEST.source,
+                        cache: #owner::MANIFEST.cache,
+                        selector: ::core::option::Option::Some(#id),
+                    },
+                    attach: |entity, definition, commands| {
+                        if let ::core::result::Result::Ok(bundle) =
+                            <Self as ::core::convert::TryFrom<&str>>::try_from(
+                                definition.id.as_str(),
+                            )
+                        {
+                            commands.entity(entity).insert(bundle);
+                        }
+                    },
+                };
         }
     })
 }

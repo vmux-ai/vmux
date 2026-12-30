@@ -31,9 +31,14 @@ impl When {
         }
         (!terms.is_empty()).then_some(Self(terms))
     }
+}
 
-    pub fn normalized(&self) -> String {
-        let mut terms: Vec<String> = self
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NormalizedWhen(pub String);
+
+impl From<&When> for NormalizedWhen {
+    fn from(when: &When) -> Self {
+        let mut terms: Vec<String> = when
             .0
             .iter()
             .map(|term| {
@@ -46,17 +51,7 @@ impl When {
             .collect();
         terms.sort();
         terms.dedup();
-        terms.join(" && ")
-    }
-
-    pub fn specificity(&self) -> usize {
-        self.0.len()
-    }
-
-    pub fn matches(&self, context: &KeyContext) -> bool {
-        self.0
-            .iter()
-            .all(|term| context.0.contains(&term.key) != term.negated)
+        Self(terms.join(" && "))
     }
 }
 
