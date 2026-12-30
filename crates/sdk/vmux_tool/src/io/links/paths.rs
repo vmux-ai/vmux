@@ -1,12 +1,12 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, PoisonError, Weak};
 
 use vmux_job::CancelToken;
 
+use super::PathReceipt;
 use super::directory::{NativeDirectory, OwnedDirectory};
-use super::{PathReceipt, PathReceiptOps};
 use crate::platform::{
     DirectoryLocation, ExclusiveRenameAt, LinkTargetAt, OpenedDirectory, ScopedSourcePath,
 };
@@ -82,7 +82,7 @@ impl TryFrom<(&LinkPaths, bool, &PathReceipt, &CancelToken)> for NativeDirectory
             directory = match Self::try_from((&directory, name, scoped)) {
                 Ok(child) => child,
                 Err(error) if error.kind() == ErrorKind::NotFound && create => {
-                    let mut staged = PathReceiptOps(receipt).private(directory.clone())?;
+                    let mut staged = OwnedDirectory::try_from((receipt, directory.clone()))?;
                     match ExclusiveRenameAt::try_from((
                         &*staged.parent.file,
                         staged.name.as_os_str(),
@@ -99,7 +99,12 @@ impl TryFrom<(&LinkPaths, bool, &PathReceipt, &CancelToken)> for NativeDirectory
                                 private: false,
                                 cleanup: Weak::new(),
                             };
-                            PathReceiptOps(receipt).directory(owned);
+                            receipt
+                                .0
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .directories
+                                .push(owned);
                             child
                         }
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {

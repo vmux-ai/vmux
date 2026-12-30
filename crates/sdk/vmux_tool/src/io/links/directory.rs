@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
-use super::{PathChanged, PathReceipt, PathReceiptOps};
+use super::{PathChanged, PathReceipt};
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 use crate::platform::OpenedDirectory;
 use crate::platform::{
@@ -137,8 +137,7 @@ impl
             &vmux_job::CancelToken,
         ),
     ) -> Result<Self, Self::Error> {
-        let slot = PathReceiptOps(receipt)
-            .private(parent.clone())
+        let slot = OwnedDirectory::try_from((receipt, parent.clone()))
             .map_err(|error| error.to_string())?;
         let holder = OsString::from("entry");
         match ExclusiveRenameAt::try_from((
@@ -179,12 +178,14 @@ impl
                 entry.holder.as_os_str(),
                 false,
             )) {
-                Ok(_) => {
-                    PathReceiptOps(receipt).record();
-                    return Ok(Self(true));
-                }
+                Ok(_) => return Ok(Self::from(receipt)),
                 Err(error) => {
-                    PathReceiptOps(receipt).displaced(entry);
+                    receipt
+                        .0
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .displaced
+                        .push(entry);
                     return Err(error.to_string());
                 }
             }
@@ -193,7 +194,12 @@ impl
             let retained = DirectoryLocation::try_from(&*entry.slot.directory.file)
                 .map(|location| location.0)
                 .unwrap_or_else(|_| pair.target.clone());
-            PathReceiptOps(receipt).displaced(entry);
+            receipt
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .displaced
+                .push(entry);
             return Err(format!(
                 "link replacement retained at {}: {error}",
                 retained.display()

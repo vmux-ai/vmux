@@ -115,7 +115,7 @@ impl PathIdentity {
         if let Ok(canonical) = anchored.canonicalize() {
             return Self(canonical);
         }
-        if let Some(resolved) = SymlinkResolver(&anchored).resolve_through_existing_ancestor() {
+        if let Some(resolved) = Option::<PathBuf>::from(SymlinkResolver(&anchored)) {
             return Self(resolved);
         }
         let normalized = Self::lexical(&anchored).0;
@@ -183,8 +183,7 @@ impl ScopedPath {
         if raw_root.as_os_str().is_empty() {
             return Err(ScopedPathError::OutsideRoot);
         }
-        let root = SymlinkResolver(raw_root)
-            .resolve_through_existing_ancestor()
+        let root = Option::<PathBuf>::from(SymlinkResolver(raw_root))
             .map(PathIdentity)
             .ok_or(ScopedPathError::TooManySymlinks)?;
         if root.as_path().as_os_str().is_empty() || !root.as_path().is_absolute() {
@@ -192,8 +191,7 @@ impl ScopedPath {
         }
         let joined = (!path.is_absolute()).then(|| root.as_path().join(path));
         let candidate_path = joined.as_deref().unwrap_or(path);
-        let candidate = SymlinkResolver(candidate_path)
-            .resolve_through_existing_ancestor()
+        let candidate = Option::<PathBuf>::from(SymlinkResolver(candidate_path))
             .map(PathIdentity)
             .ok_or(ScopedPathError::TooManySymlinks)?;
         if !candidate.as_path().starts_with(root.as_path()) {

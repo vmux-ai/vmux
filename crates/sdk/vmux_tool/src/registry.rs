@@ -249,7 +249,12 @@ fn catalogs(
         for (_, name, _, description, schema, access, disclosure, group, order, shell_aware) in
             &tools
         {
-            if !access.0.allows(acp_session, acp_terminals) {
+            let allowed = match access.0 {
+                ToolAvailability::Always => true,
+                ToolAvailability::OutsideAcpSession => !acp_session,
+                ToolAvailability::WithoutAcpTerminals => !acp_terminals,
+            };
+            if !allowed {
                 continue;
             }
             let mut description = description.0.clone();
@@ -331,7 +336,12 @@ fn invocations(
             if name.as_str() != normalized && !aliases.0.iter().any(|alias| alias == normalized) {
                 continue;
             }
-            if !access.0.allows(acp_session, acp_terminals) {
+            let allowed = match access.0 {
+                ToolAvailability::Always => true,
+                ToolAvailability::OutsideAcpSession => !acp_session,
+                ToolAvailability::WithoutAcpTerminals => !acp_terminals,
+            };
+            if !allowed {
                 commands
                     .entity(request_entity)
                     .insert(ToolDispatchError(format!(
@@ -406,7 +416,13 @@ impl Definition {
                 .map_err(|error| ToolRegistryError::InvalidCommandInputSchema(error.to_string()))?;
             let input_schema = JsonSchema::try_from(input_schema)
                 .map_err(|error| ToolRegistryError::InvalidCommandInputSchema(error.to_string()))?;
-            let group = Tool::default_group(&command.name);
+            let trimmed = command.name.trim();
+            let candidate = trimmed.split('_').next().unwrap_or(trimmed);
+            let group = if candidate.is_empty() {
+                "general".to_string()
+            } else {
+                candidate.to_string()
+            };
             definitions.push(Self {
                 name: command.name,
                 description: command.description,

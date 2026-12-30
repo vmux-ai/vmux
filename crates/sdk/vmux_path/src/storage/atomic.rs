@@ -20,11 +20,7 @@ pub struct AtomicFile(PathBuf);
 
 impl AtomicFile {
     pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
-        Self::write_observed(path, bytes).result
-    }
-
-    pub fn write_observed(path: impl AsRef<Path>, bytes: &[u8]) -> AtomicPublication {
-        AtomicPublication::from((path.as_ref(), bytes, None))
+        AtomicPublication::from((path.as_ref(), bytes, None)).result
     }
 
     pub fn write_with_mode(path: impl AsRef<Path>, bytes: &[u8], mode: u32) -> io::Result<()> {

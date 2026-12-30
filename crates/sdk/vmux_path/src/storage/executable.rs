@@ -42,11 +42,6 @@ impl Executable {
         paths
     }
 
-    pub fn path_env() -> OsString {
-        env::join_paths(Self::search_paths())
-            .unwrap_or_else(|_| Self::system_path_env().unwrap_or_default())
-    }
-
     pub fn find(command: &str) -> Option<Self> {
         if command.contains('/') || command.contains('\\') {
             return Self::at(command);
@@ -88,7 +83,7 @@ mod tests {
             assert!(paths.contains(&PathBuf::from("/bin")));
         }
         assert!(!paths.is_empty());
-        assert!(!Executable::path_env().is_empty());
+        assert!(!env::join_paths(&paths).unwrap_or_default().is_empty());
     }
 
     #[test]

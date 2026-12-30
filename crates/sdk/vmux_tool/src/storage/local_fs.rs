@@ -1,4 +1,4 @@
-use std::fs::{self, File, Metadata, OpenOptions, ReadDir};
+use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -25,10 +25,6 @@ impl LocalFs<'_> {
         fs::symlink_metadata(self.0)
     }
 
-    pub fn rename(&self, to: &Path) -> io::Result<()> {
-        fs::rename(self.0, to)
-    }
-
     pub fn remove_file(&self) -> io::Result<()> {
         fs::remove_file(self.0)
     }
@@ -41,51 +37,31 @@ impl LocalFs<'_> {
     }
 }
 
-pub(crate) struct IoFs(PathBuf);
+pub(crate) struct IoFs {
+    pub(crate) path: PathBuf,
+    pub(crate) nofollow: bool,
+}
 
-impl IoFs {
-    pub(crate) fn create_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::create_dir_all(&target.0)
+impl TryFrom<&IoFs> for PathBuf {
+    type Error = io::Error;
+
+    fn try_from(target: &IoFs) -> io::Result<Self> {
+        fs::read_link(&target.path)
     }
+}
 
-    pub(crate) fn remove_file(path: impl AsRef<Path>) -> io::Result<()> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::remove_file(&target.0)
-    }
+impl TryFrom<IoFs> for File {
+    type Error = io::Error;
 
-    pub(crate) fn read_dir(path: impl AsRef<Path>) -> io::Result<ReadDir> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::read_dir(&target.0)
-    }
-
-    pub(crate) fn read_link(path: impl AsRef<Path>) -> io::Result<PathBuf> {
-        let target = Self(path.as_ref().to_path_buf());
-        fs::read_link(&target.0)
-    }
-
-    pub(crate) fn open_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
+    fn try_from(target: IoFs) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
-        let _ = NonblockApplied::from(&mut options);
-        options.open(&target.0)
-    }
-
-    pub(crate) fn open_nofollow_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
-        let mut options = OpenOptions::new();
-        options.read(true);
-        let _ = NofollowNonblockApplied::from(&mut options);
-        options.open(&target.0)
-    }
-
-    pub(crate) fn create_new_file(path: impl AsRef<Path>) -> io::Result<File> {
-        let target = Self(path.as_ref().to_path_buf());
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&target.0)
+        if target.nofollow {
+            let _ = NofollowNonblockApplied::from(&mut options);
+        } else {
+            let _ = NonblockApplied::from(&mut options);
+        }
+        options.open(&target.path)
     }
 }
 
