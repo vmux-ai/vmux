@@ -68,7 +68,7 @@ fn adopt_loaded_credentials(
         }
         match &receipt.0 {
             Ok(Some(credentials)) => {
-                draft.0 = credentials.pairing_url();
+                draft.0 = String::from(credentials);
                 epoch.0 = epoch.0.wrapping_add(1).max(1);
                 commands.trigger(SpawnConnectionAttempt {
                     source: op.source,

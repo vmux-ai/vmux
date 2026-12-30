@@ -48,36 +48,47 @@ struct CompletionIndex {
     generation: u64,
 }
 
-struct CompletionRanker<'a>(&'a [(&'a Path, &'a RootWalkOutcome)]);
+struct CompletionRanker<'a> {
+    roots: &'a [(&'a Path, &'a RootWalkOutcome)],
+    active: Option<&'a Path>,
+    recent: &'a [String],
+    query: &'a str,
+    request_id: u64,
+}
 
 impl CompletionRanker<'_> {
     const MAX_RESULTS: usize = 200;
     const ACTIVE_PROJECT_LIFT: i32 = 40;
     const RECENT_FILE_LIFT: i32 = 16;
+}
 
-    fn rank(
-        &self,
-        active: Option<&Path>,
-        recent: &[String],
-        query: &str,
-        request_id: u64,
-    ) -> Option<PathCompleteResponse> {
-        if self.0.is_empty() {
+impl From<CompletionRanker<'_>> for Option<PathCompleteResponse> {
+    fn from(ranker: CompletionRanker<'_>) -> Self {
+        if ranker.roots.is_empty() {
             return None;
         }
-        let matcher = FuzzyMatcher::new(query);
+        let compare_hit =
+            |left: &(i32, &Path, &IndexedPath), right: &(i32, &Path, &IndexedPath)| -> Ordering {
+                right
+                    .0
+                    .cmp(&left.0)
+                    .then(left.2.relative.len().cmp(&right.2.relative.len()))
+                    .then(left.2.relative.cmp(&right.2.relative))
+            };
+        let matcher = FuzzyMatcher::new(ranker.query);
         let mut partial = false;
         let mut seen = 0usize;
-        let mut best: Vec<(i32, &Path, &IndexedPath)> = Vec::with_capacity(Self::MAX_RESULTS + 1);
+        let mut best: Vec<(i32, &Path, &IndexedPath)> =
+            Vec::with_capacity(CompletionRanker::MAX_RESULTS + 1);
         for favoured in [true, false] {
-            for (root, walked) in self.0 {
-                let is_favoured = active == Some(*root);
+            for (root, walked) in ranker.roots {
+                let is_favoured = ranker.active == Some(*root);
                 if is_favoured != favoured {
                     continue;
                 }
                 partial |= walked.0.partial;
                 let lift = if is_favoured {
-                    Self::ACTIVE_PROJECT_LIFT
+                    CompletionRanker::ACTIVE_PROJECT_LIFT
                 } else {
                     0
                 };
@@ -86,11 +97,40 @@ impl CompletionRanker<'_> {
                     let Ok(hit) = FuzzyMatch::try_from((&matcher, folded, path.mask)) else {
                         continue;
                     };
-                    Self::offer(&mut best, &mut seen, (hit.score + lift, *root, path));
+                    let candidate = (hit.score + lift, *root, path);
+                    seen += 1;
+                    if best.len() == CompletionRanker::MAX_RESULTS
+                        && let Some(worst) = best.last()
+                        && compare_hit(&candidate, worst).is_ge()
+                    {
+                        continue;
+                    }
+                    let at = best.partition_point(|held| compare_hit(&candidate, held).is_ge());
+                    best.insert(at, candidate);
+                    best.truncate(CompletionRanker::MAX_RESULTS);
                 }
             }
         }
-        CompletionHits(&mut best).apply_recency(recent);
+        if !ranker.recent.is_empty() {
+            let mut lifted = false;
+            for (score, root, path) in &mut best {
+                let Some(root_str) = root.to_str() else {
+                    continue;
+                };
+                let matched = ranker.recent.iter().any(|candidate| {
+                    candidate
+                        .strip_prefix(root_str)
+                        .is_some_and(|rest| rest.strip_prefix('/').unwrap_or(rest) == path.relative)
+                });
+                if matched {
+                    *score += CompletionRanker::RECENT_FILE_LIFT;
+                    lifted = true;
+                }
+            }
+            if lifted {
+                best.sort_by(compare_hit);
+            }
+        }
         let mut completions = Vec::with_capacity(best.len());
         for (_, root, path) in best {
             let project = root
@@ -105,67 +145,11 @@ impl CompletionRanker<'_> {
             });
         }
         Some(PathCompleteResponse {
-            request_id,
+            request_id: ranker.request_id,
             completions,
             truncated: partial,
             total: u32::try_from(seen).unwrap_or(u32::MAX),
         })
-    }
-
-    fn compare_hit(
-        left: &(i32, &Path, &IndexedPath),
-        right: &(i32, &Path, &IndexedPath),
-    ) -> Ordering {
-        right
-            .0
-            .cmp(&left.0)
-            .then(left.2.relative.len().cmp(&right.2.relative.len()))
-            .then(left.2.relative.cmp(&right.2.relative))
-    }
-
-    fn offer<'a>(
-        best: &mut Vec<(i32, &'a Path, &'a IndexedPath)>,
-        seen: &mut usize,
-        candidate: (i32, &'a Path, &'a IndexedPath),
-    ) {
-        *seen += 1;
-        if best.len() == Self::MAX_RESULTS
-            && let Some(worst) = best.last()
-            && Self::compare_hit(&candidate, worst).is_ge()
-        {
-            return;
-        }
-        let at = best.partition_point(|held| Self::compare_hit(&candidate, held).is_ge());
-        best.insert(at, candidate);
-        best.truncate(Self::MAX_RESULTS);
-    }
-}
-
-struct CompletionHits<'a, 'b>(&'a mut [(i32, &'b Path, &'b IndexedPath)]);
-
-impl CompletionHits<'_, '_> {
-    fn apply_recency(&mut self, recent: &[String]) {
-        if recent.is_empty() {
-            return;
-        }
-        let mut lifted = false;
-        for (score, root, path) in self.0.iter_mut() {
-            let Some(root_str) = root.to_str() else {
-                continue;
-            };
-            let matched = recent.iter().any(|candidate| {
-                candidate
-                    .strip_prefix(root_str)
-                    .is_some_and(|rest| rest.strip_prefix('/').unwrap_or(rest) == path.relative)
-            });
-            if matched {
-                *score += CompletionRanker::RECENT_FILE_LIFT;
-                lifted = true;
-            }
-        }
-        if lifted {
-            self.0.sort_by(CompletionRanker::compare_hit);
-        }
     }
 }
 

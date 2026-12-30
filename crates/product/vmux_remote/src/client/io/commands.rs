@@ -1,19 +1,16 @@
-use std::task::Poll;
-
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
-use tokio::task::JoinHandle;
 use vmux_api::protocol::{
     AgentAttachment, AgentSelectModel, AgentSetEffort, ApprovalDecision, SharedMessage,
 };
 use vmux_api::session::SessionId;
 use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 
-use super::rpc::{ApiError, RpcApplyFn};
-use super::{ConnectionHandle, StreamHandle};
+use super::rpc::{ApiError, QuicRpc, RpcApplyFn};
+use super::{ConnectionHandle, PendingIoTask};
 use crate::client::{CollectSet, SubmitSet};
 
 pub(super) struct IoCommandsPlugin;
@@ -56,8 +53,7 @@ pub(crate) struct SendPromptJob {
 #[derive(Component)]
 pub(crate) struct SendPromptReceipt(pub(crate) Result<(), ApiError>);
 
-#[derive(Component)]
-struct SendPromptTask(JoinHandle<Result<(), ApiError>>);
+type SendPromptTask = PendingIoTask<SendPromptJob, Result<(), ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct CancelChatJob {
@@ -68,8 +64,7 @@ pub(crate) struct CancelChatJob {
 #[derive(Component)]
 pub(crate) struct CancelChatReceipt(pub(crate) Result<(), ApiError>);
 
-#[derive(Component)]
-struct CancelChatTask(JoinHandle<Result<(), ApiError>>);
+type CancelChatTask = PendingIoTask<CancelChatJob, Result<(), ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct ApproveCallJob {
@@ -82,8 +77,7 @@ pub(crate) struct ApproveCallJob {
 #[derive(Component)]
 pub(crate) struct ApproveCallReceipt(pub(crate) Result<(), ApiError>);
 
-#[derive(Component)]
-struct ApproveCallTask(JoinHandle<Result<(), ApiError>>);
+type ApproveCallTask = PendingIoTask<ApproveCallJob, Result<(), ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct SelectRemoteModelJob {
@@ -95,8 +89,7 @@ pub(crate) struct SelectRemoteModelJob {
 #[derive(Component)]
 pub(crate) struct SelectRemoteModelReceipt(pub(crate) Result<(), ApiError>);
 
-#[derive(Component)]
-struct SelectRemoteModelTask(JoinHandle<Result<(), ApiError>>);
+type SelectRemoteModelTask = PendingIoTask<SelectRemoteModelJob, Result<(), ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct SetRemoteEffortJob {
@@ -108,8 +101,7 @@ pub(crate) struct SetRemoteEffortJob {
 #[derive(Component)]
 pub(crate) struct SetRemoteEffortReceipt(pub(crate) Result<(), ApiError>);
 
-#[derive(Component)]
-struct SetRemoteEffortTask(JoinHandle<Result<(), ApiError>>);
+type SetRemoteEffortTask = PendingIoTask<SetRemoteEffortJob, Result<(), ApiError>>;
 
 fn submit_send_prompt(
     jobs: Populated<(Entity, &SendPromptJob)>,
@@ -126,13 +118,13 @@ fn submit_send_prompt(
             attachments: job.attachments.clone(),
             preferred_mode: None,
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcApplyFn::from(handle.require_rpc()?)(message).await
-        });
+        let task = SendPromptTask::from((&*runtime, wake.as_deref(), async move {
+            RpcApplyFn::from(QuicRpc::try_from(&handle)?)(message).await
+        }));
         commands
             .entity(entity)
             .remove::<SendPromptJob>()
-            .insert(SendPromptTask(task));
+            .insert(task);
     }
 }
 
@@ -141,9 +133,9 @@ fn collect_send_prompt(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<SendPromptTask>()
@@ -151,7 +143,7 @@ fn collect_send_prompt(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -171,13 +163,13 @@ fn submit_cancel_chat(
         let message = SharedMessage::AgentCancel {
             sid: job.sid.0.clone(),
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcApplyFn::from(handle.require_rpc()?)(message).await
-        });
+        let task = CancelChatTask::from((&*runtime, wake.as_deref(), async move {
+            RpcApplyFn::from(QuicRpc::try_from(&handle)?)(message).await
+        }));
         commands
             .entity(entity)
             .remove::<CancelChatJob>()
-            .insert(CancelChatTask(task));
+            .insert(task);
     }
 }
 
@@ -186,9 +178,9 @@ fn collect_cancel_chat(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<CancelChatTask>()
@@ -196,7 +188,7 @@ fn collect_cancel_chat(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -218,13 +210,13 @@ fn submit_approve_call(
             call_id: job.call_id.clone(),
             decision: job.decision,
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcApplyFn::from(handle.require_rpc()?)(message).await
-        });
+        let task = ApproveCallTask::from((&*runtime, wake.as_deref(), async move {
+            RpcApplyFn::from(QuicRpc::try_from(&handle)?)(message).await
+        }));
         commands
             .entity(entity)
             .remove::<ApproveCallJob>()
-            .insert(ApproveCallTask(task));
+            .insert(task);
     }
 }
 
@@ -233,9 +225,9 @@ fn collect_approve_call(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ApproveCallTask>()
@@ -243,7 +235,7 @@ fn collect_approve_call(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -266,13 +258,13 @@ fn submit_select_model(
                 model_id: job.model_id.clone(),
             },
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcApplyFn::from(handle.require_rpc()?)(message).await
-        });
+        let task = SelectRemoteModelTask::from((&*runtime, wake.as_deref(), async move {
+            RpcApplyFn::from(QuicRpc::try_from(&handle)?)(message).await
+        }));
         commands
             .entity(entity)
             .remove::<SelectRemoteModelJob>()
-            .insert(SelectRemoteModelTask(task));
+            .insert(task);
     }
 }
 
@@ -281,9 +273,9 @@ fn collect_select_model(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<SelectRemoteModelTask>()
@@ -291,7 +283,7 @@ fn collect_select_model(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -314,13 +306,13 @@ fn submit_set_effort(
                 level: job.level.clone(),
             },
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            RpcApplyFn::from(handle.require_rpc()?)(message).await
-        });
+        let task = SetRemoteEffortTask::from((&*runtime, wake.as_deref(), async move {
+            RpcApplyFn::from(QuicRpc::try_from(&handle)?)(message).await
+        }));
         commands
             .entity(entity)
             .remove::<SetRemoteEffortJob>()
-            .insert(SetRemoteEffortTask(task));
+            .insert(task);
     }
 }
 
@@ -329,9 +321,9 @@ fn collect_set_effort(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<SetRemoteEffortTask>()
@@ -339,7 +331,7 @@ fn collect_set_effort(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)

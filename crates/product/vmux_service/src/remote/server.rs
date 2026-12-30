@@ -214,7 +214,7 @@ fn start(
         let exposure = RemoteExposure(false);
         let (liveness, _) = watch::channel(false);
         let (session_senders, session_channels) =
-            SessionSenders::open_with_waker(ServiceWake::waker(wake.0.clone()));
+            SessionSenders::open_with_waker(Waker::from(ServiceWake(wake.0.clone())));
         let sessions = SessionPublisher::from((session_senders, wake.0.clone()));
         let epoch = uuid::Uuid::new_v4();
         let (observation, _) = watch::channel(RemoteObservation {

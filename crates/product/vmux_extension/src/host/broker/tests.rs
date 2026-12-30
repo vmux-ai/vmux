@@ -163,7 +163,7 @@ impl Fixture {
             .app
             .world_mut()
             .spawn(ExtensionCall {
-                extension_id: request.caller_context.extension_id().to_string(),
+                extension_id: request.caller_context.as_ref().to_string(),
                 session_id: 1,
                 request,
                 authorization: authorization.clone(),
@@ -181,8 +181,8 @@ impl Fixture {
             .clone();
         self.app.world_mut().entity_mut(entity).despawn();
         match response {
-            Ok(result) => BridgeServerMessage::Response(ApiResponse::success(request_id, result)),
-            Err(error) => BridgeServerMessage::Response(ApiResponse::failure(request_id, error)),
+            Ok(result) => BridgeServerMessage::Response(ApiResponse::from((request_id, result))),
+            Err(error) => BridgeServerMessage::Response(ApiResponse::from((request_id, error))),
         }
     }
 }
@@ -247,10 +247,10 @@ fn window_create_rejects_other_extension_origin() {
     );
     assert_eq!(
         response,
-        BridgeServerMessage::Response(ApiResponse::failure(
+        BridgeServerMessage::Response(ApiResponse::from((
             "window-create",
-            ExtensionApiError::new("invalid_url", "window URL uses an unsupported scheme"),
-        ))
+            ExtensionApiError::from(("invalid_url", "window URL uses an unsupported scheme")),
+        )))
     );
 }
 
@@ -269,10 +269,10 @@ fn tabs_create_resolves_relative_extension_url_without_spawning_virtual_window()
 
     assert_eq!(
         response,
-        BridgeServerMessage::Response(ApiResponse::success(
+        BridgeServerMessage::Response(ApiResponse::from((
             "tab-create-relative",
             serde_json::Value::Null
-        ))
+        )))
     );
     let open = fixture
         .app
@@ -314,13 +314,13 @@ fn tabs_create_rejects_protocol_relative_and_foreign_extension_urls() {
 
         assert_eq!(
             response,
-            BridgeServerMessage::Response(ApiResponse::failure(
+            BridgeServerMessage::Response(ApiResponse::from((
                 format!("tab-create-{url}"),
-                ExtensionApiError::new(
+                ExtensionApiError::from((
                     "invalid_url",
                     "extension page URL uses an unsupported scheme"
-                ),
-            ))
+                )),
+            )))
         );
     }
     assert!(
@@ -369,16 +369,16 @@ fn rejects_untested_api_request() {
     let response = Fixture::read(&mut socket);
     assert_eq!(
         response,
-        BridgeServerMessage::Response(ApiResponse::failure(
+        BridgeServerMessage::Response(ApiResponse::from((
             "r1",
-            ExtensionApiError::new(
+            ExtensionApiError::from((
                 "unsupported_api",
                 format!(
                     "runtime.sendMessage is Untested for Chromium 148 on {}",
                     ExtensionEnvironment::PLATFORM
                 )
-            )
-        ))
+            ))
+        )))
     );
 
     socket.close(None).unwrap();
@@ -423,18 +423,18 @@ fn conformance_snapshot_requires_gate() {
     let enabled = fixture.dispatch_direct(request(), &BridgeAuthorization::default(), true);
     assert_eq!(
         enabled,
-        BridgeServerMessage::Response(ApiResponse::success(
+        BridgeServerMessage::Response(ApiResponse::from((
             "snapshot",
             serde_json::to_value(&model).unwrap()
-        ))
+        )))
     );
     let disabled = fixture.dispatch_direct(request(), &BridgeAuthorization::default(), false);
     assert_eq!(
         disabled,
-        BridgeServerMessage::Response(ApiResponse::failure(
+        BridgeServerMessage::Response(ApiResponse::from((
             "snapshot",
-            ExtensionApiError::new("unsupported_api", "reserved conformance API is disabled")
-        ))
+            ExtensionApiError::from(("unsupported_api", "reserved conformance API is disabled"))
+        )))
     );
 }
 
@@ -447,8 +447,10 @@ fn broker_enforces_api_and_host_permissions() {
             authorization: BridgeAuthorization {
                 permissions: ["storage".into(), "scripting".into()].into_iter().collect(),
                 host_permissions: vec![
-                    crate::match_pattern::ExtensionMatchPattern::parse("https://*.example.com/*")
-                        .unwrap(),
+                    crate::match_pattern::ExtensionMatchPattern::try_from(
+                        "https://*.example.com/*",
+                    )
+                    .unwrap(),
                 ],
                 conformance: false,
             },

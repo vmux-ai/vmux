@@ -1,3 +1,5 @@
+use super::links::MergeSectionFn;
+use super::toml::AssignmentOffset;
 use super::*;
 
 #[cfg(unix)]
@@ -53,8 +55,8 @@ fn syncs_native_agent_config_and_points_agents_at_canonical() {
     )
     .unwrap();
 
-    paths.sync(&skills, &memories, &canonical).unwrap();
-    paths.sync(&skills, &memories, &canonical).unwrap();
+    SyncAgentConfigFn::from(&paths)(&skills, &memories, &canonical).unwrap();
+    SyncAgentConfigFn::from(&paths)(&skills, &memories, &canonical).unwrap();
 
     let canonical_text = fs::read_to_string(&canonical).unwrap();
     assert_eq!(canonical_text, "claude user\n");
@@ -140,7 +142,7 @@ fn link_instructions_skips_missing_path_when_vault_empty() {
     let canonical = temp.path().join("knowledge/AGENTS.md");
     let path = temp.path().join("claude/CLAUDE.md");
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert!(!path.exists());
     assert!(fs::symlink_metadata(&path).is_err());
@@ -156,7 +158,7 @@ fn link_instructions_wires_missing_path_when_canonical_has_content() {
     fs::write(&canonical, "shared config\n").unwrap();
     let path = temp.path().join("claude/CLAUDE.md");
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert_eq!(fs::read_link(&path).unwrap(), canonical);
     assert_eq!(fs::read_to_string(&path).unwrap(), "shared config\n");
@@ -176,7 +178,7 @@ fn link_instructions_migrates_preamble_backs_up_and_is_idempotent() {
     );
     fs::write(&path, &original).unwrap();
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert_eq!(fs::read_to_string(&canonical).unwrap(), "hand config\n");
     assert!(
@@ -191,7 +193,7 @@ fn link_instructions_migrates_preamble_backs_up_and_is_idempotent() {
     assert_eq!(fs::read_to_string(&backup).unwrap(), original);
 
     fs::write(&canonical, "hand config\nedited\n").unwrap();
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
     assert_eq!(
         fs::read_to_string(&canonical).unwrap(),
         "hand config\nedited\n"
@@ -215,7 +217,7 @@ fn link_instructions_keeps_existing_canonical_content() {
     );
     fs::write(&path, &original).unwrap();
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert_eq!(fs::read_to_string(&canonical).unwrap(), "shared config\n");
     assert_eq!(fs::read_link(&path).unwrap(), canonical);
@@ -233,7 +235,7 @@ fn link_instructions_leaves_pristine_user_file_untouched() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(&path, "my own rules\n").unwrap();
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert!(
         !fs::symlink_metadata(&path)
@@ -243,7 +245,7 @@ fn link_instructions_leaves_pristine_user_file_untouched() {
     );
     assert_eq!(fs::read_to_string(&path).unwrap(), "my own rules\n");
     assert!(
-        AgentConfigPaths::read_optional(&canonical)
+        ReadConfigFn::from(&AgentConfigPaths::default())(&canonical)
             .unwrap()
             .is_empty()
     );
@@ -264,7 +266,7 @@ fn link_instructions_leaves_foreign_symlink_untouched() {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     symlink(&dotfiles, &path).unwrap();
 
-    AgentConfigPaths::link_instructions(&path, &canonical).unwrap();
+    LinkInstructionsFn::from(&AgentConfigPaths::default())(&path, &canonical).unwrap();
 
     assert!(
         fs::symlink_metadata(&path)
@@ -275,7 +277,7 @@ fn link_instructions_leaves_foreign_symlink_untouched() {
     assert_eq!(fs::read_link(&path).unwrap(), dotfiles);
     assert_eq!(fs::read_to_string(&path).unwrap(), "dotfiles rules\n");
     assert!(
-        AgentConfigPaths::read_optional(&canonical)
+        ReadConfigFn::from(&AgentConfigPaths::default())(&canonical)
             .unwrap()
             .is_empty()
     );
@@ -283,8 +285,9 @@ fn link_instructions_leaves_foreign_symlink_untouched() {
 
 #[test]
 fn rejects_incomplete_managed_sections() {
+    let empty = AgentConfigPaths::default();
     assert!(
-        AgentConfigPaths::merge_managed_section(
+        MergeSectionFn::from(&empty)(
             AgentConfigPaths::KNOWLEDGE_START,
             "memory",
             AgentConfigPaths::KNOWLEDGE_START,
@@ -293,7 +296,7 @@ fn rejects_incomplete_managed_sections() {
         .is_err()
     );
     assert!(
-        AgentConfigPaths::merge_managed_section(
+        MergeSectionFn::from(&empty)(
             AgentConfigPaths::KNOWLEDGE_END,
             "memory",
             AgentConfigPaths::KNOWLEDGE_START,
@@ -312,7 +315,7 @@ fn preserves_nonempty_native_memory_directory() {
     fs::create_dir_all(&source).unwrap();
     fs::write(source.join("existing.md"), "memory").unwrap();
 
-    AgentConfigPaths::redirect_empty_directory(&source, &target).unwrap();
+    RedirectDirFn::from(&AgentConfigPaths::default())(&source, &target).unwrap();
 
     assert!(source.is_dir());
     assert_eq!(
@@ -347,9 +350,10 @@ fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
     )
     .unwrap();
 
-    AgentConfigPaths::sync_vibe_config(&vibe_config, &skills).unwrap();
-    AgentConfigPaths::sync_vibe_config(&vibe_config, &skills).unwrap();
-    AgentConfigPaths::sync_codex_config(&codex_config, &[], 0).unwrap();
+    let empty = AgentConfigPaths::default();
+    SyncVibeConfigFn::from(&empty)(&vibe_config, &skills).unwrap();
+    SyncVibeConfigFn::from(&empty)(&vibe_config, &skills).unwrap();
+    SyncCodexConfigFn::from(&empty)(&codex_config, &[], 0).unwrap();
 
     let vibe_text = fs::read_to_string(&vibe_config).unwrap();
     let vibe = ::toml::from_str::<::toml::Table>(&vibe_text).unwrap();
@@ -391,7 +395,10 @@ fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
             .is_some_and(|value| value >= AgentConfigPaths::MIN_CODEX_PROJECT_DOC_BYTES as i64)
     );
     assert!(
-        AgentConfigPaths::assignment_value_offset("skill_paths.extra = []", "skill_paths")
-            .is_none()
+        Option::<usize>::from(AssignmentOffset {
+            line: "skill_paths.extra = []",
+            key: "skill_paths",
+        })
+        .is_none()
     );
 }

@@ -10,30 +10,34 @@ use super::SanitizedTerminalText;
 pub(super) struct StatusBarCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) rect: Rect,
+    pub(super) ui: &'a LayoutUiState,
+    pub(super) panes: &'a [PaneView],
+    pub(super) leader: bool,
+    pub(super) synchronized: bool,
 }
 
-impl StatusBarCanvas<'_> {
-    pub(super) fn draw(
-        self,
-        rect: Rect,
-        ui: &LayoutUiState,
-        panes: &[PaneView],
-        leader: bool,
-        synchronized: bool,
-    ) {
-        let out = self.out;
-        let theme = self.theme;
+impl From<StatusBarCanvas<'_>> for () {
+    fn from(canvas: StatusBarCanvas<'_>) -> Self {
+        let StatusBarCanvas {
+            out,
+            theme,
+            rect,
+            ui,
+            panes,
+            leader,
+            synchronized,
+        } = canvas;
         let p = theme.palette();
         let width = usize::from(rect.w);
-        let active_space = SanitizedTerminalText(
+        let active_space = String::from(SanitizedTerminalText(
             ui.side_sheet
                 .as_ref()
                 .and_then(|sheet| sheet.active_space.as_ref())
                 .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
                 .map(|space| space.name.as_str())
                 .unwrap_or("vmux"),
-        )
-        .clean();
+        ));
         let (mode_bg, mode_label) = if leader {
             (p.gold, " LEADER ".to_owned())
         } else {
@@ -55,7 +59,7 @@ impl StatusBarCanvas<'_> {
                     }
                 })
                 .unwrap_or("Terminal");
-            let clean_label = SanitizedTerminalText(raw_label).clean();
+            let clean_label = String::from(SanitizedTerminalText(raw_label));
             let display_label = if clean_label.starts_with('/')
                 || clean_label.contains("/tmp/")
                 || clean_label.contains("/private/tmp/")
@@ -73,8 +77,11 @@ impl StatusBarCanvas<'_> {
             .position(|pane| pane.focused)
             .map(|i| i + 1)
             .unwrap_or(1);
-        let badge =
-            super::tree_picker::TabBarBadges::status_badge(pane_idx, pane_count, synchronized);
+        let badge = if synchronized {
+            format!(" SYNC {pane_idx}/{pane_count} ")
+        } else {
+            format!(" {pane_idx}/{pane_count} ")
+        };
         let seg1 = format!(
             "{}{}",
             theme.fg_bg_bold(p.bg, mode_bg, &mode_label),

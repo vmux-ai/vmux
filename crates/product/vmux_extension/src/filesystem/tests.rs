@@ -9,7 +9,7 @@ use vmux_test::{Driver, JobWake, TempDir, TestCorePlugins};
 use crate::core::{
     LoadCompleted, LoadRequest, PendingInstall, Root, Scope, WriteCompleted, WriteTaskRequest,
 };
-use crate::{CatalogSnapshot, CorePlugin, Loaded, Pin};
+use crate::{CatalogSnapshot, CorePlugin, Loaded, PinBundle};
 
 use super::jobs::{Executing, Queued};
 use super::*;
@@ -449,14 +449,14 @@ fn reseeding_the_same_store_compensates_an_older_write_before_becoming_clean() {
     <()>::try_from(WriteIndex(FileStore(directory.path()), &original)).unwrap();
     let mut host = Host::new(directory.path());
     host.load();
-    let operation = host.submit(Pin::bundle(
+    let operation = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
         ExtPinRequest {
             id: Host::ID.into(),
             pinned: true,
         },
-    ));
+    )));
     host.app
         .world_mut()
         .entity_mut(host.root)
@@ -530,14 +530,14 @@ fn repeated_seed_and_an_alias_preserve_repair_until_started_io_settles() {
         let mut host = Host::new(directory.path());
         host.load();
         let (blocker, release) = host.hold_file_jobs();
-        host.submit(Pin::bundle(
+        host.submit(PinBundle::from((
             host.ticket(),
             "personal".into(),
             ExtPinRequest {
                 id: Host::ID.into(),
                 pinned: true,
             },
-        ));
+        )));
         if alias {
             let path = directory.path().join("alias");
             std::os::unix::fs::symlink(directory.path(), &path).unwrap();
@@ -593,14 +593,14 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     );
     original.entries.push(entry);
     let mut host = ManualStore::new(directory.path(), original.clone());
-    let old = host.submit(Pin::bundle(
+    let old = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
         ExtPinRequest {
             id: Host::ID.into(),
             pinned: true,
         },
-    ));
+    )));
     <()>::try_from(WriteIndex(FileStore(directory.path()), &old.snapshot)).unwrap();
     host.reseed(original.clone());
     let repair = host.write();
@@ -631,7 +631,10 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
         Index::try_from(FileStore(directory.path()))
             .unwrap()
             .entries[0]
-            .pinned_for("personal")
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
     );
     host.reseed(original.clone());
     let retry = host.write();
@@ -664,26 +667,42 @@ fn legacy_index_restores_and_atomic_io_commits_the_selected_profile() {
     let mut host = Host::new(directory.path());
     host.load();
     let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
-    assert!(snapshot.entries[0].enabled_for("personal"));
+    assert!(
+        snapshot.entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     assert!(
         crate::snapshot::GrantsCovered::from((
-            &snapshot.entries[0].grants_for("personal"),
+            &snapshot.entries[0]
+                .approved_grants
+                .get("personal")
+                .cloned()
+                .unwrap_or_default(),
             &["tabs".into()][..],
             &[][..],
         ))
         .0
     );
-    let operation = host.submit(Pin::bundle(
+    let operation = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
         ExtPinRequest {
             id: Host::ID.into(),
             pinned: true,
         },
-    ));
+    )));
     assert_eq!(host.complete(operation), OperationState::Succeeded);
     let snapshot = Index::try_from(FileStore(directory.path())).unwrap();
-    assert!(snapshot.entries[0].pinned_for("personal"));
+    assert!(
+        snapshot.entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     assert!(!snapshot.entries[0].profile_enabled.contains_key("work"));
 }
 
@@ -740,14 +759,14 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
     host.load();
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    let operation = host.submit(Pin::bundle(
+    let operation = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
         ExtPinRequest {
             id: Host::ID.into(),
             pinned: true,
         },
-    ));
+    )));
     assert_eq!(host.complete(operation), OperationState::Failed);
     assert!(
         !host
@@ -759,24 +778,30 @@ fn failed_file_commit_keeps_current_state_and_retry_succeeds_after_io_recovers()
             .as_ref()
             .unwrap()
             .entries[0]
-            .pinned_for("personal")
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
     );
     std::fs::remove_dir(&path).unwrap();
     std::fs::write(&path, source).unwrap();
-    let retry = host.submit(Pin::bundle(
+    let retry = host.submit(PinBundle::from((
         host.ticket(),
         "personal".into(),
         ExtPinRequest {
             id: Host::ID.into(),
             pinned: true,
         },
-    ));
+    )));
     assert_eq!(host.complete(retry), OperationState::Succeeded);
     assert!(
         Index::try_from(FileStore(directory.path()))
             .unwrap()
             .entries[0]
-            .pinned_for("personal")
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
     );
 }
 

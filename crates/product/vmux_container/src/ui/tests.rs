@@ -461,13 +461,13 @@ fn side_sheet_navigation_switches_levels_before_the_host_answers() {
         }],
         ..Default::default()
     });
-    preview.click(&Level::Docker.label());
+    preview.click(&String::from(Level::Docker));
     assert!(preview.render().contains("unix:///fixtures/docker.sock"));
     assert_eq!(
         preview.host.opens.borrow().last().unwrap().value,
         "vmux://vm/docker"
     );
-    preview.click(&Level::Containers.label());
+    preview.click(&String::from(Level::Containers));
     assert!(
         preview
             .render()
@@ -475,7 +475,7 @@ fn side_sheet_navigation_switches_levels_before_the_host_answers() {
     );
     preview.click("account");
     assert!(preview.render().contains("account:dev"));
-    preview.click(&Level::Vm.label());
+    preview.click(&String::from(Level::Vm));
     let html = preview.render();
     assert!(html.contains("/fixtures/shared"));
     assert!(!html.contains(&translate("container-no-selection")));

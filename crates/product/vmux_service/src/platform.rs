@@ -55,6 +55,7 @@ pub(crate) struct DetachedServiceChild(pub(crate) Child);
 
 pub(crate) struct EffectiveUid(pub(crate) u32);
 
+#[derive(Clone, Copy)]
 pub(crate) struct ProcessAlive(pub(crate) bool);
 
 pub(crate) struct ProcessTerminated(pub(crate) ());
@@ -141,8 +142,6 @@ pub(crate) struct ManagedAgentBootedOut(pub(crate) bool);
 pub(crate) struct DetachedSpawnPrepared(pub(crate) ());
 
 pub(crate) struct ServiceRegistered(pub(crate) ());
-
-pub(crate) struct LegacyAgentBootedOut(pub(crate) ());
 
 pub(crate) struct ServiceLogsExecuted(pub(crate) i32);
 

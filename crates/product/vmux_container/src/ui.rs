@@ -56,7 +56,7 @@ pub fn Page() -> Element {
                 Intent::Start => snapshot.ready,
                 Intent::Stop => !snapshot.running,
                 Intent::Containers { .. } => {
-                    !snapshot.available()
+                    !bool::from(&snapshot)
                         || (snapshot.inventory_ready
                             && snapshot.inventory_error.is_empty()
                             && snapshot.inventory_revision == snapshot.engine_revision)
@@ -152,7 +152,7 @@ pub fn Page() -> Element {
             logs: request.1,
         });
     });
-    let snapshot = controls.snapshot();
+    let snapshot = ContainerUiState::from(controls);
     let current_selected = selected();
     let explicit = if let Some(project) = current_selected.strip_prefix("project:") {
         if snapshot
@@ -241,7 +241,7 @@ pub fn Page() -> Element {
                 }
                 div { class: "flex min-h-0 flex-1 flex-col overflow-hidden",
                     ContentTransition { class: "flex min-h-0 flex-1 flex-col overflow-hidden",
-                        if !snapshot.available() {
+                        if !bool::from(&snapshot) {
                             Service {}
                         } else if matches!(level, Level::Vm | Level::Docker) {
                             Overview { level }
@@ -266,13 +266,13 @@ pub fn Page() -> Element {
 
 #[component]
 fn Service() -> Element {
-    let controls = Controls::current();
-    let snapshot = controls.snapshot();
+    let controls = use_context::<Controls>();
+    let snapshot = ContainerUiState::from(controls);
     let pending = snapshot.starting
         || snapshot.stopping
         || snapshot.phase == "created"
         || snapshot.phase == "stopping"
-        || (snapshot.running && !snapshot.available());
+        || (snapshot.running && !bool::from(&snapshot));
     rsx! {
         div { class: "flex min-h-0 flex-1 items-center justify-center", aria_busy: pending,
             div { class: "flex flex-col items-center gap-6",
@@ -288,7 +288,9 @@ fn Service() -> Element {
                     Button {
                         size: ButtonSize::Sm, disabled: snapshot.busy || snapshot.data_directory.is_empty(),
                         title: translate("container-start"), aria_label: translate("container-start"),
-                        onclick: move |_| controls.request(Intent::Start),
+                        onclick: move |_| {
+                            let _ = Controls::from((controls, Intent::Start));
+                        },
                         {translate("container-start-vm")}
                     }
                 }

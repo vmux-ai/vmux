@@ -160,7 +160,14 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
         output.entry.public_key_b64,
         Some(base64::engine::general_purpose::STANDARD.encode(&fixture_spki))
     );
-    assert!(!output.entry.enabled_for("test"));
+    assert!(
+        !output
+            .entry
+            .profile_enabled
+            .get("test")
+            .copied()
+            .unwrap_or(false)
+    );
     let staged = output.staging.0.clone();
     drop(output);
     package::StagingDirectory::await_removal(&staged);

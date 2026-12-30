@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::marker::PhantomData;
 use std::panic;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -74,39 +75,52 @@ pub(crate) struct ConnectionHandle {
     session: Option<QuicSession>,
 }
 
+#[cfg(test)]
 impl ConnectionHandle {
-    pub(crate) fn live(session: QuicSession) -> Self {
+    pub(crate) fn fake(id: u64) -> Self {
+        Self { id, session: None }
+    }
+
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+impl From<QuicSession> for ConnectionHandle {
+    fn from(session: QuicSession) -> Self {
         Self {
             #[cfg(test)]
             id: 0,
             session: Some(session),
         }
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn fake(id: u64) -> Self {
-        Self { id, session: None }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn id(&self) -> u64 {
-        self.id
-    }
-
-    pub(crate) fn seal(&self) {
-        if let Some(session) = &self.session {
-            session.seal();
+impl From<&ConnectionHandle> for bool {
+    fn from(handle: &ConnectionHandle) -> Self {
+        if let Some(session) = &handle.session {
+            return Self::from(session);
         }
+        false
     }
+}
 
-    fn require_session(&self) -> Result<QuicSession, ApiError> {
-        self.session
+impl TryFrom<&ConnectionHandle> for QuicSession {
+    type Error = ApiError;
+
+    fn try_from(handle: &ConnectionHandle) -> Result<Self, Self::Error> {
+        handle
+            .session
             .clone()
             .ok_or_else(|| ApiError::Message("connection handle is closed".to_string()))
     }
+}
 
-    fn require_rpc(&self) -> Result<QuicRpc, ApiError> {
-        self.require_session().map(QuicRpc)
+impl TryFrom<&ConnectionHandle> for QuicRpc {
+    type Error = ApiError;
+
+    fn try_from(handle: &ConnectionHandle) -> Result<Self, Self::Error> {
+        QuicSession::try_from(handle).map(Self)
     }
 }
 
@@ -114,89 +128,93 @@ pub(crate) struct StreamHandle {
     subscription: Option<Subscription>,
 }
 
+#[cfg(test)]
 impl StreamHandle {
-    pub(crate) fn live(subscription: Subscription) -> Self {
+    pub(crate) fn fake() -> Self {
+        Self { subscription: None }
+    }
+}
+
+impl From<Subscription> for StreamHandle {
+    fn from(subscription: Subscription) -> Self {
         Self {
             subscription: Some(subscription),
         }
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn fake() -> Self {
-        Self { subscription: None }
-    }
-
-    pub(crate) fn stop(&mut self) {
-        if let Some(subscription) = &mut self.subscription {
-            subscription.stop();
+impl From<&mut StreamHandle> for bool {
+    fn from(handle: &mut StreamHandle) -> Self {
+        if let Some(subscription) = &mut handle.subscription {
+            return Self::from(subscription);
         }
+        false
     }
+}
 
-    pub(crate) fn cancel_stream(cancel: &StreamCancel) {
-        cancel.canceled.store(true, Ordering::Release);
-        cancel.notify.notify_waiters();
-    }
+#[derive(Component)]
+pub(super) struct PendingIoTask<J: Send + Sync + 'static, T: Send + 'static> {
+    task: JoinHandle<T>,
+    _job: PhantomData<fn() -> J>,
+}
 
-    pub(crate) async fn wait_stream_cancel(cancel: &StreamCancel) {
-        loop {
-            let notified = cancel.notify.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if cancel.canceled.load(Ordering::Acquire) {
-                return;
-            }
-            notified.await;
-        }
-    }
-
-    pub(super) fn spawn_io<F, T>(
-        runtime: &AsyncRuntime,
-        wake: Option<&JobWake>,
-        future: F,
-    ) -> JoinHandle<T>
-    where
-        F: Future<Output = T> + Send + 'static,
-        T: Send + 'static,
-    {
+impl<J, F, T> From<(&AsyncRuntime, Option<&JobWake>, F)> for PendingIoTask<J, T>
+where
+    J: Send + Sync + 'static,
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    fn from((runtime, wake, future): (&AsyncRuntime, Option<&JobWake>, F)) -> Self {
         let wake = wake.map(|wake| wake.0.clone());
-        runtime.handle.spawn(async move {
+        let task = runtime.handle.spawn(async move {
             let output = future.await;
             if let Some(wake) = wake {
                 wake.wake();
             }
             output
-        })
+        });
+        Self {
+            task,
+            _job: PhantomData,
+        }
     }
+}
 
-    pub(super) fn spawn_blocking_io<F, T>(
-        runtime: &AsyncRuntime,
-        wake: Option<&JobWake>,
-        work: F,
-    ) -> JoinHandle<T>
-    where
-        F: FnOnce() -> T + Send + 'static,
-        T: Send + 'static,
-    {
+impl<J, F, T> From<(Option<&JobWake>, &AsyncRuntime, F)> for PendingIoTask<J, T>
+where
+    J: Send + Sync + 'static,
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    fn from((wake, runtime, work): (Option<&JobWake>, &AsyncRuntime, F)) -> Self {
         let wake = wake.map(|wake| wake.0.clone());
-        runtime.handle.spawn_blocking(move || {
+        let task = runtime.handle.spawn_blocking(move || {
             let output = work();
             if let Some(wake) = wake {
                 wake.wake();
             }
             output
-        })
+        });
+        Self {
+            task,
+            _job: PhantomData,
+        }
     }
+}
 
-    pub(super) fn poll_task<T>(task: &mut JoinHandle<T>) -> Poll<Option<T>> {
-        if !task.is_finished() {
-            return Poll::Pending;
+impl<J: Send + Sync + 'static, T: Send + 'static> Iterator for PendingIoTask<J, T> {
+    type Item = Option<T>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if !self.task.is_finished() {
+            return None;
         }
         let mut context = Context::from_waker(Waker::noop());
-        match Pin::new(task).poll(&mut context) {
-            Poll::Ready(Ok(value)) => Poll::Ready(Some(value)),
+        match Pin::new(&mut self.task).poll(&mut context) {
+            Poll::Ready(Ok(value)) => Some(Some(value)),
             Poll::Ready(Err(error)) if error.is_panic() => panic::resume_unwind(error.into_panic()),
-            Poll::Ready(Err(_)) => Poll::Ready(None),
-            Poll::Pending => Poll::Pending,
+            Poll::Ready(Err(_)) => Some(None),
+            Poll::Pending => None,
         }
     }
 }
@@ -205,6 +223,32 @@ impl StreamHandle {
 pub(crate) struct StreamCancel {
     canceled: Arc<AtomicBool>,
     notify: Arc<Notify>,
+}
+
+impl From<&StreamCancel> for bool {
+    fn from(cancel: &StreamCancel) -> Self {
+        let was_canceled = cancel.canceled.swap(true, Ordering::AcqRel);
+        cancel.notify.notify_waiters();
+        !was_canceled
+    }
+}
+
+pub(crate) type StreamCancelFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+impl<'a> From<&'a StreamCancel> for StreamCancelFuture<'a> {
+    fn from(cancel: &'a StreamCancel) -> Self {
+        Box::pin(async move {
+            loop {
+                let notified = cancel.notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if cancel.canceled.load(Ordering::Acquire) {
+                    return;
+                }
+                notified.await;
+            }
+        })
+    }
 }
 
 #[derive(Debug)]

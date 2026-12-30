@@ -106,10 +106,10 @@ impl<'a> IntoFuture for InboundReader<'a> {
                     Err(error) => Err(error.to_string()),
                 };
                 if let Err(error) = result {
-                    let fatal = BridgeServerMessage::Fatal(ExtensionApiError::new(
+                    let fatal = BridgeServerMessage::Fatal(ExtensionApiError::from((
                         "protocol_error",
                         &error,
-                    ));
+                    )));
                     if let Ok(write) = BridgeFrameWrite::try_from((&mut *socket, &fatal)) {
                         let _ = write.await;
                     }

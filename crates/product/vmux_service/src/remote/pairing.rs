@@ -9,8 +9,10 @@ pub struct Relay {
 
 impl Relay {
     pub const DEFAULT_URL: &'static str = "https://relay.vmux.ai";
+}
 
-    pub fn url(&self) -> &str {
+impl AsRef<str> for Relay {
+    fn as_ref(&self) -> &str {
         &self.url
     }
 }
@@ -69,7 +71,7 @@ pub struct PersistedRelay {
 impl From<&Relay> for PersistedRelay {
     fn from(relay: &Relay) -> Self {
         Self {
-            relay: Relay::from(relay.url().trim().trim_end_matches('/').to_string()),
+            relay: Relay::from(relay.as_ref().trim().trim_end_matches('/').to_string()),
         }
     }
 }
@@ -99,7 +101,7 @@ impl TryFrom<&str> for PersistedRelay {
 
 impl fmt::Display for PersistedRelay {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", Self::TRANSPORT, self.relay.url())
+        write!(f, "{} {}", Self::TRANSPORT, self.relay.as_ref())
     }
 }
 
@@ -197,7 +199,7 @@ mod tests {
             (Some("  https://localhost:8788  "), "https://localhost:8788"),
         ] {
             assert_eq!(
-                Relay::from(from_env).url(),
+                Relay::from(from_env).as_ref(),
                 expected,
                 "from_env = {from_env:?}"
             );
@@ -235,7 +237,7 @@ mod tests {
         ] {
             let parsed = PersistedRelay::try_from(contents).expect("tagged file should parse");
             assert_eq!(
-                Relay::from(parsed).url(),
+                Relay::from(parsed).as_ref(),
                 expected,
                 "contents = {contents:?}"
             );
@@ -282,7 +284,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                Relay::from((from_env, persisted)).url(),
+                Relay::from((from_env, persisted)).as_ref(),
                 expected,
                 "from_env = {from_env:?}, persisted = {persisted:?}"
             );

@@ -12,22 +12,32 @@ use super::sidebar_projects::SidebarProjectsSection;
 pub(super) struct SidebarCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) rect: Rect,
+    pub(super) ui: &'a LayoutUiState,
+    pub(super) dragging: bool,
+    pub(super) hits: &'a mut HitMap,
 }
 
-impl SidebarCanvas<'_> {
-    pub(super) fn draw(self, rect: Rect, ui: &LayoutUiState, dragging: bool, hits: &mut HitMap) {
-        let theme = self.theme;
+impl From<SidebarCanvas<'_>> for () {
+    fn from(canvas: SidebarCanvas<'_>) -> Self {
+        let SidebarCanvas {
+            out,
+            theme,
+            rect,
+            ui,
+            dragging,
+            hits,
+        } = canvas;
         hits.sidebar_x_end = rect.x + rect.w.saturating_sub(1);
         let inner = usize::from(rect.w.saturating_sub(1));
-        let active_space = SanitizedTerminalText(
+        let active_space = String::from(SanitizedTerminalText(
             ui.side_sheet
                 .as_ref()
                 .and_then(|sheet| sheet.active_space.as_ref())
                 .or_else(|| ui.spaces.spaces.iter().find(|space| space.is_active))
                 .map(|space| space.name.as_str())
                 .unwrap_or("vmux"),
-        )
-        .clean();
+        ));
         let mut rows = Vec::new();
         hits.sidebar_space_header_row = Some(rect.y);
         rows.push(theme.space_header_row(&active_space, true, inner));
@@ -46,11 +56,11 @@ impl SidebarCanvas<'_> {
             } else {
                 session.page.url.as_str()
             };
-            let clean_title = SanitizedTerminalText(title).clean();
+            let clean_title = String::from(SanitizedTerminalText(title));
             let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
             rows.push(format!("  {}", theme.bold(&fitted_title)));
             if !session.page.url.is_empty() && !session.page.url.starts_with("vmux://terminal/") {
-                let clean_url = SanitizedTerminalText(&session.page.url).clean();
+                let clean_url = String::from(SanitizedTerminalText(&session.page.url));
                 let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
                 rows.push(format!("  {}", theme.muted(&fitted_url)));
             }
@@ -92,18 +102,18 @@ impl SidebarCanvas<'_> {
                     .unwrap_or("")
             };
             let line = theme.panel_row(raw, inner);
-            let _ = write!(self.out, "\x1b[{y};{}H{line}", rect.x);
-            let _ = write!(self.out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
+            let _ = write!(out, "\x1b[{y};{}H{line}", rect.x);
+            let _ = write!(out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
     }
 }
 
 pub(crate) struct SanitizedTerminalText<'a>(pub(crate) &'a str);
 
-impl SanitizedTerminalText<'_> {
-    pub(crate) fn clean(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        for ch in self.0.chars() {
+impl From<SanitizedTerminalText<'_>> for String {
+    fn from(text: SanitizedTerminalText<'_>) -> Self {
+        let mut out = Self::with_capacity(text.0.len());
+        for ch in text.0.chars() {
             if ch == '\t' {
                 out.push_str("  ");
             } else if !ch.is_control() {
@@ -138,7 +148,7 @@ mod sanitize_tests {
     fn strips_osc_and_csi_control_sequences_from_untrusted_text() {
         let malicious = "readme\x1b]52;c;YWJj\x07\t\x1b[31mred\u{009b}2J\r\n";
         assert_eq!(
-            SanitizedTerminalText(malicious).clean(),
+            String::from(SanitizedTerminalText(malicious)),
             "readme]52;c;YWJj  [31mred2J"
         );
     }
@@ -182,11 +192,15 @@ mod sanitize_tests {
             h: 12,
         };
         let theme = Theme::new(ThemePreset::default(), true);
-        StatusBarCanvas {
+        () = <()>::from(StatusBarCanvas {
             out: &mut out,
             theme,
-        }
-        .draw(rect, &ui, slice::from_ref(&pane), false, false);
+            rect,
+            ui: &ui,
+            panes: slice::from_ref(&pane),
+            leader: false,
+            synchronized: false,
+        });
         let _ = PanesRendered::from(BoxedPaneCanvas {
             out: &mut out,
             theme,
@@ -196,11 +210,13 @@ mod sanitize_tests {
             selected: 0,
             mode: SpacePickerMode::Browse,
         };
-        SpaceSwitcherCanvas {
+        () = <()>::from(SpaceSwitcherCanvas {
             out: &mut out,
             theme,
-        }
-        .draw(rect, &ui, &picker);
+            ws: rect,
+            ui: &ui,
+            picker: &picker,
+        });
         assert!(!out.contains("\x1b]52;"));
     }
 
@@ -262,43 +278,39 @@ mod sanitize_tests {
         let mut out = String::new();
         let theme = Theme::new(ThemePreset::GithubLight, true);
         let mut hits = HitMap::default();
-        SidebarCanvas {
+        () = <()>::from(SidebarCanvas {
             out: &mut out,
             theme,
-        }
-        .draw(
-            Rect {
+            rect: Rect {
                 x: 1,
                 y: 1,
                 w: 28,
                 h: 12,
             },
-            &ui,
-            false,
-            &mut hits,
-        );
+            ui: &ui,
+            dragging: false,
+            hits: &mut hits,
+        });
         assert!(
             out.contains("2 stacks"),
             "sidebar must show stack count badge: {out}"
         );
 
         let mut bar_out = String::new();
-        StatusBarCanvas {
+        () = <()>::from(StatusBarCanvas {
             out: &mut bar_out,
             theme,
-        }
-        .draw(
-            Rect {
+            rect: Rect {
                 x: 1,
                 y: 1,
                 w: 60,
                 h: 1,
             },
-            &ui,
-            slice::from_ref(&pane),
-            false,
-            false,
-        );
+            ui: &ui,
+            panes: slice::from_ref(&pane),
+            leader: false,
+            synchronized: false,
+        });
         assert!(bar_out.contains("Claude Code"), "{bar_out}");
         assert!(
             !bar_out.contains("vmux://terminal/30253"),
@@ -311,22 +323,20 @@ mod sanitize_tests {
             ..pane
         };
         let mut temp_bar = String::new();
-        StatusBarCanvas {
+        () = <()>::from(StatusBarCanvas {
             out: &mut temp_bar,
             theme,
-        }
-        .draw(
-            Rect {
+            rect: Rect {
                 x: 1,
                 y: 1,
                 w: 60,
                 h: 1,
             },
-            &ui,
-            slice::from_ref(&temp_pane),
-            false,
-            false,
-        );
+            ui: &ui,
+            panes: slice::from_ref(&temp_pane),
+            leader: false,
+            synchronized: false,
+        });
         assert!(temp_bar.contains("pulse-api"), "{temp_bar}");
         assert!(
             !temp_bar.contains("/private/tmp/"),

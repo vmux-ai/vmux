@@ -114,20 +114,29 @@ impl CapturedPaletteOutputs {
 fn open_versions_reject_older_inputs() {
     let mut version = OpenVersion::default();
 
-    assert_eq!(version.accept(OpenId(4)), Some(true));
-    assert_eq!(version.accept(OpenId(4)), Some(false));
-    assert_eq!(version.accept(OpenId(3)), None);
-    assert_eq!(version.accept(OpenId(5)), Some(true));
+    assert_eq!(
+        OpenVersionAcceptFn::from(&mut version)(OpenId(4)),
+        Some(true)
+    );
+    assert_eq!(
+        OpenVersionAcceptFn::from(&mut version)(OpenId(4)),
+        Some(false)
+    );
+    assert_eq!(OpenVersionAcceptFn::from(&mut version)(OpenId(3)), None);
+    assert_eq!(
+        OpenVersionAcceptFn::from(&mut version)(OpenId(5)),
+        Some(true)
+    );
 }
 
 #[test]
 fn request_generations_reject_previous_responses() {
     let mut generation = RequestGeneration::default();
-    let first = generation.advance();
-    let second = generation.advance();
+    let first = u64::from(&mut generation);
+    let second = u64::from(&mut generation);
 
-    assert!(!generation.matches(first));
-    assert!(generation.matches(second));
+    assert!(generation != first);
+    assert!(generation == second);
 }
 
 #[test]

@@ -5,7 +5,9 @@ use std::process::Command;
 
 use vmux_profile::ServicePaths;
 
-use super::systemd_unit::{ServiceUnit, ServiceUnitSpec, SystemdUnitFile, SystemdUserDir};
+use super::systemd_unit::{
+    ReconcileUnitFn, ServiceUnit, ServiceUnitSpec, SystemdUnitFile, SystemdUserDir,
+};
 
 pub(super) struct SystemdAgent {
     pub(super) profile: String,
@@ -33,15 +35,15 @@ impl TryFrom<(&SystemdAgent, &Path)> for SystemdInstalled {
     fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
         fs::create_dir_all(ServicePaths::dir())?;
         fs::create_dir_all(ServicePaths::log_dir())?;
-        let spec = ServiceUnitSpec::for_profile(
-            &agent.profile,
+        let spec = ServiceUnitSpec::from((
+            agent.profile.as_str(),
             binary_path,
-            &ServicePaths::current().log(),
-        );
+            ServicePaths::current().log().as_path(),
+        ));
         let unit = ServiceUnit::try_from(&spec)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let unit_path = SystemdUserDir::current()?.unit_path(&spec.unit_name);
-        SystemdUnitFile::new(unit_path.clone()).reconcile(&unit)?;
+        let unit_path = SystemdUserDir::try_from(())?.0.join(&spec.unit_name);
+        ReconcileUnitFn::from(&SystemdUnitFile(unit_path.clone()))(&unit)?;
         for args in [
             &["--user", "daemon-reload"][..],
             &["--user", "enable", "--now", &spec.unit_name][..],
@@ -61,8 +63,10 @@ impl TryFrom<&SystemdAgent> for SystemdUninstalled {
     type Error = io::Error;
 
     fn try_from(agent: &SystemdAgent) -> io::Result<Self> {
-        let unit_name = ServiceUnitSpec::unit_name_for_profile(&agent.profile);
-        let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
+        let unit_name =
+            ServiceUnitSpec::from((agent.profile.as_str(), Path::new("/"), Path::new("/")))
+                .unit_name;
+        let unit_path = SystemdUserDir::try_from(())?.0.join(&unit_name);
         if unit_path.exists() {
             let disable_args = ["--user", "disable", "--now", &unit_name];
             if let Ok(status) = Command::new("systemctl").args(disable_args).status()
@@ -70,7 +74,7 @@ impl TryFrom<&SystemdAgent> for SystemdUninstalled {
             {
                 tracing::warn!(args = ?disable_args, code = ?status.code(), "systemctl exited nonzero");
             }
-            SystemdUnitFile::new(unit_path.clone()).remove()?;
+            bool::try_from(&SystemdUnitFile(unit_path.clone()))?;
             let reload_args = ["--user", "daemon-reload"];
             if let Ok(status) = Command::new("systemctl").args(reload_args).status()
                 && !status.success()
@@ -91,15 +95,15 @@ impl TryFrom<(&SystemdAgent, &Path)> for SystemdRunning {
     fn try_from((agent, binary_path): (&SystemdAgent, &Path)) -> io::Result<Self> {
         fs::create_dir_all(ServicePaths::dir())?;
         fs::create_dir_all(ServicePaths::log_dir())?;
-        let spec = ServiceUnitSpec::for_profile(
-            &agent.profile,
+        let spec = ServiceUnitSpec::from((
+            agent.profile.as_str(),
             binary_path,
-            &ServicePaths::current().log(),
-        );
+            ServicePaths::current().log().as_path(),
+        ));
         let unit = ServiceUnit::try_from(&spec)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let unit_path = SystemdUserDir::current()?.unit_path(&spec.unit_name);
-        let rewrote = SystemdUnitFile::new(unit_path).reconcile(&unit)?;
+        let unit_path = SystemdUserDir::try_from(())?.0.join(&spec.unit_name);
+        let rewrote = ReconcileUnitFn::from(&SystemdUnitFile(unit_path))(&unit)?;
         if rewrote {
             let args = ["--user", "daemon-reload"];
             let status = Command::new("systemctl").args(args).status()?;
@@ -123,8 +127,10 @@ impl TryFrom<&SystemdAgent> for SystemdStopped {
     type Error = io::Error;
 
     fn try_from(agent: &SystemdAgent) -> io::Result<Self> {
-        let unit_name = ServiceUnitSpec::unit_name_for_profile(&agent.profile);
-        let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
+        let unit_name =
+            ServiceUnitSpec::from((agent.profile.as_str(), Path::new("/"), Path::new("/")))
+                .unit_name;
+        let unit_path = SystemdUserDir::try_from(())?.0.join(&unit_name);
         if unit_path.exists() {
             let args = ["--user", "stop", &unit_name];
             let status = Command::new("systemctl").args(args).status()?;

@@ -2,87 +2,98 @@ use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::AgentConfigPaths;
+use super::links::MergeSectionFn;
+use super::{AgentConfigPaths, ReadConfigFn, WriteConfigFn};
 
-impl AgentConfigPaths {
-    pub(super) fn sync_codex_config(
-        path: &Path,
-        skills: &[PathBuf],
-        memories_bytes: usize,
-    ) -> io::Result<()> {
-        let existing = Self::read_optional(path)?;
-        let minimum = Self::MIN_CODEX_PROJECT_DOC_BYTES
-            .max(memories_bytes.saturating_add(Self::CODEX_PROJECT_DOC_HEADROOM));
-        let with_limit = String::from(RootIntUpdate(&existing, "project_doc_max_bytes", minimum));
-        let block = skills
-            .iter()
-            .map(|skill| {
-                format!(
-                    "[[skills.config]]\npath = {}\nenabled = true",
-                    serde_json::to_string(skill.to_string_lossy().as_ref())
-                        .unwrap_or_else(|_| "\"\"".to_string())
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n\n");
-        let updated = Self::merge_managed_section(
-            &with_limit,
-            &block,
-            Self::CODEX_SKILLS_START,
-            Self::CODEX_SKILLS_END,
-        )?;
-        toml::from_str::<toml::Table>(&updated)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Self::write_changed(path, &existing, &updated)
-    }
+pub(super) type SyncCodexConfigFn = Box<dyn FnOnce(&Path, &[PathBuf], usize) -> io::Result<()>>;
 
-    pub(super) fn sync_vibe_config(path: &Path, skills_root: &Path) -> io::Result<()> {
-        let existing = Self::read_optional(path)?;
-        let mut values = if existing.is_empty() {
-            Vec::new()
-        } else {
-            let parsed = toml::from_str::<toml::Table>(&existing)
+impl From<&AgentConfigPaths> for SyncCodexConfigFn {
+    fn from(_: &AgentConfigPaths) -> Self {
+        Box::new(|path, skills, memories_bytes| {
+            let empty_paths = AgentConfigPaths::default();
+            let existing = ReadConfigFn::from(&empty_paths)(path)?;
+            let minimum = AgentConfigPaths::MIN_CODEX_PROJECT_DOC_BYTES
+                .max(memories_bytes.saturating_add(AgentConfigPaths::CODEX_PROJECT_DOC_HEADROOM));
+            let with_limit =
+                String::from(RootIntUpdate(&existing, "project_doc_max_bytes", minimum));
+            let block = skills
+                .iter()
+                .map(|skill| {
+                    format!(
+                        "[[skills.config]]\npath = {}\nenabled = true",
+                        serde_json::to_string(skill.to_string_lossy().as_ref())
+                            .unwrap_or_else(|_| "\"\"".to_string())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let updated = MergeSectionFn::from(&empty_paths)(
+                &with_limit,
+                &block,
+                AgentConfigPaths::CODEX_SKILLS_START,
+                AgentConfigPaths::CODEX_SKILLS_END,
+            )?;
+            toml::from_str::<toml::Table>(&updated)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-            match parsed.get("skill_paths") {
-                Some(value) => value
-                    .as_array()
-                    .ok_or_else(|| {
-                        io::Error::new(io::ErrorKind::InvalidData, "skill_paths must be an array")
-                    })?
-                    .iter()
-                    .map(|value| {
-                        value.as_str().map(str::to_string).ok_or_else(|| {
+            WriteConfigFn::from(&empty_paths)(path, &existing, &updated)
+        })
+    }
+}
+
+pub(super) type SyncVibeConfigFn = Box<dyn FnOnce(&Path, &Path) -> io::Result<usize>>;
+
+impl From<&AgentConfigPaths> for SyncVibeConfigFn {
+    fn from(_: &AgentConfigPaths) -> Self {
+        Box::new(|path, skills_root| {
+            let empty_paths = AgentConfigPaths::default();
+            let existing = ReadConfigFn::from(&empty_paths)(path)?;
+            let mut values = if existing.is_empty() {
+                Vec::new()
+            } else {
+                let parsed = toml::from_str::<toml::Table>(&existing)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                match parsed.get("skill_paths") {
+                    Some(value) => value
+                        .as_array()
+                        .ok_or_else(|| {
                             io::Error::new(
                                 io::ErrorKind::InvalidData,
-                                "skill_paths entries must be strings",
+                                "skill_paths must be an array",
                             )
+                        })?
+                        .iter()
+                        .map(|value| {
+                            value.as_str().map(str::to_string).ok_or_else(|| {
+                                io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    "skill_paths entries must be strings",
+                                )
+                            })
                         })
-                    })
-                    .collect::<io::Result<Vec<_>>>()?,
-                None => Vec::new(),
+                        .collect::<io::Result<Vec<_>>>()?,
+                    None => Vec::new(),
+                }
+            };
+            let knowledge = skills_root.to_string_lossy().into_owned();
+            if !values.contains(&knowledge) {
+                values.push(knowledge);
             }
-        };
-        let knowledge = skills_root.to_string_lossy().into_owned();
-        if !values.contains(&knowledge) {
-            values.push(knowledge);
-        }
-        let rendered = format!(
-            "[{}]",
-            values
-                .iter()
-                .map(|value| serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string()))
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-        let updated = String::from(RootArrayUpdate(&existing, "skill_paths", &rendered));
-        toml::from_str::<toml::Table>(&updated)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        Self::write_changed(path, &existing, &updated)
-    }
-
-    #[cfg(test)]
-    pub(super) fn assignment_value_offset(line: &str, key: &str) -> Option<usize> {
-        Option::from(AssignmentOffset { line, key })
+            let rendered = format!(
+                "[{}]",
+                values
+                    .iter()
+                    .map(|value| {
+                        serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string())
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let updated = String::from(RootArrayUpdate(&existing, "skill_paths", &rendered));
+            toml::from_str::<toml::Table>(&updated)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            WriteConfigFn::from(&empty_paths)(path, &existing, &updated)?;
+            Ok(values.len())
+        })
     }
 }
 
@@ -260,9 +271,9 @@ impl From<BracketAdvance<'_>> for usize {
     }
 }
 
-struct AssignmentOffset<'a> {
-    line: &'a str,
-    key: &'a str,
+pub(super) struct AssignmentOffset<'a> {
+    pub(super) line: &'a str,
+    pub(super) key: &'a str,
 }
 
 impl From<AssignmentOffset<'_>> for Option<usize> {

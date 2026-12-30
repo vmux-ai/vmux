@@ -3,6 +3,9 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "host")]
+use crate::match_pattern::ExtensionMatchPattern;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtEntry {
     pub id: String,
@@ -113,7 +116,7 @@ impl TryFrom<&Index> for () {
                         .flat_map(|grants| grants.host_permissions.iter()),
                 )
             {
-                crate::match_pattern::ExtensionMatchPattern::parse(pattern)
+                ExtensionMatchPattern::try_from(pattern.as_str())
                     .map_err(|error| format!("invalid extension host permission: {error}"))?;
             }
         }
@@ -155,22 +158,5 @@ impl FromStr for Index {
         }
         <()>::try_from(&index)?;
         Ok(index)
-    }
-}
-
-impl ExtEntry {
-    pub fn enabled_for(&self, profile: &str) -> bool {
-        self.profile_enabled.get(profile).copied().unwrap_or(false)
-    }
-
-    pub fn pinned_for(&self, profile: &str) -> bool {
-        self.profile_pinned.get(profile).copied().unwrap_or(false)
-    }
-
-    pub fn grants_for(&self, profile: &str) -> ExtensionGrants {
-        self.approved_grants
-            .get(profile)
-            .cloned()
-            .unwrap_or_default()
     }
 }

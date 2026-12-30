@@ -9,13 +9,14 @@ use super::file::{PrivateFileWritten, RemoteFileText};
 use crate::remote::pairing::{PairingInfo, PersistedRelay, PreparedPairing, Relay};
 use crate::{RemoteAuthorizationStore, RemotePaths};
 
-impl PreparedPairing {
-    pub fn prepare(
-        authorizations: &RemoteAuthorizationStore,
-        timeout: Duration,
+impl TryFrom<(&RemoteAuthorizationStore, Duration)> for PreparedPairing {
+    type Error = io::Error;
+
+    fn try_from(
+        (authorizations, timeout): (&RemoteAuthorizationStore, Duration),
     ) -> io::Result<Self> {
         let _credential = WaitedAccountRelayCredential::try_from(timeout)?.0;
-        let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
+        let pairing_token = String::try_from(&crate::RemoteAuthorizationStoreIo(authorizations))?;
         let relay = Relay::from(RelayEnv::default().0.as_deref());
         let path = RemotePaths::current().relay_url();
         let persisted = PersistedRelay::from(&relay).to_string();
@@ -69,8 +70,8 @@ impl Default for RelayEnv {
 
 pub(crate) struct RelayStorage(pub(crate) Relay);
 
-impl RelayStorage {
-    pub(crate) fn configured() -> Relay {
+impl Default for RelayStorage {
+    fn default() -> Self {
         let path = RemotePaths::current().relay_url();
         let persisted = RemoteFileText::try_from(path.as_path())
             .ok()
@@ -84,43 +85,47 @@ impl RelayStorage {
             tracing::warn!(
                 recorded = %recorded.trim(),
                 path = %path.display(),
-                dialling = %relay.url(),
+                dialling = %relay.as_ref(),
                 "remote relay: the recorded relay was not written for this transport, so the port it names is not one this build can dial"
             );
         }
-        relay
+        Self(relay)
     }
+}
 
-    pub(crate) fn pairing(
-        &self,
-        relay_token: &str,
-        pairing_token: &str,
-    ) -> Result<Option<PairingInfo>, String> {
-        let paths = RemotePaths::current();
-        let Some(device) = Option::<String>::from(RemoteRegistration(paths.relay_registration()))
-        else {
-            return Ok(None);
-        };
-        let Some(fingerprint) = Option::<String>::from(RemoteRegistration(paths.fingerprint()))
-        else {
-            return Ok(None);
-        };
-        let parsed = url::Url::parse(self.0.url()).map_err(|error| error.to_string())?;
-        let host = parsed.host_str().ok_or("relay url has no host")?;
-        let scheme = parsed.scheme();
-        let base_url = match parsed.port() {
-            Some(port) => format!("{scheme}://{host}:{port}"),
-            None => format!("{scheme}://{host}"),
-        };
-        PairingInfo::try_from(&vmux_transport::PairingLink {
-            base_url,
-            relay_token: relay_token.to_string(),
-            pairing_token: pairing_token.to_string(),
-            fingerprint,
-            device,
+pub(crate) type RelayPairingFn<'a> =
+    Box<dyn FnOnce(&str, &str) -> Result<Option<PairingInfo>, String> + 'a>;
+
+impl<'a> From<&'a RelayStorage> for RelayPairingFn<'a> {
+    fn from(storage: &'a RelayStorage) -> Self {
+        Box::new(move |relay_token, pairing_token| {
+            let paths = RemotePaths::current();
+            let Some(device) =
+                Option::<String>::from(RemoteRegistration(paths.relay_registration()))
+            else {
+                return Ok(None);
+            };
+            let Some(fingerprint) = Option::<String>::from(RemoteRegistration(paths.fingerprint()))
+            else {
+                return Ok(None);
+            };
+            let parsed = url::Url::parse(storage.0.as_ref()).map_err(|error| error.to_string())?;
+            let host = parsed.host_str().ok_or("relay url has no host")?;
+            let scheme = parsed.scheme();
+            let base_url = match parsed.port() {
+                Some(port) => format!("{scheme}://{host}:{port}"),
+                None => format!("{scheme}://{host}"),
+            };
+            PairingInfo::try_from(&vmux_transport::PairingLink {
+                base_url,
+                relay_token: relay_token.to_string(),
+                pairing_token: pairing_token.to_string(),
+                fingerprint,
+                device,
+            })
+            .map(Some)
+            .map_err(|error| error.to_string())
         })
-        .map(Some)
-        .map_err(|error| error.to_string())
     }
 }
 

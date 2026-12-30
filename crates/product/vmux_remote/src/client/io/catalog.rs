@@ -1,4 +1,3 @@
-use std::task::Poll;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
@@ -7,7 +6,6 @@ use bevy_ecs::entity::Entity;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Populated, Res};
 use rkyv::rancor;
-use tokio::task::JoinHandle;
 use tokio::time;
 use vmux_api::protocol::{AgentNewChat, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, RemoteAgent, RemoteEvent, RemoteSession, SessionId};
@@ -17,10 +15,14 @@ use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
 use super::quic::{
-    ConnectedFuture, NextFrameFuture, PairedCredentialsFuture, QuicError, StreamFrame, Subscription,
+    ConnectedFuture, NextFrameFuture, PairedCredentialsFuture, QuicError, QuicSession, StreamFrame,
+    Subscription,
 };
 use super::rpc::{ApiError, CreatedChatParser, QuicRpc, RpcBrokerJsonFn, RpcRequestFn};
-use super::{ConnectionHandle, StreamCancel, StreamHandle, StreamReadOutcome};
+use super::{
+    ConnectionHandle, PendingIoTask, StreamCancel, StreamCancelFuture, StreamHandle,
+    StreamReadOutcome,
+};
 use crate::client::credentials::Credentials;
 use crate::client::{CollectSet, SubmitSet};
 
@@ -68,8 +70,7 @@ pub(crate) struct UpgradedPairCredentials(pub(crate) Credentials);
 
 type SessionsFetchOutput = (Result<Vec<RemoteSession>, ApiError>, Option<Credentials>);
 
-#[derive(Component)]
-struct ReadSessionsTask(JoinHandle<SessionsFetchOutput>);
+type ReadSessionsTask = PendingIoTask<ReadSessionsJob, SessionsFetchOutput>;
 
 #[derive(Component)]
 pub(crate) struct ReadAgentsJob {
@@ -79,8 +80,7 @@ pub(crate) struct ReadAgentsJob {
 #[derive(Component)]
 pub(crate) struct ReadAgentsReceipt(pub(crate) Result<Vec<RemoteAgent>, ApiError>);
 
-#[derive(Component)]
-struct ReadAgentsTask(JoinHandle<Result<Vec<RemoteAgent>, ApiError>>);
+type ReadAgentsTask = PendingIoTask<ReadAgentsJob, Result<Vec<RemoteAgent>, ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct ReadUpgradedCredentialJob {
@@ -90,8 +90,7 @@ pub(crate) struct ReadUpgradedCredentialJob {
 #[derive(Component)]
 pub(crate) struct ReadUpgradedCredentialReceipt(pub(crate) Option<Credentials>);
 
-#[derive(Component)]
-struct ReadUpgradedCredentialTask(JoinHandle<Option<Credentials>>);
+type ReadUpgradedCredentialTask = PendingIoTask<ReadUpgradedCredentialJob, Option<Credentials>>;
 
 #[derive(Component)]
 pub(crate) struct OpenStreamJob {
@@ -102,8 +101,7 @@ pub(crate) struct OpenStreamJob {
 #[derive(Component)]
 pub(crate) struct OpenStreamReceipt(pub(crate) Result<StreamHandle, ApiError>);
 
-#[derive(Component)]
-struct OpenStreamTask(JoinHandle<Result<StreamHandle, ApiError>>);
+type OpenStreamTask = PendingIoTask<OpenStreamJob, Result<StreamHandle, ApiError>>;
 
 #[derive(Component)]
 pub(crate) struct ReadStreamEventJob {
@@ -116,8 +114,7 @@ pub(crate) struct ReadStreamEventReceipt {
     pub(crate) stream: Option<StreamHandle>,
 }
 
-#[derive(Component)]
-struct ReadStreamEventTask(JoinHandle<ReadStreamEventReceipt>);
+type ReadStreamEventTask = PendingIoTask<ReadStreamEventJob, ReadStreamEventReceipt>;
 
 #[derive(Component)]
 pub(crate) struct CreateChatJob {
@@ -130,8 +127,7 @@ pub(crate) struct CreateChatJob {
 #[derive(Component)]
 pub(crate) struct CreateChatReceipt(pub(crate) Result<SessionId, ApiError>);
 
-#[derive(Component)]
-struct CreateChatTask(JoinHandle<Result<SessionId, ApiError>>);
+type CreateChatTask = PendingIoTask<CreateChatJob, Result<SessionId, ApiError>>;
 
 fn submit_read_sessions(
     jobs: Populated<(Entity, &ReadSessionsJob)>,
@@ -141,8 +137,8 @@ fn submit_read_sessions(
 ) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let session = match handle.require_session() {
+        let task = ReadSessionsTask::from((&*runtime, wake.as_deref(), async move {
+            let session = match QuicSession::try_from(&handle) {
                 Ok(session) => session,
                 Err(error) => return (Err(error), None),
             };
@@ -160,11 +156,11 @@ fn submit_read_sessions(
                 None
             };
             (result, upgraded)
-        });
+        }));
         commands
             .entity(entity)
             .remove::<ReadSessionsJob>()
-            .insert(ReadSessionsTask(task));
+            .insert(task);
     }
 }
 
@@ -173,9 +169,9 @@ fn collect_read_sessions(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let (result, upgraded) = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let (result, upgraded) = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadSessionsTask>()
@@ -183,7 +179,7 @@ fn collect_read_sessions(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         let mut target = commands.entity(entity);
         target
@@ -203,15 +199,16 @@ fn submit_read_agents(
 ) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let json = RpcBrokerJsonFn::from(handle.require_rpc()?)(SharedMessage::AgentListAgents)
-                .await?;
+        let task = ReadAgentsTask::from((&*runtime, wake.as_deref(), async move {
+            let json =
+                RpcBrokerJsonFn::from(QuicRpc::try_from(&handle)?)(SharedMessage::AgentListAgents)
+                    .await?;
             serde_json::from_str(&json).map_err(|error| ApiError::Message(error.to_string()))
-        });
+        }));
         commands
             .entity(entity)
             .remove::<ReadAgentsJob>()
-            .insert(ReadAgentsTask(task));
+            .insert(task);
     }
 }
 
@@ -220,9 +217,9 @@ fn collect_read_agents(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadAgentsTask>()
@@ -230,7 +227,7 @@ fn collect_read_agents(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -247,14 +244,14 @@ fn submit_read_upgraded(
 ) {
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+        let task = ReadUpgradedCredentialTask::from((&*runtime, wake.as_deref(), async move {
             let session = handle.session?;
             PairedCredentialsFuture::from(&session).await
-        });
+        }));
         commands
             .entity(entity)
             .remove::<ReadUpgradedCredentialJob>()
-            .insert(ReadUpgradedCredentialTask(task));
+            .insert(task);
     }
 }
 
@@ -263,9 +260,9 @@ fn collect_read_upgraded(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadUpgradedCredentialTask>()
@@ -273,7 +270,7 @@ fn collect_read_upgraded(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -291,8 +288,8 @@ fn submit_open_stream(
     for (entity, job) in &jobs {
         let handle = job.handle.clone();
         let sid = job.sid.0.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let session = handle.require_session()?;
+        let task = OpenStreamTask::from((&*runtime, wake.as_deref(), async move {
+            let session = QuicSession::try_from(&handle)?;
             let connection = ConnectedFuture::from(&session).await?;
             let subscription = time::timeout(Duration::from_secs(15), async {
                 let (mut send, recv) = connection
@@ -317,12 +314,12 @@ fn submit_open_stream(
             })
             .await
             .map_err(|_| QuicError::Transport("remote subscribe timed out".to_string()))??;
-            Ok(StreamHandle::live(subscription))
-        });
+            Ok(StreamHandle::from(subscription))
+        }));
         commands
             .entity(entity)
             .remove::<OpenStreamJob>()
-            .insert(OpenStreamTask(task));
+            .insert(task);
     }
 }
 
@@ -331,9 +328,9 @@ fn collect_open_stream(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<OpenStreamTask>()
@@ -341,7 +338,7 @@ fn collect_open_stream(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -359,7 +356,7 @@ fn submit_read_stream_event(
     for (entity, mut job, cancel) in &mut jobs {
         let mut stream = job.stream.take();
         let cancel = cancel.clone();
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
+        let task = ReadStreamEventTask::from((&*runtime, wake.as_deref(), async move {
             let Some(mut handle) = stream.take() else {
                 return ReadStreamEventReceipt {
                     outcome: StreamReadOutcome::Ended,
@@ -374,8 +371,8 @@ fn submit_read_stream_event(
             };
             let frame = tokio::select! {
                 biased;
-                _ = StreamHandle::wait_stream_cancel(&cancel) => {
-                    handle.stop();
+                _ = StreamCancelFuture::from(&cancel) => {
+                    let _ = bool::from(&mut handle);
                     return ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Canceled,
                         stream: None,
@@ -399,25 +396,25 @@ fn submit_read_stream_event(
                     stream: Some(handle),
                 },
                 StreamFrame::Ended => {
-                    handle.stop();
+                    let _ = bool::from(&mut handle);
                     ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Ended,
                         stream: None,
                     }
                 }
                 StreamFrame::Refused(error) => {
-                    handle.stop();
+                    let _ = bool::from(&mut handle);
                     ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Refused(error.into()),
                         stream: None,
                     }
                 }
             }
-        });
+        }));
         commands
             .entity(entity)
             .remove::<ReadStreamEventJob>()
-            .insert(ReadStreamEventTask(task));
+            .insert(task);
     }
 }
 
@@ -426,9 +423,9 @@ fn collect_read_stream_event(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let receipt = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let receipt = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<ReadStreamEventTask>()
@@ -436,7 +433,7 @@ fn collect_read_stream_event(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)
@@ -461,16 +458,16 @@ fn submit_create_chat(
                 agent_url: job.agent_url.clone(),
             },
         };
-        let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            let rpc = handle.require_rpc()?;
+        let task = CreateChatTask::from((&*runtime, wake.as_deref(), async move {
+            let rpc = QuicRpc::try_from(&handle)?;
             let session = rpc.0.clone();
             let outcome = RpcRequestFn::from(rpc)(message).await;
             CreatedChatParser::from(QuicRpc(session))(&client_op_id, outcome)
-        });
+        }));
         commands
             .entity(entity)
             .remove::<CreateChatJob>()
-            .insert(CreateChatTask(task));
+            .insert(task);
     }
 }
 
@@ -479,9 +476,9 @@ fn collect_create_chat(
     mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
-        let result = match StreamHandle::poll_task(&mut task.0) {
-            Poll::Ready(Some(value)) => value,
-            Poll::Ready(None) => {
+        let result = match task.next() {
+            Some(Some(value)) => value,
+            Some(None) => {
                 commands
                     .entity(entity)
                     .remove::<CreateChatTask>()
@@ -489,7 +486,7 @@ fn collect_create_chat(
                     .insert(OperationState::Canceled);
                 continue;
             }
-            Poll::Pending => continue,
+            None => continue,
         };
         commands
             .entity(entity)

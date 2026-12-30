@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{
     CommandBarUiState, CommandBarUiStatePatch, CommandPaletteDraftRequest,
     CommandPaletteMediaActivateRequest, CommandPaletteMediaDismissRequest,
@@ -12,16 +13,16 @@ use vmux_api::prompt_media::{
     PromptComposerAttachment, PromptMediaOption,
 };
 use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
-use vmux_ecs::UiStateWrite;
 use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiStateWrite};
 use vmux_ui::file_icon::FilePath;
 
 use crate::{CommandBindingPlugin, CommandDispatch};
 
 use super::request::{MediaRequestDelay, MediaResponsePending};
 use super::{
-    MediaRequestDebounce, OpenVersion, PaletteDraftInput, PaletteSnapshot, PendingPalette,
-    RequestDelay, RequestGeneration,
+    MediaRequestDebounce, OpenVersion, OpenVersionAcceptFn, PaletteDraftInput, PaletteSnapshot,
+    PendingPalette, RequestDelay, RequestGeneration,
 };
 
 pub(super) struct PaletteMediaPlugin;
@@ -29,7 +30,7 @@ pub(super) struct PaletteMediaPlugin;
 impl Plugin for PaletteMediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_ecs::UiIpcEventPlugin::<(
+            UiIpcEventPlugin::<(
                 CommandPaletteMediaMoveRequest,
                 CommandPaletteMediaHighlightRequest,
                 CommandPaletteMediaActivateRequest,
@@ -95,7 +96,7 @@ struct MediaInlineQuery<'a>(&'a str, bool);
 
 impl From<MediaInlineQuery<'_>> for Option<String> {
     fn from(input: MediaInlineQuery<'_>) -> Self {
-        if !input.1 || super::rows::PaletteQuery(input.0).only_files() {
+        if !input.1 || input.0.trim_start().starts_with('@') {
             return None;
         }
         InlineMediaQuery::parse(input.0).map(|query| query.query.to_string())
@@ -133,7 +134,7 @@ fn attach(
 }
 
 fn update(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteDraftRequest>>,
+    trigger: On<UiEvent<CommandPaletteDraftRequest>>,
     mut palettes: Query<(&mut PaletteMedia, &mut PaletteSnapshot)>,
     mut commands: Commands,
 ) {
@@ -142,12 +143,12 @@ fn update(
     let Ok((mut media, mut snapshot)) = palettes.get_mut(target) else {
         return;
     };
-    let Some(opened) = media.open.accept(request.open_id) else {
+    let Some(opened) = OpenVersionAcceptFn::from(&mut media.open)(request.open_id) else {
         return;
     };
     if opened {
         media.query = None;
-        media.generation.advance();
+        let _ = u64::from(&mut media.generation);
         snapshot.open_id = request.open_id;
         snapshot.media_query = None;
         snapshot.media_entries.clear();
@@ -179,7 +180,7 @@ fn dispatch(
     };
     let open_id = snapshot.open_id;
     if next.contains(command) || previous.contains(command) {
-        commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(UiEvent {
             page: target,
             payload: CommandPaletteMediaMoveRequest {
                 open_id,
@@ -187,7 +188,7 @@ fn dispatch(
             },
         });
     } else if choose.contains(command) {
-        commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(UiEvent {
             page: target,
             payload: CommandPaletteMediaActivateRequest {
                 open_id,
@@ -195,7 +196,7 @@ fn dispatch(
             },
         });
     } else if dismiss.contains(command) {
-        commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(UiEvent {
             page: target,
             payload: CommandPaletteMediaDismissRequest { open_id },
         });
@@ -203,12 +204,12 @@ fn dispatch(
 }
 
 fn move_cursor(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaMoveRequest>>,
+    trigger: On<UiEvent<CommandPaletteMediaMoveRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let req = &trigger.event().payload;
     if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().page)
-        && media.open.matches(req.open_id)
+        && media.open == req.open_id
         && media.start
     {
         let last = snap.media_entries.len().saturating_sub(1) as u32;
@@ -221,12 +222,12 @@ fn move_cursor(
 }
 
 fn highlight(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaHighlightRequest>>,
+    trigger: On<UiEvent<CommandPaletteMediaHighlightRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let req = &trigger.event().payload;
     if let Ok((media, mut snap)) = palettes.get_mut(trigger.event().page)
-        && media.open.matches(req.open_id)
+        && media.open == req.open_id
         && media.start
     {
         snap.media_selected = req
@@ -236,7 +237,7 @@ fn highlight(
 }
 
 fn activate(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaActivateRequest>>,
+    trigger: On<UiEvent<CommandPaletteMediaActivateRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteDraftInput, &PaletteSnapshot)>,
     mut commands: Commands,
 ) {
@@ -245,7 +246,7 @@ fn activate(
     let Ok((media, mut draft, snapshot)) = palettes.get_mut(target) else {
         return;
     };
-    if !media.open.matches(request.open_id) || !media.start {
+    if media.open != request.open_id || !media.start {
         return;
     }
     let Some(entry) = snapshot
@@ -262,7 +263,7 @@ fn activate(
     let replacement = if entry.is_dir {
         format!("@{reference}/")
     } else {
-        commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(UiEvent {
             page: target,
             payload: ChatAttachPaths {
                 paths: vec![entry.path],
@@ -281,7 +282,7 @@ fn activate(
 }
 
 fn dismiss(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteMediaDismissRequest>>,
+    trigger: On<UiEvent<CommandPaletteMediaDismissRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteDraftInput, &PaletteSnapshot)>,
     mut commands: Commands,
 ) {
@@ -290,7 +291,7 @@ fn dismiss(
     let Ok((media, mut draft, _snapshot)) = palettes.get_mut(target) else {
         return;
     };
-    if !media.open.matches(request.open_id) || !media.start {
+    if media.open != request.open_id || !media.start {
         return;
     }
     let Some(query) = InlineMediaQuery::parse(&draft.query) else {
@@ -304,19 +305,17 @@ fn dismiss(
 }
 
 fn remove_attachment(
-    trigger: On<vmux_ecs::UiEvent<CommandPaletteRemoveAttachmentRequest>>,
+    trigger: On<UiEvent<CommandPaletteRemoveAttachmentRequest>>,
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let request = &trigger.event().payload;
-    let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().page) else {
-        return;
-    };
-    if !media.open.matches(request.open_id) {
-        return;
+    if let Ok((media, mut snapshot)) = palettes.get_mut(trigger.event().page)
+        && media.open == request.open_id
+    {
+        snapshot
+            .attachments
+            .retain(|attachment| attachment.path != request.path);
     }
-    snapshot
-        .attachments
-        .retain(|attachment| attachment.path != request.path);
 }
 
 fn receive_attachments(
@@ -324,9 +323,7 @@ fn receive_attachments(
     mut palettes: Query<(&PaletteMedia, &mut PaletteSnapshot)>,
 ) {
     let Some(response) =
-        <CommandBarUiStatePatch as vmux_api::UiStatePatch<ChatAttachments>>::payload(
-            &trigger.event().update,
-        )
+        <CommandBarUiStatePatch as UiStatePatch<ChatAttachments>>::payload(&trigger.event().update)
     else {
         return;
     };
@@ -349,11 +346,9 @@ fn receive_entries(
     pending: Query<(Entity, &MediaResponsePending)>,
     mut commands: Commands,
 ) {
-    let Some(response) =
-        <CommandBarUiStatePatch as vmux_api::UiStatePatch<ChatMediaEntries>>::payload(
-            &trigger.event().update,
-        )
-    else {
+    let Some(response) = <CommandBarUiStatePatch as UiStatePatch<ChatMediaEntries>>::payload(
+        &trigger.event().update,
+    ) else {
         return;
     };
     let target = trigger.event().webview;
@@ -369,7 +364,7 @@ fn receive_entries(
         return;
     };
     if !media.start
-        || !media.generation.matches(response.request_id)
+        || media.generation != response.request_id
         || media.query.as_deref() != Some(response.query.as_str())
     {
         return;
@@ -402,7 +397,7 @@ fn queue(
             }
         }
         media.query.clone_from(&pending.0);
-        let generation = media.generation.advance();
+        let generation = u64::from(&mut media.generation);
         snapshot.media_query.clone_from(&pending.0);
         snapshot.media_entries.clear();
         snapshot.media_options.clear();
@@ -411,13 +406,13 @@ fn queue(
         let Some(query) = pending.0.clone() else {
             continue;
         };
-        let delay = MediaRequestDelay(RequestDelay::new(
+        let delay = MediaRequestDelay(RequestDelay::from((
             target,
             generation,
             query,
             clock.as_deref(),
             MEDIA_DEBOUNCE,
-        ));
+        )));
         let mut spawned = commands.spawn((
             Name::new("Command Palette Media Request"),
             delay,
@@ -445,15 +440,16 @@ fn request(
 ) {
     for (entity, req) in &pending {
         let valid = media.get(req.target).is_ok_and(|state| {
-            state.generation.matches(req.generation)
-                && state.query.as_deref() == Some(req.query.as_str())
+            state.generation == req.generation && state.query.as_deref() == Some(req.query.as_str())
         });
         if !valid {
             commands.entity(entity).despawn();
         }
     }
     for (entity, delay, has_deadline) in &delays {
-        if let Some(remaining) = delay.0.remaining(clock.as_deref()) {
+        let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+        if now < delay.0.due {
+            let remaining = delay.0.due.saturating_duration_since(now);
             if !has_deadline && let Some(clock) = clock.as_deref() {
                 commands
                     .entity(entity)
@@ -462,7 +458,7 @@ fn request(
             continue;
         }
         if !media.get(delay.0.target).is_ok_and(|media| {
-            media.generation.matches(delay.0.generation)
+            media.generation == delay.0.generation
                 && media.query.as_deref() == Some(delay.0.query.as_str())
         }) {
             commands.entity(entity).despawn();
@@ -480,7 +476,7 @@ fn request(
                 generation: delay.0.generation,
                 query: delay.0.query.clone(),
             });
-        commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(UiEvent {
             page: delay.0.target,
             payload: ChatMediaListRequest {
                 request_id: delay.0.generation,
@@ -551,7 +547,10 @@ mod tests {
             .add_systems(Update, queue);
         let open_id = OpenId(7);
         let mut media = PaletteMedia::default();
-        assert_eq!(media.open.accept(open_id), Some(true));
+        assert_eq!(
+            OpenVersionAcceptFn::from(&mut media.open)(open_id),
+            Some(true)
+        );
         media.start = true;
         media.query = Some("pic".to_string());
         let page = app

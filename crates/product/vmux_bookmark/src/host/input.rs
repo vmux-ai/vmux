@@ -109,7 +109,7 @@ fn request_open(
         .native_root()
         .unwrap_or(&trigger.event().payload.url)
         .to_string();
-    if !BookmarkUrlCheck(&url).is_allowed() {
+    if !BookmarkUrlCheck::from(url.as_str()).0 {
         return;
     }
     let force_new = trigger.event().payload.force_new;

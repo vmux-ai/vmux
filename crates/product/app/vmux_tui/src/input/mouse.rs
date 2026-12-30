@@ -14,7 +14,7 @@ use crate::session::{
     TuiInputQueue, TuiModals, TuiTextSelectAnchor, TuiTextSelectDrag,
 };
 use crate::terminal::TerminalDriver;
-use crate::world::{BootConfig, LayoutProjection, Rect, TerminalProcessLookup};
+use crate::world::{BootConfig, LayoutProjection, Rect, TerminalProcessLookup, TerminalPtySize};
 
 use super::{CsiInput, MouseEvent, RawKeyInput};
 
@@ -315,7 +315,12 @@ fn apply_wheel(
         }));
     } else {
         let delta = if up { -3 } else { 3 };
-        modals.scroll_terminal(terminal, delta, pane.rect.pty_size(pane_gap).1, &projection);
+        modals.scroll_terminal(
+            terminal,
+            delta,
+            TerminalPtySize::from((pane.rect, pane_gap)).1,
+            &projection,
+        );
     }
 }
 

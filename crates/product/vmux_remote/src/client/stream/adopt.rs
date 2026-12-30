@@ -80,7 +80,7 @@ fn open(
         );
         let Ok((stream, stream_source, mut active_handle)) = streams.get_mut(op.owner) else {
             if let Ok(mut handle) = outcome {
-                handle.stop();
+                let _ = bool::from(&mut handle);
             }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
@@ -90,14 +90,14 @@ fn open(
             .is_ok_and(|epoch| epoch.0 == op.source_epoch);
         let Ok((generation, mut connected)) = roots.single_mut() else {
             if let Ok(mut handle) = outcome {
-                handle.stop();
+                let _ = bool::from(&mut handle);
             }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if !valid_source || generation.0 != op.generation || stream.generation != op.generation {
             if let Ok(mut handle) = outcome {
-                handle.stop();
+                let _ = bool::from(&mut handle);
             }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
@@ -168,7 +168,7 @@ fn read(
         ) = (streams.get_mut(op.owner), roots.single_mut())
         else {
             if let Some(mut handle) = returned_stream {
-                handle.stop();
+                let _ = bool::from(&mut handle);
             }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
@@ -181,7 +181,7 @@ fn read(
             && stream.generation == op.generation;
         if !matches_selection {
             if let Some(mut handle) = returned_stream {
-                handle.stop();
+                let _ = bool::from(&mut handle);
             }
             commands.entity(entity).insert(OperationState::Canceled);
             continue;
@@ -229,7 +229,7 @@ fn read(
             StreamReadOutcome::Canceled => OperationState::Canceled,
         };
         if let Some(mut handle) = returned_stream {
-            handle.stop();
+            let _ = bool::from(&mut handle);
         }
         commands.entity(entity).insert(next_state);
     }

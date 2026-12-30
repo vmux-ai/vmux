@@ -154,7 +154,10 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     let _ = fs::remove_file(&isolated_bookmarks);
 
     let mut fixture = BookmarkFixture::full();
-    fixture.send(CreateFolderRequest::root("Work"));
+    fixture.send(CreateFolderRequest {
+        name: "Work".into(),
+        parent: None,
+    });
     fixture.send(AddRequest {
         metadata: metadata("A"),
         folder: None,

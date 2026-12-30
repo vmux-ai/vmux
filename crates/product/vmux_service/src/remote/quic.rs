@@ -290,58 +290,69 @@ impl IntoFuture for RemoteConnection {
 
 pub(crate) struct InnerEndpoint(quinn::Endpoint);
 
-impl InnerEndpoint {
-    pub(crate) fn open(
-        socket: Arc<TunnelSocket>,
-        identity: &SelfSignedIdentity,
+impl TryFrom<(Arc<TunnelSocket>, &SelfSignedIdentity)> for InnerEndpoint {
+    type Error = String;
+
+    fn try_from(
+        (socket, identity): (Arc<TunnelSocket>, &SelfSignedIdentity),
     ) -> Result<Self, String> {
         identity
             .server_endpoint_on(socket)
             .map(Self)
             .map_err(|error| error.to_string())
     }
+}
 
-    pub(crate) async fn accept(
-        &self,
-        state: RemoteState,
-        liveness: watch::Receiver<bool>,
-        control: quinn::Connection,
-    ) {
-        let mut connections = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = super::quic_dialer::RemoteStopped(liveness.clone()) => {
-                    control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-                    self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
-                    break;
-                }
-                _ = control.closed() => {
-                    self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"control closed");
-                    break;
-                }
-                incoming = self.0.accept() => {
-                    let Some(incoming) = incoming else { break };
-                    if connections.len() >= 64 {
-                        incoming.refuse();
-                        continue;
-                    }
-                    let state = state.clone();
-                    let liveness = liveness.clone();
-                    connections.spawn(async move {
-                        let stopped = liveness.clone();
-                        tokio::select! {
-                            connected = time::timeout(Duration::from_secs(10), incoming) => match connected {
-                                Ok(Ok(connection)) => RemoteConnection { connection, state, liveness }.await,
-                                Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
-                                Err(_) => tracing::debug!("remote quic: handshake timed out"),
-                            },
-                            _ = super::quic_dialer::RemoteStopped(stopped) => {}
+pub(crate) type AcceptEndpointFn<'a> = Box<
+    dyn FnOnce(
+            RemoteState,
+            watch::Receiver<bool>,
+            quinn::Connection,
+        ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>
+        + 'a,
+>;
+
+impl<'a> From<&'a InnerEndpoint> for AcceptEndpointFn<'a> {
+    fn from(endpoint: &'a InnerEndpoint) -> Self {
+        Box::new(move |state, liveness, control| {
+            Box::pin(async move {
+                let mut connections = JoinSet::new();
+                loop {
+                    tokio::select! {
+                        _ = super::quic_dialer::RemoteStopped(liveness.clone()) => {
+                            control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                            endpoint.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
+                            break;
                         }
-                    });
+                        _ = control.closed() => {
+                            endpoint.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"control closed");
+                            break;
+                        }
+                        incoming = endpoint.0.accept() => {
+                            let Some(incoming) = incoming else { break };
+                            if connections.len() >= 64 {
+                                incoming.refuse();
+                                continue;
+                            }
+                            let state = state.clone();
+                            let liveness = liveness.clone();
+                            connections.spawn(async move {
+                                let stopped = liveness.clone();
+                                tokio::select! {
+                                    connected = time::timeout(Duration::from_secs(10), incoming) => match connected {
+                                        Ok(Ok(connection)) => RemoteConnection { connection, state, liveness }.await,
+                                        Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
+                                        Err(_) => tracing::debug!("remote quic: handshake timed out"),
+                                    },
+                                    _ = super::quic_dialer::RemoteStopped(stopped) => {}
+                                }
+                            });
+                        }
+                        _ = connections.join_next(), if !connections.is_empty() => {}
+                    }
                 }
-                _ = connections.join_next(), if !connections.is_empty() => {}
-            }
-        }
-        while connections.join_next().await.is_some() {}
+                while connections.join_next().await.is_some() {}
+            })
+        })
     }
 }

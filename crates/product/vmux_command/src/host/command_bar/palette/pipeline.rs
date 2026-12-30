@@ -2,7 +2,7 @@ use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use super::rows::{PaletteProjectionInput, PaletteQuery, PaletteRowsSnapshot};
+use super::rows::{PaletteProjectionInput, PaletteRowsSnapshot};
 use super::{DraftResultsSynced, PaletteContext, PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
 use bevy_app::prelude::*;
@@ -186,7 +186,7 @@ fn match_contributions(
         }
         let result_query = input.result_query.as_str();
         let mut contributed: Vec<(Entity, &CommandBarContribution)> = Vec::new();
-        if !PaletteQuery(result_query).only_files() {
+        if !result_query.trim_start().starts_with('@') {
             let trimmed = result_query.trim();
             for (entity, contribution, parent) in &contributions {
                 if !parent.is_none_or(|parent| parent.parent() == target)

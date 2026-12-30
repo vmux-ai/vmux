@@ -127,7 +127,7 @@ impl From<(&Path, usize)> for PreviewLines {
             String::from_utf8_lossy(&buf)
                 .lines()
                 .take(max_lines)
-                .map(|line| SanitizedTerminalText(line).clean())
+                .map(|line| String::from(SanitizedTerminalText(line)))
                 .collect(),
         )
     }
@@ -155,7 +155,7 @@ impl From<(Option<&DirRow>, bool)> for NavigatorPreview {
                     .into_iter()
                     .take(64)
                     .map(|(name, _, child_dir)| {
-                        let clean = SanitizedTerminalText(&name).clean();
+                        let clean = String::from(SanitizedTerminalText(&name));
                         if child_dir {
                             format!("{clean}/")
                         } else {

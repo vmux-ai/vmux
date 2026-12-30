@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,7 +12,7 @@ use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_transport::service::{ServiceCodec, ServiceConnection};
 
-use super::supervisor::RunningDaemon;
+use super::supervisor::{ReplaceOutcome, RunningDaemon};
 use crate::platform::{ConnectedLocalStream, LocalWriteTimeout};
 use crate::storage::service::{ServiceFs, ServiceLockFile};
 use crate::{DaemonBinary, DaemonIdentity, ServicePaths};
@@ -47,7 +48,7 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
                 return Self(false);
             }
         };
-        let service_identity = match ServiceFs(&check.paths.identity()).read_to_string() {
+        let service_identity = match String::try_from(ServiceFs(&check.paths.identity())) {
             Ok(identity) => DaemonIdentity::from(identity.as_str()),
             Err(_) => {
                 tracing::warn!("service identity missing, cleaning up");
@@ -60,11 +61,12 @@ impl From<ServiceIdentityCheck<'_>> for ServiceIdentityMatches {
                 pid = check.pid,
                 "service identity mismatch, replacing running daemon"
             );
-            let outcome = RunningDaemon::new(check.pid).replace(|| {
+            let daemon = RunningDaemon(check.pid);
+            let outcome = ReplaceOutcome::from((&daemon, || {
                 let mut stream = ConnectedLocalStream::try_from(check.sock)?.0;
                 let _ = LocalWriteTimeout::try_from((&stream, Some(Duration::from_millis(500))))?;
                 ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
-            });
+            }));
             tracing::info!(?outcome, "replaced running daemon");
             ServiceRuntimeFiles::remove(check.paths);
             return Self(false);
@@ -171,7 +173,7 @@ impl From<()> for ServiceRunning {
         if !sock.exists() || !DaemonLockLive::from(DaemonLockProbe(&paths)).0 {
             return Self(false);
         }
-        let pid_str = match ServiceFs(&paths.pid()).read_to_string() {
+        let pid_str = match String::try_from(ServiceFs(&paths.pid())) {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
@@ -184,7 +186,7 @@ impl From<()> for ServiceRunning {
             ServiceRuntimeFiles::remove(&paths);
             return Self(false);
         };
-        if !RunningDaemon::new(pid).is_alive() {
+        if !bool::from(&RunningDaemon(pid)) {
             tracing::warn!(pid, "stale or invalid service — cleaning up");
             ServiceRuntimeFiles::remove(&paths);
             return Self(false);
@@ -297,17 +299,14 @@ struct DaemonLockLive(bool);
 
 impl From<DaemonLockProbe<'_>> for DaemonLockLive {
     fn from(probe: DaemonLockProbe<'_>) -> Self {
-        match ServiceFs(&probe.0.daemon_lock()).open_nonblocking_lock() {
+        match Option::<File>::try_from(ServiceFs(&probe.0.daemon_lock())) {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
                 ServiceRuntimeFiles::remove(probe.0);
                 Self(false)
             }
             Ok(Some(lock)) => {
-                if ServiceLockFile(&lock)
-                    .try_lock_and_unlock()
-                    .unwrap_or(false)
-                {
+                if bool::try_from(ServiceLockFile(&lock)).unwrap_or(false) {
                     tracing::warn!("socket exists but daemon lock is unheld — cleaning up");
                     ServiceRuntimeFiles::remove(probe.0);
                     Self(false)

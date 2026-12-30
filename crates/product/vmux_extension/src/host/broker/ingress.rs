@@ -119,10 +119,10 @@ fn drain(
             fatals.write(BridgeFatalReply {
                 extension_id,
                 session_id,
-                error: ExtensionApiError::new(
+                error: ExtensionApiError::from((
                     "unauthorized_extension",
                     "extension association or runtime is no longer authorized",
-                ),
+                )),
             });
             continue;
         }
@@ -137,10 +137,10 @@ fn drain(
             fatals.write(BridgeFatalReply {
                 extension_id,
                 session_id,
-                error: ExtensionApiError::new(
+                error: ExtensionApiError::from((
                     "invalid_context",
                     "bridge caller context is not authorized",
-                ),
+                )),
             });
             continue;
         }
@@ -179,7 +179,7 @@ fn drain(
                 fatals.write(BridgeFatalReply {
                     extension_id,
                     session_id,
-                    error: ExtensionApiError::new("protocol_error", "unexpected bridge message"),
+                    error: ExtensionApiError::from(("protocol_error", "unexpected bridge message")),
                 });
             }
         }
@@ -204,10 +204,10 @@ fn record_and_dispatch(
     if seen.iter().any(|(_, id, record)| {
         id.0 == extension_id && record.session_id == session_id && record.request_id == request_id
     }) {
-        let duplicate = BridgeServerMessage::Response(ApiResponse::failure(
+        let duplicate = BridgeServerMessage::Response(ApiResponse::from((
             request_id,
-            ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
-        ));
+            ExtensionApiError::from(("duplicate_request", "duplicate bridge request id")),
+        )));
         if let Err(error) = <()>::try_from(SessionSend {
             sessions: &bridge.sessions,
             extension_id,
@@ -280,7 +280,7 @@ fn accept(
             request,
             env_config.conformance,
         )) {
-            let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
+            let response = BridgeServerMessage::Response(ApiResponse::from((request_id, error)));
             if let Err(error) = <()>::try_from(SessionSend {
                 sessions: &bridge.sessions,
                 extension_id,
@@ -292,10 +292,10 @@ fn accept(
             continue;
         }
         let Some(authorization) = authorization else {
-            let error = ExtensionApiError::new(
+            let error = ExtensionApiError::from((
                 "unauthorized_extension",
                 "extension authorization is unavailable",
-            );
+            ));
             fatals.write(BridgeFatalReply {
                 extension_id: extension_id.to_string(),
                 session_id,

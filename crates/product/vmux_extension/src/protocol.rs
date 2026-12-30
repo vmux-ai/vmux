@@ -50,19 +50,22 @@ pub enum ExtensionCallerContext {
     },
 }
 
-impl ExtensionCallerContext {
-    pub fn extension_id(&self) -> &str {
+impl AsRef<str> for ExtensionCallerContext {
+    fn as_ref(&self) -> &str {
         match self {
             Self::ServiceWorker { extension_id, .. }
             | Self::ExtensionPage { extension_id, .. }
             | Self::ContentScript { extension_id, .. } => extension_id,
         }
     }
+}
 
-    pub fn url(&self) -> Option<&str> {
-        match self {
-            Self::ServiceWorker { url, .. } => url.as_deref(),
-            Self::ExtensionPage { url, .. } | Self::ContentScript { url, .. } => Some(url),
+impl<'a> From<&'a ExtensionCallerContext> for Option<&'a str> {
+    fn from(context: &'a ExtensionCallerContext) -> Self {
+        match context {
+            ExtensionCallerContext::ServiceWorker { url, .. } => url.as_deref(),
+            ExtensionCallerContext::ExtensionPage { url, .. }
+            | ExtensionCallerContext::ContentScript { url, .. } => Some(url),
         }
     }
 }
@@ -105,8 +108,8 @@ pub struct ExtensionApiError {
     pub message: String,
 }
 
-impl ExtensionApiError {
-    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+impl<C: Into<String>, M: Into<String>> From<(C, M)> for ExtensionApiError {
+    fn from((code, message): (C, M)) -> Self {
         Self {
             code: code.into(),
             message: message.into(),
@@ -121,24 +124,28 @@ pub struct ApiResponse {
     pub error: Option<ExtensionApiError>,
 }
 
-impl ApiResponse {
-    pub fn success(request_id: impl Into<String>, result: serde_json::Value) -> Self {
+impl<R: Into<String>> From<(R, serde_json::Value)> for ApiResponse {
+    fn from((request_id, result): (R, serde_json::Value)) -> Self {
         Self {
             request_id: request_id.into(),
             result: Some(result),
             error: None,
         }
     }
+}
 
-    pub fn failure(request_id: impl Into<String>, error: ExtensionApiError) -> Self {
+impl<R: Into<String>> From<(R, ExtensionApiError)> for ApiResponse {
+    fn from((request_id, error): (R, ExtensionApiError)) -> Self {
         Self {
             request_id: request_id.into(),
             result: None,
             error: Some(error),
         }
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl ApiResponse {
     pub fn validate(&self) -> Result<(), String> {
         match (self.result.is_some(), self.error.is_some()) {
             (true, false) | (false, true) => Ok(()),
@@ -192,13 +199,13 @@ mod tests {
 
     #[test]
     fn api_response_has_exactly_one_result_channel() {
-        let response = ApiResponse::success("r1", serde_json::json!({ "ok": true }));
+        let response = ApiResponse::from(("r1", serde_json::json!({ "ok": true })));
         response.validate().unwrap();
         assert!(
             ApiResponse {
                 request_id: "r2".into(),
                 result: Some(serde_json::Value::Null),
-                error: Some(ExtensionApiError::new("invalid", "bad")),
+                error: Some(ExtensionApiError::from(("invalid", "bad"))),
             }
             .validate()
             .is_err()

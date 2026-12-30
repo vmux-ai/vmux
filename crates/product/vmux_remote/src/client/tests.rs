@@ -52,7 +52,7 @@ use crate::client::io::{
     ReadModelsJob, ReadModelsReceipt, ReadSessionsJob, ReadSessionsReceipt, ReadStreamEventJob,
     ReadStreamEventReceipt, ReadUpgradedCredentialJob, ReadUpgradedCredentialReceipt,
     RemoveCredentialsJob, ResetConnectionJob, ResetConnectionReceipt, SendPromptJob,
-    SendPromptReceipt, StreamCancel, StreamHandle, StreamReadOutcome,
+    SendPromptReceipt, StreamCancel, StreamCancelFuture, StreamHandle, StreamReadOutcome,
 };
 use crate::client::presentation::{
     MobileAuthStage, MobileConnectionUiState, MobileScreenRoute, MobileSessionUiState,
@@ -690,7 +690,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     let notified = rt.block_on(async {
         time::timeout(
             Duration::from_millis(50),
-            StreamHandle::wait_stream_cancel(&cancel_a),
+            StreamCancelFuture::from(&cancel_a),
         )
         .await
         .is_ok()

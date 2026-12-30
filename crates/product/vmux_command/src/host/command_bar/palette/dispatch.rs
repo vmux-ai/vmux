@@ -9,7 +9,10 @@ use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::{ChatAttachPaths, ChatSubmitAttachment};
 use vmux_contract::launcher::{CommandBarContribution, ContributionActivated};
 
-use super::rows::{PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
+use super::rows::{
+    PaletteQuery, PaletteRow, PaletteRowKind, PaletteRowsSnapshot, PromptTargetMatchesFn,
+    QueryOpensTypedUrlFn,
+};
 use super::{
     DraftQueryReplaced, PaletteContributionRows, PaletteDraftInput, PaletteOpen, PaletteSnapshot,
 };
@@ -54,7 +57,7 @@ fn submit_attachment_prompt(
     let default_target_url = rows
         .default_target
         .as_ref()
-        .and_then(PaletteRow::prompt_target_url)
+        .and_then(Option::<&str>::from)
         .unwrap_or_default();
     if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
         return;
@@ -115,7 +118,7 @@ fn submit_fallback(
             let default_target_url = rows
                 .default_target
                 .as_ref()
-                .and_then(PaletteRow::prompt_target_url)
+                .and_then(Option::<&str>::from)
                 .unwrap_or_default();
             if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
                 return;
@@ -157,7 +160,13 @@ fn submit_fallback(
         return;
     }
     if matches!(rows.mode, PaletteMode::Ex) {
-        if let Some(line) = PaletteQuery(&input.query).parse_ex_line() {
+        if let Some(line) = input
+            .query
+            .strip_prefix(':')
+            .map(str::trim)
+            .filter(|body| !body.is_empty())
+            .map(str::to_string)
+        {
             input.close_revision = input.close_revision.wrapping_add(1).max(1);
             commands.trigger(CommandBarDismiss::new(target, true));
             commands.trigger(vmux_ecs::UiEvent {
@@ -168,8 +177,11 @@ fn submit_fallback(
         return;
     }
     let closes = !beats_guessed_url
-        && PaletteQuery(&input.query).opens_typed_url_on_enter(opened.0.target, input.navigating);
-    if !closes && (PaletteQuery(&input.query).only_files() || input.query.is_empty()) {
+        && QueryOpensTypedUrlFn::from(PaletteQuery(&input.query))(
+            opened.0.target,
+            input.navigating,
+        );
+    if !closes && (input.query.trim_start().starts_with('@') || input.query.is_empty()) {
         return;
     }
     if closes {
@@ -315,7 +327,7 @@ fn submit_input(
                 return true;
             }
             if rows.start_prompt_mode {
-                return input.navigating || selected_row.prompt_target_matches(&input.query);
+                return input.navigating || PromptTargetMatchesFn::from(selected_row)(&input.query);
             }
         } else if matches!(rows.mode, PaletteMode::Picking(_)) {
             return !opened.0.picker_typed;
@@ -323,8 +335,10 @@ fn submit_input(
             return input.navigating;
         }
         beats_guessed_url
-            || !PaletteQuery(&input.query)
-                .opens_typed_url_on_enter(opened.0.target, input.navigating)
+            || !QueryOpensTypedUrlFn::from(PaletteQuery(&input.query))(
+                opened.0.target,
+                input.navigating,
+            )
     });
     if activate_selected {
         commands.trigger(vmux_ecs::UiEvent {
@@ -383,7 +397,7 @@ fn activate(
     };
     let attachments = &snapshot.attachments;
     if input.surface.is_start()
-        && PaletteQuery(&input.query).only_files()
+        && input.query.trim_start().starts_with('@')
         && row.kind == PaletteRowKind::File
     {
         if row.display.directory {
@@ -399,15 +413,15 @@ fn activate(
         }
         return;
     }
-    if (PaletteQuery(&input.query).is_prompt() || !attachments.is_empty())
-        && let Some(target_url) = row.prompt_target_url()
+    if (bool::from(PaletteQuery(&input.query)) || !attachments.is_empty())
+        && let Some(target_url) = Option::<&str>::from(row)
     {
         if opened.0.prompt_context.offline_only && !row.page_is_local {
             return;
         }
         input.close_revision = input.close_revision.wrapping_add(1).max(1);
         commands.trigger(CommandBarDismiss::new(target, true));
-        if row.prompt_target_matches(&input.query) && attachments.is_empty() {
+        if PromptTargetMatchesFn::from(row)(&input.query) && attachments.is_empty() {
             commands.trigger(vmux_ecs::UiEvent {
                 page: target,
                 payload: OpenRequest {

@@ -142,12 +142,14 @@ pub struct RemoteAuthorizationStore {
     pub path: PathBuf,
 }
 
-impl RemoteAuthorizationStore {
-    pub fn current() -> Self {
-        Self::new(RemotePaths::current().authorizations())
+impl Default for RemoteAuthorizationStore {
+    fn default() -> Self {
+        Self::from(RemotePaths::current().authorizations())
     }
+}
 
-    pub fn new(path: impl Into<PathBuf>) -> Self {
+impl<P: Into<PathBuf>> From<P> for RemoteAuthorizationStore {
+    fn from(path: P) -> Self {
         Self { path: path.into() }
     }
 }
@@ -158,32 +160,25 @@ impl TryFrom<&RemoteAuthorizationStoreIo<'_>> for StoredAuthorizations {
     type Error = io::Error;
 
     fn try_from(store: &RemoteAuthorizationStoreIo<'_>) -> io::Result<Self> {
-        AuthorizationFile::with_lock(&store.0.path, || {
-            Self::try_from(&AuthorizationFile(store.0.path.clone()))
-        })
+        let _lock = LockedAuthorizationFile::try_from(store.0.path.as_path())?.0;
+        Self::try_from(&AuthorizationFile(store.0.path.clone()))
     }
 }
 
-impl RemoteAuthorizationStoreIo<'_> {
-    #[cfg(test)]
-    pub fn ensure(&self) -> io::Result<()> {
-        StoredAuthorizations::try_from(self).map(|_| ())
-    }
+impl TryFrom<&RemoteAuthorizationStoreIo<'_>> for String {
+    type Error = io::Error;
 
-    pub fn pairing_token(&self) -> io::Result<String> {
-        Ok(StoredAuthorizations::try_from(self)?.pairing_token)
+    fn try_from(store: &RemoteAuthorizationStoreIo<'_>) -> io::Result<Self> {
+        Ok(StoredAuthorizations::try_from(store)?.pairing_token)
     }
+}
 
-    pub fn devices(&self) -> io::Result<Vec<AuthorizedDevice>> {
-        let file = AuthorizationFile::with_lock(&self.0.path, || {
-            if let Some((_, file)) = AuthorizationFile::read_or_migrate_locked(&self.0.path)? {
-                return Ok(file);
-            }
-            let file = StoredAuthorizations::new();
-            AuthorizationFile::write(&self.0.path, &file)?;
-            Ok(file)
-        })?;
-        let mut devices = Vec::with_capacity(file.devices.len());
+impl TryFrom<&RemoteAuthorizationStoreIo<'_>> for Vec<AuthorizedDevice> {
+    type Error = io::Error;
+
+    fn try_from(store: &RemoteAuthorizationStoreIo<'_>) -> io::Result<Self> {
+        let file = StoredAuthorizations::try_from(store)?;
+        let mut devices = Self::with_capacity(file.devices.len());
         for device in file.devices {
             devices.push(AuthorizedDevice {
                 id: device.id,
@@ -192,38 +187,56 @@ impl RemoteAuthorizationStoreIo<'_> {
         }
         Ok(devices)
     }
+}
 
-    pub fn revoke(&self, client_id: &DeviceId) -> io::Result<bool> {
-        AuthorizationFile::with_lock(&self.0.path, || {
-            let mut file = StoredAuthorizations::try_from(&AuthorizationFile(self.0.path.clone()))?;
+impl TryFrom<&RemoteAuthorizationStoreIo<'_>> for () {
+    type Error = io::Error;
+
+    fn try_from(store: &RemoteAuthorizationStoreIo<'_>) -> io::Result<Self> {
+        let _lock = LockedAuthorizationFile::try_from(store.0.path.as_path())?.0;
+        Self::try_from(&AuthorizationFile(store.0.path.clone()))
+    }
+}
+
+pub type RevokeDeviceFn<'a> = Box<dyn FnOnce(&DeviceId) -> io::Result<bool> + 'a>;
+
+impl<'a> From<&'a RemoteAuthorizationStoreIo<'a>> for RevokeDeviceFn<'a> {
+    fn from(store: &'a RemoteAuthorizationStoreIo<'a>) -> Self {
+        Box::new(move |client_id| {
+            let _lock = LockedAuthorizationFile::try_from(store.0.path.as_path())?.0;
+            let file_ref = AuthorizationFile(store.0.path.clone());
+            let mut file = StoredAuthorizations::try_from(&file_ref)?;
             let before = file.devices.len();
             file.devices.retain(|device| device.id != *client_id);
             if file.devices.len() == before {
                 return Ok(false);
             }
-            AuthorizationFile::write(&self.0.path, &file)?;
+            let _ = AuthorizationWriteFn::from(&file_ref)(&file)?;
             Ok(true)
-        })
-    }
-
-    pub fn reset(&self) -> io::Result<()> {
-        AuthorizationFile::with_lock(&self.0.path, || {
-            <()>::try_from(&AuthorizationFile(self.0.path.clone()))
         })
     }
 }
 
-pub(crate) struct AuthorizationFile(PathBuf);
+#[cfg(test)]
+impl RemoteAuthorizationStoreIo<'_> {
+    pub fn ensure(&self) -> io::Result<()> {
+        StoredAuthorizations::try_from(self).map(|_| ())
+    }
+}
+
+pub(crate) struct AuthorizationFile(pub(crate) PathBuf);
 
 impl TryFrom<&AuthorizationFile> for StoredAuthorizations {
     type Error = io::Error;
 
     fn try_from(target: &AuthorizationFile) -> io::Result<Self> {
-        if let Some((_, file)) = AuthorizationFile::read_or_migrate_locked(&target.0)? {
+        if let Some((_, file)) =
+            Option::<(u64, Self)>::try_from(AuthorizationFile(target.0.clone()))?
+        {
             return Ok(file);
         }
-        let file = Self::new();
-        AuthorizationFile::write(&target.0, &file)?;
+        let file = Self::default();
+        let _ = AuthorizationWriteFn::from(target)(&file)?;
         Ok(file)
     }
 }
@@ -247,18 +260,10 @@ impl TryFrom<&AuthorizationFile> for () {
     }
 }
 
-impl AuthorizationFile {
-    pub(crate) fn with_lock<T>(
-        path: &Path,
-        operation: impl FnOnce() -> io::Result<T>,
-    ) -> io::Result<T> {
-        let target = Self(path.to_path_buf());
-        let _lock = LockedAuthorizationFile::try_from(target.0.as_path())?.0;
-        operation()
-    }
+impl TryFrom<&AuthorizationFile> for Option<(u64, StoredAuthorizations)> {
+    type Error = io::Error;
 
-    pub(crate) fn read(path: &Path) -> io::Result<Option<(u64, StoredAuthorizations)>> {
-        let target = Self(path.to_path_buf());
+    fn try_from(target: &AuthorizationFile) -> io::Result<Self> {
         BoundedFile::read_optional_decoded(&target.0, MAX_REMOTE_READ_BYTES, |bytes| {
             let text =
                 str::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -274,12 +279,13 @@ impl AuthorizationFile {
             | FileCodecError::Encode(error) => error,
         })
     }
+}
 
-    pub(crate) fn read_or_migrate_locked(
-        path: &Path,
-    ) -> io::Result<Option<(u64, StoredAuthorizations)>> {
-        let target = Self(path.to_path_buf());
-        if let Some(loaded) = Self::read(&target.0)? {
+impl TryFrom<AuthorizationFile> for Option<(u64, StoredAuthorizations)> {
+    type Error = io::Error;
+
+    fn try_from(target: AuthorizationFile) -> io::Result<Self> {
+        if let Some(loaded) = Self::try_from(&target)? {
             return Ok(Some(loaded));
         }
         if target.0.extension().and_then(|ext| ext.to_str()) != Some("ron") {
@@ -299,7 +305,7 @@ impl AuthorizationFile {
             else {
                 continue;
             };
-            let fingerprint = Self::write(&target.0, &parsed)?;
+            let fingerprint = AuthorizationWriteFn::from(&target)(&parsed)?;
             let mut backup = legacy.as_os_str().to_os_string();
             backup.push(".migrated");
             let _ = fs::rename(&legacy, Path::new(&backup));
@@ -307,41 +313,48 @@ impl AuthorizationFile {
         }
         Ok(None)
     }
+}
 
-    pub(crate) fn write(path: &Path, file: &StoredAuthorizations) -> io::Result<u64> {
-        let target = Self(path.to_path_buf());
-        let pretty = PrettyConfig::new()
-            .struct_names(false)
-            .separate_tuple_members(true);
-        let text = format!(
-            "{}\n",
-            ser::to_string_pretty(file, pretty).map_err(io::Error::other)?
-        );
-        let _ = PrivateFileWritten::try_from((target.0.as_path(), text.as_bytes()))?;
-        let mut hasher = DefaultHasher::new();
-        hasher.write(text.as_bytes());
-        Ok(hasher.finish())
+pub(crate) type AuthorizationWriteFn<'a> =
+    Box<dyn FnOnce(&StoredAuthorizations) -> io::Result<u64> + 'a>;
+
+impl<'a> From<&'a AuthorizationFile> for AuthorizationWriteFn<'a> {
+    fn from(target: &'a AuthorizationFile) -> Self {
+        Box::new(move |file| {
+            let pretty = PrettyConfig::new()
+                .struct_names(false)
+                .separate_tuple_members(true);
+            let text = format!(
+                "{}\n",
+                ser::to_string_pretty(file, pretty).map_err(io::Error::other)?
+            );
+            let _ = PrivateFileWritten::try_from((target.0.as_path(), text.as_bytes()))?;
+            let mut hasher = DefaultHasher::new();
+            hasher.write(text.as_bytes());
+            Ok(hasher.finish())
+        })
     }
 }
 
 pub(crate) struct Token(pub(crate) String);
 
-impl Token {
-    pub(crate) fn generate() -> String {
+impl Default for Token {
+    fn default() -> Self {
         Self(format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         ))
-        .0
     }
+}
 
-    pub(crate) fn secure_eq(left: &str, right: &str) -> bool {
-        if left.len() != right.len() {
+impl PartialEq<str> for Token {
+    fn eq(&self, other: &str) -> bool {
+        if self.0.len() != other.len() {
             return false;
         }
         let mut difference = 0_u8;
-        for (left, right) in left.bytes().zip(right.bytes()) {
+        for (left, right) in self.0.bytes().zip(other.bytes()) {
             difference |= left ^ right;
         }
         difference == 0
@@ -355,11 +368,11 @@ pub(crate) struct StoredAuthorizations {
     pub(crate) devices: Vec<StoredDevice>,
 }
 
-impl StoredAuthorizations {
-    pub(crate) fn new() -> Self {
+impl Default for StoredAuthorizations {
+    fn default() -> Self {
         Self {
             version: 1,
-            pairing_token: Token::generate(),
+            pairing_token: Token::default().0,
             devices: Vec::new(),
         }
     }
@@ -376,8 +389,8 @@ pub(crate) struct StoredDevice {
 #[serde(transparent)]
 pub(crate) struct TokenHash(String);
 
-impl TokenHash {
-    pub(crate) fn of(token: &str) -> Self {
+impl From<&str> for TokenHash {
+    fn from(token: &str) -> Self {
         let hash = digest(&SHA256, token.as_bytes());
         let mut encoded = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
@@ -385,8 +398,18 @@ impl TokenHash {
         }
         Self(encoded)
     }
+}
 
-    pub(crate) fn matches(&self, token: &str) -> bool {
-        Token::secure_eq(&self.0, &Self::of(token).0)
+impl PartialEq<&str> for TokenHash {
+    fn eq(&self, token: &&str) -> bool {
+        let other = Self::from(*token);
+        if self.0.len() != other.0.len() {
+            return false;
+        }
+        let mut difference = 0_u8;
+        for (left, right) in self.0.bytes().zip(other.0.bytes()) {
+            difference |= left ^ right;
+        }
+        difference == 0
     }
 }

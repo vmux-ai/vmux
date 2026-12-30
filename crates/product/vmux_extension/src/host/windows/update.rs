@@ -123,7 +123,7 @@ impl<'a>
             authorization: &pending.authorization,
         });
         Self {
-            owner: pending.request.caller_context.extension_id(),
+            owner: pending.request.caller_context.as_ref(),
             result,
             events,
             fallback_focus,
@@ -151,7 +151,9 @@ impl<'a> TryFrom<(&UpdateHostWindowRequest, &ExtensionModel, &'a ExtensionCall)>
             .iter()
             .find(|window| window.id == id)
             .cloned()
-            .ok_or_else(|| ExtensionApiError::new("window_not_found", "window is unavailable"))?;
+            .ok_or_else(|| {
+                ExtensionApiError::from(("window_not_found", "window is unavailable"))
+            })?;
         let mut after = before.clone();
         let () = From::from(ApplyWindowPatch(patch, &mut after));
         let events = Vec::from(WindowEventsDiff {
@@ -231,7 +233,7 @@ fn update(
             }
         };
         let id = patch.window_id;
-        let caller_id = pending.request.caller_context.extension_id();
+        let caller_id = pending.request.caller_context.as_ref();
         let target = windows
             .iter()
             .find_map(|(window_entity, wid, _, _, _, owner)| {
@@ -244,10 +246,10 @@ fn update(
             if !owned {
                 outcomes.push((
                     entity,
-                    Err(ExtensionApiError::new(
+                    Err(ExtensionApiError::from((
                         "window_not_found",
                         "window is unavailable",
-                    )),
+                    ))),
                 ));
                 continue;
             }

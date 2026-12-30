@@ -6,10 +6,9 @@ use std::time::Duration;
 use super::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
     CliStartService, CliUninstallService, ConnectedLocalStream, DefaultManagedAgent,
-    DetachedServiceChild, DetachedSpawnPrepared, EffectiveUid, EnteredRawStdin,
-    LegacyAgentBootedOut, LocalReadTimeout, LocalWriteTimeout, LockedAuthorizationFile,
-    ManagedAgentBootedOut, NonblockingLockFlags, RawStdinRead, ServiceLogsExecuted,
-    ServiceRegistered, SocketProbe, StdinIsTty,
+    DetachedServiceChild, DetachedSpawnPrepared, EffectiveUid, EnteredRawStdin, LocalReadTimeout,
+    LocalWriteTimeout, LockedAuthorizationFile, ManagedAgentBootedOut, NonblockingLockFlags,
+    RawStdinRead, ServiceLogsExecuted, ServiceRegistered, SocketProbe, StdinIsTty,
 };
 #[cfg(test)]
 use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
@@ -180,12 +179,6 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
 
     fn try_from((_backend, _binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
         Ok(Self(()))
-    }
-}
-
-impl From<&str> for LegacyAgentBootedOut {
-    fn from(_label: &str) -> Self {
-        Self(())
     }
 }
 

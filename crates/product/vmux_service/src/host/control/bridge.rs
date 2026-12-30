@@ -38,31 +38,10 @@ pub(super) struct Inbox {
 
 #[derive(Clone)]
 pub(super) struct Driver {
-    hello: mpsc::Sender<HelloInput>,
-    offer: mpsc::Sender<OfferInput>,
-    withdraw: mpsc::Sender<WithdrawInput>,
-    wake: mpsc::UnboundedSender<()>,
-}
-
-impl Driver {
-    pub(super) fn new(wake: mpsc::UnboundedSender<()>) -> (Self, Inbox) {
-        let (hello, hellos) = mpsc::channel(16);
-        let (offer, offers) = mpsc::channel(16);
-        let (withdraw, withdrawals) = mpsc::channel(16);
-        (
-            Self {
-                hello,
-                offer,
-                withdraw,
-                wake,
-            },
-            Inbox {
-                hello: hellos,
-                offer: offers,
-                withdraw: withdrawals,
-            },
-        )
-    }
+    pub(super) hello: mpsc::Sender<HelloInput>,
+    pub(super) offer: mpsc::Sender<OfferInput>,
+    pub(super) withdraw: mpsc::Sender<WithdrawInput>,
+    pub(super) wake: mpsc::UnboundedSender<()>,
 }
 
 impl From<Driver> for ServiceProtocolHandle {

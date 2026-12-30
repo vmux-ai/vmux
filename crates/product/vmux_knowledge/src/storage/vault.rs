@@ -7,6 +7,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use vmux_git::worktree::CheckoutInfo;
 
 pub use super::memories::MemoriesDir;
+use crate::outline::{NotePatcher, PatchApplyFn};
 
 const KNOWLEDGE_SECTIONS: [&str; 5] = ["skills", "memories", "projects", "meetings", "handbook"];
 const LEGACY_KNOWLEDGE_SECTIONS: [&str; 4] = ["decisions", "runbooks", "research", "templates"];
@@ -152,8 +153,7 @@ impl TryFrom<(&Path, &str, Option<&str>, &str, bool)> for PatchedVaultNote {
                         error.to_string()
                     }
                 })?;
-        let updated =
-            crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
+        let updated = PatchApplyFn::from(NotePatcher(&existing))(section, content, replace_section);
         if updated.len() > MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
@@ -651,7 +651,7 @@ mod tests {
             codex_extensions: extensions,
         };
 
-        assert_eq!(external.import().unwrap(), 4);
+        assert_eq!(usize::try_from(&external).unwrap(), 4);
         assert_eq!(
             fs::read_to_string(destination.join("claude/projects/project-a/MEMORY.md")).unwrap(),
             "claude index"
@@ -663,7 +663,7 @@ mod tests {
         let migrated = destination.join("claude/projects/project-a/MEMORY.md");
         fs::write(&migrated, "vmux edit").unwrap();
         fs::write(claude.join("project-a/memory/MEMORY.md"), "source edit").unwrap();
-        assert_eq!(external.import().unwrap(), 0);
+        assert_eq!(usize::try_from(&external).unwrap(), 0);
         assert_eq!(fs::read_to_string(migrated).unwrap(), "vmux edit");
     }
 
@@ -671,11 +671,11 @@ mod tests {
     fn embeds_every_migrated_memory_in_sorted_order() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::from(temp.path());
-        let memories = MemoriesDir::from(VaultIo(&vault.root)).into_path();
+        let memories = PathBuf::from(MemoriesDir::from(VaultIo(&vault.root)));
         fs::create_dir_all(memories.join("nested")).unwrap();
         fs::write(memories.join("z.md"), "Zulu").unwrap();
         fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
-        let prompt = MemoriesDir::from(VaultIo(&vault.root)).prompt();
+        let prompt = String::from(&MemoriesDir::from(VaultIo(&vault.root)));
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
         assert!(prompt.contains("Zulu"));
@@ -720,7 +720,7 @@ mod tests {
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(vmux_path::BoundedFile::read_regular_to_string(&fifo, 1024).is_err());
-        let snapshot = super::super::snapshot::RawSnapshot::capture(temp.path()).unwrap();
+        let snapshot = super::super::snapshot::RawSnapshot::try_from(temp.path()).unwrap();
         assert!(snapshot.files.iter().all(|file| file.path != fifo));
     }
 }

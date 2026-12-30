@@ -122,20 +122,23 @@ fn list(mut commands: Commands, calls: Populated<Entity, AddedTool<BookmarkListT
     }
 }
 
-struct BookmarkUrlPolicy<'a>(&'a str);
+#[derive(Clone, Copy)]
+struct BookmarkUrlPolicy(bool);
 
-impl BookmarkUrlPolicy<'_> {
-    fn is_allowed(&self) -> bool {
-        let trimmed = self.0.trim();
+impl From<&str> for BookmarkUrlPolicy {
+    fn from(url: &str) -> Self {
+        let trimmed = url.trim();
         if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-            return false;
+            return Self(false);
         }
         let Some((scheme, _)) = trimmed.split_once("://") else {
-            return false;
+            return Self(false);
         };
-        ["http", "https", "vmux", "file", "git"]
-            .iter()
-            .any(|allowed| scheme.eq_ignore_ascii_case(allowed))
+        Self(
+            ["http", "https", "vmux", "file", "git"]
+                .iter()
+                .any(|allowed| scheme.eq_ignore_ascii_case(allowed)),
+        )
     }
 }
 
@@ -156,7 +159,7 @@ fn add(
         let url = args.url.trim();
         let command = if url.is_empty() {
             Err("bookmark_add.url is required".to_string())
-        } else if !BookmarkUrlPolicy(url).is_allowed() {
+        } else if !BookmarkUrlPolicy::from(url).0 {
             Err("bookmark_add.url scheme is not allowed".to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AddRequest {
@@ -210,7 +213,7 @@ fn pin(
                 let url = args.url.trim();
                 if url.is_empty() {
                     Err("bookmark_pin.url is required".to_string())
-                } else if !BookmarkUrlPolicy(url).is_allowed() {
+                } else if !BookmarkUrlPolicy::from(url).0 {
                     Err("bookmark_pin.url scheme is not allowed".to_string())
                 } else {
                     AgentRequest::try_from(AgentPayload(&PinUrlRequest {
@@ -254,14 +257,15 @@ fn create_folder(
         let command = if args.name.trim().is_empty() {
             Err("bookmark_folder_create.name is required".to_string())
         } else {
-            let request = match args
+            let parent = args
                 .parent
                 .as_deref()
                 .map(str::trim)
                 .filter(|parent| !parent.is_empty())
-            {
-                Some(parent) => CreateFolderRequest::child(args.name.clone(), parent),
-                None => CreateFolderRequest::root(args.name.clone()),
+                .map(str::to_string);
+            let request = CreateFolderRequest {
+                name: args.name.clone(),
+                parent,
             };
             AgentRequest::try_from(AgentPayload(&request))
         };

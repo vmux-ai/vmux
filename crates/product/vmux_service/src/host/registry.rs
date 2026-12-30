@@ -2,9 +2,10 @@ use std::error::Error;
 use std::fmt;
 use std::io;
 
+use vmux_profile::SessionEnvironment;
+
 use crate::DaemonBinary;
 use crate::bundle::AppBundle;
-use crate::platform::DetachedSpawnPrepared;
 
 #[derive(Debug)]
 pub enum Backend {
@@ -22,26 +23,18 @@ pub enum RegistrationStep {
     EnsureLaunchAgent,
 }
 
-impl Backend {
-    pub fn for_binary(binary: &DaemonBinary) -> Self {
+impl From<&DaemonBinary> for Backend {
+    fn from(binary: &DaemonBinary) -> Self {
         if AppBundle::try_from(binary.0.as_path()).is_ok() {
             Self::SmAppService
         } else {
             Self::Launchctl
         }
     }
+}
 
-    pub fn requires_registration(binary: &DaemonBinary, profile: &str) -> bool {
-        profile == "release"
-            && !vmux_profile::SessionEnvironment::requires_inherited_service_environment()
-            && AppBundle::try_from(binary.0.as_path()).is_ok()
-    }
-
-    pub fn prepare_detached_spawn(binary: &DaemonBinary) {
-        let _ = DetachedSpawnPrepared::from(binary);
-    }
-
-    pub fn registration_steps(&self) -> &'static [RegistrationStep] {
+impl AsRef<[RegistrationStep]> for Backend {
+    fn as_ref(&self) -> &[RegistrationStep] {
         match self {
             Self::SmAppService => &[
                 RegistrationStep::CleanupLegacy,
@@ -52,6 +45,18 @@ impl Backend {
             ],
             Self::Launchctl => &[RegistrationStep::EnsureLaunchAgent],
         }
+    }
+}
+
+pub type RequiresRegistrationFn<'a> = Box<dyn FnOnce(&str) -> bool + 'a>;
+
+impl<'a> From<&'a Backend> for RequiresRegistrationFn<'a> {
+    fn from(backend: &'a Backend) -> Self {
+        Box::new(move |profile| {
+            profile == "release"
+                && !SessionEnvironment::requires_inherited_service_environment()
+                && matches!(backend, Backend::SmAppService)
+        })
     }
 }
 

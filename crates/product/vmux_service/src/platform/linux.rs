@@ -12,7 +12,7 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 use super::{
     CliBeforeStop, CliInstallService, CliRemoteList, CliRemotePair, CliRemoteRevoke,
     CliStartService, CliUninstallService, DefaultManagedAgent, DetachedServiceChild,
-    DetachedSpawnPrepared, LegacyAgentBootedOut, ManagedAgentBootedOut, ServiceRegistered,
+    DetachedSpawnPrepared, ManagedAgentBootedOut, ServiceRegistered,
 };
 #[cfg(all(target_os = "linux", test))]
 use super::{TestProcessAlive, TestProcessIdentity, TestProcessStateLabel, UnmanagedAgent};
@@ -80,7 +80,7 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
     type Error = RegistrationError;
 
     fn try_from((backend, binary): (&Backend, &DaemonBinary)) -> Result<Self, RegistrationError> {
-        for step in backend.registration_steps() {
+        for step in backend.as_ref() {
             if matches!(step, RegistrationStep::EnsureLaunchAgent) {
                 let agent = SystemdAgent::from(ServicePaths::build_profile());
                 let _ = SystemdRunning::try_from((&agent, binary.0.as_path()))
@@ -88,13 +88,6 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
             }
         }
         Ok(Self(()))
-    }
-}
-
-#[cfg(target_os = "linux")]
-impl From<&str> for LegacyAgentBootedOut {
-    fn from(_label: &str) -> Self {
-        Self(())
     }
 }
 

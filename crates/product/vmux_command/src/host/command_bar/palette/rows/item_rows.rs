@@ -6,7 +6,7 @@ use vmux_api::chat::SlashCommandEntry;
 use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage,
     CommandBarPickRow, CommandBarResultItem, CommandBarTab, CommandPaletteAgent,
-    CommandPaletteComposer, HistoryEntry, PaletteGlyph, PaletteMode, PathEntry, SearchEngine,
+    CommandPaletteComposer, HistoryEntry, PathEntry, SearchEngine,
 };
 use vmux_api::space::ProjectRow;
 use vmux_api::{BuiltinIcon, PageIcon};
@@ -56,43 +56,6 @@ impl From<(String, bool)> for PaletteRow {
     }
 }
 
-impl PaletteRowKind {
-    pub(super) fn glyph(
-        navigating: Option<&PaletteRow>,
-        mode: &PaletteMode,
-        numbered: bool,
-    ) -> Option<PaletteGlyph> {
-        if matches!(mode, PaletteMode::Picking(_)) && !numbered {
-            return None;
-        }
-        let Some(item) = navigating else {
-            return match mode {
-                PaletteMode::Command | PaletteMode::Ex | PaletteMode::Slash => {
-                    Some(PaletteGlyph::Command)
-                }
-                PaletteMode::Path => Some(PaletteGlyph::Path),
-                PaletteMode::Url => Some(PaletteGlyph::Url),
-                PaletteMode::Search => Some(PaletteGlyph::Search),
-                PaletteMode::Picking(_) if numbered => Some(PaletteGlyph::Search),
-                PaletteMode::Picking(_) => None,
-            };
-        };
-        Some(match item.kind {
-            Self::Command | Self::Slash | Self::Pick => PaletteGlyph::Command,
-            Self::File | Self::Disabled => PaletteGlyph::Path,
-            Self::Stack | Self::History => PaletteGlyph::Url,
-            Self::Navigate => {
-                if item.is_url {
-                    PaletteGlyph::Url
-                } else {
-                    PaletteGlyph::Search
-                }
-            }
-            Self::Page | Self::Search => PaletteGlyph::Search,
-        })
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct PaletteComposerInput<'a> {
     pub(super) state: &'a CommandBarOpenEvent,
@@ -118,7 +81,7 @@ impl From<PaletteComposerInput<'_>> for CommandPaletteComposer {
         let (state, prompt_targets, target) = (input.state, input.prompt_targets, input.target);
         let context = &state.prompt_context;
         let agent_url = target
-            .and_then(PaletteRow::prompt_target_url)
+            .and_then(Option::<&str>::from)
             .unwrap_or_default()
             .to_string();
         let agent_title = target

@@ -258,7 +258,7 @@ fn admit_pair(
         reachable.0 = false;
         post_connect_synced.0 = false;
         *persistence = CredentialPersistence::Unknown;
-        let credentials = match Credentials::parse(&request.0) {
+        let credentials = match Credentials::try_from(request.0.as_str()) {
             Ok(credentials) => credentials,
             Err(message) => {
                 pairing.0 = false;

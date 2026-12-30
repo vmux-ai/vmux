@@ -127,12 +127,12 @@ impl From<TabUrlDisclosable<'_>> for bool {
         check.authorization.permissions.contains("tabs")
             || url::Url::parse(&check.tab.url).is_ok_and(|url| {
                 (url.scheme() == "chrome-extension"
-                    && url.host_str() == Some(check.request.caller_context.extension_id()))
+                    && url.host_str() == Some(check.request.caller_context.as_ref()))
                     || check
                         .authorization
                         .host_permissions
                         .iter()
-                        .any(|pattern| pattern.matches(&url))
+                        .any(|pattern| *pattern == url)
             })
     }
 }

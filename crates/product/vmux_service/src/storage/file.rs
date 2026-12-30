@@ -81,6 +81,7 @@ impl TryFrom<&Path> for RemoteFileMetadata {
 
 pub struct RemoteExposureIo(pub PathBuf);
 
+#[derive(Clone, Copy)]
 pub(crate) struct PersistedRemoteExposure(pub(crate) Option<bool>);
 
 impl From<()> for PersistedRemoteExposure {
@@ -127,7 +128,8 @@ mod tests {
     use vmux_test::TempDir;
 
     use super::*;
-    use crate::storage::authorization::AuthorizationFile;
+    use crate::platform::LockedAuthorizationFile;
+    use crate::storage::authorization::{AuthorizationFile, StoredAuthorizations};
     use crate::storage::service::ServiceFs;
 
     #[test]
@@ -138,13 +140,16 @@ mod tests {
             RemoteFileText::try_from(regular.as_path()).unwrap().0,
             "enabled\n"
         );
-        assert_eq!(ServiceFs(&regular).read_to_string().unwrap(), "enabled\n");
+        assert_eq!(String::try_from(ServiceFs(&regular)).unwrap(), "enabled\n");
 
         let link = dir.path().join("link.txt");
         symlink(&regular, &link).unwrap();
         assert!(RemoteFileText::try_from(link.as_path()).is_err());
-        assert!(ServiceFs(&link).read_to_string().is_err());
-        assert!(AuthorizationFile::read(&link).is_err());
+        assert!(String::try_from(ServiceFs(&link)).is_err());
+        assert!(
+            Option::<(u64, StoredAuthorizations)>::try_from(&AuthorizationFile(link.clone()))
+                .is_err()
+        );
         assert_eq!(
             BundleFileText::try_from(link.as_path()).unwrap().0,
             "enabled\n"
@@ -154,17 +159,23 @@ mod tests {
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(RemoteFileText::try_from(fifo.as_path()).is_err());
-        assert!(ServiceFs(&fifo).read_to_string().is_err());
-        assert!(AuthorizationFile::read(&fifo).is_err());
+        assert!(String::try_from(ServiceFs(&fifo)).is_err());
+        assert!(
+            Option::<(u64, StoredAuthorizations)>::try_from(&AuthorizationFile(fifo.clone()))
+                .is_err()
+        );
 
         let oversized = dir.path().join("huge.txt");
         fs::write(&oversized, vec![b'x'; MAX_REMOTE_READ_BYTES as usize + 1]).unwrap();
         assert!(RemoteFileText::try_from(oversized.as_path()).is_err());
-        assert!(AuthorizationFile::read(&oversized).is_err());
+        assert!(
+            Option::<(u64, StoredAuthorizations)>::try_from(&AuthorizationFile(oversized.clone()))
+                .is_err()
+        );
 
         let auth = dir.path().join("authorizations.ron");
         let lock = dir.path().join(".authorizations.ron.lock");
         symlink(&regular, &lock).unwrap();
-        assert!(AuthorizationFile::with_lock(&auth, || Ok(())).is_err());
+        assert!(LockedAuthorizationFile::try_from(auth.as_path()).is_err());
     }
 }

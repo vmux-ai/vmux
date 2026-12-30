@@ -26,19 +26,6 @@ pub struct Rect {
     pub h: u16,
 }
 
-impl Rect {
-    pub fn pty_size(self, pane_gap: bool) -> (u16, u16) {
-        if pane_gap {
-            (
-                self.w.saturating_sub(2).max(2),
-                self.h.saturating_sub(2).max(1),
-            )
-        } else {
-            (self.w.max(2), self.h.max(1))
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Divider {
     pub split: Entity,
@@ -242,6 +229,19 @@ pub(crate) struct TerminalScrollTop(pub u32);
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TerminalPtySize(pub u16, pub u16);
+
+impl From<(Rect, bool)> for TerminalPtySize {
+    fn from((rect, pane_gap): (Rect, bool)) -> Self {
+        if pane_gap {
+            Self(
+                rect.w.saturating_sub(2).max(2),
+                rect.h.saturating_sub(2).max(1),
+            )
+        } else {
+            Self(rect.w.max(2), rect.h.max(1))
+        }
+    }
+}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PaneRect {

@@ -25,7 +25,9 @@ use super::panes::PanesRendered;
 use super::sidebar::SidebarCanvas;
 use super::space_switcher::SpaceSwitcherCanvas;
 use super::status_bar::StatusBarCanvas;
-use super::tree_picker::{FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas};
+use super::tree_picker::{
+    DrawDisplayPanesFn, DrawRenameTabFn, FindWindowCanvas, OverlayFrameCanvas, TreePickerCanvas,
+};
 
 #[derive(Default)]
 pub(crate) struct FramePowerOverlays {
@@ -45,16 +47,29 @@ impl FramePowerOverlays {
         if let Some(pane_ids) = self.display_panes.as_deref() {
             let rects: Vec<(Entity, Rect, bool)> =
                 panes.iter().map(|v| (v.pane, v.rect, v.focused)).collect();
-            OverlayFrameCanvas { out, theme }.draw_display_panes(pane_ids, &rects);
+            DrawDisplayPanesFn::from(OverlayFrameCanvas { out, theme })(pane_ids, &rects);
         }
         if let Some((selected, entries)) = self.tree_picker.as_ref() {
-            TreePickerCanvas { out, ws, theme }.draw(*selected, entries);
+            () = <()>::from(TreePickerCanvas {
+                out,
+                ws,
+                theme,
+                selected: *selected,
+                entries,
+            });
         }
         if let Some((query, selected, entries)) = self.find_window.as_ref() {
-            FindWindowCanvas { out, ws, theme }.draw(query, *selected, entries);
+            () = <()>::from(FindWindowCanvas {
+                out,
+                ws,
+                theme,
+                query,
+                selected: *selected,
+                entries,
+            });
         }
         if let Some(draft) = self.rename_tab.as_deref() {
-            OverlayFrameCanvas { out, theme }.draw_rename_tab(ws, draft);
+            DrawRenameTabFn::from(OverlayFrameCanvas { out, theme })(ws, draft);
         }
     }
 }
@@ -92,7 +107,13 @@ impl FrameOverlays<'_> {
         hits: &mut HitMap,
     ) {
         if let Some(picker) = self.space_picker {
-            SpaceSwitcherCanvas { out, theme }.draw(ws, ui, picker);
+            () = <()>::from(SpaceSwitcherCanvas {
+                out,
+                theme,
+                ws,
+                ui,
+                picker,
+            });
         }
         self.power.draw(out, ws, panes, theme);
         if let Some((modal, settings_ui)) = &self.settings_modal {
@@ -185,11 +206,14 @@ impl FrameCanvas {
         };
         out.push_str("\x1b[?2026h\x1b[?25l\x1b[0m");
         if let Some(side) = side_r {
-            SidebarCanvas {
+            () = <()>::from(SidebarCanvas {
                 out: &mut out,
                 theme,
-            }
-            .draw(side, ui, sidebar_dragging, &mut hits);
+                rect: side,
+                ui,
+                dragging: sidebar_dragging,
+                hits: &mut hits,
+            });
         }
         if let Some(bar) = bar_r {
             let sync = overlays.power.synchronized;
@@ -200,11 +224,15 @@ impl FrameCanvas {
                 w: bar.w,
                 h: 1,
             };
-            StatusBarCanvas {
+            () = <()>::from(StatusBarCanvas {
                 out: &mut out,
                 theme,
-            }
-            .draw(sr, ui, panes, leader, sync);
+                rect: sr,
+                ui,
+                panes,
+                leader,
+                synchronized: sync,
+            });
         }
         let PanesRendered(cursor_pos) =
             PanesRendered::from((&mut out, theme, panes, pane_gap, !overlays.has_any()));

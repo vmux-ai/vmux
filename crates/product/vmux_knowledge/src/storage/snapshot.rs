@@ -18,8 +18,12 @@ impl RawSnapshot {
     const MAX_NOTES: usize = 2_048;
     const MAX_NOTE_BYTES: u64 = 2 * 1024 * 1024;
     const MAX_DEPTH: usize = 16;
+}
 
-    pub fn capture(root: &Path) -> io::Result<Self> {
+impl TryFrom<&Path> for RawSnapshot {
+    type Error = io::Error;
+
+    fn try_from(root: &Path) -> io::Result<Self> {
         fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         let mut paths = Vec::new();

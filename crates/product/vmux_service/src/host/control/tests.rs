@@ -54,7 +54,7 @@ impl Fixture {
             super::super::server::ExitSignal(exit),
             Executor(Handle::current()),
             Wake(wake),
-            TrustedDesktop::for_binary(policy_binary).unwrap(),
+            TrustedDesktop::try_from(policy_binary).unwrap(),
         ));
         app.world_mut().spawn((
             vmux_flag::ProviderBundle::new("development"),

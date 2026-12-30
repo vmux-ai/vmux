@@ -73,7 +73,7 @@ impl Fixture {
 #[test]
 fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
     let mut fixture = Fixture::new();
-    let refused = fixture.submit(Toggle::bundle(
+    let refused = fixture.submit(ToggleBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtToggleRequest {
@@ -81,7 +81,7 @@ fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
             enabled: true,
             approve_permissions: false,
         },
-    ));
+    )));
     assert_eq!(
         fixture.app.world().get::<OperationState>(refused),
         Some(&OperationState::Failed)
@@ -95,7 +95,7 @@ fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
             .next()
             .is_none()
     );
-    let accepted = fixture.submit(Toggle::bundle(
+    let accepted = fixture.submit(ToggleBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtToggleRequest {
@@ -103,22 +103,46 @@ fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
             enabled: true,
             approve_permissions: true,
         },
-    ));
+    )));
     let write = fixture.write();
-    assert!(!fixture.snapshot().entries[0].enabled_for("personal"));
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     fixture.finish(&write, Ok(()));
     let entry = &fixture.snapshot().entries[0];
-    assert!(entry.enabled_for("personal"));
-    assert!(!entry.enabled_for("work"));
+    assert!(
+        entry
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(!entry.profile_enabled.get("work").copied().unwrap_or(false));
     assert!(
         crate::snapshot::GrantsCovered::from((
-            &entry.grants_for("personal"),
+            &entry
+                .approved_grants
+                .get("personal")
+                .cloned()
+                .unwrap_or_default(),
             &["clipboardWrite".into()][..],
             &[][..],
         ))
         .0
     );
-    assert!(entry.grants_for("work").permissions.is_empty());
+    assert!(
+        entry
+            .approved_grants
+            .get("work")
+            .cloned()
+            .unwrap_or_default()
+            .permissions
+            .is_empty()
+    );
     assert_eq!(
         fixture.app.world().get::<OperationState>(accepted),
         Some(&OperationState::Succeeded)
@@ -128,17 +152,23 @@ fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
 #[test]
 fn failed_atomic_write_preserves_committed_state_and_a_new_request_can_retry() {
     let mut fixture = Fixture::new();
-    let operation = fixture.submit(Pin::bundle(
+    let operation = fixture.submit(PinBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtPinRequest {
             id: PACKAGE_ID.into(),
             pinned: true,
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Err("disk full".into()));
-    assert!(!fixture.snapshot().entries[0].pinned_for("personal"));
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     assert_eq!(
         fixture
             .app
@@ -152,19 +182,31 @@ fn failed_atomic_write_preserves_committed_state_and_a_new_request_can_retry() {
         fixture.app.world().get::<OperationState>(operation),
         Some(&OperationState::Failed)
     );
-    fixture.submit(Pin::bundle(
+    fixture.submit(PinBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtPinRequest {
             id: PACKAGE_ID.into(),
             pinned: true,
         },
-    ));
+    )));
     let retry = fixture.write();
     fixture.finish(&write, Ok(()));
-    assert!(!fixture.snapshot().entries[0].pinned_for("personal"));
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     fixture.finish(&retry, Ok(()));
-    assert!(fixture.snapshot().entries[0].pinned_for("personal"));
+    assert!(
+        fixture.snapshot().entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     assert!(
         fixture
             .app
@@ -223,7 +265,7 @@ fn removing_one_profile_retains_the_shared_package_and_other_associations() {
 #[test]
 fn package_update_narrows_grants_and_disables_a_profile_missing_new_permissions() {
     let mut fixture = Fixture::new();
-    fixture.submit(Toggle::bundle(
+    fixture.submit(ToggleBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtToggleRequest {
@@ -231,7 +273,7 @@ fn package_update_narrows_grants_and_disables_a_profile_missing_new_permissions(
             enabled: true,
             approve_permissions: true,
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     let mut update = fixture.snapshot().entries.remove(0);
@@ -246,22 +288,36 @@ fn package_update_narrows_grants_and_disables_a_profile_missing_new_permissions(
     fixture.finish(&write, Ok(()));
     let entry = &fixture.snapshot().entries[0];
     assert_eq!(entry.version, "2");
-    assert!(!entry.enabled_for("personal"));
-    assert!(entry.grants_for("personal").permissions.is_empty());
+    assert!(
+        !entry
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(
+        entry
+            .approved_grants
+            .get("personal")
+            .cloned()
+            .unwrap_or_default()
+            .permissions
+            .is_empty()
+    );
     assert!(entry.profile_enabled.contains_key("work"));
 }
 
 #[test]
 fn replacing_a_root_cancels_pending_work_and_refuses_late_completion() {
     let mut fixture = Fixture::new();
-    let operation = fixture.submit(Pin::bundle(
+    let operation = fixture.submit(PinBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtPinRequest {
             id: PACKAGE_ID.into(),
             pinned: true,
         },
-    ));
+    )));
     let write = fixture.write();
     fixture
         .app
@@ -338,19 +394,19 @@ fn queued_mutations_wait_for_commit_without_blocking_other_roots() {
     let first = fixture
         .app
         .world_mut()
-        .spawn(Pin::bundle(
+        .spawn(PinBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             ExtPinRequest {
                 id: PACKAGE_ID.into(),
                 pinned: true,
             },
-        ))
+        )))
         .id();
     let second = fixture
         .app
         .world_mut()
-        .spawn(Toggle::bundle(
+        .spawn(ToggleBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             ExtToggleRequest {
@@ -358,19 +414,19 @@ fn queued_mutations_wait_for_commit_without_blocking_other_roots() {
                 enabled: true,
                 approve_permissions: true,
             },
-        ))
+        )))
         .id();
     let independent = fixture
         .app
         .world_mut()
-        .spawn(Pin::bundle(
+        .spawn(PinBundle::from((
             other_ticket,
             "personal".into(),
             ExtPinRequest {
                 id: PACKAGE_ID.into(),
                 pinned: true,
             },
-        ))
+        )))
         .id();
     let operations = [first, second, independent];
     fixture.app.update();
@@ -383,17 +439,53 @@ fn queued_mutations_wait_for_commit_without_blocking_other_roots() {
     assert_eq!(writes.len(), 2);
     assert_eq!(writes[0].operation, operations[0]);
     assert_eq!(writes[1].operation, operations[2]);
-    assert!(!fixture.snapshot().entries[0].pinned_for("personal"));
-    assert!(!fixture.snapshot().entries[0].enabled_for("personal"));
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     fixture.finish(&writes[0], Ok(()));
     let next = fixture.write();
     assert_eq!(next.operation, operations[1]);
-    assert!(fixture.snapshot().entries[0].pinned_for("personal"));
-    assert!(!fixture.snapshot().entries[0].enabled_for("personal"));
+    assert!(
+        fixture.snapshot().entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(
+        !fixture.snapshot().entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     fixture.finish(&next, Ok(()));
     let committed = fixture.snapshot();
-    assert!(committed.entries[0].pinned_for("personal"));
-    assert!(committed.entries[0].enabled_for("personal"));
+    assert!(
+        committed.entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
+    assert!(
+        committed.entries[0]
+            .profile_enabled
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
 }
 
 #[test]
@@ -579,14 +671,14 @@ fn unrelated_metadata_commit_keeps_a_provisional_install_alive() {
         .id();
     fixture.app.update();
     let owner = *fixture.app.world().get::<InstallOwner>(operation).unwrap();
-    fixture.submit(Pin::bundle(
+    fixture.submit(PinBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtPinRequest {
             id: PACKAGE_ID.into(),
             pinned: true,
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     assert!(fixture.app.world().get_entity(owner.association).is_ok());
@@ -675,16 +767,22 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
 fn canceled_successful_io_is_compensated_with_the_canonical_snapshot() {
     let mut fixture = Fixture::new();
     let before = fixture.snapshot();
-    let operation = fixture.submit(Pin::bundle(
+    let operation = fixture.submit(PinBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtPinRequest {
             id: PACKAGE_ID.into(),
             pinned: true,
         },
-    ));
+    )));
     let write = fixture.write();
-    assert!(write.snapshot.entries[0].pinned_for("personal"));
+    assert!(
+        write.snapshot.entries[0]
+            .profile_pinned
+            .get("personal")
+            .copied()
+            .unwrap_or(false)
+    );
     fixture
         .app
         .world_mut()

@@ -4,6 +4,7 @@ use bevy_ecs::prelude::Component;
 use vmux_path::BoundedFile;
 
 use crate::filesystem::{FileStore, LegacyPackageMigration, SourceDir, WriteLoadedIds};
+use crate::match_pattern::ExtensionMatchPattern;
 use crate::{Evidence, ExtensionManifest, PreparedEvidence, ProjectedExtensionsUiState, snapshot};
 
 use super::bridge::{BridgeAuthorization, BridgeRegistration};
@@ -17,7 +18,7 @@ impl From<(&PreparedRuntime, Option<&str>)> for BridgeRegistration {
     fn from((runtime, conformance): (&PreparedRuntime, Option<&str>)) -> Self {
         let mut host_permissions = Vec::new();
         for pattern in &runtime.granted_host_permissions {
-            match crate::match_pattern::ExtensionMatchPattern::parse(pattern) {
+            match ExtensionMatchPattern::try_from(pattern.as_str()) {
                 Ok(pattern) => host_permissions.push(pattern),
                 Err(error) => {
                     bevy_log::warn!(
@@ -53,7 +54,12 @@ impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiStat
             return state;
         };
         for entry in &input.index.entries {
-            if !entry.enabled_for(input.profile) {
+            if !entry
+                .profile_enabled
+                .get(input.profile)
+                .copied()
+                .unwrap_or(false)
+            {
                 continue;
             }
             let Some(runtime) = runtimes
@@ -63,7 +69,11 @@ impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiStat
                 state.pending = true;
                 continue;
             };
-            let grants = entry.grants_for(input.profile);
+            let grants = entry
+                .approved_grants
+                .get(input.profile)
+                .cloned()
+                .unwrap_or_default();
             if runtime.source_hash != entry.source_hash
                 || runtime.granted_permissions != grants.permissions
                 || runtime.granted_host_permissions != grants.host_permissions
@@ -103,7 +113,12 @@ where
         let mut runtimes = Vec::new();
         let mut evidence = Vec::new();
         for entry in request.entries {
-            if !entry.enabled_for(request.profile) {
+            if !entry
+                .profile_enabled
+                .get(request.profile)
+                .copied()
+                .unwrap_or(false)
+            {
                 continue;
             }
             match (request.prepare)(entry) {
@@ -273,10 +288,22 @@ mod tests {
         .unwrap();
 
         assert_eq!(evidence.0.len(), 1);
-        assert!(entries[0].enabled_for("personal"));
+        assert!(
+            entries[0]
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false)
+        );
         assert_eq!(evidence.0[0].id, "broken");
         assert!(evidence.0[0].error.is_some());
-        assert!(entries[1].enabled_for("personal"));
+        assert!(
+            entries[1]
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false)
+        );
         assert_eq!(
             prepared
                 .iter()
@@ -405,7 +432,13 @@ mod tests {
             error,
             "failed to prepare extension broken: read-only runtime store"
         );
-        assert!(entries.iter().all(|entry| entry.enabled_for("personal")));
+        assert!(entries.iter().all(|entry| {
+            entry
+                .profile_enabled
+                .get("personal")
+                .copied()
+                .unwrap_or(false)
+        }));
     }
 
     #[test]
@@ -480,12 +513,22 @@ mod tests {
 
         assert_eq!(migrated.entries[0].permissions, ["storage"]);
         assert_eq!(
-            migrated.entries[0].grants_for("personal").permissions,
+            migrated.entries[0]
+                .approved_grants
+                .get("personal")
+                .cloned()
+                .unwrap_or_default()
+                .permissions,
             ["storage"]
         );
         assert_eq!(migrated.entries[1].permissions, ["bookmarks"]);
         assert_eq!(
-            migrated.entries[1].grants_for("work").permissions,
+            migrated.entries[1]
+                .approved_grants
+                .get("work")
+                .cloned()
+                .unwrap_or_default()
+                .permissions,
             ["bookmarks"]
         );
     }

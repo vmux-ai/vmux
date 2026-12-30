@@ -109,6 +109,8 @@ impl Drop for SessionLease {
 
 #[cfg(test)]
 mod tests {
+    use std::task::Waker;
+
     use super::*;
     use crate::wake::ServiceWake;
 
@@ -116,7 +118,7 @@ mod tests {
     fn clear_unentitled_and_notify_wake_signal_the_wake_channel() {
         let (wake_tx, mut wake_rx) = mpsc::unbounded_channel();
         let (senders, _channels) =
-            SessionSenders::open_with_waker(ServiceWake::waker(wake_tx.clone()));
+            SessionSenders::open_with_waker(Waker::from(ServiceWake(wake_tx.clone())));
         let publisher = SessionPublisher::from((senders, wake_tx));
         let _ = UnentitledCleared::from(&publisher);
         assert!(wake_rx.try_recv().is_ok());

@@ -11,12 +11,20 @@ use super::SanitizedTerminalText;
 pub(super) struct SpaceSwitcherCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) ws: Rect,
+    pub(super) ui: &'a LayoutUiState,
+    pub(super) picker: &'a SpacePickerModal,
 }
 
-impl SpaceSwitcherCanvas<'_> {
-    pub(super) fn draw(self, ws: Rect, ui: &LayoutUiState, picker: &SpacePickerModal) {
-        let out = self.out;
-        let theme = self.theme;
+impl From<SpaceSwitcherCanvas<'_>> for () {
+    fn from(canvas: SpaceSwitcherCanvas<'_>) -> Self {
+        let SpaceSwitcherCanvas {
+            out,
+            theme,
+            ws,
+            ui,
+            picker,
+        } = canvas;
         if ws.w < 6 || ws.h < 4 {
             return;
         }
@@ -46,11 +54,11 @@ impl SpaceSwitcherCanvas<'_> {
                 theme.muted(" ↑↓ move · ↵ switch · n new · r rename · x del · esc")
             }
             SpacePickerMode::Create { draft } => {
-                let clean = SanitizedTerminalText(draft).clean();
+                let clean = String::from(SanitizedTerminalText(draft));
                 format!(" {} {clean}█", theme.primary("New space:"))
             }
             SpacePickerMode::Rename { draft, .. } => {
-                let clean = SanitizedTerminalText(draft).clean();
+                let clean = String::from(SanitizedTerminalText(draft));
                 format!(" {} {clean}█", theme.primary("Rename:"))
             }
         };
@@ -70,8 +78,8 @@ impl SpaceSwitcherCanvas<'_> {
                 } else {
                     " ".into()
                 };
-                let clean_name = SanitizedTerminalText(&space.name).clean();
-                let clean_dir = SanitizedTerminalText(&space.startup_dir).clean();
+                let clean_name = String::from(SanitizedTerminalText(&space.name));
+                let clean_dir = String::from(SanitizedTerminalText(&space.startup_dir));
                 let label = if is_sel {
                     theme.bold(&clean_name)
                 } else {

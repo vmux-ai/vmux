@@ -36,37 +36,37 @@ impl<'a>
         ),
     ) -> Result<Self, Self::Error> {
         if method.incognito == Some(true) {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "unsupported_option",
                 "incognito extension windows are unavailable",
-            ));
+            )));
         }
         let state = method.state.as_deref().unwrap_or("normal");
         <()>::try_from(ValidWindowState(state))?;
         if state != "normal" && method.has_bounds {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "window bounds cannot be combined with this state",
-            ));
+            )));
         }
         let window_type = method.window_type.as_deref().unwrap_or("normal");
         if !matches!(window_type, "normal" | "popup" | "panel") {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "extension window type is invalid",
-            ));
+            )));
         }
         if method.has_tab_id {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "unsupported_option",
                 "moving an existing tab into an extension window is unavailable",
-            ));
+            )));
         }
         if active_count >= MAX_WINDOWS_PER_EXTENSION {
-            return Err(ExtensionApiError::new(
+            return Err(ExtensionApiError::from((
                 "window_limit",
                 "too many extension windows",
-            ));
+            )));
         }
         let urls =
             ParsedCreateUrls::try_from((CreateUrlList(extension_id), method.url.as_ref()))?.0;

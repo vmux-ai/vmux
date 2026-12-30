@@ -128,9 +128,13 @@ fn request(
     }
     let active = Option::<PathBuf>::from(ActiveCompletionRoot(*workspace, *projects));
     let recent = Vec::<String>::from(RecentFilePaths(work.recent_files.as_slice()));
-    let Some(response) =
-        CompletionRanker(&ready).rank(active.as_deref(), &recent, query, request_id)
-    else {
+    let Some(response) = Option::<PathCompleteResponse>::from(CompletionRanker {
+        roots: &ready,
+        active: active.as_deref(),
+        recent: &recent,
+        query,
+        request_id,
+    }) else {
         commands.entity(asking).insert(PendingPathCompletion {
             request_id,
             query: query.to_string(),
@@ -208,12 +212,13 @@ fn answer_index(
         }
         let response = if waiting.answered_with != generation {
             waiting.answered_with = generation;
-            CompletionRanker(&ready).rank(
-                active.as_deref(),
-                &recent,
-                &waiting.query,
-                waiting.request_id,
-            )
+            Option::<PathCompleteResponse>::from(CompletionRanker {
+                roots: &ready,
+                active: active.as_deref(),
+                recent: &recent,
+                query: &waiting.query,
+                request_id: waiting.request_id,
+            })
         } else {
             None
         };

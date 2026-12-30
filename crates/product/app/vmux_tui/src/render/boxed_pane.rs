@@ -38,7 +38,7 @@ impl From<BoxedPaneCanvas<'_>> for PanesRendered {
         let inner_w = usize::from(pane.rect.w.saturating_sub(2));
         let inner_h = pane.rect.h.saturating_sub(2);
         let paint_bg = theme.color;
-        let clean_title = SanitizedTerminalText(&pane.title).clean();
+        let clean_title = String::from(SanitizedTerminalText(&pane.title));
         let title_plain = format!(
             " {} ",
             Theme::short_title(&clean_title, inner_w.saturating_sub(4))

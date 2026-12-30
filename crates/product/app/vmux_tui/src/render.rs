@@ -205,11 +205,9 @@ fn sync_panes(
     };
     for view in &panes {
         if let Some(terminal) = view.terminal {
-            let size = view.rect.pty_size(pane_gap);
-            if pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
-                commands
-                    .entity(terminal)
-                    .insert(TerminalPtySize(size.0, size.1));
+            let size = TerminalPtySize::from((view.rect, pane_gap));
+            if pty_sizes.get(terminal).ok().copied() != Some(size) {
+                commands.entity(terminal).insert(size);
                 commands.trigger(UiEvent {
                     page: terminal,
                     payload: TermResizeEvent {
@@ -303,11 +301,14 @@ fn compose_base(
     };
     out.push_str("\x1b[?2026h\x1b[?25l\x1b[0m");
     if let Some(side) = side_r {
-        SidebarCanvas {
+        () = <()>::from(SidebarCanvas {
             out: &mut out,
             theme,
-        }
-        .draw(side, &ui, sidebar_drag.active.is_some(), &mut hits);
+            rect: side,
+            ui: &ui,
+            dragging: sidebar_drag.active.is_some(),
+            hits: &mut hits,
+        });
     }
     if let Some(bar) = bar_r {
         let zoomed = projection.is_zoomed();
@@ -318,11 +319,15 @@ fn compose_base(
             w: bar.w,
             h: 1,
         };
-        StatusBarCanvas {
+        () = <()>::from(StatusBarCanvas {
             out: &mut out,
             theme,
-        }
-        .draw(sr, &ui, &panes, leader, sync);
+            rect: sr,
+            ui: &ui,
+            panes: &panes,
+            leader,
+            synchronized: sync,
+        });
     }
     let PanesRendered(cursor_pos) =
         PanesRendered::from((&mut out, theme, panes.as_slice(), pane_gap, true));
@@ -362,11 +367,13 @@ fn compose_space_picker(
     let mut ui = projection.layout_ui().unwrap_or_default();
     projection.enrich_side_sheet_titles(&mut ui);
     let ws = pass.ws;
-    SpaceSwitcherCanvas {
+    () = <()>::from(SpaceSwitcherCanvas {
         out: &mut pass.content,
         theme,
-    }
-    .draw(ws, &ui, picker);
+        ws,
+        ui: &ui,
+        picker,
+    });
     pass.has_overlay = true;
 }
 

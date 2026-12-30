@@ -7,9 +7,9 @@ use self::pipeline::ProjectionBuilds;
 use self::pipeline::{
     PaletteContributionRows, PalettePipelinePlugin, PaletteProjection, PublishedQuery,
 };
-use self::request::{OpenVersion, RequestDelay, RequestGeneration};
-pub(super) use self::rows::PaletteQuery;
+use self::request::{OpenVersion, OpenVersionAcceptFn, RequestDelay, RequestGeneration};
 use self::rows::PaletteRowsSnapshot;
+pub(super) use self::rows::{PaletteQuery, QueryOpensAtEndFn};
 use crate::CommandPaletteSurface;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;

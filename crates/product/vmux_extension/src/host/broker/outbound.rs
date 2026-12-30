@@ -130,10 +130,10 @@ fn queue_bridge_event(
         if let Err(error) = <()>::try_from(BridgeSend {
             sessions: &bridge.sessions,
             extension_id,
-            message: BridgeServerMessage::Fatal(ExtensionApiError::new(
+            message: BridgeServerMessage::Fatal(ExtensionApiError::from((
                 "event_queue_overflow",
                 "extension bridge event queue exceeded 256 entries",
-            )),
+            ))),
         }) {
             bevy_log::warn!("failed to send extension bridge error: {error}");
         }

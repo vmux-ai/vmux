@@ -17,6 +17,7 @@ use super::handshake::BridgeHandshake;
 use super::{BridgeIdentity, BridgeInboundQueue, BridgeSession, ExtensionBridgeServer};
 
 pub(super) struct BridgeAcceptLoop {
+    pub(super) listener: BridgeListener,
     pub(super) identities: HashMap<String, BridgeIdentity>,
     pub(super) inbound_tx: BridgeInboundQueue,
     pub(super) sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
@@ -53,9 +54,12 @@ impl IntoFuture for BridgeConnection {
         Box::pin(async move {
             let authentication_deadline =
                 Instant::now() + ExtensionBridgeServer::AUTHENTICATION_TIMEOUT;
-            let (mut socket, origin_extension_id) = BridgeHandshake(&identities)
-                .accept_websocket(stream, authentication_deadline)
-                .await?;
+            let (mut socket, origin_extension_id) = BridgeHandshake {
+                identities: &identities,
+                stream,
+                deadline: authentication_deadline,
+            }
+            .await?;
             let Some(extension_id) = BridgeAuth {
                 socket: &mut socket,
                 identities: &identities,
@@ -123,9 +127,13 @@ impl IntoFuture for BridgeConnection {
     }
 }
 
-impl BridgeAcceptLoop {
-    pub(super) async fn run(self, listener: BridgeListener) {
+impl IntoFuture for BridgeAcceptLoop {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
         let Self {
+            listener,
             identities,
             inbound_tx,
             sessions,
@@ -134,56 +142,58 @@ impl BridgeAcceptLoop {
             unauthenticated_connections,
             next_session_id,
         } = self;
-        while !*shutdown_rx.borrow() {
-            let accepted = tokio::select! {
-                biased;
-                () = async { let _ = shutdown_rx.wait_for(|&stopped| stopped).await; } => break,
-                accepted = &listener => accepted,
-            };
-            match accepted {
-                Ok(stream) => {
-                    let Some(active_permit) = CounterGuard::new(
-                        &active_connections,
-                        ExtensionBridgeServer::MAX_CONNECTIONS,
-                    ) else {
-                        continue;
-                    };
-                    let Some(unauthenticated_permit) = CounterGuard::new(
-                        &unauthenticated_connections,
-                        ExtensionBridgeServer::MAX_UNAUTHENTICATED_CONNECTIONS,
-                    ) else {
-                        drop(active_permit);
-                        continue;
-                    };
-                    let identities = identities.clone();
-                    let inbound_tx = inbound_tx.clone();
-                    let sessions = Arc::clone(&sessions);
-                    let shutdown_rx = shutdown_rx.clone();
-                    let session_id = next_session_id.fetch_add(1, Ordering::AcqRel).max(1);
-                    tokio::spawn(async move {
-                        let _active_permit = active_permit;
-                        if let Err(error) = (BridgeConnection {
-                            identities,
-                            stream,
-                            inbound_tx,
-                            sessions,
-                            shutdown_rx,
-                            unauthenticated_permit,
-                            session_id,
-                        })
-                        .await
-                        {
-                            bevy_log::warn!("extension bridge connection failed: {error}");
-                        }
-                    });
-                }
-                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    bevy_log::warn!("extension bridge accept failed: {error}");
-                    break;
+        Box::pin(async move {
+            while !*shutdown_rx.borrow() {
+                let accepted = tokio::select! {
+                    biased;
+                    () = async { let _ = shutdown_rx.wait_for(|&stopped| stopped).await; } => break,
+                    accepted = &listener => accepted,
+                };
+                match accepted {
+                    Ok(stream) => {
+                        let Ok(active_permit) = CounterGuard::try_from((
+                            &active_connections,
+                            ExtensionBridgeServer::MAX_CONNECTIONS,
+                        )) else {
+                            continue;
+                        };
+                        let Ok(unauthenticated_permit) = CounterGuard::try_from((
+                            &unauthenticated_connections,
+                            ExtensionBridgeServer::MAX_UNAUTHENTICATED_CONNECTIONS,
+                        )) else {
+                            drop(active_permit);
+                            continue;
+                        };
+                        let identities = identities.clone();
+                        let inbound_tx = inbound_tx.clone();
+                        let sessions = Arc::clone(&sessions);
+                        let shutdown_rx = shutdown_rx.clone();
+                        let session_id = next_session_id.fetch_add(1, Ordering::AcqRel).max(1);
+                        tokio::spawn(async move {
+                            let _active_permit = active_permit;
+                            if let Err(error) = (BridgeConnection {
+                                identities,
+                                stream,
+                                inbound_tx,
+                                sessions,
+                                shutdown_rx,
+                                unauthenticated_permit,
+                                session_id,
+                            })
+                            .await
+                            {
+                                bevy_log::warn!("extension bridge connection failed: {error}");
+                            }
+                        });
+                    }
+                    Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                    Err(error) => {
+                        bevy_log::warn!("extension bridge accept failed: {error}");
+                        break;
+                    }
                 }
             }
-        }
+        })
     }
 }
 
@@ -191,14 +201,16 @@ pub(super) struct CounterGuard {
     pub(super) counter: Arc<AtomicUsize>,
 }
 
-impl CounterGuard {
-    pub(super) fn new(counter: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+impl TryFrom<(&Arc<AtomicUsize>, usize)> for CounterGuard {
+    type Error = ();
+
+    fn try_from((counter, limit): (&Arc<AtomicUsize>, usize)) -> Result<Self, Self::Error> {
         counter
             .try_update(Ordering::AcqRel, Ordering::Acquire, |c| {
                 (c < limit).then_some(c + 1)
             })
-            .ok()?;
-        Some(Self {
+            .map_err(|_| ())?;
+        Ok(Self {
             counter: Arc::clone(counter),
         })
     }

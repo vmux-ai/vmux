@@ -212,7 +212,10 @@ fn subscribe(
             fatals.write(BridgeFatalReply {
                 extension_id: extension_id.to_string(),
                 session_id,
-                error: ExtensionApiError::new("unsupported_event", "bridge event is not supported"),
+                error: ExtensionApiError::from((
+                    "unsupported_event",
+                    "bridge event is not supported",
+                )),
             });
             continue;
         }
@@ -245,10 +248,10 @@ fn subscribe(
                 fatals.write(BridgeFatalReply {
                     extension_id: extension_id.to_string(),
                     session_id,
-                    error: ExtensionApiError::new(
+                    error: ExtensionApiError::from((
                         "subscription_limit",
                         "extension bridge subscription limit reached",
-                    ),
+                    )),
                 });
                 continue;
             }

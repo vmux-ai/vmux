@@ -6,11 +6,9 @@ pub struct WakeDrivenRunner {
     inner: HeadlessTokioRunner,
 }
 
-impl WakeDrivenRunner {
-    pub fn new(
-        runtime: Handle,
-        wake_rx: mpsc::UnboundedReceiver<()>,
-        signal_rx: mpsc::Receiver<()>,
+impl From<(Handle, mpsc::UnboundedReceiver<()>, mpsc::Receiver<()>)> for WakeDrivenRunner {
+    fn from(
+        (runtime, wake_rx, signal_rx): (Handle, mpsc::UnboundedReceiver<()>, mpsc::Receiver<()>),
     ) -> Self {
         Self {
             inner: HeadlessTokioRunner::new(runtime)
@@ -66,11 +64,11 @@ mod tests {
         app.add_plugins(vmux_process::ProcessPlugin)
             .insert_resource(BeginDrain(Some(begin)))
             .add_systems(vmux_ecs::Shutdown, BeginDrain::begin)
-            .set_runner(AppRunner::from(WakeDrivenRunner::new(
+            .set_runner(AppRunner::from(WakeDrivenRunner::from((
                 rt.handle().clone(),
                 wake_rx,
                 signal_rx,
-            )));
+            ))));
         app.world_mut().spawn(inboxes);
         app.world_mut().spawn((
             vmux_ecs::AsyncTaskHandle::from(task),
@@ -99,11 +97,11 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Finalized(finalized.clone()))
             .add_systems(vmux_ecs::Shutdown, Finalized::finish)
-            .set_runner(AppRunner::from(WakeDrivenRunner::new(
+            .set_runner(AppRunner::from(WakeDrivenRunner::from((
                 rt.handle().clone(),
                 wake_rx,
                 signal_rx,
-            )));
+            ))));
         assert_eq!(app.run(), AppExit::Success);
         assert!(finalized.load(Ordering::SeqCst));
     }
@@ -155,11 +153,11 @@ mod tests {
         ))
         .insert_resource(Frozen(frozen.clone()))
         .add_systems(Update, Frozen::check)
-        .set_runner(AppRunner::from(WakeDrivenRunner::new(
+        .set_runner(AppRunner::from(WakeDrivenRunner::from((
             rt.handle().clone(),
             wake_rx,
             signal_rx,
-        )));
+        ))));
         assert_eq!(app.run(), AppExit::Success);
         assert!(frozen.load(Ordering::SeqCst));
     }
@@ -183,7 +181,7 @@ mod tests {
             wake_tx.send(()).unwrap();
         }
 
-        let mut runner = WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx);
+        let mut runner = WakeDrivenRunner::from((rt.handle().clone(), wake_rx, signal_rx));
         let outcome = runner.inner.park(Duration::from_secs(30));
 
         assert_eq!(outcome, ParkOutcome::Woken);
@@ -199,7 +197,7 @@ mod tests {
         let (_wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (_signal_tx, signal_rx) = mpsc::channel(1);
 
-        let mut runner = WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx);
+        let mut runner = WakeDrivenRunner::from((rt.handle().clone(), wake_rx, signal_rx));
         let outcome = runner.inner.park(Duration::from_millis(10));
 
         assert_eq!(outcome, ParkOutcome::TimedOut);
@@ -212,7 +210,7 @@ mod tests {
         let (signal_tx, signal_rx) = mpsc::channel(1);
         signal_tx.try_send(()).unwrap();
 
-        let mut runner = WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx);
+        let mut runner = WakeDrivenRunner::from((rt.handle().clone(), wake_rx, signal_rx));
         let outcome = runner.inner.park(Duration::from_secs(30));
 
         assert_eq!(outcome, ParkOutcome::Shutdown);
@@ -225,7 +223,7 @@ mod tests {
         let (_signal_tx, signal_rx) = mpsc::channel(1);
         drop(wake_tx);
 
-        let mut runner = WakeDrivenRunner::new(rt.handle().clone(), wake_rx, signal_rx);
+        let mut runner = WakeDrivenRunner::from((rt.handle().clone(), wake_rx, signal_rx));
         let outcome = runner.inner.park(Duration::from_secs(30));
 
         assert_eq!(outcome, ParkOutcome::Shutdown);
@@ -239,11 +237,11 @@ mod tests {
         signal_tx.try_send(()).unwrap();
 
         let mut app = App::new();
-        app.set_runner(AppRunner::from(WakeDrivenRunner::new(
+        app.set_runner(AppRunner::from(WakeDrivenRunner::from((
             rt.handle().clone(),
             wake_rx,
             signal_rx,
-        )));
+        ))));
 
         assert_eq!(app.run(), AppExit::Success);
         drop(wake_tx);

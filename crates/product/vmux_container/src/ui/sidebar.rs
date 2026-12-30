@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_api::BuiltinIcon;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::manager::ManagerIconButton;
 use vmux_ui::components::motion::Collapsible;
@@ -7,7 +8,7 @@ use vmux_ui::components::tree_row::TreeRowAccent;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{BuiltinIconView, LineIcon, LineIconView};
 
-use crate::event::{ContainerChangeOperation, ContainerEntry};
+use crate::event::{ContainerChangeOperation, ContainerEntry, ContainerUiState};
 
 use super::controls::{Controls, Intent};
 use super::details::{Empty, ListSkeleton, StateDot, StateLabel};
@@ -21,13 +22,13 @@ pub(super) fn ContainerSheet(
     onlevel: EventHandler<Level>,
     onsettings: EventHandler<()>,
 ) -> Element {
-    let snapshot = Controls::current().snapshot();
+    let snapshot = ContainerUiState::from(use_context::<Controls>());
     let mut expanded = use_signal(|| true);
     rsx! {
         div { class: "flex h-full min-h-0 flex-col overflow-hidden bg-background font-sans text-xs text-foreground",
             div { class: "flex h-8 shrink-0 items-center gap-1 px-1",
                 LevelLink { value: Level::Vm, selected: level == Level::Vm, onselect: onlevel }
-                EngineToolbar { compact: true, start: snapshot.available(), icon_only: true, onsettings }
+                EngineToolbar { compact: true, start: bool::from(&snapshot), icon_only: true, onsettings }
             }
             div { class: "min-h-0 flex-1 overflow-y-auto pl-3",
                 div { class: "flex h-8 items-center px-1",
@@ -44,12 +45,12 @@ pub(super) fn ContainerSheet(
                         div { class: "space-y-2 pb-3 pl-2", aria_hidden: !expanded(), inert: (!expanded()).then_some(""),
                             if !snapshot.inventory_ready && !snapshot.inventory_error.is_empty() {
                                 Empty { title: translate("container-inventory-error"), description: snapshot.inventory_error.clone() }
-                            } else if !snapshot.inventory_ready && snapshot.available() {
+                            } else if !snapshot.inventory_ready && bool::from(&snapshot) {
                                 ListSkeleton {}
                             } else if snapshot.inventory_ready && snapshot.containers.is_empty() {
                                 Empty { title: translate("container-empty-title"), description: String::new() }
                             } else {
-                                for group in Catalog(&snapshot.containers).groups() {
+                                for group in Catalog::from(snapshot.containers.as_slice()).0 {
                                     ContainerGroup { key: "{group.name}", group, selected: selected.clone(), busy: snapshot.busy, onselect }
                                 }
                             }
@@ -78,9 +79,9 @@ fn LevelLink(
         div { class: "group flex h-7 min-w-0 flex-1 items-center rounded-md pr-1 {accent}",
             button {
                 r#type: "button", class: "flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-xs",
-                aria_label: value.label(), aria_selected: selected, onclick: move |_| onselect.call(value),
-                BuiltinIconView { icon: value.icon(), class: "size-3.5 shrink-0 text-muted-foreground" }
-                span { class: "truncate", {value.label()} }
+                aria_label: String::from(value), aria_selected: selected, onclick: move |_| onselect.call(value),
+                BuiltinIconView { icon: BuiltinIcon::from(value), class: "size-3.5 shrink-0 text-muted-foreground" }
+                span { class: "truncate", {String::from(value)} }
             }
             {trailing}
         }
@@ -95,20 +96,40 @@ fn EngineToolbar(
     #[props(default)] icon_only: bool,
     onsettings: EventHandler<()>,
 ) -> Element {
-    let controls = Controls::current();
-    let snapshot = controls.snapshot();
+    let controls = use_context::<Controls>();
+    let snapshot = ContainerUiState::from(controls);
+    let vm_state = <&str>::from(&snapshot);
+    let engine_busy = controls.state.read().busy
+        || controls
+            .pending
+            .read()
+            .as_ref()
+            .is_some_and(|pending| matches!(pending.intent, Intent::Start | Intent::Stop));
+    let starting = controls.state.read().starting
+        || controls.pending.read().as_ref().is_some_and(|pending| {
+            matches!(
+                pending.intent,
+                Intent::Start
+                    | Intent::Containers {
+                        operation: ContainerChangeOperation::Start,
+                        ..
+                    }
+            )
+        });
     rsx! {
         div { class: if compact { "flex shrink-0 items-center gap-2" } else { "flex h-8 items-center justify-end gap-2 px-3" },
-            if matches!(snapshot.vm_state(), "starting" | "stopping") {
-                StateLabel { state: snapshot.vm_state().to_string() }
+            if matches!(vm_state, "starting" | "stopping") {
+                StateLabel { state: vm_state.to_string() }
             }
             if snapshot.starting || (snapshot.running && !snapshot.stopping) {
                 Button {
                     size: if icon_only { ButtonSize::Icon } else { ButtonSize::Xs }, variant: ButtonVariant::Ghost,
                     class: if icon_only { "p-0" } else { "h-7 gap-2 whitespace-nowrap px-1.5" },
                     title: translate("container-stop"), aria_label: translate("container-stop"),
-                    disabled: controls.engine_busy() && !controls.starting(),
-                    onclick: move |_| controls.request(Intent::Stop),
+                    disabled: engine_busy && !starting,
+                    onclick: move |_| {
+                        let _ = Controls::from((controls, Intent::Stop));
+                    },
                     LineIconView { icon: LineIcon::Pause, class: "size-3.5" }
                     if !icon_only { span { {translate("container-stop-vm")} } }
                 }
@@ -117,8 +138,10 @@ fn EngineToolbar(
                     size: if icon_only { ButtonSize::Icon } else { ButtonSize::Xs }, variant: ButtonVariant::Ghost,
                     class: if icon_only { "p-0" } else { "h-7 gap-2 whitespace-nowrap px-1.5" },
                     title: translate("container-start"), aria_label: translate("container-start"),
-                    disabled: controls.engine_busy() || !snapshot.supported || snapshot.data_directory.is_empty(),
-                    onclick: move |_| controls.request(Intent::Start),
+                    disabled: engine_busy || !snapshot.supported || snapshot.data_directory.is_empty(),
+                    onclick: move |_| {
+                        let _ = Controls::from((controls, Intent::Start));
+                    },
                     LineIconView { icon: LineIcon::Play, class: "size-3.5" }
                     if !icon_only { span { {translate("container-start-vm")} } }
                 }
@@ -143,13 +166,17 @@ fn ContainerGroup(
 ) -> Element {
     let mut expanded = use_signal(|| true);
     let group_id = format!("project:{}", group.name);
-    let running = group.entries.iter().filter(|entry| entry.running()).count();
+    let running = group
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry.state.as_str(), "running" | "restarting" | "paused"))
+        .count();
     let count = group.entries.len();
     let mut ids = Vec::new();
     let progress = group
         .entries
         .iter()
-        .find(|entry| entry.transitioning())
+        .find(|entry| matches!(entry.state.as_str(), "starting" | "stopping" | "restarting"))
         .map(|entry| entry.state.clone());
     for entry in &group.entries {
         ids.push(entry.id.clone());
@@ -217,7 +244,7 @@ fn ContainerRow(
     let row_id = entry.id.clone();
     let keyboard_id = entry.id.clone();
     let operation_id = entry.id.clone();
-    let running = entry.running();
+    let running = matches!(entry.state.as_str(), "running" | "restarting" | "paused");
     let accent = <&str>::from(TreeRowAccent::from((selected, false)));
     let title = if entry.service.is_empty() {
         entry.name.clone()
@@ -235,7 +262,7 @@ fn ContainerRow(
                 div { class: "truncate text-xs font-medium text-foreground/90", "{title}" }
                 div { class: "mt-0.5 truncate text-[10px] text-muted-foreground/60", "{entry.image}" }
             }
-            if entry.transitioning() {
+            if matches!(entry.state.as_str(), "starting" | "stopping" | "restarting") {
                 span { class: "text-[10px] text-muted-foreground", {translate(if entry.state == "starting" { "container-state-starting" } else if entry.state == "stopping" { "container-phase-stopping" } else { "container-state-restarting" })} }
             } else {
                 div { class: "pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 rounded-md bg-background opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
@@ -260,7 +287,7 @@ fn OperationButton(
     disabled: bool,
     #[props(default = true)] show_label: bool,
 ) -> Element {
-    let controls = Controls::current();
+    let controls = use_context::<Controls>();
     let description = if description.is_empty() {
         label.clone()
     } else {
@@ -271,7 +298,16 @@ fn OperationButton(
             size: if show_label { ButtonSize::Xs } else { ButtonSize::Icon }, variant: ButtonVariant::Ghost,
             class: if show_label { "h-7 shrink-0 gap-1.5 whitespace-nowrap px-1.5 text-[10px]" } else { "shrink-0 p-0" },
             title: description.clone(), aria_label: description, disabled,
-            onclick: move |event: MouseEvent| { event.stop_propagation(); controls.containers(ids.clone(), operation); },
+            onclick: move |event: MouseEvent| {
+                event.stop_propagation();
+                let _ = Controls::from((
+                    controls,
+                    Intent::Containers {
+                        ids: ids.clone(),
+                        operation,
+                    },
+                ));
+            },
             LineIconView { icon: if operation == ContainerChangeOperation::Stop { LineIcon::Pause } else { LineIcon::Play }, class: "size-3" }
             if show_label { span { "{label}" } }
         }

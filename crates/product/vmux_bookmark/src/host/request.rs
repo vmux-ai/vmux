@@ -25,22 +25,6 @@ pub struct CreateFolderRequest {
     pub parent: Option<String>,
 }
 
-impl CreateFolderRequest {
-    pub fn root(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            parent: None,
-        }
-    }
-
-    pub fn child(name: impl Into<String>, parent: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            parent: Some(parent.into()),
-        }
-    }
-}
-
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct MovePinRequest {
     pub uuid: String,

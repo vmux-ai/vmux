@@ -17,7 +17,6 @@ crates/product/vmux_extension/src/core.rs|5
 crates/product/vmux_extension/src/core/pipeline.rs|2
 crates/product/vmux_extension/src/core/resolve.rs|4
 crates/product/vmux_extension/src/core/tests.rs|11
-crates/product/vmux_extension/src/filesystem/jobs.rs|5
 crates/product/vmux_extension/src/filesystem/tests.rs|26
 crates/product/vmux_extension/src/host.rs|6
 crates/product/vmux_extension/src/host/bridge_page.rs|3

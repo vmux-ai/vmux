@@ -137,19 +137,16 @@ fn authenticates_and_routes_bidirectionally() {
     <()>::try_from(BridgeSend {
         sessions: &server.sessions,
         extension_id: BridgeTest::EXTENSION_ID,
-        message: BridgeServerMessage::Response(ApiResponse::success(
+        message: BridgeServerMessage::Response(ApiResponse::from((
             "r1",
             serde_json::json!({ "ok": true }),
-        )),
+        ))),
     })
     .unwrap();
     let response: BridgeServerMessage = BridgeTest::read_json(&mut socket);
     assert_eq!(
         response,
-        BridgeServerMessage::Response(ApiResponse::success(
-            "r1",
-            serde_json::json!({ "ok": true })
-        ))
+        BridgeServerMessage::Response(ApiResponse::from(("r1", serde_json::json!({ "ok": true }))))
     );
 }
 
@@ -215,10 +212,10 @@ fn rejects_wrong_token_and_closes_socket() {
     let fatal: BridgeServerMessage = BridgeTest::read_json(&mut socket);
     assert_eq!(
         fatal,
-        BridgeServerMessage::Fatal(ExtensionApiError::new(
+        BridgeServerMessage::Fatal(ExtensionApiError::from((
             "authentication_failed",
             "bridge authentication failed"
-        ))
+        )))
     );
     assert!(matches!(
         socket.read(),
@@ -262,21 +259,21 @@ fn rejects_client_selected_context_authority() {
 
     assert_eq!(
         fatal,
-        BridgeServerMessage::Fatal(ExtensionApiError::new(
+        BridgeServerMessage::Fatal(ExtensionApiError::from((
             "authentication_failed",
             "bridge authentication failed"
-        ))
+        )))
     );
 }
 
 #[test]
 fn connection_counter_enforces_limit() {
     let counter = Arc::new(AtomicUsize::new(0));
-    let first = CounterGuard::new(&counter, 1).unwrap();
+    let first = CounterGuard::try_from((&counter, 1)).unwrap();
 
-    assert!(CounterGuard::new(&counter, 1).is_none());
+    assert!(CounterGuard::try_from((&counter, 1)).is_err());
     drop(first);
-    assert!(CounterGuard::new(&counter, 1).is_some());
+    assert!(CounterGuard::try_from((&counter, 1)).is_ok());
 }
 
 #[test]
@@ -353,10 +350,13 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
         runtime.block_on(async move {
             let stream = BridgeStream::try_from(server_stream).unwrap();
             let deadline = TokioInstant::now() + Duration::from_secs(5);
-            handshake::BridgeHandshake(&identities)
-                .accept_websocket(stream, deadline)
-                .await
-                .is_err()
+            handshake::BridgeHandshake {
+                identities: &identities,
+                stream,
+                deadline,
+            }
+            .await
+            .is_err()
         })
     });
     client
@@ -389,9 +389,12 @@ fn stalled_handshake_still_times_out_at_deadline() {
     let result = runtime.block_on(async move {
         let stream = BridgeStream::try_from(server_stream).unwrap();
         let deadline = TokioInstant::now() + Duration::from_millis(80);
-        handshake::BridgeHandshake(&identities)
-            .accept_websocket(stream, deadline)
-            .await
+        handshake::BridgeHandshake {
+            identities: &identities,
+            stream,
+            deadline,
+        }
+        .await
     });
 
     assert!(result.is_err());

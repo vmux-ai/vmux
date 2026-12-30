@@ -352,7 +352,7 @@ fn prepare_vault_rename(
     let root = request.root.clone();
     let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let task = IoTaskPool::get().spawn(async move {
-        let result = RawSnapshot::capture(&root).map_err(|error| error.to_string());
+        let result = RawSnapshot::try_from(root.as_path()).map_err(|error| error.to_string());
         if let Some(wake) = wake {
             wake.wake();
         }
@@ -577,7 +577,7 @@ mod tests {
             .world_mut()
             .spawn((KnowledgeIndex::default(), LiveKnowledge))
             .id();
-        let snapshot = RawSnapshot::capture(&root).unwrap();
+        let snapshot = RawSnapshot::try_from(root.as_path()).unwrap();
         app.world_mut().trigger(MaterializeKnowledge {
             entity: owner,
             snapshot,

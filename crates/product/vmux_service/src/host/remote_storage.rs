@@ -12,11 +12,12 @@ use vmux_ecs::JobWake;
 use vmux_job::{AsyncTaskCompleted, AsyncTaskFailed, AsyncTaskPlugin, Lane, PendingAsyncTask};
 
 use crate::pairing::{PreparedPairing, Relay};
+use crate::storage::authorization::{AuthorizedDevice, RevokeDeviceFn};
 use crate::storage::credential::{
     CurrentAccountRelayCredentialCleared, CurrentAccountRelayCredentialWritten,
 };
 use crate::storage::file::{PersistedRemoteExposure, RemoteExposureUpdated};
-use crate::storage::pairing::RelayStorage;
+use crate::storage::pairing::{RelayPairingFn, RelayStorage};
 use crate::{RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
 pub(super) struct RemoteStoragePlugin;
@@ -28,10 +29,10 @@ impl Plugin for RemoteStoragePlugin {
             PreparedRemotePairing,
             String,
         >::new(|input, _cancel| {
-            PreparedPairing::prepare(&input.authorizations, input.timeout)
+            PreparedPairing::try_from((&input.authorizations, input.timeout))
                 .map_err(|error| error.to_string())
                 .map(|prepared| PreparedRemotePairing {
-                    relay_url: prepared.relay.url().to_string(),
+                    relay_url: prepared.relay.as_ref().to_string(),
                     pairing_token: prepared.pairing_token,
                 })
         }))
@@ -76,9 +77,8 @@ struct PreparePairingInput {
 }
 
 fn bootstrap(mut commands: Commands) {
-    let authorizations = RemoteAuthorizationStore::current();
-    let devices = RemoteAuthorizationStoreIo(&authorizations)
-        .devices()
+    let authorizations = RemoteAuthorizationStore::default();
+    let devices = Vec::<AuthorizedDevice>::try_from(&RemoteAuthorizationStoreIo(&authorizations))
         .unwrap_or_default();
     let persisted_enabled = PersistedRemoteExposure::from(()).0;
     commands.spawn((
@@ -159,7 +159,7 @@ fn begin_prepare_pairing(
             },
             PendingAsyncTask {
                 request: PreparePairingInput {
-                    authorizations: RemoteAuthorizationStore::current(),
+                    authorizations: RemoteAuthorizationStore::default(),
                     timeout: Duration::from_secs(5),
                 },
                 lane: Lane::Long,
@@ -216,9 +216,10 @@ fn query_pairing(
     for request in requests.read() {
         let relay = match &request.relay_url {
             Some(url) => Relay::from(url.clone()),
-            None => RelayStorage::configured(),
+            None => RelayStorage::default().0,
         };
-        let result = RelayStorage(relay).pairing(&request.relay_token, &request.pairing_token);
+        let storage = RelayStorage(relay);
+        let result = RelayPairingFn::from(&storage)(&request.relay_token, &request.pairing_token);
         results.write(RemotePairingQueried {
             target: request.target,
             pairing_token: request.pairing_token.clone(),
@@ -238,10 +239,10 @@ fn revoke_device(
 ) {
     let mut wrote = false;
     for request in requests.read() {
-        let authorizations = RemoteAuthorizationStore::current();
-        let result = RemoteAuthorizationStoreIo(&authorizations)
-            .revoke(&request.client_id)
-            .map_err(|error| error.to_string());
+        let authorizations = RemoteAuthorizationStore::default();
+        let io = RemoteAuthorizationStoreIo(&authorizations);
+        let result =
+            RevokeDeviceFn::from(&io)(&request.client_id).map_err(|error| error.to_string());
         results.write(RemoteDeviceRevoked {
             target: request.target,
             client_id: request.client_id.clone(),
@@ -261,17 +262,18 @@ fn poll_authorizations(
 ) {
     let mut wrote = false;
     for request in requests.read() {
-        let authorizations = RemoteAuthorizationStore::current();
-        let Ok(devices) = RemoteAuthorizationStoreIo(&authorizations).devices() else {
+        let authorizations = RemoteAuthorizationStore::default();
+        let io = RemoteAuthorizationStoreIo(&authorizations);
+        let Ok(devices) = Vec::<AuthorizedDevice>::try_from(&io) else {
             continue;
         };
-        let Ok(pairing_token) = RemoteAuthorizationStoreIo(&authorizations).pairing_token() else {
+        let Ok(pairing_token) = String::try_from(&io) else {
             continue;
         };
         let updated_pairing = match (&request.relay_token, &request.current_pairing_token) {
             (Some(relay_token), Some(current)) if *current != pairing_token => {
-                RelayStorage(RelayStorage::configured())
-                    .pairing(relay_token, &pairing_token)
+                let storage = RelayStorage::default();
+                RelayPairingFn::from(&storage)(relay_token, &pairing_token)
                     .ok()
                     .flatten()
             }

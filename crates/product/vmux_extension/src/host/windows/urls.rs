@@ -66,16 +66,16 @@ impl TryFrom<(CreateUrlList<'_>, &str)> for ResolvedCreateUrl {
         let parsed = url::Url::parse(url).or_else(|_| {
             url::Url::parse(&format!("chrome-extension://{extension_id}/"))?.join(url)
         });
-        let parsed =
-            parsed.map_err(|_| ExtensionApiError::new("invalid_url", "window URL is invalid"))?;
+        let parsed = parsed
+            .map_err(|_| ExtensionApiError::from(("invalid_url", "window URL is invalid")))?;
         match parsed.scheme() {
             "http" | "https" => {}
             "chrome-extension" if parsed.host_str() == Some(extension_id) => {}
             _ => {
-                return Err(ExtensionApiError::new(
+                return Err(ExtensionApiError::from((
                     "invalid_url",
                     "window URL uses an unsupported scheme",
-                ));
+                )));
             }
         }
         Ok(Self(parsed.to_string()))
@@ -94,28 +94,28 @@ impl TryFrom<(CreateUrlList<'_>, Option<&Value>)> for ParsedCreateUrls {
             ])),
             Some(Value::Array(values)) => {
                 if values.len() > MAX_CREATE_URLS {
-                    return Err(ExtensionApiError::new(
+                    return Err(ExtensionApiError::from((
                         "invalid_arguments",
                         "too many window URLs",
-                    ));
+                    )));
                 }
                 let mut urls = Vec::with_capacity(values.len());
                 for value in values {
                     let Some(url) = value.as_str() else {
-                        return Err(ExtensionApiError::new(
+                        return Err(ExtensionApiError::from((
                             "invalid_arguments",
                             "window URL is invalid",
-                        ));
+                        )));
                     };
                     urls.push(ResolvedCreateUrl::try_from((CreateUrlList(list.0), url))?.0);
                 }
                 Ok(Self(urls))
             }
             None => Ok(Self(Vec::new())),
-            Some(_) => Err(ExtensionApiError::new(
+            Some(_) => Err(ExtensionApiError::from((
                 "invalid_arguments",
                 "window URL is invalid",
-            )),
+            ))),
         }
     }
 }

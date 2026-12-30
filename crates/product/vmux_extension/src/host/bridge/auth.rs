@@ -77,10 +77,10 @@ impl<'a> IntoFuture for BridgeAuth<'a> {
                         Err(error) => return Err(error.to_string()),
                     };
                     if rejected {
-                        let err = ExtensionApiError::new(
+                        let err = ExtensionApiError::from((
                             "authentication_failed",
                             "bridge authentication failed",
-                        );
+                        ));
                         BridgeFrameWrite::try_from((
                             &mut *socket,
                             &BridgeServerMessage::Fatal(err),

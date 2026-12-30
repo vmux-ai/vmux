@@ -5,10 +5,10 @@ use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarCon
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
-use crate::event::ContainerChangeOperation;
+use crate::event::{ContainerChangeOperation, ContainerUiState};
 
 use super::VmPage;
-use super::controls::Controls;
+use super::controls::{Controls, Intent};
 use super::details::StateLabel;
 use super::navigation::{Level, Location};
 
@@ -20,8 +20,8 @@ pub(super) fn Header(
     onpanel: EventHandler<String>,
     ondelete: EventHandler<Vec<String>>,
 ) -> Element {
-    let controls = Controls::current();
-    let snapshot = controls.snapshot();
+    let controls = use_context::<Controls>();
+    let snapshot = ContainerUiState::from(controls);
     let mut members = Vec::new();
     let engine_level = level != Level::Vm;
     let container_level = level == Level::Containers;
@@ -50,8 +50,8 @@ pub(super) fn Header(
         address.current.intent = None;
         for value in [Level::Vm, Level::Docker, Level::Containers] {
             address.views.push(AddressOption {
-                label: value.label(),
-                icon: Some(value.icon()),
+                label: String::from(value),
+                icon: Some(BuiltinIcon::from(value)),
                 intent: Some(AddressIntent::Navigate {
                     url: match value {
                         Level::Vm => VmPage::url(),
@@ -93,7 +93,7 @@ pub(super) fn Header(
     let mut toolbar = Vec::new();
     let progress = members
         .iter()
-        .find(|entry| entry.transitioning())
+        .find(|entry| matches!(entry.state.as_str(), "starting" | "stopping" | "restarting"))
         .map(|entry| entry.state.clone());
     if let Some(first) = members.first() {
         if project.is_none() && !first.project.is_empty() {
@@ -177,7 +177,7 @@ pub(super) fn Header(
         let mut all_ids = Vec::new();
         for member in members {
             all_ids.push(member.id.clone());
-            if member.running() {
+            if matches!(member.state.as_str(), "running" | "restarting" | "paused") {
                 stop_ids.push(member.id);
             } else {
                 start_ids.push(member.id);
@@ -196,14 +196,22 @@ pub(super) fn Header(
                     } else {
                         "container-start-container"
                     }),
-                    move |_| controls.containers(ids.clone(), ContainerChangeOperation::Start),
+                    move |_| {
+                        let _ = Controls::from((
+                            controls,
+                            Intent::Containers {
+                                ids: ids.clone(),
+                                operation: ContainerChangeOperation::Start,
+                            },
+                        ));
+                    },
                 )
                 .icon(LineIcon::Play)
                 .text()
                 .disabled(snapshot.busy),
             );
         }
-        if !stop_ids.is_empty() && snapshot.available() {
+        if !stop_ids.is_empty() && bool::from(&snapshot) {
             toolbar.push(
                 ToolbarControl::button(
                     translate(if project.is_some() {
@@ -211,20 +219,34 @@ pub(super) fn Header(
                     } else {
                         "container-stop-container"
                     }),
-                    move |_| controls.containers(stop_ids.clone(), ContainerChangeOperation::Stop),
+                    move |_| {
+                        let _ = Controls::from((
+                            controls,
+                            Intent::Containers {
+                                ids: stop_ids.clone(),
+                                operation: ContainerChangeOperation::Stop,
+                            },
+                        ));
+                    },
                 )
                 .icon(LineIcon::Pause)
                 .text()
-                .disabled(snapshot.busy || !snapshot.available()),
+                .disabled(snapshot.busy || !bool::from(&snapshot)),
             );
             toolbar.push(
                 ToolbarControl::button(translate("container-restart"), move |_| {
-                    controls.containers(all_ids.clone(), ContainerChangeOperation::Restart)
+                    let _ = Controls::from((
+                        controls,
+                        Intent::Containers {
+                            ids: all_ids.clone(),
+                            operation: ContainerChangeOperation::Restart,
+                        },
+                    ));
                 })
                 .icon(LineIcon::RotateCcw)
                 .disabled(snapshot.busy),
             );
-        } else if snapshot.available() {
+        } else if bool::from(&snapshot) {
             toolbar.push(
                 ToolbarControl::button(translate("container-delete"), move |_| {
                     ondelete.call(all_ids.clone())

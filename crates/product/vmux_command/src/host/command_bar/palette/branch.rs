@@ -7,7 +7,7 @@ use vmux_api::command_bar::{
 use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::{UiEvent, UiStateWrite};
 
-use super::{OpenVersion, PaletteContext, PaletteSnapshot};
+use super::{OpenVersion, OpenVersionAcceptFn, PaletteContext, PaletteSnapshot};
 
 pub(super) struct PaletteBranchPlugin;
 
@@ -64,7 +64,7 @@ fn update(
     >,
 ) {
     for (_, context, mut branch, mut snapshot) in &mut palettes {
-        let Some(opened) = branch.open.accept(context.open_id) else {
+        let Some(opened) = OpenVersionAcceptFn::from(&mut branch.open)(context.open_id) else {
             continue;
         };
         if opened {

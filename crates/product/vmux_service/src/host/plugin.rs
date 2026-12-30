@@ -27,10 +27,10 @@ use crate::DaemonBinary;
 #[cfg(test)]
 use crate::platform::UnmanagedAgent;
 use crate::platform::{
-    DefaultManagedAgent, DetachedServiceChild, ManagedAgent, ManagedAgentBootedOut,
-    ServiceRegistered,
+    DefaultManagedAgent, DetachedServiceChild, DetachedSpawnPrepared, ManagedAgent,
+    ManagedAgentBootedOut, ServiceRegistered,
 };
-use crate::registry::Backend;
+use crate::registry::{Backend, RequiresRegistrationFn};
 use crate::storage::handoff::RuntimeShutdown;
 
 #[derive(Component)]
@@ -241,8 +241,8 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
             return;
         }
     };
-    if Backend::requires_registration(&binary, crate::ServicePaths::build_profile()) {
-        let backend = Backend::for_binary(&binary);
+    let backend = Backend::from(&binary);
+    if RequiresRegistrationFn::from(&backend)(crate::ServicePaths::build_profile()) {
         service.insert((binary, ServiceRegistration(backend)));
     } else {
         service.insert((binary, DetachedServiceLaunch));
@@ -279,7 +279,7 @@ fn launch_detached(
     If(mut lifetime): If<Single<&mut Lifetime>>,
 ) {
     for (entity, binary) in &launches {
-        Backend::prepare_detached_spawn(binary);
+        let _ = DetachedSpawnPrepared::from(binary);
         let result = DetachedServiceChild::try_from(binary.0.as_path()).map(|child| child.0);
         let mut service = commands.entity(entity);
         service.remove::<DetachedServiceLaunch>();
@@ -370,12 +370,13 @@ fn start_connection(
             && lifetime.child.is_none()
             && !ServiceRunning::from(()).0
         {
-            let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
+            let backend = Backend::from(binary);
+            let reg = RequiresRegistrationFn::from(&backend)(crate::ServicePaths::build_profile());
             if !(reg && lifetime.launched) {
                 lifetime.child = None;
                 let mut svc = commands.entity(entity);
                 if reg {
-                    svc.insert(ServiceRegistration(Backend::for_binary(binary)));
+                    svc.insert(ServiceRegistration(backend));
                 } else {
                     svc.insert(DetachedServiceLaunch);
                 }

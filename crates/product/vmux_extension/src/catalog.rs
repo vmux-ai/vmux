@@ -19,7 +19,7 @@ use crate::host::{
     RuntimeIds,
 };
 use crate::platform::SUPPORTS_MANAGER_PAGE;
-use crate::{CatalogSnapshot, ExtensionSet, Loaded, Pin, Root, Toggle};
+use crate::{CatalogSnapshot, ExtensionSet, Loaded, PinBundle, Root, ToggleBundle};
 
 pub(crate) struct ExtensionCatalogPlugin;
 
@@ -138,11 +138,11 @@ fn toggle(
         return;
     }
     commands.spawn((
-        Toggle::bundle(
+        ToggleBundle::from((
             scope.0.clone(),
             current.profile.0.id().to_string(),
             trigger.event().payload.clone(),
-        ),
+        )),
         PendingCatalogOperation,
     ));
 }
@@ -185,11 +185,11 @@ fn pin(
     }
     let request = trigger.event().payload.clone();
     commands.spawn((
-        Pin::bundle(
+        PinBundle::from((
             scope.0.clone(),
             current.profile.0.id().to_string(),
             request.clone(),
-        ),
+        )),
         PendingCatalogOperation,
         ExtensionCatalogKey(request.id),
     ));
@@ -350,7 +350,7 @@ fn publish(
                         loaded: &runtime.0,
                     });
                     for entry in &index.entries {
-                        if !entry.enabled_for(profile) {
+                        if !entry.profile_enabled.get(profile).copied().unwrap_or(false) {
                             continue;
                         }
                         let association = snap.and_then(|s| {
@@ -488,7 +488,13 @@ mod scheduling_tests {
         app.update();
         let writes = Driver(&mut app).drain_messages::<crate::WriteTaskRequest>();
         assert_eq!(writes.len(), 1);
-        assert!(writes[0].snapshot.entries[0].pinned_for(vmux_profile::Profile::current().id()));
+        assert!(
+            writes[0].snapshot.entries[0]
+                .profile_pinned
+                .get(vmux_profile::Profile::current().id())
+                .copied()
+                .unwrap_or(false)
+        );
     }
 }
 

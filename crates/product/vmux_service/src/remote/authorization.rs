@@ -8,9 +8,10 @@ use vmux_ecs::time::{UnixEpoch, WallClock};
 use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
+use crate::platform::LockedAuthorizationFile;
 use crate::storage::authorization::{
-    AuthenticateDevice, AuthorizationFile, PairDevice, RevalidateAuthorization,
-    StoredAuthorizations, StoredDevice, Token, TokenHash,
+    AuthenticateDevice, AuthorizationFile, AuthorizationWriteFn, PairDevice,
+    RevalidateAuthorization, StoredAuthorizations, StoredDevice, Token, TokenHash,
 };
 pub use crate::storage::authorization::{
     AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
@@ -134,7 +135,9 @@ fn sync_authority(
             continue;
         }
         authority.last_sync_error = None;
-        let loaded = match AuthorizationFile::read(&authority.path) {
+        let loaded = match Option::<(u64, StoredAuthorizations)>::try_from(&AuthorizationFile(
+            authority.path.clone(),
+        )) {
             Ok(Some((fingerprint, stored))) => {
                 if authority.initialized && authority.disk_fingerprint == Some(fingerprint) {
                     continue;
@@ -142,16 +145,18 @@ fn sync_authority(
                 (fingerprint, stored)
             }
             Ok(None) => {
-                let result = AuthorizationFile::with_lock(&authority.path, || {
-                    if let Some(existing) =
-                        AuthorizationFile::read_or_migrate_locked(&authority.path)?
-                    {
+                let result = (|| -> io::Result<(u64, StoredAuthorizations)> {
+                    let _lock = LockedAuthorizationFile::try_from(authority.path.as_path())?.0;
+                    if let Some(existing) = Option::<(u64, StoredAuthorizations)>::try_from(
+                        AuthorizationFile(authority.path.clone()),
+                    )? {
                         return Ok(existing);
                     }
-                    let stored = StoredAuthorizations::new();
-                    let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+                    let stored = StoredAuthorizations::default();
+                    let file = AuthorizationFile(authority.path.clone());
+                    let fingerprint = AuthorizationWriteFn::from(&file)(&stored)?;
                     Ok((fingerprint, stored))
-                });
+                })();
                 match result {
                     Ok(loaded) => loaded,
                     Err(error) => {
@@ -216,7 +221,7 @@ fn authenticate_devices(
             let matched = devices.iter().any(|(parent, id, hash)| {
                 parent.parent() == authority_entity
                     && id.0 == request.client_id
-                    && hash.0.matches(&request.device_token)
+                    && hash.0 == request.device_token.as_str()
             });
             Ok(matched.then_some(AuthorizationOutcome::Accepted))
         };
@@ -252,21 +257,24 @@ fn pair_devices(
         let mut reconciled: Option<Vec<StoredDevice>> = None;
         let outcome = if let Some(error) = &authority.last_sync_error {
             Err(io::Error::other(error.clone()))
-        } else if pairing.0.is_empty() || !Token::secure_eq(&request.pairing_token, &pairing.0) {
+        } else if pairing.0.is_empty() || Token(request.pairing_token.clone()) != *pairing.0 {
             Ok(None)
         } else {
-            let device_token = Token::generate();
-            let token_hash = TokenHash::of(&device_token);
+            let device_token = Token::default().0;
+            let token_hash = TokenHash::from(device_token.as_str());
             let authorized_at_unix = UnixEpoch::from(WallClock).secs;
-            let next_pairing_token = Token::generate();
-            let locked = AuthorizationFile::with_lock(&authority.path, || {
+            let next_pairing_token = Token::default().0;
+            let locked = (|| -> io::Result<Option<(u64, StoredAuthorizations, bool)>> {
+                let _lock = LockedAuthorizationFile::try_from(authority.path.as_path())?.0;
                 let Some((fingerprint, mut stored)) =
-                    AuthorizationFile::read_or_migrate_locked(&authority.path)?
+                    Option::<(u64, StoredAuthorizations)>::try_from(AuthorizationFile(
+                        authority.path.clone(),
+                    ))?
                 else {
                     return Ok(None);
                 };
                 if stored.pairing_token.is_empty()
-                    || !Token::secure_eq(&request.pairing_token, &stored.pairing_token)
+                    || Token(request.pairing_token.clone()) != *stored.pairing_token
                 {
                     return Ok(Some((fingerprint, stored, false)));
                 }
@@ -280,9 +288,10 @@ fn pair_devices(
                     authorized_at_unix,
                 });
                 stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
-                let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
+                let file = AuthorizationFile(authority.path.clone());
+                let fingerprint = AuthorizationWriteFn::from(&file)(&stored)?;
                 Ok(Some((fingerprint, stored, true)))
-            });
+            })();
             match locked {
                 Err(error) => Err(error),
                 Ok(None) => {
@@ -352,7 +361,7 @@ fn revalidate_authorizations(
             Ok(devices.iter().any(|(parent, id, hash)| {
                 parent.parent() == authority_entity
                     && id.0 == request.client_id
-                    && hash.0.matches(&request.device_token)
+                    && hash.0 == request.device_token.as_str()
             }))
         };
         if let Some(response) = request.response.take() {
@@ -365,11 +374,14 @@ fn revalidate_authorizations(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::task::Waker;
 
     use tokio::sync::{mpsc, oneshot};
     use vmux_test::TempDir;
 
     use super::*;
+    use crate::storage::authorization::RevokeDeviceFn;
+    use crate::wake::ServiceWake;
 
     struct AuthorityFixture {
         _directory: TempDir,
@@ -381,10 +393,10 @@ mod tests {
     impl AuthorityFixture {
         fn new() -> Self {
             let directory = TempDir::new("vmux-svc-auth").unwrap();
-            let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
+            let store = RemoteAuthorizationStore::from(directory.join("authorizations.ron"));
             let (wake, _) = mpsc::unbounded_channel();
             let (_client, receivers) =
-                RemoteAuthorizations::open_with_waker(crate::wake::ServiceWake::waker(wake));
+                RemoteAuthorizations::open_with_waker(Waker::from(ServiceWake(wake)));
             let bundle = (
                 AuthorizationAuthorityBundle::from(store.path.clone()),
                 receivers,
@@ -464,7 +476,8 @@ mod tests {
         }
 
         fn revoke(&mut self, client_id: DeviceId) -> io::Result<bool> {
-            RemoteAuthorizationStoreIo(&self.store).revoke(&client_id)
+            let io = RemoteAuthorizationStoreIo(&self.store);
+            RevokeDeviceFn::from(&io)(&client_id)
         }
     }
 
@@ -536,9 +549,7 @@ mod tests {
         let generation_before = fixture.generation();
 
         assert!(
-            RemoteAuthorizationStoreIo(&fixture.store)
-                .revoke(&client)
-                .unwrap()
+            RevokeDeviceFn::from(&RemoteAuthorizationStoreIo(&fixture.store))(&client).unwrap()
         );
         assert!(!fixture.authorizes(client, &device_token).unwrap());
         assert!(fixture.device_ids().is_empty());
@@ -553,10 +564,11 @@ mod tests {
 
         let rotated = StoredAuthorizations {
             version: 1,
-            pairing_token: Token::generate(),
+            pairing_token: Token::default().0,
             devices: Vec::new(),
         };
-        AuthorizationFile::write(&path, &rotated).unwrap();
+        let file = AuthorizationFile(path.clone());
+        AuthorizationWriteFn::from(&file)(&rotated).unwrap();
         assert_eq!(
             fixture
                 .pair(DeviceId::new("phone-rotated"), stale_pairing.clone())

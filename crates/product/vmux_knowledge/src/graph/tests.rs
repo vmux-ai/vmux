@@ -51,7 +51,7 @@ impl GraphFixture {
     }
 
     fn refresh(&mut self) {
-        let snapshot = RawSnapshot::capture(self.directory.path()).unwrap();
+        let snapshot = RawSnapshot::try_from(self.directory.path()).unwrap();
         self.app.world_mut().trigger(MaterializeKnowledge {
             entity: self.owner,
             snapshot,

@@ -1,4 +1,4 @@
-use super::{OpenVersion, PaletteSnapshot};
+use super::{OpenVersion, OpenVersionAcceptFn, PaletteSnapshot};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
@@ -91,7 +91,7 @@ fn update(
     let Ok((mut search, mut snapshot)) = palettes.get_mut(target) else {
         return;
     };
-    let Some(opened) = search.open.accept(request.open_id) else {
+    let Some(opened) = OpenVersionAcceptFn::from(&mut search.open)(request.open_id) else {
         return;
     };
     if opened {

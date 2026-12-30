@@ -11,10 +11,7 @@ fn bundled_path_chooses_sm_app_service() {
     );
     let binary = DaemonBinary::from(exe.as_path());
 
-    assert!(matches!(
-        Backend::for_binary(&binary),
-        Backend::SmAppService
-    ));
+    assert!(matches!(Backend::from(&binary), Backend::SmAppService));
 }
 
 #[test]
@@ -22,7 +19,7 @@ fn unbundled_path_chooses_launchctl() {
     let exe = PathBuf::from("/Users/x/repo/target/debug/vmux_service");
     let binary = DaemonBinary::from(exe.as_path());
 
-    assert!(matches!(Backend::for_binary(&binary), Backend::Launchctl));
+    assert!(matches!(Backend::from(&binary), Backend::Launchctl));
 }
 
 #[test]
@@ -34,7 +31,7 @@ fn sm_app_service_registration_plan_is_complete_and_ordered() {
     let binary = DaemonBinary::from(exe.as_path());
 
     assert_eq!(
-        Backend::for_binary(&binary).registration_steps(),
+        Backend::from(&binary).as_ref(),
         [
             RegistrationStep::CleanupLegacy,
             RegistrationStep::UnregisterMainApp,
@@ -52,7 +49,7 @@ fn launchctl_registration_plan_uses_profile_agent() {
     let binary = DaemonBinary::from(exe.as_path());
 
     assert_eq!(
-        Backend::for_binary(&binary).registration_steps(),
+        Backend::from(&binary).as_ref(),
         [RegistrationStep::EnsureLaunchAgent]
     );
 }
@@ -60,7 +57,7 @@ fn launchctl_registration_plan_uses_profile_agent() {
 #[test]
 fn embedded_agent_label_matches_packaging_plist() {
     let plist = include_str!("../../../../packaging/macos/ai.vmux.service.plist");
-    let label = LaunchAgent::for_profile("release").label();
+    let label = LaunchAgent::from("release").to_string();
     let needle = format!("<string>{label}</string>");
     assert!(
         plist.contains(&needle),

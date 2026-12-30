@@ -41,7 +41,7 @@ impl From<CopyModePromptRenderer<'_>> for String {
             TuiCopyModePromptKind::SearchBackward => "?",
             TuiCopyModePromptKind::GotoLine => ":",
         };
-        let clean = SanitizedTerminalText(&renderer.prompt.input).clean();
+        let clean = String::from(SanitizedTerminalText(&renderer.prompt.input));
         let line = format!(
             "{}{}",
             renderer.theme.fg_bg_bold(p.gold, p.surface, prefix),
@@ -109,7 +109,7 @@ impl From<BufferPickerRenderer<'_>> for String {
                     theme.text(&buf.name)
                 };
                 let size = theme.muted(&format!("{}B", buf.bytes));
-                let clean = SanitizedTerminalText(&buf.preview).clean();
+                let clean = String::from(SanitizedTerminalText(&buf.preview));
                 let raw = format!(" {cursor} {name}  {size}  {}", theme.muted(&clean));
                 if is_sel {
                     theme.surface_row(&raw, inner)

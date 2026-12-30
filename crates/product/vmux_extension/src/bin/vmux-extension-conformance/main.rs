@@ -276,8 +276,18 @@ mod tests {
         let index = store::Index::try_from(&store).unwrap();
         let entry = &index.entries[0];
         assert_eq!(entry.id, extension_id);
-        assert!(entry.enabled_for(fixture::CONFORMANCE_PROFILE));
-        let grants = entry.grants_for(fixture::CONFORMANCE_PROFILE);
+        assert!(
+            entry
+                .profile_enabled
+                .get(fixture::CONFORMANCE_PROFILE)
+                .copied()
+                .unwrap_or(false)
+        );
+        let grants = entry
+            .approved_grants
+            .get(fixture::CONFORMANCE_PROFILE)
+            .cloned()
+            .unwrap_or_default();
         assert!(
             GrantsCovered::from((
                 &grants,

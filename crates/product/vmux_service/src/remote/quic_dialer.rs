@@ -13,8 +13,8 @@ use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
 
-use super::quic::RemoteState;
 use super::quic::session::{RegistrationLease, UnentitledMarked};
+use super::quic::{AcceptEndpointFn, InnerEndpoint, RemoteState};
 use crate::RemotePaths;
 use crate::pairing::Relay;
 use crate::storage::file::{
@@ -152,7 +152,7 @@ impl<'a> IntoFuture for OpenRegistration<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let relay = RelayStorage::configured();
+            let relay = RelayStorage::default().0;
             let control = RelayDialer(&relay).await?;
             RelayRegistrationRequest {
                 control: &control,
@@ -163,7 +163,7 @@ impl<'a> IntoFuture for OpenRegistration<'a> {
             let registered = RegisteredDevice::try_from(self.device_id).map_err(|error| {
                 SessionEnd::Unregistered(format!("persist relay registration: {error}"))
             })?;
-            tracing::info!(device_id = %self.device_id.as_str(), relay = %relay.url(), "remote quic: registered with the relay");
+            tracing::info!(device_id = %self.device_id.as_str(), relay = %relay.as_ref(), "remote quic: registered with the relay");
             Ok(Registration {
                 control,
                 _registered: registered,
@@ -201,18 +201,17 @@ impl<'a> IntoFuture for ServeRegistration<'a> {
                     ),
                 ));
             }
-            let inner = match super::quic::InnerEndpoint::open(socket, self.identity) {
+            let inner = match InnerEndpoint::try_from((socket, self.identity)) {
                 Ok(inner) => inner,
                 Err(error) => return SessionEnd::from((self.registration, error)),
             };
             let _registration = RegistrationLease::from(&self.state.sessions);
-            inner
-                .accept(
-                    self.state.clone(),
-                    self.liveness.clone(),
-                    self.registration.control.clone(),
-                )
-                .await;
+            AcceptEndpointFn::from(&inner)(
+                self.state.clone(),
+                self.liveness.clone(),
+                self.registration.control.clone(),
+            )
+            .await;
             let reason = format!(
                 "control connection closed: {:?}",
                 self.registration.control.close_reason()
@@ -332,7 +331,7 @@ impl<'a> IntoFuture for RelayDialer<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let parsed = url::Url::parse(self.0.url())
+            let parsed = url::Url::parse(self.0.as_ref())
                 .map_err(|error| SessionEnd::Unregistered(format!("relay url: {error}")))?;
             let raw_host = parsed
                 .host_str()
@@ -348,13 +347,13 @@ impl<'a> IntoFuture for RelayDialer<'a> {
             let connecting = endpoint.connect(address, &server_name).map_err(|error| {
                 SessionEnd::Unregistered(format!(
                     "relay dial {} at {address}: {error}",
-                    self.0.url()
+                    self.0.as_ref()
                 ))
             })?;
             connecting.await.map_err(|error| {
                 SessionEnd::Unregistered(format!(
                     "relay connect {} at {address}: {error}",
-                    self.0.url()
+                    self.0.as_ref()
                 ))
             })
         })

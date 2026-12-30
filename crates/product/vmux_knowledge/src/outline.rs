@@ -10,16 +10,6 @@ pub struct HeadingSpan {
 
 pub struct NoteOutline<'a>(pub &'a str);
 
-impl NoteOutline<'_> {
-    pub fn parse(&self) -> Vec<HeadingSpan> {
-        Vec::<HeadingSpan>::from(Self(self.0))
-    }
-
-    pub fn extract_tags_and_summary(&self) -> (Vec<String>, String) {
-        <(Vec<String>, String)>::from(Self(self.0))
-    }
-}
-
 impl From<NoteOutline<'_>> for Vec<HeadingSpan> {
     fn from(outline: NoteOutline<'_>) -> Self {
         let lines: Vec<&str> = outline.0.lines().collect();
@@ -139,83 +129,94 @@ impl From<NoteOutline<'_>> for (Vec<String>, String) {
 
 pub struct NotePatcher<'a>(pub &'a str);
 
-impl NotePatcher<'_> {
-    pub fn find_section_range(&self, section: &str) -> Option<(usize, usize)> {
-        let normalize = |raw: &str| {
-            let mut out = String::new();
-            let mut prev_dash = false;
-            for ch in raw.trim().chars() {
-                if ch.is_alphanumeric() {
-                    for lower in ch.to_lowercase() {
-                        out.push(lower);
+pub type SectionRangeFn<'a> = Box<dyn FnOnce(&str) -> Option<(usize, usize)> + 'a>;
+
+pub type PatchApplyFn<'a> = Box<dyn FnOnce(Option<&str>, &str, bool) -> String + 'a>;
+
+impl<'a> From<NotePatcher<'a>> for SectionRangeFn<'a> {
+    fn from(patcher: NotePatcher<'a>) -> Self {
+        Box::new(move |section| {
+            let normalize = |raw: &str| {
+                let mut out = String::new();
+                let mut prev_dash = false;
+                for ch in raw.trim().chars() {
+                    if ch.is_alphanumeric() {
+                        for lower in ch.to_lowercase() {
+                            out.push(lower);
+                        }
+                        prev_dash = false;
+                    } else if !prev_dash && !out.is_empty() {
+                        out.push('-');
+                        prev_dash = true;
                     }
-                    prev_dash = false;
-                } else if !prev_dash && !out.is_empty() {
-                    out.push('-');
-                    prev_dash = true;
+                }
+                out.trim_end_matches('-').to_owned()
+            };
+            let needle = normalize(section);
+            if needle.is_empty() {
+                return None;
+            }
+            for span in Vec::<HeadingSpan>::from(NoteOutline(patcher.0)) {
+                if normalize(&span.title) == needle {
+                    return Some((span.line_start, span.line_end));
                 }
             }
-            out.trim_end_matches('-').to_owned()
-        };
-        let needle = normalize(section);
-        if needle.is_empty() {
-            return None;
-        }
-        for span in NoteOutline(self.0).parse() {
-            if normalize(&span.title) == needle {
-                return Some((span.line_start, span.line_end));
-            }
-        }
-        None
+            None
+        })
     }
+}
 
-    pub fn apply(&self, section: Option<&str>, content: &str, replace_section: bool) -> String {
-        let content = content.trim();
-        let Some(section_name) = section.map(str::trim).filter(|value| !value.is_empty()) else {
-            let mut out = self.0.trim_end().to_owned();
+impl<'a> From<NotePatcher<'a>> for PatchApplyFn<'a> {
+    fn from(patcher: NotePatcher<'a>) -> Self {
+        Box::new(move |section, content, replace_section| {
+            let content = content.trim();
+            let Some(section_name) = section.map(str::trim).filter(|value| !value.is_empty())
+            else {
+                let mut out = patcher.0.trim_end().to_owned();
+                if !out.is_empty() {
+                    out.push_str("\n\n");
+                }
+                out.push_str(content);
+                out.push('\n');
+                return out;
+            };
+            let lines: Vec<&str> = patcher.0.lines().collect();
+            if let Some((start, end)) = SectionRangeFn::from(NotePatcher(patcher.0))(section_name) {
+                let start_idx = start.saturating_sub(1);
+                let end_idx = end.min(lines.len());
+                let mut out = Vec::new();
+                if replace_section {
+                    out.extend(lines[..=start_idx].iter().map(|line| (*line).to_owned()));
+                    out.push(String::new());
+                    out.push(content.to_owned());
+                } else {
+                    let mut end_trimmed = end_idx;
+                    while end_trimmed > start_idx + 1 && lines[end_trimmed - 1].trim().is_empty() {
+                        end_trimmed -= 1;
+                    }
+                    out.extend(lines[..end_trimmed].iter().map(|line| (*line).to_owned()));
+                    out.push(String::new());
+                    out.push(content.to_owned());
+                }
+                if end_idx < lines.len() {
+                    out.push(String::new());
+                    out.extend(lines[end_idx..].iter().map(|line| (*line).to_owned()));
+                }
+                let mut joined = out.join("\n");
+                joined.push('\n');
+                return joined;
+            }
+            let mut out = patcher.0.trim_end().to_owned();
             if !out.is_empty() {
                 out.push_str("\n\n");
             }
+            out.push_str("## ");
+            out.push_str(section_name);
+            out.push_str("\n\n");
             out.push_str(content);
             out.push('\n');
-            return out;
-        };
-        let lines: Vec<&str> = self.0.lines().collect();
-        if let Some((start, end)) = self.find_section_range(section_name) {
-            let start_idx = start.saturating_sub(1);
-            let end_idx = end.min(lines.len());
-            let mut out = Vec::new();
-            if replace_section {
-                out.extend(lines[..=start_idx].iter().map(|line| (*line).to_owned()));
-                out.push(String::new());
-                out.push(content.to_owned());
-            } else {
-                let mut end_trimmed = end_idx;
-                while end_trimmed > start_idx + 1 && lines[end_trimmed - 1].trim().is_empty() {
-                    end_trimmed -= 1;
-                }
-                out.extend(lines[..end_trimmed].iter().map(|line| (*line).to_owned()));
-                out.push(String::new());
-                out.push(content.to_owned());
-            }
-            if end_idx < lines.len() {
-                out.push(String::new());
-                out.extend(lines[end_idx..].iter().map(|line| (*line).to_owned()));
-            }
-            let mut joined = out.join("\n");
-            joined.push('\n');
-            return joined;
-        }
-        let mut out = self.0.trim_end().to_owned();
-        if !out.is_empty() {
-            out.push_str("\n\n");
-        }
-        out.push_str("## ");
-        out.push_str(section_name);
-        out.push_str("\n\n");
-        out.push_str(content);
-        out.push('\n');
-        out
+            out
+        })
     }
 }
 
@@ -227,7 +228,7 @@ mod tests {
 
     #[test]
     fn parses_outline_and_extracts_tags_and_summary() {
-        let outline = NoteOutline(SAMPLE).parse();
+        let outline = Vec::<HeadingSpan>::from(NoteOutline(SAMPLE));
         assert_eq!(outline.len(), 3);
         assert_eq!(outline[0].title, "Audio");
         assert_eq!(outline[0].level, 2);
@@ -238,7 +239,7 @@ mod tests {
         assert_eq!(outline[2].title, "Travel");
         assert_eq!(outline[2].line_start, 19);
 
-        let (tags, summary) = NoteOutline(SAMPLE).extract_tags_and_summary();
+        let (tags, summary) = <(Vec<String>, String)>::from(NoteOutline(SAMPLE));
         assert_eq!(tags, vec!["audio", "travel"]);
         assert_eq!(summary, "Personal buying guardrails.");
     }
@@ -246,31 +247,37 @@ mod tests {
     #[test]
     fn finds_section_and_applies_incremental_patches() {
         assert_eq!(
-            NotePatcher(SAMPLE).find_section_range("audio"),
+            SectionRangeFn::from(NotePatcher(SAMPLE))("audio"),
             Some((8, 18))
         );
         assert_eq!(
-            NotePatcher(SAMPLE).find_section_range("Travel"),
+            SectionRangeFn::from(NotePatcher(SAMPLE))("Travel"),
             Some((19, 21))
         );
-        assert_eq!(NotePatcher(SAMPLE).find_section_range("missing"), None);
+        assert_eq!(SectionRangeFn::from(NotePatcher(SAMPLE))("missing"), None);
 
-        let appended = NotePatcher(SAMPLE).apply(Some("Travel"), "Prefer morning flights.", false);
+        let appended = PatchApplyFn::from(NotePatcher(SAMPLE))(
+            Some("Travel"),
+            "Prefer morning flights.",
+            false,
+        );
         assert!(appended.contains("Carry-on only."));
         assert!(appended.contains("Prefer morning flights."));
 
-        let replaced = NotePatcher(SAMPLE).apply(Some("Travel"), "Direct flights only.", true);
+        let replaced =
+            PatchApplyFn::from(NotePatcher(SAMPLE))(Some("Travel"), "Direct flights only.", true);
         assert!(!replaced.contains("Carry-on only."));
         assert!(replaced.contains("Direct flights only."));
 
-        let created = NotePatcher(SAMPLE).apply(Some("Keyboards"), "Split ergonomic.", true);
+        let created =
+            PatchApplyFn::from(NotePatcher(SAMPLE))(Some("Keyboards"), "Split ergonomic.", true);
         assert!(created.contains("## Keyboards\n\nSplit ergonomic.\n"));
     }
 
     #[test]
     fn extracts_multiline_yaml_tags_and_deduplicates() {
         let note = "---\ntitle: \"Architecture\"\ntags:\n  - \"rust\"\n  - \"#bevy\"\n  - rust\n---\n\nDesign overview.\n";
-        let (tags, summary) = NoteOutline(note).extract_tags_and_summary();
+        let (tags, summary) = <(Vec<String>, String)>::from(NoteOutline(note));
         assert_eq!(tags, vec!["rust", "bevy"]);
         assert_eq!(summary, "Design overview.");
     }

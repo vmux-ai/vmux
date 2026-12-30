@@ -14,7 +14,7 @@ use crate::core::{
 
 use super::jobs::{
     CleanupJob, CleanupOutcome, Clock, Executing, Lease, MaterializeJob, MaterializeOutcome,
-    PendingSubmission, Queued, ReadJob, ReadOutcome, WriteJob, WriteOutcome,
+    PendingSubmission, Queued, QueuedBundle, ReadJob, ReadOutcome, WriteJob, WriteOutcome,
 };
 use super::{MaterializeCompleted, MaterializeRequest};
 
@@ -105,7 +105,7 @@ fn receive_reads(
         }
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
+            QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
             ReadJob {
                 directory,
                 request: request.clone(),
@@ -131,7 +131,7 @@ fn receive_cleanups(
         let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
+            QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
             CleanupJob {
                 directory,
                 request: request.clone(),
@@ -157,7 +157,7 @@ fn receive_writes(
         let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
+            QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
             WriteJob {
                 directory,
                 request: request.clone(),
@@ -183,7 +183,7 @@ fn receive_materializations(
         let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         clock.0 = clock.0.saturating_add(1);
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
+            QueuedBundle::from((ticket.clone(), directory.clone(), clock.0)),
             MaterializeJob {
                 directory,
                 request: request.clone(),
