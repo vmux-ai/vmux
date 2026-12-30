@@ -1,11 +1,15 @@
 use std::collections::HashMap;
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::system::RunSystemOnce;
 use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite, Source};
 use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
+use vmux_ecs::time::{Deadline, TimePlugin as EcsTimePlugin};
 use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobWake, Lane};
+use vmux_session::provider::ProviderPlugin;
 use vmux_test::{Driver, TempDir};
 
 use super::refresh::ArchiveRefreshOutcome;
@@ -19,11 +23,11 @@ fn archive_app() -> App {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            EcsTimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
         ),
-        vmux_session::provider::ProviderPlugin,
+        ProviderPlugin,
         ArchivePlugin,
     ));
     app
@@ -55,7 +59,7 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
         if !retried
             && app
                 .world_mut()
-                .query_filtered::<Entity, With<vmux_ecs::time::Deadline<ArchiveRetryDeadline>>>()
+                .query_filtered::<Entity, With<Deadline<ArchiveRetryDeadline>>>()
                 .iter(app.world())
                 .next()
                 .is_some()
@@ -72,7 +76,7 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
         if !completions.is_empty() {
             break;
         }
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     assert!(
         retried,
@@ -103,8 +107,8 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
 fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     let mut app = archive_app();
     let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
-    let (started_send, started) = std::sync::mpsc::channel();
-    let (release, released) = std::sync::mpsc::channel();
+    let (started_send, started) = mpsc::channel();
+    let (release, released) = mpsc::channel();
     let operation = app
         .world_mut()
         .spawn((
@@ -125,10 +129,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
         .id();
     app.world_mut()
         .run_system_once_with(
-            move |In((started_send, released)): In<(
-                std::sync::mpsc::Sender<()>,
-                std::sync::mpsc::Receiver<()>,
-            )>,
+            move |In((started_send, released)): In<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
                   runtime: Res<BlockingRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
@@ -177,7 +178,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
                 .resource_mut::<Messages<ProviderArchiveCompleted>>()
                 .drain(),
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(began.is_ok());
     assert!(held);
@@ -202,7 +203,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
 fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     let mut app = archive_app();
     let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();
-    let (release, released) = std::sync::mpsc::channel();
+    let (release, released) = mpsc::channel();
     let operation = app
         .world_mut()
         .spawn((
@@ -216,7 +217,7 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         .id();
     app.world_mut()
         .run_system_once_with(
-            move |In(released): In<std::sync::mpsc::Receiver<()>>,
+            move |In(released): In<mpsc::Receiver<()>>,
                   runtime: Res<BlockingRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
@@ -289,10 +290,10 @@ fn removing_the_storage_owner_acknowledges_active_archive_writes() {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
+                EcsTimePlugin,
                 vmux_job::JobsPlugin,
             ),
-            vmux_session::provider::ProviderPlugin,
+            ProviderPlugin,
             ArchivePlugin,
         ));
         let source = app.world_mut().spawn(SourceKind::Codex.bundle()).id();

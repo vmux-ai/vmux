@@ -7,7 +7,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
-use vmux_ecs::record::Record;
+use vmux_ecs::record::{Receipt, Record};
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
 use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
@@ -41,7 +41,7 @@ impl bevy_app::Plugin for SettlementJobsPlugin {
 pub(super) struct Acknowledge {
     pub(super) data: PathBuf,
     pub(super) origin: Origin,
-    pub(super) receipt: vmux_ecs::record::Receipt,
+    pub(super) receipt: Receipt,
 }
 
 #[derive(Component)]

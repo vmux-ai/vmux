@@ -9,7 +9,9 @@ use crate::storage::EntryKind;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeSet;
+use std::str;
 use std::task::Waker;
+use toml::map;
 use vmux_ecs::OperationTarget;
 
 pub(super) struct StructuredPlugin;
@@ -83,13 +85,13 @@ fn start_toml_merge(
             .map(|entry| entry.data.as_slice())
             .unwrap_or_default();
         let parsed = (
-            std::str::from_utf8(baseline_bytes)
+            str::from_utf8(baseline_bytes)
                 .ok()
                 .and_then(|s| toml::from_str::<toml::Value>(s).ok()),
-            std::str::from_utf8(&local_entry.data)
+            str::from_utf8(&local_entry.data)
                 .ok()
                 .and_then(|s| toml::from_str::<toml::Value>(s).ok()),
-            std::str::from_utf8(&remote_entry.data)
+            str::from_utf8(&remote_entry.data)
                 .ok()
                 .and_then(|s| toml::from_str::<toml::Value>(s).ok()),
         );
@@ -138,7 +140,7 @@ fn expand_toml_fields(
             (&field.local, &field.remote)
             && matches!(field.baseline, None | Some(toml::Value::Table(_)))
         {
-            let empty = toml::map::Map::new();
+            let empty = map::Map::new();
             let baseline = match &field.baseline {
                 Some(toml::Value::Table(table)) => table,
                 _ => &empty,
@@ -152,9 +154,7 @@ fn expand_toml_fields(
             if keys.is_empty() {
                 commands
                     .entity(entity)
-                    .insert(ResolvedToml(Some(
-                        toml::Value::Table(toml::map::Map::new()),
-                    )));
+                    .insert(ResolvedToml(Some(toml::Value::Table(map::Map::new()))));
             } else {
                 for key in keys {
                     commands.spawn((
@@ -192,7 +192,7 @@ fn assemble_toml_fields(
 ) {
     for (parent, owner_entry) in &parents {
         let mut ready = true;
-        let mut table = toml::map::Map::new();
+        let mut table = map::Map::new();
         let mut child_entities = Vec::new();
         for (child, link, key, resolved) in &children {
             if link.0 != parent {

@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
-use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliArgValues, CliFlag, CliInvocation, CliOutcome};
 use vmux_layout::space::Space;
 use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
@@ -23,7 +23,7 @@ use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::tty_session::{
     TtySessionLaunchOptions, TtySessionPlugin, TtySessionProfile, TtyTerminalModes,
 };
-use crate::world::{DesktopConfig, TuiRuntimePlugin};
+use crate::world::{DesktopConfig, TuiDetachRequest, TuiRuntimePlugin};
 
 pub struct TuiPlugin;
 
@@ -56,7 +56,7 @@ fn handle_interactive(
                 }
             },
         };
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+        let profile = CliArgValue::from((invocation, "profile"))
             .0
             .map(Profile::named)
             .unwrap_or_else(Profile::current);
@@ -65,13 +65,13 @@ fn handle_interactive(
         let mut explicit_theme = saved_theme.is_some();
         let mut theme = saved_theme.unwrap_or_default();
         let color = ColorSupported::from(()).0;
-        if vmux_ecs::cli::CliFlag::from((invocation, "list-themes")).0 {
+        if CliFlag::from((invocation, "list-themes")).0 {
             let output = Theme::new(theme, color).theme_list(theme);
             let _ = StdoutWritten::from(output.as_str());
             commands.entity(entity).insert(CliOutcome::default());
             continue;
         }
-        if let Some(name) = vmux_ecs::cli::CliArgValue::from((invocation, "theme")).0 {
+        if let Some(name) = CliArgValue::from((invocation, "theme")).0 {
             let Some(preset) = ThemePreset::parse(name) else {
                 commands
                     .entity(entity)
@@ -103,7 +103,7 @@ fn handle_interactive(
         let login_session = launch_options.login_session_flag || tui_env.login_session;
         if !login_session
             && tui_env.process_id.is_some()
-            && !vmux_ecs::cli::CliFlag::from((invocation, "inline")).0
+            && !CliFlag::from((invocation, "inline")).0
             && (TuiWindowRequest {
                 cwd: cwd.clone(),
                 theme: explicit_theme.then_some(theme),
@@ -147,7 +147,7 @@ fn handle_start(
         let result = match StartInitRequest::try_from(invocation) {
             Err(error) => CliOutcome(Err(error)),
             Ok(init) => {
-                let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+                let flag = |id: &str| CliFlag::from((invocation, id)).0;
                 if is_tui && !InteractiveTty::from(()).0 {
                     CliOutcome(Err(
                         "vmux tui start requires a terminal (TTY); use vmux start for non-interactive CLI mode"
@@ -187,7 +187,7 @@ fn handle_pages(
 
 impl From<&CliInvocation> for TtySessionLaunchOptions {
     fn from(invocation: &CliInvocation) -> Self {
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         Self {
             login_session_flag: flag("login-session"),
             no_mouse_flag: flag("no-mouse"),
@@ -218,8 +218,8 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
             .unwrap_or(raw_path)
             .to_string_lossy()
             .into_owned();
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let prompt_parts = vmux_ecs::cli::CliArgValues::from((invocation, "prompt")).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let prompt_parts = CliArgValues::from((invocation, "prompt")).0;
         let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
         Ok(Self {
             workspace,
@@ -227,7 +227,7 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
             model: value("model").map(str::to_string),
             mode: value("mode").map(str::to_string),
             resume: value("resume").map(str::to_string),
-            resume_latest: vmux_ecs::cli::CliFlag::from((invocation, "continue")).0,
+            resume_latest: CliFlag::from((invocation, "continue")).0,
             initial_prompt,
         })
     }
@@ -354,8 +354,7 @@ impl From<TuiSessionLaunch> for CliOutcome {
                     app.world_mut().write_message(WorkspaceSaveRequest { path });
                     app.update();
                 }
-                app.world_mut()
-                    .write_message(crate::world::TuiDetachRequest);
+                app.world_mut().write_message(TuiDetachRequest);
                 app.update();
                 drop(app);
                 return Self(outcome.map(|()| 0));

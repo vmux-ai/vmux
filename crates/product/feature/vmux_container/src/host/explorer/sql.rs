@@ -1,6 +1,8 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::page::HostedPage;
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_ecs::{
     Operation, OperationBundle, OperationState, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin,
     UiStateWrite,
@@ -23,9 +25,10 @@ pub(super) struct SqlExplorerPlugin;
 impl Plugin for SqlExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(crate::SqlExplorer::manifest()).hosted(
-                HostedPage::subtree(crate::SqlExplorer::url(), "SQL Explorer"),
-            ),
+            PageManifestPlugin::new(crate::SqlExplorer::manifest()).hosted(HostedPage::subtree(
+                crate::SqlExplorer::url(),
+                "SQL Explorer",
+            )),
         )
         .add_plugins(BlockingTaskPlugin::<SqlExplorerOutcome>::default())
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
@@ -191,7 +194,7 @@ fn poll_tasks(
     for (entity, pending, outcome, failed) in &mut tasks {
         commands.entity(entity).despawn();
         let result = match (outcome, failed) {
-            (Some(mut outcome), _) => std::mem::replace(&mut outcome.0, Err(String::new())),
+            (Some(mut outcome), _) => mem::replace(&mut outcome.0, Err(String::new())),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };

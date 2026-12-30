@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -6,6 +7,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use tokio::time;
 use vmux_api::control::{
     ControlHello, ControlReady, CredentialOffer, CredentialReply, CredentialWithdraw,
 };
@@ -53,12 +55,12 @@ impl Connection {
         timeout: Duration,
     ) -> Result<ServiceMessage, String> {
         self.runtime.block_on(async {
-            tokio::time::timeout(timeout, async {
+            time::timeout(timeout, async {
                 self.service.send(&message).await?;
                 self.service
                     .recv()
                     .await?
-                    .ok_or_else(|| std::io::Error::other("Control service disconnected"))
+                    .ok_or_else(|| io::Error::other("Control service disconnected"))
             })
             .await
             .map_err(|_| "Control exchange timed out".to_string())?
@@ -139,7 +141,7 @@ fn submit_connect(
                 let result = (|| -> Result<Arc<Connection>, String> {
                     let runtime = SingleWorkerRuntime::new().map_err(|error| error.to_string())?;
                     let service = runtime.block_on(async {
-                        tokio::time::timeout(
+                        time::timeout(
                             job.timeout,
                             ServiceConnection::connect_checked(
                                 &job.socket,

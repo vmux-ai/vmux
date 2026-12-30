@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
@@ -219,7 +221,7 @@ fn select(
 ) {
     let mut ordered: Vec<_> = pending.iter().collect();
     ordered.sort_by_key(|input| input.order.0);
-    let mut busy = std::collections::HashSet::new();
+    let mut busy = HashSet::new();
     for parent in &reserved {
         busy.insert(parent.parent());
     }

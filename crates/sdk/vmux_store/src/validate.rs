@@ -1,6 +1,7 @@
-use std::any::TypeId;
+use std::any::{TypeId, type_name};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::error::Error;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -120,7 +121,7 @@ impl fmt::Display for RestoreValidationError {
     }
 }
 
-impl std::error::Error for RestoreValidationError {}
+impl Error for RestoreValidationError {}
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoreValidator {
@@ -139,7 +140,7 @@ impl RestoreValidator {
             name,
             kind: RestoreValidatorKind::Unique,
             type_id: TypeId::of::<T>(),
-            type_name: std::any::type_name::<T>(),
+            type_name: type_name::<T>(),
         }
     }
 
@@ -148,7 +149,7 @@ impl RestoreValidator {
             name: "ownership graph",
             kind: RestoreValidatorKind::Ownership,
             type_id: TypeId::of::<R>(),
-            type_name: std::any::type_name::<R>(),
+            type_name: type_name::<R>(),
         }
     }
 }
@@ -351,7 +352,7 @@ impl<'a> RestoreEntity<'a> {
                 .map(Some)
                 .ok_or_else(|| RestoreValidationError::InvalidComponent {
                     entity: self.0.entity,
-                    type_name: std::any::type_name::<T>(),
+                    type_name: type_name::<T>(),
                 });
         }
         Ok(None)

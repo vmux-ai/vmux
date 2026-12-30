@@ -445,17 +445,20 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::thread;
     use std::time::{Duration, Instant};
     use vmux_ecs::OperationBundle;
     use vmux_ecs::cli::CliOutcome;
+    use vmux_ecs::time::TimePlugin;
 
     use crate::Settings;
+    use crate::package::testing::Permit;
     use crate::repository::Checkout;
     use crate::storage_runtime::jobs::Capture;
 
     #[test]
     fn deleting_a_cli_compile_owner_waits_for_its_native_worker_to_exit() {
-        let _permit = crate::package::testing::Permit::acquire();
+        let _permit = Permit::acquire();
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let worker = root.join("worker");
@@ -468,7 +471,7 @@ mod tests {
         let environment = crate::environment::Environment::current();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -524,7 +527,7 @@ mod tests {
         while !root.join("pid").exists() {
             app.update();
             assert!(Instant::now() < deadline, "compile worker did not start");
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         let pid: i32 = fs::read_to_string(root.join("pid"))
             .unwrap()
@@ -540,7 +543,7 @@ mod tests {
                 Instant::now() < deadline,
                 "compile cancellation did not drain"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         assert!(matches!(
             app.world().get::<CliOutcome>(context),
@@ -551,7 +554,7 @@ mod tests {
 
     #[test]
     fn wrong_release_binary_version_preserves_published_artifacts() {
-        let _permit = crate::package::testing::Permit::acquire();
+        let _permit = Permit::acquire();
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().canonicalize().unwrap();
         let target = root.join("target");
@@ -569,7 +572,7 @@ mod tests {
         fs::write(&archive, "previous release").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -610,7 +613,7 @@ mod tests {
                 Instant::now() < deadline,
                 "CLI package refusal did not finish"
             );
-            std::thread::park_timeout(Duration::from_millis(1));
+            thread::park_timeout(Duration::from_millis(1));
         }
         assert_eq!(fs::read_to_string(archive).unwrap(), "previous release");
     }

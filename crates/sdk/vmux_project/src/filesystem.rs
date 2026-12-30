@@ -1,12 +1,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::future::Future;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::task::Waker;
+use std::pin::Pin;
+use std::task::{Context, Poll, Waker};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::Commands as WorldCommands;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
+use ron::ser;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, OperationState};
 
@@ -114,9 +118,7 @@ impl FileStore<'_> {
             match ProjectStoreFile::try_from(self.0.join(".projects.ron").as_path()) {
                 Ok(source) => ron::from_str(&source.0)
                     .map_err(|error| Error::Unavailable(error.to_string()))?,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    StoredSnapshot::default()
-                }
+                Err(error) if error.kind() == ErrorKind::NotFound => StoredSnapshot::default(),
                 Err(error) => return Err(Error::Unavailable(error.to_string())),
             };
         if stored.version > 1 {
@@ -134,9 +136,7 @@ impl FileStore<'_> {
                 match ProjectStoreFile::try_from(self.0.join(".archive.ron").as_path()) {
                     Ok(source) => ron::from_str(&source.0)
                         .map_err(|error| Error::Unavailable(error.to_string()))?,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        LegacyArchive::default()
-                    }
+                    Err(error) if error.kind() == ErrorKind::NotFound => LegacyArchive::default(),
                     Err(error) => return Err(Error::Unavailable(error.to_string())),
                 };
             snapshot.archived.extend(archive.projects);
@@ -154,7 +154,7 @@ impl FileStore<'_> {
             version: 1,
         };
         let source =
-            ron::ser::to_string(&stored).map_err(|error| Error::Unavailable(error.to_string()))?;
+            ser::to_string(&stored).map_err(|error| Error::Unavailable(error.to_string()))?;
         vmux_path::AtomicFile::write(self.0.join(".projects.ron"), source.as_bytes())
             .map_err(|error| Error::Unavailable(error.to_string()))?;
         Ok(hidden)
@@ -182,10 +182,10 @@ struct FileWakePoller<'a>(Option<&'a FileWake>);
 
 impl FileWakePoller<'_> {
     fn poll_waker<T>(waker: &Waker, task: &mut Task<T>) -> Option<T> {
-        let mut context = std::task::Context::from_waker(waker);
-        match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
-            std::task::Poll::Ready(value) => Some(value),
-            std::task::Poll::Pending => None,
+        let mut context = Context::from_waker(waker);
+        match Future::poll(Pin::new(task), &mut context) {
+            Poll::Ready(value) => Some(value),
+            Poll::Pending => None,
         }
     }
 

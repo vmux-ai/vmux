@@ -1,8 +1,12 @@
-use bevy_ecs::prelude::With;
+use std::fs;
 use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{ExitStatus, Output};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
+use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource, With};
 use vmux_ecs::{EntityTarget, JobWake, OperationRetained, OperationState};
 use vmux_job::{BlockingRuntime, BlockingTaskSpawned};
 
@@ -13,7 +17,7 @@ use crate::storage::WriteSpec;
 
 #[derive(Resource, Clone)]
 struct ImportProcess {
-    root: std::path::PathBuf,
+    root: PathBuf,
 }
 
 #[derive(bevy_ecs::prelude::Component)]
@@ -50,28 +54,23 @@ fn intercept_process(
             entity,
             vmux_job::Lane::Short,
             move |_| {
-                std::fs::write(root.join("started"), "").unwrap();
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                fs::write(root.join("started"), "").unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
                 while root.join("hold").exists() {
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "import fixture was not released"
-                    );
-                    std::thread::sleep(std::time::Duration::from_millis(2));
+                    assert!(Instant::now() < deadline, "import fixture was not released");
+                    thread::sleep(Duration::from_millis(2));
                 }
                 if root.join("fail").exists() {
                     return crate::io::ExecuteOutcome(Err(
                         "fixture provider refused the scan".into()
                     ));
                 }
-                let stdout = std::fs::read(root.join("output.json")).unwrap();
-                crate::io::ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                    std::process::Output {
-                        status: std::process::ExitStatus::from_raw(0),
-                        stdout,
-                        stderr: Vec::new(),
-                    },
-                ))))
+                let stdout = fs::read(root.join("output.json")).unwrap();
+                crate::io::ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(Output {
+                    status: ExitStatus::from_raw(0),
+                    stdout,
+                    stderr: Vec::new(),
+                }))))
             },
         ))
         .0
@@ -113,10 +112,10 @@ impl ImportFixture {
     fn new(source: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::new(directory.path(), directory.path());
-        std::fs::create_dir_all(store.paths.root()).unwrap();
-        std::fs::write(store.paths.manifest_path(), source).unwrap();
-        std::fs::write(directory.path().join("hold"), "").unwrap();
-        std::fs::write(
+        fs::create_dir_all(store.paths.root()).unwrap();
+        fs::write(store.paths.manifest_path(), source).unwrap();
+        fs::write(directory.path().join("hold"), "").unwrap();
+        fs::write(
             directory.path().join("output.json"),
             br#"{"dependencies":{"alpha":{"version":"1"},"beta":{"version":"2"}}}"#,
         )
@@ -173,14 +172,11 @@ impl ImportFixture {
     }
 
     fn wait_started(&mut self) -> Entity {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !self.directory.path().join("started").exists() {
             self.app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "import provider did not start"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "import provider did not start");
+            thread::sleep(Duration::from_millis(2));
         }
         self.app
             .world()
@@ -190,12 +186,12 @@ impl ImportFixture {
     }
 
     fn drain(&mut self, scan: Entity) {
-        std::fs::remove_file(self.directory.path().join("hold")).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        fs::remove_file(self.directory.path().join("hold")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
         while self.app.world().get_entity(scan).is_ok() {
             self.app.update();
-            assert!(std::time::Instant::now() < deadline, "import did not drain");
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "import did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -316,7 +312,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
         );
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
             source,
             "{interruption}"
         );
@@ -372,15 +368,15 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
     for interruption in ["cancel", "requester", "provider", "store"] {
         let mut fixture = ImportFixture::new("(version: 1)\n");
         let scan = fixture.wait_started();
-        std::fs::remove_file(fixture.directory.path().join("hold")).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        fs::remove_file(fixture.directory.path().join("hold")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
         while fixture.app.world().get::<WriteSpec>(scan).is_none() {
             fixture.app.update();
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "import did not accept persistence"
             );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         assert!(fixture.store.execution.lease().is_none());
         match interruption {
@@ -412,10 +408,10 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
         while fixture.app.world().get_entity(scan).is_ok() {
             fixture.app.update();
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "accepted import write did not drain"
             );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         let saved = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
         assert!(
@@ -465,10 +461,10 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
     for failure in ["fail", "diagnostic"] {
         let mut fixture = ImportFixture::new(source);
         let scan = fixture.wait_started();
-        std::fs::write(fixture.directory.path().join(failure), "").unwrap();
+        fs::write(fixture.directory.path().join(failure), "").unwrap();
         fixture.drain(scan);
         assert_eq!(
-            std::fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
             source
         );
         assert!(
@@ -495,8 +491,8 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
 fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
     let mut fixture = ImportFixture::new("(version: 1)\n");
     let scan = fixture.wait_started();
-    std::fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
-    std::fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
+    fs::remove_file(fixture.store.paths.manifest_path()).unwrap();
+    fs::create_dir(fixture.store.paths.manifest_path()).unwrap();
     fixture.drain(scan);
     assert!(
         fixture

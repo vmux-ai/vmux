@@ -7,6 +7,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_job::process::BoundedProcess;
 use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
 };
@@ -86,12 +87,9 @@ fn submit_docker_list(
                         ][..],
                     )
                     .0;
-                    let output = vmux_job::process::BoundedProcess::run_output(
-                        command,
-                        Duration::from_secs(5),
-                        512 * 1024,
-                    )
-                    .map_err(|error| format!("docker unavailable: {error}"))?;
+                    let output =
+                        BoundedProcess::run_output(command, Duration::from_secs(5), 512 * 1024)
+                            .map_err(|error| format!("docker unavailable: {error}"))?;
                     if !output.status.success() {
                         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
                         return Err(if err.is_empty() {
@@ -152,24 +150,21 @@ fn submit_docker_logs(
             Lane::Process,
             move |_| {
                 let command = DockerCommand::from(&["logs", "--tail", "80", &container_id][..]).0;
-                let text = match vmux_job::process::BoundedProcess::run_output(
-                    command,
-                    Duration::from_secs(5),
-                    512 * 1024,
-                ) {
-                    Ok(out) => {
-                        let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
-                        let stderr = String::from_utf8_lossy(&out.stderr);
-                        if !stderr.trim().is_empty() {
-                            if !combined.is_empty() {
-                                combined.push('\n');
+                let text =
+                    match BoundedProcess::run_output(command, Duration::from_secs(5), 512 * 1024) {
+                        Ok(out) => {
+                            let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
+                            let stderr = String::from_utf8_lossy(&out.stderr);
+                            if !stderr.trim().is_empty() {
+                                if !combined.is_empty() {
+                                    combined.push('\n');
+                                }
+                                combined.push_str(&stderr);
                             }
-                            combined.push_str(&stderr);
+                            combined
                         }
-                        combined
-                    }
-                    Err(error) => format!("failed to read logs: {error}"),
-                };
+                        Err(error) => format!("failed to read logs: {error}"),
+                    };
                 DockerLogsOutcome(text)
             },
         ))

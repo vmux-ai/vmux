@@ -1,8 +1,16 @@
+use std::fs;
+use std::future::Future;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
+use std::task::{Context, Poll, Wake};
+use std::thread;
+use std::time::{Duration, Instant};
 use vmux_ecs::time::TimePlugin;
 
 use bevy_ecs::system::SystemState;
@@ -31,7 +39,7 @@ impl WakeCounter {
     }
 }
 
-impl std::task::Wake for WakeCounter {
+impl Wake for WakeCounter {
     fn wake(self: Arc<Self>) {
         self.0.fetch_add(1, Ordering::SeqCst);
     }
@@ -55,19 +63,16 @@ impl Signal {
     }
 }
 
-impl std::future::Future for Signal {
+impl Future for Signal {
     type Output = ();
 
-    fn poll(
-        self: std::pin::Pin<&mut Self>,
-        context: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<()> {
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
         let mut waker = self.waker.lock().unwrap();
         if self.released.load(Ordering::Acquire) {
-            return std::task::Poll::Ready(());
+            return Poll::Ready(());
         }
         *waker = Some(context.waker().clone());
-        std::task::Poll::Pending
+        Poll::Pending
     }
 }
 
@@ -85,10 +90,10 @@ fn pending_io_completion_wakes_the_registered_host_after_publication() {
     assert!(FileWakePoller::poll_with(&wake, &mut task).is_none());
     let before = counter.0.load(Ordering::SeqCst);
     signal.release();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while counter.0.load(Ordering::SeqCst) <= before {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     assert!(task.is_finished());
     assert!(FileWakePoller::poll_with(&wake, &mut task).is_some());
@@ -121,10 +126,10 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
         },
     );
     let task = IoTaskPool::get().spawn(async move { Ok(snapshot) });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while !task.is_finished() {
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     app.world_mut().spawn((
         Cwd(directory.clone()),
@@ -147,7 +152,7 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
         archived: true,
     });
     app.update();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let finished = app
             .world_mut()
@@ -159,8 +164,8 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
         if finished {
             break;
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     app.update();
     assert!(app.world().get::<crate::Archived>(project).is_some());
@@ -177,7 +182,7 @@ fn completed_io_commits_on_the_frame_awakened_by_the_worker() {
 fn canceled_queued_write_never_reaches_disk_and_releases_the_root() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("repo");
-    std::fs::create_dir_all(&directory).unwrap();
+    fs::create_dir_all(&directory).unwrap();
     let mut store = Store::at(root.path());
     store.save("stable", 0, "Before", &directory);
     let signal = Signal::default();
@@ -225,7 +230,7 @@ fn canceled_queued_write_never_reaches_disk_and_releases_the_root() {
     assert!(counter.0.load(Ordering::SeqCst) > 0);
     signal.release();
     assert!(completed[0].result.is_err());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         store.app.update();
         let active = store
@@ -237,8 +242,8 @@ fn canceled_queued_write_never_reaches_disk_and_releases_the_root() {
         if active == 0 {
             break;
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     assert_eq!(
         FileStore(&store.root).read().unwrap().projects["stable"].name,
@@ -257,7 +262,7 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
     for removed in [false, true] {
         let root = tempfile::tempdir().unwrap();
         let directory = root.path().join("repo");
-        std::fs::create_dir_all(&directory).unwrap();
+        fs::create_dir_all(&directory).unwrap();
         let mut store = Store::at(root.path());
         store.save("stable", 0, "Before", &directory);
         store.queue("stable", 1, "Started", &directory);
@@ -274,7 +279,7 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
             .query_filtered::<Entity, With<WriteTask>>()
             .single(store.app.world())
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         while !store
             .app
             .world()
@@ -283,8 +288,8 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
             .task
             .is_finished()
         {
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
         }
         let result = future::block_on(
             &mut store
@@ -344,7 +349,7 @@ fn ended_or_removed_operation_reconciles_started_atomic_io_before_the_next_write
 fn a_replacement_root_waits_for_accepted_io_before_restoring_the_same_directory() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("repo");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
     let mut store = Store::at(root.path());
     let released = Signal::default();
     let gate = released.clone();
@@ -378,19 +383,19 @@ fn a_replacement_root_waits_for_accepted_io_before_restoring_the_same_directory(
         .spawn((Cwd(store.root.clone()), WriteTask { ticket, task }));
     store.app.world_mut().despawn(store.owner);
     let replacement = store.app.world_mut().spawn(Root(store.root.clone())).id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(150);
-    while std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_millis(150);
+    while Instant::now() < deadline {
         store.app.update();
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let waited = store.app.world().get::<Ready>(replacement).is_none();
     released.release();
     assert!(waited);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while store.app.world().get::<Ready>(replacement).is_none() {
         store.app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     assert_eq!(store.snapshot().projects["accepted"].name, "Accepted IO");
     assert_eq!(
@@ -405,14 +410,14 @@ fn filesystem_aliases_cannot_create_a_second_owner_for_the_same_store() {
     let root = tempfile::tempdir().unwrap();
     let links = tempfile::tempdir().unwrap();
     let alias = links.path().join("alias");
-    std::os::unix::fs::symlink(root.path(), &alias).unwrap();
+    symlink(root.path(), &alias).unwrap();
     let mut store = Store::at(root.path());
     let owner = store.app.world_mut().spawn(Root(alias.clone())).id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while store.app.world().get::<LoadError>(owner).is_none() {
         store.app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     store.app.world_mut().spawn(PendingProjectArchive {
         root: alias.clone(),
@@ -429,7 +434,7 @@ fn legacy_archive_migrates_once_and_unarchive_survives_restart() {
     let root = tempfile::tempdir().unwrap();
     let url = "vmux://projects/discovered";
     let legacy = format!("(projects:[{url:?}])");
-    std::fs::write(root.path().join(".archive.ron"), &legacy).unwrap();
+    fs::write(root.path().join(".archive.ron"), &legacy).unwrap();
     let mut store = Store::at(root.path());
     assert!(store.snapshot().archived.contains(url));
     store.app.world_mut().spawn(PendingProjectArchive {
@@ -442,7 +447,7 @@ fn legacy_archive_migrates_once_and_unarchive_survives_restart() {
     let mut restored = Store::at(root.path());
     assert!(!restored.snapshot().archived.contains(url));
     assert_eq!(
-        std::fs::read_to_string(root.path().join(".archive.ron")).unwrap(),
+        fs::read_to_string(root.path().join(".archive.ron")).unwrap(),
         legacy
     );
 }
@@ -456,11 +461,11 @@ impl Store {
             crate::ProjectPlugin,
             FilesystemPlugin,
         ));
-        std::fs::create_dir_all(root).unwrap();
+        fs::create_dir_all(root).unwrap();
         let root = root.canonicalize().unwrap();
         let owner = app.world_mut().spawn(Root(root.clone())).id();
         let mut store = Self { app, root, owner };
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             store.app.update();
             if store.app.world().get::<Ready>(owner).is_some()
@@ -468,11 +473,8 @@ impl Store {
             {
                 return store;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "registrations did not load"
-            );
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "registrations did not load");
+            thread::yield_now();
         }
     }
 
@@ -496,7 +498,7 @@ impl Store {
 
     fn complete(&mut self, count: usize) -> Vec<WriteCompleted> {
         let mut results = Vec::new();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
             results.extend(
@@ -508,11 +510,8 @@ impl Store {
             if results.len() == count {
                 return results;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "writes did not complete"
-            );
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "writes did not complete");
+            thread::yield_now();
         }
     }
 
@@ -549,7 +548,7 @@ impl Store {
 fn existing_folders_require_explicit_project_registration() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("folder-name");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
     let mut store = Store::at(root.path());
     assert!(store.snapshot().projects.is_empty());
     store.save("vmux://projects/identity", 0, "Logical project", &directory);
@@ -560,14 +559,14 @@ fn existing_folders_require_explicit_project_registration() {
 fn existing_ron_registrations_restore_into_project_components() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("repo");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
     let url = "vmux://projects/stable";
     let remote = "https://github.com/example/repo.git";
     let source = format!(
         "(projects:{{{url:?}:(name:\"Legacy\",directory:{:?},repository:Some({remote:?}),revision:7)}},hidden:[\"vmux://projects/removed\"])",
         directory.canonicalize().unwrap().to_str().unwrap(),
     );
-    std::fs::write(root.path().join(".projects.ron"), source).unwrap();
+    fs::write(root.path().join(".projects.ron"), source).unwrap();
     let mut store = Store::at(root.path());
     let entity = store.entity(url);
     assert_eq!(
@@ -586,8 +585,8 @@ fn writes_and_queries_stay_with_their_own_projects_root() {
     let second = tempfile::tempdir().unwrap();
     let first_project = first.path().join("repo");
     let second_project = second.path().join("repo");
-    std::fs::create_dir_all(first_project.join(".git")).unwrap();
-    std::fs::create_dir_all(second_project.join(".git")).unwrap();
+    fs::create_dir_all(first_project.join(".git")).unwrap();
+    fs::create_dir_all(second_project.join(".git")).unwrap();
     let mut store = Store::at(first.path());
     let second_root = second.path().canonicalize().unwrap();
     store.app.world_mut().spawn(Root(second_root.clone()));
@@ -633,9 +632,9 @@ fn source_edits_preserve_the_entity_and_restore_after_restart() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().join("first");
     let second = root.path().join("second");
-    std::fs::create_dir_all(first.join(".git")).unwrap();
-    std::fs::create_dir_all(second.join(".git")).unwrap();
-    std::fs::write(first.join("work.txt"), "keep").unwrap();
+    fs::create_dir_all(first.join(".git")).unwrap();
+    fs::create_dir_all(second.join(".git")).unwrap();
+    fs::write(first.join("work.txt"), "keep").unwrap();
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "First", &first);
@@ -659,10 +658,7 @@ fn source_edits_preserve_the_entity_and_restore_after_restart() {
     assert_eq!(got_dir.unwrap().0, Some(dir.clone()));
     let got_url = restored.query(|r, root| UrlLookup::from((r, root, dir.join("src").as_path())));
     assert_eq!(got_url.0, Some(url.into()));
-    assert_eq!(
-        std::fs::read_to_string(first.join("work.txt")).unwrap(),
-        "keep"
-    );
+    assert_eq!(fs::read_to_string(first.join("work.txt")).unwrap(), "keep");
 }
 
 #[test]
@@ -670,8 +666,8 @@ fn concurrent_writes_reject_stale_edits_and_keep_independent_projects() {
     let root = tempfile::tempdir().unwrap();
     let first = root.path().join("first");
     let second = root.path().join("second");
-    std::fs::create_dir_all(first.join(".git")).unwrap();
-    std::fs::create_dir_all(second.join(".git")).unwrap();
+    fs::create_dir_all(first.join(".git")).unwrap();
+    fs::create_dir_all(second.join(".git")).unwrap();
     let url = "vmux://projects/first";
     let mut store = Store::at(root.path());
     store.save(url, 0, "First", &first);
@@ -699,7 +695,7 @@ fn concurrent_writes_reject_stale_edits_and_keep_independent_projects() {
 fn an_accepted_edit_preserves_the_canonical_project_identity_before_commit() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("repo");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Original", &directory);
@@ -733,12 +729,12 @@ fn ambiguous_canonical_project_identity_refuses_mutation_before_io() {
     let root = tempfile::tempdir().unwrap();
     let directory = root.path().join("repo");
     let other = root.path().join("other");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
-    std::fs::create_dir_all(other.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(other.join(".git")).unwrap();
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Original", &directory);
-    let source = std::fs::read(store.root.join(".projects.ron")).unwrap();
+    let source = fs::read(store.root.join(".projects.ron")).unwrap();
     store.app.world_mut().spawn((
         crate::Project,
         Registered,
@@ -752,24 +748,21 @@ fn ambiguous_canonical_project_identity_refuses_mutation_before_io() {
     store.queue(url, 1, "Rejected", &directory);
 
     assert_eq!(store.complete(1)[0].result, Err(Error::Duplicate));
-    assert_eq!(
-        std::fs::read(store.root.join(".projects.ron")).unwrap(),
-        source
-    );
+    assert_eq!(fs::read(store.root.join(".projects.ron")).unwrap(), source);
 }
 
 #[test]
 fn failed_persistence_keeps_the_committed_entity() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("repo");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
     let url = "vmux://projects/repo";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Original", &project);
     let file = store.root.join(".projects.ron");
-    let source = std::fs::read_to_string(&file).unwrap();
-    std::fs::remove_file(&file).unwrap();
-    std::fs::create_dir(&file).unwrap();
+    let source = fs::read_to_string(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
     store.queue(url, 1, "Rejected", &project);
     assert!(store.complete(1)[0].result.is_err());
     let entity = store.entity(url);
@@ -778,8 +771,8 @@ fn failed_persistence_keeps_the_committed_entity() {
         "Original"
     );
     assert_eq!(store.app.world().get::<Revision>(entity).unwrap().0, 1);
-    std::fs::remove_dir(&file).unwrap();
-    std::fs::write(&file, source).unwrap();
+    fs::remove_dir(&file).unwrap();
+    fs::write(&file, source).unwrap();
     assert_eq!(
         FileStore(&store.root).read().unwrap().projects[url].name,
         "Original"
@@ -790,8 +783,8 @@ fn failed_persistence_keeps_the_committed_entity() {
 fn removal_restores_hidden_urls_without_deleting_checkout_files() {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("repo");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
-    std::fs::write(project.join("work.txt"), "keep").unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::write(project.join("work.txt"), "keep").unwrap();
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Project", &project);
@@ -811,7 +804,7 @@ fn removal_restores_hidden_urls_without_deleting_checkout_files() {
         );
     }
     assert_eq!(
-        std::fs::read_to_string(project.join("work.txt")).unwrap(),
+        fs::read_to_string(project.join("work.txt")).unwrap(),
         "keep"
     );
 }
@@ -823,11 +816,11 @@ fn removal_hides_relative_aliases_and_preserves_registered_alias_identities() {
     let project = root.path().join("repo");
     let other = root.path().join("other");
     let imports = root.path().join("imported");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
-    std::fs::create_dir_all(other.join(".git")).unwrap();
-    std::fs::create_dir_all(&imports).unwrap();
-    std::os::unix::fs::symlink("../repo", imports.join("relative")).unwrap();
-    std::os::unix::fs::symlink("../repo", imports.join("registered")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(other.join(".git")).unwrap();
+    fs::create_dir_all(&imports).unwrap();
+    symlink("../repo", imports.join("relative")).unwrap();
+    symlink("../repo", imports.join("registered")).unwrap();
     let url = "vmux://projects/stable";
     let retained = "vmux://projects/imported/registered";
     let mut store = Store::at(root.path());
@@ -864,22 +857,22 @@ fn a_sole_symlink_root_preserves_alias_hides_after_removal() {
     let links = tempfile::tempdir().unwrap();
     let project = root.path().join("repo");
     let imports = root.path().join("imported");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
-    std::fs::create_dir_all(&imports).unwrap();
-    std::os::unix::fs::symlink("../repo", imports.join("alias")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(&imports).unwrap();
+    symlink("../repo", imports.join("alias")).unwrap();
     let url = "vmux://projects/stable";
     let mut store = Store::at(root.path());
     store.save(url, 0, "Project", &project);
     let alias = links.path().join("root");
-    std::os::unix::fs::symlink(root.path(), &alias).unwrap();
+    symlink(root.path(), &alias).unwrap();
     store.app.world_mut().despawn(store.owner);
     store.root = alias.clone();
     store.owner = store.app.world_mut().spawn(Root(alias)).id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while store.app.world().get::<Ready>(store.owner).is_none() {
         store.app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     store.app.world_mut().spawn(PendingProjectRemoval {
         root: store.root.clone(),
@@ -982,9 +975,9 @@ fn alias_read_failure_retains_committed_state_and_never_dispatches_a_write() {
 fn corrupt_registrations_are_reported_without_overwriting_them() {
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join(".projects.ron");
-    std::fs::write(&file, "invalid").unwrap();
+    fs::write(&file, "invalid").unwrap();
     let store = Store::at(root.path());
     assert!(store.app.world().get::<LoadError>(store.owner).is_some());
     assert!(store.app.world().get::<Ready>(store.owner).is_none());
-    assert_eq!(std::fs::read_to_string(file).unwrap(), "invalid");
+    assert_eq!(fs::read_to_string(file).unwrap(), "invalid");
 }

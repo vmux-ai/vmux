@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::Duration;
 
 use crate::AcpAgentConfig;
@@ -113,7 +114,7 @@ impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgent
         if has_remote_llm_env {
             return Self(false);
         }
-        let command = std::path::Path::new(&config.command)
+        let command = Path::new(&config.command)
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(config.command.as_str())

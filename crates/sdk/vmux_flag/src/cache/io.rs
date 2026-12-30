@@ -1,6 +1,8 @@
 use std::fs::File;
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+#[cfg(all(test, feature = "http"))]
+use std::sync::MutexGuard;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -73,7 +75,7 @@ pub(super) struct Writer {
 
 impl Writer {
     #[cfg(all(test, feature = "http"))]
-    pub(super) fn pause(&self) -> std::sync::MutexGuard<'_, File> {
+    pub(super) fn pause(&self) -> MutexGuard<'_, File> {
         self.lock.lock().unwrap()
     }
 
@@ -132,17 +134,17 @@ fn submit_open(
             entity,
             Lane::Short,
             move |_| {
-                let result = (|| -> std::io::Result<Opened> {
+                let result = (|| -> io::Result<Opened> {
                     let parent = path
                         .parent()
-                        .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
+                        .ok_or_else(|| io::Error::other("feature cache needs a parent"))?;
                     let lock = FileLock::open_regular(path.with_extension("lock"))?;
                     FileLock::try_lock_exclusive(&lock)
-                        .map_err(|error| std::io::Error::other(error.to_string()))?;
+                        .map_err(|error| io::Error::other(error.to_string()))?;
                     let stem = path
                         .file_stem()
                         .and_then(|name| name.to_str())
-                        .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
+                        .ok_or_else(|| io::Error::other("feature cache needs a file name"))?;
                     let prefix = format!("{stem}.");
                     let mut removed = false;
                     for entry in DirectoryEntries::try_from(parent)?.0 {
@@ -260,45 +262,47 @@ fn submit_write(
             move |_| {
                 let mut stage = Stage::NotInstalled;
                 let mut created = false;
-                let result =
-                    (|| -> std::io::Result<()> {
-                        if job.bytes.len() > 16 * 1024 * 1024 {
-                            return Err(std::io::Error::other("feature cache exceeds 16 MiB"));
-                        }
-                        let _owner = job.writer.lock.lock().map_err(|_| {
-                            std::io::Error::other("feature writer lock is poisoned")
-                        })?;
-                        let temporary = job.writer.temporary(job.operation);
-                        let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
-                        created = true;
-                        file.write_all(&job.bytes)?;
-                        file.sync_all()?;
-                        drop(file);
-                        if job
-                            .permit
-                            .as_ref()
-                            .is_some_and(|permit| !permit.load(Ordering::Acquire))
-                        {
-                            return Err(std::io::Error::other(
-                                "feature cache transaction was canceled",
-                            ));
-                        }
-                        #[cfg(test)]
-                        if job.fail_before_replacement {
-                            return Err(std::io::Error::other("injected pre-replacement failure"));
-                        }
-                        EntryRenamed::try_from((temporary.as_path(), job.writer.path.as_path()))?;
-                        stage = Stage::Replaced;
-                        #[cfg(test)]
-                        if job.fail_directory_sync {
-                            return Err(std::io::Error::other("injected directory sync failure"));
-                        }
-                        BoundedFile::sync_directory(job.writer.path.parent().ok_or_else(
-                            || std::io::Error::other("feature cache needs a parent"),
-                        )?)?;
-                        stage = Stage::Durable;
-                        Ok(())
-                    })();
+                let result = (|| -> io::Result<()> {
+                    if job.bytes.len() > 16 * 1024 * 1024 {
+                        return Err(io::Error::other("feature cache exceeds 16 MiB"));
+                    }
+                    let _owner = job
+                        .writer
+                        .lock
+                        .lock()
+                        .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
+                    let temporary = job.writer.temporary(job.operation);
+                    let mut file = CreatedNewFile::try_from(temporary.as_path())?.0;
+                    created = true;
+                    file.write_all(&job.bytes)?;
+                    file.sync_all()?;
+                    drop(file);
+                    if job
+                        .permit
+                        .as_ref()
+                        .is_some_and(|permit| !permit.load(Ordering::Acquire))
+                    {
+                        return Err(io::Error::other("feature cache transaction was canceled"));
+                    }
+                    #[cfg(test)]
+                    if job.fail_before_replacement {
+                        return Err(io::Error::other("injected pre-replacement failure"));
+                    }
+                    EntryRenamed::try_from((temporary.as_path(), job.writer.path.as_path()))?;
+                    stage = Stage::Replaced;
+                    #[cfg(test)]
+                    if job.fail_directory_sync {
+                        return Err(io::Error::other("injected directory sync failure"));
+                    }
+                    BoundedFile::sync_directory(
+                        job.writer
+                            .path
+                            .parent()
+                            .ok_or_else(|| io::Error::other("feature cache needs a parent"))?,
+                    )?;
+                    stage = Stage::Durable;
+                    Ok(())
+                })();
                 WriteOutcome(Some(Written {
                     stage,
                     temporary: if created && stage == Stage::NotInstalled {
@@ -366,14 +370,15 @@ fn submit_confirm(
             entity,
             Lane::Short,
             move |_| {
-                let result = (|| -> std::io::Result<()> {
-                    let _owner =
-                        job.writer.lock.lock().map_err(|_| {
-                            std::io::Error::other("feature writer lock is poisoned")
-                        })?;
+                let result = (|| -> io::Result<()> {
+                    let _owner = job
+                        .writer
+                        .lock
+                        .lock()
+                        .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
                     let bytes = BoundedFile::read_regular(&job.writer.path, 16 * 1024 * 1024)?;
                     if <[u8; 32]>::from(Sha256::digest(&bytes)) != job.fingerprint {
-                        return Err(std::io::Error::other(
+                        return Err(io::Error::other(
                             "feature cache differs from its uncertain transaction",
                         ));
                     }
@@ -440,17 +445,18 @@ fn submit_cleanup(
             entity,
             Lane::Short,
             move |_| {
-                let result = (|| -> std::io::Result<()> {
-                    let _owner =
-                        job.writer.lock.lock().map_err(|_| {
-                            std::io::Error::other("feature writer lock is poisoned")
-                        })?;
+                let result = (|| -> io::Result<()> {
+                    let _owner = job
+                        .writer
+                        .lock
+                        .lock()
+                        .map_err(|_| io::Error::other("feature writer lock is poisoned"))?;
                     let temporary = job.writer.temporary(job.operation);
                     match FileRemoved::try_from(temporary.as_path()) {
                         Ok(_) => BoundedFile::sync_directory(
                             job.writer.path.parent().unwrap_or(Path::new(".")),
                         ),
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
                         Err(error) => Err(error),
                     }
                 })()
@@ -470,6 +476,8 @@ fn submit_cleanup(
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::fs;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use vmux_ecs::OperationBundle;
@@ -490,7 +498,7 @@ pub(super) mod tests {
                 return outcome;
             }
             assert!(Instant::now() < until, "cache IO task did not finish");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -506,7 +514,7 @@ pub(super) mod tests {
             .join(format!("other.{}.tmp", Uuid::new_v4()));
         let malformed = directory.path().join("flags.unrecognized.tmp");
         for file in [&orphan, &unrelated, &malformed] {
-            std::fs::write(file, b"preserved input").unwrap()
+            fs::write(file, b"preserved input").unwrap()
         }
         let opened = run_blocking::<_, OpenOutcome>(Open { path })
             .0
@@ -514,15 +522,15 @@ pub(super) mod tests {
             .unwrap();
         assert!(opened.bytes.is_none());
         assert!(!orphan.exists());
-        assert_eq!(std::fs::read(unrelated).unwrap(), b"preserved input");
-        assert_eq!(std::fs::read(malformed).unwrap(), b"preserved input");
+        assert_eq!(fs::read(unrelated).unwrap(), b"preserved input");
+        assert_eq!(fs::read(malformed).unwrap(), b"preserved input");
     }
 
     #[test]
     fn uncertain_replacement_requires_confirmation_of_the_same_candidate() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cache.json");
-        std::fs::write(&path, b"previous").unwrap();
+        fs::write(&path, b"previous").unwrap();
         let opened = run_blocking::<_, OpenOutcome>(Open { path: path.clone() })
             .0
             .unwrap()
@@ -541,7 +549,7 @@ pub(super) mod tests {
         .unwrap();
         assert_eq!(result.stage, Stage::Replaced);
         assert!(result.error.is_some());
-        assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
+        assert_eq!(fs::read(&path).unwrap(), &*candidate);
         assert!(
             run_blocking::<_, ConfirmOutcome>(Confirm {
                 writer: opened.writer.clone(),
@@ -558,7 +566,7 @@ pub(super) mod tests {
         .0
         .unwrap()
         .unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
+        assert_eq!(fs::read(&path).unwrap(), &*candidate);
         assert!(!opened.writer.temporary(operation).exists());
     }
 
@@ -566,7 +574,7 @@ pub(super) mod tests {
     fn pre_replacement_failure_preserves_current_bytes_and_owned_cleanup_allows_retry() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cache.json");
-        std::fs::write(&path, b"previous").unwrap();
+        fs::write(&path, b"previous").unwrap();
         let opened = run_blocking::<_, OpenOutcome>(Open { path: path.clone() })
             .0
             .unwrap()
@@ -584,7 +592,7 @@ pub(super) mod tests {
         .0
         .unwrap();
         assert_eq!(result.stage, Stage::NotInstalled);
-        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert_eq!(fs::read(&path).unwrap(), b"previous");
         assert_eq!(
             result.temporary.as_ref(),
             Some(&opened.writer.temporary(operation))
@@ -608,6 +616,6 @@ pub(super) mod tests {
         .0
         .unwrap();
         assert_eq!(retried.stage, Stage::Durable);
-        assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
+        assert_eq!(fs::read(&path).unwrap(), &*candidate);
     }
 }

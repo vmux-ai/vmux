@@ -4,9 +4,13 @@ use super::repository::*;
 use super::snapshot::*;
 use super::status::*;
 use super::*;
+use bevy_tasks::futures_lite::future::block_on;
 use std::collections::BTreeMap;
+use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
 use std::time::Duration;
 use vmux_test::TempDir;
 use zeroize::Zeroizing;
@@ -215,8 +219,8 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
         wrapped_key: vec![1, 2, 3],
     };
     let directory = repository.path().join(RECOVERY_DIR);
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(
         directory.join(RECOVERY_FILE),
         ron::to_string(&envelope).unwrap(),
     )
@@ -337,16 +341,15 @@ fn github_auth_can_be_canceled() {
         "-c",
         "printf 'One-time code (ABCD-1234) copied to clipboard\\n' >&2; exec sleep 10",
     ]);
-    let canceled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let canceled = Arc::new(AtomicBool::new(false));
     let cancel = canceled.clone();
-    let canceler = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(100));
-        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    let canceler = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        cancel.store(true, Ordering::Relaxed);
     });
 
-    let result = GitHubAuthProcess::new(command).run(&mut |_| {}, &|| {
-        canceled.load(std::sync::atomic::Ordering::Relaxed)
-    });
+    let result =
+        GitHubAuthProcess::new(command).run(&mut |_| {}, &|| canceled.load(Ordering::Relaxed));
     canceler.join().unwrap();
 
     assert_eq!(result, Err("GitHub authorization canceled".to_string()));
@@ -379,7 +382,7 @@ fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
 
     release.wait();
     for blocker in blockers {
-        bevy_tasks::futures_lite::future::block_on(blocker);
+        block_on(blocker);
     }
 
     assert_eq!(result, Ok(()));

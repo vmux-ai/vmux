@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -68,7 +69,7 @@ fn submit_exists(
                 } else {
                     match EntryMetadata::try_from(path.as_path()) {
                         Ok(EntryMetadata(metadata)) => Ok(FileExists(metadata.is_file())),
-                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
                             Ok(FileExists(false))
                         }
                         Err(error) => Err(error.to_string()),

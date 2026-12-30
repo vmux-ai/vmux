@@ -12,6 +12,7 @@ use bevy_tasks::{IoTaskPool, Task};
 use provision::AttachmentProvisionPlugin;
 use session::AttachmentSessionPlugin;
 use std::collections::VecDeque;
+use std::env;
 use std::path::PathBuf;
 use std::process::Output;
 use std::task::Waker;
@@ -200,7 +201,7 @@ fn initialize(mut commands: Commands) {
     commands.spawn((
         Name::new("Simulator native paths"),
         NativePaths {
-            executable: std::env::current_exe().ok(),
+            executable: env::current_exe().ok(),
             xcrun: PathBuf::from("xcrun"),
             axe: None,
         },

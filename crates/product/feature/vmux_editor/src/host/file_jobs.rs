@@ -288,6 +288,9 @@ fn submit_bytes(
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -308,7 +311,7 @@ mod tests {
                 return outcome.0;
             }
             assert!(Instant::now() < deadline, "bytes job did not finish");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -322,14 +325,14 @@ mod tests {
         ));
         let dir = vmux_test::TempDir::new("vmux-ed-file-jobs").unwrap();
         let fifo = dir.join("pipe");
-        let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
         let err = run_bytes(&mut app, fifo, 1024).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 
         let target = dir.write_file("target.txt", b"ok").unwrap();
         let link = dir.join("link.txt");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
+        symlink(&target, &link).unwrap();
         assert_eq!(run_bytes(&mut app, link, 1024).unwrap(), b"ok");
     }
 }

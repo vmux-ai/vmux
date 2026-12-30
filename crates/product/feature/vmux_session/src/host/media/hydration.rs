@@ -1,7 +1,11 @@
+use std::collections::{HashMap, HashSet};
+use std::iter;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::media::MediaKind;
+use vmux_api::prompt_media::PromptMediaPaths;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
@@ -43,7 +47,7 @@ pub(super) struct ChatAttachmentOutcome(pub(super) AttachmentResult);
 #[derive(Default)]
 pub(super) struct AttachmentResult {
     pub(super) attachments: Vec<ChatAttachment>,
-    pub(super) videos: std::collections::HashMap<String, VideoSource>,
+    pub(super) videos: HashMap<String, VideoSource>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,10 +81,9 @@ fn spawn_attachment_task(
         .map(|path| path.to_string_lossy().into_owned())
         .collect();
     let needs_video = matches!(delivery, ChatAttachmentDelivery::Hydrated)
-        && paths.iter().any(|path| {
-            vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
-                == Some(vmux_api::media::MediaKind::Video)
-        });
+        && paths
+            .iter()
+            .any(|path| MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video));
     let video_server = if needs_video && let Ok(mut video_server) = video_servers.single_mut() {
         if video_server.state.is_none() {
             match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(VideoServerStart(
@@ -166,8 +169,7 @@ fn submit_attachments(
                 let mut result = AttachmentResult::default();
                 for path in paths {
                     if matches!(delivery, ChatAttachmentDelivery::Hydrated)
-                        && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
-                            == Some(vmux_api::media::MediaKind::Video)
+                        && MediaKind::from_path(&path.to_string_lossy()) == Some(MediaKind::Video)
                     {
                         let local = VideoSource::path(&path.to_string_lossy());
                         let Some(mut attachment) = read_attachment(&local) else {
@@ -230,7 +232,7 @@ impl From<(&ChatAttachmentProjection, &mut ChatTranscriptState)> for HydratedTra
                 continue;
             };
             let previous = attachments.len();
-            vmux_api::prompt_media::PromptMediaPaths(text).append_videos(attachments);
+            PromptMediaPaths(text).append_videos(attachments);
             changed |= previous != attachments.len();
             for attachment in attachments {
                 let Some(preview) = projection.previews.get(&attachment.path) else {
@@ -260,8 +262,7 @@ impl From<(&ChatAttachmentProjection, &mut ChatSnapshot)> for HydratedSnapshot {
         let mut changed = false;
         for prompt in &mut snapshot.queued {
             let previous = prompt.attachments.len();
-            vmux_api::prompt_media::PromptMediaPaths(&prompt.text)
-                .append_videos(&mut prompt.attachments);
+            PromptMediaPaths(&prompt.text).append_videos(&mut prompt.attachments);
             changed |= previous != prompt.attachments.len();
             for attachment in &mut prompt.attachments {
                 let Some(preview) = projection.previews.get(&attachment.path) else {
@@ -292,8 +293,8 @@ pub(crate) struct HydrationPaths<'a>(
 impl From<HydrationPaths<'_>> for Vec<String> {
     fn from(HydrationPaths(projection, transcript, snapshot): HydrationPaths<'_>) -> Self {
         let mut paths = Vec::new();
-        let mut seen = std::collections::HashSet::new();
-        let groups = std::iter::once(projection.selected.as_slice())
+        let mut seen = HashSet::new();
+        let groups = iter::once(projection.selected.as_slice())
             .chain(transcript.items.iter().filter_map(|item| match item {
                 ChatItem::User { attachments, .. } => Some(attachments.as_slice()),
                 _ => None,
@@ -328,7 +329,7 @@ pub(crate) struct AttachmentMedia<'a>(pub(crate) &'a Path);
 
 impl AttachmentMedia<'_> {
     pub(crate) fn mime(self) -> String {
-        vmux_api::media::MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string()
+        MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string()
     }
 
     pub(crate) fn thumbnail_data_url(self, source_size: u64) -> String {

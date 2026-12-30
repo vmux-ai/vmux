@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::prelude::*;
@@ -9,14 +9,16 @@ use vmux_api::session::Message;
 use vmux_contract::session::surface::{
     HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages,
 };
+use vmux_contract::session::{AgentId, MessageContent, SessionId};
 use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
     BlockingTaskSpawned, CancelToken, JobSet, JobWake, Lane,
 };
-use vmux_path::{BoundedFile, DirectoryTreeCreated};
+use vmux_path::{AtomicFile, BoundedFile, DirectoryTreeCreated};
 
 use crate::AcpSessionId;
+use crate::host::event::AcpSessionCreated;
 
 pub(super) struct HandoffPlugin;
 
@@ -65,7 +67,7 @@ struct HandoffRecord {
 impl HandoffRecord {
     const LIMIT: usize = 16 * 1024 * 1024;
 
-    fn path(root: &std::path::Path, agent_id: &str, session_id: &str) -> PathBuf {
+    fn path(root: &Path, agent_id: &str, session_id: &str) -> PathBuf {
         root.join(Self::hex_component(agent_id))
             .join(format!("{}.json", Self::hex_component(session_id)))
     }
@@ -209,7 +211,7 @@ fn submit_save(
                         DirectoryTreeCreated::try_from(parent).map_err(|error| {
                             format!("create handoff directory {}: {error}", parent.display())
                         })?;
-                        vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {
+                        AtomicFile::write(&path, &bytes).map_err(|error| {
                             format!("write handoff record {}: {error}", path.display())
                         })
                     })()
@@ -260,7 +262,7 @@ fn spawn(existing: Query<(), With<HandoffRoot>>, mut commands: Commands) {
 fn request_load(
     root: Single<&HandoffRoot>,
     sessions: Populated<
-        (Entity, &vmux_contract::session::AgentId, &AcpSessionId),
+        (Entity, &AgentId, &AcpSessionId),
         (Added<AcpSessionId>, Without<ImportedConversation>),
     >,
     mut commands: Commands,
@@ -292,10 +294,7 @@ fn apply_load(
             With<BlockingTaskFailed<LoadHandoffOutcome>>,
         )>,
     >,
-    sessions: Query<
-        (&vmux_contract::session::AgentId, &AcpSessionId),
-        Without<ImportedConversation>,
-    >,
+    sessions: Query<(&AgentId, &AcpSessionId), Without<ImportedConversation>>,
     mut commands: Commands,
 ) {
     for (operation, load, outcome, _) in &completed {
@@ -320,25 +319,18 @@ fn apply_load(
 
 fn request_save(
     root: Single<&HandoffRoot>,
-    mut created: MessageReader<crate::host::event::AcpSessionCreated>,
+    mut created: MessageReader<AcpSessionCreated>,
     sessions: Query<
         (
             Entity,
-            &vmux_contract::session::SessionId,
-            &vmux_contract::session::AgentId,
+            &SessionId,
+            &AgentId,
             Option<&AcpSessionId>,
             &ImportedConversation,
         ),
         Without<HandoffSaved>,
     >,
-    handoffs: Query<
-        (
-            &ChildOf,
-            &vmux_ecs::Order,
-            &vmux_contract::session::MessageContent,
-        ),
-        With<HandoffEvent>,
-    >,
+    handoffs: Query<(&ChildOf, &vmux_ecs::Order, &MessageContent), With<HandoffEvent>>,
     mut commands: Commands,
 ) {
     let created_events: Vec<(String, String)> = created
@@ -418,10 +410,12 @@ fn apply_save(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::time::Duration;
 
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_api::session::{AssistantBlock, Message};
+    use vmux_api::session::AssistantBlock;
+    use vmux_ecs::time::TimePlugin as EcsTimePlugin;
     use vmux_test::{Driver, TempDir};
 
     use super::*;
@@ -439,13 +433,13 @@ mod tests {
                 (
                     bevy_app::TaskPoolPlugin::default(),
                     bevy_time::TimePlugin,
-                    vmux_ecs::time::TimePlugin,
+                    EcsTimePlugin,
                     vmux_ecs::OperationPlugin,
                     vmux_job::JobsPlugin,
                 ),
                 HandoffPlugin,
             ))
-            .add_message::<crate::host::event::AcpSessionCreated>();
+            .add_message::<AcpSessionCreated>();
             app.world_mut()
                 .spawn(HandoffRoot(directory.path().to_path_buf()));
             app.update();
@@ -467,21 +461,15 @@ mod tests {
             let session = self
                 .app
                 .world_mut()
-                .spawn((
-                    vmux_contract::session::SessionId(sid.into()),
-                    vmux_contract::session::AgentId(agent_id.into()),
-                    imported,
-                ))
+                .spawn((SessionId(sid.into()), AgentId(agent_id.into()), imported))
                 .id();
             for event in HandoffEventBatch::from((session, messages)).0 {
                 self.app.world_mut().spawn(event);
             }
-            self.app
-                .world_mut()
-                .write_message(crate::host::event::AcpSessionCreated {
-                    sid: sid.into(),
-                    acp_session_id: acp_session_id.into(),
-                });
+            self.app.world_mut().write_message(AcpSessionCreated {
+                sid: sid.into(),
+                acp_session_id: acp_session_id.into(),
+            });
             Driver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world
@@ -500,7 +488,7 @@ mod tests {
                 .app
                 .world_mut()
                 .spawn((
-                    vmux_contract::session::AgentId(agent_id.into()),
+                    AgentId(agent_id.into()),
                     AcpSessionId(acp_session_id.into()),
                 ))
                 .id();
@@ -521,11 +509,7 @@ mod tests {
                 .world_mut()
                 .run_system_once(
                     move |handoffs: Query<
-                        (
-                            &ChildOf,
-                            &vmux_ecs::Order,
-                            &vmux_contract::session::MessageContent,
-                        ),
+                        (&ChildOf, &vmux_ecs::Order, &MessageContent),
                         With<HandoffEvent>,
                     >| {
                         SessionHandoffMessages::from((session, handoffs.iter())).0
@@ -678,8 +662,8 @@ mod tests {
         assert!(missing_messages.is_empty());
 
         let path = fixture.path("claude", "bad");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, "not json").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "not json").unwrap();
         let (bad, bad_messages) = fixture.load_and_wait("claude", "bad");
         assert!(bad.is_none());
         assert!(bad_messages.is_empty());
@@ -691,10 +675,7 @@ mod tests {
         let session = fixture
             .app
             .world_mut()
-            .spawn((
-                vmux_contract::session::AgentId("claude".into()),
-                AcpSessionId("acp-1".into()),
-            ))
+            .spawn((AgentId("claude".into()), AcpSessionId("acp-1".into())))
             .id();
         let load = fixture
             .app

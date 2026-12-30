@@ -1,5 +1,8 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_contract::session::provider::{ArchiveWrite, ArchiveWritten, NativeContext, Source};
 use vmux_contract::session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
@@ -57,7 +60,7 @@ pub(super) struct WriteAttempt {
     pub(super) count: u8,
 }
 
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 struct QueuedWrite {
     entity: Entity,
     parent: &'static EntityTarget<Source>,
@@ -299,7 +302,7 @@ fn retire_contexts(
     }
 }
 
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 #[query_data(mutable)]
 struct CompletedWrite {
     operation: Entity,
@@ -368,8 +371,7 @@ fn finish(
             && error.retryable
             && item.attempt.count < 3
         {
-            let delay =
-                std::time::Duration::from_millis(40 << (item.attempt.count.saturating_sub(1)));
+            let delay = Duration::from_millis(40 << (item.attempt.count.saturating_sub(1)));
             let mut target = commands.entity(operation);
             target.insert((
                 vmux_ecs::OperationState::Pending,

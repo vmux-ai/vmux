@@ -419,10 +419,12 @@ fn finish(
 mod tests {
     use super::*;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::thread;
     use std::time::{Duration, Instant};
     use vmux_ecs::OperationBundle;
     use vmux_ecs::cli::CliOutcome;
+    use vmux_ecs::time::TimePlugin;
 
     use crate::repository::Checkout;
 
@@ -465,7 +467,7 @@ mod tests {
             let policy = crate::policy::Policy::configured(&environment).unwrap();
             let mut app = App::new();
             app.add_plugins((
-                vmux_ecs::time::TimePlugin,
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_job::JobsPlugin,
                 vmux_feature::RegistryPlugin,
@@ -529,7 +531,7 @@ mod tests {
                     self.app.world().get::<Failed>(self.step).is_some(),
                     self.app.world().get::<OperationState>(self.step)
                 );
-                std::thread::park_timeout(Duration::from_millis(1));
+                thread::park_timeout(Duration::from_millis(1));
             }
         }
     }
@@ -545,7 +547,7 @@ mod tests {
         let outside = fixture.root.join("outside");
         fs::create_dir(&outside).unwrap();
         fs::write(outside.join("session.ron"), "external session").unwrap();
-        std::os::unix::fs::symlink(&outside, fixture.data.join("profiles/external")).unwrap();
+        symlink(&outside, fixture.data.join("profiles/external")).unwrap();
         assert_eq!(fixture.run(), 0);
         assert!(!fixture.data.join("store.ron").exists());
         assert!(!fixture.data.join("store.version").exists());

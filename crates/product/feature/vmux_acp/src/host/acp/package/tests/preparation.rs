@@ -1,3 +1,15 @@
+use std::env::consts;
+use std::fs;
+use std::io;
+use std::os::unix::fs::symlink;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy_ecs::system::RunSystemOnce;
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_tool::io::ObservationIoPlugin;
+
 use super::*;
 
 #[test]
@@ -11,10 +23,10 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         let binary = PackagePath::try_from("server").unwrap();
         let foo_dir = PackageDir::from((&store, &foo)).0;
         let bar_dir = PackageDir::from((&store, &bar)).0;
-        std::fs::create_dir_all(&foo_dir).unwrap();
-        std::fs::create_dir_all(&bar_dir).unwrap();
-        std::fs::write(foo_dir.join("server"), b"foo").unwrap();
-        std::fs::write(bar_dir.join("server"), b"bar").unwrap();
+        fs::create_dir_all(&foo_dir).unwrap();
+        fs::create_dir_all(&bar_dir).unwrap();
+        fs::write(foo_dir.join("server"), b"foo").unwrap();
+        fs::write(bar_dir.join("server"), b"bar").unwrap();
         ReceiptWritten::try_from((
             &store,
             &foo,
@@ -36,8 +48,8 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         let path = PackageLayout::from(&store).bin_dir.join(link.as_ref());
         match replacement {
             "relative" => {
-                std::fs::remove_file(&path).unwrap();
-                std::os::unix::fs::symlink("../packages/foo/server", &path).unwrap();
+                fs::remove_file(&path).unwrap();
+                symlink("../packages/foo/server", &path).unwrap();
             }
             "foreign" => {
                 BinLinked::try_from(BinLinkRequest {
@@ -49,8 +61,8 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
                 .unwrap();
             }
             "file" => {
-                std::fs::remove_file(&path).unwrap();
-                std::fs::write(&path, b"replacement").unwrap();
+                fs::remove_file(&path).unwrap();
+                fs::write(&path, b"replacement").unwrap();
             }
             "owned" => {}
             _ => unreachable!(),
@@ -58,8 +70,8 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             PackagePreparationPlugin,
         ));
         let operation = app
@@ -80,7 +92,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
             .expect("package removal did not drain");
         assert!(app.world().get::<Removed>(operation).unwrap().0.is_ok());
         assert!(!foo_dir.exists());
-        assert_eq!(std::fs::read(bar_dir.join("server")).unwrap(), b"bar");
+        assert_eq!(fs::read(bar_dir.join("server")).unwrap(), b"bar");
         if matches!(replacement, "owned" | "relative") {
             assert!(
                 path.symlink_metadata().is_err(),
@@ -93,7 +105,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
                 &b"replacement"[..]
             };
             assert_eq!(
-                std::fs::read(&path).unwrap(),
+                fs::read(&path).unwrap(),
                 expected,
                 "{replacement}: another owner's bin entry was deleted"
             );
@@ -112,21 +124,21 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
         } else {
             1
         };
-        let server = std::thread::spawn(move || {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let server = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
             let mut received = 0;
-            while received < requests && std::time::Instant::now() < deadline {
+            while received < requests && Instant::now() < deadline {
                 let (mut stream, _) = match listener.accept() {
                     Ok(stream) => stream,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(1));
                         continue;
                     }
                     Err(error) => panic!("{error}"),
                 };
                 stream.set_nonblocking(false).unwrap();
                 stream
-                    .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                    .set_read_timeout(Some(Duration::from_secs(3)))
                     .unwrap();
                 let mut request = [0; 1024];
                 assert!(stream.read(&mut request).unwrap() > 0);
@@ -164,7 +176,7 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
             .directory
             .path()
             .join("packages/agent/vmux-receipt.json");
-        let committed_receipt = std::fs::read(&receipt_path).unwrap();
+        let committed_receipt = fs::read(&receipt_path).unwrap();
         let mut request = fixture
             .app
             .world()
@@ -225,13 +237,13 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
             &b"hello vmux lsp"[..]
         };
         assert_eq!(
-            std::fs::read(fixture.directory.path().join("packages/agent/agent")).unwrap(),
+            fs::read(fixture.directory.path().join("packages/agent/agent")).unwrap(),
             expected,
             "{change}"
         );
         if matches!(change, "missing" | "refused") {
             assert_eq!(
-                std::fs::read(&receipt_path).unwrap(),
+                fs::read(&receipt_path).unwrap(),
                 committed_receipt,
                 "{change}: failed artifact replacement changed committed receipt"
             );
@@ -261,7 +273,7 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
             };
             request.version = Some("2".into());
         }
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
             ("linux", "aarch64") => "linux-arm64",
@@ -273,10 +285,10 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
             .path()
             .join("packages/node")
             .join(format!("node-v22.24.0-{target}"));
-        std::fs::create_dir_all(node.join("bin")).unwrap();
-        std::fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
-        std::fs::write(node.join("bin/node"), b"native-node-fixture").unwrap();
-        std::fs::write(
+        fs::create_dir_all(node.join("bin")).unwrap();
+        fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
+        fs::write(node.join("bin/node"), b"native-node-fixture").unwrap();
+        fs::write(
             node.join("lib/node_modules/npm/bin/npx-cli.js"),
             b"native-npx-fixture",
         )
@@ -295,7 +307,7 @@ fn an_existing_node_runtime_publishes_the_pin_only_after_configuration_succeeds(
         ))
         .unwrap();
         if refuse_config {
-            std::fs::create_dir(fixture.directory.path().join("npmrc")).unwrap();
+            fs::create_dir(fixture.directory.path().join("npmrc")).unwrap();
         }
         fixture.finish();
         let current = StoredReceipt::from((&store, &name)).0.unwrap();
@@ -334,7 +346,7 @@ fn native_binary_preparation_verifies_and_activates_the_receipt_before_delivery(
     for old_receipt in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0; 1024];
             let received = stream.read(&mut request).unwrap();
@@ -346,8 +358,8 @@ fn native_binary_preparation_verifies_and_activates_the_receipt_before_delivery(
             let store = PackageStore::from(fixture.directory.path());
             let name = PackageName::try_from("agent").unwrap();
             let dir = PackageDir::from((&store, &name)).0;
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("agent"), b"legacy binary").unwrap();
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("agent"), b"legacy binary").unwrap();
             ReceiptWritten::try_from((
                 &store,
                 &name,
@@ -363,13 +375,9 @@ fn native_binary_preparation_verifies_and_activates_the_receipt_before_delivery(
         fixture.finish();
         server.join().unwrap();
         let root = fixture.directory.path().join("packages/agent");
-        assert_eq!(
-            std::fs::read(root.join("agent")).unwrap(),
-            b"hello vmux lsp"
-        );
+        assert_eq!(fs::read(root.join("agent")).unwrap(), b"hello vmux lsp");
         let receipt: Receipt =
-            serde_json::from_slice(&std::fs::read(root.join("vmux-receipt.json")).unwrap())
-                .unwrap();
+            serde_json::from_slice(&fs::read(root.join("vmux-receipt.json")).unwrap()).unwrap();
         assert_eq!(receipt.version.as_deref(), Some("1"));
         let prepared = fixture
             .app
@@ -403,9 +411,9 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
     for remove_owner in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let (started, entered) = std::sync::mpsc::channel();
-        let (release, wait) = std::sync::mpsc::channel();
-        let server = std::thread::spawn(move || {
+        let (started, entered) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0; 1024];
             let received = stream.read(&mut request).unwrap();
@@ -414,8 +422,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n")
                 .unwrap();
             started.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
             let _ = stream.write_all(b"hello vmux lsp");
         });
         let mut fixture = Fixture::binary(format!("http://{address}/agent"));
@@ -435,8 +442,8 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .unwrap()
             .path
             .clone();
-        let (native_release, native_wait) = std::sync::mpsc::channel();
-        let (native_started, native_entered) = std::sync::mpsc::channel();
+        let (native_release, native_wait) = mpsc::channel();
+        let (native_started, native_entered) = mpsc::channel();
         fixture
             .app
             .add_plugins(BlockingTaskPlugin::<HeldOutcome>::default());
@@ -447,15 +454,15 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .unwrap()
             .clone();
         let op = fixture.operation;
-        let hold_rx = std::sync::Arc::new(std::sync::Mutex::new(native_wait));
-        bevy_ecs::system::RunSystemOnce::run_system_once(
+        let hold_rx = Arc::new(Mutex::new(native_wait));
+        RunSystemOnce::run_system_once(
             fixture.app.world_mut(),
             move |runtime: Res<BlockingRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 let lease = lease.clone();
                 let started = native_started.clone();
-                let hold_rx = std::sync::Arc::clone(&hold_rx);
+                let hold_rx = Arc::clone(&hold_rx);
                 assert!(
                     BlockingTaskSpawned::from((
                         &*runtime,
@@ -469,7 +476,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
                             hold_rx
                                 .lock()
                                 .unwrap()
-                                .recv_timeout(std::time::Duration::from_secs(10))
+                                .recv_timeout(Duration::from_secs(10))
                                 .unwrap();
                             HeldOutcome
                         }

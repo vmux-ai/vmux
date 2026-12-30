@@ -1,8 +1,12 @@
+#[cfg(feature = "host")]
+use std::collections::HashSet;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
 use vmux_cef::core::prelude::{TransitionCore, WebviewCommittedNavigationEvent};
+use vmux_contract::event::RecordVisitRequest;
 use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
@@ -15,8 +19,7 @@ pub struct HistorySpawnPlugin;
 
 impl Plugin for HistorySpawnPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<vmux_contract::event::RecordVisitRequest>()
-            .add_observer(apply);
+        app.add_message::<RecordVisitRequest>().add_observer(apply);
         #[cfg(feature = "host")]
         app.add_systems(
             Update,
@@ -105,7 +108,7 @@ fn committed(
 }
 
 fn requested(
-    mut events: PopulatedMessageReader<vmux_contract::event::RecordVisitRequest>,
+    mut events: PopulatedMessageReader<RecordVisitRequest>,
     orders: Query<&Order, With<Recording>>,
     mut commands: Commands,
 ) {
@@ -164,7 +167,7 @@ fn ready(
         next = next.max(order.0.saturating_add(1));
     }
     let now = UnixMillis::now().0;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut candidates: Vec<&PageMetadata> = Vec::new();
     for (entity, page) in &pages {
         if seen.insert(entity) {
@@ -289,6 +292,8 @@ fn apply(
 
 #[cfg(all(test, feature = "host"))]
 mod system_tests {
+    use std::time::Instant;
+
     use super::*;
     use bevy_ecs::message::Messages;
 
@@ -316,11 +321,10 @@ mod system_tests {
             },
         );
         for _ in 0..2 {
-            app.world_mut()
-                .write_message(vmux_contract::event::RecordVisitRequest {
-                    url: "https://example.com/canceled".into(),
-                    title: "Canceled".into(),
-                });
+            app.world_mut().write_message(RecordVisitRequest {
+                url: "https://example.com/canceled".into(),
+                title: "Canceled".into(),
+            });
         }
         app.update();
         let counts: Vec<_> = app
@@ -351,12 +355,10 @@ mod system_tests {
                 if source == 1 || source == 2 && event == 0 {
                     fixture.send("https://example.com/repeated", TransitionCore::Link, false);
                 } else {
-                    fixture.app.world_mut().write_message(
-                        vmux_contract::event::RecordVisitRequest {
-                            url: "https://example.com/repeated".into(),
-                            title: "Repeated".into(),
-                        },
-                    );
+                    fixture.app.world_mut().write_message(RecordVisitRequest {
+                        url: "https://example.com/repeated".into(),
+                        title: "Repeated".into(),
+                    });
                 }
             }
             let app = &mut fixture.app;
@@ -399,7 +401,7 @@ mod system_tests {
             self.app
                 .world_mut()
                 .write_message(WebviewCommittedNavigationEvent {
-                    at: std::time::Instant::now(),
+                    at: Instant::now(),
                     webview: Entity::PLACEHOLDER,
                     url: url.into(),
                     is_main_frame: true,
@@ -499,7 +501,7 @@ mod system_tests {
             .world_mut()
             .resource_mut::<Messages<WebviewCommittedNavigationEvent>>();
         writer.write(WebviewCommittedNavigationEvent {
-            at: std::time::Instant::now(),
+            at: Instant::now(),
             webview: Entity::PLACEHOLDER,
             url: "https://example.com".into(),
             is_main_frame: false,
@@ -579,12 +581,12 @@ mod system_tests {
         let mut app = App::new();
         app.add_plugins(bevy_app::TaskPoolPlugin::default())
             .add_plugins(PrimitivesPlugin)
-            .add_message::<vmux_contract::event::RecordVisitRequest>()
+            .add_message::<RecordVisitRequest>()
             .add_message::<WebviewCommittedNavigationEvent>()
             .add_plugins(HistorySpawnPlugin);
         app.world_mut()
-            .resource_mut::<Messages<vmux_contract::event::RecordVisitRequest>>()
-            .write(vmux_contract::event::RecordVisitRequest {
+            .resource_mut::<Messages<RecordVisitRequest>>()
+            .write(RecordVisitRequest {
                 url: "file:///Users/me/main.rs".into(),
                 title: "main.rs".into(),
             });

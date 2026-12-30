@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -120,7 +121,7 @@ impl fmt::Display for SpecAuditError {
     }
 }
 
-impl std::error::Error for SpecAuditError {}
+impl Error for SpecAuditError {}
 
 pub(super) struct SpecValidation {
     pub(super) status: GateStatus,
@@ -408,7 +409,7 @@ impl From<&str> for SpecAuditReport {
 impl TryFrom<&Path> for SpecAuditReport {
     type Error = SpecAuditError;
 
-    fn try_from(path: &Path) -> std::result::Result<Self, Self::Error> {
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
         let source =
             BoundedFile::read_following_symlinks_to_string(path, MAX_SPEC_BYTES).map_err(|e| {
                 SpecAuditError::ReadFile {

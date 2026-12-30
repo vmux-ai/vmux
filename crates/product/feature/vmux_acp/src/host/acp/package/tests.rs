@@ -1,5 +1,7 @@
+use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use bevy_app::prelude::{App, Plugin};
@@ -8,7 +10,7 @@ use bevy_ecs::prelude::{
 };
 use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
-use vmux_os::installer::activation::{Activation, RestoreFailed};
+use vmux_os::installer::activation::{Activation, PackageActivationPlugin, RestoreFailed};
 use vmux_os::installer::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
 };
@@ -17,6 +19,7 @@ use vmux_os::installer::store::{
     BinLinkRequest, BinLinked, PackageDir, PackageLayout, ReceiptWritten, StoredReceipt,
 };
 use vmux_test::{Driver, JobWake as TestJobWake, TempDir};
+use vmux_tool::io::ObservationIoPlugin;
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::Staging;
@@ -100,7 +103,7 @@ fn obstruct_restore(
         return;
     }
     let request = requests.get(trigger.event_target()).unwrap();
-    std::fs::write(&request.target, b"external replacement").unwrap();
+    fs::write(&request.target, b"external replacement").unwrap();
     fault.0 = false;
 }
 
@@ -110,8 +113,8 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             PackagePreparationPlugin,
         ));
         let agent = RegistryAgent {
@@ -143,7 +146,7 @@ impl Fixture {
         }
     }
 
-    fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
+    fn notifications(&mut self) -> mpsc::Receiver<()> {
         let (wake, events) = TestJobWake::channel(64);
         self.app.insert_resource(wake);
         events

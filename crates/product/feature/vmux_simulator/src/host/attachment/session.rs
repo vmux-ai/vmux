@@ -12,6 +12,8 @@ use crate::storage::axe::{AxeProcess, AxeScreenshot};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::env;
+use std::process;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
@@ -131,9 +133,9 @@ fn read_pixels(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = NativeTask::spawn(
             async move {
-                let temp = std::env::temp_dir().join(format!(
+                let temp = env::temp_dir().join(format!(
                     "vmux-simulator-{}-{}.png",
-                    std::process::id(),
+                    process::id(),
                     uuid::Uuid::new_v4().simple()
                 ));
                 let pixels = AxeScreenshot(&axe)

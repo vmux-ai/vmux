@@ -12,6 +12,8 @@ use vmux_job::{
 
 use super::db::AccountDb;
 use crate::storage::{LocalAccountStorage, PreparedProfileDirectory, ProfileDirectoryCreator};
+#[cfg(feature = "profile-sync")]
+use crate::sync_runtime::store::{SyncDb, SyncTx};
 use crate::{Commit, WriteFailure, WriteRequest};
 
 pub(super) struct LocalWritePlugin;
@@ -87,7 +89,7 @@ struct SyncWriteRecord {
 #[cfg(feature = "profile-sync")]
 impl SyncWriteRecord {
     fn apply(self, tx: &rusqlite::Transaction<'_>) -> Result<(), WriteFailure> {
-        let sync_tx = crate::sync_runtime::store::SyncTx(tx);
+        let sync_tx = SyncTx(tx);
         if let Some(outbound) = &self.outbound {
             sync_tx.enqueue(outbound).map_err(WriteFailure::Storage)?;
         }
@@ -142,8 +144,7 @@ impl AccountWriter {
     ) -> Result<Commit, WriteFailure> {
         self.db.ensure_schema().map_err(WriteFailure::Storage)?;
         #[cfg(feature = "profile-sync")]
-        crate::sync_runtime::store::SyncDb::create_tables(&self.db.0)
-            .map_err(WriteFailure::Storage)?;
+        SyncDb::create_tables(&self.db.0).map_err(WriteFailure::Storage)?;
         let tx = self
             .db
             .0

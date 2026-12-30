@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -164,7 +165,7 @@ fn seal(
 ) {
     let mut ordered: Vec<_> = pending.iter().collect();
     ordered.sort_by_key(|item| item.5.0);
-    let mut active = std::collections::HashSet::new();
+    let mut active = HashSet::new();
     for (owner, origin) in &busy {
         if roots
             .get(owner.parent())

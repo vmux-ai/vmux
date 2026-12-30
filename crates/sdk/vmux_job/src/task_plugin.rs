@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::error::Error;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -35,7 +36,7 @@ impl fmt::Display for BlockingTaskError {
     }
 }
 
-impl std::error::Error for BlockingTaskError {}
+impl Error for BlockingTaskError {}
 
 impl From<Box<dyn Any + Send>> for BlockingTaskError {
     fn from(payload: Box<dyn Any + Send>) -> Self {
@@ -96,8 +97,8 @@ impl<Out: Component> fmt::Display for BlockingTaskFailed<Out> {
     }
 }
 
-impl<Out: Component> std::error::Error for BlockingTaskFailed<Out> {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl<Out: Component> Error for BlockingTaskFailed<Out> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(&self.error)
     }
 }

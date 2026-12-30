@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use ring::rand::SecureRandom;
+use ring::rand::{SecureRandom, SystemRandom};
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
@@ -50,7 +52,7 @@ fn offer(
 #[derive(Clone, Component)]
 #[component(immutable)]
 struct ReadKey {
-    data: std::path::PathBuf,
+    data: PathBuf,
     scope: String,
 }
 
@@ -63,7 +65,7 @@ struct ReadKeyOutcome(Option<Result<KeyMaterial, String>>);
 #[derive(Clone, Component)]
 #[component(immutable)]
 struct ReadStoredKey {
-    data: std::path::PathBuf,
+    data: PathBuf,
     scope: String,
 }
 
@@ -235,7 +237,7 @@ fn submit_read_key(
                     }
                     let mut proposed = Zeroizing::new([0u8; 48]);
                     proposed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-                    ring::rand::SystemRandom::new()
+                    SystemRandom::new()
                         .fill(&mut proposed[16..])
                         .map_err(|_| "device key generation failed")?;
                     let (stored, reused) =
