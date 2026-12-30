@@ -53,76 +53,73 @@ impl Viewport {
         "text-term-bg", "bg-term-fg",
         "border-ansi-1",
     ];
+}
 
-    fn cell_at(&self, at: ClientPoint, padding: f64) -> Option<(u16, u16)> {
-        let (cw, ch) = self.cell;
+struct ViewportCell(Option<(u16, u16)>);
+
+impl From<(Viewport, ClientPoint, f64)> for ViewportCell {
+    fn from((viewport, at, padding): (Viewport, ClientPoint, f64)) -> Self {
+        let (cw, ch) = viewport.cell;
         if cw <= 0.0 || ch <= 0.0 {
-            return None;
+            return Self(None);
         }
-        let col = ((at.x - self.origin.0 - padding) / cw).floor().max(0.0);
-        let row = ((at.y - self.origin.1 - padding) / ch).floor().max(0.0);
-        Some((col as u16, row as u16))
+        let col = ((at.x - viewport.origin.0 - padding) / cw).floor().max(0.0);
+        let row = ((at.y - viewport.origin.1 - padding) / ch).floor().max(0.0);
+        Self(Some((col as u16, row as u16)))
     }
+}
 
-    fn container_resized(&mut self, client: (f64, f64), padding: f64) -> bool {
+struct ViewportResizeApplied(bool);
+
+impl From<(&mut Viewport, (f64, f64), f64)> for ViewportResizeApplied {
+    fn from((viewport, client, padding): (&mut Viewport, (f64, f64), f64)) -> Self {
         if !client.0.is_finite()
             || !client.1.is_finite()
             || client.0 <= 2.0 * padding + 1.0
             || client.1 <= 2.0 * padding + 1.0
         {
-            return false;
+            return Self(false);
         }
-        self.client = client;
-        true
+        viewport.client = client;
+        Self(true)
     }
+}
 
-    fn cell_measured(&mut self, cell: (f64, f64)) {
-        if cell.0.is_finite() && cell.1.is_finite() && cell.0 > 0.0 && cell.1 > 0.0 {
-            self.cell = cell;
-        }
-    }
-
-    fn cell_style(&self) -> String {
-        let (cw, ch) = self.cell;
+impl From<Viewport> for String {
+    fn from(viewport: Viewport) -> Self {
+        let (cw, ch) = viewport.cell;
         if cw > 0.0 && ch > 0.0 {
             format!("--cw:{cw}px;--ch:{ch}px;")
         } else {
-            String::new()
+            Self::new()
         }
     }
+}
 
-    fn key_context(alt: bool, copy_mode: bool) -> Vec<String> {
-        let mut context = vec!["terminal".to_string()];
-        if alt {
-            context.push("terminal.alt".to_string());
-        }
-        if copy_mode {
-            context.push("terminal.copy-mode".to_string());
-        }
-        context
-    }
+struct ViewportAnnounced(bool);
 
-    fn announce(&self, padding: f64) -> bool {
-        let (cw, ch) = self.cell;
+impl From<(Viewport, f64)> for ViewportAnnounced {
+    fn from((viewport, padding): (Viewport, f64)) -> Self {
+        let (cw, ch) = viewport.cell;
         if cw <= 0.0
             || ch <= 0.0
-            || self.client.0 <= 2.0 * padding + cw
-            || self.client.1 <= 2.0 * padding + ch
+            || viewport.client.0 <= 2.0 * padding + cw
+            || viewport.client.1 <= 2.0 * padding + ch
         {
-            return false;
+            return Self(false);
         }
         let result = DeferredSend::new(&TermResizeEvent {
             char_width: cw as f32,
             char_height: ch as f32,
-            viewport_width: (self.client.0 - 2.0 * padding) as f32,
-            viewport_height: (self.client.1 - 2.0 * padding) as f32,
+            viewport_width: (viewport.client.0 - 2.0 * padding) as f32,
+            viewport_height: (viewport.client.1 - 2.0 * padding) as f32,
         })
         .send();
         #[cfg(feature = "host")]
         if let Err(error) = &result {
             bevy_log::warn!(%error, "terminal viewport report failed");
         }
-        result.is_ok()
+        Self(result.is_ok())
     }
 }
 
@@ -133,18 +130,30 @@ struct ContainerLocator {
     viewport: Signal<Viewport>,
 }
 
-impl ContainerLocator {
-    fn locate(mut self) {
+struct ContainerLocation;
+
+impl From<ContainerLocator> for ContainerLocation {
+    fn from(mut locator: ContainerLocator) -> Self {
         spawn(async move {
-            let Some(element) = (self.container)() else {
+            let Some(element) = (locator.container)() else {
                 return;
             };
             for _ in 0..16 {
                 if let Ok(rect) = element.get_client_rect().await {
-                    let padding =
-                        self.theme.peek().as_ref().map(|t| t.padding).unwrap_or(4.0) as f64;
-                    let mut view = self.viewport.write();
-                    if view.container_resized((rect.size.width, rect.size.height), padding) {
+                    let padding = locator
+                        .theme
+                        .peek()
+                        .as_ref()
+                        .map(|t| t.padding)
+                        .unwrap_or(4.0) as f64;
+                    let mut view = locator.viewport.write();
+                    if ViewportResizeApplied::from((
+                        &mut *view,
+                        (rect.size.width, rect.size.height),
+                        padding,
+                    ))
+                    .0
+                    {
                         view.origin = (rect.origin.x, rect.origin.y);
                         return;
                     }
@@ -152,14 +161,15 @@ impl ContainerLocator {
                 Platform::sleep(32).await;
             }
         });
+        Self
     }
 }
 
 struct ThemeStyle(TermThemeEvent);
 
-impl ThemeStyle {
-    fn css(&self) -> String {
-        let t = &self.0;
+impl From<ThemeStyle> for String {
+    fn from(style: ThemeStyle) -> Self {
+        let t = &style.0;
         let mut s = if t.follow_app_theme {
             "--term-fg:var(--foreground);--term-bg:var(--background);--term-cursor:var(--foreground);".to_string()
         } else {
@@ -175,7 +185,16 @@ impl ThemeStyle {
             s.push_str(&format!("--ansi-{i}:rgb({r},{g},{b});"));
         }
         if !t.font_family.is_empty() {
-            let escaped = Self::escape_css_string(&t.font_family);
+            let mut escaped = String::with_capacity(t.font_family.len());
+            for ch in t.font_family.chars() {
+                if ch.is_control() {
+                    continue;
+                }
+                if ch == '\\' || ch == '"' {
+                    escaped.push('\\');
+                }
+                escaped.push(ch);
+            }
             if !escaped.is_empty() {
                 s.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
             }
@@ -188,29 +207,15 @@ impl ThemeStyle {
         }
         s
     }
-
-    fn escape_css_string(value: &str) -> String {
-        let mut out = String::with_capacity(value.len());
-        for ch in value.chars() {
-            if ch.is_control() {
-                continue;
-            }
-            if ch == '\\' || ch == '"' {
-                out.push('\\');
-            }
-            out.push(ch);
-        }
-        out
-    }
 }
 
 struct TerminalTitle(String);
 
-impl TerminalTitle {
-    fn localized(&self) -> String {
-        if self.0 == "Terminal" {
+impl From<TerminalTitle> for String {
+    fn from(title: TerminalTitle) -> Self {
+        if title.0 == "Terminal" {
             translate("command-terminal")
-        } else if let Some(detail) = self
+        } else if let Some(detail) = title
             .0
             .strip_prefix("Terminal (")
             .and_then(|value| value.strip_suffix(')'))
@@ -220,52 +225,17 @@ impl TerminalTitle {
                 &[("path", TranslationValue::String(detail))],
             )
         } else {
-            self.0.clone()
+            title.0
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct MouseInput {
-    viewport: Viewport,
-    padding: f64,
-}
+struct MouseEventDispatch;
 
-impl MouseInput {
-    fn button(self, e: &Event<MouseData>, pressed: bool) {
-        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
-            let button = match e.trigger_button() {
-                Some(MouseButton::Primary) => 0,
-                Some(MouseButton::Auxiliary) => 1,
-                Some(MouseButton::Secondary) => 2,
-                _ => 0,
-            };
-            Self::emit(button, col, row, e.modifiers(), pressed, false);
-        }
-    }
-
-    fn motion(self, e: &Event<MouseData>, last_mouse_cell: &mut Signal<(i32, i32)>) {
-        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
-            let last = (*last_mouse_cell)();
-            if col as i32 == last.0 && row as i32 == last.1 {
-                return;
-            }
-            last_mouse_cell.set((col as i32, row as i32));
-            let held = e.held_buttons();
-            let button = if held.contains(MouseButton::Primary) {
-                0
-            } else if held.contains(MouseButton::Auxiliary) {
-                1
-            } else if held.contains(MouseButton::Secondary) {
-                2
-            } else {
-                3
-            };
-            Self::emit(button, col, row, e.modifiers(), true, true);
-        }
-    }
-
-    fn emit(button: u8, col: u16, row: u16, mods: Modifiers, pressed: bool, moving: bool) {
+impl From<(u8, u16, u16, Modifiers, bool, bool)> for MouseEventDispatch {
+    fn from(
+        (button, col, row, mods, pressed, moving): (u8, u16, u16, Modifiers, bool, bool),
+    ) -> Self {
         let mut modifiers = 0u8;
         if mods.contains(Modifiers::CONTROL) {
             modifiers |= MOD_CTRL;
@@ -287,85 +257,176 @@ impl MouseInput {
             pressed,
             moving,
         });
+        Self
     }
 }
 
-#[derive(Clone, Copy)]
-struct ViewportScroll {
+struct MouseButtonInput<'a> {
     viewport: Viewport,
     padding: f64,
+    event: &'a Event<MouseData>,
+    pressed: bool,
 }
 
-impl ViewportScroll {
-    fn wheel(self, e: &Event<WheelData>, wheel_accum: &mut Signal<f64>) {
-        let (_, ch) = self.viewport.cell;
+impl From<MouseButtonInput<'_>> for MouseEventDispatch {
+    fn from(input: MouseButtonInput<'_>) -> Self {
+        if let Some((col, row)) = ViewportCell::from((
+            input.viewport,
+            input.event.client_coordinates(),
+            input.padding,
+        ))
+        .0
+        {
+            let button = match input.event.trigger_button() {
+                Some(MouseButton::Primary) => 0,
+                Some(MouseButton::Auxiliary) => 1,
+                Some(MouseButton::Secondary) => 2,
+                _ => 0,
+            };
+            return Self::from((
+                button,
+                col,
+                row,
+                input.event.modifiers(),
+                input.pressed,
+                false,
+            ));
+        }
+        Self
+    }
+}
+
+struct MouseMotionInput<'a> {
+    viewport: Viewport,
+    padding: f64,
+    event: &'a Event<MouseData>,
+    last_mouse_cell: &'a mut Signal<(i32, i32)>,
+}
+
+impl From<MouseMotionInput<'_>> for MouseEventDispatch {
+    fn from(input: MouseMotionInput<'_>) -> Self {
+        if let Some((col, row)) = ViewportCell::from((
+            input.viewport,
+            input.event.client_coordinates(),
+            input.padding,
+        ))
+        .0
+        {
+            let last = (*input.last_mouse_cell)();
+            if col as i32 == last.0 && row as i32 == last.1 {
+                return Self;
+            }
+            input.last_mouse_cell.set((col as i32, row as i32));
+            let held = input.event.held_buttons();
+            let button = if held.contains(MouseButton::Primary) {
+                0
+            } else if held.contains(MouseButton::Auxiliary) {
+                1
+            } else if held.contains(MouseButton::Secondary) {
+                2
+            } else {
+                3
+            };
+            return Self::from((button, col, row, input.event.modifiers(), true, true));
+        }
+        Self
+    }
+}
+
+struct ViewportScrollApplied;
+
+struct ViewportWheelInput<'a> {
+    viewport: Viewport,
+    padding: f64,
+    event: &'a Event<WheelData>,
+    wheel_accum: &'a mut Signal<f64>,
+}
+
+impl From<ViewportWheelInput<'_>> for ViewportScrollApplied {
+    fn from(input: ViewportWheelInput<'_>) -> Self {
+        let (_, ch) = input.viewport.cell;
         let line_px = if ch > 0.0 { ch } else { 16.0 };
-        let px = match e.data().delta() {
+        let px = match input.event.data().delta() {
             WheelDelta::Pixels(delta) => delta.y,
             WheelDelta::Lines(delta) => delta.y * line_px,
             WheelDelta::Pages(delta) => delta.y * line_px * 3.0,
         };
-        let total = (*wheel_accum)() + px;
+        let total = (*input.wheel_accum)() + px;
         let notches = (total / line_px).trunc();
-        wheel_accum.set(total - notches * line_px);
+        input.wheel_accum.set(total - notches * line_px);
         let count = (notches as i32).clamp(-10, 10);
         if count == 0 {
-            return;
+            return Self;
         }
-        if let Some((col, row)) = self.viewport.cell_at(e.client_coordinates(), self.padding) {
+        if let Some((col, row)) = ViewportCell::from((
+            input.viewport,
+            input.event.client_coordinates(),
+            input.padding,
+        ))
+        .0
+        {
             let button = if count < 0 { 64 } else { 65 };
-            let modifiers = e.modifiers();
+            let modifiers = input.event.modifiers();
             for _ in 0..count.unsigned_abs() {
-                MouseInput::emit(button, col, row, modifiers, true, false);
+                let _ = MouseEventDispatch::from((button, col, row, modifiers, true, false));
             }
         }
+        Self
     }
+}
 
-    fn scroll(
-        self,
-        e: &Event<ScrollData>,
-        total_rows: u32,
-        loaded_first: u32,
-        loaded_len: u32,
-        following: &mut Signal<bool>,
-        last_scroll_req: &mut Signal<u32>,
-    ) {
-        let (_, ch) = self.viewport.cell;
+struct ViewportScrollInput<'a> {
+    viewport: Viewport,
+    padding: f64,
+    event: &'a Event<ScrollData>,
+    total_rows: u32,
+    loaded_first: u32,
+    loaded_len: u32,
+    following: &'a mut Signal<bool>,
+    last_scroll_req: &'a mut Signal<u32>,
+}
+
+impl From<ViewportScrollInput<'_>> for ViewportScrollApplied {
+    fn from(input: ViewportScrollInput<'_>) -> Self {
+        let (_, ch) = input.viewport.cell;
         if ch <= 0.0 {
-            return;
+            return Self;
         }
-        let scrolled = e.scroll_top();
-        let visible = e.client_height() as f64;
-        let vis_first = (((scrolled - self.padding) / ch).floor()).max(0.0) as u32;
+        let scrolled = input.event.scroll_top();
+        let visible = input.event.client_height() as f64;
+        let vis_first = (((scrolled - input.padding) / ch).floor()).max(0.0) as u32;
         let vis_rows = (visible / ch).ceil() as u32 + 1;
-        let follow = e.scroll_height() as f64 - scrolled - visible <= ch.max(2.0) + 1.0;
-        if follow != *following.peek() {
-            following.set(follow);
-            last_scroll_req.set(if follow { u32::MAX } else { vis_first });
+        let follow = input.event.scroll_height() as f64 - scrolled - visible <= ch.max(2.0) + 1.0;
+        if follow != *input.following.peek() {
+            input.following.set(follow);
+            input
+                .last_scroll_req
+                .set(if follow { u32::MAX } else { vis_first });
             let _ = send(&TermScrollEvent {
                 top_row: vis_first,
                 follow,
             });
             if follow {
-                return;
+                return Self;
             }
         }
         if follow {
-            return;
+            return Self;
         }
         let trigger = (vis_rows as f32 * EDGE_TRIGGER_K).ceil() as u32;
-        if ScrollWindow::new(total_rows, vis_first, vis_rows).needs_refetch(
-            loaded_first,
-            loaded_len,
+        if ScrollWindow::new(input.total_rows, vis_first, vis_rows).needs_refetch(
+            input.loaded_first,
+            input.loaded_len,
             trigger,
-        ) && (*last_scroll_req)() != vis_first
+        ) && (*input.last_scroll_req)() != vis_first
         {
-            last_scroll_req.set(vis_first);
+            input.last_scroll_req.set(vis_first);
             let _ = send(&TermScrollEvent {
                 top_row: vis_first,
                 follow: false,
             });
         }
+        Self
     }
 }
 
@@ -595,13 +656,13 @@ mod tests {
             cursor_blink: true,
             follow_app_theme: true,
         };
-        let auto_style = ThemeStyle(theme.clone()).css();
+        let auto_style = String::from(ThemeStyle(theme.clone()));
         assert!(auto_style.contains("--term-bg:var(--background);"));
         assert!(auto_style.contains("--term-fg:var(--foreground);"));
         assert!(!auto_style.contains("rgb(255,255,255)"));
 
         theme.follow_app_theme = false;
-        let custom_style = ThemeStyle(theme).css();
+        let custom_style = String::from(ThemeStyle(theme));
         assert!(custom_style.contains("--term-bg:rgb(255,255,255);"));
         assert!(custom_style.contains("--term-fg:rgb(31,35,40);"));
     }

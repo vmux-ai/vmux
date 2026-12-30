@@ -12,11 +12,11 @@ use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::team::User;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, PageMetadata, UiEvent};
-use vmux_feature::command::{ChordLookup, CommandInvocation, Keymap};
+use vmux_feature::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap};
 use vmux_transport::ServiceRequest;
 
 use super::TerminalPlugin;
-use super::input_codec::{BracketedPaste, KeyCodeParser, KeyStrokeCodec};
+use super::input_codec::{ClipboardPaste, KeyCodeParser, KeyStrokeCodec};
 use crate::host::link::LinkPlugin;
 use crate::host::mouse::{MousePlugin, TerminalMouseState};
 use crate::host::process_control::ProcessControlPlugin;
@@ -114,7 +114,7 @@ fn format_url(
 ) {
     for (pid, mut meta) in &mut q {
         let next = match pid {
-            Some(pid) => PidUrl(*pid).page_url(),
+            Some(pid) => String::from(PidUrl(*pid)),
             None => TerminalPlugin::url().to_string(),
         };
         if meta.url != next {
@@ -145,7 +145,7 @@ impl
             Option<Instant>,
         ),
     ) -> Self {
-        let Some(combo) = KeyStrokeCodec(event).shortcut() else {
+        let Some(combo) = Option::<KeyCombo>::from(KeyStrokeCodec(event)) else {
             return Self {
                 consumed: false,
                 command: None,
@@ -293,7 +293,7 @@ fn term_key(
                 if mode.copy_mode || copy_mode.active {
                     return;
                 }
-                let Some(data) = BracketedPaste::from_clipboard() else {
+                let Some(data) = ClipboardPaste::from(()).0 else {
                     return;
                 };
                 data
@@ -307,10 +307,10 @@ fn term_key(
             _ => return,
         }
     } else if mode.copy_mode || copy_mode.active {
-        let key = KeyStrokeCodec(event).key();
+        let key = Key::from(KeyStrokeCodec(event));
         let mapped = copy_mode.input.map_keys(CopyModeKeyInput {
             key: &key,
-            key_code: KeyCodeParser(&event.code).parse(),
+            key_code: KeyCode::from(KeyCodeParser(&event.code)),
             ctrl: event.mods.ctrl,
             shift: event.mods.shift,
         });
@@ -326,7 +326,7 @@ fn term_key(
         }
         return;
     } else {
-        let data = KeyStrokeCodec(event).bytes();
+        let data = Vec::<u8>::from(KeyStrokeCodec(event));
         if data.is_empty() {
             return;
         }

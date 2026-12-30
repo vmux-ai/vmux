@@ -1,4 +1,4 @@
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
 pub struct HostQuote<'a>(pub &'a str);
 
@@ -13,19 +13,37 @@ impl HostQuote<'_> {
                 "run.shell is not a plain program name: {interpreter}"
             ));
         }
-        let eval = HostQuote(named).eval_flag();
-        if self.is_posix_sh() && script.ends_with('\n') {
+        let eval = EvalFlag::from(HostQuote(named)).0;
+        let base = self
+            .0
+            .rsplit('/')
+            .next()
+            .unwrap_or(self.0)
+            .trim()
+            .to_ascii_lowercase();
+        if matches!(base.as_str(), "sh" | "dash" | "ash") && script.ends_with('\n') {
             return Ok(format!(
-                "(_vmux_s={}; {named} {eval} \"${{_vmux_s%x}}\")",
-                ScriptText(script).posix_sh_printf_with_sentinel()
+                "(_vmux_s=$(printf -- '{}x'); {named} {eval} \"${{_vmux_s%x}}\")",
+                PrintfEscaped(script)
             ));
         }
-        Ok(format!("{named} {eval} {}", self.quote(script)))
+        let quoted = match base.as_str() {
+            "nu" | "nushell" => DoubleQuoted(script).to_string(),
+            "fish" => FishQuoted(script).to_string(),
+            "sh" | "dash" | "ash" => PosixShQuoted(script).to_string(),
+            _ => AnsiCQuoted(script).to_string(),
+        };
+        Ok(format!("{named} {eval} {quoted}"))
     }
-    fn eval_flag(&self) -> &'static str {
-        let mut tokens = self.0.split_whitespace();
+}
+
+struct EvalFlag(&'static str);
+
+impl From<HostQuote<'_>> for EvalFlag {
+    fn from(quote: HostQuote<'_>) -> Self {
+        let mut tokens = quote.0.split_whitespace();
         let Some(mut program) = tokens.next() else {
-            return "-c";
+            return Self("-c");
         };
         if program.rsplit('/').next() == Some("env") {
             let mut found = None;
@@ -49,144 +67,111 @@ impl HostQuote<'_> {
             }
             program = found.unwrap_or(program);
         }
-        match program.rsplit('/').next().unwrap_or(program) {
+        Self(match program.rsplit('/').next().unwrap_or(program) {
             "node" | "nodejs" | "bun" | "ruby" | "perl" => "-e",
             "deno" => "eval",
             "php" => "-r",
             _ => "-c",
-        }
-    }
-
-    fn base_name(&self) -> String {
-        self.0
-            .rsplit('/')
-            .next()
-            .unwrap_or(self.0)
-            .trim()
-            .to_ascii_lowercase()
-    }
-
-    fn is_posix_sh(&self) -> bool {
-        matches!(self.base_name().as_str(), "sh" | "dash" | "ash")
-    }
-
-    fn quote(&self, text: &str) -> String {
-        match self.base_name().as_str() {
-            "nu" | "nushell" => ScriptText(text).double_quoted(),
-            "fish" => ScriptText(text).fish_quoted(),
-            "sh" | "dash" | "ash" => ScriptText(text).posix_sh_quoted(),
-            _ => ScriptText(text).ansi_c_quoted(),
-        }
+        })
     }
 }
 
-struct ScriptText<'a>(&'a str);
+struct DoubleQuoted<'a>(&'a str);
 
-impl ScriptText<'_> {
-    fn double_quoted(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 2);
-        out.push('"');
+impl fmt::Display for DoubleQuoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('"')?;
         for c in self.0.chars() {
             match c {
-                '\\' => out.push_str("\\\\"),
-                '"' => out.push_str("\\\""),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if c.is_ascii_control() => {
-                    let _ = write!(out, "\\u{{{:x}}}", c as u32);
-                }
-                _ => out.push(c),
+                '\\' => f.write_str("\\\\")?,
+                '"' => f.write_str("\\\"")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                c if c.is_ascii_control() => write!(f, "\\u{{{:x}}}", c as u32)?,
+                _ => f.write_char(c)?,
             }
         }
-        out.push('"');
-        out
+        f.write_char('"')
     }
+}
 
-    fn fish_quoted(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 2);
-        out.push('\'');
+struct FishQuoted<'a>(&'a str);
+
+impl fmt::Display for FishQuoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('\'')?;
         for c in self.0.chars() {
             match c {
-                '\\' => out.push_str("\\\\"),
-                '\'' => out.push_str("\\'"),
-                '\n' => out.push_str("'\\n'"),
-                '\r' => out.push_str("'\\r'"),
-                '\t' => out.push_str("'\\t'"),
-                c if c.is_ascii_control() => {
-                    let _ = write!(out, "'\\x{:02x}'", c as u32);
-                }
-                _ => out.push(c),
+                '\\' => f.write_str("\\\\")?,
+                '\'' => f.write_str("\\'")?,
+                '\n' => f.write_str("'\\n'")?,
+                '\r' => f.write_str("'\\r'")?,
+                '\t' => f.write_str("'\\t'")?,
+                c if c.is_ascii_control() => write!(f, "'\\x{:02x}'", c as u32)?,
+                _ => f.write_char(c)?,
             }
         }
-        out.push('\'');
-        out
+        f.write_char('\'')
     }
+}
 
-    fn posix_sh_quoted(&self) -> String {
+struct PrintfEscaped<'a>(&'a str);
+
+impl fmt::Display for PrintfEscaped<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for c in self.0.chars() {
+            match c {
+                '\'' => f.write_str("'\\''")?,
+                '\\' => f.write_str("\\\\")?,
+                '%' => f.write_str("%%")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                c if c.is_ascii_control() => write!(f, "\\{:03o}", c as u32)?,
+                _ => f.write_char(c)?,
+            }
+        }
+        Ok(())
+    }
+}
+
+struct PosixShQuoted<'a>(&'a str);
+
+impl fmt::Display for PosixShQuoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.0.chars().any(|c| c.is_ascii_control()) {
-            let mut out = String::with_capacity(self.0.len() + 2);
-            out.push('\'');
+            f.write_char('\'')?;
             for c in self.0.chars() {
                 if c == '\'' {
-                    out.push_str("'\\''");
+                    f.write_str("'\\''")?;
                 } else {
-                    out.push(c);
+                    f.write_char(c)?;
                 }
             }
-            out.push('\'');
-            return out;
+            return f.write_char('\'');
         }
-        let mut out = String::with_capacity(self.0.len() + 19);
-        out.push_str("\"$(printf -- '");
-        self.write_printf_escaped(&mut out);
-        out.push_str("')\"");
-        out
+        write!(f, "\"$(printf -- '{}')\"", PrintfEscaped(self.0))
     }
+}
 
-    fn posix_sh_printf_with_sentinel(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 20);
-        out.push_str("$(printf -- '");
-        self.write_printf_escaped(&mut out);
-        out.push_str("x')");
-        out
-    }
+struct AnsiCQuoted<'a>(&'a str);
 
-    fn write_printf_escaped(&self, out: &mut String) {
+impl fmt::Display for AnsiCQuoted<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("$'")?;
         for c in self.0.chars() {
             match c {
-                '\'' => out.push_str("'\\''"),
-                '\\' => out.push_str("\\\\"),
-                '%' => out.push_str("%%"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if c.is_ascii_control() => {
-                    let _ = write!(out, "\\{:03o}", c as u32);
-                }
-                _ => out.push(c),
+                '\\' => f.write_str("\\\\")?,
+                '\'' => f.write_str("\\'")?,
+                '\n' => f.write_str("\\n")?,
+                '\r' => f.write_str("\\r")?,
+                '\t' => f.write_str("\\t")?,
+                c if c.is_ascii_control() => write!(f, "\\x{:02x}", c as u32)?,
+                _ => f.write_char(c)?,
             }
         }
-    }
-
-    fn ansi_c_quoted(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 3);
-        out.push_str("$'");
-        for c in self.0.chars() {
-            match c {
-                '\\' => out.push_str("\\\\"),
-                '\'' => out.push_str("\\'"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if c.is_ascii_control() => {
-                    let _ = write!(out, "\\x{:02x}", c as u32);
-                }
-                _ => out.push(c),
-            }
-        }
-        out.push('\'');
-        out
+        f.write_char('\'')
     }
 }
 
@@ -260,10 +245,10 @@ mod tests {
             );
         }
         assert_eq!(
-            HostQuote("env FOO=bar /usr/local/bin/node").eval_flag(),
+            EvalFlag::from(HostQuote("env FOO=bar /usr/local/bin/node")).0,
             "-e"
         );
-        assert_eq!(HostQuote("env -i FOO=bar deno").eval_flag(), "eval");
+        assert_eq!(EvalFlag::from(HostQuote("env -i FOO=bar deno")).0, "eval");
     }
 
     #[test]

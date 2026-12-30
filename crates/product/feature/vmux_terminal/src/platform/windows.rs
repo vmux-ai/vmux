@@ -1,4 +1,7 @@
 #[cfg(target_os = "windows")]
+use std::path::Path;
+
+#[cfg(target_os = "windows")]
 use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
 #[cfg(target_os = "windows")]
 use crate::host::process_sampler::ProcessSnapshot;
@@ -15,7 +18,8 @@ pub(crate) struct WindowsProcessSamplerBackend(proc_codec::WinSamplerState);
 #[cfg(target_os = "windows")]
 impl From<()> for DefaultShell {
     fn from((): ()) -> Self {
-        Self(shell::WindowsShellEnv::from_process_env().resolve_default())
+        let env = shell::WindowsShellEnv::from(shell::ProcessWindowsShellEnv);
+        Self(shell::ResolvedWindowsShell::from((&env, Path::is_file)).0)
     }
 }
 

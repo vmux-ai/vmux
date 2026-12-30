@@ -295,7 +295,7 @@ fn respond_process_stack_spawn(
         };
         let terminal = commands
             .spawn((
-                super::TerminalBundle::with_cwd(settings, Some(&request.cwd)),
+                super::TerminalBundle::from((settings, Some(request.cwd.as_path()))),
                 ChildOf(stack),
             ))
             .id();

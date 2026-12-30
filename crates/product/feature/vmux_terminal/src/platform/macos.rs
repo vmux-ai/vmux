@@ -35,16 +35,16 @@ impl From<&mut MacProcessSamplerBackend> for SamplerDiscovered {
         backend.discovered = true;
         backend.local.clear();
         let mut executable_buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-        for pid in MacProcess::all() {
-            let Some(process) = MacProcess::new(pid) else {
+        for pid in AllMacPids::from(()).0 {
+            let Ok(process) = MacProcess::try_from(pid) else {
                 continue;
             };
-            let name = process.name();
-            let executable = process.executable(&mut executable_buffer);
+            let name = MacProcessName::from(&process).0;
+            let executable = MacExecutable::from((&process, executable_buffer.as_mut_slice())).0;
             if LocalProcess::matches(&name, executable) {
                 backend
                     .local
-                    .insert(pid, MacLocalProcess::read(&process, executable));
+                    .insert(pid, MacLocalProcess::from((&process, executable)));
             }
         }
         Self(())
@@ -64,7 +64,7 @@ impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
         pids.extend(service_roots);
         let mut pending = pids.iter().copied().collect::<Vec<_>>();
         while let Some(pid) = pending.pop() {
-            for child in MacProcess::children(pid) {
+            for child in ChildMacPids::from(pid).0 {
                 if pids.len() >= tree_limit {
                     pending.clear();
                     break;
@@ -78,30 +78,28 @@ impl From<SamplerSnapshotRequest<'_>> for ProcessSnapshot {
         let mut samples = HashMap::new();
         let (mut local, mut stale) = (Vec::new(), Vec::new());
         for pid in &pids {
-            let Some(process) = MacProcess::new(*pid) else {
+            let Ok(process) = MacProcess::try_from(*pid) else {
                 continue;
             };
-            let Some(task) = process.task() else {
+            let Ok(MacTaskInfo(task)) = MacTaskInfo::try_from(&process) else {
                 continue;
             };
-            let total = MachTimebase::of(&task);
-            let started_at = process.started_at();
-            let (next_counter, cpu) = match backend.counters.get(pid).copied() {
-                Some(counter) => counter.sample(started_at, now, total),
-                None => (ProcessCounter::new(started_at, now, total), 0.0),
-            };
+            let total = ScaledMachNanos::from(&task).0;
+            let started_at = process.info.pbi_start_tvsec;
+            let CounterSample(next_counter, cpu) =
+                CounterSample::from((backend.counters.get(pid).copied(), started_at, now, total));
             backend.counters.insert(*pid, next_counter);
             samples.insert(
                 *pid,
                 ProcSample {
-                    parent: process.parent(),
+                    parent: (process.info.pbi_ppid != 0).then_some(process.info.pbi_ppid),
                     cpu,
                     mem: task.pti_resident_size,
                 },
             );
             if let Some(details) = backend.local.get(pid) {
                 if details.started_at == started_at {
-                    local.push((*pid, details.snapshot()));
+                    local.push((*pid, LocalProcess::from(details)));
                 } else {
                     stale.push(*pid);
                 }
@@ -125,40 +123,39 @@ struct MacLocalProcess {
     cwd: String,
 }
 
-impl MacLocalProcess {
-    fn read(process: &MacProcess, executable: &str) -> Self {
+impl From<(&MacProcess, &str)> for MacLocalProcess {
+    fn from((process, executable): (&MacProcess, &str)) -> Self {
         Self {
-            started_at: process.started_at(),
+            started_at: process.info.pbi_start_tvsec,
             shell: if executable.is_empty() {
-                process.name()
+                MacProcessName::from(process).0
             } else {
                 executable.to_string()
             },
-            cwd: process.cwd(),
+            cwd: MacProcessCwd::from(process).0,
         }
     }
+}
 
-    fn snapshot(&self) -> LocalProcess {
-        LocalProcess {
-            shell: self.shell.clone(),
-            cwd: self.cwd.clone(),
-            uptime_secs: Self::unix_time().saturating_sub(self.started_at),
-        }
-    }
-
-    fn unix_time() -> u64 {
-        SystemTime::now()
+impl From<&MacLocalProcess> for LocalProcess {
+    fn from(process: &MacLocalProcess) -> Self {
+        let unix_time = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs()
+            .as_secs();
+        Self {
+            shell: process.shell.clone(),
+            cwd: process.cwd.clone(),
+            uptime_secs: unix_time.saturating_sub(process.started_at),
+        }
     }
 }
 
 struct MachTimebase(u32, u32);
 
-impl MachTimebase {
+impl Default for MachTimebase {
     #[allow(deprecated)]
-    fn current() -> Self {
+    fn default() -> Self {
         static TIMEBASE: OnceLock<(u32, u32)> = OnceLock::new();
         let (numer, denom) = *TIMEBASE.get_or_init(|| {
             let mut info = libc::mach_timebase_info_data_t { numer: 0, denom: 0 };
@@ -171,16 +168,25 @@ impl MachTimebase {
         });
         Self(numer, denom)
     }
+}
 
-    fn of(task: &libc::proc_taskinfo) -> u128 {
-        Self::current().ticks_to_nanos(task.pti_total_user.saturating_add(task.pti_total_system))
-    }
+struct ScaledMachNanos(u128);
 
-    fn ticks_to_nanos(&self, ticks: u64) -> u128 {
-        if self.1 == 0 {
-            return u128::from(ticks);
+impl From<(MachTimebase, u64)> for ScaledMachNanos {
+    fn from((timebase, ticks): (MachTimebase, u64)) -> Self {
+        if timebase.1 == 0 {
+            return Self(u128::from(ticks));
         }
-        u128::from(ticks).saturating_mul(u128::from(self.0)) / u128::from(self.1)
+        Self(u128::from(ticks).saturating_mul(u128::from(timebase.0)) / u128::from(timebase.1))
+    }
+}
+
+impl From<&libc::proc_taskinfo> for ScaledMachNanos {
+    fn from(task: &libc::proc_taskinfo) -> Self {
+        Self::from((
+            MachTimebase::default(),
+            task.pti_total_user.saturating_add(task.pti_total_system),
+        ))
     }
 }
 
@@ -191,26 +197,29 @@ struct ProcessCounter {
     cpu_time: u128,
 }
 
-impl ProcessCounter {
-    fn new(started_at: u64, sampled_at: Instant, cpu_time: u128) -> Self {
-        Self {
+struct CounterSample(ProcessCounter, f32);
+
+impl From<(Option<ProcessCounter>, u64, Instant, u128)> for CounterSample {
+    fn from(
+        (previous, started_at, sampled_at, cpu_time): (Option<ProcessCounter>, u64, Instant, u128),
+    ) -> Self {
+        let next = ProcessCounter {
             started_at,
             sampled_at,
             cpu_time,
+        };
+        let Some(prev) = previous else {
+            return Self(next, 0.0);
+        };
+        if prev.started_at != started_at {
+            return Self(next, 0.0);
         }
-    }
-
-    fn sample(self, started_at: u64, sampled_at: Instant, cpu_time: u128) -> (Self, f32) {
-        if self.started_at != started_at {
-            return (Self::new(started_at, sampled_at, cpu_time), 0.0);
-        }
-        let elapsed = sampled_at.saturating_duration_since(self.sampled_at);
-        let used = cpu_time.saturating_sub(self.cpu_time);
-        let next = Self::new(started_at, sampled_at, cpu_time);
+        let elapsed = sampled_at.saturating_duration_since(prev.sampled_at);
+        let used = cpu_time.saturating_sub(prev.cpu_time);
         if elapsed.is_zero() {
-            return (next, 0.0);
+            return Self(next, 0.0);
         }
-        (next, used as f32 * 100.0 / elapsed.as_nanos() as f32)
+        Self(next, used as f32 * 100.0 / elapsed.as_nanos() as f32)
     }
 }
 
@@ -219,8 +228,10 @@ struct MacProcess {
     info: libc::proc_bsdinfo,
 }
 
-impl MacProcess {
-    fn new(pid: u32) -> Option<Self> {
+impl TryFrom<u32> for MacProcess {
+    type Error = ();
+
+    fn try_from(pid: u32) -> Result<Self, Self::Error> {
         let mut info = unsafe { mem::zeroed::<libc::proc_bsdinfo>() };
         let size = mem::size_of::<libc::proc_bsdinfo>() as i32;
         let read = unsafe {
@@ -232,90 +243,132 @@ impl MacProcess {
                 size,
             )
         };
-        (read == size).then_some(Self { pid, info })
+        if read == size {
+            Ok(Self { pid, info })
+        } else {
+            Err(())
+        }
     }
+}
 
-    fn all() -> Vec<u32> {
+struct AllMacPids(Vec<u32>);
+
+impl From<()> for AllMacPids {
+    fn from((): ()) -> Self {
         let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
-        Self::read_pid_list(count, |buffer, size| unsafe {
-            libc::proc_listallpids(buffer, size)
-        })
-    }
-
-    fn children(pid: u32) -> Vec<u32> {
-        let count = unsafe { libc::proc_listchildpids(pid as i32, ptr::null_mut(), 0) };
-        Self::read_pid_list(count, |buffer, size| unsafe {
-            libc::proc_listchildpids(pid as i32, buffer, size)
-        })
-    }
-
-    fn read_pid_list(count: i32, read: impl FnOnce(*mut libc::c_void, i32) -> i32) -> Vec<u32> {
         if count <= 0 {
-            return Vec::new();
+            return Self(Vec::new());
         }
         let mut pids = vec![0u32; count as usize];
         let size = (pids.len() * mem::size_of::<u32>()) as i32;
-        let read = read(pids.as_mut_ptr().cast(), size);
+        let read = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
         if read <= 0 {
-            return Vec::new();
+            return Self(Vec::new());
         }
         pids.truncate((read as usize).min(pids.len()));
         pids.retain(|pid| *pid != 0);
-        pids
+        Self(pids)
     }
+}
 
-    fn task(&self) -> Option<libc::proc_taskinfo> {
+struct ChildMacPids(Vec<u32>);
+
+impl From<u32> for ChildMacPids {
+    fn from(pid: u32) -> Self {
+        let count = unsafe { libc::proc_listchildpids(pid as i32, ptr::null_mut(), 0) };
+        if count <= 0 {
+            return Self(Vec::new());
+        }
+        let mut pids = vec![0u32; count as usize];
+        let size = (pids.len() * mem::size_of::<u32>()) as i32;
+        let read = unsafe { libc::proc_listchildpids(pid as i32, pids.as_mut_ptr().cast(), size) };
+        if read <= 0 {
+            return Self(Vec::new());
+        }
+        pids.truncate((read as usize).min(pids.len()));
+        pids.retain(|child| *child != 0);
+        Self(pids)
+    }
+}
+
+struct MacTaskInfo(libc::proc_taskinfo);
+
+impl TryFrom<&MacProcess> for MacTaskInfo {
+    type Error = ();
+
+    fn try_from(process: &MacProcess) -> Result<Self, Self::Error> {
         let mut task = unsafe { mem::zeroed::<libc::proc_taskinfo>() };
         let size = mem::size_of::<libc::proc_taskinfo>() as i32;
         let read = unsafe {
             libc::proc_pidinfo(
-                self.pid as i32,
+                process.pid as i32,
                 libc::PROC_PIDTASKINFO,
                 0,
                 &mut task as *mut _ as *mut libc::c_void,
                 size,
             )
         };
-        (read == size).then_some(task)
-    }
-
-    fn parent(&self) -> Option<u32> {
-        (self.info.pbi_ppid != 0).then_some(self.info.pbi_ppid)
-    }
-
-    fn started_at(&self) -> u64 {
-        self.info.pbi_start_tvsec
-    }
-
-    fn name(&self) -> String {
-        let name = Self::c_chars(&self.info.pbi_name);
-        if name.is_empty() {
-            Self::c_chars(&self.info.pbi_comm)
+        if read == size {
+            Ok(Self(task))
         } else {
-            name
+            Err(())
         }
     }
+}
 
-    fn executable<'a>(&self, buffer: &'a mut [u8]) -> &'a str {
+struct CCharString(String);
+
+impl<const N: usize> From<&[libc::c_char; N]> for CCharString {
+    fn from(value: &[libc::c_char; N]) -> Self {
+        let bytes = unsafe { slice::from_raw_parts(value.as_ptr().cast::<u8>(), N) };
+        let end = bytes
+            .iter()
+            .position(|byte| *byte == 0)
+            .unwrap_or(bytes.len());
+        Self(String::from_utf8_lossy(&bytes[..end]).into_owned())
+    }
+}
+
+struct MacProcessName(String);
+
+impl From<&MacProcess> for MacProcessName {
+    fn from(process: &MacProcess) -> Self {
+        let name = CCharString::from(&process.info.pbi_name).0;
+        if name.is_empty() {
+            Self(CCharString::from(&process.info.pbi_comm).0)
+        } else {
+            Self(name)
+        }
+    }
+}
+
+struct MacExecutable<'a>(&'a str);
+
+impl<'a> From<(&MacProcess, &'a mut [u8])> for MacExecutable<'a> {
+    fn from((process, buffer): (&MacProcess, &'a mut [u8])) -> Self {
         let read = unsafe {
             libc::proc_pidpath(
-                self.pid as i32,
+                process.pid as i32,
                 buffer.as_mut_ptr().cast(),
                 buffer.len() as u32,
             )
         };
         if read <= 0 {
-            return "";
+            return Self("");
         }
-        str::from_utf8(&buffer[..read as usize]).unwrap_or_default()
+        Self(str::from_utf8(&buffer[..read as usize]).unwrap_or_default())
     }
+}
 
-    fn cwd(&self) -> String {
+struct MacProcessCwd(String);
+
+impl From<&MacProcess> for MacProcessCwd {
+    fn from(process: &MacProcess) -> Self {
         let mut paths = unsafe { mem::zeroed::<libc::proc_vnodepathinfo>() };
         let size = mem::size_of::<libc::proc_vnodepathinfo>() as i32;
         let read = unsafe {
             libc::proc_pidinfo(
-                self.pid as i32,
+                process.pid as i32,
                 libc::PROC_PIDVNODEPATHINFO,
                 0,
                 &mut paths as *mut _ as *mut libc::c_void,
@@ -323,7 +376,7 @@ impl MacProcess {
             )
         };
         if read != size {
-            return String::new();
+            return Self(String::new());
         }
         let path = paths.pvi_cdir.vip_path.as_ptr().cast::<libc::c_char>();
         let bytes = unsafe { slice::from_raw_parts(path.cast::<u8>(), libc::MAXPATHLEN as usize) };
@@ -331,16 +384,7 @@ impl MacProcess {
             .iter()
             .position(|byte| *byte == 0)
             .unwrap_or(bytes.len());
-        String::from_utf8_lossy(&bytes[..end]).into_owned()
-    }
-
-    fn c_chars<const N: usize>(value: &[libc::c_char; N]) -> String {
-        let bytes = unsafe { slice::from_raw_parts(value.as_ptr().cast::<u8>(), N) };
-        let end = bytes
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(bytes.len());
-        String::from_utf8_lossy(&bytes[..end]).into_owned()
+        Self(String::from_utf8_lossy(&bytes[..end]).into_owned())
     }
 }
 
@@ -354,21 +398,36 @@ mod tests {
     #[test]
     fn process_counter_compares_cpu_nanoseconds_to_elapsed_nanoseconds() {
         let now = Instant::now();
-        let counter = ProcessCounter::new(10, now, 500_000_000);
-        let (counter, cpu) = counter.sample(10, now + Duration::from_secs(1), 1_000_000_000);
+        let counter = ProcessCounter {
+            started_at: 10,
+            sampled_at: now,
+            cpu_time: 500_000_000,
+        };
+        let CounterSample(counter, cpu) = CounterSample::from((
+            Some(counter),
+            10,
+            now + Duration::from_secs(1),
+            1_000_000_000,
+        ));
         assert_eq!(cpu, 50.0);
-        let (counter, cpu) = counter.sample(10, now + Duration::from_secs(3), 5_000_000_000);
+        let CounterSample(counter, cpu) = CounterSample::from((
+            Some(counter),
+            10,
+            now + Duration::from_secs(3),
+            5_000_000_000,
+        ));
         assert_eq!(cpu, 200.0);
-        let (_, cpu) = counter.sample(11, now + Duration::from_secs(4), 100_000_000);
+        let CounterSample(_, cpu) =
+            CounterSample::from((Some(counter), 11, now + Duration::from_secs(4), 100_000_000));
         assert_eq!(cpu, 0.0);
     }
 
     #[test]
     fn native_sampler_reads_the_current_process() {
         let pid = process::id();
-        assert!(MacProcess::all().contains(&pid));
-        assert!(MacProcess::new(pid).unwrap().task().is_some());
-        let base = MachTimebase::current();
+        assert!(AllMacPids::from(()).0.contains(&pid));
+        assert!(MacTaskInfo::try_from(&MacProcess::try_from(pid).unwrap()).is_ok());
+        let base = MachTimebase::default();
         assert!(base.0 > 0);
         assert!(base.1 > 0);
     }
@@ -376,14 +435,17 @@ mod tests {
     #[test]
     fn scale_mach_ticks_converts_timebase_without_overflow() {
         assert_eq!(
-            MachTimebase(125, 3).ticks_to_nanos(24_000_000),
+            ScaledMachNanos::from((MachTimebase(125, 3), 24_000_000)).0,
             1_000_000_000
         );
-        assert_eq!(MachTimebase(1, 1).ticks_to_nanos(500_000_000), 500_000_000);
         assert_eq!(
-            MachTimebase(125, 3).ticks_to_nanos(u64::MAX / 2),
+            ScaledMachNanos::from((MachTimebase(1, 1), 500_000_000)).0,
+            500_000_000
+        );
+        assert_eq!(
+            ScaledMachNanos::from((MachTimebase(125, 3), u64::MAX / 2)).0,
             u128::from(u64::MAX / 2) * 125 / 3
         );
-        assert_eq!(MachTimebase(125, 0).ticks_to_nanos(42), 42);
+        assert_eq!(ScaledMachNanos::from((MachTimebase(125, 0), 42)).0, 42);
     }
 }

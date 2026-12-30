@@ -3,10 +3,10 @@ use std::str::FromStr;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use ron::ser;
-use serde::{Deserialize, Serialize, de};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use vmux_api::terminal::CursorStyle;
-use vmux_contract::LayoutStartupSet;
 use vmux_contract::layout::CloseRequiresConfirmation;
+use vmux_contract::{GlobalStartupDir, LayoutStartupSet};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{
     DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
@@ -15,25 +15,31 @@ use vmux_feature::settings::{
 
 use crate::platform::DefaultShell as PlatformDefaultShell;
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes, TerminalColorSchemesManifest};
+use crate::{ProcessExited, Terminal};
 
 pub struct TerminalSettingsPlugin;
 
 impl Plugin for TerminalSettingsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(SettingsSectionPlugin::<TerminalSettings>::default())
-            .add_systems(Startup, load_color_schemes)
-            .add_systems(Startup, sync_contracts.after(LayoutStartupSet::Window))
+            .add_systems(
+                Startup,
+                (
+                    load_color_schemes,
+                    sync_contracts.after(LayoutStartupSet::Window),
+                ),
+            )
             .add_systems(Update, (sync_contracts, sync_close_confirmation));
         let world = app.world_mut();
         if world
-            .query::<&vmux_contract::GlobalStartupDir>()
+            .query::<&GlobalStartupDir>()
             .iter(world)
             .next()
             .is_none()
         {
             world.spawn((
                 Name::new("Global startup directory"),
-                vmux_contract::GlobalStartupDir::default(),
+                GlobalStartupDir::default(),
             ));
         }
         if world
@@ -55,12 +61,7 @@ fn load_color_schemes(
     mut schemes: Single<&mut TerminalColorSchemes>,
 ) {
     let mut manifests = manifests.iter().collect::<Vec<_>>();
-    manifests.sort_by(|left, right| {
-        left.0
-            .map(Name::as_str)
-            .unwrap_or_default()
-            .cmp(right.0.map(Name::as_str).unwrap_or_default())
-    });
+    manifests.sort_by_key(|(name, _)| name.map(Name::as_str).unwrap_or_default());
     for (_, manifest) in manifests {
         let Ok(Some(parsed)) = manifest.settings.parse::<TerminalColorSchemesManifest>() else {
             continue;
@@ -81,14 +82,15 @@ fn sync_contracts(
     settings: Query<Ref<TerminalSettings>>,
     mut default_shells: Query<&mut DefaultShell>,
     mut fonts: Query<&mut MonospaceFont>,
-    mut startup_dirs: Query<&mut vmux_contract::GlobalStartupDir>,
+    mut startup_dirs: Query<&mut GlobalStartupDir>,
 ) {
-    let Some(settings) = settings.iter().next() else {
+    let Some(settings) = settings
+        .iter()
+        .next()
+        .filter(|s| s.is_changed() || s.is_added())
+    else {
         return;
     };
-    if !settings.is_changed() && !settings.is_added() {
-        return;
-    }
     if let Some(mut startup_dir) = startup_dirs.iter_mut().next()
         && startup_dir.0 != settings.startup_dir
     {
@@ -114,23 +116,22 @@ fn sync_contracts(
 
 fn sync_close_confirmation(
     settings: Query<Ref<TerminalSettings>>,
-    added_terminals: Query<Entity, (Added<crate::Terminal>, Without<crate::ProcessExited>)>,
+    added_terminals: Query<Entity, (Added<Terminal>, Without<ProcessExited>)>,
     unconfirmed: Query<
         Entity,
         (
-            With<crate::Terminal>,
-            Without<crate::ProcessExited>,
+            With<Terminal>,
+            Without<ProcessExited>,
             Without<CloseRequiresConfirmation>,
         ),
     >,
-    confirmed: Query<Entity, (With<crate::Terminal>, With<CloseRequiresConfirmation>)>,
+    confirmed: Query<Entity, (With<Terminal>, With<CloseRequiresConfirmation>)>,
     mut commands: Commands,
 ) {
     let Some(settings) = settings.iter().next() else {
         return;
     };
-    let settings_changed = settings.is_changed() || settings.is_added();
-    if !settings_changed && added_terminals.is_empty() {
+    if !settings.is_changed() && !settings.is_added() && added_terminals.is_empty() {
         return;
     }
     if settings.confirm_close {
@@ -149,18 +150,32 @@ fn sync_close_confirmation(
 pub const DEFAULT_HISTORY_LIMIT: usize = 10_000;
 pub const MAX_HISTORY_LIMIT: usize = 100_000;
 
+#[derive(Clone, Copy)]
+struct CursorStyleField(CursorStyle);
+
+impl<'de> Deserialize<'de> for CursorStyleField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        CursorStyle::from_str(&value)
+            .map(Self)
+            .map_err(de::Error::custom)
+    }
+}
+
+impl Serialize for CursorStyleField {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0.as_str())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Component)]
-#[serde(default)]
+#[serde(from = "TerminalSettingsSerde", into = "TerminalSettingsSerde")]
 pub struct TerminalSettings {
     pub shell: Option<String>,
     pub font_family: Option<String>,
     pub font_size: f32,
     pub line_height: f32,
     pub padding: f32,
-    #[serde(
-        deserialize_with = "TerminalTheme::deserialize_cursor_style",
-        serialize_with = "TerminalTheme::serialize_cursor_style"
-    )]
     pub cursor_style: CursorStyle,
     pub cursor_blink: bool,
     pub default_theme: String,
@@ -175,16 +190,38 @@ pub struct TerminalSettings {
     pub monitor_silence_secs: u64,
 }
 
-impl Default for TerminalSettings {
+#[derive(Deserialize, Serialize)]
+#[serde(default)]
+struct TerminalSettingsSerde {
+    shell: Option<String>,
+    font_family: Option<String>,
+    font_size: f32,
+    line_height: f32,
+    padding: f32,
+    cursor_style: CursorStyleField,
+    cursor_blink: bool,
+    default_theme: String,
+    themes: Vec<TerminalTheme>,
+    custom_themes: Vec<TerminalColorScheme>,
+    confirm_close: bool,
+    remain_on_exit: bool,
+    startup_dir: Option<String>,
+    history_limit: usize,
+    osc52_clipboard: bool,
+    monitor_activity: bool,
+    monitor_silence_secs: u64,
+}
+
+impl Default for TerminalSettingsSerde {
     fn default() -> Self {
         Self {
             shell: None,
             font_family: None,
-            font_size: TerminalTheme::default_font_size(),
-            line_height: TerminalTheme::default_line_height(),
-            padding: TerminalTheme::default_padding(),
-            cursor_style: TerminalTheme::default_cursor_style(),
-            cursor_blink: TerminalTheme::default_cursor_blink(),
+            font_size: TerminalTheme::DEFAULT_FONT_SIZE,
+            line_height: TerminalTheme::DEFAULT_LINE_HEIGHT,
+            padding: TerminalTheme::DEFAULT_PADDING,
+            cursor_style: CursorStyleField(TerminalTheme::DEFAULT_CURSOR_STYLE),
+            cursor_blink: TerminalTheme::DEFAULT_CURSOR_BLINK,
             default_theme: "default".to_string(),
             themes: Vec::new(),
             custom_themes: Vec::new(),
@@ -196,6 +233,60 @@ impl Default for TerminalSettings {
             monitor_activity: false,
             monitor_silence_secs: 0,
         }
+    }
+}
+
+impl From<TerminalSettingsSerde> for TerminalSettings {
+    fn from(raw: TerminalSettingsSerde) -> Self {
+        Self {
+            shell: raw.shell,
+            font_family: raw.font_family,
+            font_size: raw.font_size,
+            line_height: raw.line_height,
+            padding: raw.padding,
+            cursor_style: raw.cursor_style.0,
+            cursor_blink: raw.cursor_blink,
+            default_theme: raw.default_theme,
+            themes: raw.themes,
+            custom_themes: raw.custom_themes,
+            confirm_close: raw.confirm_close,
+            remain_on_exit: raw.remain_on_exit,
+            startup_dir: raw.startup_dir,
+            history_limit: raw.history_limit,
+            osc52_clipboard: raw.osc52_clipboard,
+            monitor_activity: raw.monitor_activity,
+            monitor_silence_secs: raw.monitor_silence_secs,
+        }
+    }
+}
+
+impl From<TerminalSettings> for TerminalSettingsSerde {
+    fn from(settings: TerminalSettings) -> Self {
+        Self {
+            shell: settings.shell,
+            font_family: settings.font_family,
+            font_size: settings.font_size,
+            line_height: settings.line_height,
+            padding: settings.padding,
+            cursor_style: CursorStyleField(settings.cursor_style),
+            cursor_blink: settings.cursor_blink,
+            default_theme: settings.default_theme,
+            themes: settings.themes,
+            custom_themes: settings.custom_themes,
+            confirm_close: settings.confirm_close,
+            remain_on_exit: settings.remain_on_exit,
+            startup_dir: settings.startup_dir,
+            history_limit: settings.history_limit,
+            osc52_clipboard: settings.osc52_clipboard,
+            monitor_activity: settings.monitor_activity,
+            monitor_silence_secs: settings.monitor_silence_secs,
+        }
+    }
+}
+
+impl Default for TerminalSettings {
+    fn default() -> Self {
+        Self::from(TerminalSettingsSerde::default())
     }
 }
 
@@ -231,30 +322,19 @@ impl SettingsSection for TerminalSettings {
             return Ok(Vec::new());
         }
         let mut fields = Vec::new();
-        let pairs: [(&str, Result<String, ron::Error>); 16] = [
-            ("shell", ser::to_string(&self.shell)),
-            ("font_family", ser::to_string(&self.font_family)),
-            ("font_size", ser::to_string(&self.font_size)),
-            ("line_height", ser::to_string(&self.line_height)),
-            ("padding", ser::to_string(&self.padding)),
-            ("cursor_style", ser::to_string(&self.cursor_style.as_str())),
-            ("cursor_blink", ser::to_string(&self.cursor_blink)),
-            ("default_theme", ser::to_string(&self.default_theme)),
-            ("custom_themes", ser::to_string(&self.custom_themes)),
-            ("confirm_close", ser::to_string(&self.confirm_close)),
-            ("remain_on_exit", ser::to_string(&self.remain_on_exit)),
-            ("startup_dir", ser::to_string(&self.startup_dir)),
-            ("history_limit", ser::to_string(&self.history_limit)),
-            ("osc52_clipboard", ser::to_string(&self.osc52_clipboard)),
-            ("monitor_activity", ser::to_string(&self.monitor_activity)),
-            (
-                "monitor_silence_secs",
-                ser::to_string(&self.monitor_silence_secs),
-            ),
-        ];
-        for (key, encoded) in pairs {
-            if cur_json.get(key) != def_json.get(key) {
-                let encoded = encoded.map_err(ron_err)?;
+        let full_self = ser::to_string(self).map_err(ron_err)?;
+        let raw_self = RawRonFields::try_from(full_self.as_str()).map_err(|detail| {
+            SettingsError::InvalidRon {
+                section: "section 'terminal'".to_string(),
+                detail,
+            }
+        })?;
+        for key in "shell font_family font_size line_height padding cursor_style cursor_blink default_theme custom_themes confirm_close remain_on_exit startup_dir history_limit osc52_clipboard monitor_activity monitor_silence_secs"
+            .split(' ')
+        {
+            if cur_json.get(key) != def_json.get(key)
+                && let Some(encoded) = raw_self.0.get(key)
+            {
                 fields.push(format!("{key}: {encoded}"));
             }
         }
@@ -280,16 +360,9 @@ impl SettingsSection for TerminalSettings {
                         detail,
                     }
                 })?;
-                for key in [
-                    "color_scheme",
-                    "font_family",
-                    "font_size",
-                    "line_height",
-                    "padding",
-                    "cursor_style",
-                    "cursor_blink",
-                    "shell",
-                ] {
+                for key in "color_scheme font_family font_size line_height padding cursor_style cursor_blink shell"
+                    .split(' ')
+                {
                     if t_cur.get(key) != t_def.get(key)
                         && let Some(v) = raw.0.get(key)
                     {
@@ -318,7 +391,7 @@ impl SettingsSection for TerminalSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
-#[serde(default)]
+#[serde(from = "TerminalThemeSerde", into = "TerminalThemeSerde")]
 pub struct TerminalTheme {
     pub name: String,
     pub color_scheme: String,
@@ -326,73 +399,88 @@ pub struct TerminalTheme {
     pub font_size: f32,
     pub line_height: f32,
     pub padding: f32,
-    #[serde(
-        deserialize_with = "TerminalTheme::deserialize_cursor_style",
-        serialize_with = "TerminalTheme::serialize_cursor_style"
-    )]
     pub cursor_style: CursorStyle,
     pub cursor_blink: bool,
     pub shell: String,
 }
 
-impl Default for TerminalTheme {
+#[derive(Deserialize, Serialize)]
+#[serde(default)]
+struct TerminalThemeSerde {
+    name: String,
+    color_scheme: String,
+    font_family: String,
+    font_size: f32,
+    line_height: f32,
+    padding: f32,
+    cursor_style: CursorStyleField,
+    cursor_blink: bool,
+    shell: String,
+}
+
+impl Default for TerminalThemeSerde {
     fn default() -> Self {
         Self {
             name: "default".to_string(),
             color_scheme: "auto".to_string(),
             font_family: String::new(),
-            font_size: Self::default_font_size(),
-            line_height: Self::default_line_height(),
-            padding: Self::default_padding(),
-            cursor_style: Self::default_cursor_style(),
-            cursor_blink: Self::default_cursor_blink(),
-            shell: Self::default_shell(),
+            font_size: TerminalTheme::DEFAULT_FONT_SIZE,
+            line_height: TerminalTheme::DEFAULT_LINE_HEIGHT,
+            padding: TerminalTheme::DEFAULT_PADDING,
+            cursor_style: CursorStyleField(TerminalTheme::DEFAULT_CURSOR_STYLE),
+            cursor_blink: TerminalTheme::DEFAULT_CURSOR_BLINK,
+            shell: TerminalTheme::default_shell(),
         }
     }
 }
 
+impl From<TerminalThemeSerde> for TerminalTheme {
+    fn from(raw: TerminalThemeSerde) -> Self {
+        Self {
+            name: raw.name,
+            color_scheme: raw.color_scheme,
+            font_family: raw.font_family,
+            font_size: raw.font_size,
+            line_height: raw.line_height,
+            padding: raw.padding,
+            cursor_style: raw.cursor_style.0,
+            cursor_blink: raw.cursor_blink,
+            shell: raw.shell,
+        }
+    }
+}
+
+impl From<TerminalTheme> for TerminalThemeSerde {
+    fn from(theme: TerminalTheme) -> Self {
+        Self {
+            name: theme.name,
+            color_scheme: theme.color_scheme,
+            font_family: theme.font_family,
+            font_size: theme.font_size,
+            line_height: theme.line_height,
+            padding: theme.padding,
+            cursor_style: CursorStyleField(theme.cursor_style),
+            cursor_blink: theme.cursor_blink,
+            shell: theme.shell,
+        }
+    }
+}
+
+impl Default for TerminalTheme {
+    fn default() -> Self {
+        Self::from(TerminalThemeSerde::default())
+    }
+}
+
 impl TerminalTheme {
+    const DEFAULT_FONT_SIZE: f32 = 14.0;
+    const DEFAULT_LINE_HEIGHT: f32 = 1.2;
+    const DEFAULT_PADDING: f32 = 4.0;
+    const DEFAULT_CURSOR_STYLE: CursorStyle = CursorStyle::Block;
+    const DEFAULT_CURSOR_BLINK: bool = true;
+
     pub fn default_shell() -> String {
         PlatformDefaultShell::from(()).0
-    }
-
-    pub fn default_font_size() -> f32 {
-        14.0
-    }
-
-    pub fn default_line_height() -> f32 {
-        1.2
-    }
-
-    pub fn default_padding() -> f32 {
-        4.0
-    }
-
-    pub fn default_cursor_style() -> CursorStyle {
-        CursorStyle::Block
-    }
-
-    pub fn default_cursor_blink() -> bool {
-        true
-    }
-
-    pub fn default_font_family() -> String {
-        String::new()
-    }
-
-    fn deserialize_cursor_style<'de, D>(deserializer: D) -> Result<CursorStyle, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = String::deserialize(deserializer)?;
-        CursorStyle::from_str(&value).map_err(de::Error::custom)
-    }
-
-    fn serialize_cursor_style<S>(style: &CursorStyle, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        serializer.serialize_str(style.as_str())
     }
 
     pub fn resolve_from(settings: &TerminalSettings, name: &str) -> Self {
@@ -415,19 +503,19 @@ impl TerminalTheme {
         {
             theme.shell.clone_from(shell);
         }
-        if (settings.font_size - Self::default_font_size()).abs() > f32::EPSILON {
+        if (settings.font_size - Self::DEFAULT_FONT_SIZE).abs() > f32::EPSILON {
             theme.font_size = settings.font_size;
         }
-        if (settings.line_height - Self::default_line_height()).abs() > f32::EPSILON {
+        if (settings.line_height - Self::DEFAULT_LINE_HEIGHT).abs() > f32::EPSILON {
             theme.line_height = settings.line_height;
         }
-        if (settings.padding - Self::default_padding()).abs() > f32::EPSILON {
+        if (settings.padding - Self::DEFAULT_PADDING).abs() > f32::EPSILON {
             theme.padding = settings.padding;
         }
-        if settings.cursor_style != Self::default_cursor_style() {
+        if settings.cursor_style != Self::DEFAULT_CURSOR_STYLE {
             theme.cursor_style = settings.cursor_style;
         }
-        if settings.cursor_blink != Self::default_cursor_blink() {
+        if settings.cursor_blink != Self::DEFAULT_CURSOR_BLINK {
             theme.cursor_blink = settings.cursor_blink;
         }
         theme

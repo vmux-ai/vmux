@@ -18,118 +18,33 @@ pub(super) struct WindowsShellCandidate {
     pub(super) path: PathBuf,
 }
 
-struct WindowsPathSearch(String);
+struct WindowsJoinedPath(PathBuf);
 
-impl WindowsPathSearch {
-    fn find_on_path(
-        raw_path: Option<&str>,
-        binary: &str,
-        exists: &impl Fn(&Path) -> bool,
-    ) -> Option<PathBuf> {
-        let search = Self(raw_path?.to_string());
-        for entry in search.0.split(';') {
+impl From<(&str, &str)> for WindowsJoinedPath {
+    fn from((base, suffix): (&str, &str)) -> Self {
+        let trimmed = base.trim_end_matches(['\\', '/']);
+        Self(PathBuf::from(format!(r"{trimmed}\{suffix}")))
+    }
+}
+
+struct WindowsPathHit(Option<PathBuf>);
+
+impl<F: Fn(&Path) -> bool> From<(Option<&str>, &str, &F)> for WindowsPathHit {
+    fn from((raw_path, binary, exists): (Option<&str>, &str, &F)) -> Self {
+        let Some(raw) = raw_path else {
+            return Self(None);
+        };
+        for entry in raw.split(';') {
             let trimmed = entry.trim().trim_matches('"');
             if trimmed.is_empty() {
                 continue;
             }
-            let candidate = Self::join_win(trimmed, binary);
+            let candidate = WindowsJoinedPath::from((trimmed, binary)).0;
             if exists(&candidate) {
-                return Some(candidate);
+                return Self(Some(candidate));
             }
         }
-        None
-    }
-
-    fn first_existing<const N: usize>(
-        candidates: [Option<PathBuf>; N],
-        exists: &impl Fn(&Path) -> bool,
-    ) -> Option<PathBuf> {
-        candidates.into_iter().flatten().find(|path| exists(path))
-    }
-
-    fn join_win(base: &str, suffix: &str) -> PathBuf {
-        let trimmed = base.trim_end_matches(['\\', '/']);
-        PathBuf::from(format!(r"{trimmed}\{suffix}"))
-    }
-}
-
-impl WindowsShellCandidate {
-    fn from_path(kind: WindowsShellKind, path: PathBuf) -> Self {
-        Self { kind, path }
-    }
-
-    fn find_pwsh(env: &WindowsShellEnv, exists: &impl Fn(&Path) -> bool) -> Option<Self> {
-        let candidates = [
-            env.program_files
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"PowerShell\7\pwsh.exe")),
-            env.program_files
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"PowerShell\7-preview\pwsh.exe")),
-            env.local_app_data
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"Microsoft\WindowsApps\pwsh.exe")),
-        ];
-        WindowsPathSearch::find_on_path(env.path.as_deref(), "pwsh.exe", exists)
-            .or_else(|| WindowsPathSearch::first_existing(candidates, exists))
-            .map(|path| Self::from_path(WindowsShellKind::PowerShell7, path))
-    }
-
-    fn find_powershell(env: &WindowsShellEnv, exists: &impl Fn(&Path) -> bool) -> Option<Self> {
-        let candidates = [env.system_root.as_deref().map(|r| {
-            WindowsPathSearch::join_win(r, r"System32\WindowsPowerShell\v1.0\powershell.exe")
-        })];
-        WindowsPathSearch::find_on_path(env.path.as_deref(), "powershell.exe", exists)
-            .or_else(|| WindowsPathSearch::first_existing(candidates, exists))
-            .map(|path| Self::from_path(WindowsShellKind::WindowsPowerShell, path))
-    }
-
-    fn find_cmd(
-        env: &WindowsShellEnv,
-        comspec: Option<&str>,
-        exists: &impl Fn(&Path) -> bool,
-    ) -> Option<Self> {
-        let from_comspec = comspec
-            .filter(|value| WindowsShellEnv::is_cmd_exe(value))
-            .map(PathBuf::from)
-            .filter(|path| exists(path));
-        let candidates = [env
-            .system_root
-            .as_deref()
-            .map(|r| WindowsPathSearch::join_win(r, r"System32\cmd.exe"))];
-        from_comspec
-            .or_else(|| WindowsPathSearch::find_on_path(env.path.as_deref(), "cmd.exe", exists))
-            .or_else(|| WindowsPathSearch::first_existing(candidates, exists))
-            .map(|path| Self::from_path(WindowsShellKind::Cmd, path))
-    }
-
-    fn find_git_bash(env: &WindowsShellEnv, exists: &impl Fn(&Path) -> bool) -> Option<Self> {
-        let candidates = [
-            env.program_files
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"Git\bin\bash.exe")),
-            env.program_files
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"Git\usr\bin\bash.exe")),
-            env.program_files_x86
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"Git\bin\bash.exe")),
-            env.local_app_data
-                .as_deref()
-                .map(|r| WindowsPathSearch::join_win(r, r"Programs\Git\bin\bash.exe")),
-        ];
-        WindowsPathSearch::first_existing(candidates, exists)
-            .map(|path| Self::from_path(WindowsShellKind::GitBash, path))
-    }
-
-    fn find_wsl(env: &WindowsShellEnv, exists: &impl Fn(&Path) -> bool) -> Option<Self> {
-        let candidates = [env
-            .system_root
-            .as_deref()
-            .map(|r| WindowsPathSearch::join_win(r, r"System32\wsl.exe"))];
-        WindowsPathSearch::find_on_path(env.path.as_deref(), "wsl.exe", exists)
-            .or_else(|| WindowsPathSearch::first_existing(candidates, exists))
-            .map(|path| Self::from_path(WindowsShellKind::Wsl, path))
+        Self(None)
     }
 }
 
@@ -143,9 +58,12 @@ pub(super) struct WindowsShellEnv {
     pub(super) system_root: Option<String>,
 }
 
-impl WindowsShellEnv {
-    #[cfg(target_os = "windows")]
-    pub(super) fn from_process_env() -> Self {
+#[cfg(target_os = "windows")]
+pub(super) struct ProcessWindowsShellEnv;
+
+#[cfg(target_os = "windows")]
+impl From<ProcessWindowsShellEnv> for WindowsShellEnv {
+    fn from(_: ProcessWindowsShellEnv) -> Self {
         let mut env = Self::default();
         let mut windir = None;
         for (key, value) in env::vars() {
@@ -170,61 +88,173 @@ impl WindowsShellEnv {
         }
         env
     }
+}
 
-    #[cfg(target_os = "windows")]
-    pub(super) fn resolve_default(&self) -> String {
-        self.resolve_with(Path::is_file)
+struct TrimmedComspec<'a>(Option<&'a str>);
+
+impl<'a> From<&'a WindowsShellEnv> for TrimmedComspec<'a> {
+    fn from(env: &'a WindowsShellEnv) -> Self {
+        Self(
+            env.comspec
+                .as_deref()
+                .map(|value| value.trim().trim_matches('"'))
+                .filter(|value| !value.is_empty()),
+        )
     }
+}
 
-    pub(super) fn resolve_with(&self, exists: impl Fn(&Path) -> bool) -> String {
-        if let Some(first) = self.detect_available(&exists).into_iter().next() {
-            return first.path.to_string_lossy().into_owned();
-        }
-        self.trimmed_comspec()
-            .map(str::to_string)
-            .unwrap_or_else(|| "cmd.exe".to_string())
+struct IsCmdExe(bool);
+
+impl From<&str> for IsCmdExe {
+    fn from(raw: &str) -> Self {
+        Self(
+            raw.rsplit(['\\', '/'])
+                .next()
+                .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe")),
+        )
     }
+}
 
-    pub(super) fn detect_available(
-        &self,
-        exists: impl Fn(&Path) -> bool,
-    ) -> Vec<WindowsShellCandidate> {
-        let mut found = Vec::new();
-        let comspec = self.trimmed_comspec();
-        if let Some(custom) = comspec.filter(|value| !Self::is_cmd_exe(value))
-            && exists(Path::new(custom))
-        {
-            found.push(WindowsShellCandidate::from_path(
-                WindowsShellKind::CustomComspec,
-                PathBuf::from(custom),
-            ));
-        }
-        for candidate in [
-            WindowsShellCandidate::find_pwsh(self, &exists),
-            WindowsShellCandidate::find_powershell(self, &exists),
-            WindowsShellCandidate::find_cmd(self, comspec, &exists),
-            WindowsShellCandidate::find_git_bash(self, &exists),
-            WindowsShellCandidate::find_wsl(self, &exists),
+struct PwshCandidate(Option<WindowsShellCandidate>);
+
+impl<F: Fn(&Path) -> bool> From<(&WindowsShellEnv, &F)> for PwshCandidate {
+    fn from((env, exists): (&WindowsShellEnv, &F)) -> Self {
+        let hit = WindowsPathHit::from((env.path.as_deref(), "pwsh.exe", exists))
+            .0
+            .or_else(|| {
+                [
+                    env.program_files
+                        .as_deref()
+                        .map(|r| WindowsJoinedPath::from((r, r"PowerShell\7\pwsh.exe")).0),
+                    env.program_files
+                        .as_deref()
+                        .map(|r| WindowsJoinedPath::from((r, r"PowerShell\7-preview\pwsh.exe")).0),
+                    env.local_app_data
+                        .as_deref()
+                        .map(|r| WindowsJoinedPath::from((r, r"Microsoft\WindowsApps\pwsh.exe")).0),
+                ]
+                .into_iter()
+                .flatten()
+                .find(|path| exists(path))
+            });
+        Self(hit.map(|path| WindowsShellCandidate {
+            kind: WindowsShellKind::PowerShell7,
+            path,
+        }))
+    }
+}
+
+struct GitBashCandidate(Option<WindowsShellCandidate>);
+
+impl<F: Fn(&Path) -> bool> From<(&WindowsShellEnv, &F)> for GitBashCandidate {
+    fn from((env, exists): (&WindowsShellEnv, &F)) -> Self {
+        let hit = [
+            env.program_files
+                .as_deref()
+                .map(|r| WindowsJoinedPath::from((r, r"Git\bin\bash.exe")).0),
+            env.program_files
+                .as_deref()
+                .map(|r| WindowsJoinedPath::from((r, r"Git\usr\bin\bash.exe")).0),
+            env.program_files_x86
+                .as_deref()
+                .map(|r| WindowsJoinedPath::from((r, r"Git\bin\bash.exe")).0),
+            env.local_app_data
+                .as_deref()
+                .map(|r| WindowsJoinedPath::from((r, r"Programs\Git\bin\bash.exe")).0),
         ]
         .into_iter()
         .flatten()
+        .find(|path| exists(path));
+        Self(hit.map(|path| WindowsShellCandidate {
+            kind: WindowsShellKind::GitBash,
+            path,
+        }))
+    }
+}
+
+pub(super) struct AvailableWindowsShells(pub(super) Vec<WindowsShellCandidate>);
+
+impl<F: Fn(&Path) -> bool> From<(&WindowsShellEnv, &F)> for AvailableWindowsShells {
+    fn from((env, exists): (&WindowsShellEnv, &F)) -> Self {
+        let mut found = Vec::new();
+        let comspec = TrimmedComspec::from(env).0;
+        if let Some(custom) = comspec.filter(|value| !IsCmdExe::from(*value).0)
+            && exists(Path::new(custom))
         {
-            found.push(candidate);
+            found.push(WindowsShellCandidate {
+                kind: WindowsShellKind::CustomComspec,
+                path: PathBuf::from(custom),
+            });
         }
-        found
+        let pwsh = PwshCandidate::from((env, exists)).0;
+        let powershell = WindowsPathHit::from((env.path.as_deref(), "powershell.exe", exists))
+            .0
+            .or_else(|| {
+                env.system_root
+                    .as_deref()
+                    .map(|r| {
+                        WindowsJoinedPath::from((
+                            r,
+                            r"System32\WindowsPowerShell\v1.0\powershell.exe",
+                        ))
+                        .0
+                    })
+                    .filter(|path| exists(path))
+            })
+            .map(|path| WindowsShellCandidate {
+                kind: WindowsShellKind::WindowsPowerShell,
+                path,
+            });
+        let cmd = comspec
+            .filter(|value| IsCmdExe::from(*value).0)
+            .map(PathBuf::from)
+            .filter(|path| exists(path))
+            .or_else(|| WindowsPathHit::from((env.path.as_deref(), "cmd.exe", exists)).0)
+            .or_else(|| {
+                env.system_root
+                    .as_deref()
+                    .map(|r| WindowsJoinedPath::from((r, r"System32\cmd.exe")).0)
+                    .filter(|path| exists(path))
+            })
+            .map(|path| WindowsShellCandidate {
+                kind: WindowsShellKind::Cmd,
+                path,
+            });
+        let git_bash = GitBashCandidate::from((env, exists)).0;
+        let wsl = WindowsPathHit::from((env.path.as_deref(), "wsl.exe", exists))
+            .0
+            .or_else(|| {
+                env.system_root
+                    .as_deref()
+                    .map(|r| WindowsJoinedPath::from((r, r"System32\wsl.exe")).0)
+                    .filter(|path| exists(path))
+            })
+            .map(|path| WindowsShellCandidate {
+                kind: WindowsShellKind::Wsl,
+                path,
+            });
+        found.extend([pwsh, powershell, cmd, git_bash, wsl].into_iter().flatten());
+        Self(found)
     }
+}
 
-    fn trimmed_comspec(&self) -> Option<&str> {
-        self.comspec
-            .as_deref()
-            .map(|value| value.trim().trim_matches('"'))
-            .filter(|value| !value.is_empty())
-    }
+pub(super) struct ResolvedWindowsShell(pub(super) String);
 
-    fn is_cmd_exe(raw: &str) -> bool {
-        raw.rsplit(['\\', '/'])
+impl<F: Fn(&Path) -> bool> From<(&WindowsShellEnv, F)> for ResolvedWindowsShell {
+    fn from((env, exists): (&WindowsShellEnv, F)) -> Self {
+        if let Some(first) = AvailableWindowsShells::from((env, &exists))
+            .0
+            .into_iter()
             .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe"))
+        {
+            return Self(first.path.to_string_lossy().into_owned());
+        }
+        Self(
+            TrimmedComspec::from(env)
+                .0
+                .map(str::to_string)
+                .unwrap_or_else(|| "cmd.exe".to_string()),
+        )
     }
 }
 
@@ -260,11 +290,16 @@ mod tests {
             r"C:\Windows\System32\wsl.exe",
         ]);
         assert_eq!(
-            env.resolve_with(|path| all.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                all.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Program Files\PowerShell\7\pwsh.exe"
         );
-        let available =
-            env.detect_available(|path| all.contains(path.to_str().unwrap_or_default()));
+        let available = AvailableWindowsShells::from((&env, &|path: &Path| {
+            all.contains(path.to_str().unwrap_or_default())
+        }))
+        .0;
         let kinds: Vec<WindowsShellKind> = available.iter().map(|entry| entry.kind).collect();
         assert_eq!(
             kinds,
@@ -282,25 +317,37 @@ mod tests {
             r"C:\Windows\System32\cmd.exe",
         ]);
         assert_eq!(
-            env.resolve_with(|path| no_pwsh.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                no_pwsh.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
         );
 
         let only_cmd = HashSet::from([r"C:\Windows\System32\cmd.exe"]);
         assert_eq!(
-            env.resolve_with(|path| only_cmd.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                only_cmd.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Windows\System32\cmd.exe"
         );
 
         let only_git_bash = HashSet::from([r"C:\Program Files\Git\bin\bash.exe"]);
         assert_eq!(
-            env.resolve_with(|path| only_git_bash.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                only_git_bash.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Program Files\Git\bin\bash.exe"
         );
 
         let only_wsl = HashSet::from([r"C:\Windows\System32\wsl.exe"]);
         assert_eq!(
-            env.resolve_with(|path| only_wsl.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                only_wsl.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Windows\System32\wsl.exe"
         );
     }
@@ -314,7 +361,10 @@ mod tests {
             r"C:\Program Files\PowerShell\7\pwsh.exe",
         ]);
         assert_eq!(
-            env.resolve_with(|path| existing.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                existing.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Tools\nu.exe"
         );
 
@@ -323,12 +373,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            fallback_comspec.resolve_with(|_| false),
+            ResolvedWindowsShell::from((&fallback_comspec, |_: &Path| false)).0,
             r"C:\Windows\System32\cmd.exe"
         );
 
         assert_eq!(
-            WindowsShellEnv::default().resolve_with(|_| false),
+            ResolvedWindowsShell::from((&WindowsShellEnv::default(), |_: &Path| false)).0,
             "cmd.exe"
         );
     }
@@ -342,13 +392,19 @@ mod tests {
         };
         let preview = HashSet::from([r"C:\Program Files\PowerShell\7-preview\pwsh.exe"]);
         assert_eq!(
-            env.resolve_with(|path| preview.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                preview.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Program Files\PowerShell\7-preview\pwsh.exe"
         );
 
         let user_git = HashSet::from([r"C:\Users\alice\AppData\Local\Programs\Git\bin\bash.exe"]);
         assert_eq!(
-            env.resolve_with(|path| user_git.contains(path.to_str().unwrap_or_default())),
+            ResolvedWindowsShell::from((&env, |path: &Path| {
+                user_git.contains(path.to_str().unwrap_or_default())
+            }))
+            .0,
             r"C:\Users\alice\AppData\Local\Programs\Git\bin\bash.exe"
         );
     }

@@ -21,9 +21,9 @@ pub struct Pid(pub u32);
 
 pub struct PidUrl(pub Pid);
 
-impl PidUrl {
-    pub fn page_url(self) -> String {
-        format!("{}{}", crate::TerminalPlugin::url(), self.0.0)
+impl From<PidUrl> for String {
+    fn from(pid: PidUrl) -> Self {
+        format!("{}{}", crate::TerminalPlugin::url(), pid.0.0)
     }
 }
 
