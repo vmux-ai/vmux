@@ -11,9 +11,8 @@ pub use cache::{
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
     InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePageFetchFn,
-    InfinitePageOutput, InfinitePages, InfinitePagesView, InfiniteQueryClient, InfiniteQueryKey,
-    InfiniteQueryPlugin, InfiniteQuerySubscription, InfiniteRetryAt, PagedListSnapshot,
-    RetryInfinitePage,
+    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
+    InfiniteQuerySubscription, InfiniteRetryAt, PagedListSnapshot, RetryInfinitePage,
 };
 pub use mutation::{
     MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,

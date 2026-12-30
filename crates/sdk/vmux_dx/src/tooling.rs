@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{
@@ -107,25 +108,33 @@ pub(crate) enum Stage {
     Finish,
 }
 
-type AdvanceRequestRow = (
-    Entity,
-    &'static Checkout,
-    &'static Settings,
-    &'static Arguments,
-    &'static mut Phase,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct AdvanceRequestRow {
+    entity: Entity,
+    checkout: &'static Checkout,
+    settings: &'static Settings,
+    arguments: &'static Arguments,
+    phase: &'static mut Phase,
+}
 
-type AdvanceRequestFilter = (With<Bootstrap>, Without<Failed>, Without<Complete>);
+#[derive(QueryFilter)]
+struct AdvanceRequestFilter {
+    _bootstrap: With<Bootstrap>,
+    _unfailed: Without<Failed>,
+    _incomplete: Without<Complete>,
+}
 
-type AdvanceResultRow = (
-    Entity,
-    &'static Owner,
-    Option<&'static PathMetadata>,
-    Option<&'static Fingerprint>,
-    Option<&'static Done>,
-    Option<&'static Lock>,
-    Option<&'static ToolOutput>,
-);
+#[derive(QueryData)]
+struct AdvanceResultRow {
+    entity: Entity,
+    owner: &'static Owner,
+    metadata: Option<&'static PathMetadata>,
+    fingerprint: Option<&'static Fingerprint>,
+    done: Option<&'static Done>,
+    lock: Option<&'static Lock>,
+    output: Option<&'static ToolOutput>,
+}
 
 #[derive(Component)]
 struct SubmittedParent(Entity);

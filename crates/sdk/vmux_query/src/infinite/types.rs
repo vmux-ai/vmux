@@ -432,8 +432,6 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
     }
 }
 
-pub type InfinitePagesView<'a, Q, P, C, E = String> = (Phase, &'a InfinitePages<Q, P, C, E>);
-
 #[derive(SystemParam)]
 pub struct InfiniteQueryClient<
     'w,
@@ -494,7 +492,7 @@ where
         self.invalidate_writer.write(InfiniteInvalidate::from(key));
     }
 
-    pub fn pages(&self, key: &K) -> Option<InfinitePagesView<'_, Q, P, C, E>> {
+    pub fn pages(&self, key: &K) -> Option<(Phase, &InfinitePages<Q, P, C, E>)> {
         self.entries
             .iter()
             .find(|(entry_key, _, _, _)| &entry_key.key == key)

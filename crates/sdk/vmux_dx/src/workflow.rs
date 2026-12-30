@@ -46,7 +46,8 @@ pub(crate) struct WorkflowStep {
 }
 
 fn list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
-    for (entity, invocation, _, _) in &requests {
+    for row in &requests {
+        let (entity, invocation) = (row.entity, row.invocation);
         if !(invocation.command == "dx.workflow.list") {
             continue;
         }
@@ -79,7 +80,8 @@ fn list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
 }
 
 fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
-    for (entity, invocation, _, _) in &requests {
+    for row in &requests {
+        let (entity, invocation) = (row.entity, row.invocation);
         if !(invocation.command == "dx.workflow.run") {
             continue;
         }

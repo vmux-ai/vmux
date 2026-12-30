@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake};
 
 use crate::{Store, ToolsManifest};
@@ -66,15 +67,16 @@ struct Writing;
 #[derive(Component)]
 struct RetainedHere;
 
-type Idle = (
-    Without<IoTask<StoreLease>>,
-    Without<IoTask<io::Migrated>>,
-    Without<IoTask<io::ManifestBytes>>,
-    Without<IoTask<io::Brewfile>>,
-    Without<IoTask<io::ManifestWritten>>,
-    Without<IoTask<io::BrewfileWritten>>,
-    Without<IoTask<file::FileBytes>>,
-);
+#[derive(QueryFilter)]
+struct Idle {
+    _store_lease: Without<IoTask<StoreLease>>,
+    _migrated: Without<IoTask<io::Migrated>>,
+    _manifest_bytes: Without<IoTask<io::ManifestBytes>>,
+    _brewfile: Without<IoTask<io::Brewfile>>,
+    _manifest_written: Without<IoTask<io::ManifestWritten>>,
+    _brewfile_written: Without<IoTask<io::BrewfileWritten>>,
+    _file_bytes: Without<IoTask<file::FileBytes>>,
+}
 
 #[derive(Component)]
 struct Failure(String);

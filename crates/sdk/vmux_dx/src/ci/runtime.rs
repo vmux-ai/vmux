@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use bevy_app::{App, PostUpdate, PreStartup, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{CreatedAt, Cwd, JobWake, OperationBundle, OperationPlugin, OperationState, Order};
@@ -230,7 +231,11 @@ type ReadRow<T> = (
     Option<&'static T>,
 );
 
-type ReadFilter<S> = (With<S>, Without<Root>);
+#[derive(QueryFilter)]
+struct ReadFilter<S: Component> {
+    _slot: With<S>,
+    _not_root: Without<Root>,
+}
 
 #[derive(Component)]
 struct Outcome<J, V> {

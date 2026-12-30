@@ -86,97 +86,102 @@ impl bevy_app::Plugin for OperationsPlugin {
 }
 
 fn plan_cache_status(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.cache.status")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.cache.status")) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Report build storage",
             StorageStatusStep,
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_cache_clean(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.cache.clean")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.cache.clean")) {
             continue;
         }
 
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Clean build cache",
             StorageCleanStep {
-                apply: CliFlag::from((invocation, "apply")).0,
+                apply: CliFlag::from((row.invocation, "apply")).0,
                 allowed_targets: None,
             },
         )));
 
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_ci_scope(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let forwarded = invocation
+    for row in &operations {
+        let forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && (invocation.command == "dx.ci-scope")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.ci-scope")) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Select CI scope",
             ScopeStep(forwarded),
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_ci_native(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let forwarded = invocation
+    for row in &operations {
+        let forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && (invocation.command == "dx.ci-native")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.ci-native")) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Classify native CI inputs",
             NativeInputsStep(forwarded),
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_example(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.example")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.example")) {
             continue;
         }
-        let name = CliArgValue::from((invocation, "name")).0.map(str::to_owned);
-        let list = CliFlag::from((invocation, "list")).0;
-        let headless = CliFlag::from((invocation, "headless")).0;
-        let forward = invocation
+        let name = CliArgValue::from((row.invocation, "name"))
+            .0
+            .map(str::to_owned);
+        let list = CliFlag::from((row.invocation, "list")).0;
+        let headless = CliFlag::from((row.invocation, "headless")).0;
+        let forward = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Run example",
             work: ExampleStep {
                 name,
@@ -185,7 +190,7 @@ fn plan_example(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
                 forward,
             },
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
@@ -194,27 +199,27 @@ fn plan_serve(
     checkouts: Query<&Checkout>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.serve")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.serve")) {
             continue;
         }
-        if checkouts
-            .get(entity)
-            .is_ok_and(|checkout| ServePlan::is_monorepo_website_serve(invocation, &checkout.root))
-        {
+        if checkouts.get(row.entity).is_ok_and(|checkout| {
+            ServePlan::is_monorepo_website_serve(row.invocation, &checkout.root)
+        }) {
             continue;
         }
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .map(str::to_owned);
-        let release = CliFlag::from((invocation, "release")).0;
-        let forward = invocation
+        let release = CliFlag::from((row.invocation, "release")).0;
+        let forward = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Serve app",
             work: ServeStep {
                 platform,
@@ -222,35 +227,35 @@ fn plan_serve(
                 forward,
             },
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_bundle(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.bundle")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.bundle")) {
             continue;
         }
-        let platform = CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((row.invocation, "platform"))
             .0
             .map(str::to_owned);
-        let debug = CliFlag::from((invocation, "debug")).0;
+        let debug = CliFlag::from((row.invocation, "debug")).0;
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Bundle app",
             work: BundleStep { platform, debug },
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_checks(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.checks.test")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.checks.test")) {
             continue;
         }
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Run external integration",
             InternalStep {
                 task: "pre-push".into(),
@@ -258,80 +263,81 @@ fn plan_checks(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
             },
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Check compiler lint fixtures and source",
             CompilerLintStep {
                 fixtures: true,
                 arguments: Some(Vec::new()),
             },
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_sdk(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.checks.sdk")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.checks.sdk")) {
             continue;
         }
         let mut arguments = Vec::new();
         for flag in ["host", "git", "publish"] {
-            if CliFlag::from((invocation, flag)).0 {
+            if CliFlag::from((row.invocation, flag)).0 {
                 arguments.push(format!("--{flag}").into());
             }
         }
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Validate public SDK",
             ConsumerStep(arguments),
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_screenshot(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.checks.screenshot")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.checks.screenshot")) {
             continue;
         }
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Capture studio screenshot",
-            work: ScreenshotCommandStep(invocation.clone()),
+            work: ScreenshotCommandStep(row.invocation.clone()),
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_demo(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none() && (invocation.command == "dx.checks.demo")) {
+    for row in &operations {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.checks.demo")) {
             continue;
         }
         commands.queue(PushPassthroughStep {
-            owner: entity,
+            owner: row.entity,
             name: "Run declarative website demo pipeline",
-            work: DemoCommandStep(invocation.clone()),
+            work: DemoCommandStep(row.invocation.clone()),
         });
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        if !(dispatch.is_none()
-            && (invocation.command == "dx.internal")
-            && CliArgValue::from((invocation, "task")).0 == Some("cli-release"))
+    for row in &operations {
+        if !(row.dispatch.is_none()
+            && (row.invocation.command == "dx.internal")
+            && CliArgValue::from((row.invocation, "task")).0 == Some("cli-release"))
         {
             continue;
         }
-        let forwarded = invocation
+        let forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
@@ -340,7 +346,7 @@ fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Comman
             [] => false,
             [value] if value == "preview" => true,
             _ => {
-                commands.entity(entity).insert((
+                commands.entity(row.entity).insert((
                     OperationState::Failed,
                     CliOutcome(Err(
                         "cli-release accepts only an optional preview channel".into()
@@ -350,52 +356,53 @@ fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Comman
             }
         };
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Check build storage",
             StorageCheckStep,
         )));
         commands.queue(PushRequest {
-            owner: entity,
+            owner: row.entity,
             name: "Acquire target lock",
             passthrough: false,
             request: debug::Acquire { inherit: true },
         });
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Check build storage",
             StoragePreflightStep,
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Build standalone release CLI",
             CliCompileStep,
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Verify and package standalone release CLI",
             CliPackageStep(preview),
         )));
         commands.queue(PushStep::from((
-            entity,
+            row.entity,
             "Finish build storage",
             StorageFinishStep("release".into()),
         )));
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let forwarded = invocation
+    for row in &operations {
+        let forwarded = row
+            .invocation
             .arguments
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        if !(dispatch.is_none() && (invocation.command == "dx.internal")) {
+        if !(row.dispatch.is_none() && (row.invocation.command == "dx.internal")) {
             continue;
         }
-        let Some(task) = CliArgValue::from((invocation, "task")).0 else {
-            commands.entity(entity).insert((
+        let Some(task) = CliArgValue::from((row.invocation, "task")).0 else {
+            commands.entity(row.entity).insert((
                 OperationState::Failed,
                 CliOutcome(Err("Missing integration task".into())),
             ));
@@ -406,18 +413,18 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
         }
         if task == "cargo" {
             commands.queue(PushRequest {
-                owner: entity,
+                owner: row.entity,
                 name: "Acquire target lock",
                 passthrough: false,
                 request: debug::Acquire { inherit: true },
             });
-            commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+            commands.queue(PushStep::from((row.entity, "Seed target cache", SeedStep)));
         }
         match task {
             "ecs-lint" => {
                 let test = forwarded.as_slice() == [OsString::from("--test")];
                 commands.queue(PushStep::from((
-                    entity,
+                    row.entity,
                     "Run compiler ownership lints",
                     CompilerLintStep {
                         fixtures: test,
@@ -427,7 +434,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
             }
             "cargo" => {
                 commands.queue(PushRequest {
-                    owner: entity,
+                    owner: row.entity,
                     name: "Run Cargo",
                     passthrough: false,
                     request: cargo::Run {
@@ -437,7 +444,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
             }
             "ensure-signing" => {
                 commands.queue(PushRequest {
-                    owner: entity,
+                    owner: row.entity,
                     name: "Prepare signing identity",
                     passthrough: false,
                     request: debug::ResolveIdentity { print: true },
@@ -445,7 +452,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
             }
             "debug-sign" => {
                 commands.queue(PushRequest {
-                    owner: entity,
+                    owner: row.entity,
                     name: "Sign debug binaries",
                     passthrough: false,
                     request: debug::Sign,
@@ -453,7 +460,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
             }
             "debug-bundle" => {
                 commands.queue(PushRequest {
-                    owner: entity,
+                    owner: row.entity,
                     name: "Bundle debug app",
                     passthrough: false,
                     request: debug::Bundle,
@@ -461,7 +468,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
             }
             _ => {
                 commands.queue(PushStep::from((
-                    entity,
+                    row.entity,
                     "Run external integration",
                     InternalStep {
                         task: task.into(),
@@ -470,19 +477,19 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
                 )));
             }
         }
-        commands.entity(entity).insert(Planned);
+        commands.entity(row.entity).insert(Planned);
     }
 }
 
 fn refuse_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
-    for (entity, _, dispatch, _, _, _) in &operations {
-        let error = if dispatch.is_some() {
+    for row in &operations {
+        let error = if row.dispatch.is_some() {
             "Workspace provider is unavailable"
         } else {
             "Unknown development command"
         };
         commands
-            .entity(entity)
+            .entity(row.entity)
             .insert((OperationState::Failed, CliOutcome(Err(error.into()))));
     }
 }

@@ -45,12 +45,12 @@ fn adopt(
                 kind: PurposeKind::Remove,
                 entity: Some(entity),
             } => {
-                let Ok((_, _, _, _, _, _, backup)) = moves.get(*entity) else {
+                let Ok(row) = moves.get(*entity) else {
                     continue;
                 };
                 (
                     *entity,
-                    if backup.is_some() {
+                    if row.backup.is_some() {
                         State::Restoring
                     } else {
                         State::Restored
@@ -95,9 +95,10 @@ fn inspect(
             } => *entity,
             _ => continue,
         };
-        let Ok((_, _, _, destination, order, _, backup)) = moves.get(target) else {
+        let Ok(row) = moves.get(target) else {
             continue;
         };
+        let (destination, order, backup) = (row.destination, row.order, row.backup);
         let Ok(request) = requests.get(owner.0) else {
             continue;
         };
@@ -180,32 +181,32 @@ impl From<(&Query<'_, '_, MoveRow, With<Move>>, Entity, bool)> for NextMove {
         let mut candidate = None;
         let mut candidate_order = None;
         for item in moves {
-            if item.1.parent() != root {
+            if item.parent.parent() != root {
                 continue;
             }
             if rollback
                 && matches!(
-                    *item.5,
+                    *item.state,
                     State::Pending | State::Inspecting | State::Prepared | State::Restored
                 )
             {
                 continue;
             }
-            if !rollback && *item.5 == State::Published {
+            if !rollback && *item.state == State::Published {
                 continue;
             }
             if candidate_order.is_none_or(|previous| {
                 if rollback {
-                    item.4.0 > previous
+                    item.order.0 > previous
                 } else {
-                    item.4.0 < previous
+                    item.order.0 < previous
                 }
             }) {
-                candidate = Some(item);
-                candidate_order = Some(item.4.0);
+                candidate = Some(item.entity);
+                candidate_order = Some(item.order.0);
             }
         }
-        Self(candidate.map(|item| item.0))
+        Self(candidate)
     }
 }
 
@@ -234,21 +235,17 @@ fn rollback(
                 commands.entity(row).despawn();
             }
         }
-        let rollback = true;
-        let Some((entity, _, _source, destination, _, state, backup)) =
-            NextMove::from((&moves, root, rollback))
-                .0
-                .and_then(|entity| moves.get(entity).ok())
+        let Some(row) = NextMove::from((&moves, root, true))
+            .0
+            .and_then(|entity| moves.get(entity).ok())
         else {
             commands.entity(root).insert(Drained);
-            if !rollback {
-                commands.entity(root).insert(Ready);
-            }
             wake.0.wake_by_ref();
             continue;
         };
+        let (entity, destination, backup) = (row.entity, row.destination, row.backup);
 
-        match *state {
+        match *row.state {
             State::BackupFailed => {
                 if let Some(backup) = backup {
                     commands.spawn(IoRequest::from((
@@ -344,10 +341,9 @@ fn advance(
             }
         }
         let rollback = false;
-        let Some((entity, _, source, destination, _, state, _backup)) =
-            NextMove::from((&moves, root, rollback))
-                .0
-                .and_then(|entity| moves.get(entity).ok())
+        let Some(row) = NextMove::from((&moves, root, rollback))
+            .0
+            .and_then(|entity| moves.get(entity).ok())
         else {
             commands.entity(root).insert(Drained);
             if !rollback {
@@ -356,6 +352,8 @@ fn advance(
             wake.0.wake_by_ref();
             continue;
         };
+        let (entity, source, destination, state) =
+            (row.entity, row.source, row.destination, row.state);
 
         match *state {
             State::Pending => {

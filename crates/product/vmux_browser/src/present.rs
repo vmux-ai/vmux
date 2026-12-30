@@ -1,6 +1,7 @@
 use crate::host::{CommandBarRoute, LayoutPointerCapture};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_ecs::relationship::Relationship;
 use bevy_window::Window;
 pub(crate) use command_bar::CommandBarWindowedFrame;
@@ -141,14 +142,15 @@ impl Plugin for PresentPlugin {
     }
 }
 
-pub(crate) type LayoutKeyboardHost = (
-    With<LayoutCef>,
-    Or<(
+#[derive(QueryFilter)]
+pub(crate) struct LayoutKeyboardHost {
+    _layout_cef: With<LayoutCef>,
+    _active: Or<(
         With<BookmarkTextInputActive>,
         With<BookmarkContextMenuActive>,
         With<CommandBarPanelActive>,
     )>,
-);
+}
 
 #[derive(Message, Clone, Copy)]
 struct WindowedFramePlan {

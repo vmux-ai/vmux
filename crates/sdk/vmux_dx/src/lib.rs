@@ -26,6 +26,8 @@ use bevy_app::{App, Update};
 #[cfg(feature = "ci-runtime")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
+use bevy_ecs::query::{QueryData, QueryFilter};
+#[cfg(feature = "development")]
 use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
@@ -332,7 +334,7 @@ pub(crate) struct NativeSubmitted;
 #[cfg(feature = "ci-runtime")]
 pub struct Settings(pub Environment);
 
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 #[cfg(feature = "development")]
 pub struct CheckoutSettings {
     pub checkout: &'static Checkout,
@@ -410,15 +412,16 @@ pub struct Completion {
     pub result: result::Result<(), Failure>,
 }
 
+#[derive(QueryData)]
 #[cfg(feature = "development")]
-pub(crate) type IncomingRow = (
-    Entity,
-    &'static CliInvocation,
-    Option<&'static workspace::Dispatch>,
-    Option<&'static Checkout>,
-);
+pub(crate) struct IncomingRow {
+    pub(crate) entity: Entity,
+    pub(crate) invocation: &'static CliInvocation,
+    pub(crate) dispatch: Option<&'static workspace::Dispatch>,
+    pub(crate) checkout: Option<&'static Checkout>,
+}
 
-#[derive(bevy_ecs::query::QueryFilter)]
+#[derive(QueryFilter)]
 #[cfg(feature = "development")]
 pub(crate) struct IncomingFilter {
     _accepted: Without<Accepted>,

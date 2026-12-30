@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order, Ready};
 use vmux_job::{
     BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
@@ -111,15 +112,16 @@ impl Purpose {
     }
 }
 
-type MoveRow = (
-    Entity,
-    &'static ChildOf,
-    &'static Cwd,
-    &'static Destination,
-    &'static Order,
-    &'static State,
-    Option<&'static Backup>,
-);
+#[derive(QueryData)]
+struct MoveRow {
+    entity: Entity,
+    parent: &'static ChildOf,
+    source: &'static Cwd,
+    destination: &'static Destination,
+    order: &'static Order,
+    state: &'static State,
+    backup: Option<&'static Backup>,
+}
 
 #[derive(Component)]
 struct SubmittedParent(Entity);

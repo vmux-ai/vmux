@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{BlockingTaskRunning, JobSet};
 
@@ -53,8 +54,16 @@ pub(crate) type PendingIoData<In> = (
     Has<OperationAdmitted>,
 );
 
-pub(crate) type PendingIoFilter<Out> = (With<Operation>, Without<BlockingTaskRunning<Out>>);
+#[derive(QueryFilter)]
+pub(crate) struct PendingIoFilter<Out: Component> {
+    _operation: With<Operation>,
+    _not_running: Without<BlockingTaskRunning<Out>>,
+}
 
 pub(crate) type CleanupIoData = (Entity, &'static OperationState);
 
-pub(crate) type CleanupIoFilter<In> = (With<Operation>, With<In>);
+#[derive(QueryFilter)]
+pub(crate) struct CleanupIoFilter<In: Component> {
+    _operation: With<Operation>,
+    _input: With<In>,
+}

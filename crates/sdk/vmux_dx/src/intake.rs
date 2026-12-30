@@ -2,6 +2,7 @@ use std::fs;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
@@ -75,11 +76,11 @@ fn initialize(
     if signals.is_some() {
         return;
     }
-    for (entity, invocation, dispatch, _) in &requests {
+    for row in &requests {
         if matches!(
-            invocation.command.as_str(),
+            row.invocation.command.as_str(),
             "dx.help" | "dx.update" | "dx.new" | "dx.init"
-        ) || !invocation.command.starts_with("dx.") && dispatch.is_none()
+        ) || !row.invocation.command.starts_with("dx.") && row.dispatch.is_none()
         {
             continue;
         }
@@ -90,7 +91,7 @@ fn initialize(
             }
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(CliOutcome(Err(error.to_string())));
             }
         }
@@ -162,15 +163,22 @@ pub(crate) struct ToolsPrepared;
 #[derive(Component)]
 struct SettingsConfigured;
 
-type PrepData = (
-    Entity,
-    &'static CliInvocation,
-    Option<&'static workspace::Dispatch>,
-    &'static mut Checkout,
-    &'static mut Settings,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct PrepData {
+    entity: Entity,
+    invocation: &'static CliInvocation,
+    dispatch: Option<&'static workspace::Dispatch>,
+    checkout: &'static mut Checkout,
+    settings: &'static mut Settings,
+}
 
-type Prep<F> = (With<Preparing>, Without<CliOutcome>, F);
+#[derive(QueryFilter)]
+struct Prep<F: QueryFilter> {
+    _preparing: With<Preparing>,
+    _no_outcome: Without<CliOutcome>,
+    _extra: F,
+}
 
 fn resolve(
     requests: Query<IncomingRow, IncomingFilter>,
@@ -178,34 +186,34 @@ fn resolve(
     process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, resolved_context) in &requests {
-        if invocation.command.starts_with("dx.ci.")
-            || invocation.command.starts_with("dx.workflow.")
+    for row in &requests {
+        if row.invocation.command.starts_with("dx.ci.")
+            || row.invocation.command.starts_with("dx.workflow.")
+            || matches!(row.invocation.command.as_str(), "dx.update" | "dx.tui")
         {
             continue;
         }
-        if (invocation.command == "dx.update") || (invocation.command == "dx.tui") {
+        let provider = row
+            .dispatch
+            .and_then(|dispatch| providers.get(dispatch.provider).ok());
+        if !row.invocation.command.starts_with("dx.") && provider.is_none() {
             continue;
         }
-        let provider = dispatch.and_then(|dispatch| providers.get(dispatch.provider).ok());
-        if !invocation.command.starts_with("dx.") && provider.is_none() {
-            continue;
-        }
-        if invocation.command == "dx.help" {
+        if row.invocation.command == "dx.help" {
             println!(
                 "Vmux development commands: tui, setup, new, init, desktop, build, run, serve, bundle, example, stop, test, lint, check, wt, doctor, cache\nUse vmux <command> --help."
             );
-            commands.entity(entity).insert(CliOutcome::default());
+            commands.entity(row.entity).insert(CliOutcome::default());
             continue;
         }
-        let direct = match invocation.command.as_str() {
-            "dx.new" => Some(ScaffoldPlan::execute_invocation(invocation)),
-            "dx.init" => Some(FrontendInitPlan::execute_invocation(invocation)),
+        let direct = match row.invocation.command.as_str() {
+            "dx.new" => Some(ScaffoldPlan::execute_invocation(row.invocation)),
+            "dx.init" => Some(FrontendInitPlan::execute_invocation(row.invocation)),
             _ => None,
         };
         if let Some(outcome) = direct {
             let result = outcome.map(|()| 0).map_err(|error| error.to_string());
-            commands.entity(entity).insert(CliOutcome(result));
+            commands.entity(row.entity).insert(CliOutcome(result));
             continue;
         }
         let resolved: Result<Checkout> = match provider {
@@ -236,7 +244,7 @@ fn resolve(
                     build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
                 })
             })(),
-            None => match resolved_context {
+            None => match row.checkout {
                 Some(checkout) => Ok(checkout.clone()),
                 None => continue,
             },
@@ -245,13 +253,13 @@ fn resolve(
             Ok(checkout) => checkout,
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
         commands
-            .entity(entity)
+            .entity(row.entity)
             .insert((Preparing, checkout, Settings(process_env.0.clone())));
     }
 }
@@ -261,44 +269,44 @@ fn load_settings(
     configured: Query<&DxConfiguredProject>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
-        let environment = &mut settings.0;
-        if dispatch.is_none()
-            && let Err(error) = environment.load(&checkout.root)
+    for mut row in &mut requests {
+        let environment = &mut row.settings.0;
+        if row.dispatch.is_none()
+            && let Err(error) = environment.load(&row.checkout.root)
         {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(CliOutcome(Err(error.to_string())));
             continue;
         }
-        let config = if dispatch.is_some() {
-            Ok(DxProjectConfig::load(&checkout.root).unwrap_or_default())
-        } else if ProjectConfigLoader::has_manifest(&checkout.root) {
-            DxProjectConfig::load(&checkout.root)
+        let config = if row.dispatch.is_some() {
+            Ok(DxProjectConfig::load(&row.checkout.root).unwrap_or_default())
+        } else if ProjectConfigLoader::has_manifest(&row.checkout.root) {
+            DxProjectConfig::load(&row.checkout.root)
         } else if let Some(configured) = configured.iter().next() {
             Ok(configured.0.clone())
         } else {
-            DxProjectConfig::load(&checkout.root)
+            DxProjectConfig::load(&row.checkout.root)
         };
         let config = match config {
             Ok(config) => config,
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
-        if ((invocation.command == "dx.build") || (invocation.command == "dx.run"))
+        if ((row.invocation.command == "dx.build") || (row.invocation.command == "dx.run"))
             && config.targets.uses_macos_app_bundle()
-            && let Err(error) = environment.product(&checkout.root)
+            && let Err(error) = environment.product(&row.checkout.root)
         {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(CliOutcome(Err(error.to_string())));
             continue;
         }
-        commands.entity(entity).insert((config, SettingsLoaded));
+        commands.entity(row.entity).insert((config, SettingsLoaded));
     }
 }
 
@@ -306,21 +314,22 @@ fn configure_target(
     mut requests: Query<PrepData, Prep<(With<SettingsLoaded>, Without<TargetConfigured>)>>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, mut checkout, mut settings) in &mut requests {
-        let environment = &mut settings.0;
-        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+    for mut row in &mut requests {
+        let environment = &mut row.settings.0;
+        let website_serve =
+            ServePlan::is_monorepo_website_serve(row.invocation, &row.checkout.root);
         let platform = if website_serve {
             Some("web")
         } else {
-            CliArgValue::from((invocation, "platform")).0
+            CliArgValue::from((row.invocation, "platform")).0
         };
-        if (invocation.command == "dx.internal")
-            && CliArgValue::from((invocation, "task")).0 == Some("cli-release")
+        if (row.invocation.command == "dx.internal")
+            && CliArgValue::from((row.invocation, "task")).0 == Some("cli-release")
         {
             environment.remove("CARGO_BUILD_TARGET");
             environment.set(
                 "CARGO_TARGET_DIR",
-                crate::repository::CheckoutToolsRoot::from((&*checkout, &*environment))
+                crate::repository::CheckoutToolsRoot::from((&*row.checkout, &*environment))
                     .0
                     .join(".vmux/standalone")
                     .as_os_str(),
@@ -328,33 +337,35 @@ fn configure_target(
         }
         if (website_serve
             || (platform == Some("web")
-                && !(invocation.command == "dx.serve")
-                && !(invocation.command == "dx.bundle")
-                && !(invocation.command == "dx.release")
-                && !(invocation.command == "dx.checks.release")))
+                && !matches!(
+                    row.invocation.command.as_str(),
+                    "dx.serve" | "dx.bundle" | "dx.release" | "dx.checks.release"
+                )))
             && !environment.present("CARGO_TARGET_DIR")
         {
             environment.set(
                 "CARGO_TARGET_DIR",
-                checkout.root.join("website/target").as_os_str(),
+                row.checkout.root.join("website/target").as_os_str(),
             );
         }
-        if dispatch.is_none() {
+        if row.dispatch.is_none() {
             match ConfiguredTarget::try_from((
-                checkout.root.as_path(),
+                row.checkout.root.as_path(),
                 environment.get("CARGO_TARGET_DIR"),
                 environment.get("CARGO_BUILD_TARGET"),
             )) {
-                Ok(t) => (checkout.target, checkout.build_target) = (t.target, t.build_target),
+                Ok(t) => {
+                    (row.checkout.target, row.checkout.build_target) = (t.target, t.build_target)
+                }
                 Err(e) => {
                     commands
-                        .entity(entity)
+                        .entity(row.entity)
                         .insert(CliOutcome(Err(e.to_string())));
                     continue;
                 }
             }
         }
-        commands.entity(entity).insert(TargetConfigured);
+        commands.entity(row.entity).insert(TargetConfigured);
     }
 }
 
@@ -370,25 +381,25 @@ fn ensure_tooling(
     prepared: Query<(), With<tooling::Checked>>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, checkout, mut settings) in &mut requests {
-        let bypass_bootstrap = (invocation.command == "dx.cache.clean")
-            || (invocation.command == "dx.cache.status")
-            || (invocation.command == "dx.stop")
-            || (invocation.command == "dx.reset-layout");
-        if dispatch.is_none() && !bypass_bootstrap && !prepared.contains(entity) {
+    for mut row in &mut requests {
+        let bypass_bootstrap = matches!(
+            row.invocation.command.as_str(),
+            "dx.cache.clean" | "dx.cache.status" | "dx.stop" | "dx.reset-layout"
+        );
+        if row.dispatch.is_none() && !bypass_bootstrap && !prepared.contains(row.entity) {
             commands.trigger(tooling::Requested {
-                entity,
-                checkout: checkout.clone(),
-                environment: settings.0.clone(),
+                entity: row.entity,
+                checkout: row.checkout.clone(),
+                environment: row.settings.0.clone(),
             });
             continue;
         }
-        if dispatch.is_none() {
-            settings
+        if row.dispatch.is_none() {
+            row.settings
                 .0
-                .set("CARGO_TARGET_DIR", checkout.target.as_os_str());
+                .set("CARGO_TARGET_DIR", row.checkout.target.as_os_str());
         }
-        commands.entity(entity).insert(ToolsPrepared);
+        commands.entity(row.entity).insert(ToolsPrepared);
     }
 }
 
@@ -396,34 +407,25 @@ fn configure_settings(
     mut requests: Query<PrepData, Prep<(With<ToolsPrepared>, Without<SettingsConfigured>)>>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, _, checkout, mut settings) in &mut requests {
-        let environment = &mut settings.0;
-        let website_serve = ServePlan::is_monorepo_website_serve(invocation, &checkout.root);
+    for mut row in &mut requests {
+        let environment = &mut row.settings.0;
+        let website_serve =
+            ServePlan::is_monorepo_website_serve(row.invocation, &row.checkout.root);
         let profile = if website_serve {
             Some("dev")
-        } else if invocation.command == "dx.serve" {
-            Some(if CliFlag::from((invocation, "release")).0 {
-                "release"
-            } else {
-                "dev"
-            })
-        } else if invocation.command == "dx.bundle" {
-            Some(if CliFlag::from((invocation, "debug")).0 {
-                "dev"
-            } else {
-                "release"
-            })
-        } else if (invocation.command == "dx.release")
-            || (invocation.command == "dx.checks.release")
-        {
-            Some("release")
         } else {
-            CliArgValue::from((invocation, "build-profile")).0
+            match row.invocation.command.as_str() {
+                "dx.serve" if CliFlag::from((row.invocation, "release")).0 => Some("release"),
+                "dx.serve" => Some("dev"),
+                "dx.bundle" if CliFlag::from((row.invocation, "debug")).0 => Some("dev"),
+                "dx.bundle" | "dx.release" | "dx.checks.release" => Some("release"),
+                _ => CliArgValue::from((row.invocation, "build-profile")).0,
+            }
         };
         let platform = if website_serve {
             Some("web")
         } else {
-            CliArgValue::from((invocation, "platform")).0
+            CliArgValue::from((row.invocation, "platform")).0
         };
         if let Some(profile) = profile {
             environment.set("VMUX_BUILD_PROFILE", profile);
@@ -433,15 +435,15 @@ fn configure_settings(
         if let Some(platform) = platform {
             environment.set("VMUX_DX_PLATFORM", platform);
         }
-        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((row.invocation, "features")).0 {
             environment.set("VMUX_DESKTOP_FEATURE_SET", features.to_owned());
         }
-        if let Some(profile) = CliArgOsValue::from((invocation, "profile")).0 {
+        if let Some(profile) = CliArgOsValue::from((row.invocation, "profile")).0 {
             environment.set("VMUX_PROFILE", profile);
         } else if !environment.present("VMUX_PROFILE") {
             environment.set("VMUX_PROFILE", "personal");
         }
-        commands.entity(entity).insert(SettingsConfigured);
+        commands.entity(row.entity).insert(SettingsConfigured);
     }
 }
 
@@ -457,31 +459,31 @@ fn accept(
     validated: Query<&Validated>,
     mut commands: Commands,
 ) {
-    for (entity, invocation, _, checkout, settings) in &mut requests {
-        let environment = settings.0.clone();
+    for row in &mut requests {
+        let environment = row.settings.0.clone();
         let storage = match policy::Policy::configured(&environment) {
             Ok(policy) => Storage::new(policy),
             Err(error) => {
                 commands
-                    .entity(entity)
+                    .entity(row.entity)
                     .insert(CliOutcome(Err(error.to_string())));
                 continue;
             }
         };
-        let Ok(operation) = OperationBundle::try_new(&invocation.command) else {
+        let Ok(operation) = OperationBundle::try_new(&row.invocation.command) else {
             commands
-                .entity(entity)
+                .entity(row.entity)
                 .insert(CliOutcome(Err("Invalid development command".into())));
             continue;
         };
         if !validated
-            .get(entity)
-            .is_ok_and(|validated| validated.0 == checkout.target)
+            .get(row.entity)
+            .is_ok_and(|validated| validated.0 == row.checkout.target)
         {
-            commands.entity(entity).insert((
+            commands.entity(row.entity).insert((
                 Admitting,
                 operation.running(),
-                checkout.clone(),
+                row.checkout.clone(),
                 storage,
                 Settings(environment),
             ));
@@ -489,29 +491,29 @@ fn accept(
                 Step,
                 Admission,
                 Started {
-                    context: entity,
+                    context: row.entity,
                     attempt: 1,
                 },
-                ChildOf(entity),
+                ChildOf(row.entity),
                 Attempt(1),
                 Running,
                 OperationState::Running,
                 storage_runtime::Spec::new(storage_runtime::RequestKind::Validate),
                 storage_runtime::Captured {
-                    root: entity,
+                    root: row.entity,
                     attempt: 1,
                 },
                 storage_runtime::Loan(None),
             ));
             continue;
         }
-        commands.entity(entity).insert((
+        commands.entity(row.entity).insert((
             Accepted,
             operation.running(),
-            Name::new(invocation.command.clone()),
+            Name::new(row.invocation.command.clone()),
             CreatedAt::now(),
-            Cwd(checkout.root.clone()),
-            checkout.clone(),
+            Cwd(row.checkout.root.clone()),
+            row.checkout.clone(),
             storage,
             Settings(environment),
         ));
