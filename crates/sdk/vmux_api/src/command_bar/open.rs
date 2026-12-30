@@ -1,5 +1,3 @@
-use url::form_urlencoded;
-
 use super::{AgentModels, AgentModes, CommandBarPickRow, CommandBarPicker};
 
 #[vmux_api::contract(Copy, Default, Eq, Hash)]
@@ -24,24 +22,6 @@ pub struct SearchEngine {
     pub name: String,
     pub hosts: Vec<String>,
     pub query_url: String,
-}
-
-impl SearchEngine {
-    pub fn matches_url(&self, url: &str) -> bool {
-        let Ok(parsed) = url::Url::parse(url) else {
-            return false;
-        };
-        let Some(host) = parsed.host_str() else {
-            return false;
-        };
-        let host = host.trim_start_matches("www.");
-        self.hosts.iter().any(|candidate| candidate == host)
-    }
-
-    pub fn query_url(&self, query: &str) -> String {
-        let query: String = form_urlencoded::byte_serialize(query.trim().as_bytes()).collect();
-        self.query_url.replace("{query}", &query)
-    }
 }
 
 #[vmux_api::contract(Default)]

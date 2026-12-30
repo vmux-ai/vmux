@@ -334,7 +334,10 @@ impl EditCoreItem<'_, '_> {
                     let _ = JumpPushed::from(&mut *self);
                 }
                 let selection = self.primary();
-                let collapse_selection = !self.mode.value.is_visual() && !selection.is_empty();
+                let collapse_selection = !matches!(
+                    self.mode.value,
+                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+                ) && !selection.is_empty();
                 let h = if collapse_selection {
                     self.memory().preferred_vertical_col = None;
                     match Option::<bool>::from(m) {
@@ -345,7 +348,10 @@ impl EditCoreItem<'_, '_> {
                 } else {
                     NavigationTarget::from((&mut *self, selection.head, m)).0
                 };
-                if self.mode.value.is_visual() {
+                if matches!(
+                    self.mode.value,
+                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+                ) {
                     self.set_head(h);
                 } else {
                     self.place_caret(h);
@@ -651,7 +657,10 @@ impl EditCoreItem<'_, '_> {
                     } else {
                         at
                     };
-                    if self.mode.value.is_visual() {
+                    if matches!(
+                        self.mode.value,
+                        EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+                    ) {
                         self.set_head(target);
                     } else {
                         self.set_caret(target);

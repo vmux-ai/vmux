@@ -87,7 +87,7 @@ fn open_file_protocol(
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let resolved_anchor = if let Some(raw_target) = target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands
                     .entity(entity)
                     .insert(CommandCall(Err(error.to_string())));
@@ -181,7 +181,7 @@ fn open_file_local(
             .map(str::to_string);
         let command = (|| -> Result<AgentRequest, String> {
             let resolved_anchor = if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
+                TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
                 anchor.map(|anchor| anchor.0)
             } else {
                 Some(

@@ -148,7 +148,7 @@ impl From<&Endpoint> for AdminHttpClient {
         let bearer = endpoint
             .captured
             .as_ref()
-            .map(|token| token.as_str().to_owned())
+            .map(|token| token.as_ref().to_owned())
             .or_else(|| endpoint.credential.clone());
         Self {
             url: endpoint.url.clone(),
@@ -188,7 +188,7 @@ impl
                 {
                     return Err("features-authorization-unavailable".into());
                 }
-                Some(credential.as_ref().token.as_str().to_owned())
+                Some(credential.as_ref().token.as_ref().to_owned())
             }
             _ => return Err("features-authorization-unavailable".into()),
         };

@@ -304,10 +304,17 @@ fn project(
 ) {
     let mut profiles = Vec::new();
     for (id, name, is_active) in &profile_labels {
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for byte in id.0.as_bytes() {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        let color =
+            AvatarSpec::PALETTE[(hash % AvatarSpec::PALETTE.len() as u64) as usize].to_string();
         profiles.push(ProfileRow {
             id: id.0.clone(),
             name: name.as_str().to_string(),
-            color: AvatarSpec::color(&id.0),
+            color,
             is_active,
         });
     }

@@ -122,8 +122,7 @@ impl From<TransitionTarget<'_>> for PageMetadata {
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
-                url: SessionManagerRoute(target.1)
-                    .canonical_url()
+                url: Option::<String>::from(SessionManagerRoute(target.1))
                     .unwrap_or_else(|| Route::Manager.url("vmux")),
                 title: translate("sessions-title"),
                 ..Default::default()

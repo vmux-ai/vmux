@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use crate::cache::{AssignmentCapacity, Binding, SaveAssignment, StoreFailure};
 use crate::flag::{
     Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Source, ValidSnapshot,
-    Value,
+    Value, ValueType,
 };
 use crate::runtime::{BindingTarget, EvaluatedDecision, EvaluatedFailure, Now};
 use crate::{Definition, Set};
@@ -118,7 +118,7 @@ fn restore(
         if !candidate {
             continue;
         }
-        if assignment.value.value_type() != declaration.value_type {
+        if ValueType::from(&assignment.value) != declaration.value_type {
             commands
                 .entity(entity)
                 .remove::<EvaluatedDecision>()

@@ -164,7 +164,7 @@ impl<'de> Deserialize<'de> for CursorStyleField {
 
 impl Serialize for CursorStyleField {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.0.as_str())
+        serializer.serialize_str(self.0.as_ref())
     }
 }
 

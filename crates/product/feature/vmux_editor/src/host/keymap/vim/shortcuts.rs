@@ -4,7 +4,11 @@ pub(super) struct ControlChord(pub(super) Option<Vec<EditCommand>>);
 
 impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
     fn from((input, k): (&mut VimInput<'_>, &KeyInput)) -> Self {
-        if !k.mods.ctrl || k.mods.meta || k.mods.alt || input.mode.accepts_text() {
+        if !k.mods.ctrl
+            || k.mods.meta
+            || k.mods.alt
+            || matches!(input.mode, EditMode::Insert | EditMode::Replace)
+        {
             return Self(None);
         }
 
@@ -52,11 +56,16 @@ impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
         };
         if let Some(motion) = motion {
             input.reset();
-            return Self(Some(if input.mode.is_visual() {
-                vec![EditCommand::Select(motion)]
-            } else {
-                vec![EditCommand::Move(motion)]
-            }));
+            return Self(Some(
+                if matches!(
+                    input.mode,
+                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+                ) {
+                    vec![EditCommand::Select(motion)]
+                } else {
+                    vec![EditCommand::Move(motion)]
+                },
+            ));
         }
         Self(None)
     }

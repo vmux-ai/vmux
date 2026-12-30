@@ -165,7 +165,7 @@ impl
             u64,
         ),
     ) -> Result<Self, Self::Error> {
-        declaration.validate()?;
+        <()>::try_from(declaration)?;
         let mut decision = Self::from((declaration, context, snapshot));
         if declaration.offline == OfflinePolicy::RetainOff && retention != Retention::ABSENT {
             decision.value = Value::Boolean(false);
@@ -186,7 +186,7 @@ impl
             return Ok(decision);
         }
         if let Some(value) = development_override {
-            if value.value_type() != declaration.value_type || value.validate().is_err() {
+            if ValueType::from(value) != declaration.value_type || <()>::try_from(value).is_err() {
                 decision.details.reason = Reason::TypeError;
                 return Ok(decision);
             }
@@ -211,7 +211,7 @@ impl
             decision.details.reason = Reason::ProviderUnavailable;
             return Ok(decision);
         }
-        if configuration.value.value_type() != declaration.value_type
+        if ValueType::from(&configuration.value) != declaration.value_type
             || ValidConfiguration::try_from(configuration).is_err()
         {
             decision.details.reason = Reason::TypeError;
@@ -283,7 +283,10 @@ impl TryFrom<Decision<Value>> for Decision<bool> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::from((ValueType::Boolean, value.value_type()))),
+            value => Err(CastError::from((
+                ValueType::Boolean,
+                ValueType::from(&value),
+            ))),
         }
     }
 }
@@ -297,7 +300,10 @@ impl TryFrom<Decision<Value>> for Decision<String> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::from((ValueType::String, value.value_type()))),
+            value => Err(CastError::from((
+                ValueType::String,
+                ValueType::from(&value),
+            ))),
         }
     }
 }
@@ -311,7 +317,10 @@ impl TryFrom<Decision<Value>> for Decision<i64> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::from((ValueType::Integer, value.value_type()))),
+            value => Err(CastError::from((
+                ValueType::Integer,
+                ValueType::from(&value),
+            ))),
         }
     }
 }
@@ -330,7 +339,7 @@ impl TryFrom<Decision<Value>> for Decision<f64> {
                 expected: Some(ValueType::Float),
                 actual: Some(ValueType::Float),
             }),
-            value => Err(CastError::from((ValueType::Float, value.value_type()))),
+            value => Err(CastError::from((ValueType::Float, ValueType::from(&value)))),
         }
     }
 }
@@ -344,7 +353,7 @@ impl TryFrom<Decision<Value>> for Decision<serde_json::Value> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::from((ValueType::Json, value.value_type()))),
+            value => Err(CastError::from((ValueType::Json, ValueType::from(&value)))),
         }
     }
 }

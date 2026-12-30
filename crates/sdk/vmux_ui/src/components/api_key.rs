@@ -44,7 +44,7 @@ pub fn ApiKeyEntry(
                         if event.key() == Key::Enter {
                             event.prevent_default();
                             if !pending && !key.peek().trim().is_empty() {
-                                keyboard_submit.call(vmux_api::Secret::new(std::mem::take(&mut *key.write())));
+                                keyboard_submit.call(vmux_api::Secret::from(std::mem::take(&mut *key.write())));
                             }
                         }
                     },
@@ -59,7 +59,7 @@ pub fn ApiKeyEntry(
                 if stoppable {
                     if let Some(stop) = on_stop { stop.call(()); }
                 } else if !pending && !key.peek().trim().is_empty() {
-                    button_submit.call(vmux_api::Secret::new(std::mem::take(&mut *key.write())));
+                    button_submit.call(vmux_api::Secret::from(std::mem::take(&mut *key.write())));
                 }
             },
         }
@@ -147,7 +147,7 @@ mod tests {
         dom.render_immediate_to_vec();
         let saved = keys.0.borrow();
         assert_eq!(saved.len(), 1);
-        assert_eq!(saved[0].expose(), "private-test-key");
+        assert_eq!(saved[0].as_ref(), "private-test-key");
         assert!(!format!("{:?}", saved[0]).contains("private-test-key"));
         assert!(!dioxus_ssr::render(&dom).contains("private-test-key"));
     }

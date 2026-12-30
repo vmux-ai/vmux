@@ -34,12 +34,14 @@ impl Drop for ZeroizedString {
 #[serde(transparent)]
 pub struct Secret(ZeroizedString);
 
-impl Secret {
-    pub fn new(value: String) -> Self {
+impl From<String> for Secret {
+    fn from(value: String) -> Self {
         Self(ZeroizedString(value))
     }
+}
 
-    pub fn expose(&self) -> &str {
+impl AsRef<str> for Secret {
+    fn as_ref(&self) -> &str {
         &self.0.0
     }
 }

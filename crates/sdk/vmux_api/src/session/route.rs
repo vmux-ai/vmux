@@ -1,5 +1,7 @@
 pub use crate::page_metadata::ActiveTask;
 
+use std::str::FromStr;
+
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use url::{Url, form_urlencoded};
 
@@ -53,33 +55,10 @@ impl SessionRoute {
         String::from(SessionRouteUrl(self, scheme))
     }
 
-    pub fn manager_url(value: &str) -> Option<String> {
-        SessionManagerRoute(value).canonical_url()
-    }
-
-    pub fn manager_filter(url: &str, key: &str) -> Option<String> {
-        SessionManagerRoute(url).filter(key)
-    }
-
     pub fn manager_for_agent(scheme: &str, agent: impl AsRef<str>) -> String {
         let query = form_urlencoded::Serializer::new(String::new())
             .append_pair("agent", agent.as_ref())
             .finish();
-        format!("{}?{query}", Self::Manager.url(scheme))
-    }
-
-    pub fn manager_for_project(scheme: &str, project: &str, status: &str) -> String {
-        let mut query = form_urlencoded::Serializer::new(String::new());
-        if !project.is_empty() {
-            query.append_pair("project", project);
-        }
-        if !status.is_empty() {
-            query.append_pair("status", status);
-        }
-        let query = query.finish();
-        if query.is_empty() {
-            return Self::Manager.url(scheme);
-        }
         format!("{}?{query}", Self::Manager.url(scheme))
     }
 
@@ -116,7 +95,7 @@ impl TryFrom<SessionRouteCodec<'_>> for SessionRoute {
                 ["onboarding", "agent"]
                     if parsed.fragment().is_none()
                         && (parsed.query().is_none()
-                            || AgentSetupRoute::parse(input.0).is_some()) =>
+                            || AgentSetupRoute::try_from(input.0).is_ok()) =>
                 {
                     Ok(Self::Setup)
                 }
@@ -201,15 +180,6 @@ impl From<SessionRouteUrl<'_>> for String {
 pub struct SessionManagerRoute<'a>(pub &'a str);
 
 impl SessionManagerRoute<'_> {
-    pub fn canonical_url(self) -> Option<String> {
-        if SessionRoute::parse(self.0) != Some(SessionRoute::Manager) {
-            return None;
-        }
-        let mut url = Url::parse(self.0.trim()).ok()?;
-        url.set_path("/inbox");
-        Some(url.into())
-    }
-
     pub fn filter(self, key: &str) -> Option<String> {
         if SessionRoute::parse(self.0) != Some(SessionRoute::Manager) {
             return None;
@@ -222,10 +192,23 @@ impl SessionManagerRoute<'_> {
         }
         None
     }
+}
 
-    pub fn rejects_persisted_store(body: &str) -> bool {
+impl From<SessionManagerRoute<'_>> for Option<String> {
+    fn from(route: SessionManagerRoute<'_>) -> Self {
+        if SessionRoute::parse(route.0) != Some(SessionRoute::Manager) {
+            return None;
+        }
+        let mut url = Url::parse(route.0.trim()).ok()?;
+        url.set_path("/inbox");
+        Some(url.into())
+    }
+}
+
+impl From<SessionManagerRoute<'_>> for bool {
+    fn from(route: SessionManagerRoute<'_>) -> Self {
         let mut in_page_metadata = false;
-        for line in body.lines() {
+        for line in route.0.lines() {
             let line = line.trim();
             if line.starts_with("\"vmux_header::system::PageMetadata\":") {
                 in_page_metadata = true;
@@ -254,10 +237,20 @@ impl SessionManagerRoute<'_> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSetupRoute(pub String);
 
-impl AgentSetupRoute {
-    pub fn parse(value: &str) -> Option<Self> {
-        let parsed = Url::parse(value.trim()).ok()?;
-        String::try_from(CustomScheme(parsed.scheme())).ok()?;
+impl FromStr for AgentSetupRoute {
+    type Err = ();
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
+impl TryFrom<&str> for AgentSetupRoute {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(value.trim()).map_err(|_| ())?;
+        String::try_from(CustomScheme(parsed.scheme()))?;
         if !parsed.username().is_empty()
             || parsed.password().is_some()
             || parsed.port().is_some()
@@ -272,32 +265,19 @@ impl AgentSetupRoute {
                 != ["onboarding", "agent"]
             || parsed.fragment().is_some()
         {
-            return None;
+            return Err(());
         }
-        let mut fields = form_urlencoded::parse(parsed.query()?.as_bytes());
-        let (name, agent) = fields.next()?;
+        let mut fields = form_urlencoded::parse(parsed.query().ok_or(())?.as_bytes());
+        let (name, agent) = fields.next().ok_or(())?;
         if name != "agent"
             || fields.next().is_some()
             || agent.is_empty()
             || agent.len() > 256
             || agent.chars().any(char::is_control)
         {
-            return None;
+            return Err(());
         }
-        Some(Self(agent.into_owned()))
-    }
-
-    pub fn url(&self, scheme: &str) -> String {
-        let scheme = scheme.trim().to_ascii_lowercase();
-        let base = format!("{scheme}://{}", SessionRoute::SETUP_ROUTE);
-        if let Ok(mut url) = Url::parse(&base) {
-            url.query_pairs_mut().append_pair("agent", &self.0);
-            return url.to_string();
-        }
-        let query = form_urlencoded::Serializer::new(String::new())
-            .append_pair("agent", &self.0)
-            .finish();
-        format!("{base}?{query}")
+        Ok(Self(agent.into_owned()))
     }
 }
 
@@ -353,8 +333,9 @@ mod tests {
     fn agent_setup_urls_keep_agent_identifiers_inside_one_query_value() {
         let id = "agent/with?query&setup=0#fragment";
         for scheme in ["vmux", "app"] {
-            let value = AgentSetupRoute(id.into()).url(scheme);
-            let url = Url::parse(&value).unwrap();
+            let mut url = Url::parse(&format!("{scheme}://{}", SessionRoute::SETUP_ROUTE)).unwrap();
+            url.query_pairs_mut().append_pair("agent", id);
+            let value = url.to_string();
             assert_eq!(url.scheme(), scheme);
             assert_eq!(url.host_str(), Some("start"));
             assert_eq!(url.path(), "/onboarding/agent");
@@ -364,7 +345,7 @@ mod tests {
             );
             assert!(url.fragment().is_none());
             assert_eq!(
-                AgentSetupRoute::parse(&value),
+                AgentSetupRoute::try_from(value.as_str()).ok(),
                 Some(AgentSetupRoute(id.into()))
             );
         }
@@ -382,9 +363,13 @@ mod tests {
             "vmux://start/onboarding/agent?agent=codex#other",
             "vmux://start/onboarding/agent?agent=%00",
         ] {
-            assert!(AgentSetupRoute::parse(value).is_none(), "{value}");
+            assert!(AgentSetupRoute::try_from(value).is_err(), "{value}");
         }
-        let value = AgentSetupRoute("a".repeat(257)).url("vmux");
-        assert!(AgentSetupRoute::parse(&value).is_none());
+        let value = format!(
+            "vmux://{}?agent={}",
+            SessionRoute::SETUP_ROUTE,
+            "a".repeat(257)
+        );
+        assert!(AgentSetupRoute::try_from(value.as_str()).is_err());
     }
 }

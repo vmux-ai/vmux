@@ -9,7 +9,7 @@ mod tests {
     fn setup_is_a_dedicated_route_without_collection_filters() {
         let url = Route::Setup.url("vmux");
         assert_eq!(Route::parse(&url), Some(Route::Setup));
-        assert_eq!(SessionManagerRoute(&url).canonical_url(), None);
+        assert_eq!(Option::<String>::from(SessionManagerRoute(&url)), None);
         assert_eq!(Route::requested_agent_id(&url), None);
         assert_eq!(Route::parse("vmux://sessions/setup?agent=codex"), None);
         assert_eq!(Route::parse("vmux://sessions/setup#agent"), None);
@@ -18,9 +18,10 @@ mod tests {
     #[test]
     fn inbox_is_a_collection_and_canonicalization_preserves_filter_context() {
         assert_eq!(Route::parse("vmux://sessions/inbox"), Some(Route::Manager));
-        let url = SessionManagerRoute("vmux://sessions/?project=%2Fwork%2Fa&agent=codex")
-            .canonical_url()
-            .unwrap();
+        let url = Option::<String>::from(SessionManagerRoute(
+            "vmux://sessions/?project=%2Fwork%2Fa&agent=codex",
+        ))
+        .unwrap();
         assert_eq!(url, "vmux://sessions/inbox?project=%2Fwork%2Fa&agent=codex");
         assert_eq!(
             SessionManagerRoute(&url).filter("project").as_deref(),
@@ -35,7 +36,10 @@ mod tests {
     #[test]
     fn project_session_links_round_trip_paths_and_activity_filters() {
         let path = "/work/a project/#draft+one";
-        let url = Route::manager_for_project("vmux", path, "current");
+        let url = format!(
+            "{}?project=%2Fwork%2Fa+project%2F%23draft%2Bone&status=current",
+            Route::Manager.url("vmux")
+        );
         assert_eq!(Route::parse(&url), Some(Route::Manager));
         assert_eq!(
             SessionManagerRoute(&url).filter("project").as_deref(),
@@ -126,31 +130,31 @@ mod tests {
 
     #[test]
     fn rejects_legacy_agent_urls_in_persisted_state() {
-        assert!(SessionManagerRoute::rejects_persisted_store(
+        assert!(bool::from(SessionManagerRoute(
             r#""vmux_header::system::PageMetadata": (
                 url: "vmux://agent/codex/session-1",
             ),"#
-        ));
+        )));
     }
 
     #[test]
     fn persisted_text_outside_page_metadata_does_not_reject_the_store() {
-        assert!(!SessionManagerRoute::rejects_persisted_store(
+        assert!(!bool::from(SessionManagerRoute(
             r#""vmux_ecs::Description": ("see vmux://agent/codex/session-1"),"#
-        ));
+        )));
     }
 
     #[test]
     fn rejects_only_malformed_session_page_urls() {
-        assert!(SessionManagerRoute::rejects_persisted_store(
+        assert!(bool::from(SessionManagerRoute(
             r#""vmux_header::system::PageMetadata": (
                 url: "vmux://sessions/a/b",
             ),"#
-        ));
-        assert!(!SessionManagerRoute::rejects_persisted_store(
+        )));
+        assert!(!bool::from(SessionManagerRoute(
             r#""vmux_header::system::PageMetadata": (
                 url: "vmux://sessions/task%2Fname",
             ),"#
-        ));
+        )));
     }
 }

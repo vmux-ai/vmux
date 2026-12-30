@@ -307,18 +307,17 @@ impl VimInput<'_> {
     fn motion_command(&mut self, m: Motion) -> Vec<EditCommand> {
         if let Some(operator) = self.parser.pending_op.take() {
             let count = self.take_operator_count();
-            self.parser.pending_op_key = None;
-            self.parser.pending_object = None;
+            (self.parser.pending_op_key, self.parser.pending_object) = (None, None);
             if operator == Operator::Change {
                 self.enter_insert();
             }
             return vec![self.op(operator, Target::Motion(m, count))];
         }
-        let n = self.take_count();
-        if self.mode.is_visual() {
-            return repeat_n(EditCommand::Select(m), n).collect();
-        }
-        repeat_n(EditCommand::Move(m), n).collect()
+        let visual = matches!(
+            self.mode,
+            EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock
+        );
+        repeat_n(if visual { Select(m) } else { Move(m) }, self.take_count()).collect()
     }
 }
 

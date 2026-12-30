@@ -149,9 +149,16 @@ fn attach_video_overlays(
     If(browsers): If<NonSend<Browsers>>,
 ) {
     for (entity, file, media) in &media {
-        if media.kind != MediaKind::Video
-            || !MediaKind::requires_native_video(&file.path.to_string_lossy())
-        {
+        let is_native_video = file
+            .path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("mp4")
+                    || ext.eq_ignore_ascii_case("m4v")
+                    || ext.eq_ignore_ascii_case("mov")
+            });
+        if media.kind != MediaKind::Video || !is_native_video {
             continue;
         }
         if !browsers.has_browser(entity) {
@@ -177,10 +184,18 @@ fn file_video_rect(
         return;
     }
     let rect = &trigger.event().payload;
-    if !MediaKind::requires_native_video(&rect.path) || rect.w <= 0.0 || rect.h <= 0.0 {
+    let requested = Path::new(&rect.path);
+    let is_native_video = requested
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("mp4")
+                || ext.eq_ignore_ascii_case("m4v")
+                || ext.eq_ignore_ascii_case("mov")
+        });
+    if !is_native_video || rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let requested = Path::new(&rect.path);
     let listed = dir.is_some_and(|dir| dir.entries.iter().any(|entry| entry.path == rect.path));
     let allowed = listed
         || requested == file.path
@@ -242,9 +257,15 @@ fn load_file_preview(
         return;
     };
     let path = PathBuf::from(scoped);
-    if !MediaKind::requires_native_video(&path.to_string_lossy())
-        && let Some(browsers) = browsers.as_deref()
-    {
+    let is_native_video = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ext.eq_ignore_ascii_case("mp4")
+                || ext.eq_ignore_ascii_case("m4v")
+                || ext.eq_ignore_ascii_case("mov")
+        });
+    if !is_native_video && let Some(browsers) = browsers.as_deref() {
         browsers.detach_media_overlay(&entity);
     }
     if request.thumb && PreviewSource(&path).is_image() {

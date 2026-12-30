@@ -35,7 +35,9 @@ pub(super) struct BookmarkUrlKey<'a>(pub(super) &'a str);
 
 impl From<BookmarkUrlKey<'_>> for String {
     fn from(BookmarkUrlKey(url): BookmarkUrlKey<'_>) -> Self {
-        if let Some(canonical) = VmuxRoute::canonical(url) {
+        if let Some(canonical) =
+            VmuxRoute::parse(url).map(|route| route.canonicalized().to_string())
+        {
             return canonical.trim_end_matches('/').to_ascii_lowercase();
         }
         url.trim().trim_end_matches('/').to_ascii_lowercase()

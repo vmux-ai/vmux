@@ -77,7 +77,7 @@ impl Host {
                     host.0.borrow_mut().push(request.method_id);
                 } else if id == ChatSaveKey::id() {
                     let request = rkyv::from_bytes::<ChatSaveKey, rancor::Error>(bytes).unwrap();
-                    assert_eq!(request.key.expose(), "private-test-api-key");
+                    assert_eq!(request.key.as_ref(), "private-test-api-key");
                     host.0.borrow_mut().push("key".into());
                 } else if id == crate::event::ChatSubmit::id()
                     || id == crate::event::ChatDraftChanged::id()

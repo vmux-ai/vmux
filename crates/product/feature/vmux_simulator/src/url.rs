@@ -118,7 +118,7 @@ impl TryFrom<&str> for SimulatorRoute {
         if route.host() != root.host() {
             return Err(InvalidSimulatorRoute);
         }
-        let path = route.path();
+        let path = route.as_ref().path();
         if path.trim_matches('/').is_empty() {
             return Ok(Self::default());
         }

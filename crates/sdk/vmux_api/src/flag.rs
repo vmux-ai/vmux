@@ -148,27 +148,33 @@ pub enum Value {
     Json(serde_json::Value),
 }
 
-impl Value {
-    pub fn as_boolean(&self) -> Option<bool> {
-        match self {
-            Self::Boolean(value) => Some(*value),
+impl From<&Value> for Option<bool> {
+    fn from(value: &Value) -> Self {
+        match value {
+            Value::Boolean(flag) => Some(*flag),
             _ => None,
         }
     }
+}
 
-    pub fn value_type(&self) -> FlagType {
-        match self {
-            Self::Boolean(_) => FlagType::Boolean,
-            Self::String(_) => FlagType::String,
-            Self::Integer(_) => FlagType::Integer,
-            Self::Float(_) => FlagType::Float,
-            Self::Json(_) => FlagType::Json,
+impl From<&Value> for FlagType {
+    fn from(value: &Value) -> Self {
+        match value {
+            Value::Boolean(_) => Self::Boolean,
+            Value::String(_) => Self::String,
+            Value::Integer(_) => Self::Integer,
+            Value::Float(_) => Self::Float,
+            Value::Json(_) => Self::Json,
         }
     }
+}
 
-    pub fn validate(&self) -> Result<(), FlagError> {
-        if let Self::Float(value) = self
-            && !value.is_finite()
+impl TryFrom<&Value> for () {
+    type Error = FlagError;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        if let Value::Float(number) = value
+            && !number.is_finite()
         {
             return Err(FlagError::NonFiniteFloat);
         }
@@ -212,9 +218,7 @@ impl TryFrom<(FlagType, &str)> for Value {
             (FlagType::Json, value) => Self::Json(value),
             _ => return Err(FlagValueParseError::TypeMismatch),
         };
-        result
-            .validate()
-            .map_err(FlagValueParseError::InvalidValue)?;
+        <()>::try_from(&result).map_err(FlagValueParseError::InvalidValue)?;
         Ok(result)
     }
 }
@@ -313,7 +317,7 @@ impl From<Declaration> for DeclarationWire {
 impl From<DeclarationWire> for Declaration {
     fn from(wire: DeclarationWire) -> Self {
         let default = Value::from(wire.default);
-        let value_type = wire.value_type.unwrap_or_else(|| default.value_type());
+        let value_type = wire.value_type.unwrap_or_else(|| FlagType::from(&default));
         let lifecycle = wire.lifecycle.unwrap_or_else(|| {
             if wire.expiry.is_some() {
                 FlagLifecycle::Temporary
@@ -346,54 +350,60 @@ impl Declaration {
                     || matches!(byte, b'.' | b'_' | b'-')
             })
     }
+}
 
-    pub fn validate(&self) -> Result<(), FlagError> {
-        if !Self::is_valid_key(&self.key) {
+impl TryFrom<&Declaration> for () {
+    type Error = FlagError;
+
+    fn try_from(declaration: &Declaration) -> Result<Self, Self::Error> {
+        if !Declaration::is_valid_key(&declaration.key) {
             return Err(FlagError::InvalidKey);
         }
-        for (index, prerequisite) in self.requires.iter().enumerate() {
-            if !Self::is_valid_key(prerequisite) {
+        for (index, prerequisite) in declaration.requires.iter().enumerate() {
+            if !Declaration::is_valid_key(prerequisite) {
                 return Err(FlagError::InvalidPrerequisiteKey {
-                    flag: self.key.clone(),
+                    flag: declaration.key.clone(),
                     prerequisite: prerequisite.clone(),
                 });
             }
-            if prerequisite == &self.key {
+            if prerequisite == &declaration.key {
                 return Err(FlagError::SelfPrerequisite {
-                    flag: self.key.clone(),
+                    flag: declaration.key.clone(),
                 });
             }
-            if self.requires[..index]
+            if declaration.requires[..index]
                 .iter()
                 .any(|prev| prev == prerequisite)
             {
                 return Err(FlagError::DuplicatePrerequisite {
-                    flag: self.key.clone(),
+                    flag: declaration.key.clone(),
                     prerequisite: prerequisite.clone(),
                 });
             }
         }
-        self.default.validate()?;
-        if self.default.value_type() != self.value_type {
+        <()>::try_from(&declaration.default)?;
+        if FlagType::from(&declaration.default) != declaration.value_type {
             return Err(FlagError::DefaultTypeMismatch {
-                flag: self.key.clone(),
+                flag: declaration.key.clone(),
             });
         }
         if matches!(
-            self.lifecycle,
+            declaration.lifecycle,
             FlagLifecycle::Temporary | FlagLifecycle::Retired
-        ) && (self.owner.trim().is_empty() || self.expiry.is_none())
+        ) && (declaration.owner.trim().is_empty() || declaration.expiry.is_none())
         {
             return Err(FlagError::MissingLifecycleMetadata {
-                flag: self.key.clone(),
+                flag: declaration.key.clone(),
             });
         }
-        if let Some(expiry) = &self.expiry {
-            ValidExpiry::try_from((self.key.as_str(), expiry.as_str()))?;
+        if let Some(expiry) = &declaration.expiry {
+            ValidExpiry::try_from((declaration.key.as_str(), expiry.as_str()))?;
         }
-        if self.offline == FlagOfflinePolicy::RetainOff && self.value_type != FlagType::Boolean {
+        if declaration.offline == FlagOfflinePolicy::RetainOff
+            && declaration.value_type != FlagType::Boolean
+        {
             return Err(FlagError::RetainOffRequiresBoolean {
-                flag: self.key.clone(),
+                flag: declaration.key.clone(),
             });
         }
         Ok(())
@@ -414,6 +424,16 @@ impl TryFrom<(&str, &str)> for ValidExpiry {
         let invalid = || FlagError::InvalidExpiry {
             flag: flag.to_string(),
         };
+        let digits = |slice: &[u8]| -> Result<u32, FlagError> {
+            if slice.is_empty() || !slice.iter().all(u8::is_ascii_digit) {
+                return Err(invalid());
+            }
+            let mut acc = 0u32;
+            for &byte in slice {
+                acc = acc * 10 + u32::from(byte - b'0');
+            }
+            Ok(acc)
+        };
         let bytes = value.as_bytes();
         if bytes.len() < 20
             || bytes[4] != b'-'
@@ -424,24 +444,12 @@ impl TryFrom<(&str, &str)> for ValidExpiry {
         {
             return Err(invalid());
         }
-        let year = DecimalDigits::try_from(&bytes[0..4])
-            .map_err(|()| invalid())?
-            .0;
-        let month = DecimalDigits::try_from(&bytes[5..7])
-            .map_err(|()| invalid())?
-            .0;
-        let day = DecimalDigits::try_from(&bytes[8..10])
-            .map_err(|()| invalid())?
-            .0;
-        let hour = DecimalDigits::try_from(&bytes[11..13])
-            .map_err(|()| invalid())?
-            .0;
-        let minute = DecimalDigits::try_from(&bytes[14..16])
-            .map_err(|()| invalid())?
-            .0;
-        let second = DecimalDigits::try_from(&bytes[17..19])
-            .map_err(|()| invalid())?
-            .0;
+        let year = digits(&bytes[0..4])?;
+        let month = digits(&bytes[5..7])?;
+        let day = digits(&bytes[8..10])?;
+        let hour = digits(&bytes[11..13])?;
+        let minute = digits(&bytes[14..16])?;
+        let second = digits(&bytes[17..19])?;
         if !(1..=12).contains(&month) || hour > 23 || minute > 59 || second > 60 {
             return Err(invalid());
         }
@@ -468,12 +476,8 @@ impl TryFrom<(&str, &str)> for ValidExpiry {
         match rest {
             [b'Z'] | [b'z'] => Ok(Self),
             [b'+' | b'-', h1, h2, b':', m1, m2] => {
-                let off_hour = DecimalDigits::try_from(&[*h1, *h2][..])
-                    .map_err(|()| invalid())?
-                    .0;
-                let off_min = DecimalDigits::try_from(&[*m1, *m2][..])
-                    .map_err(|()| invalid())?
-                    .0;
+                let off_hour = digits(&[*h1, *h2])?;
+                let off_min = digits(&[*m1, *m2])?;
                 if off_hour > 23 || off_min > 59 {
                     return Err(invalid());
                 }
@@ -487,23 +491,6 @@ impl TryFrom<(&str, &str)> for ValidExpiry {
             }
             _ => Err(invalid()),
         }
-    }
-}
-
-struct DecimalDigits(u32);
-
-impl TryFrom<&[u8]> for DecimalDigits {
-    type Error = ();
-
-    fn try_from(slice: &[u8]) -> Result<Self, Self::Error> {
-        if slice.is_empty() || !slice.iter().all(u8::is_ascii_digit) {
-            return Err(());
-        }
-        let mut value = 0u32;
-        for &byte in slice {
-            value = value * 10 + u32::from(byte - b'0');
-        }
-        Ok(Self(value))
     }
 }
 

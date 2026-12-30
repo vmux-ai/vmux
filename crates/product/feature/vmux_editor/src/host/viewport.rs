@@ -1,8 +1,9 @@
 use std::mem;
 
+use EditMode::{Visual, VisualBlock, VisualLine};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::editor::WordWrap;
+use vmux_api::editor::{EditMode, WordWrap};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::{
@@ -130,10 +131,8 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
             return Self(false);
         }
         let cursor = EditCoreReadOnlyItem::from(&edit.core).cursor_pos();
-        let (top, bottom) = (
-            viewport.top_row,
-            viewport.top_row + viewport.rows as u32 - 1,
-        );
+        let top = viewport.top_row;
+        let bottom = top + viewport.rows as u32 - 1;
         let row = WrapPosition::from((edit.wrapped_view(viewport), cursor.line, cursor.col)).0;
         let wanted = if row < top {
             top
@@ -150,7 +149,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
         }
         let col = CellChar::from((&*edit.core.buffer, line as usize, cursor.col)).0;
         let at = BufferOffset::from((&edit.core.buffer, BufferCoords(line as usize, col))).0;
-        if edit.core.mode.value.is_visual() {
+        if matches!(edit.core.mode.value, Visual | VisualLine | VisualBlock) {
             let anchor = PrimarySelection::from(&*edit.core.carets).0.anchor;
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
             return Self(true);
@@ -344,7 +343,7 @@ fn render_cursor(
             search_index,
             mode,
             mode_label: match keymap.0 {
-                KeymapKind::Vim => mode.label().to_string(),
+                KeymapKind::Vim => <&'static str>::from(mode).to_string(),
                 KeymapKind::Vscode => String::new(),
             },
             primary,

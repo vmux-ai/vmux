@@ -124,7 +124,9 @@ fn report_tab_identity(
             if let Some(title) = title {
                 reported.title = Some(title.0.clone());
             }
-            reported.icon = Some(PageIcon::from(IdenticonSpec::favicon(&id.0)));
+            reported.icon = Some(PageIcon::from(String::from(&IdenticonSpec::from(
+                id.0.as_str(),
+            ))));
             if current != Some(&reported) {
                 commands.entity(child).insert(reported);
             }

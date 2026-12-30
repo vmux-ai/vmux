@@ -118,7 +118,7 @@ fn rename(
             .map(str::trim)
             .filter(|v| !v.is_empty());
         let resolved = if let Some(raw) = target {
-            TargetSpec::parse(raw)
+            TargetSpec::try_from(raw)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     let key = spec
@@ -192,7 +192,7 @@ fn delete(
             .map(str::trim)
             .filter(|v| !v.is_empty());
         let resolved = if let Some(raw) = target {
-            TargetSpec::parse(raw)
+            TargetSpec::try_from(raw)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     let key = spec

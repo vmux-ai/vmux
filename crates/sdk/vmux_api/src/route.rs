@@ -27,8 +27,25 @@ impl<'a> RoutePattern<'a> {
         if let (Some(base), Some(candidate)) =
             (VmuxRoute::parse(self.url), VmuxRoute::parse(candidate))
         {
-            let exact = candidate.same_page(&base);
-            let matches = exact || (self.owns_subtree && candidate.in_subtree(&base));
+            let base_canonical = base.canonicalized();
+            let candidate_canonical = candidate.canonicalized();
+            let exact = candidate_canonical.host() == base_canonical.host()
+                && candidate_canonical.as_ref().path().trim_end_matches('/')
+                    == base_canonical.as_ref().path().trim_end_matches('/');
+            let has_prefix = |value: &VmuxRoute, root: &VmuxRoute| -> bool {
+                if value.host() != root.host() {
+                    return false;
+                }
+                let root_path = root.as_ref().path().trim_end_matches('/');
+                let path = value.as_ref().path().trim_end_matches('/');
+                path == root_path
+                    || path
+                        .strip_prefix(root_path)
+                        .is_some_and(|suffix| suffix.starts_with('/'))
+            };
+            let in_subtree =
+                has_prefix(&candidate, &base) || has_prefix(&candidate_canonical, &base_canonical);
+            let matches = exact || (self.owns_subtree && in_subtree);
             return matches.then_some((exact, self.url.len()));
         }
         let (Ok(base), Ok(candidate)) = (url::Url::parse(self.url), url::Url::parse(candidate))
@@ -61,6 +78,12 @@ impl<'a> RoutePattern<'a> {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct VmuxRoute(url::Url);
 
+impl AsRef<url::Url> for VmuxRoute {
+    fn as_ref(&self) -> &url::Url {
+        &self.0
+    }
+}
+
 impl VmuxRoute {
     pub const SESSIONS_ROOT: &str = "vmux://sessions/";
     pub const TOOLS_ROOT: &str = "vmux://tools/";
@@ -69,16 +92,8 @@ impl VmuxRoute {
         Self::try_from(value).ok()
     }
 
-    pub fn canonical(value: &str) -> Option<String> {
-        Self::parse(value).map(|route| route.canonicalized().to_string())
-    }
-
     pub fn host(&self) -> &str {
         self.0.host_str().expect("validated vmux route host")
-    }
-
-    pub fn path(&self) -> &str {
-        self.0.path()
     }
 
     pub fn query(&self) -> Option<&str> {
@@ -94,52 +109,18 @@ impl VmuxRoute {
     }
 
     pub fn is_root(&self) -> bool {
-        self.path() == "/"
+        self.0.path() == "/"
     }
 
     pub fn is_agent(&self) -> bool {
         self.is_host("sessions")
     }
 
-    pub fn agent_id(&self) -> Option<&str> {
-        if !self.is_agent() {
-            return None;
-        }
-        self.path_segments().next()
-    }
-
-    pub fn supports_inline_transition(&self) -> bool {
-        if !self.is_agent() {
-            return false;
-        }
-        let segments = self.path_segments().collect::<Vec<_>>();
-        matches!(segments.as_slice(), [] | [_])
-    }
-
     pub fn path_segments(&self) -> impl Iterator<Item = &str> {
-        self.path().split('/').filter(|segment| !segment.is_empty())
-    }
-
-    pub fn same_page(&self, other: &Self) -> bool {
-        let left = self.clone().canonicalized();
-        let right = other.clone().canonicalized();
-        left.host() == right.host()
-            && left.path().trim_end_matches('/') == right.path().trim_end_matches('/')
-    }
-
-    pub fn in_subtree(&self, root: &Self) -> bool {
-        let has_prefix = |value: &Self, base: &Self| -> bool {
-            if value.host() != base.host() {
-                return false;
-            }
-            let root_path = base.path().trim_end_matches('/');
-            let path = value.path().trim_end_matches('/');
-            path == root_path
-                || path
-                    .strip_prefix(root_path)
-                    .is_some_and(|suffix| suffix.starts_with('/'))
-        };
-        has_prefix(self, root) || has_prefix(&self.canonicalized(), &root.canonicalized())
+        self.0
+            .path()
+            .split('/')
+            .filter(|segment| !segment.is_empty())
     }
 
     pub fn canonicalized(&self) -> Self {
@@ -288,35 +269,28 @@ mod tests {
             ("vmux://vm/docker", "vmux://vm/docker"),
         ];
         for (input, expected) in cases {
-            assert_eq!(VmuxRoute::canonical(input).as_deref(), Some(expected));
+            assert_eq!(
+                VmuxRoute::parse(input)
+                    .map(|route| route.canonicalized().to_string())
+                    .as_deref(),
+                Some(expected)
+            );
         }
     }
 
     #[test]
     fn canonicalization_preserves_query_and_fragment() {
         assert_eq!(
-            VmuxRoute::canonical("vmux://lsp/?source=menu#catalog").as_deref(),
+            VmuxRoute::parse("vmux://lsp/?source=menu#catalog")
+                .map(|route| route.canonicalized().to_string())
+                .as_deref(),
             Some("vmux://tools/lsp?source=menu#catalog")
         );
         assert_eq!(
-            VmuxRoute::canonical("vmux://containers/?source=bookmark#logs").as_deref(),
+            VmuxRoute::parse("vmux://containers/?source=bookmark#logs")
+                .map(|route| route.canonicalized().to_string())
+                .as_deref(),
             Some("vmux://vm/docker/containers?source=bookmark#logs")
-        );
-    }
-
-    #[test]
-    fn agent_id_reads_session_routes_only() {
-        let route = VmuxRoute::parse("vmux://sessions/codex/cli").unwrap();
-        assert_eq!(route.agent_id(), Some("codex"));
-        assert_eq!(
-            VmuxRoute::parse("vmux://agent/codex/cli")
-                .unwrap()
-                .agent_id(),
-            None
-        );
-        assert_eq!(
-            VmuxRoute::parse("vmux://terminal/").unwrap().agent_id(),
-            None
         );
     }
 
@@ -343,16 +317,6 @@ mod tests {
             let reparsed = VmuxRoute::try_from(route.to_string().as_str()).expect("round trip");
             assert_eq!(reparsed, route);
         }
-    }
-
-    #[test]
-    fn page_and_subtree_matching_use_route_boundaries() {
-        let root = VmuxRoute::try_from("vmux://tools/").expect("root");
-        let child = VmuxRoute::try_from("vmux://tools/acp/server").expect("child");
-        let sibling = VmuxRoute::try_from("vmux://toolbox/acp").expect("sibling");
-        assert!(root.same_page(&VmuxRoute::try_from("vmux://tools/acp").expect("canonical root")));
-        assert!(child.in_subtree(&root));
-        assert!(!sibling.in_subtree(&root));
     }
 
     #[test]
@@ -387,27 +351,5 @@ mod tests {
             subtree.specificity("https://example.com/tools/git")
                 > scheme.specificity("https://example.com/tools/git")
         );
-    }
-
-    #[test]
-    fn inline_transition_accepts_only_page_agent_routes() {
-        for url in ["vmux://sessions/", "vmux://sessions/session-1"] {
-            assert!(
-                VmuxRoute::try_from(url)
-                    .expect("route")
-                    .supports_inline_transition()
-            );
-        }
-        for url in [
-            "vmux://sessions/provider/session",
-            "vmux://agent/codex",
-            "vmux://terminal/",
-        ] {
-            assert!(
-                !VmuxRoute::try_from(url)
-                    .expect("route")
-                    .supports_inline_transition()
-            );
-        }
     }
 }

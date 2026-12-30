@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 #[vmux_api::contract(recursive, Default, Eq)]
 pub enum JsonValue {
     #[default]
@@ -9,13 +11,19 @@ pub enum JsonValue {
     Object(Vec<(String, Self)>),
 }
 
-impl JsonValue {
-    pub fn parse(value: &str) -> Result<Self, serde_json::Error> {
+impl FromStr for JsonValue {
+    type Err = serde_json::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         serde_json::from_str::<serde_json::Value>(value).map(Self::from)
     }
+}
 
-    pub fn parse_or_string(value: &str) -> Self {
-        Self::parse(value).unwrap_or_else(|_| Self::String(value.to_string()))
+impl From<&str> for JsonValue {
+    fn from(value: &str) -> Self {
+        value
+            .parse()
+            .unwrap_or_else(|_| Self::String(value.to_string()))
     }
 }
 
@@ -83,7 +91,7 @@ mod tests {
     #[test]
     fn malformed_json_becomes_plain_text_when_requested() {
         assert_eq!(
-            JsonValue::parse_or_string("not json"),
+            JsonValue::from("not json"),
             JsonValue::String("not json".to_string())
         );
     }

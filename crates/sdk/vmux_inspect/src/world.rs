@@ -149,7 +149,7 @@ impl Command for ReadWorldPage {
             (name.is_none(), name.unwrap_or(""), entity.to_bits())
         });
         let total_matching = matched.len() as u64;
-        let limit = self.query.effective_limit();
+        let limit = usize::from(&self.query);
         let page_entities: Vec<Entity> = matched
             .into_iter()
             .skip(self.query.offset as usize)

@@ -170,7 +170,7 @@ pub fn Identicon(seed: String, #[props(default)] alt: String, class: String) -> 
     let variant = try_consume_context::<crate::hooks::UiStateBinding<crate::theme::ThemeUiState>>()
         .map(|theme| (theme.state)().project_icon)
         .unwrap_or_default();
-    let src = IdenticonSpec::favicon_with_variant(&seed, variant);
+    let src = String::from(&IdenticonSpec::from((seed.as_str(), variant)));
     rsx! {
         img {
             class,

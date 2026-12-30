@@ -1,7 +1,8 @@
 use std::path::Path;
 
 pub use crate::command::ExploreStep;
-use crate::command::Source;
+use crate::command::{ScriptCalls, Source};
+use preview::CommandPreview;
 pub use session::{
     ChatItem, ChatTurn, PromptHistory, PromptHistoryRequest, ResumableSessionEntry,
     ResumableSessions, ResumeListRequest, ResumeSession, SlashCommand, SlashCommandEntry,
@@ -13,47 +14,11 @@ pub use turn::{
     ChatSubagentSummary, ChatTurnRow,
 };
 
+mod preview;
 mod session;
 #[cfg(test)]
 mod tests;
 mod turn;
-
-struct PreviewUrl<'a>(&'a str);
-
-impl PreviewUrl<'_> {
-    fn redact(&self) -> Option<String> {
-        let value = self.0;
-        let quote = value
-            .chars()
-            .next()
-            .filter(|character| matches!(character, '\'' | '"'));
-        let unquoted = quote.map_or(value, |quote| value.trim_matches(quote));
-        let lower = unquoted.to_ascii_lowercase();
-        let scheme_end = lower
-            .strip_prefix("http://")
-            .map(|_| "http://".len())
-            .or_else(|| lower.strip_prefix("https://").map(|_| "https://".len()))?;
-        let (scheme, after_scheme) = unquoted.split_at_checked(scheme_end)?;
-        let authority_len = after_scheme
-            .find(['/', '?', '#'])
-            .unwrap_or(after_scheme.len());
-        let (authority, tail) = after_scheme.split_at_checked(authority_len)?;
-        let mut rendered = if let Some((_, host)) = authority.rsplit_once('@') {
-            format!("{scheme}•••@{host}{tail}")
-        } else {
-            unquoted.to_string()
-        };
-        if let Some(delim) = rendered.find(['?', '#']) {
-            rendered.truncate(delim + 1);
-            rendered.push('…');
-        }
-        if let Some(quote) = quote {
-            rendered.insert(0, quote);
-            rendered.push(quote);
-        }
-        Some(rendered)
-    }
-}
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ChatToolCall {
@@ -70,19 +35,38 @@ pub struct ChatToolCall {
 
 impl ChatToolCall {
     pub fn file_paths(&self) -> Vec<String> {
-        self.kind
-            .file_paths(&self.arguments, self.file_path.as_deref())
+        if matches!(
+            self.kind,
+            ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
+        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &self.arguments
+            && !path.trim().is_empty()
+        {
+            return vec![path.clone()];
+        }
+        let mut paths = self.arguments.file_paths();
+        if paths.is_empty()
+            && matches!(
+                self.kind,
+                ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
+            )
+            && let Some(path) = self.file_path.as_deref()
+            && !path.trim().is_empty()
+            && !matches!(&self.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
+        {
+            paths.push(path.to_string());
+        }
+        paths
     }
 
     pub fn edited_paths(&self) -> Vec<String> {
         if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return Source(raw).edited_paths();
+            return ScriptCalls::from(raw.as_str()).edits;
         }
         Vec::new()
     }
 
     pub fn command(&self) -> Option<ChatCommand> {
-        ChatCommand::from_arguments(self.kind, &self.arguments)
+        ChatCommand::try_from((self.kind, &self.arguments)).ok()
     }
 }
 
@@ -107,7 +91,7 @@ impl ChatCommand {
             for argument in arguments {
                 if argument.name == "shell" {
                     return crate::BuiltinIcon::try_from(crate::icon::ShellIcon(
-                        argument.value.text()?,
+                        Option::<&str>::from(&argument.value)?,
                     ))
                     .ok();
                 }
@@ -117,32 +101,39 @@ impl ChatCommand {
     }
 
     pub fn exploration(&self) -> Option<Vec<ExploreStep>> {
-        let mut steps = ExploreStep::commands(&self.source)?;
+        let mut steps = Option::<Vec<ExploreStep>>::from(Source(&self.source))?;
         for step in &mut steps {
             match step {
                 ExploreStep::Read { path } | ExploreStep::List { path } => {
-                    *path = CommandPreview(path).render().unwrap_or_default();
+                    *path = Option::<String>::from(CommandPreview(path)).unwrap_or_default();
                 }
                 ExploreStep::Search { query, path } => {
-                    *query = CommandPreview(query).render().unwrap_or_default();
-                    *path = CommandPreview(path).render().unwrap_or_default();
+                    *query = Option::<String>::from(CommandPreview(query)).unwrap_or_default();
+                    *path = Option::<String>::from(CommandPreview(path)).unwrap_or_default();
                 }
             }
         }
         Some(steps)
     }
+}
 
-    fn from_arguments(kind: ChatToolKind, arguments: &ChatToolArguments) -> Option<Self> {
+impl TryFrom<(ChatToolKind, &ChatToolArguments)> for ChatCommand {
+    type Error = ();
+
+    fn try_from(
+        (kind, arguments): (ChatToolKind, &ChatToolArguments),
+    ) -> Result<Self, Self::Error> {
         if kind != ChatToolKind::Command {
-            return None;
+            return Err(());
         }
         let (source, metadata) = match arguments {
-            ChatToolArguments::None => return None,
+            ChatToolArguments::None => return Err(()),
             ChatToolArguments::Fields(arguments) => {
                 let source = arguments
                     .iter()
                     .find(|argument| matches!(argument.name.as_str(), "cmd" | "command" | "script"))
-                    .and_then(|argument| argument.value.text())?
+                    .and_then(|argument| Option::<&str>::from(&argument.value))
+                    .ok_or(())?
                     .to_string();
                 let metadata = arguments
                     .iter()
@@ -158,9 +149,14 @@ impl ChatCommand {
                 };
                 (source, metadata)
             }
-            ChatToolArguments::Value(value) => (value.text()?.to_string(), ChatToolArguments::None),
+            ChatToolArguments::Value(value) => (
+                Option::<&str>::from(value).ok_or(())?.to_string(),
+                ChatToolArguments::None,
+            ),
             ChatToolArguments::Raw(raw) => {
-                let metadata = match Source(raw).shell() {
+                let (source, shell) =
+                    Option::<(String, Option<String>)>::from(Source(raw)).ok_or(())?;
+                let metadata = match shell {
                     Some(shell) => ChatToolArguments::Fields(vec![ChatToolArgument {
                         name: "shell".into(),
                         label: "shell".into(),
@@ -168,11 +164,11 @@ impl ChatCommand {
                     }]),
                     None => ChatToolArguments::None,
                 };
-                (Source(raw).extract()?, metadata)
+                (source, metadata)
             }
         };
-        let preview = CommandPreview(&source).render()?;
-        Some(Self {
+        let preview = Option::<String>::from(CommandPreview(&source)).ok_or(())?;
+        Ok(Self {
             source,
             preview,
             metadata,
@@ -214,19 +210,38 @@ pub struct ChatToolChildCall {
 
 impl ChatToolChildCall {
     pub fn file_paths(&self) -> Vec<String> {
-        self.kind
-            .file_paths(&self.arguments, self.file_path.as_deref())
+        if matches!(
+            self.kind,
+            ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
+        ) && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = &self.arguments
+            && !path.trim().is_empty()
+        {
+            return vec![path.clone()];
+        }
+        let mut paths = self.arguments.file_paths();
+        if paths.is_empty()
+            && matches!(
+                self.kind,
+                ChatToolKind::ReadFile | ChatToolKind::ReadSkill | ChatToolKind::WriteFile
+            )
+            && let Some(path) = self.file_path.as_deref()
+            && !path.trim().is_empty()
+            && !matches!(&self.arguments, ChatToolArguments::Raw(raw) if bool::from(Source(raw)))
+        {
+            paths.push(path.to_string());
+        }
+        paths
     }
 
     pub fn edited_paths(&self) -> Vec<String> {
         if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return Source(raw).edited_paths();
+            return ScriptCalls::from(raw.as_str()).edits;
         }
         Vec::new()
     }
 
     pub fn command(&self) -> Option<ChatCommand> {
-        ChatCommand::from_arguments(self.kind, &self.arguments)
+        ChatCommand::try_from((self.kind, &self.arguments)).ok()
     }
 }
 
@@ -248,30 +263,6 @@ pub enum ChatToolKind {
     Other,
 }
 
-impl ChatToolKind {
-    fn file_paths(self, arguments: &ChatToolArguments, hint: Option<&str>) -> Vec<String> {
-        if matches!(self, Self::ReadFile | Self::ReadSkill | Self::WriteFile)
-            && let ChatToolArguments::Value(ChatToolArgumentValue::Path(path)) = arguments
-            && !path.trim().is_empty()
-        {
-            return vec![path.clone()];
-        }
-        let mut paths = arguments.file_paths();
-        if paths.is_empty()
-            && matches!(self, Self::ReadFile | Self::ReadSkill | Self::WriteFile)
-            && let Some(path) = hint
-            && !path.trim().is_empty()
-        {
-            let script =
-                matches!(arguments, ChatToolArguments::Raw(raw) if Source(raw).is_script());
-            if !script {
-                paths.push(path.to_string());
-            }
-        }
-        paths
-    }
-}
-
 #[vmux_api::contract(Default, Eq)]
 pub enum ChatToolArguments {
     #[default]
@@ -285,9 +276,9 @@ impl ChatToolArguments {
     pub fn file_paths(&self) -> Vec<String> {
         let mut paths = Vec::new();
         if let Self::Raw(raw) = self {
-            paths = Source(raw).edited_paths();
-            for path in Source(raw).file_paths() {
-                let Some(path) = CommandPreview(&path).render() else {
+            paths = ScriptCalls::from(raw.as_str()).edits;
+            for path in Vec::<String>::from(Source(raw)) {
+                let Some(path) = Option::<String>::from(CommandPreview(&path)) else {
                     continue;
                 };
                 if !paths.contains(&path) {
@@ -300,16 +291,16 @@ impl ChatToolArguments {
         if let Self::Fields(arguments) = self {
             for argument in arguments {
                 if matches!(argument.name.as_str(), "workdir" | "cwd") {
-                    directory = argument.value.text();
+                    directory = Option::<&str>::from(&argument.value);
                     break;
                 }
             }
         }
-        if let Some(command) = ChatCommand::from_arguments(ChatToolKind::Command, self) {
+        if let Ok(command) = ChatCommand::try_from((ChatToolKind::Command, self)) {
             if let Some(steps) = command.exploration() {
                 for mut step in steps {
                     if let Some(directory) = directory {
-                        step.in_directory(Path::new(directory));
+                        step = ExploreStep::from((step, Path::new(directory)));
                     }
                     if let ExploreStep::Read { path } = step
                         && !paths.contains(&path)
@@ -323,131 +314,34 @@ impl ChatToolArguments {
         match self {
             Self::Fields(arguments) => {
                 for argument in arguments {
-                    argument.collect_paths(&mut paths, false);
+                    for path in Vec::<String>::from(argument) {
+                        if !paths.contains(&path) {
+                            paths.push(path);
+                        }
+                    }
                 }
             }
-            Self::Value(value) => value.collect_paths(&mut paths, false),
+            Self::Value(value) => {
+                for path in Vec::<String>::from(value) {
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+            }
             Self::None | Self::Raw(_) => {}
         }
         if let Some(directory) = directory {
             for path in &mut paths {
-                let mut step = ExploreStep::Read { path: path.clone() };
-                step.in_directory(Path::new(directory));
+                let step = ExploreStep::from((
+                    ExploreStep::Read { path: path.clone() },
+                    Path::new(directory),
+                ));
                 if let ExploreStep::Read { path: resolved } = step {
                     *path = resolved;
                 }
             }
         }
         paths
-    }
-}
-
-struct CommandPreview<'a>(&'a str);
-
-impl CommandPreview<'_> {
-    fn render(&self) -> Option<String> {
-        let command = self.0.lines().next()?.trim();
-        if command.is_empty() {
-            return None;
-        }
-        let mut preview = String::new();
-        let mut redact_rest = false;
-        for token in command.split_whitespace() {
-            let rendered = PreviewToken(token).render(&mut redact_rest);
-            if !preview.is_empty() {
-                preview.push(' ');
-            }
-            preview.push_str(&rendered);
-            if redact_rest {
-                preview.push_str(" •••");
-                break;
-            }
-            if preview.chars().count() > 160 {
-                preview = preview.chars().take(159).collect();
-                preview.push('…');
-                break;
-            }
-        }
-        Some(preview)
-    }
-}
-
-struct PreviewToken<'a>(&'a str);
-
-impl PreviewToken<'_> {
-    fn render(&self, redact_rest: &mut bool) -> String {
-        let token = self.0;
-        if Self::redacts_following(token) {
-            *redact_rest = true;
-            return token.to_string();
-        }
-        if token.len() > 2
-            && let Some(prefix @ ("-u" | "-U")) = token.get(..2)
-        {
-            return format!("{prefix}•••");
-        }
-        if token.len() > 2
-            && let Some(prefix @ ("-H" | "-b")) = token.get(..2)
-        {
-            *redact_rest = true;
-            return prefix.to_string();
-        }
-        if let Some(url) = PreviewUrl(token).redact() {
-            return url;
-        }
-        if let Some((name, value)) = token.split_once('=') {
-            if Self::sensitive(name) || Self::redacts_value(name) {
-                return format!("{name}=•••");
-            }
-            if let Some(redacted) = PreviewUrl(value).redact() {
-                return format!("{name}={redacted}");
-            }
-        }
-        if Self::sensitive(token)
-            || matches!(token.to_ascii_lowercase().as_str(), "bearer" | "basic")
-        {
-            *redact_rest = true;
-            return token.to_string();
-        }
-        if Self::opaque(token) {
-            return "•••".to_string();
-        }
-        token.to_string()
-    }
-
-    fn redacts_following(value: &str) -> bool {
-        matches!(value, "-H" | "-b" | "-U" | "-u") || Self::redacts_value(value)
-    }
-
-    fn redacts_value(value: &str) -> bool {
-        matches!(
-            value.to_ascii_lowercase().as_str(),
-            "--user"
-                | "--proxy-user"
-                | "--header"
-                | "--cookie"
-                | "--cookie-jar"
-                | "--cert"
-                | "--key"
-        )
-    }
-
-    fn sensitive(value: &str) -> bool {
-        let value = value
-            .trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-            .to_ascii_lowercase();
-        "token|password|passwd|secret|credential|authorization|cookie|api_key|apikey|api-key|auth-token|access-token|access_key|private_key|signature"
-            .split('|')
-            .any(|needle| value.contains(needle))
-    }
-
-    fn opaque(value: &str) -> bool {
-        let value = value.trim_matches(['\'', '"']);
-        value.len() >= 32
-            && !value.contains('/')
-            && value.chars().all(|ch| {
-                ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '+' | '=' | '/')
-            })
     }
 }
 
@@ -458,24 +352,48 @@ pub struct ChatToolArgument {
     pub value: ChatToolArgumentValue,
 }
 
-impl ChatToolArgument {
-    fn collect_paths(&self, paths: &mut Vec<String>, parent_path: bool) {
-        if matches!(self.name.as_str(), "cwd" | "workdir" | "dir" | "directory") {
-            return;
+impl From<&ChatToolArgument> for Vec<String> {
+    fn from(argument: &ChatToolArgument) -> Self {
+        let mut paths = Self::new();
+        let mut stack = vec![(Some(argument.name.as_str()), &argument.value, false)];
+        while let Some((name, value, parent_path)) = stack.pop() {
+            if let Some(name) = name
+                && matches!(name, "cwd" | "workdir" | "dir" | "directory")
+            {
+                continue;
+            }
+            let named = parent_path
+                || name.is_some_and(|name| {
+                    matches!(
+                        name,
+                        "path"
+                            | "paths"
+                            | "file"
+                            | "files"
+                            | "file_path"
+                            | "file_paths"
+                            | "filename"
+                            | "filenames"
+                    )
+                });
+            match value {
+                ChatToolArgumentValue::Path(path) | ChatToolArgumentValue::Text(path)
+                    if (named || matches!(value, ChatToolArgumentValue::Path(_)))
+                        && !path.trim().is_empty()
+                        && !paths.contains(path) =>
+                {
+                    paths.push(path.clone());
+                }
+                ChatToolArgumentValue::List(arguments)
+                | ChatToolArgumentValue::Object(arguments) => {
+                    for argument in arguments.iter().rev() {
+                        stack.push((Some(argument.name.as_str()), &argument.value, named));
+                    }
+                }
+                _ => {}
+            }
         }
-        let named = parent_path
-            || matches!(
-                self.name.as_str(),
-                "path"
-                    | "paths"
-                    | "file"
-                    | "files"
-                    | "file_path"
-                    | "file_paths"
-                    | "filename"
-                    | "filenames"
-            );
-        self.value.collect_paths(paths, named);
+        paths
     }
 }
 
@@ -491,29 +409,39 @@ pub enum ChatToolArgumentValue {
     Null,
 }
 
-impl ChatToolArgumentValue {
-    fn collect_paths(&self, paths: &mut Vec<String>, named: bool) {
-        match self {
-            Self::Path(path) | Self::Text(path)
-                if (named || matches!(self, Self::Path(_)))
-                    && !path.trim().is_empty()
-                    && !paths.contains(path) =>
-            {
+impl From<&ChatToolArgumentValue> for Vec<String> {
+    fn from(value: &ChatToolArgumentValue) -> Self {
+        let mut paths = Self::new();
+        match value {
+            ChatToolArgumentValue::Path(path) if !path.trim().is_empty() => {
                 paths.push(path.clone());
             }
-            Self::List(arguments) | Self::Object(arguments) => {
+            ChatToolArgumentValue::List(arguments) | ChatToolArgumentValue::Object(arguments) => {
                 for argument in arguments {
-                    argument.collect_paths(paths, named);
+                    for path in Self::from(argument) {
+                        if !paths.contains(&path) {
+                            paths.push(path);
+                        }
+                    }
                 }
             }
             _ => {}
         }
+        paths
     }
+}
 
-    fn text(&self) -> Option<&str> {
-        match self {
-            Self::Path(value) | Self::Code(value) | Self::Text(value) => Some(value),
-            Self::Bool(_) | Self::Number(_) | Self::List(_) | Self::Object(_) | Self::Null => None,
+impl<'a> From<&'a ChatToolArgumentValue> for Option<&'a str> {
+    fn from(value: &'a ChatToolArgumentValue) -> Self {
+        match value {
+            ChatToolArgumentValue::Path(value)
+            | ChatToolArgumentValue::Code(value)
+            | ChatToolArgumentValue::Text(value) => Some(value),
+            ChatToolArgumentValue::Bool(_)
+            | ChatToolArgumentValue::Number(_)
+            | ChatToolArgumentValue::List(_)
+            | ChatToolArgumentValue::Object(_)
+            | ChatToolArgumentValue::Null => None,
         }
     }
 }

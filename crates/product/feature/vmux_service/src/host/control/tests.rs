@@ -158,7 +158,7 @@ async fn only_the_actual_signed_desktop_peer_can_install_and_withdraw_a_versione
             .unwrap()
             .as_secs();
         let lease = ControlLease {
-            token: ControlToken::new("fixture-control-credential".into()).unwrap(),
+            token: ControlToken::try_from("fixture-control-credential".to_string()).unwrap(),
             account_id: Uuid::new_v4(),
             device_id: Uuid::new_v4(),
             workspace_id: Uuid::new_v4(),
@@ -193,7 +193,8 @@ async fn only_the_actual_signed_desktop_peer_can_install_and_withdraw_a_versione
         assert_eq!(repeated.revision, installed.revision);
         assert_eq!(repeated.outcome, CredentialOutcome::Applied);
         let mut altered = offer.clone();
-        altered.lease.token = ControlToken::new("altered-fixture-credential".into()).unwrap();
+        altered.lease.token =
+            ControlToken::try_from("altered-fixture-credential".to_string()).unwrap();
         let rejected = match fixture
             .request(ClientMessage::CredentialOffer(Box::new(altered)))
             .await
@@ -266,7 +267,7 @@ async fn connection_replacement_and_invalid_contexts_cannot_reuse_an_old_credent
         source_generation: 1,
         source_revision: 1,
         lease: ControlLease {
-            token: ControlToken::new("context-fixture-credential".into()).unwrap(),
+            token: ControlToken::try_from("context-fixture-credential".to_string()).unwrap(),
             account_id: Uuid::new_v4(),
             device_id: Uuid::new_v4(),
             workspace_id: Uuid::new_v4(),
@@ -333,7 +334,8 @@ async fn connection_replacement_and_invalid_contexts_cannot_reuse_an_old_credent
     let mut fresh = offer;
     fresh.operation_id = Uuid::new_v4();
     fresh.nonce = next_nonce;
-    fresh.lease.token = ControlToken::new("replacement-fixture-credential".into()).unwrap();
+    fresh.lease.token =
+        ControlToken::try_from("replacement-fixture-credential".to_string()).unwrap();
     let expected = fresh.lease.clone();
     let replaced = fixture
         .request(ClientMessage::CredentialOffer(Box::new(fresh)))

@@ -6,7 +6,7 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{Revision, UiStateWriter};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
-use vmux_flag::flag::Configuration;
+use vmux_flag::flag::{Configuration, ValueType};
 use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::inspection::{InspectionCache, InspectionEntry};
 
@@ -433,13 +433,13 @@ impl From<FlagRowBuilder<'_>> for FlagRow {
             published: flag
                 .published
                 .as_ref()
-                .and_then(|configuration| configuration.value.as_boolean()),
-            proposed: flag.desired.value.as_boolean().unwrap_or(false),
-            default: default.and_then(|configuration| configuration.value.as_boolean()),
+                .and_then(|configuration| Option::<bool>::from(&configuration.value)),
+            proposed: Option::<bool>::from(&flag.desired.value).unwrap_or(false),
+            default: default.and_then(|configuration| Option::<bool>::from(&configuration.value)),
             configuration: flag.desired.to_string(),
             configuration_input,
             published_configuration: flag.published.as_ref().map(ToString::to_string),
-            value_type: format!("{:?}", flag.desired.value.value_type()),
+            value_type: format!("{:?}", ValueType::from(&flag.desired.value)),
             default_value: default.map_or(String::new(), |configuration| {
                 configuration.value.to_string()
             }),

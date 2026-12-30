@@ -353,7 +353,7 @@ fn answer_queries(
     for req in requests.read() {
         let filter = &req.query;
         let needle = filter.search.trim().to_ascii_lowercase();
-        let limit = filter.effective_limit();
+        let limit = usize::from(filter);
         let mut matched = Vec::new();
         for entry in ring.entries.iter().rev() {
             if filter.boundary.is_some_and(|b| entry.boundary != b)
@@ -401,7 +401,7 @@ fn project_traces(
         }
         let filter = &sub.trace_query;
         let needle = filter.search.trim().to_ascii_lowercase();
-        let limit = filter.effective_limit();
+        let limit = usize::from(filter);
         let mut matched = Vec::new();
         for entry in ring.entries.iter().rev() {
             if filter.boundary.is_some_and(|b| entry.boundary != b)

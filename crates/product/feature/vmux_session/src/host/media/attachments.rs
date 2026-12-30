@@ -224,7 +224,9 @@ fn apply_selected(
             .previews
             .insert(attachment.path.clone(), attachment.clone());
     }
-    let mut changed = incoming.merge_into(&mut projection.selected);
+    let merged = ChatAttachments::from((projection.selected.clone(), &incoming));
+    let mut changed = merged.attachments != projection.selected;
+    projection.selected = merged.attachments;
     let projection_ref = &mut *projection;
     for attachment in &mut projection_ref.selected {
         let Some(preview) = projection_ref.previews.get(&attachment.path) else {

@@ -166,8 +166,9 @@ impl From<QuicRpc> for CreatedChatParser {
     fn from(_: QuicRpc) -> Self {
         Box::new(|expected_op_id, outcome| match outcome {
             Ok(SharedResponse::BrokerJson(json)) => {
-                CreatedChatReceipt::parse(expected_op_id, &json)
-                    .ok_or_else(|| ApiError::Message(translate("mobile-error-unexpected-answer")))
+                CreatedChatReceipt::try_from((expected_op_id, json.as_str()))
+                    .map(|receipt| receipt.session_id)
+                    .map_err(|()| ApiError::Message(translate("mobile-error-unexpected-answer")))
             }
             Ok(SharedResponse::Ok | SharedResponse::AlreadyApplied) => Err(ApiError::NotFound),
             Ok(_) => Err(ApiError::Message(translate(

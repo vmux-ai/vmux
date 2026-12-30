@@ -65,8 +65,8 @@ impl IntoFuture for TargetResolver {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let raw_target = self.raw_target.as_str();
-            let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
-            if let Some(pid) = spec.bare_process_id() {
+            let spec = TargetSpec::try_from(raw_target).map_err(|error| error.to_string())?;
+            if let Some(pid) = Option::<ProcessId>::from(&spec) {
                 return Ok(pid);
             }
             let resolve_query = AgentRequest::try_from(AgentPayload(&AgentResolveTarget {

@@ -1,3 +1,5 @@
+use std::fmt;
+
 pub use crate::project::{ProjectBranch, ProjectRow, ProjectRowKind};
 
 #[vmux_api::contract(Default, Eq)]
@@ -54,19 +56,17 @@ pub struct SpaceRow {
     pub offline_only: bool,
 }
 
-impl SpaceRow {
-    pub fn identity_seed(&self) -> &str {
-        &self.id
-    }
-
-    pub fn display_name(&self) -> String {
+impl fmt::Display for SpaceRow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let source = if self.name.trim().is_empty() {
             &self.id
         } else {
             &self.name
         };
-        let mut segments = Vec::new();
-        for segment in source.split('/') {
+        for (index, segment) in source.split('/').enumerate() {
+            if index > 0 {
+                formatter.write_str(" / ")?;
+            }
             let mut output = String::new();
             let mut capitalize = true;
             for character in segment.chars() {
@@ -84,9 +84,9 @@ impl SpaceRow {
                     output.push(character);
                 }
             }
-            segments.push(output.trim().to_string());
+            formatter.write_str(output.trim())?;
         }
-        segments.join(" / ")
+        Ok(())
     }
 }
 
@@ -196,7 +196,7 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(row.display_name(), "Proxima Centauri B / Team Alpha");
+        assert_eq!(row.to_string(), "Proxima Centauri B / Team Alpha");
         assert_eq!(row.name, "proxima-centauri-b/team_alpha");
     }
 

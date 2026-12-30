@@ -209,10 +209,10 @@ fn apply_queued_pages(
                 .entity(entity)
                 .remove::<(ProjectPageCatalog, ProjectCatalogTask)>()
                 .insert(Choices::from(&state));
-            page.icon = PageIcon::from(IdenticonSpec::favicon_with_variant(
-                &seed,
+            page.icon = PageIcon::from(String::from(&IdenticonSpec::from((
+                seed.as_str(),
                 settings.project_icon,
-            ));
+            ))));
             commands.trigger(ScopeProjectionRequest {
                 webview: entity,
                 cwd,
@@ -272,10 +272,10 @@ fn sync_icons(
             } else {
                 &detail.identity
             };
-            page.icon = PageIcon::from(IdenticonSpec::favicon_with_variant(
-                seed,
+            page.icon = PageIcon::from(String::from(&IdenticonSpec::from((
+                seed.as_str(),
                 settings.project_icon,
-            ));
+            ))));
         }
         if next != *current {
             commands.trigger(UiStateWrite::<ProjectUiState>::from_event(entity, &next));

@@ -180,7 +180,7 @@ fn route_run(
             continue;
         }
         if let Some(raw_target) = command.target.as_deref()
-            && let Err(error) = TargetSpec::parse(raw_target)
+            && let Err(error) = TargetSpec::try_from(raw_target)
         {
             commands.queue(CliFail {
                 invocation: entity,
@@ -259,7 +259,7 @@ fn route_read(
             continue;
         }
         let (key, value) = if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands.queue(CliFail {
                     invocation: entity,
                     json: prepared.json,
@@ -326,7 +326,7 @@ fn route_send(
             }
         };
         let daemon_execution = if let Some(raw_target) = command.target.as_deref() {
-            let spec = match TargetSpec::parse(raw_target) {
+            let spec = match TargetSpec::try_from(raw_target) {
                 Ok(spec) => spec,
                 Err(error) => {
                     commands.queue(CliFail {
@@ -337,7 +337,7 @@ fn route_send(
                     continue;
                 }
             };
-            spec.bare_process_id()
+            Option::<ProcessId>::from(&spec)
                 .map(|pid| pid.to_string())
                 .or_else(|| {
                     (spec.window.is_none() && spec.pane.is_none())

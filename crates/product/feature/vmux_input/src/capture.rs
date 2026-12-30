@@ -304,7 +304,7 @@ fn forward_screenshot_responses(
             },
         );
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::image(AgentRequestId(response.request_id), result),
+            AgentQueryResult::from((AgentRequestId(response.request_id), result)),
         )));
     }
 }

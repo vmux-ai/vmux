@@ -25,8 +25,10 @@ impl Error for ControlTokenError {}
 #[derive(Clone, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct ControlToken(ZeroizedString);
 
-impl ControlToken {
-    pub fn new(value: String) -> Result<Self, ControlTokenError> {
+impl TryFrom<String> for ControlToken {
+    type Error = ControlTokenError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
         if value.is_empty()
             || value.len() > 4096
             || !value.bytes().all(|byte| byte.is_ascii_graphic())
@@ -35,8 +37,10 @@ impl ControlToken {
         }
         Ok(Self(ZeroizedString(value)))
     }
+}
 
-    pub fn as_str(&self) -> &str {
+impl AsRef<str> for ControlToken {
+    fn as_ref(&self) -> &str {
         &self.0.0
     }
 }
@@ -56,7 +60,7 @@ impl Serialize for ControlToken {
 impl<'de> Deserialize<'de> for ControlToken {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
-        Self::new(value).map_err(de::Error::custom)
+        Self::try_from(value).map_err(de::Error::custom)
     }
 }
 
@@ -80,18 +84,18 @@ pub struct ControlLease {
     pub expires_at: u64,
 }
 
-impl ControlLease {
-    pub fn valid(&self) -> bool {
-        let token = self.token.as_str();
+impl From<&ControlLease> for bool {
+    fn from(lease: &ControlLease) -> Self {
+        let token = lease.token.as_ref();
         !token.is_empty()
             && token.len() <= 4096
             && token.bytes().all(|byte| byte.is_ascii_graphic())
-            && !self.account_id.is_nil()
-            && !self.device_id.is_nil()
-            && !self.workspace_id.is_nil()
-            && !self.environment.is_empty()
-            && self.environment.len() <= 64
-            && self.expires_at != 0
+            && !lease.account_id.is_nil()
+            && !lease.device_id.is_nil()
+            && !lease.workspace_id.is_nil()
+            && !lease.environment.is_empty()
+            && lease.environment.len() <= 64
+            && lease.expires_at != 0
     }
 }
 
@@ -198,7 +202,7 @@ mod tests {
             "expires_at": 1795000000u64
         });
         let lease: ControlLease = serde_json::from_value(wire.clone()).unwrap();
-        assert!(lease.valid());
+        assert!(bool::from(&lease));
         assert!(!format!("{lease:?}").contains(secret));
         let mut bytes = rkyv::to_bytes::<rancor::Error>(&lease).unwrap();
         let decoded = rkyv::from_bytes::<ControlLease, rancor::Error>(&bytes).unwrap();

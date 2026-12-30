@@ -215,7 +215,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             return Err(fail(format!("invalid feature flag key {flag}")));
         }
         for (index, flag) in manifest.flags.iter().enumerate() {
-            flag.validate().map_err(|error| fail(error.to_string()))?;
+            <()>::try_from(flag).map_err(|error| fail(error.to_string()))?;
             if manifest.flags[..index].iter().any(|p| p.key == flag.key) {
                 return Err(fail(format!("duplicate flag declaration {}", flag.key)));
             }
@@ -266,8 +266,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             if let Some(mcp) = &command.mcp
                 && let Some(input_schema) = &mcp.input_schema
             {
-                input_schema
-                    .validate()
+                <()>::try_from(input_schema)
                     .map_err(|error| fail(format!("invalid command input schema: {error}")))?;
             }
         }

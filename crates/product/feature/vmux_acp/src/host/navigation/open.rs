@@ -7,7 +7,8 @@ use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
 use vmux_contract::session::surface::{SessionView, SetupTarget, SetupView};
 use vmux_contract::session::{
-    AgentConversationTitle, QueuedPrompts, Route, Session, SessionId, TitlePending,
+    AgentConversationTitle, QueuedPrompts, Route, Session, SessionId, SessionManagerRoute,
+    TitlePending,
 };
 use vmux_contract::{
     PageNavigation, PageOpenDeferred, PageOpenHandled, PageOpenTask, PendingPrompt,
@@ -113,7 +114,8 @@ fn static_pages(
         };
         let (url, title, pool_task) = match &route {
             Route::Manager => (
-                Route::manager_url(&task.url).unwrap_or_else(|| Route::Manager.url("vmux")),
+                Option::<String>::from(SessionManagerRoute(&task.url))
+                    .unwrap_or_else(|| Route::Manager.url("vmux")),
                 translate("sessions-title"),
                 Some(entity),
             ),
@@ -143,7 +145,7 @@ fn static_pages(
             .map(|transition| transition.webview)
             .filter(|_| {
                 vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.supports_inline_transition())
+                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
             });
         commands.trigger(AcquireStaticSurface {
             stack: task.stack,
@@ -262,7 +264,7 @@ fn active_sessions(
             .ok()
             .filter(|_| {
                 vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.supports_inline_transition())
+                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
             })
             .map(|t| t.webview);
         let (url, title) = if open.setup {
@@ -367,7 +369,7 @@ fn cold_sessions(
             .map(|transition| transition.webview)
             .filter(|_| {
                 vmux_api::VmuxRoute::parse(&task.url)
-                    .is_some_and(|route| route.supports_inline_transition())
+                    .is_some_and(|route| route.is_agent() && route.path_segments().nth(1).is_none())
             });
         let target_webview = if open.setup {
             transition_webview.or_else(|| {

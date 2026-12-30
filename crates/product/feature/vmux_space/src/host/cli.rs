@@ -38,7 +38,7 @@ fn route_list(
         };
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands.queue(CliFail {
                     invocation: entity,
                     json: prepared.json,
@@ -73,7 +73,7 @@ fn route_rename(
             }
         };
         if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands.queue(CliFail {
                     invocation: entity,
                     json: prepared.json,
@@ -144,7 +144,7 @@ fn route_delete(
             continue;
         }
         if let Some(raw_target) = command.target.as_deref() {
-            if let Err(error) = TargetSpec::parse(raw_target) {
+            if let Err(error) = TargetSpec::try_from(raw_target) {
                 commands.queue(CliFail {
                     invocation: entity,
                     json: prepared.json,

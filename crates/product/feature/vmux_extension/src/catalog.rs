@@ -109,7 +109,11 @@ fn page_ready(
         let Some(expected) = VmuxRoute::parse(&extensions_url) else {
             return false;
         };
-        route.same_page(&expected)
+        let left = route.canonicalized();
+        let right = expected.canonicalized();
+        left.host() == right.host()
+            && left.as_ref().path().trim_end_matches('/')
+                == right.as_ref().path().trim_end_matches('/')
     });
     if layout || extension {
         commands

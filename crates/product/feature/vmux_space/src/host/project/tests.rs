@@ -290,14 +290,13 @@ fn git_projects_show_top_level_repositories_once() {
     );
     assert!(projection[0].is_active);
     assert!(projection[0].is_worktree);
+    let cloud = fixture.cloud.canonicalize().unwrap();
+    let cloud_path = cloud.to_string_lossy();
     assert_eq!(
-        IdenticonSpec::favicon(projection[0].identity_seed()),
-        IdenticonSpec::favicon(&fixture.cloud.canonicalize().unwrap().to_string_lossy())
+        String::from(&IdenticonSpec::from(projection[0].identity_seed())),
+        String::from(&IdenticonSpec::from(cloud_path.as_ref()))
     );
-    assert_eq!(
-        projection[0].display_path,
-        DisplayPath::project(fixture.cloud.canonicalize().unwrap())
-    );
+    assert_eq!(projection[0].display_path, DisplayPath::project(cloud));
 }
 
 #[test]

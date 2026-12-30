@@ -67,13 +67,6 @@ impl MediaKind {
             _ => "application/octet-stream",
         }
     }
-
-    pub fn requires_native_video(path: &str) -> bool {
-        matches!(
-            String::from(PathExtension(path)).as_str(),
-            "mp4" | "m4v" | "mov"
-        )
-    }
 }
 
 struct PathExtension<'a>(&'a str);
@@ -130,16 +123,6 @@ mod tests {
         assert_eq!(MediaKind::mime("a.mp3"), Some("audio/mpeg"));
         assert_eq!(MediaKind::mime("a.pdf"), Some("application/pdf"));
         assert_eq!(MediaKind::mime("a.rs"), None);
-    }
-
-    #[test]
-    fn proprietary_video_only_mp4_family() {
-        assert!(MediaKind::requires_native_video("a.mov"));
-        assert!(MediaKind::requires_native_video("A.MP4"));
-        assert!(MediaKind::requires_native_video("clip.m4v"));
-        assert!(!MediaKind::requires_native_video("a.webm"));
-        assert!(!MediaKind::requires_native_video("a.ogv"));
-        assert!(!MediaKind::requires_native_video("a.png"));
     }
 
     #[test]

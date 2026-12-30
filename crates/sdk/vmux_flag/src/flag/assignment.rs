@@ -35,10 +35,7 @@ impl TryFrom<&Assignment> for ValidatedAssignment {
             }
         }
         <()>::try_from(&assignment.subject)?;
-        assignment
-            .value
-            .validate()
-            .map_err(|error| error.to_string())?;
+        <()>::try_from(&assignment.value).map_err(|error| error.to_string())?;
         if let Some(variant) = &assignment.variant
             && (variant.is_empty() || variant.len() > 128 || variant.chars().any(char::is_control))
         {

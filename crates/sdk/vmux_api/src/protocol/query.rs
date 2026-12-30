@@ -75,22 +75,6 @@ pub struct AgentBookmark {
     pub favicon_url: String,
 }
 
-impl AgentBookmark {
-    pub fn new(
-        uuid: impl Into<String>,
-        url: impl Into<String>,
-        title: impl Into<String>,
-        favicon_url: impl Into<String>,
-    ) -> Self {
-        Self {
-            uuid: uuid.into(),
-            url: url.into(),
-            title: title.into(),
-            favicon_url: favicon_url.into(),
-        }
-    }
-}
-
 #[vmux_api::contract(Eq, recursive)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentBookmarkNode {
@@ -164,8 +148,10 @@ impl AgentQueryResult {
             },
         }
     }
+}
 
-    pub fn image(request_id: AgentRequestId, result: Result<(String, AgentImage), String>) -> Self {
+impl From<(AgentRequestId, Result<(String, AgentImage), String>)> for AgentQueryResult {
+    fn from((request_id, result): (AgentRequestId, Result<(String, AgentImage), String>)) -> Self {
         match result {
             Ok((content, image)) => Self {
                 request_id,

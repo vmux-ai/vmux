@@ -173,8 +173,8 @@ impl Command for OpenStackPage {
                 .map(str::to_owned);
             let navigates = existing.is_none_or(|existing| {
                 let same = match (
-                    VmuxRoute::canonical(&self.url),
-                    VmuxRoute::canonical(&existing),
+                    VmuxRoute::parse(&self.url).map(|route| route.canonicalized().to_string()),
+                    VmuxRoute::parse(&existing).map(|route| route.canonicalized().to_string()),
                 ) {
                     (Some(l), Some(r)) => l == r,
                     _ => self.url.trim_end_matches('/') == existing.trim_end_matches('/'),
@@ -233,8 +233,8 @@ fn open(
             .clone()
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| startup_url.clone());
-        let same_url = |l: &str, r: &str| match (VmuxRoute::canonical(l), VmuxRoute::canonical(r)) {
-            (Some(l), Some(r)) => l == r,
+        let same_url = |l: &str, r: &str| match (VmuxRoute::parse(l), VmuxRoute::parse(r)) {
+            (Some(l), Some(r)) => l.canonicalized().to_string() == r.canonicalized().to_string(),
             _ => l.trim_end_matches('/') == r.trim_end_matches('/'),
         };
         let stack_urls = |s: Entity| {
@@ -298,7 +298,7 @@ fn open(
             && let Some(stack) = active_stack
             && let Some(e) = stack_urls(stack).into_iter().flatten().next()
             && match (VmuxRoute::parse(e), VmuxRoute::parse(&startup_url)) {
-                (Some(cur), Some(st)) => cur.same_page(&st),
+                (Some(_), Some(_)) => vmux_api::RoutePattern::new(e, false).matches(&startup_url),
                 _ => e.trim_end_matches('/') == startup_url.trim_end_matches('/'),
             } {
             startup_reused = true;

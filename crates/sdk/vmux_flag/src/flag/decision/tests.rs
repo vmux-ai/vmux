@@ -50,7 +50,7 @@ impl Fixture {
         Self {
             declaration: Declaration {
                 key: "example.flag".into(),
-                value_type: default.value_type(),
+                value_type: ValueType::from(&default),
                 class: Class::Release,
                 default,
                 owner: "vmux".into(),

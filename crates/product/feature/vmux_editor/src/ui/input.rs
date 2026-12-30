@@ -41,7 +41,7 @@ impl From<EditorInput<'_>> for bool {
         let Some(stroke) = PressedKey::new(&input.1.data()).stroke() else {
             return false;
         };
-        if input.2.accepts_text() && stroke.is_text_input() {
+        if matches!(input.2, EditMode::Insert | EditMode::Replace) && stroke.is_text_input() {
             return false;
         }
         input.1.prevent_default();

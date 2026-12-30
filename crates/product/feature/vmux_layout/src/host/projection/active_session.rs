@@ -5,7 +5,7 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::Commands;
 #[cfg(test)]
 use bevy_ecs::system::SystemParam;
-use vmux_api::VmuxRoute;
+use vmux_api::{RoutePattern, VmuxRoute};
 use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
 use vmux_contract::page::ActiveTaskProjection;
 use vmux_contract::team::TeamProjection;
@@ -147,13 +147,11 @@ impl ActiveSession {
     }
 
     fn same_page_family(page: &str, member: &str) -> bool {
-        let Some(page) = VmuxRoute::parse(page) else {
+        if VmuxRoute::parse(page).is_none() || VmuxRoute::parse(member).is_none() {
             return false;
-        };
-        let Some(member) = VmuxRoute::parse(member) else {
-            return false;
-        };
-        page.in_subtree(&member) || member.in_subtree(&page)
+        }
+        RoutePattern::new(page, true).matches(member)
+            || RoutePattern::new(member, true).matches(page)
     }
 
     pub(super) fn project_workspace(

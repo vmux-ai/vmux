@@ -132,10 +132,14 @@ fn fold_attachments(
                 .0
                 .insert(attachment.path.clone(), attachment.clone());
         }
-        changed |= ChatAttachments {
-            attachments: added.clone(),
-        }
-        .merge_into(&mut attachments.0);
+        let merged = ChatAttachments::from((
+            attachments.0.clone(),
+            &ChatAttachments {
+                attachments: added.clone(),
+            },
+        ));
+        changed |= merged.attachments != attachments.0;
+        attachments.0 = merged.attachments;
     }
     if changed {
         focus.0 = focus.0.wrapping_add(1).max(1);

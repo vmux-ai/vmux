@@ -76,10 +76,7 @@ impl TryFrom<&Configuration> for ValidConfiguration {
     type Error = String;
 
     fn try_from(configuration: &Configuration) -> Result<Self, Self::Error> {
-        configuration
-            .value
-            .validate()
-            .map_err(|error| error.to_string())?;
+        <()>::try_from(&configuration.value).map_err(|error| error.to_string())?;
         for identifier in [&configuration.variant, &configuration.experiment_generation] {
             if let Some(value) = identifier
                 && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
@@ -91,7 +88,7 @@ impl TryFrom<&Configuration> for ValidConfiguration {
             return Err("too many targeting rules".into());
         }
         for rule in &configuration.rules {
-            ValidRule::try_from((rule, configuration.value.value_type()))?;
+            ValidRule::try_from((rule, ValueType::from(&configuration.value)))?;
         }
         Ok(Self)
     }
@@ -115,8 +112,8 @@ impl TryFrom<(&Rule, ValueType)> for ValidRule {
     type Error = String;
 
     fn try_from((rule, expected): (&Rule, ValueType)) -> Result<Self, Self::Error> {
-        rule.value.validate().map_err(|error| error.to_string())?;
-        if rule.value.value_type() != expected || rule.conditions.len() > 32 {
+        <()>::try_from(&rule.value).map_err(|error| error.to_string())?;
+        if ValueType::from(&rule.value) != expected || rule.conditions.len() > 32 {
             return Err("incompatible targeting rule".into());
         }
         if let Some(value) = &rule.variant
@@ -209,7 +206,7 @@ impl From<(&Condition, &Context)> for Match {
         let Some(expected) = condition.values.first() else {
             return Match::No;
         };
-        if actual.value_type() != expected.value_type() {
+        if ValueType::from(actual) != ValueType::from(expected) {
             return Match::MissingContext;
         }
         let matches = match condition.operator {

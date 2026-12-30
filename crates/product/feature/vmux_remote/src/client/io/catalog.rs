@@ -384,12 +384,12 @@ fn submit_read_stream_event(
                 frame = NextFrameFuture::from(subscription) => frame,
             };
             match frame {
-                StreamFrame::Event(shared) => match RemoteEvent::from_shared(*shared) {
-                    Some(event) => ReadStreamEventReceipt {
+                StreamFrame::Event(shared) => match RemoteEvent::try_from(*shared) {
+                    Ok(event) => ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Event(event),
                         stream: Some(handle),
                     },
-                    None => ReadStreamEventReceipt {
+                    Err(()) => ReadStreamEventReceipt {
                         outcome: StreamReadOutcome::Malformed,
                         stream: Some(handle),
                     },

@@ -132,7 +132,7 @@ impl TryFrom<(&CredentialOffer, u64)> for ValidatedOffer {
         if offer.operation_id.is_nil()
             || offer.source_generation == 0
             || offer.source_revision == 0
-            || !offer.lease.valid()
+            || !bool::from(&offer.lease)
         {
             return Err(CredentialOutcome::Invalid);
         }
