@@ -348,6 +348,10 @@ fn module_path_of(rel: &str) -> Vec<&str> {
 fn legacy_path_candidates(path: &str) -> Vec<String> {
     let mut candidates = vec![path.to_string()];
     for (prefix, replacement) in [
+        (
+            "crates/sdk/vmux_job/src/worker.rs",
+            "crates/sdk/vmux_job/src/blocking.rs",
+        ),
         ("crates/sdk/vmux_manifest/", "crates/sdk/vmux_feature/"),
         ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
         ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),

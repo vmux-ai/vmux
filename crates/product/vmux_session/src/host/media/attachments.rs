@@ -8,7 +8,7 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_manifest::command::CommandBarDismiss;
 use vmux_ui::file_icon::FilePath;
 
@@ -34,7 +34,7 @@ impl Plugin for AttachmentsPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<SessionView, ChatAttachmentProjection>()
             .add_plugins((
-                vmux_ecs::TokioRuntimePlugin::default(),
+                vmux_ecs::AsyncRuntimePlugin::default(),
                 ChatAttachmentJobsPlugin,
             ))
             .add_observer(attach_paths)
@@ -342,11 +342,11 @@ fn drain(
             Entity,
             &mut ChatAttachmentTask,
             Option<&mut ChatAttachmentOutcome>,
-            Option<&BlockingTaskFailed<ChatAttachmentOutcome>>,
+            Option<&WorkerTaskFailed<ChatAttachmentOutcome>>,
         ),
         Or<(
             With<ChatAttachmentOutcome>,
-            With<BlockingTaskFailed<ChatAttachmentOutcome>>,
+            With<WorkerTaskFailed<ChatAttachmentOutcome>>,
         )>,
     >,
     views: Query<(), With<SessionView>>,

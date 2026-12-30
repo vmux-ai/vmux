@@ -9,8 +9,8 @@ use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
 };
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
@@ -28,7 +28,7 @@ impl Plugin for ResolvePlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
-        app.add_plugins(BlockingTaskPlugin::<WorkspaceRootOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<WorkspaceRootOutcome>::default())
             .add_systems(Update, submit_workspace_root.in_set(JobSet::Submit))
             .add_systems(PostUpdate, cleanup_workspace_root.in_set(JobSet::Cleanup))
             .add_systems(
@@ -73,10 +73,10 @@ fn submit_workspace_root(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<WorkspaceRootOutcome>>,
+            Without<WorkerTaskRunning<WorkspaceRootOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -89,7 +89,7 @@ fn submit_workspace_root(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -181,13 +181,13 @@ fn workspace_ready(
             Entity,
             &ChildOf,
             Option<&WorkspaceRootOutcome>,
-            Option<&BlockingTaskFailed<WorkspaceRootOutcome>>,
+            Option<&WorkerTaskFailed<WorkspaceRootOutcome>>,
         ),
         (
             With<ResolveWorkspaceJob>,
             Or<(
                 With<WorkspaceRootOutcome>,
-                With<BlockingTaskFailed<WorkspaceRootOutcome>>,
+                With<WorkerTaskFailed<WorkspaceRootOutcome>>,
             )>,
         ),
     >,
@@ -278,7 +278,7 @@ fn collect(
             &ChildOf,
             &LayerRead,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         Without<LayerReadDone>,
     >,

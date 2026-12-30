@@ -10,8 +10,8 @@ use tokio::time::{sleep, timeout};
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::framing::{FrameStream, RoundTripError};
@@ -71,8 +71,8 @@ pub(crate) struct CloseRequest {
 impl bevy_app::Plugin for TransportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<OpenOutcome>::default(),
-            BlockingTaskPlugin::<RoundTripOutcome>::default(),
+            WorkerTaskPlugin::<OpenOutcome>::default(),
+            WorkerTaskPlugin::<RoundTripOutcome>::default(),
             DeadlinePlugin::<PollDelay>::default(),
             dispatch::DispatchPlugin,
             apply::ApplyPlugin,
@@ -136,9 +136,9 @@ pub(super) struct RoundTripOutcome(pub(super) Option<Result<Response, String>>);
 fn submit_open(
     pending: Populated<
         (Entity, &Open, Option<&ChildOf>, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<OpenOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -148,7 +148,7 @@ fn submit_open(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Long, move |cancel: CancelToken| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Long, move |cancel: CancelToken| {
             let result = (|| -> Result<Transport, String> {
                 let runtime =
                     Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
@@ -202,10 +202,10 @@ fn submit_round_trip(
         (Entity, &RoundTrip, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<RoundTripOutcome>>,
+            Without<WorkerTaskRunning<RoundTripOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -215,7 +215,7 @@ fn submit_round_trip(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

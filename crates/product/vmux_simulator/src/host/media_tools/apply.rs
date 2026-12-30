@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     ToolConsoleLogs, ToolScreenshot, ToolStopRecording, ToolUiConfig, ToolVisualDiff, UiConfigStep,
@@ -41,11 +41,11 @@ fn screenshot(
             Entity,
             &ToolScreenshot,
             Option<&ScreenshotOutcome>,
-            Option<&BlockingTaskFailed<ScreenshotOutcome>>,
+            Option<&WorkerTaskFailed<ScreenshotOutcome>>,
         ),
         Or<(
             With<ScreenshotOutcome>,
-            With<BlockingTaskFailed<ScreenshotOutcome>>,
+            With<WorkerTaskFailed<ScreenshotOutcome>>,
         )>,
     >,
     mut responses: MessageWriter<SimulatorScreenshotResponse>,
@@ -82,11 +82,11 @@ fn stop_recording(
             Entity,
             &ToolStopRecording,
             Option<&StopRecordingOutcome>,
-            Option<&BlockingTaskFailed<StopRecordingOutcome>>,
+            Option<&WorkerTaskFailed<StopRecordingOutcome>>,
         ),
         Or<(
             With<StopRecordingOutcome>,
-            With<BlockingTaskFailed<StopRecordingOutcome>>,
+            With<WorkerTaskFailed<StopRecordingOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -116,11 +116,11 @@ fn visual_diff(
             Entity,
             &ToolVisualDiff,
             Option<&VisualDiffTaskOutcome>,
-            Option<&BlockingTaskFailed<VisualDiffTaskOutcome>>,
+            Option<&WorkerTaskFailed<VisualDiffTaskOutcome>>,
         ),
         Or<(
             With<VisualDiffTaskOutcome>,
-            With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
+            With<WorkerTaskFailed<VisualDiffTaskOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -156,11 +156,11 @@ fn console_logs(
             Entity,
             &ToolConsoleLogs,
             Option<&BoundedCommandOutcome>,
-            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+            Option<&WorkerTaskFailed<BoundedCommandOutcome>>,
         ),
         Or<(
             With<BoundedCommandOutcome>,
-            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+            With<WorkerTaskFailed<BoundedCommandOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -217,11 +217,11 @@ fn ui_config(
             Entity,
             &mut ToolUiConfig,
             Option<&BoundedCommandOutcome>,
-            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+            Option<&WorkerTaskFailed<BoundedCommandOutcome>>,
         ),
         Or<(
             With<BoundedCommandOutcome>,
-            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+            With<WorkerTaskFailed<BoundedCommandOutcome>>,
         )>,
     >,
     wake: Option<Res<JobWake>>,
@@ -279,7 +279,7 @@ fn ui_config(
             .entity(entity)
             .remove::<(
                 BoundedCommandOutcome,
-                BlockingTaskFailed<BoundedCommandOutcome>,
+                WorkerTaskFailed<BoundedCommandOutcome>,
             )>()
             .insert(PendingBoundedCommand {
                 program: "xcrun".to_string(),

@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Adopting, Before, CapturedKind, CapturedPackage, Directory, DirectoryDone, Disable, Discovery,
@@ -205,12 +205,12 @@ fn discover(
 #[derive(QueryData)]
 struct TaskOutcome<Out: Component> {
     outcome: Option<&'static Out>,
-    failed: Option<&'static BlockingTaskFailed<Out>>,
+    failed: Option<&'static WorkerTaskFailed<Out>>,
 }
 
 #[derive(QueryFilter)]
 struct TaskDone<Out: Component> {
-    _done: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+    _done: Or<(With<Out>, With<WorkerTaskFailed<Out>>)>,
 }
 
 fn directories(
@@ -230,10 +230,10 @@ fn directories(
 ) {
     for (entity, owner, package, directory, task) in &directories {
         let (outcome, failed) = (task.outcome, task.failed);
-        commands.entity(entity).insert(DirectoryDone).remove::<(
-            ReadDirectoryOutcome,
-            BlockingTaskFailed<ReadDirectoryOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .insert(DirectoryDone)
+            .remove::<(ReadDirectoryOutcome, WorkerTaskFailed<ReadDirectoryOutcome>)>();
         let Ok((paths, state, mut count, disabling)) = work.get_mut(owner.parent()) else {
             continue;
         };
@@ -327,7 +327,7 @@ fn inspected(
         let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
-            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>();
+            .remove::<(InspectLinkOutcome, WorkerTaskFailed<InspectLinkOutcome>)>();
         let state = match (outcome, failed) {
             (Some(InspectLinkOutcome(Ok(facts))), _) => {
                 if facts.target_type.is_none() {
@@ -437,10 +437,9 @@ fn discovered(
 ) {
     for (entity, state, task) in &work {
         let (outcome, failed) = (task.outcome, task.failed);
-        commands.entity(entity).remove::<(
-            ReadDirectoryOutcome,
-            BlockingTaskFailed<ReadDirectoryOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(ReadDirectoryOutcome, WorkerTaskFailed<ReadDirectoryOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }

@@ -7,7 +7,7 @@ use vmux_ecs::Revision;
 use vmux_flag::Now;
 use vmux_flag::http::{Credential, CredentialSource};
 use vmux_flag::snapshot::ValidDocument;
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::client::{self, Endpoint, EndpointSummary};
 use super::{AuditReceived, Context, HostPhase, Pending, Received};
@@ -36,11 +36,11 @@ fn receive(
             &Pending,
             &client::SubmittedOwner,
             Option<&mut client::SnapshotOutcome>,
-            Option<&BlockingTaskFailed<client::SnapshotOutcome>>,
+            Option<&WorkerTaskFailed<client::SnapshotOutcome>>,
         ),
         Or<(
             With<client::SnapshotOutcome>,
-            With<BlockingTaskFailed<client::SnapshotOutcome>>,
+            With<WorkerTaskFailed<client::SnapshotOutcome>>,
         )>,
     >,
     mut contexts: Query<&mut Context>,
@@ -156,11 +156,11 @@ fn receive_audit(
             &Pending,
             &client::SubmittedOwner,
             Option<&mut client::AuditOutcome>,
-            Option<&BlockingTaskFailed<client::AuditOutcome>>,
+            Option<&WorkerTaskFailed<client::AuditOutcome>>,
         ),
         Or<(
             With<client::AuditOutcome>,
-            With<BlockingTaskFailed<client::AuditOutcome>>,
+            With<WorkerTaskFailed<client::AuditOutcome>>,
         )>,
     >,
     mut contexts: Query<&mut Context>,
@@ -242,11 +242,11 @@ fn inspect(
             &Pending,
             &client::SubmittedOwner,
             Option<&mut client::InspectOutcome>,
-            Option<&BlockingTaskFailed<client::InspectOutcome>>,
+            Option<&WorkerTaskFailed<client::InspectOutcome>>,
         ),
         Or<(
             With<client::InspectOutcome>,
-            With<BlockingTaskFailed<client::InspectOutcome>>,
+            With<WorkerTaskFailed<client::InspectOutcome>>,
         )>,
     >,
     mut contexts: Query<&mut Context>,

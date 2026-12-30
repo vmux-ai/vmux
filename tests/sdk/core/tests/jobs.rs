@@ -7,9 +7,9 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{
     Operation, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_app::job::blocking::{BlockingPool, BlockingRuntime};
+use vmux_app::job::worker::{WorkerPool, WorkerRuntime};
 use vmux_app::job::{
-    BlockingTaskSpawned, CancelToken, JobWake, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
+    WorkerTaskSpawned, CancelToken, JobWake, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning, JobSet,
     JobsPlugin, Lane,
 };
 
@@ -20,7 +20,7 @@ impl Plugin for RenamePlugin {
         app.add_plugins((
             VmuxEcsPlugin,
             JobsPlugin,
-            BlockingTaskPlugin::<RenameOutcome>::default(),
+            WorkerTaskPlugin::<RenameOutcome>::default(),
         ))
         .add_message::<Commit>()
         .add_message::<Reparent>()
@@ -50,9 +50,9 @@ struct Reparent {
 fn submit_rename(
     pending: Query<
         (Entity, &ChildOf, &PendingRename, &OperationState),
-        Without<BlockingTaskRunning<RenameOutcome>>,
+        Without<WorkerTaskRunning<RenameOutcome>>,
     >,
-    runtime: Res<BlockingRuntime>, wake: Option<Res<JobWake>>,
+    runtime: Res<WorkerRuntime>, wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, request, state) in &pending {
@@ -60,7 +60,7 @@ fn submit_rename(
             continue;
         }
         let raw = request.0.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let name = raw.trim();
             if name == "panic" {
                 panic!("worker panic");
@@ -92,7 +92,7 @@ fn commit(
         &ChildOf,
         &SubmittedOwner,
         Option<&RenameOutcome>,
-        Option<&BlockingTaskFailed<RenameOutcome>>,
+        Option<&WorkerTaskFailed<RenameOutcome>>,
         &OperationState,
     )>,
     mut names: Query<&mut Name>,
@@ -157,7 +157,7 @@ impl Consumer {
                 || self
                     .app
                     .world()
-                    .get::<BlockingTaskFailed<RenameOutcome>>(entity)
+                    .get::<WorkerTaskFailed<RenameOutcome>>(entity)
                     .is_some();
             if done {
                 return;
@@ -243,10 +243,10 @@ fn a_domain_failure_does_not_become_success_when_the_worker_returns() {
 #[test]
 fn full_lanes_retry_requests_when_capacity_returns() {
     let mut consumer = Consumer::new();
-    let runtime = BlockingRuntime::new(
-        BlockingPool::new("bounded", 1, 1),
-        BlockingPool::new("long", 1, 1),
-        BlockingPool::new("process", 1, 1),
+    let runtime = WorkerRuntime::new(
+        WorkerPool::new("bounded", 1, 1),
+        WorkerPool::new("long", 1, 1),
+        WorkerPool::new("process", 1, 1),
     );
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
@@ -304,7 +304,7 @@ impl HeldConsumer {
         app.add_plugins((
             VmuxEcsPlugin,
             JobsPlugin,
-            BlockingTaskPlugin::<HeldOutcome>::default(),
+            WorkerTaskPlugin::<HeldOutcome>::default(),
         ));
         let owner = app.world_mut().spawn(Name::new("Original")).id();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
@@ -317,11 +317,11 @@ impl HeldConsumer {
             .id();
         bevy_ecs::system::RunSystemOnce::run_system_once(
             app.world_mut(),
-            move |runtime: Res<BlockingRuntime>, wake: Option<Res<JobWake>>, mut commands: Commands| {
+            move |runtime: Res<WorkerRuntime>, wake: Option<Res<JobWake>>, mut commands: Commands| {
                 let started = started_tx.clone();
                 let release = Arc::clone(&release_rx);
                 let completed = completed_tx.clone();
-                assert!(BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, operation, Lane::Short, move |cancel: CancelToken| {
+                assert!(WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, operation, Lane::Short, move |cancel: CancelToken| {
                     started.send(()).unwrap();
                     release
                         .lock()
@@ -469,10 +469,10 @@ fn worker_panics_and_unavailable_lanes_publish_failures_for_domain_completion() 
     for unavailable in [false, true] {
         let mut consumer = Consumer::new();
         if unavailable {
-            consumer.app.insert_resource(BlockingRuntime::new(
-                BlockingPool::new("unavailable", 0, 1),
-                BlockingPool::new("long", 0, 1),
-                BlockingPool::new("process", 0, 1),
+            consumer.app.insert_resource(WorkerRuntime::new(
+                WorkerPool::new("unavailable", 0, 1),
+                WorkerPool::new("long", 0, 1),
+                WorkerPool::new("process", 0, 1),
             ));
         }
         let operation = consumer.submit("panic");
@@ -485,7 +485,7 @@ fn worker_panics_and_unavailable_lanes_publish_failures_for_domain_completion() 
         let failed = consumer
             .app
             .world()
-            .get::<BlockingTaskFailed<RenameOutcome>>(operation)
+            .get::<WorkerTaskFailed<RenameOutcome>>(operation)
             .unwrap();
         assert!(
             failed.error.to_string().contains(expected),

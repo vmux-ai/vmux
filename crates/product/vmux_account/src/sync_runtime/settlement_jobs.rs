@@ -10,8 +10,7 @@ use uuid::Uuid;
 use vmux_ecs::record::{Receipt, Record};
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 #[cfg(test)]
 use vmux_test::Driver;
@@ -25,8 +24,8 @@ pub(super) struct SettlementJobsPlugin;
 impl bevy_app::Plugin for SettlementJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<AcknowledgeOutcome>::default(),
-            BlockingTaskPlugin::<SaveConflictOutcome>::default(),
+            WorkerTaskPlugin::<AcknowledgeOutcome>::default(),
+            WorkerTaskPlugin::<SaveConflictOutcome>::default(),
             WakeOnAddPlugin::<PendingAcknowledge>::default(),
             WakeOnAddPlugin::<PendingSaveConflict>::default(),
         ))
@@ -70,10 +69,10 @@ fn submit_acknowledge(
         (
             With<Operation>,
             With<PendingAcknowledge>,
-            Without<BlockingTaskRunning<AcknowledgeOutcome>>,
+            Without<WorkerTaskRunning<AcknowledgeOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -83,7 +82,7 @@ fn submit_acknowledge(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -179,10 +178,10 @@ fn submit_save_conflict(
         (
             With<Operation>,
             With<PendingSaveConflict>,
-            Without<BlockingTaskRunning<SaveConflictOutcome>>,
+            Without<WorkerTaskRunning<SaveConflictOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -192,7 +191,7 @@ fn submit_save_conflict(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -246,7 +245,7 @@ pub(super) fn run_acknowledge_for_test(request: Acknowledge) -> Result<Checkpoin
     app.add_plugins((
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        BlockingTaskPlugin::<AcknowledgeOutcome>::default(),
+        WorkerTaskPlugin::<AcknowledgeOutcome>::default(),
     ))
     .add_systems(Update, submit_acknowledge.in_set(JobSet::Submit));
     let entity = app
@@ -276,7 +275,7 @@ pub(super) fn run_save_conflict_for_test(request: SaveConflict) -> Result<(), St
     app.add_plugins((
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        BlockingTaskPlugin::<SaveConflictOutcome>::default(),
+        WorkerTaskPlugin::<SaveConflictOutcome>::default(),
     ))
     .add_systems(Update, submit_save_conflict.in_set(JobSet::Submit));
     let entity = app

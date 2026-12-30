@@ -5,7 +5,7 @@ use bevy_ecs::query::{QueryData, QueryFilter};
 #[cfg(feature = "installer-jobs")]
 use vmux_ecs::{Operation, OperationAdmitted, OperationPolicy, OperationState};
 #[cfg(feature = "installer-jobs")]
-use vmux_job::BlockingTaskRunning;
+use vmux_job::WorkerTaskRunning;
 
 #[cfg(feature = "installer-jobs")]
 pub mod activation;
@@ -31,5 +31,5 @@ pub(crate) struct PendingJobData<In: Component> {
 #[derive(QueryFilter)]
 pub(crate) struct PendingJobFilter<Out: Component> {
     _operation: With<Operation>,
-    _not_running: Without<BlockingTaskRunning<Out>>,
+    _not_running: Without<WorkerTaskRunning<Out>>,
 }

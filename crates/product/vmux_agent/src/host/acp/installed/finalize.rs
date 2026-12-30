@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_job::{WorkerTaskFailed, WorkerTaskRunning};
 use vmux_os::installer::store::Receipt;
 use vmux_profile::ActiveProfileQuery;
 
@@ -28,14 +28,14 @@ fn files(
         (
             Entity,
             Option<&FileExistsOutcome>,
-            Option<&BlockingTaskFailed<FileExistsOutcome>>,
+            Option<&WorkerTaskFailed<FileExistsOutcome>>,
         ),
         (
             With<File>,
             Without<Ready>,
             Or<(
                 With<FileExistsOutcome>,
-                With<BlockingTaskFailed<FileExistsOutcome>>,
+                With<WorkerTaskFailed<FileExistsOutcome>>,
             )>,
         ),
     >,
@@ -46,7 +46,7 @@ fn files(
         commands
             .entity(entity)
             .insert(Ready(ready))
-            .remove::<(FileExistsOutcome, BlockingTaskFailed<FileExistsOutcome>)>();
+            .remove::<(FileExistsOutcome, WorkerTaskFailed<FileExistsOutcome>)>();
     }
 }
 
@@ -122,7 +122,7 @@ fn release(
             Entity,
             &ChildOf,
             &OperationState,
-            Has<BlockingTaskRunning<FileExistsOutcome>>,
+            Has<WorkerTaskRunning<FileExistsOutcome>>,
         ),
         With<File>,
     >,

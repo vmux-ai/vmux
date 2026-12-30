@@ -45,10 +45,10 @@ impl ArchiveEditorFixture {
             .add_plugins(ArchiveTestHarnessPlugin)
             .add_message::<vmux_contract::ColorSchemeChanged>()
             .insert_non_send(Browsers::default())
-            .insert_resource(vmux_job::BlockingRuntime::new(
-                vmux_job::BlockingPool::new("archive-files", 1, 1),
-                vmux_job::BlockingPool::new("archive-long", 0, 0),
-                vmux_job::BlockingPool::new("archive-process", 0, 0),
+            .insert_resource(vmux_job::WorkerRuntime::new(
+                vmux_job::WorkerPool::new("archive-files", 1, 1),
+                vmux_job::WorkerPool::new("archive-long", 0, 0),
+                vmux_job::WorkerPool::new("archive-process", 0, 0),
             ))
             .add_plugins(PageManifestPlugin::new(
                 vmux_layout::LayoutRuntimePlugin::manifest(),

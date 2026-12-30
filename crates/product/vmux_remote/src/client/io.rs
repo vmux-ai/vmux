@@ -10,7 +10,7 @@ use bevy_ecs::component::Component;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use vmux_api::session::RemoteEvent;
-use vmux_ecs::{JobWake, TokioRuntime, TokioRuntimePlugin};
+use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin, JobWake};
 
 use catalog::IoCatalogPlugin;
 pub(crate) use catalog::{
@@ -57,7 +57,7 @@ pub struct RemoteClientIoPlugin;
 impl BevyPlugin for RemoteClientIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            TokioRuntimePlugin::default(),
+            AsyncRuntimePlugin::default(),
             CredentialsIoPlugin,
             IoTransportPlugin,
             IoCatalogPlugin,
@@ -150,7 +150,7 @@ impl StreamHandle {
     }
 
     pub(super) fn spawn_io<F, T>(
-        runtime: &TokioRuntime,
+        runtime: &AsyncRuntime,
         wake: Option<&JobWake>,
         future: F,
     ) -> JoinHandle<T>
@@ -169,7 +169,7 @@ impl StreamHandle {
     }
 
     pub(super) fn spawn_blocking_io<F, T>(
-        runtime: &TokioRuntime,
+        runtime: &AsyncRuntime,
         wake: Option<&JobWake>,
         work: F,
     ) -> JoinHandle<T>

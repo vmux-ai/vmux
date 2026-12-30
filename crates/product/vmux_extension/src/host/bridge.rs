@@ -9,7 +9,7 @@ use bevy_app::prelude::{App, Plugin, Startup};
 use bevy_ecs::prelude::{Commands, Component, Entity, Name, Res, Single};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use vmux_ecs::TokioRuntime;
+use vmux_ecs::AsyncRuntime;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::match_pattern::ExtensionMatchPattern;
@@ -208,7 +208,7 @@ pub struct ExtensionBridgeServer {
     pub(super) sessions: BridgeSessions,
     shutdown_tx: watch::Sender<bool>,
     accept_task: Option<JoinHandle<()>>,
-    _runtime: TokioRuntime,
+    _runtime: AsyncRuntime,
 }
 
 pub(super) struct ExtensionBridgePlugin {
@@ -247,7 +247,7 @@ struct ExtensionBridgeStartup {
 fn start(
     mut commands: Commands,
     startup: Single<(Entity, &ExtensionBridgeStartup)>,
-    runtime: Option<Res<TokioRuntime>>,
+    runtime: Option<Res<AsyncRuntime>>,
 ) {
     let (entity, startup) = startup.into_inner();
     commands.entity(entity).remove::<ExtensionBridgeStartup>();
@@ -305,11 +305,11 @@ impl ExtensionBridgeServer {
     }
 }
 
-impl TryFrom<(&str, Vec<BridgeRegistration>, Option<TokioRuntime>)> for ExtensionBridgeServer {
+impl TryFrom<(&str, Vec<BridgeRegistration>, Option<AsyncRuntime>)> for ExtensionBridgeServer {
     type Error = String;
 
     fn try_from(
-        (profile, registrations, runtime): (&str, Vec<BridgeRegistration>, Option<TokioRuntime>),
+        (profile, registrations, runtime): (&str, Vec<BridgeRegistration>, Option<AsyncRuntime>),
     ) -> Result<Self, Self::Error> {
         let identities = registrations
             .iter()

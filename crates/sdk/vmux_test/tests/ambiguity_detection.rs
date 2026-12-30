@@ -4,9 +4,9 @@ use bevy_ecs::schedule::ScheduleLabel;
 use serde::{Deserialize, Serialize};
 use vmux_db::DbPlugin;
 use vmux_ecs::channel::AsyncChannelPlugin;
-use vmux_ecs::{IoTaskPlugin, TaskPlugin};
+use vmux_ecs::{AsyncIoTaskPlugin, TaskPlugin};
 use vmux_ecs::{PrimitivesPlugin, ShutdownSet};
-use vmux_job::{BlockingTaskPlugin, JobsPlugin};
+use vmux_job::{JobsPlugin, WorkerTaskPlugin};
 use vmux_store::{AutoSavePlugin, AutoSaveSet, DocumentPlugin};
 use vmux_test::{
     App as TestApp, ScheduleAmbiguityPlugin, ScheduleAmbiguityReport, TestCorePlugins,
@@ -207,12 +207,12 @@ fn core_sdk_plugins_have_zero_schedule_ambiguities() {
             AsyncChannelPlugin::<ProbeKey>::default(),
             AsyncChannelPlugin::message::<ProbeChannelMessage>(),
             TaskPlugin::<ProbeTaskOutput>::default(),
-            IoTaskPlugin::<ProbeTaskOutput>::default(),
+            AsyncIoTaskPlugin::<ProbeTaskOutput>::default(),
             DbPlugin,
             DocumentPlugin::<ProbeDocument>::default(),
             AutoSavePlugin::<ProbeKey>::default(),
             JobsPlugin,
-            BlockingTaskPlugin::<ProbeTaskOutput>::default(),
+            WorkerTaskPlugin::<ProbeTaskOutput>::default(),
         ))
         .configure_sets(Last, ShutdownSet::Request.before(AutoSaveSet::Flush));
 

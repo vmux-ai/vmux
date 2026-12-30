@@ -7,8 +7,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
 use vmux_job::JobSet;
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, Lane,
+    CancelToken, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
@@ -29,7 +29,7 @@ pub(crate) struct ProcessObservationPlugin;
 impl bevy_app::Plugin for ProcessObservationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReadOutcome>::default(),
+            WorkerTaskPlugin::<ReadOutcome>::default(),
             observe::ObservePlugin,
         ))
         .configure_sets(
@@ -97,10 +97,10 @@ fn collect(
             &ChildOf,
             &SubmittedParent,
             Option<&ReadOutcome>,
-            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Option<&WorkerTaskFailed<ReadOutcome>>,
         ),
         (
-            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+            Or<(With<ReadOutcome>, With<WorkerTaskFailed<ReadOutcome>>)>,
             Without<Received>,
         ),
     >,
@@ -111,7 +111,7 @@ fn collect(
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)
-                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+                .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
             continue;
         }
         let result = match (outcome, failed) {
@@ -133,22 +133,19 @@ fn collect(
         }
         commands
             .entity(entity)
-            .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
+            .try_remove::<(ReadOutcome, WorkerTaskFailed<ReadOutcome>)>();
     }
 }
 
 fn submit(
     pending: Query<
         (Entity, &Owner, &Read, &ChildOf),
-        (
-            Without<Submitted>,
-            Without<BlockingTaskRunning<ReadOutcome>>,
-        ),
+        (Without<Submitted>, Without<WorkerTaskRunning<ReadOutcome>>),
     >,
     requests: Query<&Spec, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) {
     for (entity, owner, read, parent) in &pending {
@@ -168,7 +165,7 @@ fn submit(
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

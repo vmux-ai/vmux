@@ -7,7 +7,7 @@ use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{
     EntityTarget, OperationBundle, OperationRetained, OperationState, ToolOperationSet,
 };
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_profile::ActiveProfileQuery;
 use vmux_tool::ProviderId;
 use vmux_tool::io::{
@@ -129,7 +129,7 @@ fn observe(
 
 #[derive(QueryFilter)]
 struct OutcomeFilter<Out: Component> {
-    _outcome: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+    _outcome: Or<(With<Out>, With<WorkerTaskFailed<Out>>)>,
 }
 
 fn directories(
@@ -137,7 +137,7 @@ fn directories(
         (
             (Entity, &OperationState),
             Option<&ReadDirectoryOutcome>,
-            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+            Option<&WorkerTaskFailed<ReadDirectoryOutcome>>,
         ),
         (With<Listing>, OutcomeFilter<ReadDirectoryOutcome>),
     >,
@@ -152,7 +152,7 @@ fn directories(
             .remove::<(
                 Listing,
                 ReadDirectoryOutcome,
-                BlockingTaskFailed<ReadDirectoryOutcome>,
+                WorkerTaskFailed<ReadDirectoryOutcome>,
             )>()
             .insert(Reading);
         let entries = match (outcome, failed) {
@@ -208,7 +208,7 @@ fn receipts(
         (
             (Entity, &Expected, &OperationState),
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         (Without<ReadDone>, OutcomeFilter<ReadFileOutcome>),
     >,
@@ -220,7 +220,7 @@ fn receipts(
         }
         commands
             .entity(entity)
-            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
+            .remove::<(ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>()
             .insert((ReadDone, OperationState::Succeeded));
         let bytes = match outcome {
             Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),
@@ -315,7 +315,7 @@ fn executables(
         (
             (Entity, &OperationState, Has<Toolchain>),
             Option<&FindExecutableOutcome>,
-            Option<&BlockingTaskFailed<FindExecutableOutcome>>,
+            Option<&WorkerTaskFailed<FindExecutableOutcome>>,
         ),
         (With<Lookup>, OutcomeFilter<FindExecutableOutcome>),
     >,
@@ -339,7 +339,7 @@ fn executables(
             .entity(entity)
             .remove::<(
                 FindExecutableOutcome,
-                BlockingTaskFailed<FindExecutableOutcome>,
+                WorkerTaskFailed<FindExecutableOutcome>,
             )>()
             .insert((ExecutableFound(found), OperationState::Succeeded));
     }

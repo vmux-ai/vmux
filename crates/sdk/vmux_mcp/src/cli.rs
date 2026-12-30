@@ -45,15 +45,15 @@ impl Plugin for McpCliPlugin {
 
 fn spawn_runtime(world: &mut World) {
     let handle = Handle::current();
-    world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
+    world.insert_resource(vmux_ecs::AsyncRuntime::from_handle(handle.clone()));
     world.spawn((Name::new("MCP async runtime"), McpRuntime(handle)));
 }
 
-impl TryFrom<(&CliInvocation, Option<&str>, vmux_ecs::TokioRuntime)> for McpConfig {
+impl TryFrom<(&CliInvocation, Option<&str>, vmux_ecs::AsyncRuntime)> for McpConfig {
     type Error = String;
 
     fn try_from(
-        (invocation, profile, runtime): (&CliInvocation, Option<&str>, vmux_ecs::TokioRuntime),
+        (invocation, profile, runtime): (&CliInvocation, Option<&str>, vmux_ecs::AsyncRuntime),
     ) -> Result<Self, Self::Error> {
         let anchor = CliArgValue::from((invocation, "anchor"))
             .0
@@ -124,8 +124,8 @@ fn start_stdio(
 ) {
     let runtime = runtimes
         .single()
-        .map(|runtime| vmux_ecs::TokioRuntime::from_handle(runtime.0.clone()))
-        .unwrap_or_else(|_| vmux_ecs::TokioRuntime::new());
+        .map(|runtime| vmux_ecs::AsyncRuntime::from_handle(runtime.0.clone()))
+        .unwrap_or_else(|_| vmux_ecs::AsyncRuntime::new());
     for (entity, invocation) in &invocations {
         if !(invocation.command == "mcp") {
             continue;
@@ -361,7 +361,7 @@ mod tests {
         let config = McpConfig::try_from((
             &invocation,
             CliArgValue::from((&invocation, "profile")).0,
-            vmux_ecs::TokioRuntime::from_handle(runtime.handle().clone()),
+            vmux_ecs::AsyncRuntime::from_handle(runtime.handle().clone()),
         ))
         .unwrap();
 

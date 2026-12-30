@@ -15,7 +15,7 @@ use vmux_api::session::ClientOpId;
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::TimePlugin;
-use vmux_ecs::{ErrorHandlerPlugin, OperationPlugin, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, ErrorHandlerPlugin, OperationPlugin};
 use vmux_process::{ProcessPlugin, Runtime, RuntimeHandle, Service};
 use vmux_transport::service::{
     RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
@@ -78,7 +78,7 @@ impl From<EmbeddedOperations> for RemoteOperationHandle {
     }
 }
 
-pub(super) struct EmbeddedService(pub(super) TokioRuntime);
+pub(super) struct EmbeddedService(pub(super) AsyncRuntime);
 
 impl TryFrom<EmbeddedService> for ServiceDriver {
     type Error = String;
@@ -151,7 +151,7 @@ impl TryFrom<EmbeddedService> for ServiceDriver {
 }
 
 struct EmbeddedWorker<B> {
-    runtime: TokioRuntime,
+    runtime: AsyncRuntime,
     stop: Arc<AtomicBool>,
     wake_tx: tokio_mpsc::UnboundedSender<()>,
     wake_rx: tokio_mpsc::UnboundedReceiver<()>,

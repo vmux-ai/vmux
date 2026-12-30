@@ -5,7 +5,7 @@ use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use crate::core::Scope;
 use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
@@ -44,7 +44,7 @@ impl Plugin for InstallPlugin {
                     unpack.run_if(any_with_component::<DownloadProgressChannel>),
                     materialize.run_if(
                         any_with_component::<UnpackOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<UnpackOutcome>>)
+                            .or_else(any_with_component::<WorkerTaskFailed<UnpackOutcome>>)
                             .or_else(on_message::<MaterializeCompleted>),
                     ),
                     finish.run_if(any_with_component::<ExtensionInstallOperation>),
@@ -223,7 +223,7 @@ fn unpack(
         &PendingInstall,
         &DownloadProgressChannel,
         Option<&DownloadOutcome>,
-        Option<&BlockingTaskFailed<DownloadOutcome>>,
+        Option<&WorkerTaskFailed<DownloadOutcome>>,
         &OperationState,
     )>,
     wake: Option<Res<JobWake>>,
@@ -257,7 +257,7 @@ fn unpack(
         commands.entity(entity).remove::<(
             DownloadProgressChannel,
             DownloadOutcome,
-            BlockingTaskFailed<DownloadOutcome>,
+            WorkerTaskFailed<DownloadOutcome>,
         )>();
         match (outcome, failed) {
             (Some(DownloadOutcome(Ok(downloaded))), _) => {
@@ -299,11 +299,11 @@ fn materialize(
             Entity,
             &PendingInstall,
             Option<&UnpackOutcome>,
-            Option<&BlockingTaskFailed<UnpackOutcome>>,
+            Option<&WorkerTaskFailed<UnpackOutcome>>,
         ),
         (
             With<InstallOwner>,
-            Or<(With<UnpackOutcome>, With<BlockingTaskFailed<UnpackOutcome>>)>,
+            Or<(With<UnpackOutcome>, With<WorkerTaskFailed<UnpackOutcome>>)>,
         ),
     >,
     mut completed: MessageReader<MaterializeCompleted>,
@@ -315,7 +315,7 @@ fn materialize(
     for (entity, install, outcome, failed) in &unpacked {
         commands
             .entity(entity)
-            .remove::<(UnpackOutcome, BlockingTaskFailed<UnpackOutcome>)>();
+            .remove::<(UnpackOutcome, WorkerTaskFailed<UnpackOutcome>)>();
         match (outcome, failed) {
             (Some(UnpackOutcome(Ok(output))), _) => {
                 materialize.write(MaterializeRequest::from((

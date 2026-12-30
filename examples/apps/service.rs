@@ -70,7 +70,7 @@ impl Plugin for DaemonServicePlugin {
 fn on_server_bound(
     servers: Query<(Entity, &ServerBound), Added<ServerBound>>,
     headless: Res<HeadlessSmokeMode>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     sender: Res<MessageSender<SmokeFinished>>,
     mut commands: Commands,
 ) {

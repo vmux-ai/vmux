@@ -109,7 +109,7 @@ pub fn ArchitectureDiagram() -> Element {
             text { x: "154", y: "126", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Canonical State" }
             rect { x: "48", y: "148", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
             text { x: "154", y: "168", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Systems & Observers" }
-            text { x: "154", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Behavior · IoTask · TokioTask" }
+            text { x: "154", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Behavior · AsyncIoTask · AsyncTaskHandle" }
             rect { x: "48", y: "206", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
             text { x: "154", y: "226", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Platform / Async Channels" }
             text { x: "154", y: "242", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Thin Handles · OS FFI · AsyncChannel" }

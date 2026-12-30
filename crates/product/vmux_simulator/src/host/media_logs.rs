@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, UiEvent, UiIpcEventPlugin};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::SimulatorDevice;
 use super::media_jobs::{
@@ -221,11 +221,11 @@ fn apply_logs_ui_tasks(
             Entity,
             &PendingLogsUi,
             Option<&BoundedCommandOutcome>,
-            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+            Option<&WorkerTaskFailed<BoundedCommandOutcome>>,
         ),
         Or<(
             With<BoundedCommandOutcome>,
-            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+            With<WorkerTaskFailed<BoundedCommandOutcome>>,
         )>,
     >,
     devices: Query<&SimulatorDevice>,

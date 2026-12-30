@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_contract::{PendingPrompt, PendingPromptAttachments};
-use vmux_ecs::{DespawnChildrenOnRemovePlugin, Order};
+use vmux_ecs::Order;
 
 pub use vmux_contract::session::queue::{
     EnqueuePrompt, PromptQueue, QueueRoot, QueuedPrompt, QueuedPromptId, QueuedPromptReads,
@@ -14,8 +14,20 @@ pub struct QueuePlugin;
 
 impl Plugin for QueuePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DespawnChildrenOnRemovePlugin::<PromptQueue, With<QueueRoot>>::default())
-            .add_observer(enqueue);
+        app.add_observer(despawn_roots).add_observer(enqueue);
+    }
+}
+
+fn despawn_roots(
+    removed: On<Remove<PromptQueue>>,
+    roots: Query<(Entity, &ChildOf), With<QueueRoot>>,
+    mut commands: Commands,
+) {
+    let parent_entity = removed.event_target();
+    for (child, parent) in &roots {
+        if parent.parent() == parent_entity {
+            commands.entity(child).try_despawn();
+        }
     }
 }
 

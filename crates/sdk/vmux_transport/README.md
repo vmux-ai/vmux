@@ -13,12 +13,12 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader};
 use vmux_transport::quic::server::{
     QuicFrameReceived, QuicPeerConnected, QuicServerPlugin, QuicServerSet,
-    TokioRuntimePlugin,
+    AsyncRuntimePlugin,
 };
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins((TokioRuntimePlugin, QuicServerPlugin))
+    app.add_plugins((AsyncRuntimePlugin, QuicServerPlugin))
         .add_systems(Update, handle_peers.after(QuicServerSet::Receive));
     app.update();
 }

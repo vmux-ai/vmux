@@ -31,7 +31,7 @@ pub(super) struct AttachmentPlugin;
 
 impl Plugin for AttachmentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
+        app.add_plugins(vmux_ecs::AsyncRuntimePlugin::default())
             .configure_sets(
                 Update,
                 (AdmitSet, ProvisionSet, SessionSet, RetireSet)

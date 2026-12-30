@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::{Cwd, JobWake, OperationCompleted};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use crate::core::{
     CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, LoadCompleted, LoadRequest,
@@ -27,19 +27,19 @@ impl Plugin for QueuePlugin {
             (
                 finish_reads.pipe(complete_operations).run_if(
                     any_with_component::<ReadOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<ReadOutcome>>),
+                        .or_else(any_with_component::<WorkerTaskFailed<ReadOutcome>>),
                 ),
                 finish_writes.pipe(complete_operations).run_if(
                     any_with_component::<WriteOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<WriteOutcome>>),
+                        .or_else(any_with_component::<WorkerTaskFailed<WriteOutcome>>),
                 ),
                 finish_cleanups.pipe(complete_operations).run_if(
                     any_with_component::<CleanupOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<CleanupOutcome>>),
+                        .or_else(any_with_component::<WorkerTaskFailed<CleanupOutcome>>),
                 ),
                 finish_materializations.pipe(complete_operations).run_if(
                     any_with_component::<MaterializeOutcome>
-                        .or_else(any_with_component::<BlockingTaskFailed<MaterializeOutcome>>),
+                        .or_else(any_with_component::<WorkerTaskFailed<MaterializeOutcome>>),
                 ),
             )
                 .in_set(JobSet::Apply)
@@ -251,11 +251,11 @@ fn finish_reads(
             Entity,
             &ReadJob,
             Option<&ReadOutcome>,
-            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Option<&WorkerTaskFailed<ReadOutcome>>,
         ),
         (
             With<Executing>,
-            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+            Or<(With<ReadOutcome>, With<WorkerTaskFailed<ReadOutcome>>)>,
         ),
     >,
     mut completed: MessageWriter<LoadCompleted>,
@@ -286,11 +286,11 @@ fn finish_writes(
             Entity,
             &WriteJob,
             Option<&WriteOutcome>,
-            Option<&BlockingTaskFailed<WriteOutcome>>,
+            Option<&WorkerTaskFailed<WriteOutcome>>,
         ),
         (
             With<Executing>,
-            Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+            Or<(With<WriteOutcome>, With<WorkerTaskFailed<WriteOutcome>>)>,
         ),
     >,
     mut completed: MessageWriter<WriteCompleted>,
@@ -323,14 +323,11 @@ fn finish_cleanups(
             Entity,
             &CleanupJob,
             Option<&CleanupOutcome>,
-            Option<&BlockingTaskFailed<CleanupOutcome>>,
+            Option<&WorkerTaskFailed<CleanupOutcome>>,
         ),
         (
             With<Executing>,
-            Or<(
-                With<CleanupOutcome>,
-                With<BlockingTaskFailed<CleanupOutcome>>,
-            )>,
+            Or<(With<CleanupOutcome>, With<WorkerTaskFailed<CleanupOutcome>>)>,
         ),
     >,
     mut completed: MessageWriter<CleanupCompleted>,
@@ -363,13 +360,13 @@ fn finish_materializations(
             Entity,
             &MaterializeJob,
             Option<&MaterializeOutcome>,
-            Option<&BlockingTaskFailed<MaterializeOutcome>>,
+            Option<&WorkerTaskFailed<MaterializeOutcome>>,
         ),
         (
             With<Executing>,
             Or<(
                 With<MaterializeOutcome>,
-                With<BlockingTaskFailed<MaterializeOutcome>>,
+                With<WorkerTaskFailed<MaterializeOutcome>>,
             )>,
         ),
     >,

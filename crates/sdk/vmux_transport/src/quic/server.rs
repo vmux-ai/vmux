@@ -24,10 +24,10 @@ pub use quinn::{Connection, Endpoint, ServerConfig};
 use stream::{AcceptTask, HandshakeTask, PeerTask, TaskGuard};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
+pub use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
-pub use vmux_ecs::{TokioRuntime, TokioRuntimePlugin};
 use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 
@@ -206,7 +206,7 @@ fn start_servers(
         (Without<ServerRuntime>, Without<QuicServerError>),
     >,
     default_runtime: Option<Res<QuicRuntime>>,
-    shared_runtime: Option<Res<TokioRuntime>>,
+    shared_runtime: Option<Res<AsyncRuntime>>,
     incoming_tx: Res<MessageSender<IncomingAttempt>>,
     wake: Option<Res<ChannelWake>>,
     shutdown: Option<Res<ShutdownState>>,
@@ -261,7 +261,7 @@ fn start_servers(
         };
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (drain_waker, _) = watch::channel(wake.as_ref().map(|wake| wake.0.clone()));
-        let accept_task = TokioTask::spawn(
+        let accept_task = AsyncTaskHandle::spawn(
             &handle,
             AcceptTask {
                 server: entity,
@@ -340,7 +340,7 @@ fn accept_incoming(
             .spawn((ChildOf(attempt.server), PendingHandshake))
             .id();
         let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
-        let task = TokioTask::spawn(
+        let task = AsyncTaskHandle::spawn(
             &runtime.runtime,
             HandshakeTask {
                 server: attempt.server,
@@ -403,7 +403,7 @@ fn complete_handshakes(
                 let (finish_tx, finish_rx) = mpsc::channel(64);
                 let (clear_tx, clear_rx) = watch::channel(false);
                 let guard = TaskGuard::from((&runtime.active_tasks, &runtime.drain_waker));
-                let peer_task = TokioTask::spawn(
+                let peer_task = AsyncTaskHandle::spawn(
                     &runtime.runtime,
                     PeerTask {
                         server: outcome.server,

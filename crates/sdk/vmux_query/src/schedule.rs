@@ -64,7 +64,7 @@ mod tests {
     use super::*;
     use crate::QueryRuntimePlugin;
     use bevy_app::PostUpdate;
-    use vmux_ecs::IoTaskSet;
+    use vmux_ecs::AsyncIoTaskSet;
 
     #[derive(Resource, Default)]
     struct StageTrace(Vec<&'static str>);
@@ -87,7 +87,7 @@ mod tests {
                 record("query_reconcile").in_set(QuerySet::Reconcile),
             )
             .add_systems(Update, record("query_collect").in_set(QuerySet::Collect))
-            .add_systems(Update, record("io_task").in_set(IoTaskSet::all()))
+            .add_systems(Update, record("io_task").in_set(AsyncIoTaskSet::all()))
             .add_systems(Update, record("job_collect").in_set(JobSet::Collect))
             .add_systems(Update, record("job_submit").in_set(JobSet::Submit))
             .add_systems(Update, record("sync").in_set(FrameSet::Sync))

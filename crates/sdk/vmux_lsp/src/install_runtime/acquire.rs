@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::lsp::InstallPhase;
 use vmux_ecs::OperationState;
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_tool::io::{Execute, ExecuteOutcome};
 
@@ -187,26 +187,21 @@ fn executed(
             Entity,
             &'static Source,
             Option<&'static ExecuteOutcome>,
-            Option<&'static BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&'static WorkerTaskFailed<ExecuteOutcome>>,
             &'static OperationState,
             Has<Venv>,
         ),
         (
             With<Executing>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, source, outcome, failed, state, venv) in &requests {
-        commands.entity(entity).remove::<(
-            Executing,
-            ExecuteOutcome,
-            BlockingTaskFailed<ExecuteOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Executing, ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
@@ -247,14 +242,14 @@ fn downloaded(
             &'static SelectedAsset,
             &'static TemporaryDirectory,
             Option<&'static DownloadOutcome>,
-            Option<&'static BlockingTaskFailed<DownloadOutcome>>,
+            Option<&'static WorkerTaskFailed<DownloadOutcome>>,
             &'static OperationState,
         ),
         (
             With<Downloading>,
             Or<(
                 With<DownloadOutcome>,
-                With<BlockingTaskFailed<DownloadOutcome>>,
+                With<WorkerTaskFailed<DownloadOutcome>>,
             )>,
         ),
     >,
@@ -264,7 +259,7 @@ fn downloaded(
         commands.entity(entity).remove::<(
             Downloading,
             DownloadOutcome,
-            BlockingTaskFailed<DownloadOutcome>,
+            WorkerTaskFailed<DownloadOutcome>,
         )>();
         if *state != OperationState::Running {
             continue;
@@ -305,25 +300,20 @@ fn extracted(
         (
             Entity,
             Option<&'static ExtractOutcome>,
-            Option<&'static BlockingTaskFailed<ExtractOutcome>>,
+            Option<&'static WorkerTaskFailed<ExtractOutcome>>,
             &'static OperationState,
         ),
         (
             With<Extracting>,
-            Or<(
-                With<ExtractOutcome>,
-                With<BlockingTaskFailed<ExtractOutcome>>,
-            )>,
+            Or<(With<ExtractOutcome>, With<WorkerTaskFailed<ExtractOutcome>>)>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, state) in &requests {
-        commands.entity(entity).remove::<(
-            Extracting,
-            ExtractOutcome,
-            BlockingTaskFailed<ExtractOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Extracting, ExtractOutcome, WorkerTaskFailed<ExtractOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }

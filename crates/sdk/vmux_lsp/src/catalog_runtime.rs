@@ -7,7 +7,7 @@ use serde_json::Value;
 use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
 };
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_job::{WorkerTaskFailed, WorkerTaskRunning};
 use vmux_os::installer::http::{Authorization, EnvAuthorizationRequest, Get, GetOutcome};
 use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
@@ -151,7 +151,7 @@ fn retire(
         &mut Catalog,
         &Source,
         &mut OperationState,
-        Has<BlockingTaskRunning<DecodeArchiveOutcome>>,
+        Has<WorkerTaskRunning<DecodeArchiveOutcome>>,
     )>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     native: Query<&OperationTarget>,
@@ -185,7 +185,7 @@ fn retire(
                 Decoding,
                 DecodeArchive,
                 DecodeArchiveOutcome,
-                BlockingTaskFailed<DecodeArchiveOutcome>,
+                WorkerTaskFailed<DecodeArchiveOutcome>,
                 Writing,
                 Received,
             )>()
@@ -257,7 +257,7 @@ fn start(
     }
 }
 
-type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
+type OutcomeFilter<Out> = Or<(With<Out>, With<WorkerTaskFailed<Out>>)>;
 
 fn cached(
     requests: Populated<
@@ -270,11 +270,9 @@ fn cached(
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<(
-            Reading,
-            ReadFileOutcome,
-            BlockingTaskFailed<ReadFileOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Reading, ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>();
         let bytes = match outcome {
             Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
@@ -315,7 +313,7 @@ fn release(
         }
         commands
             .entity(entity)
-            .remove::<(Release, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+            .remove::<(Release, GetOutcome, WorkerTaskFailed<GetOutcome>)>();
         let document = match outcome {
             Some(GetOutcome(Ok(bytes))) => match &bytes.0 {
                 Some(bytes) => serde_json::from_slice::<Value>(bytes).ok(),
@@ -374,7 +372,7 @@ fn archive(
         }
         commands
             .entity(entity)
-            .remove::<(Archive, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+            .remove::<(Archive, GetOutcome, WorkerTaskFailed<GetOutcome>)>();
         let bytes = match outcome {
             Some(GetOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
@@ -410,7 +408,7 @@ fn decoded(
         commands.entity(entity).remove::<(
             Decoding,
             DecodeArchiveOutcome,
-            BlockingTaskFailed<DecodeArchiveOutcome>,
+            WorkerTaskFailed<DecodeArchiveOutcome>,
         )>();
         let bytes = match outcome {
             Some(DecodeArchiveOutcome(Ok(RegistryBytes(bytes)))) => Some(bytes),
@@ -453,7 +451,7 @@ fn written(
         commands.entity(entity).remove::<(
             Writing,
             WriteFileOutcome,
-            BlockingTaskFailed<WriteFileOutcome>,
+            WorkerTaskFailed<WriteFileOutcome>,
         )>();
     }
 }

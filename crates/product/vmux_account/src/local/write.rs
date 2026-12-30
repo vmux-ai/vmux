@@ -6,8 +6,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use vmux_ecs::record::Receipt;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::db::AccountDb;
@@ -20,7 +20,7 @@ pub(super) struct LocalWritePlugin;
 
 impl Plugin for LocalWritePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<WriteOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<WriteOutcome>::default())
             .add_systems(Update, submit.in_set(JobSet::Submit));
     }
 }
@@ -190,9 +190,9 @@ impl TryFrom<(Transaction<'_>, &WriteRequest, EncodedRecords, &CancelToken)> for
 fn submit(
     pending: Populated<
         (Entity, &WriteJob, Option<&ChildOf>, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<WriteOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<WriteOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -203,7 +203,7 @@ fn submit(
         }
         let data = job.data.clone();
         let request = job.request.clone();
-        if !BlockingTaskSpawned::from((
+        if !WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

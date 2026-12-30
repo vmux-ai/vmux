@@ -460,7 +460,7 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
         .query::<(
             Entity,
             &Write,
-            Option<&vmux_job::BlockingTaskRunning<WriteOutcome>>,
+            Option<&vmux_job::WorkerTaskRunning<WriteOutcome>>,
         )>()
         .single(world)
         .unwrap();

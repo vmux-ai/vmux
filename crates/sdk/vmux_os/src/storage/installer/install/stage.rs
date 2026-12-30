@@ -9,9 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use crossbeam_channel::Sender;
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::ScopedPath;
 
 use crate::platform::installer::ExecutableMarked;
@@ -27,10 +25,10 @@ pub(super) struct StageIoPlugin;
 impl Plugin for StageIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<PrepareOutcome>::default(),
-            BlockingTaskPlugin::<DownloadOutcome>::default(),
-            BlockingTaskPlugin::<ExtractOutcome>::default(),
-            BlockingTaskPlugin::<MakeExecutableOutcome>::default(),
+            WorkerTaskPlugin::<PrepareOutcome>::default(),
+            WorkerTaskPlugin::<DownloadOutcome>::default(),
+            WorkerTaskPlugin::<ExtractOutcome>::default(),
+            WorkerTaskPlugin::<MakeExecutableOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -83,7 +81,7 @@ pub struct PrepareOutcome(pub Result<(), String>);
 
 fn submit_prepare(
     pending: Query<PendingJobData<Prepare>, PendingJobFilter<PrepareOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -99,7 +97,7 @@ fn submit_prepare(
             continue;
         }
         let staging = item.job.staging.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -145,7 +143,7 @@ pub struct Transferred {
 
 fn submit_download(
     pending: Query<PendingJobData<Download>, PendingJobFilter<DownloadOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -161,7 +159,7 @@ fn submit_download(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -216,7 +214,7 @@ pub struct ExtractOutcome(pub Result<(), String>);
 
 fn submit_extract(
     pending: Query<PendingJobData<Extract>, PendingJobFilter<ExtractOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -232,7 +230,7 @@ fn submit_extract(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -278,7 +276,7 @@ pub struct MakeExecutableOutcome(pub Result<(), String>);
 
 fn submit_make_executable(
     pending: Query<PendingJobData<MakeExecutable>, PendingJobFilter<MakeExecutableOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -294,7 +292,7 @@ fn submit_make_executable(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

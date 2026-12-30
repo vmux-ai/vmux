@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Entity مجرد معرّف (تبويب أو ملاحظ�
 fw-ecs-layer-systems-title = 2. السلوك: Systems وObservers
 fw-ecs-layer-systems-body = دوال Rust بسيطة تستعلم الحالة وتحدّثها بترتيب متوقع (`SystemSet`) — كل السلوك والانتقالات تعيش هنا لا داخل هياكل البيانات.
 fw-ecs-layer-driver-title = 3. موارد المقابض الرقيقة والإدخال/الإخراج غير المتزامن
-fw-ecs-layer-driver-body = احتفظ بمقابض نظام التشغيل أو الجهات الخارجية داخل أنواع `Resource` / `Component` رقيقة تعدّلها الأنظمة الخاصة مباشرةً؛ وشغّل مهام الإدخال/الإخراج عبر `IoTask` / `TokioTask` / `JobPlugin` مباشرةً، وادفع الاستدعاءات الخارجية عبر `ChannelSender` + `Waker`.
+fw-ecs-layer-driver-body = احتفظ بمقابض نظام التشغيل أو الجهات الخارجية داخل أنواع `Resource` / `Component` رقيقة تعدّلها الأنظمة الخاصة مباشرةً؛ وشغّل مهام الإدخال/الإخراج عبر `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` مباشرةً، وادفع الاستدعاءات الخارجية عبر `ChannelSender` + `Waker`.
 fw-ipc-state-title = لقطات وتحديثات `#[ui_state]`
 fw-ipc-state-body = أضف `#[ui_state]` إلى بنية Rust عادية. عند تحديثها، يرسل Vmux التغييرات تلقائياً إلى الواجهة ويعيد المزامنة عند إعادة تحميل العرض.
 fw-ipc-event-title = نية مستخدم مُنمّطة `#[ui_event]`
@@ -703,7 +703,7 @@ fw-host-portable-body = تبقى الإضافات والواجهات كما هي
 fw-host-transport-title = نقل مشفر ومكتوب بالأنواع
 fw-host-transport-body = اتصال IPC محلي على نفس الجهاز أو QUIC وWebSocket مشفران عن بُعد بنفس العقد.
 fw-ecs-rule-title = لماذا نفصل الحالة عن السلوك؟
-fw-ecs-rule-body = Entity + Component = الحالة؛ System = السلوك. هياكل `Component` و`Resource` و`Message` و`Event` تحفظ بيانات خالصة أو مقبضًا خارجيًا رقيقًا فقط—دون دوال `impl` ذاتية ودون طبقة driver منفصلة. تتولى الأنظمة الانتقالات وتعديل المقابض وتشغيل `IoTask` / `TokioTask` مباشرةً، بينما تعيش المساعدات المتزامنة في `#[derive(SystemParam)]`.
+fw-ecs-rule-body = Entity + Component = الحالة؛ System = السلوك. هياكل `Component` و`Resource` و`Message` و`Event` تحفظ بيانات خالصة أو مقبضًا خارجيًا رقيقًا فقط—دون دوال `impl` ذاتية ودون طبقة driver منفصلة. تتولى الأنظمة الانتقالات وتعديل المقابض وتشغيل `AsyncIoTask` / `AsyncTaskHandle` مباشرةً، بينما تعيش المساعدات المتزامنة في `#[derive(SystemParam)]`.
 fw-state-rule-title = التشغيل التفاعلي وقاعدة مكونات الواجهة
 fw-state-rule-body = يستيقظ المضيف تفاعلياً فقط (يُمنع `UpdateMode::Continuous`) ويقرأ الوقت عبر `Clock` لضمان حتمية الاختبارات باستخدام `Clock::fake()`. كل دالة Dioxus تعيد `Element` يجب أن تكون `#[component]` بنمط PascalCase وخصائص مملوكة.
 fw-review-title = مرجع سريع لمراجعة الكود
@@ -714,7 +714,7 @@ fw-review-r1-expect = بنى بيانات صافية `Component` / `Resource` / 
 fw-review-r1-avoid = دوال `impl` ذاتية أو سجلات مدمجة داخل أنواع ECS
 fw-review-r2-expect = أنظمة `fn` خاصة مرتبة عبر `.chain()` على `SystemSet` مرحلي + `#[derive(SystemParam)]`
 fw-review-r2-avoid = أنظمة `pub fn` مُصدّرة أو صفوف `.chain()` طويلة
-fw-review-r3-expect = الاحتفاظ بالمقابض الخارجية في `Resource` / `Component` رقيقة تعدّلها الأنظمة الخاصة، وتشغيل `IoTask` / `TokioTask` / `JobPlugin` مباشرةً وتمرير الاستدعاءات الخارجية عبر `ChannelSender` + `Waker`
+fw-review-r3-expect = الاحتفاظ بالمقابض الخارجية في `Resource` / `Component` رقيقة تعدّلها الأنظمة الخاصة، وتشغيل `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` مباشرةً وتمرير الاستدعاءات الخارجية عبر `ChannelSender` + `Waker`
 fw-review-r3-avoid = تغليف استدعاءات Rust العادية بهياكل driver أو مشغلات ذات حالة أو `std::thread::spawn` غير المُدار
 fw-review-r4-expect = `#[ui_state]` أحادي الاتجاه و`#[ui_event]` بصلاحيات وتأثيرات بإصدار عددي
 fw-review-r4-avoid = تعديل حالة المضيف مباشرةً من الواجهة أو دوال `fn() -> Element` عادية

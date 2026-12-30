@@ -35,7 +35,7 @@ mod tests;
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
     pub(crate) host: Rc<SurfaceHost>,
-    pub(crate) reactor: vmux_ecs::TokioRuntime,
+    pub(crate) reactor: vmux_ecs::AsyncRuntime,
     waker: Waker,
     selection: Rc<RefCell<EventSelection>>,
     requests: RequestQueue,
@@ -92,7 +92,7 @@ impl Dom {
         instance: crate::Instance,
         embed: &Embedding,
         blocked: Rc<Cell<bool>>,
-        reactor: vmux_ecs::TokioRuntime,
+        reactor: vmux_ecs::AsyncRuntime,
     ) -> Self {
         let requests = RequestQueue::from(embed);
         let reads = PendingReads::new(embed.lifecycle.clone());
@@ -316,15 +316,6 @@ impl Dom {
         }
     }
 
-    pub(crate) fn admit_event(&self, headers: &HeaderMap) -> EventAdmission {
-        EventAdmission::from((
-            headers,
-            self.navigation_revision.get(),
-            self.ipc_epoch.get(),
-            self.blocked.get(),
-        ))
-    }
-
     fn restart_rendering(&self) {
         if let Some(stale) = self.parked.borrow_mut().take() {
             let _ = FrameResponse::from((self, stale));
@@ -366,5 +357,16 @@ impl Dom {
             }
         }
         true
+    }
+}
+
+impl From<(&Dom, &HeaderMap)> for EventAdmission {
+    fn from((dom, headers): (&Dom, &HeaderMap)) -> Self {
+        Self::from((
+            headers,
+            dom.navigation_revision.get(),
+            dom.ipc_epoch.get(),
+            dom.blocked.get(),
+        ))
     }
 }

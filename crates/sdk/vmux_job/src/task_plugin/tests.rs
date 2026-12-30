@@ -11,7 +11,7 @@ use vmux_ecs::{
 };
 
 use super::*;
-use crate::blocking::BlockingPool;
+use crate::worker::WorkerPool;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 struct Computed(u32);
@@ -52,8 +52,8 @@ fn test_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         JobsPlugin,
-        BlockingTaskPlugin::<Computed>::default(),
-        BlockingTaskPlugin::<Computed>::default(),
+        WorkerTaskPlugin::<Computed>::default(),
+        WorkerTaskPlugin::<Computed>::default(),
     ));
     app
 }
@@ -80,10 +80,10 @@ fn completing_a_blocking_task_inserts_output_and_cleans_up_terminal_operation() 
     let spawned = app
         .world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
-                BlockingTaskSpawned::from((
+                WorkerTaskSpawned::from((
                     &*runtime,
                     wake.as_deref(),
                     &mut commands,
@@ -101,12 +101,12 @@ fn completing_a_blocking_task_inserts_output_and_cleans_up_terminal_operation() 
     assert_eq!(app.world().get::<Computed>(entity), Some(&Computed(42)));
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(entity)
+            .get::<WorkerTaskRunning<Computed>>(entity)
             .is_none()
     );
     assert!(
         app.world()
-            .get::<BlockingTaskFailed<Computed>>(entity)
+            .get::<WorkerTaskFailed<Computed>>(entity)
             .is_none()
     );
 
@@ -146,11 +146,11 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
                 (entity_a, started_a_tx, release_a_rx, canceled_a_worker),
                 (entity_b, started_b_tx, release_b_rx, canceled_b_worker),
             )): In<(GateInput, GateInput)>,
-             runtime: Res<BlockingRuntime>,
+             runtime: Res<WorkerRuntime>,
              wake: Option<Res<JobWake>>,
              mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -167,7 +167,7 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
                     .0
                 );
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -191,7 +191,7 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
     started_b_rx.recv_timeout(Duration::from_secs(3)).unwrap();
 
     app.world_mut()
-        .write_message(CancelBlockingGroup(CancellationGroup(1)));
+        .write_message(CancelWorkerGroup(CancellationGroup(1)));
     app.update();
 
     assert_eq!(
@@ -200,12 +200,12 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
     );
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(entity_a)
+            .get::<WorkerTaskRunning<Computed>>(entity_a)
             .is_none()
     );
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(entity_b)
+            .get::<WorkerTaskRunning<Computed>>(entity_b)
             .is_some()
     );
 
@@ -233,11 +233,11 @@ fn cancellation_group_component_cancels_task_spawned_without_explicit_group() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             runtime: Res<BlockingRuntime>,
+             runtime: Res<WorkerRuntime>,
              wake: Option<Res<JobWake>>,
              mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -259,12 +259,12 @@ fn cancellation_group_component_cancels_task_spawned_without_explicit_group() {
 
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     app.world_mut()
-        .write_message(CancelBlockingGroup(CancellationGroup(99)));
+        .write_message(CancelWorkerGroup(CancellationGroup(99)));
     app.update();
 
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(entity)
+            .get::<WorkerTaskRunning<Computed>>(entity)
             .is_none()
     );
     release_tx.send(()).unwrap();
@@ -289,11 +289,11 @@ fn despawning_entity_signals_cancel_token_immediately() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             runtime: Res<BlockingRuntime>,
+             runtime: Res<WorkerRuntime>,
              wake: Option<Res<JobWake>>,
              mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -330,11 +330,11 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
     let entity = app.world_mut().spawn_empty().id();
     app.world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -351,15 +351,15 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
         .unwrap();
 
     wait_until(&mut app, |world| {
-        world.get::<BlockingTaskFailed<Computed>>(entity).is_some()
+        world.get::<WorkerTaskFailed<Computed>>(entity).is_some()
     });
     let failed = app
         .world()
-        .get::<BlockingTaskFailed<Computed>>(entity)
+        .get::<WorkerTaskFailed<Computed>>(entity)
         .unwrap();
     assert_eq!(
         failed.error,
-        BlockingTaskError::Panicked {
+        WorkerTaskError::Panicked {
             message: "worker exploded".to_string(),
         }
     );
@@ -370,11 +370,11 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
 
     app.world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -389,7 +389,7 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
         .unwrap();
     assert!(
         app.world()
-            .get::<BlockingTaskFailed<Computed>>(entity)
+            .get::<WorkerTaskFailed<Computed>>(entity)
             .is_none()
     );
     wait_until(&mut app, |world| world.get::<Computed>(entity).is_some());
@@ -399,14 +399,14 @@ fn worker_panic_inserts_blocking_task_failed_and_retry_clears_it() {
 #[test]
 fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds() {
     fn submit_pending(
-        pending: Query<(Entity, &PendingCompute), Without<BlockingTaskRunning<Computed>>>,
-        runtime: Res<BlockingRuntime>,
+        pending: Query<(Entity, &PendingCompute), Without<WorkerTaskRunning<Computed>>>,
+        runtime: Res<WorkerRuntime>,
         wake: Option<Res<JobWake>>,
         mut commands: Commands,
     ) {
         for (entity, request) in &pending {
             let value = request.0;
-            if BlockingTaskSpawned::from((
+            if WorkerTaskSpawned::from((
                 &*runtime,
                 wake.as_deref(),
                 &mut commands,
@@ -423,18 +423,18 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
 
     let mut app = App::new();
     let (wake_tx, wake_rx) = mpsc::sync_channel(16);
-    app.insert_resource(BlockingRuntime::new(
-        BlockingPool::new("backpressure", 1, 1),
-        BlockingPool::new("unused", 0, 0),
-        BlockingPool::new("unused", 0, 0),
+    app.insert_resource(WorkerRuntime::new(
+        WorkerPool::new("backpressure", 1, 1),
+        WorkerPool::new("unused", 0, 0),
+        WorkerPool::new("unused", 0, 0),
     ))
     .insert_resource(JobWake(Waker::from(Arc::new(NotifyWake(wake_tx)))))
-    .add_plugins((JobsPlugin, BlockingTaskPlugin::<Computed>::default()))
+    .add_plugins((JobsPlugin, WorkerTaskPlugin::<Computed>::default()))
     .add_systems(Update, submit_pending.in_set(JobSet::Submit));
 
     let (started_tx, started_rx) = mpsc::sync_channel(1);
     let (release_tx, release_rx) = mpsc::sync_channel(1);
-    let runtime = app.world().resource::<BlockingRuntime>();
+    let runtime = app.world().resource::<WorkerRuntime>();
     let first = runtime
         .spawn(None, move || {
             started_tx.send(()).unwrap();
@@ -449,7 +449,7 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
     assert!(app.world().get::<PendingCompute>(entity).is_some());
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(entity)
+            .get::<WorkerTaskRunning<Computed>>(entity)
             .is_none()
     );
     while wake_rx.try_recv().is_ok() {}
@@ -472,23 +472,23 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
 fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     let mut app = App::new();
     let (wake_tx, wake_rx) = mpsc::sync_channel(16);
-    app.insert_resource(BlockingRuntime::new(
-        BlockingPool::new("short-ok", 1, 2),
-        BlockingPool::new("long-off", 0, 0),
-        BlockingPool::new("process-off", 0, 0),
+    app.insert_resource(WorkerRuntime::new(
+        WorkerPool::new("short-ok", 1, 2),
+        WorkerPool::new("long-off", 0, 0),
+        WorkerPool::new("process-off", 0, 0),
     ))
     .insert_resource(JobWake(Waker::from(Arc::new(NotifyWake(wake_tx)))))
-    .add_plugins((JobsPlugin, BlockingTaskPlugin::<Computed>::default()));
+    .add_plugins((JobsPlugin, WorkerTaskPlugin::<Computed>::default()));
 
     let first = app.world_mut().spawn_empty().id();
     let second = app.world_mut().spawn_empty().id();
     let try_result = app
         .world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
-                let err = BlockingTaskAttempt::try_from((
+                let err = WorkerTaskAttempt::try_from((
                     &*runtime,
                     wake.as_deref(),
                     &mut commands,
@@ -496,7 +496,7 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
                     Lane::Long,
                     |_| Computed(1),
                 ));
-                let handled = BlockingTaskSpawned::from((
+                let handled = WorkerTaskSpawned::from((
                     &*runtime,
                     wake.as_deref(),
                     &mut commands,
@@ -514,14 +514,14 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     assert!(wake_rx.try_recv().is_ok());
     assert!(
         app.world()
-            .get::<BlockingTaskFailed<Computed>>(first)
+            .get::<WorkerTaskFailed<Computed>>(first)
             .is_none()
     );
     assert_eq!(
         app.world()
-            .get::<BlockingTaskFailed<Computed>>(second)
+            .get::<WorkerTaskFailed<Computed>>(second)
             .map(|failed| &failed.error),
-        Some(&BlockingTaskError::Unavailable)
+        Some(&WorkerTaskError::Unavailable)
     );
 
     let (started_tx, started_rx) = mpsc::sync_channel(1);
@@ -532,11 +532,11 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     app.world_mut()
         .run_system_once_with(
             |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
-             runtime: Res<BlockingRuntime>,
+             runtime: Res<WorkerRuntime>,
              wake: Option<Res<JobWake>>,
              mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -558,11 +558,11 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     app.world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -577,7 +577,7 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
         .unwrap();
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<Computed>>(replacing)
+            .get::<WorkerTaskRunning<Computed>>(replacing)
             .is_none()
     );
     release_tx.send(()).unwrap();
@@ -586,9 +586,9 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     assert!(app.world().get::<Computed>(replacing).is_none());
     assert_eq!(
         app.world()
-            .get::<BlockingTaskFailed<Computed>>(replacing)
+            .get::<WorkerTaskFailed<Computed>>(replacing)
             .map(|failed| &failed.error),
-        Some(&BlockingTaskError::Unavailable)
+        Some(&WorkerTaskError::Unavailable)
     );
 }
 
@@ -604,11 +604,11 @@ fn job_wake_fires_on_submit_worker_completion_and_collection() {
     app.world_mut()
         .run_system_once_with(
             move |In((started_tx, release_rx)): In<(mpsc::SyncSender<()>, mpsc::Receiver<()>)>,
-                  runtime: Res<BlockingRuntime>,
+                  runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -651,12 +651,12 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
             Option<&'static OperationPolicy>,
             Has<OperationAdmitted>,
         ),
-        (With<Operation>, Without<BlockingTaskRunning<SerialOutput>>),
+        (With<Operation>, Without<WorkerTaskRunning<SerialOutput>>),
     >;
 
     fn submit_serial(
         pending: PendingSerialQuery,
-        runtime: Res<BlockingRuntime>,
+        runtime: Res<WorkerRuntime>,
         wake: Option<Res<JobWake>>,
         mut commands: Commands,
     ) {
@@ -667,7 +667,7 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
             let id = request.id;
             let started = request.started.clone();
             let release = Arc::clone(&request.release);
-            if BlockingTaskSpawned::from((
+            if WorkerTaskSpawned::from((
                 &*runtime,
                 wake.as_deref(),
                 &mut commands,
@@ -694,7 +694,7 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
     }
 
     let mut app = App::new();
-    app.add_plugins((JobsPlugin, BlockingTaskPlugin::<SerialOutput>::default()))
+    app.add_plugins((JobsPlugin, WorkerTaskPlugin::<SerialOutput>::default()))
         .add_systems(Update, submit_serial.in_set(JobSet::Submit));
 
     let target = app.world_mut().spawn_empty().id();
@@ -760,10 +760,10 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
 }
 
 #[test]
-#[should_panic(expected = "BlockingTaskPlugin requires JobsPlugin")]
+#[should_panic(expected = "WorkerTaskPlugin requires JobsPlugin")]
 fn blocking_task_plugin_requires_jobs_plugin_in_finish() {
     let mut app = App::new();
-    app.add_plugins(BlockingTaskPlugin::<Computed>::default());
+    app.add_plugins(WorkerTaskPlugin::<Computed>::default());
     app.finish();
 }
 
@@ -780,13 +780,13 @@ fn active_job_captures_tracks_in_flight_blocking_tasks() {
     let rx = Arc::clone(&release_rx);
     app.world_mut()
         .run_system_once(
-            move |runtime: Res<BlockingRuntime>,
+            move |runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 let started = started_tx.clone();
                 let rx = Arc::clone(&rx);
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,

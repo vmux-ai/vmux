@@ -9,8 +9,8 @@ use uuid::Uuid;
 use vmux_ecs::record::Deleted;
 use vmux_ecs::{Operation, OperationBundle, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 #[cfg(test)]
 use vmux_test::Driver;
@@ -35,7 +35,7 @@ enum InventoryPhase {
 impl bevy_app::Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<LoadOutcome>::default(),
+            WorkerTaskPlugin::<LoadOutcome>::default(),
             WakeOnAddPlugin::<PendingLoad>::default(),
         ))
         .configure_sets(
@@ -118,10 +118,10 @@ fn submit_load(
         (
             With<Operation>,
             With<PendingLoad>,
-            Without<BlockingTaskRunning<LoadOutcome>>,
+            Without<WorkerTaskRunning<LoadOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -131,7 +131,7 @@ fn submit_load(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
+        if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let result = (|| -> Result<LoadedPage, String> {
                 let mut db = SyncDb(
                     Connection::open(job.data.join("accounts.sqlite"))
@@ -285,11 +285,11 @@ fn receive_load(
         (
             Entity,
             Option<&mut LoadOutcome>,
-            Option<&BlockingTaskFailed<LoadOutcome>>,
+            Option<&WorkerTaskFailed<LoadOutcome>>,
             &TaskOwner<LoadOutcome>,
             Option<&ChildOf>,
         ),
-        Or<(With<LoadOutcome>, With<BlockingTaskFailed<LoadOutcome>>)>,
+        Or<(With<LoadOutcome>, With<WorkerTaskFailed<LoadOutcome>>)>,
     >,
     requests: Query<&Load>,
     roots: Query<(&Inventory, Option<&SyncSession>), With<Root>>,
@@ -299,7 +299,7 @@ fn receive_load(
         if owner.0 != parent.map(ChildOf::parent) {
             commands.entity(operation).remove::<(
                 LoadOutcome,
-                BlockingTaskFailed<LoadOutcome>,
+                WorkerTaskFailed<LoadOutcome>,
                 TaskOwner<LoadOutcome>,
                 PendingLoad,
             )>();
@@ -342,7 +342,7 @@ fn receive_load(
                 .insert(Loaded::from(loaded))
                 .remove::<(
                     LoadOutcome,
-                    BlockingTaskFailed<LoadOutcome>,
+                    WorkerTaskFailed<LoadOutcome>,
                     TaskOwner<LoadOutcome>,
                     PendingLoad,
                 )>();
@@ -488,7 +488,7 @@ pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
     app.add_plugins((
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        BlockingTaskPlugin::<LoadOutcome>::default(),
+        WorkerTaskPlugin::<LoadOutcome>::default(),
     ))
     .add_systems(Update, submit_load.in_set(JobSet::Submit));
     let entity = app

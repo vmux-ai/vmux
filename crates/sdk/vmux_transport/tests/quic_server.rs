@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_ecs::{HeadlessTokioRunner, RunnerHandle};
 use vmux_ecs::{ShutdownPlugin, ShutdownRequest, ShutdownTimeout};
 use vmux_time::{Clock, TimePlugin};
@@ -412,7 +412,7 @@ fn serve_raw_connections(
 ) {
     for (entity, peer) in &peers {
         let connection = peer.connection.clone();
-        let task = TokioTask::spawn(&runtime.0, async move {
+        let task = AsyncTaskHandle::spawn(&runtime.0, async move {
             let codec = FrameStream::new(64 * 1024);
             let Ok((mut send, mut recv)) = connection.accept_bi().await else {
                 return;

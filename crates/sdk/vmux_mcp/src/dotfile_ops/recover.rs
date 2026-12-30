@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Before, Changed, CleaningPaths, CleaningReversePaths, CleanupFailed, ConfigFailure,
@@ -177,14 +177,14 @@ fn link_reverted(
             Entity,
             &ChildOf,
             Option<&LinkPathOutcome>,
-            Option<&BlockingTaskFailed<LinkPathOutcome>>,
+            Option<&WorkerTaskFailed<LinkPathOutcome>>,
         ),
         (
             With<Reverting>,
             With<Linking>,
             Or<(
                 With<LinkPathOutcome>,
-                With<BlockingTaskFailed<LinkPathOutcome>>,
+                With<WorkerTaskFailed<LinkPathOutcome>>,
             )>,
         ),
     >,
@@ -193,7 +193,7 @@ fn link_reverted(
     for (file, owner, outcome, failed) in &files {
         commands.entity(file).remove::<(
             LinkPathOutcome,
-            BlockingTaskFailed<LinkPathOutcome>,
+            WorkerTaskFailed<LinkPathOutcome>,
             Reverting,
             Linking,
         )>();
@@ -222,14 +222,14 @@ fn unlink_reverted(
             Entity,
             &ChildOf,
             Option<&UnlinkPathOutcome>,
-            Option<&BlockingTaskFailed<UnlinkPathOutcome>>,
+            Option<&WorkerTaskFailed<UnlinkPathOutcome>>,
         ),
         (
             With<Reverting>,
             With<Unlinking>,
             Or<(
                 With<UnlinkPathOutcome>,
-                With<BlockingTaskFailed<UnlinkPathOutcome>>,
+                With<WorkerTaskFailed<UnlinkPathOutcome>>,
             )>,
         ),
     >,
@@ -238,7 +238,7 @@ fn unlink_reverted(
     for (file, owner, outcome, failed) in &files {
         commands.entity(file).remove::<(
             UnlinkPathOutcome,
-            BlockingTaskFailed<UnlinkPathOutcome>,
+            WorkerTaskFailed<UnlinkPathOutcome>,
             Reverting,
             Unlinking,
         )>();
@@ -332,7 +332,7 @@ fn paths_done(
             Entity,
             &ChildOf,
             Option<&CleanupPathOutcome>,
-            Option<&BlockingTaskFailed<CleanupPathOutcome>>,
+            Option<&WorkerTaskFailed<CleanupPathOutcome>>,
             Has<CleanupPath>,
             Has<CleaningReversePaths>,
         ),
@@ -349,7 +349,7 @@ fn paths_done(
             CleaningPaths,
             CleaningReversePaths,
             CleanupPathOutcome,
-            BlockingTaskFailed<CleanupPathOutcome>,
+            WorkerTaskFailed<CleanupPathOutcome>,
         )>();
         match (outcome, failed) {
             (Some(CleanupPathOutcome(Ok(_))), _) => {

@@ -6,7 +6,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     AdoptHome, AdoptRoot, Before, Changed, Changing, CleaningPaths, CleanupFailed, ConfigFailure,
@@ -262,7 +262,7 @@ fn link_effects(
             &ChildOf,
             &ForwardReceipt,
             Option<&LinkPathOutcome>,
-            Option<&BlockingTaskFailed<LinkPathOutcome>>,
+            Option<&WorkerTaskFailed<LinkPathOutcome>>,
             Has<LinkPath>,
         ),
         (With<Changing>, With<Linking>),
@@ -299,7 +299,7 @@ fn link_effects(
         file.remove::<(
             Changing,
             LinkPathOutcome,
-            BlockingTaskFailed<LinkPathOutcome>,
+            WorkerTaskFailed<LinkPathOutcome>,
             Linking,
         )>()
         .insert(EffectDone);
@@ -316,7 +316,7 @@ fn unlink_effects(
             &ChildOf,
             &ForwardReceipt,
             Option<&UnlinkPathOutcome>,
-            Option<&BlockingTaskFailed<UnlinkPathOutcome>>,
+            Option<&WorkerTaskFailed<UnlinkPathOutcome>>,
             Has<UnlinkPath>,
         ),
         (With<Changing>, With<Unlinking>),
@@ -353,7 +353,7 @@ fn unlink_effects(
         file.remove::<(
             Changing,
             UnlinkPathOutcome,
-            BlockingTaskFailed<UnlinkPathOutcome>,
+            WorkerTaskFailed<UnlinkPathOutcome>,
             Unlinking,
         )>()
         .insert(EffectDone);

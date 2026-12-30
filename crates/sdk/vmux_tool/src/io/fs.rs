@@ -8,9 +8,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 
@@ -19,11 +17,11 @@ pub(super) struct FsIoPlugin;
 impl Plugin for FsIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ReadFileOutcome>::default(),
-            BlockingTaskPlugin::<ReadDirectoryOutcome>::default(),
-            BlockingTaskPlugin::<WriteFileOutcome>::default(),
-            BlockingTaskPlugin::<InspectLinkOutcome>::default(),
-            BlockingTaskPlugin::<FindExecutableOutcome>::default(),
+            WorkerTaskPlugin::<ReadFileOutcome>::default(),
+            WorkerTaskPlugin::<ReadDirectoryOutcome>::default(),
+            WorkerTaskPlugin::<WriteFileOutcome>::default(),
+            WorkerTaskPlugin::<InspectLinkOutcome>::default(),
+            WorkerTaskPlugin::<FindExecutableOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -79,7 +77,7 @@ pub struct ReadFileOutcome(pub Result<FileBytes, String>);
 
 fn submit_read_file(
     pending: Query<PendingIoData<ReadFile>, PendingIoFilter<ReadFileOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -92,7 +90,7 @@ fn submit_read_file(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -171,7 +169,7 @@ pub struct ReadDirectoryOutcome(pub Result<DirectoryEntries, String>);
 
 fn submit_read_directory(
     pending: Query<PendingIoData<ReadDirectory>, PendingIoFilter<ReadDirectoryOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -184,7 +182,7 @@ fn submit_read_directory(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -292,7 +290,7 @@ pub struct WriteFileOutcome(pub Result<(), String>);
 
 fn submit_write_file(
     pending: Query<PendingIoData<WriteFile>, PendingIoFilter<WriteFileOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -305,7 +303,7 @@ fn submit_write_file(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -349,7 +347,7 @@ pub struct InspectLinkOutcome(pub Result<LinkFacts, String>);
 
 fn submit_inspect_link(
     pending: Query<PendingIoData<InspectLink>, PendingIoFilter<InspectLinkOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -362,7 +360,7 @@ fn submit_inspect_link(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -438,7 +436,7 @@ pub struct FindExecutableOutcome(pub Result<ExecutableFacts, String>);
 
 fn submit_find_executable(
     pending: Query<PendingIoData<FindExecutable>, PendingIoFilter<FindExecutableOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -451,7 +449,7 @@ fn submit_find_executable(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

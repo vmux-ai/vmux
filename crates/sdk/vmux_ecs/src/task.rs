@@ -15,11 +15,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::Task;
 
-pub use io::{IoTask, IoTaskPlugin, IoTaskSet, TaskError, TaskWake};
+pub use io::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, TaskError, TaskWake};
 #[cfg(feature = "tokio")]
-pub use tokio_task::{
-    TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskHandle, TokioTaskOutcome,
-};
+pub use tokio_task::{AsyncRuntime, AsyncRuntimePlugin, AsyncTaskHandle, AsyncTaskOutcome};
 
 mod io;
 #[cfg(feature = "tokio")]

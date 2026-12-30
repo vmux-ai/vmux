@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use crate::io::{Execute, ExecuteOutcome};
 use crate::observation::{
@@ -83,17 +83,14 @@ fn list(
         (
             Entity,
             Option<&ExecuteOutcome>,
-            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&WorkerTaskFailed<ExecuteOutcome>>,
             &OperationState,
             Has<Refresh>,
             &EntityTarget<ProviderId>,
         ),
         (
             With<Listing>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     providers: Query<&ProviderId>,
@@ -105,7 +102,7 @@ fn list(
         }
         commands
             .entity(entity)
-            .remove::<(Listing, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>();
+            .remove::<(Listing, ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>)>();
         let output = match (outcome, failed) {
             (Some(ExecuteOutcome(Ok(output))), _) => output,
             (Some(ExecuteOutcome(Err(error))), _) => {
@@ -170,15 +167,12 @@ fn outdated(
         (
             Entity,
             Option<&ExecuteOutcome>,
-            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&WorkerTaskFailed<ExecuteOutcome>>,
             &OperationState,
         ),
         (
             With<Outdated>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -195,7 +189,7 @@ fn outdated(
         };
         commands
             .entity(entity)
-            .remove::<(Outdated, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>()
+            .remove::<(Outdated, ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>)>()
             .insert((OutdatedNames(names), Ready));
     }
 }

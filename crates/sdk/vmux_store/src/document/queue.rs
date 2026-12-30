@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use serde::de::DeserializeOwned;
-use vmux_ecs::{IoTask, TaskError, TaskWake};
+use vmux_ecs::{AsyncIoTask, TaskError, TaskWake};
 
 use crate::autosave::{Dirty, StorePath, StoreWriteResult};
 use crate::state::{Phase, State};
@@ -359,7 +359,7 @@ impl<T: Default + DeserializeOwned + Send + Sync + 'static> Command for Dispatch
                         ticket,
                         marker: PhantomData,
                     },
-                    IoTask::<DocumentLoadOutput<T>, DocumentStoreError>::spawn(async move {
+                    AsyncIoTask::<DocumentLoadOutput<T>, DocumentStoreError>::spawn(async move {
                         DocumentReadOutcome::<T>::try_from((spec, migrate)).map(DocumentLoadOutput)
                     }),
                 ));
@@ -437,7 +437,7 @@ impl<T: Send + Sync + 'static> Command for DispatchDocumentSave<T> {
                         revision,
                         marker: PhantomData,
                     },
-                    IoTask::<DocumentSaveOutput<T>, DocumentStoreError>::spawn(async move {
+                    AsyncIoTask::<DocumentSaveOutput<T>, DocumentStoreError>::spawn(async move {
                         DocumentWriteOutcome::try_from(spec).map(|outcome| DocumentSaveOutput {
                             outcome,
                             marker: PhantomData,

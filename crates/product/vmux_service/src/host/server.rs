@@ -9,7 +9,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use vmux_api::control::ControlCredentialSet;
 use vmux_contract::service::{Operations, Protocols, Remote};
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_process::{Runtime, RuntimeHandle, Service};
 use vmux_transport::{Executor, Register, Wake};
 
@@ -143,7 +143,7 @@ fn start(
                 started_at,
                 ConnectionInbox(connection_inbox),
                 Shutdown(shutdown),
-                TokioTask::new(task),
+                AsyncTaskHandle::from(task),
             ));
         let _ = wake.0.send(());
     }
@@ -267,7 +267,7 @@ fn dispatch_clients(
         });
         commands
             .entity(entity)
-            .insert(TokioTask::new(task))
+            .insert(AsyncTaskHandle::from(task))
             .remove::<PendingClient>();
     }
 }
@@ -285,7 +285,7 @@ impl TaskWake for DaemonWaker {
 }
 
 fn reap_clients(
-    mut clients: Populated<(Entity, &ChildOf, &mut TokioTask), With<Client>>,
+    mut clients: Populated<(Entity, &ChildOf, &mut AsyncTaskHandle), With<Client>>,
     wakes: Query<&Wake, With<Daemon>>,
     mut commands: Commands,
 ) {

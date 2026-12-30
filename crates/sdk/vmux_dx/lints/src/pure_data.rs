@@ -502,8 +502,8 @@ impl PureData {
                 cx,
                 caller,
                 "driver_spawn",
-                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use TokioTask, IoTask, JobPlugin, or AsyncChannelPlugin".to_owned(),
-                "drive off-thread work through TokioRuntime/IoTask/JobPlugin and deliver foreign events via AsyncChannelPlugin",
+                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use AsyncTaskHandle, AsyncIoTask, JobPlugin, or AsyncChannelPlugin".to_owned(),
+                "drive off-thread work through AsyncRuntime/AsyncIoTask/JobPlugin and deliver foreign events via AsyncChannelPlugin",
                 &key,
             );
         }

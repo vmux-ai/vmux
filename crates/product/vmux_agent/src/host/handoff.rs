@@ -12,8 +12,8 @@ use vmux_contract::session::surface::{
 use vmux_contract::session::{AgentId, MessageContent, SessionId};
 use vmux_ecs::{CascadeRemovePlugin, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::{AtomicFile, BoundedFile, DirectoryTreeCreated};
 
@@ -25,8 +25,8 @@ pub(super) struct HandoffPlugin;
 impl Plugin for HandoffPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<LoadHandoffOutcome>::default(),
-            BlockingTaskPlugin::<SaveHandoffOutcome>::default(),
+            WorkerTaskPlugin::<LoadHandoffOutcome>::default(),
+            WorkerTaskPlugin::<SaveHandoffOutcome>::default(),
             CascadeRemovePlugin::<AcpSessionId, HandoffSaved>::default(),
         ))
         .add_systems(Startup, spawn)
@@ -141,10 +141,10 @@ fn submit_load(
         (Entity, &PendingLoadHandoff, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<LoadHandoffOutcome>>,
+            Without<WorkerTaskRunning<LoadHandoffOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -153,7 +153,7 @@ fn submit_load(
             continue;
         }
         let path = request.0.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -185,10 +185,10 @@ fn submit_save(
         (Entity, &PendingSaveHandoff, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SaveHandoffOutcome>>,
+            Without<WorkerTaskRunning<SaveHandoffOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -198,7 +198,7 @@ fn submit_save(
         }
         let path = request.path.clone();
         let bytes = request.bytes.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -291,11 +291,11 @@ fn apply_load(
             Entity,
             &LoadHandoff,
             Option<&LoadHandoffOutcome>,
-            Option<&BlockingTaskFailed<LoadHandoffOutcome>>,
+            Option<&WorkerTaskFailed<LoadHandoffOutcome>>,
         ),
         Or<(
             With<LoadHandoffOutcome>,
-            With<BlockingTaskFailed<LoadHandoffOutcome>>,
+            With<WorkerTaskFailed<LoadHandoffOutcome>>,
         )>,
     >,
     sessions: Query<(&AgentId, &AcpSessionId), Without<ImportedConversation>>,
@@ -390,13 +390,13 @@ fn apply_save(
         (
             Entity,
             Option<&SaveHandoffOutcome>,
-            Option<&BlockingTaskFailed<SaveHandoffOutcome>>,
+            Option<&WorkerTaskFailed<SaveHandoffOutcome>>,
         ),
         (
             With<SaveHandoff>,
             Or<(
                 With<SaveHandoffOutcome>,
-                With<BlockingTaskFailed<SaveHandoffOutcome>>,
+                With<WorkerTaskFailed<SaveHandoffOutcome>>,
             )>,
         ),
     >,

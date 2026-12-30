@@ -11,7 +11,7 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, AgentTuiWindowOpen,
     ClientMessage, ProcessId, ServiceMessage,
 };
-use vmux_ecs::TokioRuntime;
+use vmux_ecs::AsyncRuntime;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_transport::service::ServiceConnection;
 
@@ -33,7 +33,7 @@ impl TryFrom<TuiWindowRequest> for () {
             return Err("Desktop service unavailable".into());
         }
         let anchor = request.anchor;
-        let runtime = TokioRuntime::new();
+        let runtime = AsyncRuntime::new();
         let payload = AgentTuiWindowOpen {
             cwd: Some(request.cwd.to_string_lossy().into_owned()),
             theme: request.theme.map(|preset| preset.as_ref().to_owned()),
@@ -87,7 +87,7 @@ pub(crate) struct ServiceDriver {
     pub(super) reader: Mutex<Option<JoinHandle<()>>>,
     pub(super) driver: Mutex<Option<JoinHandle<()>>>,
     pub(super) worker: Mutex<Option<JoinHandle<()>>>,
-    pub(super) runtime: TokioRuntime,
+    pub(super) runtime: AsyncRuntime,
 }
 
 impl Drop for ServiceDriver {
@@ -130,7 +130,7 @@ impl TryFrom<bool> for ServiceDriver {
     type Error = String;
 
     fn try_from(prefer_daemon: bool) -> Result<Self, String> {
-        let runtime = TokioRuntime::new();
+        let runtime = AsyncRuntime::new();
         if prefer_daemon
             && let Some(driver) = Option::<Self>::from(DaemonConnector(runtime.clone()))
         {
@@ -140,7 +140,7 @@ impl TryFrom<bool> for ServiceDriver {
     }
 }
 
-struct DaemonConnector(TokioRuntime);
+struct DaemonConnector(AsyncRuntime);
 
 impl From<DaemonConnector> for Option<ServiceDriver> {
     fn from(connector: DaemonConnector) -> Self {

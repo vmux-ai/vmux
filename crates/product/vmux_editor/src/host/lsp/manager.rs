@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use vmux_contract::event::{FileDiagnostic, LspServerState};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 use vmux_lsp::{EnvConfig, LaunchServer, ServerCompleted, lsp_types};
 
@@ -63,7 +63,7 @@ impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PlatformEditorPlugin,
-            BlockingTaskPlugin::<ServerStartOutcome>::default(),
+            WorkerTaskPlugin::<ServerStartOutcome>::default(),
             lifecycle::ServersPlugin,
             dispatch::RequestsPlugin,
             reporting::DiagnosticsPlugin,
@@ -308,11 +308,11 @@ fn submit_server_starts(
         (Entity, &PendingServerStart, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ServerStartOutcome>>,
+            Without<WorkerTaskRunning<ServerStartOutcome>>,
         ),
     >,
     env_config: Res<EnvConfig>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -321,7 +321,7 @@ fn submit_server_starts(
             continue;
         }
         let (request, env_config) = (request.clone(), env_config.clone());
-        let spawned = BlockingTaskSpawned::from((
+        let spawned = WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -357,11 +357,11 @@ fn finish_server_starts(
             Entity,
             &LspServerStartTask,
             Option<&mut ServerStartOutcome>,
-            Option<&BlockingTaskFailed<ServerStartOutcome>>,
+            Option<&WorkerTaskFailed<ServerStartOutcome>>,
         ),
         Or<(
             With<ServerStartOutcome>,
-            With<BlockingTaskFailed<ServerStartOutcome>>,
+            With<WorkerTaskFailed<ServerStartOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -382,7 +382,7 @@ fn finish_server_starts(
             .remove::<(
                 LspServerStartTask,
                 ServerStartOutcome,
-                BlockingTaskFailed<ServerStartOutcome>,
+                WorkerTaskFailed<ServerStartOutcome>,
             )>();
     }
 }

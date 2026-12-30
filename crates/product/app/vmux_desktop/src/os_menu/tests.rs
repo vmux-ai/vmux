@@ -609,7 +609,7 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
             vmux_app::VmuxEcsPlugin,
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
-            vmux_ecs::TokioRuntimePlugin::default(),
+            vmux_ecs::AsyncRuntimePlugin::default(),
             vmux_setting::SettingsRuntimePlugin,
             MenuPlugin,
             NativeMenuPlugin,
@@ -642,7 +642,7 @@ fn exit_guards_stop_power_mode_updates_on_app_exit() {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
             StatesPlugin,
-            vmux_ecs::TokioRuntimePlugin::default(),
+            vmux_ecs::AsyncRuntimePlugin::default(),
             crate::runtime::RuntimePlugin,
         ));
     #[cfg(target_os = "macos")]

@@ -4,8 +4,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use crate::{InvalidateTag, QueryRuntimePlugin, QuerySet};
@@ -64,7 +64,7 @@ where
         };
         app.world_mut()
             .spawn((Name::new("Mutation defaults"), defaults));
-        app.add_plugins(BlockingTaskPlugin::<MutationTaskOutcome<M, O, E>>::default())
+        app.add_plugins(WorkerTaskPlugin::<MutationTaskOutcome<M, O, E>>::default())
             .add_message::<MutationRequest<M, I, R>>()
             .add_message::<MutationCompleted<M, O>>()
             .add_message::<MutationFailed<M, R, E>>()
@@ -77,10 +77,10 @@ where
                         (Entity, &PendingMutationRun<M, I>, &OperationState),
                         (
                             With<Operation>,
-                            Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
+                            Without<WorkerTaskRunning<MutationTaskOutcome<M, O, E>>>,
                         ),
                     >,
-                           rt: Res<BlockingRuntime>,
+                           rt: Res<WorkerRuntime>,
                            wake: Option<Res<JobWake>>,
                            mut cmd: Commands| {
                         for (entity, req, state) in &pending {
@@ -93,7 +93,7 @@ where
                                 marker: PhantomData,
                             };
                             let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
-                            if BlockingTaskSpawned::from(args).0 {
+                            if WorkerTaskSpawned::from(args).0 {
                                 cmd.entity(entity)
                                     .try_remove::<PendingMutationRun<M, I>>()
                                     .try_insert(OperationState::Running);
@@ -348,13 +348,13 @@ fn collect<M, I, O, R, E>(
         (
             Entity,
             Option<&MutationTaskOutcome<M, O, E>>,
-            Option<&BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+            Option<&WorkerTaskFailed<MutationTaskOutcome<M, O, E>>>,
         ),
         (
             With<Operation>,
             Or<(
                 With<MutationTaskOutcome<M, O, E>>,
-                With<BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+                With<WorkerTaskFailed<MutationTaskOutcome<M, O, E>>>,
             )>,
         ),
     >,

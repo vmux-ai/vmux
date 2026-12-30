@@ -9,7 +9,7 @@ use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
-use vmux_job::blocking::{BlockingPool, BlockingTask};
+use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
 use vmux_ui::favicon::FaviconSource;
@@ -49,11 +49,7 @@ impl Plugin for FaviconProxyPlugin {
         app.insert_resource(FaviconProxySender(sender))
             .insert_resource(FaviconProxyReceiver(receiver.0))
             .insert_resource(FaviconProxyRuntime {
-                pool: BlockingPool::new(
-                    "vmux-favicon",
-                    FAVICON_WORKER_COUNT,
-                    FAVICON_QUEUE_CAPACITY,
-                ),
+                pool: WorkerPool::new("vmux-favicon", FAVICON_WORKER_COUNT, FAVICON_QUEUE_CAPACITY),
                 client,
             })
             .add_systems(PostUpdate, (complete, drain).chain());
@@ -73,7 +69,7 @@ struct FaviconProxyReceiver(ChannelReceiver<FaviconProxyEnvelope>);
 
 #[derive(Resource)]
 struct FaviconProxyRuntime {
-    pool: BlockingPool,
+    pool: WorkerPool,
     client: Option<Client>,
 }
 
@@ -81,7 +77,7 @@ struct FaviconProxyRuntime {
 struct FaviconInFlight {
     cache_key: String,
     waiters: Vec<Responser>,
-    task: BlockingTask<Option<(Vec<u8>, &'static str)>>,
+    task: WorkerTask<Option<(Vec<u8>, &'static str)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -9,8 +9,8 @@ use bevy_ecs::schedule::ApplyDeferred;
 #[cfg(feature = "web")]
 use dioxus::prelude::Element;
 use vmux_http::{
-    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server,
-    StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin, WebSessionSet,
+    AsyncRuntimePlugin, Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder,
+    Response, Server, StatusCode, WebSessionConfig, WebSessionPlugin, WebSessionSet,
 };
 
 #[cfg(all(test, feature = "web"))]
@@ -127,8 +127,8 @@ impl Plugin for WebPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<TokioRuntimePlugin>(),
-            "WebPlugin requires TokioRuntimePlugin"
+            app.is_plugin_added::<AsyncRuntimePlugin>(),
+            "WebPlugin requires AsyncRuntimePlugin"
         );
         assert!(
             app.is_plugin_added::<HttpServerPlugin>(),

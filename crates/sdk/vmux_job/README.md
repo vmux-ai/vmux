@@ -10,7 +10,7 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Query};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, JobSet, JobsPlugin, Lane,
+    BlockingSubmit, WorkerTaskFailed, WorkerTaskPlugin, JobSet, JobsPlugin, Lane,
 };
 
 #[derive(Component)]
@@ -18,7 +18,7 @@ struct WordCount(usize);
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins((JobsPlugin, BlockingTaskPlugin::<WordCount>::default()))
+    app.add_plugins((JobsPlugin, WorkerTaskPlugin::<WordCount>::default()))
         .add_systems(Startup, submit_job)
         .add_systems(Update, collect_results.in_set(JobSet::Apply));
     app.update();
@@ -31,7 +31,7 @@ fn submit_job(mut commands: Commands, mut submit: BlockingSubmit) {
 
 fn collect_results(
     done: Query<(Entity, &WordCount), Added<WordCount>>,
-    failed: Query<(Entity, &BlockingTaskFailed<WordCount>), Added<BlockingTaskFailed<WordCount>>>,
+    failed: Query<(Entity, &WorkerTaskFailed<WordCount>), Added<WorkerTaskFailed<WordCount>>>,
 ) {
     for (entity, count) in &done {
         let _ = (entity, count.0);
@@ -46,18 +46,18 @@ fn collect_results(
 
 | Feature | Default | Description |
 | --- | --- | --- |
-| *(none)* | — | Ships with bounded thread pools, `BlockingTaskPlugin`, cancellation groups, and subprocess helpers enabled by default |
+| *(none)* | — | Ships with bounded thread pools, `WorkerTaskPlugin`, cancellation groups, and subprocess helpers enabled by default |
 
 When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable the `jobs` feature flag (`vmux_sdk::job`).
 
 ## Core ECS Surface
 
-- **Plugins**: `JobsPlugin`, `BlockingTaskPlugin<Out>`.
+- **Plugins**: `JobsPlugin`, `WorkerTaskPlugin<Out>`.
 - **System sets**: `JobSet`.
-- **Resources & SystemParams**: `BlockingRuntime`, `JobWake`, `BlockingSubmit`.
-- **Components**: `BlockingTaskRunning<Out>`, `BlockingTaskFailed<Out>`, `CancellationGroup`, `Capture`.
-- **Messages**: `CancelBlockingGroup`.
-- **Pool & cancellation primitives**: `Lane::{Short, Long, Process}`, `CancelToken`, `BlockingPool`, `BlockingPools`, `BlockingTask`, `BlockingTaskError`, `SpawnError`, `process`.
+- **Resources & SystemParams**: `WorkerRuntime`, `JobWake`, `BlockingSubmit`.
+- **Components**: `WorkerTaskRunning<Out>`, `WorkerTaskFailed<Out>`, `CancellationGroup`, `Capture`.
+- **Messages**: `CancelWorkerGroup`.
+- **Pool & cancellation primitives**: `Lane::{Short, Long, Process}`, `CancelToken`, `WorkerPool`, `WorkerPools`, `WorkerTask`, `WorkerTaskError`, `SpawnError`, `process`.
 
 ## Documentation
 

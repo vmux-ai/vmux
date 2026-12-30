@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource, With};
 use vmux_ecs::{EntityTarget, JobWake, OperationRetained, OperationState};
-use vmux_job::{BlockingRuntime, BlockingTaskSpawned};
+use vmux_job::{WorkerRuntime, WorkerTaskSpawned};
 
 use super::super::*;
 use crate::catalog::Catalog;
@@ -40,14 +40,14 @@ impl Plugin for ImportProcessPlugin {
 fn intercept_process(
     requests: Query<(Entity, &crate::io::Execute)>,
     process: Res<ImportProcess>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
         assert_eq!(request.program, "npm");
         let root = process.root.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

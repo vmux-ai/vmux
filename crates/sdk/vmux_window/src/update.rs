@@ -7,7 +7,7 @@ use url::Url;
 pub use vmux_ecs::CheckUpdatesRequest;
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::DeadlinePlugin;
-use vmux_ecs::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{AsyncIoTaskPlugin, AsyncIoTaskSet};
 
 mod minisign;
 mod schedule;
@@ -32,9 +32,9 @@ impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<UpdatePollDeadline>::default(),
-            IoTaskPlugin::<ManifestOutcome>::default(),
-            IoTaskPlugin::<DownloadOutcome>::default(),
-            IoTaskPlugin::<InstallOutcome>::default(),
+            AsyncIoTaskPlugin::<ManifestOutcome>::default(),
+            AsyncIoTaskPlugin::<DownloadOutcome>::default(),
+            AsyncIoTaskPlugin::<InstallOutcome>::default(),
         ))
         .add_message::<CheckUpdatesRequest>()
         .configure_sets(
@@ -46,7 +46,7 @@ impl Plugin for UpdatePlugin {
                 UpdateSet::Transfer,
             )
                 .chain()
-                .after(IoTaskSet::all()),
+                .after(AsyncIoTaskSet::all()),
         )
         .add_plugins((schedule::SchedulePlugin, transfer::TransferPlugin));
         let existing_config = app

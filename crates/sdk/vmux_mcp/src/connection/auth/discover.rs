@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask, TaskError};
 
 use super::super::{CatalogServerRule, McpCatalogServer};
 use super::{ActiveIdle, Phase, PhaseState, PrimaryFailure, Stage};
@@ -67,10 +67,12 @@ fn inspect(
             }
         } else {
             let config_dir = store.paths.config_dir().to_path_buf();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                crate::ConfigFile::try_from(&McpConfigStore::from(config_dir.as_path()))
-                    .map(McpConfigLoaded)
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    crate::ConfigFile::try_from(&McpConfigStore::from(config_dir.as_path()))
+                        .map(McpConfigLoaded)
+                }));
         }
     }
 }
@@ -101,7 +103,7 @@ fn bind(
         } else {
             commands
                 .entity(entity)
-                .insert(IoTask::spawn(async { OauthCallbackPoller::bind() }));
+                .insert(AsyncIoTask::spawn(async { OauthCallbackPoller::bind() }));
         }
     }
 }
@@ -122,9 +124,9 @@ fn client(
         } else if result.is_some() {
             commands.entity(entity).insert(PhaseState(Phase::Protected));
         } else {
-            commands
-                .entity(entity)
-                .insert(IoTask::spawn(async { OauthClient::try_from(()).map(Http) }));
+            commands.entity(entity).insert(AsyncIoTask::spawn(async {
+                OauthClient::try_from(()).map(Http)
+            }));
         }
     }
 }
@@ -159,9 +161,11 @@ fn protected(
         } else {
             let client = http.0.clone();
             let resource = server.url.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                ProtectedResource::try_from((&client, resource.as_str()))
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    ProtectedResource::try_from((&client, resource.as_str()))
+                }));
         }
     }
 }
@@ -209,9 +213,11 @@ fn authorization(
         };
         let issuer = issuer.clone();
         let client = http.0.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            AuthorizationServer::try_from((&client, issuer.as_str()))
-        }));
+        commands
+            .entity(entity)
+            .insert(AsyncIoTask::spawn(async move {
+                AuthorizationServer::try_from((&client, issuer.as_str()))
+            }));
     }
 }
 
@@ -245,9 +251,11 @@ fn register(
             let client = http.0.clone();
             let authorization = authorization.clone();
             let redirect = callback.redirect.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                ClientRegistration::try_from((&client, &authorization, redirect.as_str()))
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    ClientRegistration::try_from((&client, &authorization, redirect.as_str()))
+                }));
         }
     }
 }

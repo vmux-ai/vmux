@@ -3,7 +3,7 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::store::{PackageDir, PackageLayout, Receipt};
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadFile};
 
@@ -142,14 +142,14 @@ fn unlink(
             Entity,
             &BinLink,
             Option<&InspectLinkOutcome>,
-            Option<&BlockingTaskFailed<InspectLinkOutcome>>,
+            Option<&WorkerTaskFailed<InspectLinkOutcome>>,
             &OperationState,
         ),
         (
             Without<Observed>,
             Or<(
                 With<InspectLinkOutcome>,
-                With<BlockingTaskFailed<InspectLinkOutcome>>,
+                With<WorkerTaskFailed<InspectLinkOutcome>>,
             )>,
         ),
     >,
@@ -161,7 +161,7 @@ fn unlink(
         }
         commands
             .entity(entity)
-            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>();
+            .remove::<(InspectLinkOutcome, WorkerTaskFailed<InspectLinkOutcome>)>();
         let facts = match (outcome, failed) {
             (Some(InspectLinkOutcome(Ok(facts))), _) => facts,
             (Some(InspectLinkOutcome(Err(error))), _) => {
@@ -205,12 +205,12 @@ fn unlinked(
         (
             Entity,
             Option<&UnlinkOutcome>,
-            Option<&BlockingTaskFailed<UnlinkOutcome>>,
+            Option<&WorkerTaskFailed<UnlinkOutcome>>,
             &OperationState,
         ),
         (
             With<Unlinking>,
-            Or<(With<UnlinkOutcome>, With<BlockingTaskFailed<UnlinkOutcome>>)>,
+            Or<(With<UnlinkOutcome>, With<WorkerTaskFailed<UnlinkOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -228,7 +228,7 @@ fn unlinked(
         }
         commands
             .entity(entity)
-            .remove::<(Unlinking, UnlinkOutcome, BlockingTaskFailed<UnlinkOutcome>)>()
+            .remove::<(Unlinking, UnlinkOutcome, WorkerTaskFailed<UnlinkOutcome>)>()
             .insert((Observed, OperationState::Succeeded));
     }
 }
@@ -279,12 +279,12 @@ fn removed(
         (
             Entity,
             Option<&RemoveOutcome>,
-            Option<&BlockingTaskFailed<RemoveOutcome>>,
+            Option<&WorkerTaskFailed<RemoveOutcome>>,
             &OperationState,
         ),
         (
             With<Removing>,
-            Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+            Or<(With<RemoveOutcome>, With<WorkerTaskFailed<RemoveOutcome>>)>,
         ),
     >,
     mut commands: Commands,
@@ -295,7 +295,7 @@ fn removed(
         }
         commands
             .entity(entity)
-            .remove::<(RemoveOutcome, BlockingTaskFailed<RemoveOutcome>)>();
+            .remove::<(RemoveOutcome, WorkerTaskFailed<RemoveOutcome>)>();
         match (outcome, failed) {
             (Some(RemoveOutcome(Ok(()))), _) => {
                 commands

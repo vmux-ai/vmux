@@ -10,8 +10,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, OperationAdmitted, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::debug::jobs::{Flight, Guard};
@@ -54,14 +54,13 @@ impl bevy_app::Plugin for StorageRuntimePlugin {
             .add_message::<CleanPreviewed>()
             .add_plugins((
                 (
-                    BlockingTaskPlugin::<Outcome<Inspect, Option<FsMetadata>>>::default(),
-                    BlockingTaskPlugin::<Outcome<Canonicalize, PathBuf>>::default(),
-                    BlockingTaskPlugin::<Outcome<ReadDirectoryBatch, DirectoryBatchValue>>::default(
-                    ),
-                    BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
-                    BlockingTaskPlugin::<Outcome<Open, Arc<File>>>::default(),
-                    BlockingTaskPlugin::<Outcome<Remove, ()>>::default(),
-                    BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+                    WorkerTaskPlugin::<Outcome<Inspect, Option<FsMetadata>>>::default(),
+                    WorkerTaskPlugin::<Outcome<Canonicalize, PathBuf>>::default(),
+                    WorkerTaskPlugin::<Outcome<ReadDirectoryBatch, DirectoryBatchValue>>::default(),
+                    WorkerTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+                    WorkerTaskPlugin::<Outcome<Open, Arc<File>>>::default(),
+                    WorkerTaskPlugin::<Outcome<Remove, ()>>::default(),
+                    WorkerTaskPlugin::<Outcome<Capture, Output>>::default(),
                 ),
                 prepare::PreparePlugin,
                 discovery::DiscoveryPlugin,
@@ -206,13 +205,13 @@ fn receive<J, V, D>(
         (
             Entity,
             Option<&Outcome<J, V>>,
-            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            Option<&WorkerTaskFailed<Outcome<J, V>>>,
             &SubmittedParent,
             &ChildOf,
             &Root,
         ),
         (
-            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Or<(With<Outcome<J, V>>, With<WorkerTaskFailed<Outcome<J, V>>>)>,
             Without<Received>,
         ),
     >,
@@ -244,7 +243,7 @@ fn receive<J, V, D>(
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)
-                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+                .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
             continue;
         }
         let result = match (outcome, failed) {
@@ -267,7 +266,7 @@ fn receive<J, V, D>(
         }
         commands
             .entity(entity)
-            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
+            .try_remove::<(Outcome<J, V>, WorkerTaskFailed<Outcome<J, V>>)>();
     }
 }
 
@@ -278,12 +277,12 @@ fn issue<J, V>(
             With<Io>,
             With<OperationAdmitted>,
             Without<Submitted>,
-            Without<BlockingTaskRunning<Outcome<J, V>>>,
+            Without<WorkerTaskRunning<Outcome<J, V>>>,
         ),
     >,
     loans: Query<&Loan>,
     wake: Res<JobWake>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -298,7 +297,7 @@ fn issue<J, V>(
         let complete = Arc::new(AtomicBool::new(false));
         let (flight, operation) = (Flight(complete.clone()), operation.clone());
         let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
-        let spawned = BlockingTaskSpawned::from((
+        let spawned = WorkerTaskSpawned::from((
             &*runtime,
             Some(&*wake),
             &mut commands,

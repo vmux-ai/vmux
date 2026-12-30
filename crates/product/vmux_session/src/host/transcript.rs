@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
-use vmux_ecs::{DespawnChildrenOnRemovePlugin, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
 use super::presentation::ChatPresentation;
@@ -52,9 +52,6 @@ impl Plugin for TranscriptPlugin {
             .register_required_components::<SessionView, super::session::ChatTranscriptProjection>()
             .add_plugins((
                 DeadlinePlugin::<StreamFlush>::default(),
-                DespawnChildrenOnRemovePlugin::<SessionView, With<Binding>>::default(),
-                DespawnChildrenOnRemovePlugin::<ImportedConversation, With<HandoffEvent>>::default(
-                ),
                 UiIpcEventPlugin::<(
                     ChatHistoryMoreRequest,
                     ChatViewportChanged,
@@ -65,6 +62,8 @@ impl Plugin for TranscriptPlugin {
                 publish::PublishPlugin,
                 push::PushPlugin,
             ))
+            .add_observer(despawn_bindings)
+            .add_observer(despawn_handoffs)
             .add_observer(open_file)
             .configure_sets(
                 Update,
@@ -144,6 +143,32 @@ fn attach(
 ) {
     for session in &sessions {
         commands.entity(session).insert(PushState::default());
+    }
+}
+
+fn despawn_bindings(
+    removed: On<Remove<SessionView>>,
+    bindings: Query<(Entity, &ChildOf), With<Binding>>,
+    mut commands: Commands,
+) {
+    let parent_entity = removed.event_target();
+    for (child, parent) in &bindings {
+        if parent.parent() == parent_entity {
+            commands.entity(child).try_despawn();
+        }
+    }
+}
+
+fn despawn_handoffs(
+    removed: On<Remove<ImportedConversation>>,
+    handoffs: Query<(Entity, &ChildOf), With<HandoffEvent>>,
+    mut commands: Commands,
+) {
+    let parent_entity = removed.event_target();
+    for (child, parent) in &handoffs {
+        if parent.parent() == parent_entity {
+            commands.entity(child).try_despawn();
+        }
     }
 }
 

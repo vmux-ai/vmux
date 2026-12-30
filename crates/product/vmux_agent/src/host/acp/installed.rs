@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::{PackageDir, PackageStore, Receipt};
 use vmux_profile::ActiveProfileQuery;
@@ -362,13 +362,13 @@ fn receipt(
             &Selected,
             &OperationState,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         (
             With<Reading>,
             Or<(
                 With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
+                With<WorkerTaskFailed<ReadFileOutcome>>,
             )>,
         ),
     >,
@@ -379,11 +379,9 @@ fn receipt(
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<(
-            Reading,
-            ReadFileOutcome,
-            BlockingTaskFailed<ReadFileOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Reading, ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>();
         let receipt = match outcome {
             Some(ReadFileOutcome(Ok(bytes))) => bytes
                 .0

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{CreatedAt, OperationState, Ready};
-use vmux_job::{BlockingTaskPlugin, JobSet};
+use vmux_job::{JobSet, WorkerTaskPlugin};
 
 use crate::environment::ProcessEnvironment;
 use crate::platform::SignalPending;
@@ -94,7 +94,7 @@ impl bevy_app::Plugin for TuiPlugin {
                 CockpitSessionPlugin,
                 HudProgressPlugin,
                 HudLivePlugin,
-                BlockingTaskPlugin::<InspectOutcome>::default(),
+                WorkerTaskPlugin::<InspectOutcome>::default(),
             ))
             .configure_sets(
                 Update,

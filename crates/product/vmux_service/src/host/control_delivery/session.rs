@@ -9,7 +9,7 @@ use vmux_ecs::{JobWake, OperationBundle};
 use vmux_flag::flag::{Context, ValidContext};
 use vmux_flag::http::Endpoint;
 use vmux_flag::{InstallationScope, ReleaseProvider};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
 use super::{
@@ -165,12 +165,9 @@ fn connected(
             &ChildOf,
             &OwnerChannel,
             Option<&mut ConnectOutcome>,
-            Option<&BlockingTaskFailed<ConnectOutcome>>,
+            Option<&WorkerTaskFailed<ConnectOutcome>>,
         ),
-        Or<(
-            With<ConnectOutcome>,
-            With<BlockingTaskFailed<ConnectOutcome>>,
-        )>,
+        Or<(With<ConnectOutcome>, With<WorkerTaskFailed<ConnectOutcome>>)>,
     >,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
     providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
@@ -252,9 +249,9 @@ fn ready(
             &ChildOf,
             &OwnerChannel,
             Option<&mut HelloOutcome>,
-            Option<&BlockingTaskFailed<HelloOutcome>>,
+            Option<&WorkerTaskFailed<HelloOutcome>>,
         ),
-        Or<(With<HelloOutcome>, With<BlockingTaskFailed<HelloOutcome>>)>,
+        Or<(With<HelloOutcome>, With<WorkerTaskFailed<HelloOutcome>>)>,
     >,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
     providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,

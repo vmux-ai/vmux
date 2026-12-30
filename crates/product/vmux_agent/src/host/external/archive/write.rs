@@ -11,7 +11,7 @@ use vmux_contract::session::{
 use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane,
+    JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskSpawned,
 };
 
 use super::RefreshRequested;
@@ -26,7 +26,7 @@ impl Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<ArchiveRetryDeadline>::default(),
-            BlockingTaskPlugin::<ArchiveWriteOutcome>::default(),
+            WorkerTaskPlugin::<ArchiveWriteOutcome>::default(),
         ))
         .add_observer(cancel)
         .add_systems(
@@ -147,7 +147,7 @@ fn start_queued(
             Without<Deadline<ArchiveRetryDeadline>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -175,7 +175,7 @@ fn start_queued(
     let root = item.root.0.clone();
     let sid = item.id.0.clone();
     let archived = item.request.archived;
-    if BlockingTaskSpawned::from((
+    if WorkerTaskSpawned::from((
         &*runtime,
         wake.as_deref(),
         &mut commands,
@@ -319,7 +319,7 @@ struct CompletedWrite {
     kind: &'static ProviderKind,
     id: &'static ProviderSessionId,
     outcome: Option<&'static mut ArchiveWriteOutcome>,
-    failed: Option<&'static BlockingTaskFailed<ArchiveWriteOutcome>>,
+    failed: Option<&'static WorkerTaskFailed<ArchiveWriteOutcome>>,
     attempt: &'static WriteAttempt,
     context: Option<&'static NativeContext>,
     retired: Has<Retired>,
@@ -330,7 +330,7 @@ fn finish(
         CompletedWrite,
         Or<(
             With<ArchiveWriteOutcome>,
-            With<BlockingTaskFailed<ArchiveWriteOutcome>>,
+            With<WorkerTaskFailed<ArchiveWriteOutcome>>,
         )>,
     >,
     clock: Option<Res<Clock>>,
@@ -359,7 +359,7 @@ fn finish(
         commands.entity(operation).remove::<(
             WriteInFlight,
             ArchiveWriteOutcome,
-            BlockingTaskFailed<ArchiveWriteOutcome>,
+            WorkerTaskFailed<ArchiveWriteOutcome>,
         )>();
         let source = vmux_ecs::EntityTargetOps(*item.parent).entity();
         let current = !item.retired

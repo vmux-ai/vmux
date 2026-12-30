@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, DeadlineReached};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::{
     NativePeer, Open, OpenOutcome, OpenOwner, PollDelay, Reply, RoundTrip, RoundTripOutcome,
@@ -32,21 +32,18 @@ fn receive_open(
         (
             Entity,
             Option<&mut OpenOutcome>,
-            Option<&BlockingTaskFailed<OpenOutcome>>,
+            Option<&WorkerTaskFailed<OpenOutcome>>,
             &OpenOwner,
             Option<&ChildOf>,
         ),
-        Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
+        Or<(With<OpenOutcome>, With<WorkerTaskFailed<OpenOutcome>>)>,
     >,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, owner, parent) in &mut results {
-        commands.entity(entity).remove::<(
-            OpenOutcome,
-            BlockingTaskFailed<OpenOutcome>,
-            OpenOwner,
-            Open,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(OpenOutcome, WorkerTaskFailed<OpenOutcome>, OpenOwner, Open)>();
         if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
@@ -76,13 +73,13 @@ fn receive(
         (
             Entity,
             Option<&mut RoundTripOutcome>,
-            Option<&BlockingTaskFailed<RoundTripOutcome>>,
+            Option<&WorkerTaskFailed<RoundTripOutcome>>,
             &RoundTripOwner,
             Option<&ChildOf>,
         ),
         Or<(
             With<RoundTripOutcome>,
-            With<BlockingTaskFailed<RoundTripOutcome>>,
+            With<WorkerTaskFailed<RoundTripOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -90,7 +87,7 @@ fn receive(
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             RoundTripOutcome,
-            BlockingTaskFailed<RoundTripOutcome>,
+            WorkerTaskFailed<RoundTripOutcome>,
             RoundTripOwner,
             RoundTrip,
         )>();

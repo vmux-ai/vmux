@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use vmux_api::media::MediaKind;
-use vmux_ecs::{TokioRuntime, TokioTaskHandle};
+use vmux_ecs::{AsyncRuntime, AsyncTaskHandle};
 
 use crate::platform::{FileReadAtBytes, RegularReadFile};
 
@@ -27,7 +27,7 @@ struct RegisteredFile {
 #[derive(Component, Default)]
 pub(crate) struct VideoServer {
     pub(crate) state: Option<Result<VideoServerHandle, String>>,
-    pub(crate) task: Option<TokioTaskHandle>,
+    pub(crate) task: Option<AsyncTaskHandle>,
 }
 
 impl Drop for VideoServer {
@@ -47,7 +47,7 @@ pub(crate) struct VideoServerHandle {
 }
 
 #[derive(Clone)]
-pub(crate) struct VideoServerStart(pub(crate) TokioRuntime);
+pub(crate) struct VideoServerStart(pub(crate) AsyncRuntime);
 
 impl Source {
     pub(crate) fn url(&self) -> String {
@@ -64,7 +64,7 @@ impl Source {
     }
 }
 
-impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
+impl TryFrom<VideoServerStart> for (VideoServerHandle, AsyncTaskHandle) {
     type Error = io::Error;
 
     fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
@@ -116,7 +116,7 @@ impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
             }
             drop(worker_runtime);
         });
-        let task = vmux_ecs::TokioTask::new(join).0;
+        let task = AsyncTaskHandle::from(join);
         Ok((
             VideoServerHandle {
                 port,
@@ -374,9 +374,9 @@ mod tests {
         let directory = vmux_test::TempDir::new("vmux-session-video").unwrap();
         let path = directory.path().join("clip.mov");
         fs::write(&path, b"0123456789").unwrap();
-        let runtime = TokioRuntime::new();
+        let runtime = AsyncRuntime::new();
         let (handle, task) =
-            <(VideoServerHandle, TokioTaskHandle)>::try_from(VideoServerStart(runtime)).unwrap();
+            <(VideoServerHandle, AsyncTaskHandle)>::try_from(VideoServerStart(runtime)).unwrap();
         let server = VideoServer {
             state: Some(Ok(handle.clone())),
             task: Some(task),

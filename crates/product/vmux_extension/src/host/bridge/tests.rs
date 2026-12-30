@@ -349,7 +349,7 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
     let identities = HashMap::new();
     let started = Instant::now();
     let server_thread = thread::spawn(move || {
-        let runtime = TokioRuntime::new();
+        let runtime = AsyncRuntime::new();
         runtime.block_on(async move {
             let stream = BridgeStream::try_from(server_stream).unwrap();
             let deadline = TokioInstant::now() + Duration::from_secs(5);
@@ -384,7 +384,7 @@ fn stalled_handshake_still_times_out_at_deadline() {
     server_stream.set_nonblocking(true).unwrap();
     let identities = HashMap::new();
     let started = Instant::now();
-    let runtime = TokioRuntime::new();
+    let runtime = AsyncRuntime::new();
 
     let result = runtime.block_on(async move {
         let stream = BridgeStream::try_from(server_stream).unwrap();

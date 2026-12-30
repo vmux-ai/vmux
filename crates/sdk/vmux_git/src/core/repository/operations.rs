@@ -1,7 +1,7 @@
 use std::path::Path;
 
 #[cfg(any(feature = "ui", test))]
-use vmux_job::blocking::CancelToken;
+use vmux_job::worker::CancelToken;
 
 use crate::core::command::{CommandOutput, CommandText, GitCommand};
 use crate::core::parse;

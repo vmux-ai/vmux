@@ -3,7 +3,7 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Copied, CopiesComplete, Copying, CreatingDirectory, CreatingStaging, Destination, Directory,
@@ -77,7 +77,7 @@ fn staging_created(
             Entity,
             &TemporaryTransfer,
             Option<&CreateTemporaryOutcome>,
-            Option<&BlockingTaskFailed<CreateTemporaryOutcome>>,
+            Option<&WorkerTaskFailed<CreateTemporaryOutcome>>,
             Has<CreateTemporary>,
         ),
         With<CreatingStaging>,
@@ -93,7 +93,7 @@ fn staging_created(
             CreatingStaging,
             TemporaryTransfer,
             CreateTemporaryOutcome,
-            BlockingTaskFailed<CreateTemporaryOutcome>,
+            WorkerTaskFailed<CreateTemporaryOutcome>,
         )>();
         if let Ok(staging) = transfer.receiver.try_recv() {
             commands.entity(entity).insert(Staging(staging));
@@ -206,13 +206,13 @@ fn directories_created(
             Entity,
             &ChildOf,
             Option<&CreateDirectoryOutcome>,
-            Option<&BlockingTaskFailed<CreateDirectoryOutcome>>,
+            Option<&WorkerTaskFailed<CreateDirectoryOutcome>>,
         ),
         (
             With<CreatingDirectory>,
             Or<(
                 With<CreateDirectoryOutcome>,
-                With<BlockingTaskFailed<CreateDirectoryOutcome>>,
+                With<WorkerTaskFailed<CreateDirectoryOutcome>>,
             )>,
         ),
     >,
@@ -222,7 +222,7 @@ fn directories_created(
         commands.entity(entity).remove::<(
             CreatingDirectory,
             CreateDirectoryOutcome,
-            BlockingTaskFailed<CreateDirectoryOutcome>,
+            WorkerTaskFailed<CreateDirectoryOutcome>,
         )>();
         match (outcome, failed) {
             (Some(CreateDirectoryOutcome(Ok(_))), _) => {
@@ -249,24 +249,22 @@ fn files_copied(
             Entity,
             &ChildOf,
             Option<&CopyFileOutcome>,
-            Option<&BlockingTaskFailed<CopyFileOutcome>>,
+            Option<&WorkerTaskFailed<CopyFileOutcome>>,
         ),
         (
             With<Copying>,
             Or<(
                 With<CopyFileOutcome>,
-                With<BlockingTaskFailed<CopyFileOutcome>>,
+                With<WorkerTaskFailed<CopyFileOutcome>>,
             )>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, owner, outcome, failed) in &entries {
-        commands.entity(entity).remove::<(
-            Copying,
-            CopyFileOutcome,
-            BlockingTaskFailed<CopyFileOutcome>,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(Copying, CopyFileOutcome, WorkerTaskFailed<CopyFileOutcome>)>();
         match (outcome, failed) {
             (Some(CopyFileOutcome(Ok(bytes))), _) => {
                 commands

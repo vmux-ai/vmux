@@ -41,7 +41,11 @@ impl Plugin for FrameSchedulePlugin {
             )
             .configure_sets(
                 Update,
-                (crate::task::TaskSet::all(), crate::task::IoTaskSet::all()).in_set(FrameSet::Io),
+                (
+                    crate::task::TaskSet::all(),
+                    crate::task::AsyncIoTaskSet::all(),
+                )
+                    .in_set(FrameSet::Io),
             )
             .configure_sets(PostUpdate, FrameSet::Project);
         #[cfg(feature = "ui")]
@@ -103,7 +107,7 @@ mod tests {
             .add_systems(Update, record("reconcile").in_set(FrameSet::Reconcile))
             .add_systems(
                 Update,
-                record("io_task").in_set(crate::task::IoTaskSet::all()),
+                record("io_task").in_set(crate::task::AsyncIoTaskSet::all()),
             )
             .add_systems(Update, record("task").in_set(crate::task::TaskSet::all()))
             .add_systems(Update, record("sync").in_set(FrameSet::Sync))

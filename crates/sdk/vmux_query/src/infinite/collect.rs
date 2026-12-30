@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_time::{Clock, Deadline};
 
 use crate::{GcDeadline, Phase, Policy, QueryGcTimer, QueryRetryTimer, QuerySet};
@@ -53,13 +53,13 @@ fn collect<Q, C, P, E>(
         (
             Entity,
             Option<&InfiniteTaskOutcome<Q, P, C, E>>,
-            Option<&BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
+            Option<&WorkerTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
         ),
         (
             With<Operation>,
             Or<(
                 With<InfiniteTaskOutcome<Q, P, C, E>>,
-                With<BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
+                With<WorkerTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
             )>,
         ),
     >,

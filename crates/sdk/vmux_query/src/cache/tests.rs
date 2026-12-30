@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
-use vmux_ecs::{IoTask, TaskError};
+use vmux_ecs::{AsyncIoTask, TaskError};
 use vmux_time::Clock;
 
 use crate::{
@@ -48,10 +48,12 @@ fn async_fetch(
     for (entity, key) in &pending {
         let name = key.0.clone();
         let counter = count.0.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            let calls = counter.fetch_add(1, Ordering::SeqCst) + 1;
-            Ok::<_, String>(Greeting(format!("Async {name} #{calls}")))
-        }));
+        commands
+            .entity(entity)
+            .insert(AsyncIoTask::spawn(async move {
+                let calls = counter.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok::<_, String>(Greeting(format!("Async {name} #{calls}")))
+            }));
     }
 }
 

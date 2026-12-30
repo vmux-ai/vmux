@@ -8,8 +8,8 @@ use vmux_ecs::{
     UiStateWrite,
 };
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use crate::explorer::{
@@ -30,7 +30,7 @@ impl Plugin for HttpExplorerPlugin {
                 "HTTP Explorer",
             )),
         )
-        .add_plugins(BlockingTaskPlugin::<HttpExplorerOutcome>::default())
+        .add_plugins(WorkerTaskPlugin::<HttpExplorerOutcome>::default())
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             HttpExplorerDraftRequest,
@@ -191,10 +191,10 @@ fn submit_tasks(
         (Entity, &PendingHttpExplorer, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<HttpExplorerOutcome>>,
+            Without<WorkerTaskRunning<HttpExplorerOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -203,7 +203,7 @@ fn submit_tasks(
             continue;
         }
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -227,11 +227,11 @@ fn poll_tasks(
             Entity,
             &HttpExplorerTask,
             Option<&mut HttpExplorerOutcome>,
-            Option<&BlockingTaskFailed<HttpExplorerOutcome>>,
+            Option<&WorkerTaskFailed<HttpExplorerOutcome>>,
         ),
         Or<(
             With<HttpExplorerOutcome>,
-            With<BlockingTaskFailed<HttpExplorerOutcome>>,
+            With<WorkerTaskFailed<HttpExplorerOutcome>>,
         )>,
     >,
     mut states: Query<&mut HttpExplorerState>,

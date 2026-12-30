@@ -8,8 +8,8 @@ use bevy_ecs::query::QueryData;
 use vmux_contract::event::{FileDirEntry, FileEncoding};
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use vmux_path::{BoundedFile, DirectoryEntries};
@@ -24,9 +24,9 @@ pub(super) struct FileJobsPlugin;
 impl Plugin for FileJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<InspectOutcome>::default(),
-            BlockingTaskPlugin::<DirectoryOutcome>::default(),
-            BlockingTaskPlugin::<BytesOutcome>::default(),
+            WorkerTaskPlugin::<InspectOutcome>::default(),
+            WorkerTaskPlugin::<DirectoryOutcome>::default(),
+            WorkerTaskPlugin::<BytesOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -151,19 +151,16 @@ impl<'a>
 pub(super) struct OutcomeRow<O: Component> {
     pub(super) job: Entity,
     pub(super) outcome: Option<&'static O>,
-    pub(super) failed: Option<&'static BlockingTaskFailed<O>>,
+    pub(super) failed: Option<&'static WorkerTaskFailed<O>>,
     pub(super) parent: &'static ChildOf,
 }
 
 fn submit_inspect(
     pending: Populated<
         (Entity, &Inspect, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<InspectOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<InspectOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -172,7 +169,7 @@ fn submit_inspect(
             continue;
         }
         let path = request.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -197,10 +194,10 @@ fn submit_directory(
         (Entity, &Directory, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<DirectoryOutcome>>,
+            Without<WorkerTaskRunning<DirectoryOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -209,7 +206,7 @@ fn submit_directory(
             continue;
         }
         let path = request.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -256,9 +253,9 @@ fn submit_directory(
 fn submit_bytes(
     pending: Populated<
         (Entity, &Bytes, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<BytesOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<BytesOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -268,7 +265,7 @@ fn submit_bytes(
         }
         let path = request.path.clone();
         let maximum = request.maximum;
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

@@ -4,7 +4,7 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, IoTask, IoTaskPlugin, IoTaskSet, TaskError};
+use vmux_ecs::{Active, AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, TaskError};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
@@ -44,7 +44,7 @@ where
             PhantomData,
         ))
         .add_plugins((
-            IoTaskPlugin::<V, E>::default(),
+            AsyncIoTaskPlugin::<V, E>::default(),
             QueryCacheSubscriptionPlugin::<K, V, E>::default(),
             QueryCacheCollectPlugin::<K, V, E>::default(),
         ))
@@ -53,7 +53,7 @@ where
         .add_message::<CacheInvalidate<K, V>>()
         .configure_sets(
             Update,
-            IoTaskSet::of::<V, E>()
+            AsyncIoTaskSet::of::<V, E>()
                 .after(QuerySet::Dispatch)
                 .before(QuerySet::Collect),
         )
@@ -198,7 +198,7 @@ fn cancel<
             }
             commands.entity(entity).remove::<(
                 FetchPending<V>,
-                IoTask<V, E>,
+                AsyncIoTask<V, E>,
                 TaskError<V, E>,
                 RetryAt,
                 Deadline<QueryRetryTimer>,
@@ -267,7 +267,7 @@ fn dispatch<
                 .entity(entity)
                 .remove::<(
                     FetchPending<V>,
-                    IoTask<V, E>,
+                    AsyncIoTask<V, E>,
                     TaskError<V, E>,
                     RetryAt,
                     Deadline<QueryRetryTimer>,

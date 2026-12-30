@@ -6,7 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    JobSet, JobWake, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_time::{Clock, Deadline};
 
@@ -96,7 +96,7 @@ where
         app.world_mut()
             .spawn((Name::new("Infinite query defaults"), defaults));
         app.add_plugins((
-            BlockingTaskPlugin::<InfiniteTaskOutcome<Q, P, C, E>>::default(),
+            WorkerTaskPlugin::<InfiniteTaskOutcome<Q, P, C, E>>::default(),
             InfiniteQuerySubscriptionPlugin::<Q, K>::default(),
             InfiniteInvalidatePlugin::<Q, K, C, P, E>::default(),
             InfiniteCollectPlugin::<Q, K, C, P, E>::default(),
@@ -116,10 +116,10 @@ where
                     (Entity, &PendingInfiniteFetch<Q, K, C>, &OperationState),
                     (
                         With<Operation>,
-                        Without<BlockingTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
+                        Without<WorkerTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
                     ),
                 >,
-                       rt: Res<BlockingRuntime>,
+                       rt: Res<WorkerRuntime>,
                        wake: Option<Res<JobWake>>,
                        mut cmd: Commands| {
                     for (entity, req, state) in &pending {
@@ -132,7 +132,7 @@ where
                             marker: PhantomData,
                         };
                         let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
-                        if BlockingTaskSpawned::from(args).0 {
+                        if WorkerTaskSpawned::from(args).0 {
                             cmd.entity(entity)
                                 .try_remove::<PendingInfiniteFetch<Q, K, C>>()
                                 .try_insert(OperationState::Running);

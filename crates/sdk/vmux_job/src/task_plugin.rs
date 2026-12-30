@@ -9,7 +9,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget, WakeOnAddPlugin};
 
-use crate::blocking::{BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError};
+use crate::worker::{CancelToken, Lane, SpawnError, WorkerRuntime, WorkerTask};
 use crate::{JobSet, JobsPlugin};
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -19,15 +19,15 @@ mod tests;
 pub struct CancellationGroup(pub u64);
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct CancelBlockingGroup(pub CancellationGroup);
+pub struct CancelWorkerGroup(pub CancellationGroup);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BlockingTaskError {
+pub enum WorkerTaskError {
     Panicked { message: String },
     Unavailable,
 }
 
-impl fmt::Display for BlockingTaskError {
+impl fmt::Display for WorkerTaskError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Panicked { message } => write!(formatter, "blocking task panicked: {message}"),
@@ -36,9 +36,9 @@ impl fmt::Display for BlockingTaskError {
     }
 }
 
-impl Error for BlockingTaskError {}
+impl Error for WorkerTaskError {}
 
-impl From<Box<dyn Any + Send>> for BlockingTaskError {
+impl From<Box<dyn Any + Send>> for WorkerTaskError {
     fn from(payload: Box<dyn Any + Send>) -> Self {
         let message = if let Some(message) = payload.downcast_ref::<String>() {
             message.clone()
@@ -52,20 +52,20 @@ impl From<Box<dyn Any + Send>> for BlockingTaskError {
 }
 
 #[derive(Component)]
-pub struct BlockingTaskRunning<Out: Component> {
-    task: BlockingTask<Out>,
+pub struct WorkerTaskRunning<Out: Component> {
+    task: WorkerTask<Out>,
     capture: Entity,
     pub lane: Lane,
     pub group: Option<CancellationGroup>,
 }
 
 #[derive(Component)]
-pub struct BlockingTaskFailed<Out: Component> {
-    pub error: BlockingTaskError,
+pub struct WorkerTaskFailed<Out: Component> {
+    pub error: WorkerTaskError,
     marker: PhantomData<fn() -> Out>,
 }
 
-impl<Out: Component> Clone for BlockingTaskFailed<Out> {
+impl<Out: Component> Clone for WorkerTaskFailed<Out> {
     fn clone(&self) -> Self {
         Self {
             error: self.error.clone(),
@@ -74,30 +74,30 @@ impl<Out: Component> Clone for BlockingTaskFailed<Out> {
     }
 }
 
-impl<Out: Component> fmt::Debug for BlockingTaskFailed<Out> {
+impl<Out: Component> fmt::Debug for WorkerTaskFailed<Out> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("BlockingTaskFailed")
+            .debug_struct("WorkerTaskFailed")
             .field("error", &self.error)
             .finish()
     }
 }
 
-impl<Out: Component> PartialEq for BlockingTaskFailed<Out> {
+impl<Out: Component> PartialEq for WorkerTaskFailed<Out> {
     fn eq(&self, other: &Self) -> bool {
         self.error == other.error
     }
 }
 
-impl<Out: Component> Eq for BlockingTaskFailed<Out> {}
+impl<Out: Component> Eq for WorkerTaskFailed<Out> {}
 
-impl<Out: Component> fmt::Display for BlockingTaskFailed<Out> {
+impl<Out: Component> fmt::Display for WorkerTaskFailed<Out> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.error.fmt(formatter)
     }
 }
 
-impl<Out: Component> Error for BlockingTaskFailed<Out> {
+impl<Out: Component> Error for WorkerTaskFailed<Out> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(&self.error)
     }
@@ -116,18 +116,18 @@ struct RegisteredBlockingTask<Out: Component>(PhantomData<fn() -> Out>);
 struct RegisteredInFlightTasks;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockingTaskAttempt;
+pub struct WorkerTaskAttempt;
 
 impl<Out, F>
     TryFrom<(
-        &BlockingRuntime,
+        &WorkerRuntime,
         Option<&JobWake>,
         &mut Commands<'_, '_>,
         Entity,
         Lane,
         Option<CancellationGroup>,
         F,
-    )> for BlockingTaskAttempt
+    )> for WorkerTaskAttempt
 where
     Out: Component,
     F: FnOnce(CancelToken) -> Out + Send + 'static,
@@ -136,7 +136,7 @@ where
 
     fn try_from(
         (runtime, wake, commands, entity, lane, group, run): (
-            &BlockingRuntime,
+            &WorkerRuntime,
             Option<&JobWake>,
             &mut Commands<'_, '_>,
             Entity,
@@ -157,8 +157,8 @@ where
             .id();
         commands
             .entity(entity)
-            .try_remove::<(Out, BlockingTaskFailed<Out>)>()
-            .try_insert(BlockingTaskRunning {
+            .try_remove::<(Out, WorkerTaskFailed<Out>)>()
+            .try_insert(WorkerTaskRunning {
                 task,
                 capture,
                 lane,
@@ -173,13 +173,13 @@ where
 
 impl<Out, F>
     TryFrom<(
-        &BlockingRuntime,
+        &WorkerRuntime,
         Option<&JobWake>,
         &mut Commands<'_, '_>,
         Entity,
         Lane,
         F,
-    )> for BlockingTaskAttempt
+    )> for WorkerTaskAttempt
 where
     Out: Component,
     F: FnOnce(CancelToken) -> Out + Send + 'static,
@@ -188,7 +188,7 @@ where
 
     fn try_from(
         (runtime, wake, commands, entity, lane, run): (
-            &BlockingRuntime,
+            &WorkerRuntime,
             Option<&JobWake>,
             &mut Commands<'_, '_>,
             Entity,
@@ -201,25 +201,25 @@ where
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockingTaskSpawned(pub bool);
+pub struct WorkerTaskSpawned(pub bool);
 
 impl<Out, F>
     From<(
-        &BlockingRuntime,
+        &WorkerRuntime,
         Option<&JobWake>,
         &mut Commands<'_, '_>,
         Entity,
         Lane,
         Option<CancellationGroup>,
         F,
-    )> for BlockingTaskSpawned
+    )> for WorkerTaskSpawned
 where
     Out: Component,
     F: FnOnce(CancelToken) -> Out + Send + 'static,
 {
     fn from(
         (runtime, wake, commands, entity, lane, group, run): (
-            &BlockingRuntime,
+            &WorkerRuntime,
             Option<&JobWake>,
             &mut Commands<'_, '_>,
             Entity,
@@ -228,23 +228,16 @@ where
             F,
         ),
     ) -> Self {
-        match BlockingTaskAttempt::try_from((
-            runtime,
-            wake,
-            &mut *commands,
-            entity,
-            lane,
-            group,
-            run,
-        )) {
-            Ok(BlockingTaskAttempt) => Self(true),
+        match WorkerTaskAttempt::try_from((runtime, wake, &mut *commands, entity, lane, group, run))
+        {
+            Ok(WorkerTaskAttempt) => Self(true),
             Err(SpawnError::Full) => Self(false),
             Err(SpawnError::Unavailable) => {
                 commands
                     .entity(entity)
-                    .try_remove::<(Out, BlockingTaskRunning<Out>)>()
-                    .try_insert(BlockingTaskFailed::<Out> {
-                        error: BlockingTaskError::Unavailable,
+                    .try_remove::<(Out, WorkerTaskRunning<Out>)>()
+                    .try_insert(WorkerTaskFailed::<Out> {
+                        error: WorkerTaskError::Unavailable,
                         marker: PhantomData,
                     });
                 if let Some(wake) = wake {
@@ -258,20 +251,20 @@ where
 
 impl<Out, F>
     From<(
-        &BlockingRuntime,
+        &WorkerRuntime,
         Option<&JobWake>,
         &mut Commands<'_, '_>,
         Entity,
         Lane,
         F,
-    )> for BlockingTaskSpawned
+    )> for WorkerTaskSpawned
 where
     Out: Component,
     F: FnOnce(CancelToken) -> Out + Send + 'static,
 {
     fn from(
         (runtime, wake, commands, entity, lane, run): (
-            &BlockingRuntime,
+            &WorkerRuntime,
             Option<&JobWake>,
             &mut Commands<'_, '_>,
             Entity,
@@ -284,9 +277,9 @@ where
 }
 
 #[vmux_ecs::phantom_default]
-pub struct BlockingTaskPlugin<Out: Component>(PhantomData<fn() -> Out>);
+pub struct WorkerTaskPlugin<Out: Component>(PhantomData<fn() -> Out>);
 
-impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
+impl<Out: Component> Plugin for WorkerTaskPlugin<Out> {
     fn build(&self, app: &mut App) {
         if !app.world().contains_resource::<RegisteredInFlightTasks>() {
             app.insert_resource(RegisteredInFlightTasks)
@@ -312,10 +305,10 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
         app.insert_resource(RegisteredBlockingTask::<Out>(PhantomData))
             .add_plugins((
                 WakeOnAddPlugin::<Out>::default(),
-                WakeOnAddPlugin::<BlockingTaskFailed<Out>>::default(),
+                WakeOnAddPlugin::<WorkerTaskFailed<Out>>::default(),
             ))
-            .add_observer(wake_on_remove::<BlockingTaskRunning<Out>>)
-            .add_message::<CancelBlockingGroup>()
+            .add_observer(wake_on_remove::<WorkerTaskRunning<Out>>)
+            .add_message::<CancelWorkerGroup>()
             .add_systems(Update, cancel::<Out>.in_set(JobSet::Submit))
             .add_systems(Update, collect::<Out>.in_set(JobSet::Collect))
             .add_systems(
@@ -329,11 +322,11 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<JobsPlugin>(),
-            "BlockingTaskPlugin requires JobsPlugin"
+            "WorkerTaskPlugin requires JobsPlugin"
         );
         assert!(
-            app.world().contains_resource::<BlockingRuntime>(),
-            "BlockingTaskPlugin requires BlockingRuntime"
+            app.world().contains_resource::<WorkerRuntime>(),
+            "WorkerTaskPlugin requires WorkerRuntime"
         );
     }
 
@@ -343,10 +336,10 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
 }
 
 fn cancel<Out: Component>(
-    mut requests: MessageReader<CancelBlockingGroup>,
+    mut requests: MessageReader<CancelWorkerGroup>,
     mut tasks: Query<(
         Entity,
-        &mut BlockingTaskRunning<Out>,
+        &mut WorkerTaskRunning<Out>,
         Option<&CancellationGroup>,
         Option<&OperationState>,
     )>,
@@ -367,7 +360,7 @@ fn cancel<Out: Component>(
         running.task.cancel();
         commands
             .entity(entity)
-            .try_remove::<BlockingTaskRunning<Out>>();
+            .try_remove::<WorkerTaskRunning<Out>>();
         if group_canceled
             && state.is_some_and(|s| matches!(s, OperationState::Pending | OperationState::Running))
         {
@@ -377,11 +370,7 @@ fn cancel<Out: Component>(
 }
 
 fn collect<Out: Component>(
-    mut tasks: Populated<(
-        Entity,
-        &mut BlockingTaskRunning<Out>,
-        Option<&OperationState>,
-    )>,
+    mut tasks: Populated<(Entity, &mut WorkerTaskRunning<Out>, Option<&OperationState>)>,
     mut commands: Commands,
 ) {
     for (entity, mut running, state) in &mut tasks {
@@ -389,7 +378,7 @@ fn collect<Out: Component>(
             running.task.cancel();
             commands
                 .entity(entity)
-                .try_remove::<BlockingTaskRunning<Out>>();
+                .try_remove::<WorkerTaskRunning<Out>>();
             continue;
         }
         if !running.task.is_finished() {
@@ -399,7 +388,7 @@ fn collect<Out: Component>(
             commands.entity(running.capture).try_despawn();
             commands
                 .entity(entity)
-                .try_remove::<BlockingTaskRunning<Out>>();
+                .try_remove::<WorkerTaskRunning<Out>>();
             continue;
         };
         commands.entity(running.capture).try_despawn();
@@ -407,15 +396,15 @@ fn collect<Out: Component>(
             Ok(output) => {
                 commands
                     .entity(entity)
-                    .try_remove::<(BlockingTaskRunning<Out>, BlockingTaskFailed<Out>)>()
+                    .try_remove::<(WorkerTaskRunning<Out>, WorkerTaskFailed<Out>)>()
                     .try_insert(output);
             }
             Err(panic) => {
                 commands
                     .entity(entity)
-                    .try_remove::<(BlockingTaskRunning<Out>, Out)>()
-                    .try_insert(BlockingTaskFailed::<Out> {
-                        error: BlockingTaskError::from(panic),
+                    .try_remove::<(WorkerTaskRunning<Out>, Out)>()
+                    .try_insert(WorkerTaskFailed::<Out> {
+                        error: WorkerTaskError::from(panic),
                         marker: PhantomData,
                     });
             }
@@ -428,7 +417,7 @@ fn cleanup<Out: Component>(
         (Entity, &OperationState),
         (
             With<Operation>,
-            Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+            Or<(With<Out>, With<WorkerTaskFailed<Out>>)>,
         ),
     >,
     mut commands: Commands,
@@ -439,7 +428,7 @@ fn cleanup<Out: Component>(
         }
         commands
             .entity(entity)
-            .try_remove::<(Out, BlockingTaskFailed<Out>)>();
+            .try_remove::<(Out, WorkerTaskFailed<Out>)>();
     }
 }
 

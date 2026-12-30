@@ -84,7 +84,7 @@ impl ConversionImpl {
                 format!(
                     "inherent conversion/codec method `{owner_name}::{method_name}` must use From/TryFrom/Display/FromStr traits, Reflect/codec registries, or private Bevy systems"
                 ),
-                "replace 1-to-1 conversions with From/TryFrom/Display/FromStr, inline single-caller codec wrappers into their owning Bevy system, or move heavy/stateful codecs into IoTask/JobPlugin ECS pipelines",
+                "replace 1-to-1 conversions with From/TryFrom/Display/FromStr, inline single-caller codec wrappers into their owning Bevy system, or move heavy/stateful codecs into AsyncIoTask/JobPlugin ECS pipelines",
                 &key,
             );
         }

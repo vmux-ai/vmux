@@ -11,7 +11,7 @@ use tokio::task::JoinHandle;
 use tokio::time;
 use vmux_api::protocol::{AgentNewChat, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, RemoteAgent, RemoteEvent, RemoteSession, SessionId};
-use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
+use vmux_ecs::{AsyncRuntime, JobWake, OperationRetained, OperationState};
 use vmux_transport::framing::{Frame, FrameStream};
 use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
@@ -135,7 +135,7 @@ struct CreateChatTask(JoinHandle<Result<SessionId, ApiError>>);
 
 fn submit_read_sessions(
     jobs: Populated<(Entity, &ReadSessionsJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -197,7 +197,7 @@ fn collect_read_sessions(
 
 fn submit_read_agents(
     jobs: Populated<(Entity, &ReadAgentsJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -241,7 +241,7 @@ fn collect_read_agents(
 
 fn submit_read_upgraded(
     jobs: Populated<(Entity, &ReadUpgradedCredentialJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -284,7 +284,7 @@ fn collect_read_upgraded(
 
 fn submit_open_stream(
     jobs: Populated<(Entity, &OpenStreamJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -352,7 +352,7 @@ fn collect_open_stream(
 
 fn submit_read_stream_event(
     mut jobs: Populated<(Entity, &mut ReadStreamEventJob, &StreamCancel)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -447,7 +447,7 @@ fn collect_read_stream_event(
 
 fn submit_create_chat(
     jobs: Populated<(Entity, &CreateChatJob)>,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

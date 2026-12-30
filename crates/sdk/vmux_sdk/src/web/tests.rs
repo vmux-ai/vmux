@@ -8,8 +8,8 @@ use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource
 use dioxus::prelude::*;
 use serde::Serialize;
 use vmux_http::{
-    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server,
-    ServerBound, StatusCode, TokioRuntimePlugin,
+    AsyncRuntimePlugin, Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder,
+    Response, Server, ServerBound, StatusCode,
 };
 
 use super::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
@@ -126,7 +126,7 @@ fn handle_counter_routes(
 fn serves_ssr_html_post_mutations_json_and_404_fallback() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         WebPlugin::bind("127.0.0.1:0".parse().unwrap())
             .title("Vmux & Web <App>")
@@ -288,7 +288,7 @@ fn serve_custom_route(config: Single<&WebConfig>, mut requests: Query<(&Call, &m
 fn multiple_observers_and_route_systems_compose_without_clobbering() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Plain Title"),
     ))
@@ -364,7 +364,7 @@ fn handle_manual_http_server(mut requests: Query<(&Call, &mut Responder)>) {
 fn non_web_http_servers_are_not_intercepted_by_web_fallback() {
     let mut app = App::new();
     app.add_plugins((
-        TokioRuntimePlugin::default(),
+        AsyncRuntimePlugin::default(),
         HttpServerPlugin,
         WebPlugin::bind("127.0.0.1:0".parse().unwrap()),
     ))

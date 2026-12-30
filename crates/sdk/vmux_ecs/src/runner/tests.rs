@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::channel::{AsyncChannelPlugin, MessageSender};
 use crate::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
-use crate::{IoTask, IoTaskPlugin, ShutdownPhase, ShutdownRequest};
+use crate::{AsyncIoTask, AsyncIoTaskPlugin, ShutdownPhase, ShutdownRequest};
 use bevy_app::{PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use tokio::runtime::{Builder, Runtime};
@@ -102,7 +102,7 @@ fn shutdown_runs_schedule_drains_barrier_and_tokio_task_then_runs_complete() {
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
-    let task = TokioTask::spawn(rt.handle(), async move {
+    let task = AsyncTaskHandle::spawn(rt.handle(), async move {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());
@@ -182,7 +182,9 @@ fn on_ping(
 ) {
     for ping in reader.read() {
         state.ping = Some(ping.0);
-        commands.spawn(IoTask::<LoadedValue>::spawn(async { Ok(LoadedValue(42)) }));
+        commands.spawn(AsyncIoTask::<LoadedValue>::spawn(async {
+            Ok(LoadedValue(42))
+        }));
         if let Some(wake) = &job_wake {
             wake.0.wake_by_ref();
             state.job_wake_fired = true;
@@ -225,7 +227,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
         ShutdownPlugin,
         AsyncChannelPlugin::message::<Ping>(),
         DeadlinePlugin::<TickTag>::default(),
-        IoTaskPlugin::<LoadedValue>::default(),
+        AsyncIoTaskPlugin::<LoadedValue>::default(),
     ))
     .insert_resource(IntegrationState {
         updates: Arc::clone(&updates),
@@ -280,7 +282,7 @@ async fn run_async_coalesces_wakes_and_drains_shutdown_inside_tokio_runtime() {
     let task_finished = Arc::new(AtomicBool::new(false));
     let task_flag = Arc::clone(&task_finished);
     let wake_handle = handle.clone();
-    let task = TokioTask::spawn(&Handle::current(), async move {
+    let task = AsyncTaskHandle::spawn(&Handle::current(), async move {
         start_rx.await.unwrap();
         time::sleep(Duration::from_millis(15)).await;
         let _ = done_tx.send(());

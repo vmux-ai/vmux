@@ -5,7 +5,7 @@ use serde_json::Value;
 use crate::platform::{ConfiguredCommand, GhExecutable, PlatformQuery};
 use crate::review::ReviewRemoteComment;
 
-use vmux_job::blocking::CancelToken;
+use vmux_job::worker::CancelToken;
 
 use super::cli::GitHubCli;
 

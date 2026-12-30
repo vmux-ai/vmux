@@ -2,7 +2,7 @@
 
 Async WAL SQLite, versioned transactional migrations, and FTS5 full-text search for pure Data-Oriented Bevy ECS.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Each database is an ECS entity carrying `Location` (`File` or `Memory`) and `State`; migrations, SQL execution, queries, FTS5 searches, and graceful shutdown WAL checkpoints run asynchronously on `vmux_ecs::IoTask` without blocking the frame loop.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Each database is an ECS entity carrying `Location` (`File` or `Memory`) and `State`; migrations, SQL execution, queries, FTS5 searches, and graceful shutdown WAL checkpoints run asynchronously on `vmux_ecs::AsyncIoTask` without blocking the frame loop.
 
 ## Quickstart
 
@@ -50,7 +50,7 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 ## Core ECS Surface
 
-- **Plugin**: `DbPlugin` (registers `ShutdownPlugin` and `IoTaskPlugin` pipelines).
+- **Plugin**: `DbPlugin` (registers `ShutdownPlugin` and `AsyncIoTaskPlugin` pipelines).
 - **System sets**: `DbSet::{Prepare, Admit, Dispatch, Collect}`.
 - **Components**: `Location` (`File(PathBuf)` / `Memory(String)`), `State`, `Operation`, `Outcome`.
 - **Request messages**: `MigrateRequest`, `ExecuteRequest`, `QueryRequest`, `FtsSearchRequest`.

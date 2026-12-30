@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_http::Method;
-use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
+use vmux_job::{JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskRunning, WorkerTaskSpawned};
 
 use crate::feature_flags::administration;
 use vmux_flag::flag::LegacyBoolean;
@@ -41,11 +41,11 @@ fn submit_save(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -60,7 +60,7 @@ fn submit_save(
         }
         let client = job.0.clone();
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -152,11 +152,11 @@ fn submit_review(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -171,7 +171,7 @@ fn submit_review(
         }
         let client = job.0.clone();
         let mut request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -216,11 +216,11 @@ fn submit_publish(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -235,7 +235,7 @@ fn submit_publish(
         }
         let client = job.0.clone();
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -277,11 +277,11 @@ fn submit_discard(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -296,7 +296,7 @@ fn submit_discard(
         }
         let client = job.0.clone();
         let mut request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -372,11 +372,11 @@ fn submit_rollback(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<WorkerTaskRunning<SnapshotOutcome>>,
             Without<SnapshotOutcome>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -391,7 +391,7 @@ fn submit_rollback(
         }
         let client = job.0.clone();
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

@@ -14,9 +14,9 @@ body_key: fw-arch-body
 | --- | --- | --- |
 | Entity | Stable identity for a pane, document, session, or async operation | Record ID / tree node |
 | Component | Pure canonical domain data attached to an entity | Normalized store slice |
-| Resource | Truly global runtime facts (`Clock`, `Settings`, `TokioRuntime`) | App-level context |
+| Resource | Truly global runtime facts (`Clock`, `Settings`, `AsyncRuntime`) | App-level context |
 | System / Observer | Private Bevy `fn` owning transitions, queues, and retries | Reducer / command handler |
 | Message / EntityEvent | Typed domain intent or lifecycle notification across plugins | Dispatched action |
 | #[ui_state] | Read-only `rkyv` snapshot or delta patch projected Host → UI | Selector / view props |
 | #[ui_event] | Permission-gated user intent sent UI → Host | Mutation callback |
-| Thin Handle Resource | Plain `Resource` / `Component` wrapping an OS or library handle mutated by private systems (`IoTask` / `TokioTask` / `ChannelSender` + `Waker`) | External client / ref |
+| Thin Handle Resource | Plain `Resource` / `Component` wrapping an OS or library handle mutated by private systems (`AsyncIoTask` / `AsyncTaskHandle` / `ChannelSender` + `Waker`) | External client / ref |

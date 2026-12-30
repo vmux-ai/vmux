@@ -61,11 +61,11 @@ pub use vmux_ecs::channel::wire as api;
 #[cfg(feature = "server")]
 use vmux_ecs::channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 #[cfg(feature = "server")]
-use vmux_ecs::{
-    Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet, TokioTask,
-};
+pub use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin};
 #[cfg(feature = "server")]
-pub use vmux_ecs::{TokioRuntime, TokioRuntimePlugin};
+use vmux_ecs::{
+    AsyncTaskHandle, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet,
+};
 
 #[cfg(feature = "server")]
 pub mod cache;
@@ -260,7 +260,7 @@ impl fmt::Display for HttpServerError {
 #[cfg(feature = "server")]
 #[derive(Component)]
 pub(crate) struct ServerRuntime {
-    pub(crate) accept_task: Option<TokioTask>,
+    pub(crate) accept_task: Option<AsyncTaskHandle>,
     pub(crate) shutdown: watch::Sender<bool>,
     pub(crate) active_connections: Arc<AtomicUsize>,
     pub(crate) drain_waker: Arc<Mutex<Option<Waker>>>,

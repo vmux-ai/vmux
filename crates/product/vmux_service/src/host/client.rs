@@ -77,7 +77,7 @@ pub(super) struct ServiceHandle {
     pub(super) cmd_tx: mpsc::UnboundedSender<ClientMessage>,
     msg_rx: Mutex<mpsc::UnboundedReceiver<ServiceMessage>>,
     notifier: ServiceNotifier,
-    _runtime: vmux_ecs::TokioRuntime,
+    _runtime: vmux_ecs::AsyncRuntime,
 }
 
 pub(super) type ServiceWake = Waker;
@@ -209,7 +209,7 @@ impl From<Option<ServiceWake>> for ConnectedServiceHandle {
             return Self(None);
         }
 
-        let runtime = vmux_ecs::TokioRuntime::new();
+        let runtime = vmux_ecs::AsyncRuntime::new();
         let handle = &runtime.handle;
 
         let socket = ServicePaths::current().socket();
@@ -286,7 +286,7 @@ impl ServiceHandle {
             cmd_tx,
             msg_rx: Mutex::new(msg_rx),
             notifier: ServiceNotifier::disconnected(),
-            _runtime: vmux_ecs::TokioRuntime::new(),
+            _runtime: vmux_ecs::AsyncRuntime::new(),
         }
     }
 }

@@ -410,7 +410,7 @@ fn closing_the_last_history_view_cancels_its_pending_page() {
             fixture
                 .app
                 .world()
-                .resource::<BlockingRuntime>()
+                .resource::<WorkerRuntime>()
                 .spawn_long(None, move || {
                     started_tx.send(()).unwrap();
                     let _ = release_rx.recv_timeout(Duration::from_secs(5));
@@ -467,7 +467,7 @@ struct FailedReadFixture {
     session: Entity,
     _directory: tempfile::TempDir,
     release: Vec<mpsc::SyncSender<()>>,
-    _blockers: Vec<BlockingTask<()>>,
+    _blockers: Vec<WorkerTask<()>>,
 }
 
 impl FailedReadFixture {
@@ -488,7 +488,7 @@ impl FailedReadFixture {
             body.push_str("{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"new message after cached history\"}]}}\n");
             fs::write(&rollout, body).unwrap();
         }
-        let workers = BlockingRuntime::default();
+        let workers = WorkerRuntime::default();
         let mut release = Vec::new();
         let mut blockers = Vec::new();
         for _ in 0..2 {

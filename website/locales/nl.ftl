@@ -587,7 +587,7 @@ fw-ecs-layer-data-body = Een Entity is alleen een ID (tabblad, notitie of taak);
 fw-ecs-layer-systems-title = 2. Gedrag: Systems & Observers
 fw-ecs-layer-systems-body = Kleine, gewone Rust-functies die staat opvragen en in voorspelbare volgorde (`SystemSet`) bijwerken — al het gedrag leeft hier, nooit in datastructs.
 fw-ecs-layer-driver-title = 3. Dunne handle-Resources & Async I/O
-fw-ecs-layer-driver-body = Bewaar externe OS- of third-party handles in dunne `Resource`- / `Component`-types die door private systems worden gemuteerd; start async of blokkerende I/O direct met `IoTask` / `TokioTask` / `JobPlugin` en stuur externe callbacks door via `ChannelSender` + `Waker`.
+fw-ecs-layer-driver-body = Bewaar externe OS- of third-party handles in dunne `Resource`- / `Component`-types die door private systems worden gemuteerd; start async of blokkerende I/O direct met `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` en stuur externe callbacks door via `ChannelSender` + `Waker`.
 fw-ipc-state-title = `#[ui_state]` snapshots & patches
 fw-ipc-state-body = Markeer een Rust-struct met `#[ui_state]`. Bij wijzigingen stuurt Vmux automatisch alleen het verschil naar de UI en synchroniseert opnieuw bij herladen.
 fw-ipc-event-title = `#[ui_event]` getypeerde gebruikersintentie
@@ -703,7 +703,7 @@ fw-host-portable-body = Plugins en UI-schermen blijven identiek of de Host nu lo
 fw-host-transport-title = Getypt en versleuteld transport
 fw-host-transport-body = Lokale IPC op dezelfde machine of versleutelde QUIC en WebSocket op afstand met hetzelfde contract.
 fw-ecs-rule-title = Waarom staat en gedrag scheiden?
-fw-ecs-rule-body = Entity + Component = state; System = gedrag. `Component`, `Resource`, `Message` en `Event` bevatten alleen data of een dunne externe handle—geen eigen `impl`-methoden en geen aparte driver-laag. Systems beheren transities, muteren handles en starten `IoTask` / `TokioTask` direct; synchrone helpers staan in `#[derive(SystemParam)]`.
+fw-ecs-rule-body = Entity + Component = state; System = gedrag. `Component`, `Resource`, `Message` en `Event` bevatten alleen data of een dunne externe handle—geen eigen `impl`-methoden en geen aparte driver-laag. Systems beheren transities, muteren handles en starten `AsyncIoTask` / `AsyncTaskHandle` direct; synchrone helpers staan in `#[derive(SystemParam)]`.
 fw-state-rule-title = Reactieve runtime & UI-componentregel
 fw-state-rule-body = Hosts ontwaken reactief (nooit `UpdateMode::Continuous`) en lezen tijd uit `Clock` zodat `Clock::fake()` tests deterministisch houdt. Elke Dioxus-helper die `Element` teruggeeft is een PascalCase-`#[component]` met owned props.
 fw-review-title = Code-review-spiekbriefje
@@ -714,7 +714,7 @@ fw-review-r1-expect = Pure `Component` / `Resource` / `Message`-structs; convers
 fw-review-r1-avoid = Inherente `impl`-methoden of ingebedde registries op ECS-datatypes
 fw-review-r2-expect = Private `fn`-systemen geordend via `.chain()` op een fase-`SystemSet` + `#[derive(SystemParam)]`
 fw-review-r2-avoid = Geëxporteerde `pub fn`-systemen of lange `.chain()`-tuples
-fw-review-r3-expect = Externe handles bewaren in dunne `Resource`/`Component`-types die private systems muteren; `IoTask` / `TokioTask` / `JobPlugin` direct starten en externe callbacks via `ChannelSender` + `Waker` routeren
+fw-review-r3-expect = Externe handles bewaren in dunne `Resource`/`Component`-types die private systems muteren; `AsyncIoTask` / `AsyncTaskHandle` / `JobPlugin` direct starten en externe callbacks via `ChannelSender` + `Waker` routeren
 fw-review-r3-avoid = Gewone Rust-aanroepen inpassen in driver-structs, stateful drivers of onbeheerde `std::thread::spawn`
 fw-review-r4-expect = Eenrichtings-`#[ui_state]`, machtigingsgebonden `#[ui_event]`, geversioneerde effecten
 fw-review-r4-avoid = Directe hostmutatie vanuit UI of losse `fn() -> Element`-helpers

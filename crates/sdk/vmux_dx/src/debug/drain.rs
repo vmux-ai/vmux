@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::blocking::{BlockingRuntime, Lane};
+use vmux_job::worker::{Lane, WorkerRuntime};
 
 use super::jobs::{
     AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingReap, PendingValue,
@@ -157,7 +157,7 @@ fn receive_cleanups(cleanup: Single<&CleanupQueue>, mut commands: Commands) {
 }
 
 fn reap(
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Res<JobWake>,
     pending: Query<(Entity, &PendingReap), Without<Reaping>>,
     mut commands: Commands,

@@ -20,8 +20,8 @@ use tokio::net::{TcpListener as TokioTcpListener, TcpStream};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 use vmux_ecs::channel::{ChannelWake, SpawnQueue, SpawnSender};
+use vmux_ecs::{AsyncRuntime, AsyncTaskHandle};
 use vmux_ecs::{ShutdownPhase, ShutdownState};
-use vmux_ecs::{TokioRuntime, TokioTask};
 
 use crate::{
     Call, HttpServerError, IncomingRequest, ReplyChannel, Request, Response, Runtime, Server,
@@ -31,7 +31,7 @@ use crate::{
 #[derive(SystemParam)]
 pub(crate) struct ServerLauncher<'w, 's> {
     default_runtime: Option<Res<'w, Runtime>>,
-    shared_runtime: Option<Res<'w, TokioRuntime>>,
+    shared_runtime: Option<Res<'w, AsyncRuntime>>,
     wake: Option<Res<'w, ChannelWake>>,
     shutdown: Option<Res<'w, ShutdownState>>,
     commands: Commands<'w, 's>,
@@ -105,7 +105,7 @@ impl ServerLauncher<'_, '_> {
             active_connections: Arc::clone(&active_connections),
             drain_waker: Arc::clone(&drain_waker),
         };
-        let accept_task = TokioTask::spawn(&handle, accept.into_future());
+        let accept_task = AsyncTaskHandle::spawn(&handle, accept.into_future());
         self.commands.entity(entity).insert((
             ServerBound(local_addr),
             receiver,

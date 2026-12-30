@@ -9,7 +9,7 @@ use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{Message, RemoteSession, RemoteStatus};
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnReceiver;
-use vmux_ecs::{CreatedAt, Order, TokioTask};
+use vmux_ecs::{AsyncTaskHandle, CreatedAt, Order};
 use vmux_ecs::{Shutdown, ShutdownComplete, ShutdownPending};
 
 use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
@@ -296,7 +296,10 @@ fn close(
     }
 }
 
-fn reap(sessions: Query<(Entity, &TokioTask), With<AcpSessionClosing>>, mut commands: Commands) {
+fn reap(
+    sessions: Query<(Entity, &AsyncTaskHandle), With<AcpSessionClosing>>,
+    mut commands: Commands,
+) {
     for (entity, task) in &sessions {
         if task.is_finished() {
             commands.entity(entity).despawn();
@@ -331,7 +334,7 @@ fn begin_shutdown(
 
 fn shutdown(
     runtime: Single<&AcpSessionRuntime>,
-    mut tasks: Query<(Entity, &mut TokioTask), With<AcpSessionShared>>,
+    mut tasks: Query<(Entity, &mut AsyncTaskHandle), With<AcpSessionShared>>,
     mut commands: Commands,
 ) {
     runtime.0.block_on(async {

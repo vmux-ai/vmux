@@ -12,9 +12,7 @@ use url::{Host, Origin, Url};
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
-use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
-};
+use vmux_job::{CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_path::EnvText;
 use zeroize::Zeroizing;
 
@@ -35,8 +33,8 @@ impl Plugin for ArtifactHttpPlugin {
         }
         app.insert_resource(RegisteredArtifactHttp)
             .add_plugins((
-                BlockingTaskPlugin::<GetOutcome>::default(),
-                BlockingTaskPlugin::<LoopbackGetOutcome>::default(),
+                WorkerTaskPlugin::<GetOutcome>::default(),
+                WorkerTaskPlugin::<LoopbackGetOutcome>::default(),
             ))
             .add_systems(
                 Update,
@@ -235,7 +233,7 @@ impl TryFrom<&Get> for ClientRequest {
 
 fn submit_get(
     pending: Query<PendingJobData<Get>, PendingJobFilter<GetOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -252,7 +250,7 @@ fn submit_get(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -342,7 +340,7 @@ impl TryFrom<&LoopbackGet> for Url {
 
 fn submit_loopback_get(
     pending: Query<PendingJobData<LoopbackGet>, PendingJobFilter<LoopbackGetOutcome>>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -359,7 +357,7 @@ fn submit_loopback_get(
             continue;
         }
         let job = item.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

@@ -183,7 +183,7 @@ done
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::OperationPlugin,
-            vmux_ecs::TokioRuntimePlugin::default(),
+            vmux_ecs::AsyncRuntimePlugin::default(),
             session::AttachmentSessionPlugin,
         ))
         .add_systems(

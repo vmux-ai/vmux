@@ -12,8 +12,7 @@ use serde::de::DeserializeOwned;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_path::{
     AtomicFile, BoundedFile, DirectoryTreeCreated, EntryRenamed, FileCodecError, FileLock,
@@ -161,7 +160,7 @@ pub(super) struct PreferenceIoPlugin;
 
 impl Plugin for PreferenceIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<PreferenceIoOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<PreferenceIoOutcome>::default())
             .add_systems(Update, submit_preference_io.in_set(JobSet::Submit));
     }
 }
@@ -179,10 +178,10 @@ fn submit_preference_io(
         (Entity, &PendingPreferenceIo, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<PreferenceIoOutcome>>,
+            Without<WorkerTaskRunning<PreferenceIoOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -191,7 +190,7 @@ fn submit_preference_io(
             continue;
         }
         let job = request.job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

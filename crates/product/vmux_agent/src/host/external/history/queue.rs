@@ -6,7 +6,7 @@ use vmux_contract::session::{
     ProviderKind, ProviderSessionId, RunState, Session, SessionDuplicate, SessionId, Transcripts,
 };
 use vmux_ecs::{CreatedAt, EntityTarget, Loading};
-use vmux_job::{BlockingRuntime, BlockingTaskAttempt, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskAttempt};
 
 use super::{ConversationReadJob, HistoryPhase};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -86,7 +86,7 @@ fn initial(
     >,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -122,7 +122,7 @@ fn initial(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if BlockingTaskAttempt::try_from((
+        if WorkerTaskAttempt::try_from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -183,7 +183,7 @@ fn failed(
     native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -222,7 +222,7 @@ fn failed(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if BlockingTaskAttempt::try_from((
+        if WorkerTaskAttempt::try_from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -285,7 +285,7 @@ fn refreshes(
     native: Option<Single<&NativeReaders>>,
     env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -313,7 +313,7 @@ fn refreshes(
             continue;
         };
         let operation = commands.spawn_empty().id();
-        if BlockingTaskAttempt::try_from((
+        if WorkerTaskAttempt::try_from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

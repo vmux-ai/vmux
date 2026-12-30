@@ -13,17 +13,17 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
 
-pub struct IoTaskPlugin<T: Component, E: Send + Sync + 'static = String>(
+pub struct AsyncIoTaskPlugin<T: Component, E: Send + Sync + 'static = String>(
     PhantomData<fn() -> (T, E)>,
 );
 
-impl<T: Component, E: Send + Sync + 'static> Default for IoTaskPlugin<T, E> {
+impl<T: Component, E: Send + Sync + 'static> Default for AsyncIoTaskPlugin<T, E> {
     fn default() -> Self {
         Self(PhantomData)
     }
 }
 
-impl<T, E> Plugin for IoTaskPlugin<T, E>
+impl<T, E> Plugin for AsyncIoTaskPlugin<T, E>
 where
     T: Component,
     E: Send + Sync + 'static,
@@ -36,8 +36,8 @@ where
             .add_systems(
                 Update,
                 poll::<T, E>
-                    .in_set(IoTaskSet::of::<T, E>())
-                    .in_set(IoTaskSet::all()),
+                    .in_set(AsyncIoTaskSet::of::<T, E>())
+                    .in_set(AsyncIoTaskSet::all()),
             );
     }
 
@@ -47,9 +47,9 @@ where
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct IoTaskSet(TypeId);
+pub struct AsyncIoTaskSet(TypeId);
 
-impl IoTaskSet {
+impl AsyncIoTaskSet {
     pub fn all() -> Self {
         Self(TypeId::of::<Self>())
     }
@@ -67,11 +67,11 @@ pub struct TaskWake(pub Waker);
 
 #[derive(Component)]
 #[component(on_insert = prepare::<T, E>)]
-pub struct IoTask<T: Component, E: Send + Sync + 'static = String> {
+pub struct AsyncIoTask<T: Component, E: Send + Sync + 'static = String> {
     task: Option<Task<Result<T, E>>>,
 }
 
-impl<T: Component, E: Send + Sync + 'static> IoTask<T, E> {
+impl<T: Component, E: Send + Sync + 'static> AsyncIoTask<T, E> {
     pub fn new(task: Task<Result<T, E>>) -> Self {
         Self { task: Some(task) }
     }
@@ -174,12 +174,12 @@ impl<T: Component, E: Send + Sync + 'static> Command for Finish<T, E> {
             return;
         };
         if entity
-            .get::<IoTask<T, E>>()
+            .get::<AsyncIoTask<T, E>>()
             .is_none_or(|pending| pending.task.is_some())
         {
             return;
         }
-        entity.remove::<IoTask<T, E>>();
+        entity.remove::<AsyncIoTask<T, E>>();
         match self.outcome {
             Ok(value) => {
                 entity.insert(value);
@@ -202,7 +202,7 @@ fn prepare<T: Component, E: Send + Sync + 'static>(mut world: DeferredWorld, con
 }
 
 fn poll<T: Component, E: Send + Sync + 'static>(
-    mut tasks: Populated<(Entity, &mut IoTask<T, E>)>,
+    mut tasks: Populated<(Entity, &mut AsyncIoTask<T, E>)>,
     wake: Option<Res<TaskWake>>,
     mut commands: Commands,
 ) {
@@ -272,10 +272,10 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                IoTaskPlugin::<Loaded>::default(),
-                IoTaskPlugin::<Secondary>::default(),
-                IoTaskPlugin::<Loaded>::default(),
-                IoTaskPlugin::<Loaded>::default(),
+                AsyncIoTaskPlugin::<Loaded>::default(),
+                AsyncIoTaskPlugin::<Secondary>::default(),
+                AsyncIoTaskPlugin::<Loaded>::default(),
+                AsyncIoTaskPlugin::<Loaded>::default(),
             ));
             Self {
                 app,
@@ -302,13 +302,19 @@ mod tests {
         let entity = fixture
             .app
             .world_mut()
-            .spawn(IoTask::new(
+            .spawn(AsyncIoTask::new(
                 fixture.pool.spawn(async { Ok::<_, String>(Loaded(7)) }),
             ))
             .id();
         fixture.wait_until(|world| world.get::<Loaded>(entity).is_some());
         assert_eq!(fixture.app.world().get::<Loaded>(entity), Some(&Loaded(7)));
-        assert!(fixture.app.world().get::<IoTask<Loaded>>(entity).is_none());
+        assert!(
+            fixture
+                .app
+                .world()
+                .get::<AsyncIoTask<Loaded>>(entity)
+                .is_none()
+        );
         assert!(
             fixture
                 .app
@@ -324,7 +330,7 @@ mod tests {
         let entity = fixture
             .app
             .world_mut()
-            .spawn(IoTask::new(
+            .spawn(AsyncIoTask::new(
                 fixture
                     .pool
                     .spawn(async { Err::<Loaded, String>("boom".into()) }),
@@ -344,11 +350,11 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(IoTask::new(fixture.pool.spawn::<Result<Loaded, String>>(
-                async {
+            .insert(AsyncIoTask::new(
+                fixture.pool.spawn::<Result<Loaded, String>>(async {
                     panic!("worker panic");
-                },
-            )));
+                }),
+            ));
         assert!(
             fixture
                 .app
@@ -370,7 +376,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(IoTask::new(
+            .insert(AsyncIoTask::new(
                 fixture.pool.spawn(async { Ok::<_, String>(Loaded(9)) }),
             ));
         assert!(
@@ -402,7 +408,7 @@ mod tests {
         let entity = fixture
             .app
             .world_mut()
-            .spawn(IoTask::new(fixture.pool.spawn(async move {
+            .spawn(AsyncIoTask::new(fixture.pool.spawn(async move {
                 release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
                 Ok::<_, String>(Loaded(4))
             })))
@@ -428,7 +434,7 @@ mod tests {
             started_tx.send(()).unwrap();
             future::pending::<Result<Loaded, String>>().await
         });
-        let entity = fixture.app.world_mut().spawn(IoTask::new(first)).id();
+        let entity = fixture.app.world_mut().spawn(AsyncIoTask::new(first)).id();
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
         let (second_started_tx, second_started_rx) = mpsc::sync_channel(1);
@@ -442,7 +448,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(entity)
-            .insert(IoTask::new(second));
+            .insert(AsyncIoTask::new(second));
         dropped_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         second_started_rx
             .recv_timeout(Duration::from_secs(2))
@@ -460,14 +466,14 @@ mod tests {
         let first = fixture
             .app
             .world_mut()
-            .spawn(IoTask::new(
+            .spawn(AsyncIoTask::new(
                 fixture.pool.spawn(async { Ok::<_, String>(Loaded(11)) }),
             ))
             .id();
         let second = fixture
             .app
             .world_mut()
-            .spawn(IoTask::new(
+            .spawn(AsyncIoTask::new(
                 fixture.pool.spawn(async { Ok::<_, String>(Secondary(22)) }),
             ))
             .id();

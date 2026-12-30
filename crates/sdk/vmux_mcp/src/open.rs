@@ -10,8 +10,8 @@ use vmux_ecs::{
     OperationTarget, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
 };
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::presentation::State;
@@ -25,7 +25,7 @@ pub(crate) struct ToolOpenPlugin;
 
 impl Plugin for ToolOpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<CreateEmptyFileOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<CreateEmptyFileOutcome>::default())
             .add_observer(accept)
             .add_systems(Update, cancel.in_set(vmux_tool::ToolOperationCancelSet))
             .add_systems(Update, submit_create_empty_file.in_set(JobSet::Submit))
@@ -134,7 +134,7 @@ fn finish(
         &Work,
         &OperationState,
         Option<&CreateEmptyFileOutcome>,
-        Option<&BlockingTaskFailed<CreateEmptyFileOutcome>>,
+        Option<&WorkerTaskFailed<CreateEmptyFileOutcome>>,
         Has<CreateEmptyFile>,
     )>,
     captures: Query<&OperationTarget, With<vmux_job::Capture>>,
@@ -196,10 +196,10 @@ fn submit_create_empty_file(
         ),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<CreateEmptyFileOutcome>>,
+            Without<WorkerTaskRunning<CreateEmptyFileOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -212,7 +212,7 @@ fn submit_create_empty_file(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

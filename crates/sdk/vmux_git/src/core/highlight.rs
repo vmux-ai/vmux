@@ -12,7 +12,7 @@ use syntect::highlighting::{
 use syntect::parsing::{ParseState, ScopeStack};
 #[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
-use vmux_job::blocking::CancelToken;
+use vmux_job::worker::CancelToken;
 #[cfg(feature = "syntaxes")]
 use vmux_syntax::{CachedTheme, GrammarPack, ResolvedGrammar};
 

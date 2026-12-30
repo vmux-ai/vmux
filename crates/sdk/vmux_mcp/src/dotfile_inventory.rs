@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
 use vmux_tool::observation::{
@@ -134,13 +134,13 @@ fn packages(
             &Paths,
             &OperationState,
             Option<&ReadDirectoryOutcome>,
-            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+            Option<&WorkerTaskFailed<ReadDirectoryOutcome>>,
         ),
         (
             With<Listing>,
             Or<(
                 With<ReadDirectoryOutcome>,
-                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+                With<WorkerTaskFailed<ReadDirectoryOutcome>>,
             )>,
         ),
     >,
@@ -154,7 +154,7 @@ fn packages(
         commands.entity(entity).remove::<(
             Listing,
             ReadDirectoryOutcome,
-            BlockingTaskFailed<ReadDirectoryOutcome>,
+            WorkerTaskFailed<ReadDirectoryOutcome>,
         )>();
         let entries = match (outcome, failed) {
             (Some(ReadDirectoryOutcome(Ok(entries))), _) => entries,
@@ -247,13 +247,13 @@ fn directories(
             &EntityTarget<Observation>,
             &OperationState,
             Option<&ReadDirectoryOutcome>,
-            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+            Option<&WorkerTaskFailed<ReadDirectoryOutcome>>,
         ),
         (
             Without<DirectoryDone>,
             Or<(
                 With<ReadDirectoryOutcome>,
-                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+                With<WorkerTaskFailed<ReadDirectoryOutcome>>,
             )>,
         ),
     >,
@@ -267,10 +267,7 @@ fn directories(
         }
         commands
             .entity(entity)
-            .remove::<(
-                ReadDirectoryOutcome,
-                BlockingTaskFailed<ReadDirectoryOutcome>,
-            )>()
+            .remove::<(ReadDirectoryOutcome, WorkerTaskFailed<ReadDirectoryOutcome>)>()
             .insert((DirectoryDone, OperationState::Succeeded));
         let Ok((root, mut count)) = packages.get_mut(directory.package) else {
             continue;
@@ -355,13 +352,13 @@ fn links(
             Entity,
             &OperationState,
             Option<&InspectLinkOutcome>,
-            Option<&BlockingTaskFailed<InspectLinkOutcome>>,
+            Option<&WorkerTaskFailed<InspectLinkOutcome>>,
         ),
         (
             With<Link>,
             Or<(
                 With<InspectLinkOutcome>,
-                With<BlockingTaskFailed<InspectLinkOutcome>>,
+                With<WorkerTaskFailed<InspectLinkOutcome>>,
             )>,
         ),
     >,
@@ -384,7 +381,7 @@ fn links(
         };
         commands
             .entity(entity)
-            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>()
+            .remove::<(InspectLinkOutcome, WorkerTaskFailed<InspectLinkOutcome>)>()
             .insert((ObservedStatus(status), OperationState::Succeeded));
     }
 }

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 use agent_client_protocol::schema::v1::EnvVariable;
-use tokio::runtime::{Builder, Runtime as TokioRuntime};
+use tokio::runtime::{Builder, Runtime as AsyncRuntime};
 use tokio::time;
 use vmux_api::json::JsonValue;
 
@@ -21,7 +21,7 @@ use crate::platform::seatbelt::SeatbeltProfile;
 
 struct ProcessHarness {
     runtime: Runtime,
-    rt: TokioRuntime,
+    rt: AsyncRuntime,
     stop: Option<std_mpsc::Sender<()>>,
     thread: Option<thread::JoinHandle<()>>,
 }

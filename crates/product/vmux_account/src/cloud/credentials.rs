@@ -6,8 +6,8 @@ use ring::rand::{SecureRandom, SystemRandom};
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, CancelToken, JobSet, Lane,
+    CancelToken, JobSet, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin,
+    WorkerTaskRunning, WorkerTaskSpawned,
 };
 use zeroize::Zeroizing;
 
@@ -26,8 +26,8 @@ impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
         if SUPPORTS_SECURE_CREDENTIALS {
             app.add_plugins((
-                BlockingTaskPlugin::<ReadKeyOutcome>::default(),
-                BlockingTaskPlugin::<ReadStoredKeyOutcome>::default(),
+                WorkerTaskPlugin::<ReadKeyOutcome>::default(),
+                WorkerTaskPlugin::<ReadStoredKeyOutcome>::default(),
             ))
             .add_systems(Update, offer.in_set(Set::Publish))
             .add_systems(
@@ -80,10 +80,10 @@ fn submit_read_stored_key(
         (Entity, &ReadStoredKey, Option<&ChildOf>, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ReadStoredKeyOutcome>>,
+            Without<WorkerTaskRunning<ReadStoredKeyOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -94,7 +94,7 @@ fn submit_read_stored_key(
         }
         let data = job.data.clone();
         let scope = job.scope.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -170,13 +170,13 @@ fn receive_stored(
         (
             Entity,
             Option<&mut ReadStoredKeyOutcome>,
-            Option<&BlockingTaskFailed<ReadStoredKeyOutcome>>,
+            Option<&WorkerTaskFailed<ReadStoredKeyOutcome>>,
             &ReadStoredKeyOwner,
             Option<&ChildOf>,
         ),
         Or<(
             With<ReadStoredKeyOutcome>,
-            With<BlockingTaskFailed<ReadStoredKeyOutcome>>,
+            With<WorkerTaskFailed<ReadStoredKeyOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -184,7 +184,7 @@ fn receive_stored(
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             ReadStoredKeyOutcome,
-            BlockingTaskFailed<ReadStoredKeyOutcome>,
+            WorkerTaskFailed<ReadStoredKeyOutcome>,
             ReadStoredKeyOwner,
             ReadStoredKey,
         )>();
@@ -208,12 +208,9 @@ fn receive_stored(
 fn submit_read_key(
     pending: Populated<
         (Entity, &ReadKey, Option<&ChildOf>, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ReadKeyOutcome>>,
-        ),
+        (With<Operation>, Without<WorkerTaskRunning<ReadKeyOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -224,7 +221,7 @@ fn submit_read_key(
         }
         let data = job.data.clone();
         let scope = job.scope.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -298,21 +295,18 @@ fn receive(
         (
             Entity,
             Option<&mut ReadKeyOutcome>,
-            Option<&BlockingTaskFailed<ReadKeyOutcome>>,
+            Option<&WorkerTaskFailed<ReadKeyOutcome>>,
             &ReadKeyOwner,
             Option<&ChildOf>,
         ),
-        Or<(
-            With<ReadKeyOutcome>,
-            With<BlockingTaskFailed<ReadKeyOutcome>>,
-        )>,
+        Or<(With<ReadKeyOutcome>, With<WorkerTaskFailed<ReadKeyOutcome>>)>,
     >,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, owner, parent) in &mut ready {
         commands.entity(entity).remove::<(
             ReadKeyOutcome,
-            BlockingTaskFailed<ReadKeyOutcome>,
+            WorkerTaskFailed<ReadKeyOutcome>,
             ReadKeyOwner,
             ReadKey,
         )>();

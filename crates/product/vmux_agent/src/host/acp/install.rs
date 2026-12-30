@@ -6,7 +6,7 @@ use crate::platform::CredentialRead;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
 use vmux_contract::session::{AgentId, Preparation, PreparationPhase, SessionId};
-use vmux_job::blocking::SpawnError;
+use vmux_job::worker::SpawnError;
 use vmux_os::installer::store::PackageStore;
 use vmux_profile::ActiveProfileQuery;
 
@@ -162,7 +162,7 @@ fn environment(
         ),
         Without<Retiring>,
     >,
-    workers: Res<vmux_job::BlockingRuntime>,
+    workers: Res<vmux_job::WorkerRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

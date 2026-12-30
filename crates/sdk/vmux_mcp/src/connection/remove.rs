@@ -5,7 +5,9 @@ use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use vmux_ecs::{Active, EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
+use vmux_ecs::{
+    Active, AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, EntityTarget, OperationCompleted,
+};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
 use vmux_tool::Store;
@@ -19,17 +21,17 @@ pub(super) struct RemovePlugin;
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<StoreLease>::default(),
-            IoTaskPlugin::<CredentialLease>::default(),
-            IoTaskPlugin::<Credential>::default(),
-            IoTaskPlugin::<CredentialRemoved>::default(),
-            IoTaskPlugin::<CredentialRestored>::default(),
-            IoTaskPlugin::<McpConfigLoaded>::default(),
-            IoTaskPlugin::<McpConfigWritten>::default(),
+            AsyncIoTaskPlugin::<StoreLease>::default(),
+            AsyncIoTaskPlugin::<CredentialLease>::default(),
+            AsyncIoTaskPlugin::<Credential>::default(),
+            AsyncIoTaskPlugin::<CredentialRemoved>::default(),
+            AsyncIoTaskPlugin::<CredentialRestored>::default(),
+            AsyncIoTaskPlugin::<McpConfigLoaded>::default(),
+            AsyncIoTaskPlugin::<McpConfigWritten>::default(),
             acquire::AcquirePlugin,
             apply::ApplyPlugin,
         ))
-        .configure_sets(Update, IoTaskSet::all().before(RemoveSet))
+        .configure_sets(Update, AsyncIoTaskSet::all().before(RemoveSet))
         .configure_sets(
             Update,
             (Stage::Acquire, Stage::Commit).chain().in_set(RemoveSet),
@@ -63,13 +65,13 @@ enum Phase {
 #[derive(QueryFilter)]
 pub(super) struct ActiveIdle {
     _active: With<Active>,
-    _store_lease: Without<IoTask<StoreLease>>,
-    _cred_lease: Without<IoTask<CredentialLease>>,
-    _cred: Without<IoTask<Credential>>,
-    _cred_removed: Without<IoTask<CredentialRemoved>>,
-    _cred_restored: Without<IoTask<CredentialRestored>>,
-    _config_loaded: Without<IoTask<McpConfigLoaded>>,
-    _config_written: Without<IoTask<McpConfigWritten>>,
+    _store_lease: Without<AsyncIoTask<StoreLease>>,
+    _cred_lease: Without<AsyncIoTask<CredentialLease>>,
+    _cred: Without<AsyncIoTask<Credential>>,
+    _cred_removed: Without<AsyncIoTask<CredentialRemoved>>,
+    _cred_restored: Without<AsyncIoTask<CredentialRestored>>,
+    _config_loaded: Without<AsyncIoTask<McpConfigLoaded>>,
+    _config_written: Without<AsyncIoTask<McpConfigWritten>>,
 }
 #[derive(Component)]
 struct Failure(String);

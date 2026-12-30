@@ -10,7 +10,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use ron::ser;
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::blocking::{BlockingRuntime, BlockingTask, Lane, SpawnError};
+use vmux_job::worker::{Lane, SpawnError, WorkerRuntime, WorkerTask};
 
 use crate::host::fold_preferences::{
     FileId, FoldSet, LoadCompleted, LoadRequest, Root, SaveCompleted, SaveRequest, Scope, Snapshot,
@@ -24,7 +24,7 @@ pub(crate) struct FilesystemPlugin;
 
 impl Plugin for FilesystemPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<BlockingRuntime>()
+        app.init_resource::<WorkerRuntime>()
             .add_systems(Update, (loaded, saved).before(FoldSet::Restore))
             .add_systems(
                 Update,
@@ -72,10 +72,10 @@ struct Load(Ticket);
 struct Save(SaveRequest);
 
 #[derive(Component)]
-struct Loading(BlockingTask<Result<Snapshot, String>>);
+struct Loading(WorkerTask<Result<Snapshot, String>>);
 
 #[derive(Component)]
-struct Saving(BlockingTask<Result<(), String>>);
+struct Saving(WorkerTask<Result<(), String>>);
 
 fn queue_loads(
     mut reads: PopulatedMessageReader<LoadRequest>,
@@ -141,7 +141,7 @@ fn load(
     queued: Populated<(Entity, &FileId, &Load, &OperationState), Without<Loading>>,
     active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<FileWake>>,
     mut completed: MessageWriter<LoadCompleted>,
     mut commands: Commands,
@@ -204,7 +204,7 @@ fn save(
     queued: Populated<(Entity, &FileId, &Save, &OperationState), Without<Saving>>,
     active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<FileWake>>,
     mut completed: MessageWriter<SaveCompleted>,
     mut commands: Commands,

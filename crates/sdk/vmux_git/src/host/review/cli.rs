@@ -1,8 +1,8 @@
 use std::process::Command;
 use std::time::Duration;
 
-use vmux_job::blocking::CancelToken;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessError};
+use vmux_job::worker::CancelToken;
 
 pub(super) struct GitHubCli(pub(super) Vec<u8>);
 

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Active, IoTask, TaskError};
+use vmux_ecs::{Active, AsyncIoTask, TaskError};
 use vmux_time::{Clock, Deadline};
 
 use crate::{GcDeadline, Phase, Policy, QueryGcTimer, QueryRetryTimer, QuerySet, RetryAt};
@@ -52,7 +52,7 @@ fn resolve_values<
             With<K>,
             With<FetchPending<V>>,
             Changed<V>,
-            Without<IoTask<V, E>>,
+            Without<AsyncIoTask<V, E>>,
         ),
     >,
     clock: Res<Clock>,
@@ -85,7 +85,7 @@ fn resolve_errors<
             &FetchPending<V>,
             Has<V>,
         ),
-        (With<K>, Without<IoTask<V, E>>),
+        (With<K>, Without<AsyncIoTask<V, E>>),
     >,
     clock: Res<Clock>,
     mut commands: Commands,

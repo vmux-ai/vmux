@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::{BlockingTaskPlugin, JobSet};
+use vmux_job::{JobSet, WorkerTaskPlugin};
 
 pub use model::{
     AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
@@ -23,7 +23,7 @@ pub struct ShellPlugin;
 impl Plugin for ShellPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ShellTaskOutcome>::default(),
+            WorkerTaskPlugin::<ShellTaskOutcome>::default(),
             ShellPlatformPlugin,
             ShellDispatchPlugin,
         ))

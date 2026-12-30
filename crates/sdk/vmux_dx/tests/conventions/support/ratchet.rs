@@ -306,6 +306,55 @@ fn lookup_base_count_with_promotion(
     {
         return Some(count);
     }
+    for (new_key, old_key) in [
+        (
+            "crates/sdk/vmux_ecs/src/task/io.rs|AsyncIoTask",
+            "crates/sdk/vmux_ecs/src/task/io.rs|IoTask",
+        ),
+        (
+            "crates/sdk/vmux_ecs/src/task/io.rs|AsyncIoTaskSet",
+            "crates/sdk/vmux_ecs/src/task/io.rs|IoTaskSet",
+        ),
+        (
+            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|AsyncRuntime",
+            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|TokioRuntime",
+        ),
+        (
+            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|AsyncTaskHandle",
+            "crates/sdk/vmux_ecs/src/task/tokio_task.rs|TokioTaskHandle",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs|CancelToken",
+            "crates/sdk/vmux_job/src/blocking.rs|CancelToken",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs",
+            "crates/sdk/vmux_job/src/blocking.rs",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs|WorkerPool",
+            "crates/sdk/vmux_job/src/blocking.rs|BlockingPool",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs|WorkerPools",
+            "crates/sdk/vmux_job/src/blocking.rs|BlockingPools",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs|WorkerRuntime",
+            "crates/sdk/vmux_job/src/blocking.rs|BlockingRuntime",
+        ),
+        (
+            "crates/sdk/vmux_job/src/worker.rs|WorkerTask",
+            "crates/sdk/vmux_job/src/blocking.rs|BlockingTask",
+        ),
+    ] {
+        if rel == new_key
+            && !current.contains_key(old_key)
+            && let Some(&count) = base.get(old_key)
+        {
+            return Some(count);
+        }
+    }
     if rel == "vmux_manifest"
         && !current.contains_key("vmux_feature")
         && let Some(&count) = base.get("vmux_feature")

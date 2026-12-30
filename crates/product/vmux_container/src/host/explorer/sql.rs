@@ -8,8 +8,8 @@ use vmux_ecs::{
     UiStateWrite,
 };
 use vmux_job::{
-    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-    BlockingTaskSpawned, JobSet, JobWake, Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskFailed, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use crate::explorer::{
@@ -30,7 +30,7 @@ impl Plugin for SqlExplorerPlugin {
                 "SQL Explorer",
             )),
         )
-        .add_plugins(BlockingTaskPlugin::<SqlExplorerOutcome>::default())
+        .add_plugins(WorkerTaskPlugin::<SqlExplorerOutcome>::default())
         .add_plugins(UiStatePlugin::<SqlExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             SqlExplorerDraftRequest,
@@ -145,10 +145,10 @@ fn submit_tasks(
         (Entity, &PendingSqlExplorer, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SqlExplorerOutcome>>,
+            Without<WorkerTaskRunning<SqlExplorerOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -157,7 +157,7 @@ fn submit_tasks(
             continue;
         }
         let request = request.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -181,11 +181,11 @@ fn poll_tasks(
             Entity,
             &SqlExplorerTask,
             Option<&mut SqlExplorerOutcome>,
-            Option<&BlockingTaskFailed<SqlExplorerOutcome>>,
+            Option<&WorkerTaskFailed<SqlExplorerOutcome>>,
         ),
         Or<(
             With<SqlExplorerOutcome>,
-            With<BlockingTaskFailed<SqlExplorerOutcome>>,
+            With<WorkerTaskFailed<SqlExplorerOutcome>>,
         )>,
     >,
     mut states: Query<&mut SqlExplorerState>,

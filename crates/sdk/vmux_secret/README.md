@@ -2,7 +2,7 @@
 
 Cross-platform OS keychain storage and deterministic in-memory secret stores for pure Data-Oriented Bevy ECS.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Secret values zeroize on drop via `zeroize` and redact in `Debug` (`Value([REDACTED])`). Native keychain I/O (`Security.framework` on macOS, Secret Service on Linux, Win32 Credential Manager on Windows) runs asynchronously on `vmux_ecs::IoTask`, while `SecretPlugin::memory()` provides a deterministic store for tests and CI.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Secret values zeroize on drop via `zeroize` and redact in `Debug` (`Value([REDACTED])`). Native keychain I/O (`Security.framework` on macOS, Secret Service on Linux, Win32 Credential Manager on Windows) runs asynchronously on `vmux_ecs::AsyncIoTask`, while `SecretPlugin::memory()` provides a deterministic store for tests and CI.
 
 ## Quickstart
 

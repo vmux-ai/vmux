@@ -15,7 +15,7 @@ use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_i18n::{TranslationValue, translate, translate_with};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_manifest::command::{ContributedAgentModels, ContributedPage};
 use vmux_os::installer::http::{LoopbackGet, LoopbackGetOutcome};
 
@@ -268,7 +268,7 @@ fn schedule_probes(
 }
 
 type ProbeOut = LoopbackGetOutcome;
-type ProbeFailed = BlockingTaskFailed<ProbeOut>;
+type ProbeFailed = WorkerTaskFailed<ProbeOut>;
 type ProbeRow = (
     Entity,
     &'static OperationTarget,

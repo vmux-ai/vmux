@@ -17,7 +17,7 @@ use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision, Serv
 use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnSender;
-use vmux_ecs::{CreatedAt, ProcessId, TokioTask};
+use vmux_ecs::{AsyncTaskHandle, CreatedAt, ProcessId};
 use vmux_process::Runtime;
 
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
@@ -255,7 +255,7 @@ fn retire_stale(
     sessions: Query<(
         Entity,
         &SessionId,
-        &TokioTask,
+        &AsyncTaskHandle,
         Option<&AcpStartupFailed>,
         Option<&AcpCloseInput>,
     )>,
@@ -372,7 +372,7 @@ fn spawn(
                 },
                 AcpSessionAgent(request.agent_id.clone()),
                 CreatedAt::now(),
-                TokioTask::new(task),
+                AsyncTaskHandle::from(task),
             ));
             session_ids.insert(request.sid.clone());
         }

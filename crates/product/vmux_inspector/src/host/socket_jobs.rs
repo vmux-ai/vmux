@@ -13,7 +13,7 @@ use vmux_api::inspect::{
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_inspect::{MAX_POST_MORTEM_BYTES, PostMortemArchive};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, Lane,
+    JobSet, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use crate::platform::{LiveInspectSockets, SocketQueryReply};
@@ -23,9 +23,9 @@ pub(super) struct SocketJobsPlugin;
 impl Plugin for SocketJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<SocketDiscoveryOutcome>::default(),
-            BlockingTaskPlugin::<SocketQueryOutcome>::default(),
-            BlockingTaskPlugin::<LoadSnapshotFileOutcome>::default(),
+            WorkerTaskPlugin::<SocketDiscoveryOutcome>::default(),
+            WorkerTaskPlugin::<SocketQueryOutcome>::default(),
+            WorkerTaskPlugin::<LoadSnapshotFileOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -99,10 +99,10 @@ fn submit_discovery(
         (Entity, &PendingSocketDiscovery, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SocketDiscoveryOutcome>>,
+            Without<WorkerTaskRunning<SocketDiscoveryOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -111,7 +111,7 @@ fn submit_discovery(
             continue;
         }
         let dir = job.dir.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -174,10 +174,10 @@ fn submit_query(
         (Entity, &PendingSocketQuery, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<SocketQueryOutcome>>,
+            Without<WorkerTaskRunning<SocketQueryOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -186,7 +186,7 @@ fn submit_query(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -267,10 +267,10 @@ fn submit_load_snapshot_file(
         (Entity, &PendingLoadSnapshotFile, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<LoadSnapshotFileOutcome>>,
+            Without<WorkerTaskRunning<LoadSnapshotFileOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -279,7 +279,7 @@ fn submit_load_snapshot_file(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

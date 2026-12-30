@@ -5,7 +5,7 @@ use std::task::{Context, Poll};
 
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
-use vmux_ecs::TokioTask;
+use vmux_ecs::AsyncTaskHandle;
 use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::dispatch::{DirectoryListing, InputDispatch};
@@ -100,9 +100,9 @@ impl From<Service> for ServiceProtocolHandle {
 struct ProcessConnection {
     processes: Runtime,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
-    attached: HashMap<ProcessId, TokioTask>,
-    output_subs: HashMap<ProcessId, TokioTask>,
-    directory_tasks: Vec<TokioTask>,
+    attached: HashMap<ProcessId, AsyncTaskHandle>,
+    output_subs: HashMap<ProcessId, AsyncTaskHandle>,
+    directory_tasks: Vec<AsyncTaskHandle>,
     created: Vec<ProcessId>,
 }
 
@@ -165,7 +165,7 @@ impl<'a> From<(&'a mut ProcessConnection, ProcessId, Option<bool>)> for ProcessS
                         connection.output_subs.remove(&process_id);
                         connection
                             .attached
-                            .insert(process_id, TokioTask::from(task));
+                            .insert(process_id, AsyncTaskHandle::from(task));
                     }
                 }
                 Some(enabled) => {
@@ -181,7 +181,7 @@ impl<'a> From<(&'a mut ProcessConnection, ProcessId, Option<bool>)> for ProcessS
                     {
                         connection
                             .output_subs
-                            .insert(process_id, TokioTask::from(task));
+                            .insert(process_id, AsyncTaskHandle::from(task));
                     }
                 }
             }
@@ -269,7 +269,9 @@ impl<'a> From<(&'a mut ProcessConnection, ClientMessage)> for ProcessSubscriptio
                                 cwd,
                                 path,
                             ));
-                            connection.directory_tasks.push(TokioTask::from(listing.0));
+                            connection
+                                .directory_tasks
+                                .push(AsyncTaskHandle::from(listing.0));
                         }
                     }
                     other => {

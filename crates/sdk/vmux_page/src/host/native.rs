@@ -82,7 +82,7 @@ impl From<PageAppearance> for Appearance {
 pub(super) struct NativePages<'w> {
     pub(super) renderer: NonSendMut<'w, NativeRenderer>,
     pub(super) views: NonSendMut<'w, WryWebViews>,
-    pub(super) runtime: Res<'w, vmux_ecs::TokioRuntime>,
+    pub(super) runtime: Res<'w, vmux_ecs::AsyncRuntime>,
 }
 
 pub(super) struct NativePageMount {

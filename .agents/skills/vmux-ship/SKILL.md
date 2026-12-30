@@ -109,7 +109,7 @@ stateDiagram-v2
   Active --> [*]: cancel / shutdown
 ```
 
-* Off-thread I/O (`TokioTask`/`IoTask`/`BlockingSubmit`), OS shims (`platform/` -> `AsyncChannel` + `ChannelWake`), persistence scope, retry/rollback, `ShutdownBarrier`.
+* Off-thread I/O (`AsyncTaskHandle`/`AsyncIoTask`/`BlockingSubmit`), OS shims (`platform/` -> `AsyncChannel` + `ChannelWake`), persistence scope, retry/rollback, `ShutdownBarrier`.
 
 ## 6. Phases
 

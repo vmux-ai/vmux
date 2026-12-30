@@ -15,7 +15,7 @@ use vmux_contract::event::{
     FileThumbnail, FileVideoRect, PreviewKind,
 };
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{IoTask, IoTaskPlugin, TaskError, UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, TaskError, UiEvent, UiIpcEventPlugin};
 
 use crate::host::directory::{FileDirectoryNavigation, SelectedDirEntry, VisibleDirEntries};
 use crate::host::editor::{FileView, FileViewPath};
@@ -32,7 +32,7 @@ pub(crate) struct MediaPlugin;
 impl Plugin for MediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<ThumbOutput>::default(),
+            AsyncIoTaskPlugin::<ThumbOutput>::default(),
             UiIpcEventPlugin::<(FilePreviewRequest, FileOpenExternalRequest, FileVideoRect)>::default(
             ),
         ))
@@ -276,7 +276,7 @@ fn load_file_preview(
             return;
         }
         let requested_path = request.path.clone();
-        let task = IoTask::<ThumbOutput>::spawn(async move {
+        let task = AsyncIoTask::<ThumbOutput>::spawn(async move {
             let bytes = BoundedRegularFile::try_from((&path, PreviewImage::BYTES_CAP))
                 .map(|file| file.0)
                 .map_err(|error| error.to_string())

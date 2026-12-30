@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     AdoptHome, AdoptHomePath, AdoptInput, AdoptRoot, AdoptStorePath, Adopting, CapturedAdoptPath,
@@ -115,14 +115,14 @@ fn observed(
             Entity,
             &OperationState,
             Option<&ObservePathOutcome>,
-            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+            Option<&WorkerTaskFailed<ObservePathOutcome>>,
         ),
         (
             With<CapturedKind<AdoptDotfile>>,
             With<Adopting>,
             Or<(
                 With<ObservePathOutcome>,
-                With<BlockingTaskFailed<ObservePathOutcome>>,
+                With<WorkerTaskFailed<ObservePathOutcome>>,
             )>,
         ),
     >,
@@ -131,13 +131,13 @@ fn observed(
             Entity,
             &ChildOf,
             Option<&ObservePathOutcome>,
-            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+            Option<&WorkerTaskFailed<ObservePathOutcome>>,
             Has<AdoptHome>,
             Has<AdoptRoot>,
         ),
         Or<(
             With<ObservePathOutcome>,
-            With<BlockingTaskFailed<ObservePathOutcome>>,
+            With<WorkerTaskFailed<ObservePathOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -165,13 +165,13 @@ fn observed(
         };
         commands
             .entity(entity)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>();
         commands
             .entity(home_child)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>();
         commands
             .entity(root_child)
-            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+            .remove::<(ObservePathOutcome, WorkerTaskFailed<ObservePathOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
@@ -325,7 +325,7 @@ fn relocated(
             &ChildOf,
             &MovementReceipt,
             Option<&MovePathOutcome>,
-            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Option<&WorkerTaskFailed<MovePathOutcome>>,
             Has<MovePath>,
         ),
         With<MovingFile>,
@@ -340,7 +340,7 @@ fn relocated(
         commands.entity(entity).remove::<(
             MovingFile,
             MovePathOutcome,
-            BlockingTaskFailed<MovePathOutcome>,
+            WorkerTaskFailed<MovePathOutcome>,
         )>();
         if PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Relocated);
@@ -443,13 +443,13 @@ fn returned_file(
             Entity,
             &ChildOf,
             Option<&MovePathOutcome>,
-            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Option<&WorkerTaskFailed<MovePathOutcome>>,
         ),
         (
             With<ReturningFile>,
             Or<(
                 With<MovePathOutcome>,
-                With<BlockingTaskFailed<MovePathOutcome>>,
+                With<WorkerTaskFailed<MovePathOutcome>>,
             )>,
         ),
     >,
@@ -459,7 +459,7 @@ fn returned_file(
         commands.entity(entity).remove::<(
             ReturningFile,
             MovePathOutcome,
-            BlockingTaskFailed<MovePathOutcome>,
+            WorkerTaskFailed<MovePathOutcome>,
         )>();
         match (outcome, failed) {
             (Some(MovePathOutcome(Ok(_))), _) => {

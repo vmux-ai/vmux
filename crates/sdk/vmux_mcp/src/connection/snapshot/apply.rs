@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    EntityTarget, IoTask, OperationCompleted, OperationRetained, OperationTarget, TaskError,
+    AsyncIoTask, EntityTarget, OperationCompleted, OperationRetained, OperationTarget, TaskError,
 };
 
 use super::super::{
@@ -259,7 +259,7 @@ fn finish(
             Option<&OperationTarget>,
         ),
         (
-            Without<IoTask<StoreLease>>,
+            Without<AsyncIoTask<StoreLease>>,
             Without<PendingMcpResolve>,
             Without<CredentialLeaseTask>,
             Or<(With<Ready>, With<Refused>)>,

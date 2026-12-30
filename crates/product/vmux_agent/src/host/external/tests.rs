@@ -33,7 +33,7 @@ use vmux_ecs::watch::{
 use vmux_ecs::{
     ArchivedAt, CreatedAt, EntityTarget, Loading, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
-use vmux_job::{BlockingRuntime, BlockingTask};
+use vmux_job::{WorkerRuntime, WorkerTask};
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_session::history::HistoryPlugin;
 use vmux_session::provider::ProviderPlugin;

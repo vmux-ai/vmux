@@ -6,11 +6,11 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use tempfile::NamedTempFile;
-use vmux_job::blocking::CancelToken;
 use vmux_job::process::{
     BoundedOutput, BoundedProcess, BoundedProcessOptions, GIT_ISOLATED_ENV_VARS, GitEnv,
     ProcessError,
 };
+use vmux_job::worker::CancelToken;
 
 use crate::core::repository::GitError;
 use crate::platform::{

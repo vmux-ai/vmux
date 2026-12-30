@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, OperationBundle, UiEvent, UiIpcEventPlugin};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 
 use super::media_jobs::{
     PendingScreenshot, PendingStopRecording, PendingVisualDiff, ScreenshotOutcome,
@@ -278,11 +278,11 @@ fn apply_stop_recording_ui(
             &MediaUiTarget,
             &MediaUiSavedPath,
             Option<&StopRecordingOutcome>,
-            Option<&BlockingTaskFailed<StopRecordingOutcome>>,
+            Option<&WorkerTaskFailed<StopRecordingOutcome>>,
         ),
         Or<(
             With<StopRecordingOutcome>,
-            With<BlockingTaskFailed<StopRecordingOutcome>>,
+            With<WorkerTaskFailed<StopRecordingOutcome>>,
         )>,
     >,
     devices: Query<&SimulatorDevice>,
@@ -330,11 +330,11 @@ fn apply_save_baseline_ui(
             &MediaUiTarget,
             &MediaUiSavedPath,
             Option<&ScreenshotOutcome>,
-            Option<&BlockingTaskFailed<ScreenshotOutcome>>,
+            Option<&WorkerTaskFailed<ScreenshotOutcome>>,
         ),
         Or<(
             With<ScreenshotOutcome>,
-            With<BlockingTaskFailed<ScreenshotOutcome>>,
+            With<WorkerTaskFailed<ScreenshotOutcome>>,
         )>,
     >,
     devices: Query<&SimulatorDevice>,
@@ -389,11 +389,11 @@ fn apply_visual_diff_ui(
             Entity,
             &MediaUiTarget,
             Option<&VisualDiffTaskOutcome>,
-            Option<&BlockingTaskFailed<VisualDiffTaskOutcome>>,
+            Option<&WorkerTaskFailed<VisualDiffTaskOutcome>>,
         ),
         Or<(
             With<VisualDiffTaskOutcome>,
-            With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
+            With<WorkerTaskFailed<VisualDiffTaskOutcome>>,
         )>,
     >,
     devices: Query<&SimulatorDevice>,

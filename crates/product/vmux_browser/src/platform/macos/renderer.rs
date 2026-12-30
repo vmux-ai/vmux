@@ -18,7 +18,7 @@ use vmux_contract::overlay::PopupDismissRequest;
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::PageReady;
-use vmux_job::blocking::{BlockingPool, BlockingTask};
+use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_page::{
     Appearance, PageSurfaceAppearance, PlatformWebView, WryWebView, WryWebViewSet, WryWebViews,
 };
@@ -73,8 +73,8 @@ impl Plugin for PageRendererPlugin {
 pub(crate) struct PageRenderer {
     retired: Vec<RetiredPage>,
     retirement_wake_pending: Arc<AtomicBool>,
-    retirement_wake_task: Option<BlockingTask<()>>,
-    retirement_wake_pool: BlockingPool,
+    retirement_wake_task: Option<WorkerTask<()>>,
+    retirement_wake_pool: WorkerPool,
 }
 
 impl Default for PageRenderer {
@@ -83,7 +83,7 @@ impl Default for PageRenderer {
             retired: Vec::new(),
             retirement_wake_pending: Arc::new(AtomicBool::new(false)),
             retirement_wake_task: None,
-            retirement_wake_pool: BlockingPool::new("vmux-retired-wake", 1, 8),
+            retirement_wake_pool: WorkerPool::new("vmux-retired-wake", 1, 8),
         }
     }
 }

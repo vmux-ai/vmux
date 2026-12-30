@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_job::CancelToken;
-use vmux_job::blocking::BlockingPool;
+use vmux_job::worker::WorkerPool;
 
 use super::*;
 use crate::debug::fs_jobs::BoundedCopy;
@@ -61,7 +61,7 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
             .0
             .is_none()
     );
-    let pool = BlockingPool::new("lock-cancellation", 1, 1);
+    let pool = WorkerPool::new("lock-cancellation", 1, 1);
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
     let guard = Arc::new(Guard::new(
@@ -283,7 +283,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .try_recv()
         .expect("discarded process must request cleanup");
     let request = PendingReap::from(data);
-    let pool = BlockingPool::new("cleanup-fixture", 1, 1);
+    let pool = WorkerPool::new("cleanup-fixture", 1, 1);
     let state = Arc::clone(&request.data);
     let mut running = pool
         .try_spawn(None, move || {

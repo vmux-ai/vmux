@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskSpawned};
 use vmux_os::installer::http::{ArtifactHttpPlugin, Get};
 use vmux_os::installer::temporary::TemporaryDirectory;
 use vmux_test::{JobWake as TestJobWake, TempDir};
@@ -224,7 +224,7 @@ struct HoldPlugin;
 
 impl Plugin for HoldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<HeldOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<HeldOutcome>::default())
             .add_observer(hold);
     }
 }
@@ -234,7 +234,7 @@ fn hold(
     owners: Query<&TemporaryDirectory, With<PendingInstall>>,
     input: Res<HoldInput>,
     mut commands: Commands,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
 ) {
     if let Ok(staging) = owners.get(trigger.event_target()) {
@@ -250,7 +250,7 @@ fn hold(
                 OperationTarget::new(trigger.event_target()),
             ))
             .id();
-        let _ = BlockingTaskSpawned::from((
+        let _ = WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

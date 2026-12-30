@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::Operation;
-use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
+use vmux_job::worker::{Lane, WorkerPool, WorkerRuntime, WorkerTask};
 use vmux_profile::{ActiveProfile, Profile};
 use vmux_test::{JobWake as TestJobWake, TempDir};
 
@@ -18,12 +18,12 @@ use super::super::fold_store::FoldStorePlugin;
 use super::*;
 
 struct BlockedWorker {
-    task: BlockingTask<()>,
+    task: WorkerTask<()>,
     release: Option<mpsc::SyncSender<()>>,
 }
 
 impl BlockedWorker {
-    fn new(runtime: &BlockingRuntime) -> Self {
+    fn new(runtime: &WorkerRuntime) -> Self {
         let (started, running) = mpsc::sync_channel(1);
         let (release, blocked) = mpsc::sync_channel(1);
         let task = runtime
@@ -69,10 +69,10 @@ impl Host {
         app.add_plugins(FileLifecyclePlugin)
             .insert_non_send(Browsers::default())
             .insert_resource(job_wake)
-            .insert_resource(BlockingRuntime::new(
-                BlockingPool::new("file-loading", 1, 1),
-                BlockingPool::new("file-loading-long", 0, 0),
-                BlockingPool::new("file-loading-process", 0, 0),
+            .insert_resource(WorkerRuntime::new(
+                WorkerPool::new("file-loading", 1, 1),
+                WorkerPool::new("file-loading-long", 0, 0),
+                WorkerPool::new("file-loading-process", 0, 0),
             ));
         let view = app.world_mut().spawn(FileView { path }).id();
         Self {
@@ -95,7 +95,7 @@ impl Host {
     }
 
     fn inspected(&mut self) {
-        let worker = BlockedWorker::new(self.app.world().resource::<BlockingRuntime>());
+        let worker = BlockedWorker::new(self.app.world().resource::<WorkerRuntime>());
         self.app.update();
         worker.release();
         self.frame();
@@ -159,7 +159,7 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     let latest = host.directory.path().join("latest.rs");
     fs::write(&latest, "latest\n").unwrap();
     host.inspected();
-    let worker = BlockedWorker::new(host.app.world().resource::<BlockingRuntime>());
+    let worker = BlockedWorker::new(host.app.world().resource::<WorkerRuntime>());
     host.app.update();
     host.app
         .world_mut()
@@ -181,7 +181,7 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
 fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
     let mut host = Host::new("file.rs", "canceled\n");
     host.inspected();
-    let worker = BlockedWorker::new(host.app.world().resource::<BlockingRuntime>());
+    let worker = BlockedWorker::new(host.app.world().resource::<WorkerRuntime>());
     host.app.update();
     let operation = host
         .app
@@ -215,7 +215,7 @@ fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
 fn view_removal_keeps_native_drain_owned_until_the_submitted_read_retires() {
     let mut host = Host::new("file.rs", "retired\n");
     host.inspected();
-    let worker = BlockedWorker::new(host.app.world().resource::<BlockingRuntime>());
+    let worker = BlockedWorker::new(host.app.world().resource::<WorkerRuntime>());
     host.app.update();
     host.app.world_mut().despawn(host.view);
     host.app.update();

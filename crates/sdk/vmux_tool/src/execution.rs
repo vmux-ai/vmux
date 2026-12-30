@@ -19,13 +19,13 @@ pub struct ExecutionContext {
 
 #[derive(Component)]
 pub struct AsyncToolExecution {
-    pub task: vmux_ecs::TokioTask,
+    pub task: vmux_ecs::AsyncTaskHandle,
     pub receiver: ChannelReceiver<Result<Value, String>>,
 }
 
 #[derive(SystemParam)]
 pub struct Executor<'w> {
-    runtime: Option<Res<'w, vmux_ecs::TokioRuntime>>,
+    runtime: Option<Res<'w, vmux_ecs::AsyncRuntime>>,
     wake: Option<Res<'w, CliWake>>,
 }
 
@@ -37,10 +37,10 @@ impl Executor<'_> {
         let runtime = self
             .runtime
             .as_deref()
-            .expect("TokioRuntime resource is required for AsyncToolExecution");
+            .expect("AsyncRuntime resource is required for AsyncToolExecution");
         let (sender, receiver) = ChannelSender::unbounded();
         let wake = self.wake.as_deref().cloned();
-        let task = vmux_ecs::TokioTask::spawn(runtime.as_ref(), async move {
+        let task = vmux_ecs::AsyncTaskHandle::spawn(runtime.as_ref(), async move {
             let result = future.await;
             let _ = sender.send(result);
             if let Some(wake) = wake {

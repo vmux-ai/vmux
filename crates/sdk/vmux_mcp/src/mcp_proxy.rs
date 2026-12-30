@@ -2,7 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vmux_ecs::TokioRuntime;
+use vmux_ecs::AsyncRuntime;
 use vmux_http::client::{Client, ClientConfig, RedirectPolicy};
 use vmux_profile::{Paths, Profile};
 
@@ -57,7 +57,7 @@ pub struct Proxy {
     server: ResolvedServer,
     pub(crate) relay: HttpRelay,
     workspace_root: Option<PathBuf>,
-    runtime: TokioRuntime,
+    runtime: AsyncRuntime,
 }
 
 impl TryFrom<(ResolvedServer, Profile, Paths, Option<PathBuf>)> for Proxy {
@@ -82,7 +82,7 @@ impl TryFrom<(ResolvedServer, Profile, Paths, Option<PathBuf>)> for Proxy {
             server,
             relay,
             workspace_root,
-            runtime: TokioRuntime::new(),
+            runtime: AsyncRuntime::new(),
         })
     }
 }
@@ -368,7 +368,7 @@ mod tests {
             data: Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n".to_vec()),
             wait_on_eof: Some(eof_rx),
         });
-        let runtime = vmux_ecs::TokioRuntime::new();
+        let runtime = vmux_ecs::AsyncRuntime::new();
         SseStdioLoop::new(
             &relay,
             &sse_url,

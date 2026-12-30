@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
-    EntityTarget, IoTask, JobWake, OperationBundle, OperationRetained, TaskError, TaskPoll,
+    AsyncIoTask, EntityTarget, JobWake, OperationBundle, OperationRetained, TaskError, TaskPoll,
 };
 
 use super::super::{McpCatalogServer, auth};
@@ -53,7 +53,7 @@ fn store_lease(
             With<SnapshotContext>,
             With<SnapshotPaths>,
             Without<StoreLease>,
-            Without<IoTask<StoreLease>>,
+            Without<AsyncIoTask<StoreLease>>,
             Without<SnapshotMcp>,
             Without<Ready>,
             Without<Refused>,
@@ -70,11 +70,13 @@ fn store_lease(
             continue;
         }
         let store = store.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            Ok::<_, String>(StoreLease {
-                _lease: store.execution.lease_async().await,
-            })
-        }));
+        commands
+            .entity(entity)
+            .insert(AsyncIoTask::spawn(async move {
+                Ok::<_, String>(StoreLease {
+                    _lease: store.execution.lease_async().await,
+                })
+            }));
     }
 }
 

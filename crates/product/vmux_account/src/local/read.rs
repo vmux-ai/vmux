@@ -6,8 +6,8 @@ use rusqlite::Connection;
 use vmux_ecs::record::Record;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 
 use super::db::AccountDb;
@@ -18,7 +18,7 @@ pub(super) struct LocalReadPlugin;
 
 impl Plugin for LocalReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<ReadOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<ReadOutcome>::default())
             .add_systems(Update, submit.in_set(JobSet::Submit));
     }
 }
@@ -88,9 +88,9 @@ impl TryFrom<(&Path, &CancelToken)> for Loaded {
 fn submit(
     pending: Populated<
         (Entity, &ReadJob, Option<&ChildOf>, &OperationState),
-        (With<Operation>, Without<BlockingTaskRunning<ReadOutcome>>),
+        (With<Operation>, Without<WorkerTaskRunning<ReadOutcome>>),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -100,7 +100,7 @@ fn submit(
             continue;
         }
         let data = job.data.clone();
-        if !BlockingTaskSpawned::from((
+        if !WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

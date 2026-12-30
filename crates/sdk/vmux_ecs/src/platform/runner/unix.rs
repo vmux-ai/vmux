@@ -1,6 +1,6 @@
 use crate::ShutdownComplete;
 use crate::runner::{SignalListener, SignalShutdownTarget};
-use crate::task::TokioTask;
+use crate::task::AsyncTaskHandle;
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::*;
 use tokio::signal;
@@ -27,7 +27,7 @@ fn install_signals(
         return;
     };
     let shutdown_tx = target.shutdown_tx.clone();
-    let task = TokioTask::spawn(&target.runtime, async move {
+    let task = AsyncTaskHandle::spawn(&target.runtime, async move {
         match unix::signal(SignalKind::terminate()) {
             Ok(mut sigterm) => {
                 tokio::select! {

@@ -11,8 +11,7 @@ use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
-    Lane,
+    JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
 };
 
 use super::media::TempMediaPath;
@@ -32,10 +31,10 @@ pub(super) struct SimulatorMediaJobsPlugin;
 impl Plugin for SimulatorMediaJobsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<StopRecordingOutcome>::default(),
-            BlockingTaskPlugin::<ScreenshotOutcome>::default(),
-            BlockingTaskPlugin::<VisualDiffTaskOutcome>::default(),
-            BlockingTaskPlugin::<BoundedCommandOutcome>::default(),
+            WorkerTaskPlugin::<StopRecordingOutcome>::default(),
+            WorkerTaskPlugin::<ScreenshotOutcome>::default(),
+            WorkerTaskPlugin::<VisualDiffTaskOutcome>::default(),
+            WorkerTaskPlugin::<BoundedCommandOutcome>::default(),
         ))
         .add_systems(
             Update,
@@ -119,10 +118,10 @@ fn submit_stop_recording(
         (Entity, &PendingStopRecording, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<StopRecordingOutcome>>,
+            Without<WorkerTaskRunning<StopRecordingOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -131,7 +130,7 @@ fn submit_stop_recording(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -197,10 +196,10 @@ fn submit_screenshot(
         (Entity, &PendingScreenshot, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<ScreenshotOutcome>>,
+            Without<WorkerTaskRunning<ScreenshotOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -209,7 +208,7 @@ fn submit_screenshot(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -241,10 +240,10 @@ fn submit_visual_diff(
         (Entity, &PendingVisualDiff, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<VisualDiffTaskOutcome>>,
+            Without<WorkerTaskRunning<VisualDiffTaskOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -253,7 +252,7 @@ fn submit_visual_diff(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,
@@ -322,10 +321,10 @@ fn submit_bounded_command(
         (Entity, &PendingBoundedCommand, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<BoundedCommandOutcome>>,
+            Without<WorkerTaskRunning<BoundedCommandOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -334,7 +333,7 @@ fn submit_bounded_command(
             continue;
         }
         let job = job.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

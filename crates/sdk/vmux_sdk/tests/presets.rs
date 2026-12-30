@@ -247,7 +247,7 @@ fn unified_task_facade_exposes_blocking_job_primitives_alongside_job_module() {
     app.add_plugins((MinimalPlugins, task::JobsPlugin));
     app.update();
     assert!(app.is_plugin_added::<job::JobsPlugin>());
-    assert!(app.world().contains_resource::<task::BlockingRuntime>());
+    assert!(app.world().contains_resource::<task::WorkerRuntime>());
     let _lane = task::Lane::Short;
     let _set = task::JobSet::Collect;
     let _token = task::CancelToken::none();

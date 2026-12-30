@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use http::RawHttpResponse;
     use job::{HttpExplorerOutcome, RawHttpOutput, SqlExplorerOutcome};
-    use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake};
+    use vmux_job::{JobWake, WorkerRuntime, WorkerTaskSpawned};
 
     #[test]
     fn sql_driver_executes_sqlite_queries_and_returns_columns_and_rows() {
@@ -222,12 +222,12 @@ mod tests {
             .id();
         app.world_mut()
             .run_system_once(
-                move |runtime: Res<BlockingRuntime>,
+                move |runtime: Res<WorkerRuntime>,
                       wake: Option<Res<JobWake>>,
                       mut commands: Commands| {
                     let gate_worker = Arc::clone(&gate_for_system);
                     assert!(
-                        BlockingTaskSpawned::from((
+                        WorkerTaskSpawned::from((
                             &*runtime,
                             wake.as_deref(),
                             &mut commands,

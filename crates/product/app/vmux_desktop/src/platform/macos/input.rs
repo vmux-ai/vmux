@@ -31,8 +31,8 @@ pub(super) struct WakeThrottle {
     notify: Arc<Notify>,
 }
 
-impl<F: Fn() + Send + 'static> From<(&vmux_ecs::TokioRuntime, F)> for WakeThrottle {
-    fn from((runtime, callback): (&vmux_ecs::TokioRuntime, F)) -> Self {
+impl<F: Fn() + Send + 'static> From<(&vmux_ecs::AsyncRuntime, F)> for WakeThrottle {
+    fn from((runtime, callback): (&vmux_ecs::AsyncRuntime, F)) -> Self {
         let pending_interval_ns = Arc::new(AtomicU64::new(u64::MAX));
         let task_pending_interval_ns = Arc::clone(&pending_interval_ns);
         let notify = Arc::new(Notify::new());

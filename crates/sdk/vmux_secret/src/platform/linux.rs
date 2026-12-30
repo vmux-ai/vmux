@@ -8,7 +8,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ecs")]
-use vmux_ecs::IoTask;
+use vmux_ecs::AsyncIoTask;
 #[cfg(feature = "ecs")]
 use zeroize::Zeroizing;
 
@@ -148,7 +148,7 @@ fn admit_set(
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
         let value = request.value.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let label = format!("{} ({})", service.0, task_key.account);
             let mut child = Command::new("secret-tool")
@@ -221,7 +221,7 @@ fn admit_get(
         };
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let output = Command::new("secret-tool")
                 .args([
@@ -294,7 +294,7 @@ fn admit_delete(
         };
         let namespace = backend.namespace.clone();
         let task_key = key.clone();
-        let task = IoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
+        let task = AsyncIoTask::<KeychainTaskOutput, SecretError>::spawn(async move {
             let service = ScopedService::from((namespace.as_str(), task_key.service.as_str()));
             let output = Command::new("secret-tool")
                 .args(["clear", "service", &service.0, "account", &task_key.account])

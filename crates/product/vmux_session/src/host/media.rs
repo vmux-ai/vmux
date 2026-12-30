@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::{JobSet, WorkerTaskFailed};
 use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, NativeDialogSet};
 
 pub use attachments::AttachmentHydrationRequest;
@@ -253,11 +253,11 @@ fn drain_clipboard_tasks(
             Entity,
             &ClipboardImageTask,
             Option<&ClipboardImageOutcome>,
-            Option<&BlockingTaskFailed<ClipboardImageOutcome>>,
+            Option<&WorkerTaskFailed<ClipboardImageOutcome>>,
         ),
         Or<(
             With<ClipboardImageOutcome>,
-            With<BlockingTaskFailed<ClipboardImageOutcome>>,
+            With<WorkerTaskFailed<ClipboardImageOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -280,11 +280,11 @@ fn drain_list_tasks(
             Entity,
             &ChatMediaListTask,
             Option<&ChatMediaListOutcome>,
-            Option<&BlockingTaskFailed<ChatMediaListOutcome>>,
+            Option<&WorkerTaskFailed<ChatMediaListOutcome>>,
         ),
         Or<(
             With<ChatMediaListOutcome>,
-            With<BlockingTaskFailed<ChatMediaListOutcome>>,
+            With<WorkerTaskFailed<ChatMediaListOutcome>>,
         )>,
     >,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
@@ -341,11 +341,11 @@ fn drain_preview_tasks(
             Entity,
             &ChatMediaPreviewTask,
             Option<&ChatMediaPreviewOutcome>,
-            Option<&BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+            Option<&WorkerTaskFailed<ChatMediaPreviewOutcome>>,
         ),
         Or<(
             With<ChatMediaPreviewOutcome>,
-            With<BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+            With<WorkerTaskFailed<ChatMediaPreviewOutcome>>,
         )>,
     >,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,

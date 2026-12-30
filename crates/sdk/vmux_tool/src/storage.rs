@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
-use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, JobWake, TaskError};
+use vmux_ecs::{AsyncIoTask, AsyncIoTaskPlugin, AsyncIoTaskSet, JobWake, TaskError};
 
 use crate::{Store, ToolsManifest};
 pub use legacy::{LegacyMigrationError, LegacyToolsMigration};
@@ -28,18 +28,18 @@ pub struct StoragePlugin;
 impl Plugin for StoragePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<StoreLease>::default(),
-            IoTaskPlugin::<io::Migrated>::default(),
-            IoTaskPlugin::<io::ManifestBytes>::default(),
-            IoTaskPlugin::<io::Brewfile>::default(),
-            IoTaskPlugin::<io::ManifestWritten>::default(),
-            IoTaskPlugin::<io::BrewfileWritten>::default(),
-            IoTaskPlugin::<FileBytes>::default(),
+            AsyncIoTaskPlugin::<StoreLease>::default(),
+            AsyncIoTaskPlugin::<io::Migrated>::default(),
+            AsyncIoTaskPlugin::<io::ManifestBytes>::default(),
+            AsyncIoTaskPlugin::<io::Brewfile>::default(),
+            AsyncIoTaskPlugin::<io::ManifestWritten>::default(),
+            AsyncIoTaskPlugin::<io::BrewfileWritten>::default(),
+            AsyncIoTaskPlugin::<FileBytes>::default(),
             migration::MigrationPlugin,
             read::ReadPlugin,
             write::WritePlugin,
         ))
-        .configure_sets(Update, IoTaskSet::all().before(admit))
+        .configure_sets(Update, AsyncIoTaskSet::all().before(admit))
         .configure_sets(
             Update,
             (read::ReadSet, write::WriteSet).after(crate::ToolTaskSet::Start),
@@ -83,13 +83,13 @@ struct RetainedHere;
 
 #[derive(QueryFilter)]
 struct Idle {
-    _store_lease: Without<IoTask<StoreLease>>,
-    _migrated: Without<IoTask<io::Migrated>>,
-    _manifest_bytes: Without<IoTask<io::ManifestBytes>>,
-    _brewfile: Without<IoTask<io::Brewfile>>,
-    _manifest_written: Without<IoTask<io::ManifestWritten>>,
-    _brewfile_written: Without<IoTask<io::BrewfileWritten>>,
-    _file_bytes: Without<IoTask<FileBytes>>,
+    _store_lease: Without<AsyncIoTask<StoreLease>>,
+    _migrated: Without<AsyncIoTask<io::Migrated>>,
+    _manifest_bytes: Without<AsyncIoTask<io::ManifestBytes>>,
+    _brewfile: Without<AsyncIoTask<io::Brewfile>>,
+    _manifest_written: Without<AsyncIoTask<io::ManifestWritten>>,
+    _brewfile_written: Without<AsyncIoTask<io::BrewfileWritten>>,
+    _file_bytes: Without<AsyncIoTask<FileBytes>>,
 }
 
 #[derive(Component)]
@@ -177,7 +177,7 @@ fn read_file(
             Option<&FileBytes>,
             Option<&TaskError<FileBytes>>,
         ),
-        Without<IoTask<FileBytes>>,
+        Without<AsyncIoTask<FileBytes>>,
     >,
     mut commands: Commands,
 ) {
@@ -194,12 +194,14 @@ fn read_file(
                 .remove::<(PendingFileRead, TaskError<FileBytes>)>();
         } else {
             let path = request.0.clone();
-            commands.entity(entity).insert(IoTask::spawn(async move {
-                LocalFs(&path)
-                    .read_bounded_regular_to_string(LocalFs::MAX_CONFIG_READ_BYTES)
-                    .map(FileBytes)
-                    .map_err(|error| error.to_string())
-            }));
+            commands
+                .entity(entity)
+                .insert(AsyncIoTask::spawn(async move {
+                    LocalFs(&path)
+                        .read_bounded_regular_to_string(LocalFs::MAX_CONFIG_READ_BYTES)
+                        .map(FileBytes)
+                        .map_err(|error| error.to_string())
+                }));
         }
     }
 }

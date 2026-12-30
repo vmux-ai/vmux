@@ -13,7 +13,7 @@ use vmux_contract::session::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, SessionSet};
-use vmux_job::{BlockingRuntime, BlockingTaskAttempt, BlockingTaskPlugin, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskAttempt, WorkerTaskPlugin};
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::conversation::ReadResult;
@@ -33,7 +33,7 @@ pub(super) struct HistoryReadPlugin;
 impl Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            BlockingTaskPlugin::<ConversationReadOutcome>::default(),
+            WorkerTaskPlugin::<ConversationReadOutcome>::default(),
             queue::QueuePlugin,
             finish::FinishPlugin,
         ))
@@ -162,7 +162,7 @@ fn start_reads(
         ),
     >,
     versions: HistoryVersions,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -204,7 +204,7 @@ fn start_reads(
         };
         let path = file.0.clone();
         let operation = commands.spawn_empty().id();
-        if BlockingTaskAttempt::try_from((
+        if WorkerTaskAttempt::try_from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

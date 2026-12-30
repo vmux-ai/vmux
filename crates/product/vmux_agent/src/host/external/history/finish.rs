@@ -8,7 +8,7 @@ use vmux_contract::session::history::{
     Received as HistoryReceived, Versions as HistoryVersions, Window,
 };
 use vmux_ecs::{EntityTarget, EntityTargetOps, Loading, PipelinePlugin, PresentSet};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::HistoryPhase;
 use crate::host::external::conversation::ReadResult;
@@ -37,11 +37,11 @@ fn finish(
             Entity,
             &ConversationLoadRevision,
             Option<&mut ConversationReadOutcome>,
-            Option<&BlockingTaskFailed<ConversationReadOutcome>>,
+            Option<&WorkerTaskFailed<ConversationReadOutcome>>,
         ),
         Or<(
             With<ConversationReadOutcome>,
-            With<BlockingTaskFailed<ConversationReadOutcome>>,
+            With<WorkerTaskFailed<ConversationReadOutcome>>,
         )>,
     >,
     mut received: MessageWriter<HistoryReceived>,
@@ -72,7 +72,7 @@ fn finish(
             .remove::<(
                 ConversationLoadRevision,
                 ConversationReadOutcome,
-                BlockingTaskFailed<ConversationReadOutcome>,
+                WorkerTaskFailed<ConversationReadOutcome>,
             )>()
             .insert(ConversationReadReady {
                 revision: revision.0,

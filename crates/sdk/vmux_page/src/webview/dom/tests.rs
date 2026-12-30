@@ -57,10 +57,10 @@ fn Second() -> Element {
     rsx! { div { "second page" } }
 }
 
-fn test_runtime() -> vmux_ecs::TokioRuntime {
-    static TEST_RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
+fn test_runtime() -> vmux_ecs::AsyncRuntime {
+    static TEST_RUNTIME: OnceLock<vmux_ecs::AsyncRuntime> = OnceLock::new();
     TEST_RUNTIME
-        .get_or_init(vmux_ecs::TokioRuntime::new)
+        .get_or_init(vmux_ecs::AsyncRuntime::new)
         .clone()
 }
 
@@ -269,19 +269,25 @@ fn remount_rejects_events_from_the_previous_navigation() {
     let dom = mount_dom(First, Instance::default(), &embedding(), blocked.clone());
     let current = event_headers(click_event(), 1);
     assert!(matches!(
-        dom.admit_event(&current),
+        EventAdmission::from((&dom, &current)),
         EventAdmission::Accepted(_)
     ));
 
     blocked.set(true);
-    assert!(matches!(dom.admit_event(&current), EventAdmission::Refused));
+    assert!(matches!(
+        EventAdmission::from((&dom, &current)),
+        EventAdmission::Refused
+    ));
     blocked.set(false);
 
     dom.remount(Second, Instance::default());
 
-    assert!(matches!(dom.admit_event(&current), EventAdmission::Refused));
     assert!(matches!(
-        dom.admit_event(&event_headers(click_event(), 2)),
+        EventAdmission::from((&dom, &current)),
+        EventAdmission::Refused
+    ));
+    assert!(matches!(
+        EventAdmission::from((&dom, &event_headers(click_event(), 2))),
         EventAdmission::Accepted(_)
     ));
 }
@@ -301,7 +307,7 @@ fn blocked_lifecycle_event_waits_for_interaction_restore() {
     );
 
     assert!(matches!(
-        dom.admit_event(&mounted),
+        EventAdmission::from((&dom, &mounted)),
         EventAdmission::Deferred(_)
     ));
 }
@@ -524,7 +530,10 @@ fn malformed_event_is_refused_while_the_surface_is_blocked() {
     headers.insert("x-vmux-navigation", "1".parse().unwrap());
     headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
 
-    assert!(matches!(dom.admit_event(&headers), EventAdmission::Refused));
+    assert!(matches!(
+        EventAdmission::from((&dom, &headers)),
+        EventAdmission::Refused
+    ));
 }
 
 #[test]
@@ -662,14 +671,17 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     dom.interaction_epoch_changed(1);
     assert!(dom.next_batch().is_none());
     assert!(matches!(
-        dom.admit_event(&event_headers(
-            HtmlEvent {
-                element: ElementId(1),
-                name: "click".to_string(),
-                bubbles: true,
-                data: EventData::Mouse(SerializedMouseData::default()),
-            },
-            1
+        EventAdmission::from((
+            &dom,
+            &event_headers(
+                HtmlEvent {
+                    element: ElementId(1),
+                    name: "click".to_string(),
+                    bubbles: true,
+                    data: EventData::Mouse(SerializedMouseData::default()),
+                },
+                1
+            )
         )),
         EventAdmission::Refused
     ));

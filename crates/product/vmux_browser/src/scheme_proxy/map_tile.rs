@@ -7,7 +7,7 @@ use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_http::client::{Client, ClientConfig, ClientRequest};
-use vmux_job::blocking::{BlockingPool, BlockingTask};
+use vmux_job::worker::{WorkerPool, WorkerTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
 
@@ -41,7 +41,7 @@ impl Plugin for MapTileProxyPlugin {
         app.insert_resource(MapTileProxySender(sender))
             .insert_resource(MapTileProxyReceiver(receiver.0))
             .insert_resource(MapTileProxyRuntime {
-                pool: BlockingPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY),
+                pool: WorkerPool::new("vmux-map-tile", TILE_WORKER_COUNT, TILE_QUEUE_CAPACITY),
                 client,
             })
             .add_systems(PostUpdate, (complete, drain).chain());
@@ -61,14 +61,14 @@ struct MapTileProxyReceiver(ChannelReceiver<MapTileProxyEnvelope>);
 
 #[derive(Resource)]
 struct MapTileProxyRuntime {
-    pool: BlockingPool,
+    pool: WorkerPool,
     client: Option<Client>,
 }
 
 #[derive(Component)]
 struct MapTileInFlight {
     responser: Responser,
-    task: BlockingTask<Vec<u8>>,
+    task: WorkerTask<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

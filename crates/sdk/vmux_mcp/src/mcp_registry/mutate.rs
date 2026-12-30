@@ -4,7 +4,7 @@ use std::str;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::InventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
@@ -127,11 +127,11 @@ fn apply_save(
             &ChildOf,
             &SaveReadJob,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         Or<(
             With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
+            With<WorkerTaskFailed<ReadFileOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -261,11 +261,11 @@ fn apply_delete(
             &ChildOf,
             &DeleteReadJob,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         Or<(
             With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
+            With<WorkerTaskFailed<ReadFileOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -393,11 +393,11 @@ fn apply_trust(
             &ChildOf,
             &TrustReadJob,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         Or<(
             With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
+            With<WorkerTaskFailed<ReadFileOutcome>>,
         )>,
     >,
     mut commands: Commands,
@@ -475,11 +475,11 @@ fn finish_write(
             &ChildOf,
             &PendingWrite,
             Option<&WriteFileOutcome>,
-            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+            Option<&WorkerTaskFailed<WriteFileOutcome>>,
         ),
         Or<(
             With<WriteFileOutcome>,
-            With<BlockingTaskFailed<WriteFileOutcome>>,
+            With<WorkerTaskFailed<WriteFileOutcome>>,
         )>,
     >,
     mut changed: MessageWriter<InventoryChanged>,

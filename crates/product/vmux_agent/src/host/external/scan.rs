@@ -13,7 +13,7 @@ use vmux_contract::session::{
     ProviderSession, ProviderSessionId, Session, SessionDuplicate, SessionId, SourceUpdatedAt,
 };
 use vmux_ecs::{ArchivedAt, CreatedAt, EntityTarget, JobWake};
-use vmux_job::BlockingRuntime;
+use vmux_job::WorkerRuntime;
 
 use super::catalog::{CATALOG_CONCURRENCY, CatalogControl};
 use super::state::{
@@ -85,7 +85,7 @@ fn scan(
         (With<CatalogSource>, With<ScanRequested>),
     >,
     reads: Query<&ChildOf, With<ScanTask>>,
-    workers: Res<BlockingRuntime>,
+    workers: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

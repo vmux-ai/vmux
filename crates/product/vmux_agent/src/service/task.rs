@@ -5,7 +5,7 @@ use std::task::{Wake as TaskWake, Waker};
 use bevy_ecs::prelude::*;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
-use vmux_ecs::{TokioTask, Uuid};
+use vmux_ecs::{AsyncTaskHandle, Uuid};
 use vmux_transport::Wake;
 
 #[derive(Component, Clone)]
@@ -31,7 +31,7 @@ pub(crate) struct Output<T: Send + Sync + 'static>(oneshot::Receiver<T>);
 pub(crate) struct RemoteBlockingTask<T: Send + Sync + 'static> {
     name: Name,
     output: Output<T>,
-    task: TokioTask,
+    task: AsyncTaskHandle,
     accepted: Accepted,
     loan: Loan,
     wake: CompletionWake,
@@ -52,7 +52,7 @@ where
         Self {
             name: Name::new("Remote blocking IO"),
             output: Output(receiver),
-            task: TokioTask::new(task),
+            task: AsyncTaskHandle::from(task),
             accepted,
             loan: loan.clone(),
             wake: CompletionWake(notify),
@@ -64,7 +64,7 @@ where
 pub(crate) struct RemoteNativeTask<T: Send + Sync + 'static> {
     name: Name,
     output: Output<T>,
-    task: TokioTask,
+    task: AsyncTaskHandle,
     accepted: Accepted,
     loan: Loan,
     wake: CompletionWake,
@@ -85,7 +85,7 @@ where
         Self {
             name: Name::new("Remote native IO"),
             output: Output(receiver),
-            task: TokioTask::new(task),
+            task: AsyncTaskHandle::from(task),
             accepted,
             loan: loan.clone(),
             wake: CompletionWake(notify),

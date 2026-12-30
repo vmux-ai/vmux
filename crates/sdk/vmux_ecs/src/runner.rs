@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use crate::channel::ChannelWake;
 use crate::platform::runner::RunnerPlatformPlugin;
-use crate::task::TokioTask;
-pub use crate::task::{TokioRuntime, TokioRuntimePlugin};
+use crate::task::AsyncTaskHandle;
+pub use crate::task::{AsyncRuntime, AsyncRuntimePlugin};
 use crate::time::TimeWake;
 use crate::{
     JobWake, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase,
@@ -472,7 +472,7 @@ impl DrainDeadline {
             .next()
             .is_some()
             || world
-                .query_filtered::<&TokioTask, With<ShutdownPending>>()
+                .query_filtered::<&AsyncTaskHandle, With<ShutdownPending>>()
                 .iter(world)
                 .any(|task| !task.is_finished())
     }

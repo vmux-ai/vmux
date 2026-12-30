@@ -1058,7 +1058,7 @@ fn pure_data_rejects_inherent_ecs_methods_and_stateful_drivers_and_accepts_trait
             include_str!("../ui/pure_data_driver.rs"),
             &[
                 "driver struct `StatefulDriver` retains mutable state or unmanaged thread/channel handles; collapse into a thin ECS handle component/resource driven by systems @ 3:1-3:22",
-                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use TokioTask, IoTask, JobPlugin, or AsyncChannelPlugin @ 15:1-15:39",
+                "driver spawns an unmanaged thread, mpsc channel, or secondary tokio runtime; use AsyncTaskHandle, AsyncIoTask, JobPlugin, or AsyncChannelPlugin @ 15:1-15:39",
             ][..],
         ),
     ] {

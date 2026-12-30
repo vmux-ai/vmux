@@ -1,7 +1,7 @@
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Message, MessageReader, MessageWriter, Res, Resource};
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_ecs::{TokioRuntime, TokioRuntimePlugin, TokioTask};
+use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin, AsyncTaskHandle};
 
 use crate::platform::{ShutdownSignalFuture, ShutdownSignalRequest};
 
@@ -17,8 +17,8 @@ impl Plugin for ShutdownSignalPlugin {
 
     fn finish(&self, app: &mut App) {
         assert!(
-            app.is_plugin_added::<TokioRuntimePlugin>(),
-            "ShutdownSignalPlugin requires TokioRuntimePlugin"
+            app.is_plugin_added::<AsyncRuntimePlugin>(),
+            "ShutdownSignalPlugin requires AsyncRuntimePlugin"
         );
     }
 }
@@ -28,12 +28,12 @@ pub(crate) struct ShutdownRequested;
 
 #[derive(Resource)]
 struct ShutdownSignal {
-    _task: TokioTask,
+    _task: AsyncTaskHandle,
 }
 
 fn install(
     mut commands: Commands,
-    runtime: Res<TokioRuntime>,
+    runtime: Res<AsyncRuntime>,
     sender: Res<MessageSender<ShutdownRequested>>,
     #[cfg(not(target_os = "ios"))] winit_wake: Option<Res<bevy_winit::EventLoopProxyWrapper>>,
     job_wake: Option<Res<vmux_ecs::JobWake>>,
@@ -42,7 +42,7 @@ fn install(
     let winit_wake = winit_wake.map(|proxy| (**proxy).clone());
     let job_wake = job_wake.map(|wake| wake.0.clone());
     let sender = sender.clone();
-    let task = TokioTask::spawn(
+    let task = AsyncTaskHandle::spawn(
         &runtime.handle,
         ShutdownSignalFuture::from(ShutdownSignalRequest {
             sender,
@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn receiving_signal_writes_app_exit_success() {
         let mut app = App::new();
-        app.add_plugins((TokioRuntimePlugin::default(), ShutdownSignalPlugin));
+        app.add_plugins((AsyncRuntimePlugin::default(), ShutdownSignalPlugin));
         app.update();
 
         assert!(app.world().contains_resource::<ShutdownSignal>());

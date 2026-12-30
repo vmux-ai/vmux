@@ -3,7 +3,7 @@ use std::mem;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 
 use super::{
     Change, Executing, Manifest, Outcome, PackageRequester, Process, Ready, Stage, Started,
@@ -129,26 +129,21 @@ fn received(
         (
             Entity,
             Option<&ExecuteOutcome>,
-            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            Option<&WorkerTaskFailed<ExecuteOutcome>>,
             &OperationState,
         ),
         (
             With<Change>,
             With<Executing>,
-            Or<(
-                With<ExecuteOutcome>,
-                With<BlockingTaskFailed<ExecuteOutcome>>,
-            )>,
+            Or<(With<ExecuteOutcome>, With<WorkerTaskFailed<ExecuteOutcome>>)>,
         ),
     >,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, state) in &operations {
-        commands.entity(entity).remove::<(
-            ExecuteOutcome,
-            BlockingTaskFailed<ExecuteOutcome>,
-            Executing,
-        )>();
+        commands
+            .entity(entity)
+            .remove::<(ExecuteOutcome, WorkerTaskFailed<ExecuteOutcome>, Executing)>();
         if *state != OperationState::Running {
             continue;
         }

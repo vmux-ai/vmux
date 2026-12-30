@@ -5,8 +5,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
-    JobSet, JobWake, Lane,
+    CancelToken, JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning,
+    WorkerTaskSpawned,
 };
 pub(crate) use vmux_os::installer::install_io::{
     Download, DownloadOutcome, Extract, ExtractOutcome, MakeExecutable, MakeExecutableOutcome,
@@ -24,7 +24,7 @@ pub(crate) struct PackageJobsPlugin;
 
 impl Plugin for PackageJobsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<FileExistsOutcome>::default())
+        app.add_plugins(WorkerTaskPlugin::<FileExistsOutcome>::default())
             .add_systems(Update, submit_exists.in_set(JobSet::Submit));
     }
 }
@@ -45,10 +45,10 @@ fn submit_exists(
         (Entity, &Exists, &OperationState),
         (
             With<Operation>,
-            Without<BlockingTaskRunning<FileExistsOutcome>>,
+            Without<WorkerTaskRunning<FileExistsOutcome>>,
         ),
     >,
-    runtime: Res<BlockingRuntime>,
+    runtime: Res<WorkerRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -57,7 +57,7 @@ fn submit_exists(
             continue;
         }
         let path = request.path.clone();
-        if BlockingTaskSpawned::from((
+        if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
             &mut commands,

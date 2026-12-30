@@ -8,7 +8,7 @@ use vmux_contract::session::provider::{ArchiveRead, ArchiveWrite, Source};
 use vmux_contract::session::{ArchiveState, ProviderKind, ProviderSessionId};
 use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{Deadline, TimePlugin as EcsTimePlugin};
-use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobWake, Lane};
+use vmux_job::{JobWake, Lane, WorkerRuntime, WorkerTaskRunning, WorkerTaskSpawned};
 use vmux_session::provider::ProviderPlugin;
 use vmux_test::{Driver, TempDir};
 
@@ -133,11 +133,11 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     app.world_mut()
         .run_system_once_with(
             move |In((started_send, released)): In<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
-                  runtime: Res<BlockingRuntime>,
+                  runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -160,7 +160,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     app.update();
     let held = app
         .world()
-        .get::<BlockingTaskRunning<ArchiveWriteOutcome>>(operation)
+        .get::<WorkerTaskRunning<ArchiveWriteOutcome>>(operation)
         .is_some();
     let early = Driver(&mut app)
         .drain_messages::<ProviderArchiveCompleted>()
@@ -170,7 +170,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     let mut completions = Vec::new();
     while (app
         .world()
-        .get::<BlockingTaskRunning<ArchiveWriteOutcome>>(operation)
+        .get::<WorkerTaskRunning<ArchiveWriteOutcome>>(operation)
         .is_some()
         || app.world().get::<ArchiveWriteOutcome>(operation).is_some())
         && Instant::now() < deadline
@@ -191,7 +191,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     assert_eq!(completions[0].revision, 77);
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<ArchiveWriteOutcome>>(operation)
+            .get::<WorkerTaskRunning<ArchiveWriteOutcome>>(operation)
             .is_none()
     );
     app.update();
@@ -224,11 +224,11 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     app.world_mut()
         .run_system_once_with(
             move |In(released): In<mpsc::Receiver<()>>,
-                  runtime: Res<BlockingRuntime>,
+                  runtime: Res<WorkerRuntime>,
                   wake: Option<Res<JobWake>>,
                   mut commands: Commands| {
                 assert!(
-                    BlockingTaskSpawned::from((
+                    WorkerTaskSpawned::from((
                         &*runtime,
                         wake.as_deref(),
                         &mut commands,
@@ -255,13 +255,13 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     app.update();
     let held = app
         .world()
-        .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
+        .get::<WorkerTaskRunning<ArchiveRefreshOutcome>>(operation)
         .is_some();
     release.send(()).unwrap();
     Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             world
-                .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
+                .get::<WorkerTaskRunning<ArchiveRefreshOutcome>>(operation)
                 .is_none()
                 && world.get::<ArchiveRefreshOutcome>(operation).is_none()
         })
@@ -270,7 +270,7 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     assert!(held);
     assert!(
         app.world()
-            .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
+            .get::<WorkerTaskRunning<ArchiveRefreshOutcome>>(operation)
             .is_none()
     );
     assert_eq!(

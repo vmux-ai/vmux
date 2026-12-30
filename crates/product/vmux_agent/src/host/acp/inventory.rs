@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
-use vmux_job::BlockingTaskFailed;
+use vmux_job::WorkerTaskFailed;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::Receipt;
 use vmux_profile::{ActiveProfileQuery, Paths};
@@ -109,13 +109,13 @@ fn directories(
             Entity,
             &OperationState,
             Option<&ReadDirectoryOutcome>,
-            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+            Option<&WorkerTaskFailed<ReadDirectoryOutcome>>,
         ),
         (
             With<Listing>,
             Or<(
                 With<ReadDirectoryOutcome>,
-                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+                With<WorkerTaskFailed<ReadDirectoryOutcome>>,
             )>,
         ),
     >,
@@ -130,7 +130,7 @@ fn directories(
             .remove::<(
                 Listing,
                 ReadDirectoryOutcome,
-                BlockingTaskFailed<ReadDirectoryOutcome>,
+                WorkerTaskFailed<ReadDirectoryOutcome>,
             )>()
             .insert(Reading);
         let entries = match (outcome, failed) {
@@ -188,13 +188,13 @@ fn receipts(
             &Expected,
             &OperationState,
             Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Option<&WorkerTaskFailed<ReadFileOutcome>>,
         ),
         (
             Without<ReadDone>,
             Or<(
                 With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
+                With<WorkerTaskFailed<ReadFileOutcome>>,
             )>,
         ),
     >,
@@ -206,7 +206,7 @@ fn receipts(
         }
         commands
             .entity(entity)
-            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
+            .remove::<(ReadFileOutcome, WorkerTaskFailed<ReadFileOutcome>)>()
             .insert((ReadDone, OperationState::Succeeded));
         let bytes = match outcome {
             Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),

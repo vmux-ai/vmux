@@ -333,7 +333,7 @@ fn canceled_manifest_admission_waits_for_storage_drain_and_never_reads_credentia
         fixture
             .app
             .world()
-            .get::<vmux_ecs::IoTask<StoreLease>>(operation)
+            .get::<vmux_ecs::AsyncIoTask<StoreLease>>(operation)
             .is_some()
     );
     drop(blocker);

@@ -16,10 +16,10 @@ use vmux_ecs::FilePath;
 use vmux_ecs::time::TimePlugin;
 #[cfg(feature = "window")]
 use vmux_page::{FlexPlugin, Page, PageAppearance};
+#[cfg(all(feature = "transport", not(feature = "http")))]
+use vmux_transport::quic::server::AsyncRuntimePlugin;
 #[cfg(feature = "transport")]
 use vmux_transport::quic::server::QuicServerPlugin;
-#[cfg(all(feature = "transport", not(feature = "http")))]
-use vmux_transport::quic::server::TokioRuntimePlugin;
 #[cfg(feature = "window")]
 use vmux_window::menu::MenuPlugin;
 
@@ -144,10 +144,10 @@ impl PluginGroup for ServerPlugins {
         let builder = PluginGroupBuilder::start::<Self>().add_group(MinimalPlugins);
         #[cfg(feature = "http")]
         let builder = builder
-            .add(vmux_http::TokioRuntimePlugin::default())
+            .add(vmux_http::AsyncRuntimePlugin::default())
             .add(vmux_http::HttpServerPlugin);
         #[cfg(all(feature = "transport", not(feature = "http")))]
-        let builder = builder.add(TokioRuntimePlugin::default());
+        let builder = builder.add(AsyncRuntimePlugin::default());
         #[cfg(feature = "transport")]
         let builder = builder.add(QuicServerPlugin);
         #[cfg(any(
