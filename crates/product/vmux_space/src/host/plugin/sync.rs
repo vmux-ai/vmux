@@ -13,7 +13,7 @@ use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{Active, Order};
-use vmux_feature::settings::{SettingsDocument, SettingsReloaded, SettingsSaveRequest};
+use vmux_manifest::settings::{SettingsDocument, SettingsReloaded, SettingsSaveRequest};
 use vmux_profile::ActiveProfileQuery;
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, StartupDir};
@@ -461,7 +461,7 @@ mod tests {
     use super::*;
     use crate::settings::SpaceOverrides;
     use vmux_contract::layout::space::SpaceId;
-    use vmux_feature::settings::SettingsSection;
+    use vmux_manifest::settings::SettingsSection;
 
     #[test]
     fn external_reload_removing_active_space_activates_surviving_space() {

@@ -12,8 +12,8 @@ use tokio::sync::oneshot::{self, error::TryRecvError};
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::process::Reaper;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_transport::{
     Restarting, ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent,
     ServiceRequest, ServiceUnavailable, ShutdownSet,
@@ -97,7 +97,7 @@ enum ServiceUpdatePhase {
 impl Plugin for ServicePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             DeadlinePlugin::<ConnectRetryWake>::default(),
             super::control_delivery::ControlDeliveryPlugin,
             super::remote_storage::RemoteStoragePlugin,
@@ -548,7 +548,7 @@ mod tests {
         let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let pid = child.id();
         let mut app = App::new();
-        app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
+        app.add_plugins((vmux_manifest::RegistryPlugin, ServicePlugin))
             .add_message::<AppExit>();
         *app.world_mut()
             .query::<&mut Lifetime>()
@@ -623,7 +623,7 @@ mod tests {
                 }
             });
             let mut app = App::new();
-            app.add_plugins((vmux_feature::RegistryPlugin, ServicePlugin))
+            app.add_plugins((vmux_manifest::RegistryPlugin, ServicePlugin))
                 .add_message::<AppExit>();
             *app.world_mut()
                 .query::<&mut Lifetime>()

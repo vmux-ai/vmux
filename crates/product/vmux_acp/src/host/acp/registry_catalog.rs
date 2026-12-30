@@ -10,8 +10,8 @@ use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_job::BlockingTaskFailed;
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_os::installer::http::{Get, GetOutcome};
 use vmux_profile::{ActiveProfile, Paths, ProfileDirectories};
 use vmux_store::{

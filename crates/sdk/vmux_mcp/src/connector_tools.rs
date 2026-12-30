@@ -8,7 +8,7 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
 use vmux_ecs::{JobWake, ProcessAnchor, ProcessId, TaskPoll};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_profile::McpCredentials;
 use vmux_transport::ServiceRequest;
 
@@ -26,7 +26,7 @@ pub struct ConnectorToolPlugin;
 impl Plugin for ConnectorToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<ConnectorToolsTool>::default(),
             ToolInputPlugin::<ConnectorCallTool>::default(),
             ToolQueryPlugin::<AgentConnectorTools>::default(),

@@ -9,7 +9,7 @@ use bevy_ecs::query::With;
 use syn::visit::{self, Visit};
 use syn::{ExprMethodCall, Item, Type};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::{
     GeneratedFiles, ScaffoldError, ScaffoldFailure, ScaffoldJsonReport, ScaffoldPlugin,

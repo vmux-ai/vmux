@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use vmux_api::avatar::IdenticonVariant;
 pub use vmux_contract::ColorScheme;
-use vmux_feature::settings::SettingsSection;
-pub use vmux_feature::settings::{DefaultShell, MonospaceFont};
+use vmux_manifest::settings::SettingsSection;
+pub use vmux_manifest::settings::{DefaultShell, MonospaceFont};
 use vmux_path::EnvText;
 use vmux_ui::theme::ThemePreset;
 

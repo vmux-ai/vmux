@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, UiIpcSet};
-use vmux_app::manifest::hosting::{Contract, FeatureHostPlugin, HostedApplication, Package};
-use vmux_app::manifest::{CompositionPlugin, FeatureManifestOwner, FeaturePlugin};
+use vmux_app::manifest::hosting::{Contract, HostedApplication, HostingPlugin, Package};
+use vmux_app::manifest::{CompositionPlugin, FeatureManifestOwner, ManifestPlugin};
 use vmux_app::prelude::*;
 use vmux_sdk::{DefaultPlugins, DesktopConfig, DesktopPlugin};
 
@@ -24,7 +24,7 @@ fn main() {
             DefaultPlugins.set(DesktopPlugin::new(config)),
             CompositionPlugin::default(),
             NativePingPlugin,
-            FeatureHostPlugin::new(contract, package),
+            HostingPlugin::new(contract, package),
         ))
         .run();
 }
@@ -40,7 +40,7 @@ impl Plugin for NativePingPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<FeatureManifestOwner<NativePing>, PingTotal>()
             .add_plugins((
-                FeaturePlugin::<NativePing>::from_source(NativePing::SOURCE),
+                ManifestPlugin::<NativePing>::from_source(NativePing::SOURCE),
                 UiPlugin::<WebHostUiState, PingRequest>::default(),
             ))
             .add_message::<PingRequest>()

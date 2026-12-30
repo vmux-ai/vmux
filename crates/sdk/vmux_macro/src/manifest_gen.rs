@@ -468,7 +468,7 @@ mod tests {
         let span = LitStr::new("feature.ron", Span::call_site());
         let manifest = ManifestFile::try_from((SAMPLE_MANIFEST, span.span())).unwrap();
         let vis: Visibility = parse_quote!(pub(crate));
-        let crate_path: SynPath = parse_quote!(::vmux_feature);
+        let crate_path: SynPath = parse_quote!(::vmux_manifest);
 
         let generated = GeneratedCli::from(CliCodegen {
             manifest: &manifest,
@@ -480,14 +480,13 @@ mod tests {
         assert!(output.contains("pub (crate) mod cli_commands"));
         assert!(output.contains("pub struct AgentBookmarkList ;"));
         assert!(
-            output.contains("impl :: vmux_feature :: __private :: Component for AgentBookmarkList")
+            output
+                .contains("impl :: vmux_manifest :: __private :: Component for AgentBookmarkList")
         );
-        assert!(output.contains(":: vmux_feature :: __private :: CliInvocation"));
-        assert!(
-            output.contains(
-                "pub const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration"
-            )
-        );
+        assert!(output.contains(":: vmux_manifest :: __private :: CliInvocation"));
+        assert!(output.contains(
+            "pub const REGISTRATION : :: vmux_manifest :: cli :: CliCommandRegistration"
+        ));
         assert!(!output.contains("CliCommandInput"));
         assert!(!output.contains("inventory"));
         assert_eq!(generated.registrations.len(), 3);

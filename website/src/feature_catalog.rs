@@ -486,7 +486,7 @@ mod tests {
             "vmux_cli",
             "vmux_contract",
             "vmux_explorer",
-            "vmux_feature",
+            "vmux_manifest",
             "vmux_flag",
             "vmux_git",
             "vmux_input",

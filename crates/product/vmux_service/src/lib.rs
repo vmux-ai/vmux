@@ -15,7 +15,7 @@ pub use storage::pairing::ServiceEnvConfig;
 pub use vmux_api::service as event;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 pub mod remote;

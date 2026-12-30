@@ -9,10 +9,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "product")]
 use vmux_api::browser::BrowserModalState;
 use vmux_ecs::time::{Clock, Instant};
-#[cfg(feature = "settings")]
-use vmux_feature::settings::SettingsSection;
 #[cfg(feature = "flex")]
 use vmux_flex::prelude::ComputedNode;
+#[cfg(feature = "settings")]
+use vmux_manifest::settings::SettingsSection;
 
 pub use crate::pane::{PANE_GAP_PX, PaneSplitDirection};
 

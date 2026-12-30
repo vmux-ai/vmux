@@ -29,7 +29,7 @@ fn main() -> AppExit {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::ErrorHandlerPlugin::default(),
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_dx::ManifestPlugin,
             vmux_tui::TuiPlugin,
             vmux_cli::CliRuntimePlugin,
@@ -60,7 +60,7 @@ fn main() -> AppExit {
                 TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_dx::JobsPlugin,
-                vmux_feature::RegistryPlugin,
+                vmux_manifest::RegistryPlugin,
                 vmux_dx::DxPlugin,
                 PackageWorkflowPlugin,
                 CiWorkflowPlugin,
@@ -85,7 +85,7 @@ fn main() -> AppExit {
             TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_dx::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_dx::DxPlugin,
             PackageWorkflowPlugin,
             CiWorkflowPlugin,

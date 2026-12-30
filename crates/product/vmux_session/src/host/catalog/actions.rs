@@ -9,8 +9,8 @@ use vmux_ecs::page::{HostsPage, PrewarmedPage};
 use vmux_ecs::{
     EntityTarget, PageMetadata, PageOpenRequest, PageOpenTarget, PageTransition, UiStateWrite,
 };
-use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_git::RepoInfoCache;
+use vmux_manifest::command::CommandBarWorkDirectory;
 use vmux_session::{
     DescriptionUpdateRequest, PlanSnapshotProjection, RenameRequest, Route, Session,
     SessionDuplicate, SessionId,

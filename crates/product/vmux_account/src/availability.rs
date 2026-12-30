@@ -1,8 +1,8 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_flag::{Definition, FlagSet, Index, InstallationScope, ReleaseProvider, State};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 
 use crate::{ACCOUNT_CLOUD_FLAG, CloudAvailable, Connection, Root};
 

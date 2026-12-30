@@ -302,15 +302,14 @@ mod tests {
             struct BookmarkListCommand;
         };
         let unit_decl =
-            Declaration::try_from((quote!("agent.bookmark.list"), unit, "::vmux_feature")).unwrap();
+            Declaration::try_from((quote!("agent.bookmark.list"), unit, "::vmux_manifest"))
+                .unwrap();
         let unit_out = TokenStream::from(unit_decl).to_string();
         assert!(unit_out.contains("pub const COMMAND : & 'static str = \"agent.bookmark.list\""));
         assert!(unit_out.contains("TryFrom < & :: vmux_ecs :: cli :: CliInvocation >"));
-        assert!(
-            unit_out.contains(
-                "pub const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration"
-            )
-        );
+        assert!(unit_out.contains(
+            "pub const REGISTRATION : :: vmux_manifest :: cli :: CliCommandRegistration"
+        ));
         assert!(!unit_out.contains("CliCommandInput"));
         assert!(!unit_out.contains("inventory"));
 
@@ -326,7 +325,7 @@ mod tests {
             }
         };
         let named_decl =
-            Declaration::try_from((quote!("agent.sample"), named, "::vmux_feature")).unwrap();
+            Declaration::try_from((quote!("agent.sample"), named, "::vmux_manifest")).unwrap();
         let named_out = TokenStream::from(named_decl).to_string();
         assert!(!named_out.contains("# [cli (arg = \"ref\")]"));
         assert!(named_out.contains("CliFlag :: from ((invocation , \"submit\")) . 0"));
@@ -389,7 +388,7 @@ mod tests {
             ),
         ];
         for (args, item) in cases {
-            assert!(Declaration::try_from((args, item, "::vmux_feature")).is_err());
+            assert!(Declaration::try_from((args, item, "::vmux_manifest")).is_err());
         }
     }
 }

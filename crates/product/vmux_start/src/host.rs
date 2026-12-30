@@ -6,9 +6,9 @@ use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePresentationReady};
 use vmux_ecs::page::{HostedPage, HostsPage, PageManifestPlugin, PrewarmPage};
 use vmux_ecs::{JobWake, KeyboardOwner, PageMetadata, PagePresented, UiPageReady, UiStateWrite};
-use vmux_feature::command::CommandBarState;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::RepoInfo;
+use vmux_manifest::command::CommandBarState;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::sync::{
     GatheredLauncherTabs, LauncherSyncInput, PendingLauncherSync, StartSyncPlugin, StartSyncSet,
@@ -19,7 +19,7 @@ pub struct StartPlugin;
 
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins((
@@ -270,7 +270,7 @@ mod tests {
                 vmux_ecs::OperationPlugin,
                 vmux_ecs::UiIpcPlugin,
                 worktree::JobsPlugin,
-                vmux_feature::RegistryPlugin,
+                vmux_manifest::RegistryPlugin,
                 worktree::CheckoutPlugin,
                 StartPlugin,
             ))
@@ -295,7 +295,7 @@ mod tests {
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -312,7 +312,7 @@ mod tests {
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -359,7 +359,7 @@ mod tests {
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             worktree::CheckoutPlugin,
             StartPlugin,
         ));
@@ -406,7 +406,7 @@ mod tests {
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             worktree::CheckoutPlugin,
             StartPlugin,
         ))

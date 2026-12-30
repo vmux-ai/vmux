@@ -7,7 +7,7 @@ use vmux_app::ecs::Ready;
 use vmux_app::feature::EffectiveStartupUrl;
 use vmux_app::manifest::CompositionPlugin;
 use vmux_app::manifest::hosting::{
-    Contract, FeatureHostPlugin, HostedApplication, HostedApplicationReady, Package,
+    Contract, HostingPlugin, HostedApplication, HostedApplicationReady, Package,
 };
 use vmux_app::prelude::BinEvent;
 
@@ -32,7 +32,7 @@ impl Consumer {
         if native {
             app.add_plugins(NativePlugin);
         }
-        app.add_plugins(FeatureHostPlugin::new(
+        app.add_plugins(HostingPlugin::new(
             contract,
             Package::try_from(source).unwrap(),
         ));

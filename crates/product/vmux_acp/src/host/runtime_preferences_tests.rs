@@ -18,7 +18,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ObservationIoPlugin,
         PackageActivationPlugin,

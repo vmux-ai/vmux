@@ -9,9 +9,9 @@ use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
-use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::RepositoryRequest;
 use vmux_git::state::Panel;
+use vmux_manifest::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_ui::tui::{
     ColorProfile, TerminalOptions, TuiDomPlugin, TuiDomStore, TuiPage, TuiPageComponent,
     TuiPageMount, TuiPageRegistration, TuiRunOutcome, TuiRunner,
@@ -141,7 +141,7 @@ impl From<PageLaunch> for CliOutcome {
         let mut app = App::new();
         app.add_plugins((
             TimePlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
             TuiDomPlugin::interactive(options).with_palette(palette),
         ));

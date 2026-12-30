@@ -8,8 +8,8 @@ use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::AgentRequestGate;
 use vmux_contract::layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
-use vmux_feature::settings::SettingsDocument;
 use vmux_git::worktree::{CheckoutInfo, WorktreeName};
+use vmux_manifest::settings::SettingsDocument;
 
 use super::super::super::cwd::WorkspaceCwd;
 use super::super::super::workspace::PendingProject;

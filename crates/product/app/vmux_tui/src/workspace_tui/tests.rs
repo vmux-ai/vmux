@@ -47,7 +47,7 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
@@ -95,7 +95,7 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
     let mut app = App::new();
     app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
@@ -164,7 +164,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let mut k_app = App::new();
     k_app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
@@ -193,7 +193,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let mut t_app = App::new();
     t_app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
@@ -226,7 +226,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let mut w_app = App::new();
     w_app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));
@@ -253,7 +253,7 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     let mut c_app = App::new();
     c_app.add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 28),
     ));

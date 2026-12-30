@@ -3,7 +3,7 @@ use crate::{ArgsPatch, Examples, StoryDefinition};
 use vmux_api::RoutePattern;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{PageMetadata, UiEvent, UiIpcPlugin};
-use vmux_feature::RegistryPlugin;
+use vmux_manifest::RegistryPlugin;
 
 #[test]
 fn registered_ron_definitions_decode_and_accept_every_named_preset() {

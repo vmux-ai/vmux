@@ -109,11 +109,11 @@ mod tests {
     struct Feature;
 
     impl Feature {
-        const MANIFEST: vmux_feature::manifest::FeatureDeclaration<Self> =
-            vmux_feature::manifest::FeatureDeclaration::new(
+        const MANIFEST: vmux_manifest::manifest::FeatureDeclaration<Self> =
+            vmux_manifest::manifest::FeatureDeclaration::new(
                 "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
                 || {
-                    static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+                    static CACHE: std::sync::OnceLock<vmux_manifest::manifest::FeatureManifest> =
                         std::sync::OnceLock::new();
                     &CACHE
                 },
@@ -125,7 +125,7 @@ mod tests {
 
     impl Frozen {
         fn check(
-            registries: Query<&vmux_feature::manifest::Registry>,
+            registries: Query<&vmux_manifest::manifest::Registry>,
             frozen: Res<Self>,
             mut exits: MessageWriter<AppExit>,
         ) {
@@ -148,8 +148,8 @@ mod tests {
         let frozen = Arc::new(AtomicBool::new(false));
         let mut app = App::new();
         app.add_plugins((
-            vmux_feature::RegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::new(Feature::MANIFEST),
+            vmux_manifest::RegistryPlugin,
+            vmux_manifest::manifest::ManifestPlugin::new(Feature::MANIFEST),
         ))
         .insert_resource(Frozen(frozen.clone()))
         .add_systems(Update, Frozen::check)

@@ -16,7 +16,7 @@ use vmux_contract::event::{
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::page::{ArchiveCaptureRequest, ArchiveRestoreRequest, PageReady};
 use vmux_ecs::{PageMetadata, UiEvent};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_test::{TempDir, TestCorePlugins};
 
 use crate::EditorSettings;

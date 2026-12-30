@@ -32,9 +32,9 @@ use vmux_ecs::OperationState;
 #[cfg(feature = "development")]
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 #[cfg(feature = "development")]
-use vmux_feature::manifest::FeaturePlugin;
-#[cfg(feature = "development")]
 use vmux_job::blocking::{BlockingPool, BlockingRuntime};
+#[cfg(feature = "development")]
+use vmux_manifest::manifest as manifest_runtime;
 
 #[cfg(feature = "ci-runtime")]
 use environment::Environment;
@@ -212,7 +212,7 @@ impl bevy_app::Plugin for DxPlugin {
         app.init_resource::<environment::ProcessEnvironment>()
             .add_plugins((
                 (
-                    FeaturePlugin::new(Feature::MANIFEST),
+                    manifest_runtime::ManifestPlugin::new(Feature::MANIFEST),
                     workspace::WorkspacePlugin,
                     repository_selection::RepositorySelectionPlugin,
                     debug::DebugPlugin,
@@ -281,7 +281,7 @@ impl bevy_app::Plugin for DxPlugin {
 }
 
 #[cfg(feature = "development")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[derive(Component)]

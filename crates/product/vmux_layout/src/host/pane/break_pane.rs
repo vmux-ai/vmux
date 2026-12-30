@@ -4,8 +4,8 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::LastActivatedAt;
-use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::space::Space;
@@ -35,7 +35,7 @@ impl Plugin for BreakPanePlugin {
     }
 }
 
-#[vmux_feature::command::command("break_pane")]
+#[vmux_manifest::command::command("break_pane")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BreakPaneRequest;
 

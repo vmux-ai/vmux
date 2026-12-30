@@ -11,8 +11,8 @@ use clap::error::ErrorKind;
 #[cfg(feature = "dx")]
 use vmux_dx::{PackagingHookOutcome, VerifyBundleHook};
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
-use vmux_feature::cli::CliArgumentManifest;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::cli::CliArgumentManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use catalog::CliCatalog;
 use parser::{CliParseError, CliParser};

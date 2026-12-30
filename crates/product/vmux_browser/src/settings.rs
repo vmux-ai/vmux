@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use ron::ser;
 use serde::{Deserialize, Serialize};
 use vmux_api::bookmark::BookmarkFolderSettings;
-use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{
+use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::settings::{
     SettingsError, SettingsLoadSet, SettingsSection, SettingsSectionPlugin,
 };
 
@@ -166,7 +166,7 @@ fn sync_entities(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_feature::settings::RawRonFields;
+    use vmux_manifest::settings::RawRonFields;
 
     #[test]
     fn partial_browser_ron_preserves_seeded_bookmarks() {

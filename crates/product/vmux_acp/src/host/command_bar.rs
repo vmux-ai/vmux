@@ -7,7 +7,7 @@ use vmux_api::command_bar::CommandBarPage;
 use vmux_contract::session::SessionId;
 use vmux_contract::session::{AgentId, Session};
 use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
-use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
+use vmux_manifest::command::{CommandBarWorkDirectory, ContributedPage};
 
 use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
@@ -150,7 +150,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use vmux_ecs::ProcessId;
-    use vmux_feature::command::ContributedPage;
+    use vmux_manifest::command::ContributedPage;
 
     use super::*;
     #[test]

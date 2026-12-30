@@ -6,7 +6,7 @@ use vmux_contract::event::space::{SpaceRow, SpacesListEvent};
 use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
 use vmux_contract::page::AddressContribution;
 use vmux_ecs::PageMetadata;
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::event::{

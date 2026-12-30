@@ -16,8 +16,8 @@ use vmux_contract::session::{
 use vmux_contract::session::{QueuedPrompts, RunState};
 use vmux_contract::team::Profile;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_git::worktree::{TabWorktreeReady, ValidatedLinkedWorkspace};
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::acp::AgentProviderPlugin;
@@ -42,7 +42,7 @@ pub(super) struct RuntimePlugin;
 impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             RegistryPlugin,
             AgentProviderPlugin,
             PromptInputPlugin,

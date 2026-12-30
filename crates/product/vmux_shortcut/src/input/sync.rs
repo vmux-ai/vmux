@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{DomainSet, UiIpcSet};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     Binding, CommandDefinition, KeyCombo, Keymap, NormalizedWhen, Shortcut, Source, When,
 };
 use vmux_store::DocumentStoreSet;

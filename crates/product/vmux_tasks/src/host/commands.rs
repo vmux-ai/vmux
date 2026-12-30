@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::{
     TaskPriority, TaskStatus, TaskViewMode, TasksFormCloseRequest, TasksFormOpenRequest,
@@ -39,19 +39,19 @@ impl Plugin for CommandsPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksNewBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksCycleStatusBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksCyclePriorityBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksLaunchSessionBinding;
 
-#[vmux_feature::command::command(binding)]
+#[vmux_manifest::command::command(binding)]
 #[derive(Component)]
 struct TasksViewModeBinding(TaskViewMode);
 
@@ -68,16 +68,16 @@ impl TryFrom<&str> for TasksViewModeBinding {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksSelectNextBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksSelectPreviousBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksRefreshBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct TasksFormCloseBinding;
 
 fn new_task(

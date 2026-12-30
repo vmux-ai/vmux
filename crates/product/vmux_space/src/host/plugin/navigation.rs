@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_contract::layout::space::{Space, SpaceId};
 use vmux_contract::layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_ecs::{Active, DomainSet, Order, PipelinePlugin, UiEvent};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::event::SpaceAttachRequest;
 
@@ -35,15 +35,15 @@ pub struct LastActiveSpace {
     pub previous: Option<String>,
 }
 
-#[vmux_feature::command::command("space_last")]
+#[vmux_manifest::command::command("space_last")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceLastRequest;
 
-#[vmux_feature::command::command("space_cycle_prev")]
+#[vmux_manifest::command::command("space_cycle_prev")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceCyclePrevRequest;
 
-#[vmux_feature::command::command("space_cycle_next")]
+#[vmux_manifest::command::command("space_cycle_next")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SpaceCycleNextRequest;
 

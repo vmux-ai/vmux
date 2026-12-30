@@ -370,7 +370,7 @@ impl FeatureId {
 pub struct FeatureManifestOwner<M>(PhantomData<fn() -> M>);
 
 #[cfg(feature = "ecs")]
-pub struct FeaturePlugin<M> {
+pub struct ManifestPlugin<M> {
     declaration: Option<FeatureDeclaration<M>>,
     source: Option<&'static str>,
     manifest: Option<FeatureManifest>,
@@ -378,7 +378,7 @@ pub struct FeaturePlugin<M> {
 }
 
 #[cfg(feature = "ecs")]
-impl<M: 'static> FeaturePlugin<M> {
+impl<M: 'static> ManifestPlugin<M> {
     pub const fn new(declaration: FeatureDeclaration<M>) -> Self {
         Self {
             declaration: Some(declaration),
@@ -408,7 +408,7 @@ impl<M: 'static> FeaturePlugin<M> {
 }
 
 #[cfg(feature = "ecs")]
-impl<M: 'static> Plugin for FeaturePlugin<M> {
+impl<M: 'static> Plugin for ManifestPlugin<M> {
     fn build(&self, app: &mut App) {
         assert!(
             app.world_mut()
@@ -435,7 +435,7 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
         } else if let Some(source) = self.source {
             FeatureManifest::parse(source)
         } else {
-            panic!("FeaturePlugin requires a manifest, declaration, or source");
+            panic!("ManifestPlugin requires a manifest, declaration, or source");
         };
         ValidFeatureManifest::try_from(&manifest).expect("valid feature manifest");
         let declarations = FlagDeclarations(manifest.flags.clone());
@@ -458,7 +458,7 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
     fn finish(&self, app: &mut App) {
         assert!(
             app.is_plugin_added::<RegistryPlugin>(),
-            "FeaturePlugin requires vmux_feature::RegistryPlugin"
+            "ManifestPlugin requires vmux_manifest::RegistryPlugin"
         );
         let mut manifests = app
             .world_mut()
@@ -469,7 +469,7 @@ impl<M: 'static> Plugin for FeaturePlugin<M> {
         {
             assert!(
                 app.is_plugin_added::<CompositionPlugin>(),
-                "FeaturePlugin requires CompositionPlugin when manifest declares metadata"
+                "ManifestPlugin requires CompositionPlugin when manifest declares metadata"
             );
         }
     }
@@ -623,7 +623,7 @@ mod tests {
     #[test]
     fn one_feature_entity_owns_all_parsed_sections() {
         let mut app = App::new();
-        app.add_plugins((RegistryPlugin, FeaturePlugin::new(Feature::MANIFEST)));
+        app.add_plugins((RegistryPlugin, ManifestPlugin::new(Feature::MANIFEST)));
         app.update();
 
         let manifests = app
@@ -661,8 +661,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeaturePlugin::new(OtherFeature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(OtherFeature::MANIFEST),
         ));
         app.update();
 
@@ -680,8 +680,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             RegistryPlugin,
-            FeaturePlugin::new(Feature::MANIFEST),
-            FeaturePlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
+            ManifestPlugin::new(Feature::MANIFEST),
         ));
 
         let manifests = app

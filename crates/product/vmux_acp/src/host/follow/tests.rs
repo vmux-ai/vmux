@@ -15,8 +15,8 @@ use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::time;
-use vmux_feature::settings::SettingsSection;
 use vmux_git::DiffSource;
+use vmux_manifest::settings::SettingsSection;
 
 use super::*;
 use crate::host::event::AgentRequestInput;

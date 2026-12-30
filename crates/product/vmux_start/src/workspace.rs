@@ -11,10 +11,10 @@ use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceS
 use vmux_contract::layout::stack::LayoutFocus;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::{Cwd, PageMetadata, Pin, UiIpcEventPlugin, UiStateWrite};
-use vmux_feature::command::CommandBarWorkDirectory;
 #[cfg(test)]
 use vmux_git::worktree::CheckoutPlugin;
 use vmux_git::worktree::{CancelCheckout, CheckoutWorkDirectory, ManagedWorktreeRoot};
+use vmux_manifest::command::CommandBarWorkDirectory;
 
 mod checkout;
 mod dialog;

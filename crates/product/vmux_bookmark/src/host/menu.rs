@@ -18,8 +18,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
 use vmux_contract::{Bookmark, Folder, OpenPolicy, OpenRequest, Pin};
 use vmux_ecs::{Active, Collapsed, PageMetadata, Uuid};
-use vmux_feature::command::{ResolvedMenuItem, ResolvedMenuItemKind};
 use vmux_i18n::Locale;
+use vmux_manifest::command::{ResolvedMenuItem, ResolvedMenuItemKind};
 use vmux_window::menu::{ContextMenu, Entry, Separator};
 
 mod contributions;

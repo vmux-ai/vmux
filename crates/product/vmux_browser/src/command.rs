@@ -3,9 +3,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use dispatch::CommandDispatchPlugin;
 use vmux_ecs::page::HostHistoryStep;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 mod bar;
 mod dispatch;
@@ -15,7 +15,7 @@ pub(crate) struct CommandPlugin;
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_message::<HostHistoryStep>()
             .add_message::<NavigationRequest>()
             .add_message::<OpenRequest>()
@@ -36,7 +36,7 @@ impl Plugin for CommandPlugin {
     }
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     operation = {
         "browser_prev_page" => NavigationOperation::Back,
         "browser_next_page" => NavigationOperation::Forward,
@@ -88,7 +88,7 @@ impl NavigationRequest {
     }
 }
 
-#[vmux_feature::command::command("open_in_place")]
+#[vmux_manifest::command::command("open_in_place")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     #[command(caller)]
@@ -105,7 +105,7 @@ impl From<Option<String>> for OpenRequest {
     }
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     change = {
         "browser_zoom_in" => ZoomChange::In,
         "browser_zoom_out" => ZoomChange::Out,
@@ -136,7 +136,7 @@ impl ZoomRequest {
     }
 }
 
-#[vmux_feature::command::command("browser_dev_tools")]
+#[vmux_manifest::command::command("browser_dev_tools")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShowDevToolsRequest {
     #[command(caller)]

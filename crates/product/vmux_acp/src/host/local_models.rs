@@ -14,9 +14,9 @@ use vmux_ecs::time::{
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
-use vmux_feature::command::{ContributedAgentModels, ContributedPage};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 use vmux_job::BlockingTaskFailed;
+use vmux_manifest::command::{ContributedAgentModels, ContributedPage};
 use vmux_os::installer::http::{LoopbackGet, LoopbackGetOutcome};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(15);

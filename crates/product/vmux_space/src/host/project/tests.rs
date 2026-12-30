@@ -9,9 +9,9 @@ use vmux_contract::event::ProjectTreeToggle;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::{Active, Cwd, Ready, Revision};
-use vmux_feature::command::CommandBarProjectRoots;
-use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::CheckoutInfo;
+use vmux_manifest::command::CommandBarProjectRoots;
+use vmux_manifest::settings::SettingsSaveRequest;
 use vmux_path::DisplayPath;
 use vmux_profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_project::{

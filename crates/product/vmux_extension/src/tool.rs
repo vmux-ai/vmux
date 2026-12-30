@@ -4,7 +4,7 @@ use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{AddedTool, CommandCall, ToolInputPlugin};
 
 pub struct ExtensionToolPlugin;
@@ -12,7 +12,7 @@ pub struct ExtensionToolPlugin;
 impl Plugin for ExtensionToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<BrowserInstallExtension>::default(),
         ))
         .add_systems(

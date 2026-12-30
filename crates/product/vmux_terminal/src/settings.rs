@@ -7,8 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use vmux_api::terminal::CursorStyle;
 use vmux_contract::layout::CloseRequiresConfirmation;
 use vmux_contract::{GlobalStartupDir, LayoutStartupSet};
-use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{
+use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::settings::{
     DefaultShell, MonospaceFont, RawRonFields, SettingsError, SettingsSection,
     SettingsSectionPlugin,
 };
@@ -525,16 +525,16 @@ impl TerminalTheme {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_feature::manifest::FeaturePlugin;
-    use vmux_feature::settings::RawRonFields;
+    use vmux_manifest::manifest::ManifestPlugin;
+    use vmux_manifest::settings::RawRonFields;
 
     #[test]
     fn terminal_color_schemes_load_from_terminal_feature_manifest() {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_feature::RegistryPlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            vmux_manifest::RegistryPlugin,
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             TerminalSettingsPlugin,
         ));
         app.update();

@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{Live, LiveDecisionSet};
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner, FeaturePlugin};
 use vmux_flag::flag::{Decision, Retention, Value};
 use vmux_flag::{Definition, EvaluationFailure, InstallationScope, ReleaseProvider, Set};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner, ManifestPlugin};
 
 pub struct RemoteDomainPlugin;
 
@@ -15,7 +15,7 @@ pub enum RemoteDomainSet {
 
 impl Plugin for RemoteDomainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST))
             .add_systems(
                 Update,
                 define.in_set(RemoteDomainSet::Define).before(Set::Accept),

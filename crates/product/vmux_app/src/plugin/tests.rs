@@ -205,7 +205,7 @@ mod profile_tests {
     use vmux_ecs::{
         ActivateRequest, LastActivatedAt, OperationBundle, OperationCompleted, OperationState,
     };
-    use vmux_feature::manifest::FeatureManifest;
+    use vmux_manifest::manifest::FeatureManifest;
 
     #[test]
     fn headless_profiles_preserve_core_lifecycles_and_select_their_cli_catalog() {

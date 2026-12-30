@@ -11,7 +11,7 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
 use vmux_contract::agent::{AgentDisabledSkillRoot, AgentPromptContribution};
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CommandCall, CompletedCliTool, ToolInputPlugin,
 };
@@ -103,7 +103,7 @@ impl Plugin for BrowserToolPlugin {
         app.world_mut()
             .get_resource_or_insert_with(|| BrowserToolEnvConfig::from(ProcessBrowserToolEnv));
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             observe::ObserveToolPlugin,
             interact::InteractToolPlugin,
             ToolInputPlugin::<BrowserNavigateTool>::default(),

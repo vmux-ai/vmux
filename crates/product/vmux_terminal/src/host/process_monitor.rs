@@ -12,9 +12,9 @@ use vmux_contract::workspace::StackCommandSet;
 use vmux_contract::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{Dirty, Order, UiIpcEventPlugin, UiState, UiStatePlugin};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_transport::ServiceMessageSet;
 
 #[cfg(feature = "ui")]
@@ -49,7 +49,7 @@ impl Plugin for ProcessMonitorPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(ProcessMonitorPage::plugin());
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(CommandMessagePlugin {
             registrations: &[OpenServicesRequest::COMMAND_MESSAGE],
         })
@@ -85,7 +85,7 @@ pub struct ProcessMonitorView {
     memory_history_mb: VecDeque<f32>,
 }
 
-#[vmux_feature::command::command("service_open")]
+#[vmux_manifest::command::command("service_open")]
 #[derive(Message)]
 struct OpenServicesRequest;
 

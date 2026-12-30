@@ -7,7 +7,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliToolSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CommandCall, CompletedCliTool,
     QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin,
@@ -21,7 +21,7 @@ pub struct SettingToolPlugin;
 impl Plugin for SettingToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             super::flag_tool::FlagToolPlugin,
             ToolInputPlugin::<GetSettingsTool>::default(),
             ToolInputPlugin::<UpdateSettingsTool>::default(),

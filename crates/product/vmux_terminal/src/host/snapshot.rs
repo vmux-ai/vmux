@@ -3,7 +3,7 @@ use crate::launch::TerminalLaunch;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
-use vmux_feature::command::CommandBarWorkDirectory;
+use vmux_manifest::command::CommandBarWorkDirectory;
 
 pub struct SnapshotPlugin;
 

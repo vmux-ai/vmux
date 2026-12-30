@@ -41,7 +41,7 @@ mod tests {
     use serde::Deserialize;
     use serde_json::json;
     use vmux_ecs::JsonArguments;
-    use vmux_feature::manifest::FeaturePlugin;
+    use vmux_manifest::manifest::ManifestPlugin;
 
     use crate::registry::{Invocation, ToolDispatchError, ToolRegistryPlugin};
 
@@ -81,8 +81,8 @@ mod tests {
     fn separate_apps_only_parse_their_own_registered_tool_inputs() {
         let mut alpha_app = App::new();
         alpha_app.add_plugins((
-            vmux_feature::RegistryPlugin,
-            FeaturePlugin::<TestFeature>::from_source(TestFeature::SOURCE),
+            vmux_manifest::RegistryPlugin,
+            ManifestPlugin::<TestFeature>::from_source(TestFeature::SOURCE),
             ToolRegistryPlugin,
             ToolInputPlugin::<AlphaTool>::default(),
             ToolInputPlugin::<AlphaTool>::default(),
@@ -91,8 +91,8 @@ mod tests {
 
         let mut beta_app = App::new();
         beta_app.add_plugins((
-            vmux_feature::RegistryPlugin,
-            FeaturePlugin::<TestFeature>::from_source(TestFeature::SOURCE),
+            vmux_manifest::RegistryPlugin,
+            ManifestPlugin::<TestFeature>::from_source(TestFeature::SOURCE),
             ToolRegistryPlugin,
             ToolInputPlugin::<BetaTool>::default(),
         ));

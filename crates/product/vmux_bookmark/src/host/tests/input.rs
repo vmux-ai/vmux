@@ -9,9 +9,9 @@ use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_contract::{Bookmark, NewTabRequest, OpenPolicy, OpenRequest};
 use vmux_ecs::{PageMetadata, UiEvent, Uuid};
-use vmux_feature::RegistryPlugin;
-use vmux_feature::command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_test::{App, ScheduleAmbiguityPlugin};
 
 use super::super::input::InputPlugin;
@@ -118,7 +118,7 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
         TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         RegistryPlugin,
-        FeaturePlugin::new(crate::Feature::MANIFEST),
+        ManifestPlugin::new(crate::Feature::MANIFEST),
         CommandRuntimePlugin,
         CommandMessagePlugin {
             registrations: &[CreateFolderRequest::COMMAND_MESSAGE],

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::{FilterQuery, Selected, UiEvent};
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::event::{
     ManagerCategorySelected, ManagerModeChanged, ManagerQueryChanged, ManagerSelectionCleared,
@@ -37,10 +37,10 @@ impl Plugin for CommandsPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SessionsNewBinding;
 
-#[vmux_feature::command::command(binding)]
+#[vmux_manifest::command::command(binding)]
 #[derive(Component)]
 struct SessionsViewModeBinding(bool);
 
@@ -56,7 +56,7 @@ impl TryFrom<&str> for SessionsViewModeBinding {
     }
 }
 
-#[vmux_feature::command::command(binding)]
+#[vmux_manifest::command::command(binding)]
 #[derive(Component)]
 struct SessionsCategoryBinding(bool);
 
@@ -72,13 +72,13 @@ impl TryFrom<&str> for SessionsCategoryBinding {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SessionsArchiveSelectedBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SessionsClearSelectionBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SessionsFilterBinding;
 
 fn open_new(

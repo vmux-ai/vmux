@@ -20,7 +20,7 @@ use vmux_ecs::time::TimePlugin;
 #[cfg(all(feature = "ecs", feature = "store"))]
 use vmux_ecs::{FrameSet, ShutdownSet};
 #[cfg(feature = "desktop")]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 #[cfg(all(feature = "ecs", feature = "store"))]
 use vmux_store::{AutoSaveSet, DocumentStoreSet};
 #[cfg(feature = "desktop")]
@@ -30,7 +30,7 @@ use vmux_window::menu::{MenuPlugin, NativeMenuPlugin};
 mod tests;
 
 #[cfg(feature = "desktop")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub struct Feature;
 
 #[cfg(feature = "desktop")]
@@ -55,7 +55,7 @@ impl PluginGroup for DesktopAppPlugins {
             .add(vmux_setting::SettingPlugin)
             .add(vmux_session::SessionPlugin)
             .add(vmux_layout::LayoutPlugin::default())
-            .add(FeaturePlugin::new(Feature::MANIFEST))
+            .add(ManifestPlugin::new(Feature::MANIFEST))
             .add(vmux_mcp::McpPlugin)
             .add(crate::tools_page::ToolsPagePlugin)
             .add(vmux_bookmark::BookmarkPlugin)
@@ -142,7 +142,7 @@ impl Plugin for VmuxEcsPlugin {
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ));
         #[cfg(feature = "store")]
         app.configure_sets(

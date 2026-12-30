@@ -16,10 +16,10 @@ use vmux_ecs::time::Debounce;
 use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchSet, WatchTargetFile,
 };
-use vmux_feature::command::ResolvedLocale;
-use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
-pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
+use vmux_manifest::command::ResolvedLocale;
+use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
+pub use vmux_manifest::settings::{SettingsReloaded, SettingsSaveRequest};
 use vmux_ui::i18n::Locale;
 
 use super::save::{SettingsSaveDebounce, SettingsSavePlugin, SettingsSaveSet};

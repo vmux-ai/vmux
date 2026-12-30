@@ -11,7 +11,7 @@ use vmux_contract::layout::space::{Space, SpaceId};
 use vmux_contract::layout::window::WindowHost;
 use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
@@ -25,7 +25,7 @@ pub struct SpaceToolPlugin;
 impl Plugin for SpaceToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             SpaceCliPlugin,
             ToolInputPlugin::<ListSpacesTool>::default(),
             ToolInputPlugin::<CreateSpaceTool>::default(),

@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]

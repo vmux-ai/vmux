@@ -4,10 +4,10 @@ use std::sync::Arc;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_command::{BindCommands, CommandDefinition, LocalizedCommandName, ResolvedLocale};
-use vmux_feature::manifest::{
+use vmux_i18n::{Locale, TranslationValue};
+use vmux_manifest::manifest::{
     FeatureManifest, MenuBarItem, MenuBarLeaf, MenuBarPredefined, MenuBarSection,
 };
-use vmux_i18n::{Locale, TranslationValue};
 use vmux_setting::SettingsLoadSet;
 use vmux_window::menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 

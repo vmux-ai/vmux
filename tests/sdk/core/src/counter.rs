@@ -1,13 +1,13 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::manifest::{FeatureManifestOwner, FeaturePlugin};
+use vmux_app::manifest::{FeatureManifestOwner, ManifestPlugin};
 
 pub struct NativePlugin;
 
 impl Plugin for NativePlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<FeatureManifestOwner<Native>, Count>()
-            .add_plugins(FeaturePlugin::<Native>::from_source(Native::SOURCE))
+            .add_plugins(ManifestPlugin::<Native>::from_source(Native::SOURCE))
             .add_message::<CountRequest>()
             .add_systems(Update, count);
     }

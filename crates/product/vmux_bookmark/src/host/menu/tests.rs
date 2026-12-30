@@ -1,6 +1,6 @@
 use super::contributions::{SCOPE_ENTRY, SCOPE_FOLDER, SCOPE_PIN, ScopeMenu};
 use super::*;
-use vmux_feature::command::{CommandContext, ResolvedMenu};
+use vmux_manifest::command::{CommandContext, ResolvedMenu};
 
 #[test]
 fn root_entry_without_folders_collapses_empty_move_section_separator() {

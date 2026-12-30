@@ -9,7 +9,7 @@ use vmux_contract::event::*;
 use vmux_contract::layout::stack::FocusedStack;
 use vmux_ecs::scroll::ScrollWindow;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandBarDismiss, CommandBarOpenRequest, CommandMessagePlugin, KeyCombo, KeyContext, Keymap,
 };
 
@@ -91,7 +91,7 @@ impl Plugin for EditorPlugin {
     }
 }
 
-#[vmux_feature::command::command("browser_open_ex_bar")]
+#[vmux_manifest::command::command("browser_open_ex_bar")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct OpenExRequest;
 

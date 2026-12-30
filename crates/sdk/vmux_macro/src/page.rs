@@ -54,9 +54,9 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
 
         #[allow(unexpected_cfgs)]
         impl #ident {
-            pub const PAGE_BINDINGS: &'static [::vmux_feature::PageBindingRegistration] = &[
-                ::vmux_feature::PageBindingRegistration {
-                    owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+            pub const PAGE_BINDINGS: &'static [::vmux_manifest::PageBindingRegistration] = &[
+                ::vmux_manifest::PageBindingRegistration {
+                    owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
                     source: #owner::MANIFEST.source,
                     cache: #owner::MANIFEST.cache,
                     type_name: ::core::any::type_name::<#owner>,
@@ -67,16 +67,16 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
             ];
 
             pub fn url() -> &'static str {
-                <&'static ::vmux_feature::manifest::Page>::try_from(&Self::__vmux_binding())
+                <&'static ::vmux_manifest::manifest::Page>::try_from(&Self::__vmux_binding())
                     .expect("valid page selector").url.as_str()
             }
 
             #alias_url_for
 
-            fn __vmux_binding() -> ::vmux_feature::FeaturePageBinding<#owner> {
+            fn __vmux_binding() -> ::vmux_manifest::PageBinding<#owner> {
                 #(Self::__vmux_state::<#states>();)*
                 #(Self::__vmux_event::<#events>();)*
-                ::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, #selector))
+                ::vmux_manifest::PageBinding::from((#owner::MANIFEST, #selector))
             }
 
             fn __vmux_state<S: ::vmux_api::UiState>() {}
@@ -128,8 +128,8 @@ impl From<PageAliases> for (TokenStream, Vec<TokenStream>) {
             .iter()
             .map(|alias| {
                 quote! {
-                    ::vmux_feature::PageBindingRegistration {
-                        owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                    ::vmux_manifest::PageBindingRegistration {
+                        owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
                         source: #owner::MANIFEST.source,
                         cache: #owner::MANIFEST.cache,
                         type_name: ::core::any::type_name::<#owner>,
@@ -151,8 +151,8 @@ impl From<PageAliases> for (TokenStream, Vec<TokenStream>) {
             .iter()
             .map(|alias| {
                 quote! {
-                    #alias => <&'static ::vmux_feature::manifest::Page>::try_from(
-                        &::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, Some(#alias))),
+                    #alias => <&'static ::vmux_manifest::manifest::Page>::try_from(
+                        &::vmux_manifest::PageBinding::from((#owner::MANIFEST, Some(#alias))),
                     ).expect("valid page alias selector").url.as_str(),
                 }
             })
@@ -425,7 +425,7 @@ impl From<NativePage> for TokenStream {
         let plugin_body = if native.aliases.is_empty() {
             quote! {
                 (#plugin).with_setup(|app| {
-                    app.add_plugins(::vmux_feature::FeatureBindingPlugin::pages(
+                    app.add_plugins(::vmux_manifest::BindingPlugin::pages(
                         Self::PAGE_BINDINGS,
                     ));
                 })
@@ -436,7 +436,7 @@ impl From<NativePage> for TokenStream {
                 .iter()
                 .map(|alias| {
                     bind_page(
-                        quote!(::vmux_feature::FeaturePageBinding::from((#owner::MANIFEST, Some(#alias)))),
+                        quote!(::vmux_manifest::PageBinding::from((#owner::MANIFEST, Some(#alias)))),
                         &template,
                         &permission_slice,
                     )
@@ -451,7 +451,7 @@ impl From<NativePage> for TokenStream {
                     plugin = plugin.with_alias(alias);
                 }
                 plugin.with_setup(|app| {
-                    app.add_plugins(::vmux_feature::FeatureBindingPlugin::pages(
+                    app.add_plugins(::vmux_manifest::BindingPlugin::pages(
                         Self::PAGE_BINDINGS,
                     ));
                 })
@@ -477,9 +477,9 @@ fn bind_page(
 ) -> TokenStream {
     quote! {{
         let __vmux_binding = #binding;
-        ::vmux_feature::ValidPageBinding::try_from((&__vmux_binding, #permissions))
+        ::vmux_manifest::ValidPageBinding::try_from((&__vmux_binding, #permissions))
             .expect("valid page binding");
-        let __vmux_declaration = <&'static ::vmux_feature::manifest::Page>::try_from(&__vmux_binding)
+        let __vmux_declaration = <&'static ::vmux_manifest::manifest::Page>::try_from(&__vmux_binding)
             .expect("valid page declaration");
         let __vmux_permissions = <&'static [&'static str]>::try_from(&__vmux_binding)
             .expect("valid page permissions");
@@ -544,7 +544,7 @@ mod tests {
         assert!(output.contains("selector : Some (\"main\")"));
         assert!(output.contains("selector : Some (\"alt\")"));
         assert!(output.contains("with_setup"));
-        assert!(output.contains("FeatureBindingPlugin :: pages"));
+        assert!(output.contains("BindingPlugin :: pages"));
         assert!(!output.contains("FeatureBindingAppExt"));
         assert!(!output.contains("inventory"));
     }

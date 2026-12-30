@@ -10,20 +10,20 @@ use vmux_ecs::Ready;
 
 use crate::EffectiveStartupUrl;
 
-use crate::manifest::{FeatureManifest, FeatureManifestOwner, FeaturePlugin};
+use crate::manifest::{FeatureManifest, FeatureManifestOwner, ManifestPlugin};
 
-pub struct FeatureHostPlugin {
+pub struct HostingPlugin {
     contract: Contract,
     package: Package,
 }
 
-impl FeatureHostPlugin {
+impl HostingPlugin {
     pub fn new(contract: Contract, package: Package) -> Self {
         Self { contract, package }
     }
 }
 
-impl Plugin for FeatureHostPlugin {
+impl Plugin for HostingPlugin {
     fn build(&self, app: &mut App) {
         assert!(
             app.world_mut()
@@ -33,7 +33,7 @@ impl Plugin for FeatureHostPlugin {
                 .is_none(),
             "web host contract is already selected"
         );
-        app.add_plugins(FeaturePlugin::<Namespace>::from_manifest(
+        app.add_plugins(ManifestPlugin::<Namespace>::from_manifest(
             self.package.manifest.clone(),
         ))
         .add_observer(validate)

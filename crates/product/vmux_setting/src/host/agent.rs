@@ -4,7 +4,7 @@ use vmux_api::protocol::{AgentCommandResult, JsonValue};
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
-use vmux_feature::settings::SettingsRegistry;
+use vmux_manifest::settings::SettingsRegistry;
 
 use super::{SettingsDocument, SettingsPatch, SettingsSaveRequest, SettingsSyncSet};
 

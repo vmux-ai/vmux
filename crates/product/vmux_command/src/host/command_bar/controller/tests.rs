@@ -790,7 +790,7 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandPlugin::default(),
         ControllerPlugin,
     ))
@@ -850,7 +850,7 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandPlugin::default(),
     ))
     .add_plugins(ControllerPlugin)
@@ -954,7 +954,7 @@ fn command_bar_open_runs_after_tab_commands() {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandPlugin::default(),
     ))
     .add_plugins(ControllerPlugin);

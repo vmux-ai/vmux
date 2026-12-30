@@ -16,11 +16,11 @@ ui = [
 ]
 host = [
     "ui",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "vmux_ecs/host",
     "vmux_contract/host",
     "vmux_contract/product",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "dep:tracing",
     "dep:vmux_git",
     "dep:vmux_page",
@@ -33,7 +33,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 dioxus = { workspace = true, optional = true }

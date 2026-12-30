@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 
-use vmux_feature::cli::CliArgumentManifest;
+use vmux_manifest::cli::CliArgumentManifest;
 
 use crate::platform::InteractiveSelection;
 
@@ -134,7 +134,7 @@ impl From<PromptLabel<'_>> for String {
 mod tests {
     use std::io::Cursor;
 
-    use vmux_feature::cli::{CliArgTransform, CliArgType};
+    use vmux_manifest::cli::{CliArgTransform, CliArgType};
 
     use super::*;
 

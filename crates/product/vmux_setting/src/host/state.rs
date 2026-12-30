@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use vmux_contract::page_open::{OpenPolicy, OpenRequest};
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiState};
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::event::{
     CheckForUpdatesEvent, CheckForUpdatesRequest, SettingsEditRequest, SettingsFilterRequest,
@@ -28,7 +28,7 @@ pub(super) struct StatePlugin;
 impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_message::<OpenRequest>()
             .add_observer(issue_open_settings)
             .add_message::<CheckForUpdatesRequest>()
@@ -88,7 +88,7 @@ pub(super) struct SettingsViewState {
     pub(super) errors: BTreeMap<String, String>,
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct OpenSettingsBinding;
 
 fn issue_open_settings(
@@ -396,8 +396,8 @@ mod page_open_tests {
     use serde::{Deserialize, Serialize};
     use vmux_ecs::PageMetadata;
     use vmux_ecs::page::HostsPage;
-    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
-    use vmux_feature::settings::SettingsSection;
+    use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin};
+    use vmux_manifest::settings::SettingsSection;
 
     #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
     struct TestPaneSettings {

@@ -17,7 +17,7 @@ use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
 use vmux_ecs::host_spawn::HostSpawnRoute;
 use vmux_ecs::page::PageManifestPlugin;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 use vmux_transport::ServiceRequest;
 
 pub(crate) use bundles::ShellOutputSeen;

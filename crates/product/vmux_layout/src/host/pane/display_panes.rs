@@ -7,7 +7,7 @@ use bevy_input::keyboard::KeyboardInput;
 use bevy_input::prelude::*;
 use bevy_window::Window;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::{ActiveTabParam, LayoutFocus};
@@ -49,7 +49,7 @@ pub struct DisplayPanesOverlay {
     pub panes: Vec<Entity>,
 }
 
-#[vmux_feature::command::command("display_panes")]
+#[vmux_manifest::command::command("display_panes")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayPanesRequest;
 

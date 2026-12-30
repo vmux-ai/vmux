@@ -15,7 +15,7 @@ use bevy_state::state::NextState;
 use tokio::runtime::Handle;
 use vmux_ecs::ProcessId;
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome, CliSet, CliWake};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::disclosure::ToolDisclosureMode;
 use crate::mcp_proxy::McpEnvConfig;
@@ -27,7 +27,7 @@ impl Plugin for McpCliPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             StatesPlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             McpPlugin,
         ))
         .add_systems(PreStartup, spawn_runtime)
@@ -303,7 +303,7 @@ mod tests {
         let _guard = runtime.enter();
         let mut app = App::new();
         app.insert_resource(CliWake::current()).add_plugins((
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_tool::ToolRegistryPlugin,
             McpCliPlugin,
         ));

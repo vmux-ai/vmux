@@ -45,7 +45,7 @@ fn feature_crates_have_zero_sibling_feature_dependencies() {
         .collect();
     assert!(
         violations.is_empty(),
-        "sibling product plugin runtime dependencies under crates/product/* are permanently locked at 0 (VMX-1001); lift shared contracts into crates/sdk/vmux_ecs, crates/sdk/vmux_api, or crates/sdk/vmux_feature:\n{}",
+        "sibling product plugin runtime dependencies under crates/product/* are permanently locked at 0 (VMX-1001); lift shared contracts into crates/sdk/vmux_ecs, crates/sdk/vmux_api, or crates/sdk/vmux_manifest:\n{}",
         violations.join("\n")
     );
 }

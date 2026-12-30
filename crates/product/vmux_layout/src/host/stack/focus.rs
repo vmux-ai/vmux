@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 pub use vmux_contract::layout::stack::{ActiveTabParam, LayoutFocus};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::active_pane::{ActiveStack, LocalActiveStackBundle, ProfileId};
 use crate::host::command::LayoutRequestSet;

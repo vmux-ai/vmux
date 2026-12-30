@@ -19,7 +19,7 @@ use vmux_ecs::{
     UiStateWrite,
 };
 #[cfg(feature = "workflow")]
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 #[cfg(feature = "workflow")]
 use vmux_workflow::{
     CancelRequest, JobNodeView, RefreshRequest, RunRequest, RunStatus, SelectJobRequest,

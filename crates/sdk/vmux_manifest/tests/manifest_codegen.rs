@@ -6,14 +6,14 @@ use std::ffi::OsString;
 use bevy_app::App;
 use bevy_ecs::prelude::Component;
 use vmux_ecs::cli::CliInvocation;
-use vmux_feature::CliCommandPlugin;
-use vmux_feature::cli::RegisteredCliCommand;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::CliCommandPlugin;
+use vmux_manifest::cli::RegisteredCliCommand;
+use vmux_manifest::manifest::ManifestPlugin;
 
-#[vmux_feature::manifest("fixtures/codegen.ron")]
+#[vmux_manifest::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
 
-#[vmux_feature::cli_command("sample.explicit")]
+#[vmux_manifest::cli_command("sample.explicit")]
 #[derive(Component, Debug, PartialEq, Eq)]
 struct ExplicitSampleCommand {
     label: String,
@@ -106,8 +106,8 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
 
     let mut feature_app = App::new();
     feature_app.add_plugins((
-        vmux_feature::RegistryPlugin,
-        FeaturePlugin::new(CodegenFeature::MANIFEST),
+        vmux_manifest::RegistryPlugin,
+        ManifestPlugin::new(CodegenFeature::MANIFEST),
         CliCommandPlugin {
             registrations: &[cli_commands::SampleBookmarkList::REGISTRATION],
         },

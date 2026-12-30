@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::editor::KeymapKind;
 use vmux_contract::event::FileViewMode;
-use vmux_feature::command::CommandInvocation;
+use vmux_manifest::command::CommandInvocation;
 
 #[cfg(test)]
 use super::syntax::ParsedFixtureRequest;

@@ -5,8 +5,8 @@ use vmux_contract::overlay::ActiveAnnotationSpace;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::feedback::FeedbackPlugin;
 use vmux_ecs::page::PageManifestPlugin;
-use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_flex::prelude::*;
+use vmux_manifest::settings::SettingsSectionPlugin;
 
 use super::agent::LayoutAgentPlugin;
 use super::bookmark_bridge::BookmarkBridgePlugin;

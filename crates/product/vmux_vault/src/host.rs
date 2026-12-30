@@ -9,7 +9,7 @@ use bevy_tasks::Task;
 #[cfg(feature = "ui")]
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_ecs::{UiState, UiStatePlugin};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::state::{
     VaultAuthorization, VaultOperation, VaultOperationKind, VaultSnapshot, VaultUiState,
@@ -50,7 +50,7 @@ impl Plugin for VaultPlugin {
         {
             app.insert_resource(crate::platform::VaultEnvConfig::from(()));
         }
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
             PageManifestPlugin::new(Self::manifest()).hosted(HostedPage::page(

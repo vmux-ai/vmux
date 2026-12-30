@@ -16,7 +16,7 @@ use vmux_api::annotation::{
     AnnotationUpdateRequest, VisualRegion,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use super::enrich::{
     CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery, HoverSnapshotCache, HoverSnapshotRequest,
@@ -57,7 +57,7 @@ impl Plugin for IntakePlugin {
     }
 }
 
-#[vmux_feature::command::command("annotate_toggle")]
+#[vmux_manifest::command::command("annotate_toggle")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct AnnotateToggleRequest;
 

@@ -6,7 +6,7 @@ use vmux_api::command_bar::PromptRequest;
 use vmux_ecs::page::{HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{UiEvent, UiPageReady};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
@@ -41,7 +41,7 @@ fn tasks_command_app() -> App {
         VmuxTimePlugin,
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         TasksPlugin,
         UiStateRecorderPlugin::<TasksUiState>::default(),

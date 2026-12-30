@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::{NormalizedWhen, When};
+use vmux_manifest::command::{NormalizedWhen, When};
 use vmux_profile::{ActiveProfile, ProfileDirectories};
 use vmux_store::{
     DocumentFormat, DocumentLoaded, DocumentPlugin, DocumentRecovered, DocumentStoreConfig,

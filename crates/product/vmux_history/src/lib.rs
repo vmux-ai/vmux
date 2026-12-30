@@ -6,7 +6,7 @@ pub use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 pub use vmux_ecs::{CreatedAt, LastActivatedAt, LastVisitedAt, UnixMillis};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 pub mod event;

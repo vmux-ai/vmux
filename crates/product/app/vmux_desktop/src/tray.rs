@@ -58,7 +58,7 @@ pub(crate) struct DefaultTrayIcon {
     pub(crate) template: bool,
 }
 
-#[vmux_feature::command::command(decode, ITEM_TOGGLE)]
+#[vmux_manifest::command::command(decode, ITEM_TOGGLE)]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct ToggleWindowsRequest;
 

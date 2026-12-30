@@ -7,7 +7,7 @@ use bevy_input::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_contract::team::User;
 use vmux_ecs::Active;
-use vmux_feature::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
+use vmux_manifest::command::{ChordLookup, CommandInvocation, KeyCombo, Keymap, Shortcut};
 
 use crate::{
     ConsumesNativeKey, KeyboardContext, NativeKey, NativeKeyCapture, NativeKeyInput,

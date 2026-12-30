@@ -71,7 +71,7 @@ fn field_initializer(spec: &FieldSpec, field: &Field) -> TokenStream {
                     .arguments
                     .0
                     .get(#name)
-                    .and_then(|value| ::vmux_feature::command::__private::serde_json::from_value(value.clone()).ok())
+                    .and_then(|value| ::vmux_manifest::command::__private::serde_json::from_value(value.clone()).ok())
             );
             if let Some(default_expr) = &spec.default_expr {
                 quote!(#ident: #value.unwrap_or_else(|| #default_expr))
@@ -97,14 +97,14 @@ fn registration_tokens(
     }
     quote! {
         impl #ident {
-            pub const COMMAND_MESSAGE: ::vmux_feature::command::CommandMessageRegistration =
-                ::vmux_feature::command::CommandMessageRegistration {
+            pub const COMMAND_MESSAGE: ::vmux_manifest::command::CommandMessageRegistration =
+                ::vmux_manifest::command::CommandMessageRegistration {
                     type_id: ::core::any::TypeId::of::<#ident>,
-                    owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                    owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
                     ids: ::core::option::Option::Some(&[#(#ids),*]),
                     attach: |entity, _, commands| {
                         commands.entity(entity).insert(
-                            ::vmux_feature::command::CommandMessageBinding::<#ident>::default(),
+                            ::vmux_manifest::command::CommandMessageBinding::<#ident>::default(),
                         );
                     },
                 };
@@ -199,11 +199,11 @@ pub(super) fn expand_unit_binding(
         }
 
         impl #impl_generics #ident #type_generics #where_clause {
-            pub const COMMAND_BINDING: ::vmux_feature::command::CommandBindingRegistration =
-                ::vmux_feature::command::CommandBindingRegistration {
+            pub const COMMAND_BINDING: ::vmux_manifest::command::CommandBindingRegistration =
+                ::vmux_manifest::command::CommandBindingRegistration {
                     type_id: ::core::any::TypeId::of::<Self>,
-                    feature: ::vmux_feature::CommandBindingRegistration {
-                        owner: ::vmux_feature::manifest::FeatureId::of::<#owner>,
+                    feature: ::vmux_manifest::CommandBindingRegistration {
+                        owner: ::vmux_manifest::manifest::FeatureId::of::<#owner>,
                         source: #owner::MANIFEST.source,
                         cache: #owner::MANIFEST.cache,
                         selector: ::core::option::Option::Some(#id),
@@ -252,11 +252,11 @@ pub(super) fn expand_single_message(
     Ok(quote! {
         #input
 
-        impl ::core::convert::TryFrom<&::vmux_feature::command::CommandInvocation> for #ident {
+        impl ::core::convert::TryFrom<&::vmux_manifest::command::CommandInvocation> for #ident {
             type Error = ();
 
             fn try_from(
-                invocation: &::vmux_feature::command::CommandInvocation,
+                invocation: &::vmux_manifest::command::CommandInvocation,
             ) -> ::core::result::Result<Self, Self::Error> {
                 if invocation.id != #key {
                     return ::core::result::Result::Err(());
@@ -291,11 +291,11 @@ pub(super) fn expand_direct_mapping(
     Ok(quote! {
         #input
 
-        impl ::core::convert::TryFrom<&::vmux_feature::command::CommandInvocation> for #ident {
+        impl ::core::convert::TryFrom<&::vmux_manifest::command::CommandInvocation> for #ident {
             type Error = ();
 
             fn try_from(
-                invocation: &::vmux_feature::command::CommandInvocation,
+                invocation: &::vmux_manifest::command::CommandInvocation,
             ) -> ::core::result::Result<Self, Self::Error> {
                 match invocation.id.as_str() {
                     #(#match_arms,)*
@@ -332,11 +332,11 @@ pub(super) fn expand_field_mapping(
     Ok(quote! {
         #input
 
-        impl ::core::convert::TryFrom<&::vmux_feature::command::CommandInvocation> for #ident {
+        impl ::core::convert::TryFrom<&::vmux_manifest::command::CommandInvocation> for #ident {
             type Error = ();
 
             fn try_from(
-                invocation: &::vmux_feature::command::CommandInvocation,
+                invocation: &::vmux_manifest::command::CommandInvocation,
             ) -> ::core::result::Result<Self, Self::Error> {
                 let #mapped_field = match invocation.id.as_str() {
                     #(#match_arms,)*

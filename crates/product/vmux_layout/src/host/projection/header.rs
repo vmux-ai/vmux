@@ -15,7 +15,7 @@ use vmux_contract::page::{AddressContribution, AddressIntentRequest};
 use vmux_contract::team::TeamProjection;
 use vmux_ecs::page::PageManifest;
 use vmux_ecs::{PageMetadata, UiEvent, UiIpcEventPlugin, UiStateWrite};
-use vmux_feature::manifest::{
+use vmux_manifest::manifest::{
     AddressOptions, FeatureManifest, PaneContextMatch, WorkflowExecution, WorkflowSurface,
 };
 use vmux_ui::i18n;

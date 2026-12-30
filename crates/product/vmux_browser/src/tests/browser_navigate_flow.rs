@@ -25,8 +25,8 @@ use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::HostHistoryStep;
 use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenId, PageOpenSet};
-use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::Visibility;
+use vmux_manifest::command::CommandRuntimePlugin;
 
 use vmux_test::TestCorePlugins;
 
@@ -62,7 +62,7 @@ impl Plugin for ConsumerPlugin {
         app.add_plugins((
             TestCorePlugins,
             AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             LayoutContractPlugin,
             crate::page::PagePlugin,
             crate::navigation::NavigationPlugin,

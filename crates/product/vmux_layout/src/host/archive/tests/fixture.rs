@@ -7,7 +7,7 @@ use bevy_window::prelude::*;
 use vmux_contract::{ArchivedPage, PageArchiveRequest};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageMetadata, PageOpenRequest};
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 
 use super::super::ArchivePlugin;
 use super::super::reopen::ReopenClosedPage;

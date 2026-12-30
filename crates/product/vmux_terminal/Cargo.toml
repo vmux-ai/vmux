@@ -13,7 +13,7 @@ default = ["host"]
 ui = ["dep:dioxus", "dep:vmux_ui", "vmux_contract/ui", "vmux_ecs/ui"]
 host = [
     "ui",
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "vmux_ecs/clipboard",
     "vmux_ecs/host",
     "vmux_contract/host",
@@ -29,7 +29,7 @@ host = [
     "dep:ron",
     "dep:tokio",
     "dep:url",
-    "vmux_feature/command",
+    "vmux_manifest/command",
     "dep:vmux_flex",
     "dep:vmux_page",
     "dep:vmux_path",
@@ -44,7 +44,7 @@ host = [
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_input = { workspace = true, optional = true }

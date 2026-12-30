@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::edit::command::{Motion, Operator, Target, VerticalDirection};
 use crate::edit::document::Revision;
@@ -70,67 +70,67 @@ impl Plugin for EditorCommandsPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorSaveBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorUndoBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorRedoBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorCutBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorCopyBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorPasteBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorSelectAllBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorAddCaretAboveBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorAddCaretBelowBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorFoldBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorUnfoldBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorFoldAllBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorUnfoldAllBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorTriggerCompletionBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorGotoDefinitionBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorFindReferencesBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorGotoImplementationBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorRenameSymbolBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorChangeAllOccurrencesBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorFormatDocumentBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct EditorCodeActionBinding;
 
 fn save(

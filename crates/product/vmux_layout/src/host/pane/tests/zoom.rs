@@ -5,7 +5,7 @@ use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time as ecs_time;
-use vmux_feature::command::CommandRuntimePlugin;
+use vmux_manifest::command::CommandRuntimePlugin;
 use vmux_test::TestCorePlugins;
 
 fn zoom_app() -> App {
@@ -14,7 +14,7 @@ fn zoom_app() -> App {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         TestCorePlugins,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
     ))
@@ -584,7 +584,7 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
         ecs_time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,
@@ -647,7 +647,7 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
         ecs_time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
         PaneZoomPlugin,

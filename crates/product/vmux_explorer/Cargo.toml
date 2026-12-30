@@ -13,7 +13,7 @@ categories = ["gui"]
 default = ["host", "ui"]
 ui = ["dep:dioxus", "dep:url", "dep:vmux_contract", "dep:vmux_ui"]
 host = [
-    "vmux_feature/page-binding",
+    "vmux_manifest/page-binding",
     "dep:bevy_app",
     "dep:vmux_cef",
     "dep:bevy_ecs",
@@ -47,7 +47,7 @@ uuid.workspace = true
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", features = ["host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"], optional = true }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", optional = true }
 vmux_i18n = { version = "=0.0.35", path = "../../sdk/vmux_i18n", optional = true, features = ["product"] }
 vmux_page = { version = "=0.0.35", path = "../../sdk/vmux_page", optional = true }

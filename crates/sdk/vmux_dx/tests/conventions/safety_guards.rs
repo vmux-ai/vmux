@@ -318,6 +318,9 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
     let mut candidate_paths = BTreeSet::new();
     for (rel, _) in items {
         candidate_paths.insert(rel.clone());
+        if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
+            candidate_paths.insert(format!("crates/sdk/vmux_feature/{rest}"));
+        }
         if let Some(rest) = rel.strip_prefix("crates/sdk/") {
             candidate_paths.insert(format!("crates/product/{rest}"));
             candidate_paths.insert(format!("crates/product/feature/{rest}"));
@@ -334,6 +337,13 @@ fn load_base_sources_with_promotion<T>(items: &[(String, T)]) -> BTreeMap<String
         if let Some(source) = blobs.get(rel) {
             resolved.insert(rel.clone(), source.clone());
             continue;
+        }
+        if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
+            let candidate = format!("crates/sdk/vmux_feature/{rest}");
+            if let Some(source) = blobs.get(&candidate) {
+                resolved.insert(rel.clone(), source.clone());
+                continue;
+            }
         }
         if let Some(rest) = rel.strip_prefix("crates/sdk/") {
             for old_prefix in ["crates/product/", "crates/product/feature/"] {

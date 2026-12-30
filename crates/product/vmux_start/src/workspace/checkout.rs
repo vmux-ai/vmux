@@ -9,13 +9,13 @@ use vmux_ecs::{
     OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
     PageMetadata, Pin, UiEvent,
 };
-use vmux_feature::command::CommandBarWorkDirectory;
 use vmux_git::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision,
     CheckoutWorkDirectory, CommitCheckout, ManagedWorktreeRoot, PreparedCheckout,
     SelectBranchCheckout,
 };
 use vmux_i18n::translate;
+use vmux_manifest::command::CommandBarWorkDirectory;
 
 use super::WorkspacePhase;
 use super::{Applied, Chosen, LauncherCheckout, PickerRevision, Selection};

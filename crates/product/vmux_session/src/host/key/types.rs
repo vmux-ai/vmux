@@ -63,13 +63,13 @@ pub(crate) struct ActiveComposerMenu {
     pub(super) index: usize,
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatListNextBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatListPreviousBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatListChooseBinding;
 
 #[derive(EntityEvent)]
@@ -85,7 +85,7 @@ pub(super) struct DismissSelector {
     pub(super) target: Entity,
 }
 
-#[vmux_feature::command::command(binding)]
+#[vmux_manifest::command::command(binding)]
 #[derive(Component)]
 pub(super) struct ChoiceNumberBinding(pub(super) u32);
 
@@ -102,22 +102,22 @@ impl TryFrom<&str> for ChoiceNumberBinding {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatHistoryOlderBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatHistoryNewerBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatSubmitBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatDismissSelectorBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatInterruptBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 pub(super) struct ChatCancelBinding;
 
 #[derive(SystemParam)]

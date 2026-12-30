@@ -8,5 +8,5 @@ mod domain;
 #[cfg(feature = "host")]
 mod host;
 
-#[vmux_feature::manifest("../vmux.ron")]
+#[vmux_manifest::manifest("../vmux.ron")]
 pub struct Feature;

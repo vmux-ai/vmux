@@ -12,7 +12,7 @@ pub const PROJECTS_PAGE_URL: &str = "vmux://projects";
 pub const PROJECTS_PAGE_PREFIX: &str = "vmux://projects/";
 
 #[cfg(feature = "settings")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub struct GitFeature;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

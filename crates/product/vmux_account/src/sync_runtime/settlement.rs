@@ -5,9 +5,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
 use vmux_ecs::Uuid as Id;
 use vmux_ecs::time::DeadlineReached;
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 use vmux_flag::Definition;
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 
 pub(super) use super::settlement_jobs::{
     Acknowledge, AcknowledgeOutcome, PendingAcknowledge, PendingSaveConflict, SaveConflict,

@@ -237,7 +237,7 @@ fn dx_no_default_features_stays_decoupled_from_runtime_and_release_dependencies(
 fn no_default_features_decoupling_guard_rejects_unconditional_heavy_deps() {
     let clean = r#"
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["manifest"] }
+vmux_manifest = { path = "../vmux_manifest", default-features = false, features = ["manifest"] }
 bevy_ecs = { workspace = true, optional = true }
 plist = { version = "1", optional = true }
 "#;
@@ -245,7 +245,7 @@ plist = { version = "1", optional = true }
 
     let bad = r#"
 [dependencies]
-vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { path = "../vmux_manifest", default-features = false, features = ["ecs"] }
 bevy_ecs = { workspace = true }
 plist = "1"
 "#;
@@ -275,7 +275,7 @@ fn audit_no_default_features_decoupling(dx_toml: &str) -> Vec<String> {
             }
         }
     }
-    if let Some(feature_dep) = deps.get("vmux_feature").and_then(toml::Value::as_table) {
+    if let Some(feature_dep) = deps.get("vmux_manifest").and_then(toml::Value::as_table) {
         let default_features = feature_dep
             .get("default-features")
             .and_then(toml::Value::as_bool)
@@ -286,7 +286,7 @@ fn audit_no_default_features_decoupling(dx_toml: &str) -> Vec<String> {
             .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("ecs")));
         if default_features || enables_ecs {
             violations.push(
-                "crates/sdk/vmux_dx/Cargo.toml: `vmux_feature` must use default-features = false without unconditional `ecs` feature".into(),
+                "crates/sdk/vmux_dx/Cargo.toml: `vmux_manifest` must use default-features = false without unconditional `ecs` feature".into(),
             );
         }
     }

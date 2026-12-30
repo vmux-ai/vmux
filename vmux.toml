@@ -143,7 +143,7 @@ client_markers = ["crates/product/app/vmux_desktop/Cargo.toml", "crates/product/
 bootstrap_crates = [
     "crates/sdk/vmux_dx",
     "crates/product/app/vmux_cli",
-    "crates/sdk/vmux_feature",
+    "crates/sdk/vmux_manifest",
     "crates/sdk/vmux_ecs",
     "crates/sdk/vmux_api",
     "crates/sdk/vmux_job",
@@ -174,7 +174,7 @@ framework_dirs = [
     "crates/sdk/vmux_lsp",
     "crates/sdk/vmux_macro",
     "crates/sdk/vmux_profile",
-    "crates/sdk/vmux_feature",
+    "crates/sdk/vmux_manifest",
     "crates/sdk/vmux_project",
     "crates/product/vmux_extension",
     "crates/product/vmux_layout",
@@ -322,8 +322,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_feature"
-dir = "crates/sdk/vmux_feature"
+name = "vmux_manifest"
+dir = "crates/sdk/vmux_manifest"
 tier = "sdk"
 in_sdk_closure = true
 

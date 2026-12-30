@@ -9,7 +9,7 @@ use vmux_contract::bookmark::BookmarkRequestSet;
 use vmux_contract::{Bookmark, NewTabRequest, OpenRequest, Pin};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageManifest;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use super::editor::EditorPlugin;
 use super::entry::EntryPlugin;

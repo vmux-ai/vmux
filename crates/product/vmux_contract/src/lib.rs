@@ -35,7 +35,7 @@ pub use profile_identity::{ProfileId, ProfileLabel};
 pub use update::{UpdateStage, UpdateState};
 pub use vmux_ecs::Pin;
 #[cfg(feature = "headless-host")]
-pub use vmux_feature::EffectiveStartupUrl;
+pub use vmux_manifest::EffectiveStartupUrl;
 #[cfg(feature = "contracts")]
 pub use workflow::ActiveWorkflowRun;
 pub use workspace::{

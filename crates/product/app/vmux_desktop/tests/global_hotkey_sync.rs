@@ -2,9 +2,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_desktop::{DesktopSdkHostPlugin, INSPECT_OVERLAY_HOTKEY_ID};
-use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
 use vmux_flag::FlagPlugin;
 use vmux_inspect::OverlayState;
+use vmux_manifest::command::{
+    Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When,
+};
 use vmux_window::hotkey::{
     HotkeyBackend, HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyRegistration, HotkeyTriggered,
     InjectHotkeyPress, SyncHotkeysRequest,

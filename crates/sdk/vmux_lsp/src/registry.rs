@@ -9,9 +9,9 @@ use bevy_ecs::prelude::Component;
 use bevy_ecs::prelude::{Added, Commands, Entity, Query, With};
 use serde::Deserialize;
 #[cfg(all(test, feature = "runtime"))]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 #[cfg(feature = "runtime")]
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_manifest::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
 use vmux_path::Executable;
 
@@ -283,8 +283,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            FeaturePlugin::<OwnerFeature>::from_source(OwnerFeature::SOURCE),
-            FeaturePlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
+            ManifestPlugin::<OwnerFeature>::from_source(OwnerFeature::SOURCE),
+            ManifestPlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
         ));
         app.add_plugins(RegistryPlugin::<OwnerFeature>::default());
         app.update();

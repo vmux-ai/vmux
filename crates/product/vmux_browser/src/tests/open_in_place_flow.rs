@@ -14,7 +14,7 @@ use vmux_contract::terminal::Terminal;
 use vmux_ecs::host_spawn::HostSpawnRoute;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::CommandRuntimePlugin;
+use vmux_manifest::command::CommandRuntimePlugin;
 
 #[derive(Resource, Default)]
 struct CapturedNavigateUrls(Vec<String>);
@@ -28,7 +28,7 @@ fn build_app() -> App {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         CommandRuntimePlugin,
         crate::command::CommandPlugin,

@@ -3,7 +3,7 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_command::{CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 struct Feature;
 
@@ -151,8 +151,8 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
 fn runtime_binds_and_dispatches_generated_unit_required_arg_and_mapped_commands() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_feature::RegistryPlugin,
-        FeaturePlugin::<Feature>::from_source(Feature::SOURCE),
+        vmux_manifest::RegistryPlugin,
+        ManifestPlugin::<Feature>::from_source(Feature::SOURCE),
         CommandRuntimePlugin,
         CommandMessagePlugin {
             registrations: &[

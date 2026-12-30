@@ -82,7 +82,7 @@ pub struct McpResolveOutcome {
     pub repo_root: Option<String>,
 }
 
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub struct Feature;
 
 #[cfg(feature = "host")]

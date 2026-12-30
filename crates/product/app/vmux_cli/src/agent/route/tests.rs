@@ -9,7 +9,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_ecs::JsonArguments;
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 use vmux_ecs::time::TimePlugin;
-use vmux_feature::CliCommandPlugin;
+use vmux_manifest::CliCommandPlugin;
 use vmux_tool::CommandFallback;
 
 use super::*;
@@ -38,7 +38,7 @@ const MANIFEST_SOURCE: &str = r#"(
     )),
 )"#;
 
-#[vmux_feature::cli_command("test.typed.sample")]
+#[vmux_manifest::cli_command("test.typed.sample")]
 #[derive(Component, Debug, PartialEq, Eq)]
 struct TypedSampleCommand {
     label: String,
@@ -52,7 +52,7 @@ fn dispatch(command: &str, pairs: &[(&str, &[&str])]) -> (App, Entity) {
     let mut app = App::new();
     app.insert_resource(CliWake::current()).add_plugins((
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         vmux_app::VmuxToolPlugin,
         RoutePlugin,

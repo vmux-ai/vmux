@@ -13,7 +13,7 @@ use vmux_contract::session::{
     Session, SessionId,
 };
 use vmux_ecs::EntityTarget;
-use vmux_feature::settings::DefaultShell;
+use vmux_manifest::settings::DefaultShell;
 use vmux_profile::ActiveProfileQuery;
 
 use crate::AgentSettings;

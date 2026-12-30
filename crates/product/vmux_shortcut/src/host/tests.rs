@@ -14,12 +14,12 @@ use vmux_ecs::input::NativeKeyCapture;
 use vmux_ecs::page::{HostedPage, HostsPage, PagePlugin};
 use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, PageOpenId};
-use vmux_feature::command::{
+use vmux_i18n::Locale;
+use vmux_manifest::command::{
     Binding, CommandDefinition, CommandInvocation, KeyCombo, Keymap, Modifiers, ResolvedLocale,
     Shortcut, Source, When,
 };
-use vmux_feature::manifest::FeatureManifest;
-use vmux_i18n::Locale;
+use vmux_manifest::manifest::FeatureManifest;
 
 #[derive(Resource, Default)]
 struct PublishedStates(Vec<(Entity, ShortcutUiState)>);
@@ -82,7 +82,7 @@ impl LayoutCommandFixture {
             bevy_time::TimePlugin,
             TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
         ))
         .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()
@@ -535,7 +535,7 @@ fn page_open_spawns_shortcuts_view() {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
 
@@ -578,7 +578,7 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
         PagePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
@@ -618,7 +618,7 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
         bevy_time::TimePlugin,
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
     let window = app
@@ -711,7 +711,7 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
         bevy_time::TimePlugin,
         TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
     let window = app

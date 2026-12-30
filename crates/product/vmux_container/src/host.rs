@@ -10,7 +10,7 @@ use bevy_tasks::Task;
 use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin, UiStateWrite};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_vm::{Phase, Settings, Status};
 
 use crate::ContainerPlugin;
@@ -64,7 +64,7 @@ impl Plugin for ContainerPlugin {
         if !app.world().contains_resource::<ContainerEnvConfig>() {
             app.insert_resource(ContainerEnvConfig::from(ProcessContainerEnv));
         }
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST))
             .add_plugins((
                 PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::page(Self::url(), "VM")),

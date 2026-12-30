@@ -1,7 +1,7 @@
 use crate::state::Provider;
 use bevy_ecs::prelude::Component;
 
-use vmux_feature::manifest::FeatureId;
+use vmux_manifest::manifest::FeatureId;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ProviderId(pub Provider);

@@ -1620,8 +1620,8 @@ name = "vmux_app"
 version = "0.0.35"
 dependencies = [
  "bevy_app",
- "vmux_feature",
  "vmux_macro",
+ "vmux_manifest",
  "vmux_profile",
 ]
 
@@ -1646,18 +1646,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_feature"
-version = "0.0.35"
-dependencies = [
- "ron",
- "semver",
- "serde",
- "serde_json",
- "vmux_api",
- "vmux_macro",
-]
-
-[[package]]
 name = "vmux_macro"
 version = "0.0.35"
 dependencies = [
@@ -1666,6 +1654,18 @@ dependencies = [
  "ron",
  "serde",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "vmux_manifest"
+version = "0.0.35"
+dependencies = [
+ "ron",
+ "semver",
+ "serde",
+ "serde_json",
+ "vmux_api",
+ "vmux_macro",
 ]
 
 [[package]]

@@ -11,10 +11,10 @@ use vmux_api::workflow::{
 use vmux_contract::ActiveWorkflowRun;
 use vmux_contract::ContributedCommandChosen;
 use vmux_ecs::{OperationState, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPage, ContributedPromptUrl,
 };
-use vmux_feature::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
+use vmux_manifest::manifest::{AgentWorkflow, FeatureManifest, WorkflowExecution, WorkflowSurface};
 use vmux_session::{AgentId, QueuedPrompts, Route, RunState, Session, SessionId};
 use vmux_transport::ServiceRequest;
 use vmux_ui::i18n;

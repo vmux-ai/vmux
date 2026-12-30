@@ -13,7 +13,7 @@ use vmux_ecs::input::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{Active, CascadeRemovePlugin, DomainSet};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     ChordLookup, ChordMatch, CommandInvocation, KeyCombo, Keymap, Modifiers,
 };
 

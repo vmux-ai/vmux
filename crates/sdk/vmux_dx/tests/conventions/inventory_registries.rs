@@ -162,7 +162,7 @@ bevy_ecs = { workspace = true }
 fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_registration() {
     let bad_source = syn::parse_file(
         r#"
-        use vmux_feature::__private::inventory as link_registry;
+        use vmux_manifest::__private::inventory as link_registry;
 
         inventory::collect!(MyBinding);
         link_registry::submit! { MyBinding }
@@ -175,7 +175,7 @@ fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_regi
 
         fn expand() -> proc_macro2::TokenStream {
             quote::quote! {
-                ::vmux_feature::__private::inventory::submit! { MyBinding }
+                ::vmux_manifest::__private::inventory::submit! { MyBinding }
             }
         }
         "#,
@@ -186,7 +186,7 @@ fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_regi
 
     let baseline: BTreeMap<String, InventoryCounts> = [
         (
-            "crates/sdk/vmux_feature/src/binding.rs".to_string(),
+            "crates/sdk/vmux_manifest/src/binding.rs".to_string(),
             InventoryCounts::new(0, 2, 0),
         ),
         (
@@ -199,7 +199,7 @@ fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_regi
 
     let mut shrunk = BTreeMap::new();
     shrunk.insert(
-        "crates/sdk/vmux_feature/src/binding.rs".to_string(),
+        "crates/sdk/vmux_manifest/src/binding.rs".to_string(),
         InventoryCounts::new(0, 1, 0),
     );
     assert!(evaluate_usage_ratchet(&shrunk, &baseline).is_empty());
@@ -219,12 +219,12 @@ fn inventory_usage_guard_rejects_new_sites_allows_shrinking_and_accepts_app_regi
 
     let mut grown_existing = BTreeMap::new();
     grown_existing.insert(
-        "crates/sdk/vmux_feature/src/binding.rs".to_string(),
+        "crates/sdk/vmux_manifest/src/binding.rs".to_string(),
         InventoryCounts::new(0, 3, 0),
     );
     let grown_violations = evaluate_usage_ratchet(&grown_existing, &baseline);
     assert_eq!(grown_violations.len(), 1);
-    assert!(grown_violations[0].contains("crates/sdk/vmux_feature/src/binding.rs"));
+    assert!(grown_violations[0].contains("crates/sdk/vmux_manifest/src/binding.rs"));
 
     let app_scoped_registration = syn::parse_file(
         r#"

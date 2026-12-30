@@ -1,5 +1,5 @@
 [package]
-name = "vmux_feature"
+name = "vmux_manifest"
 description = "Feature manifest parsing, composition validation, commands, and page bindings for Vmux"
 version.workspace = true
 edition.workspace = true

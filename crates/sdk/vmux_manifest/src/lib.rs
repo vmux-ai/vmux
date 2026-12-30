@@ -1,12 +1,12 @@
-extern crate self as vmux_feature;
+extern crate self as vmux_manifest;
 
 #[cfg(feature = "manifest")]
 pub use binding::{
-    BindingError, CommandBindingRegistration, FeaturePageBinding, PageBindingRegistration,
+    BindingError, CommandBindingRegistration, PageBinding, PageBindingRegistration,
     ValidPageBinding,
 };
 #[cfg(feature = "ecs")]
-pub use binding::{FeatureBindingPlugin, RegisteredCommandBinding, RegisteredPageBinding};
+pub use binding::{BindingPlugin, RegisteredCommandBinding, RegisteredPageBinding};
 #[cfg(feature = "ecs")]
 pub use cli::{CliCommandParseError, CliCommandPlugin, CliCommandRegistration};
 #[cfg(feature = "ecs")]

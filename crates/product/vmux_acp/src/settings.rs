@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
+use vmux_manifest::settings::{SettingsSection, SettingsSectionPlugin};
 
 pub struct AgentSettingsPlugin;
 
@@ -123,7 +123,7 @@ pub struct AcpAgentConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_feature::settings::RawRonFields;
+    use vmux_manifest::settings::RawRonFields;
 
     #[test]
     fn deprecated_codex_package_is_migrated_while_custom_packages_stay_intact() {

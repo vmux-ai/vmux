@@ -325,7 +325,7 @@ mod tests {
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_ecs::UiIpcPlugin,
                 vmux_contract::agent::AgentRequestDispatchPlugin,
-                vmux_feature::RegistryPlugin,
+                vmux_manifest::RegistryPlugin,
                 CommandPlugin::default(),
             ));
             app.update();

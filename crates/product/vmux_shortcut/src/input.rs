@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::PipelinePlugin;
 use vmux_ecs::input::NativeKey;
-use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_manifest::settings::SettingsSectionPlugin;
 
 use crate::overrides::ShortcutOverridesPlugin;
 use crate::settings::ShortcutSettings;

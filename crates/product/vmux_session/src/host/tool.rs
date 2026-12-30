@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
 use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
@@ -24,7 +24,7 @@ pub struct ChatToolPlugin;
 impl Plugin for ChatToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<RequestUserChoiceTool>::default(),
             ToolInputPlugin::<SetSessionTitleTool>::default(),
             ToolInputPlugin::<StartSessionTool>::default(),

@@ -9,7 +9,7 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_ecs::page::CloseItemRequest;
 use vmux_ecs::{Active, LastActivatedAt, LastActivatedAtOps};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 
 use crate::hosted_page::StackSurface;
 use crate::pane::{PaneHierarchy, PaneSplit};

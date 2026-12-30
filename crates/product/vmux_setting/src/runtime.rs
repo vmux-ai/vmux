@@ -6,12 +6,12 @@ use bevy_ecs::schedule::common_conditions::{any_with_component, not};
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
-use vmux_feature::command::ResolvedLocale;
-use vmux_feature::settings::{
+use vmux_manifest::command::ResolvedLocale;
+use vmux_manifest::settings::{
     RawRonFields, SettingsPath, SettingsPathStep, SettingsRegistry, SettingsSectionPlugin,
     SettingsStore,
 };
-pub use vmux_feature::settings::{SettingsDocument, SettingsLoadSet};
+pub use vmux_manifest::settings::{SettingsDocument, SettingsLoadSet};
 
 use general::ProcessDefaultShell;
 pub use general::{

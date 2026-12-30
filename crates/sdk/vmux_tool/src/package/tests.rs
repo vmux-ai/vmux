@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use bevy_app::prelude::{App, Update};
 use bevy_ecs::prelude::{Commands, Entity, Query, Res, Resource};
 use vmux_ecs::OperationBundle;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobWake, Lane};
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::*;
 use crate::OperationSucceeded;
@@ -37,9 +37,9 @@ impl ForgetFixture {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,
         ));

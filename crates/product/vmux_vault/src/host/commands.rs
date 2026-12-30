@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::state::{
     VaultDestination, VaultDestinationSelectRequest, VaultGenerateRecoveryKeyRequest,
@@ -31,19 +31,19 @@ impl Plugin for CommandsPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct VaultRefreshBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct VaultSyncBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct VaultGenerateRecoveryKeyBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct VaultDestinationCreateBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct VaultDestinationExistingBinding;
 
 fn refresh(

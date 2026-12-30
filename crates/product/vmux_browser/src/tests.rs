@@ -13,8 +13,8 @@ use vmux_contract::{PageOpenHandled, PageOpenTask};
 use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
-use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::ComputedNode;
+use vmux_manifest::command::CommandRuntimePlugin;
 
 use super::*;
 use crate::host::*;

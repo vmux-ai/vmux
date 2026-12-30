@@ -2,7 +2,7 @@
 pub use cli::ContainerCliPlugin;
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

@@ -194,7 +194,7 @@ fn publish(
 mod projection_tests {
     use rkyv::rancor::Error as RkyvError;
     use vmux_api::{BinEvent, UiState as UiStateContract, UiStateFrame};
-    use vmux_feature::manifest::FeatureManifest;
+    use vmux_manifest::manifest::FeatureManifest;
 
     use super::*;
     use crate::schema::{FieldSpec, SectionSpec, WidgetKind};

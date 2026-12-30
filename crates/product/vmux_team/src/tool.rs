@@ -6,7 +6,7 @@ use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{AddedTool, CommandCall, ToolInputPlugin};
 
 use crate::AgentRenameProfile;
@@ -16,7 +16,7 @@ pub struct TeamToolPlugin;
 impl Plugin for TeamToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<RenameProfileTool>::default(),
         ))
         .add_systems(

@@ -8,7 +8,7 @@ use vmux_contract::event::TerminalUiState;
 use vmux_contract::page::{HandlesPaneFontZoom, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PipelinePlugin, PresentSet};
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_manifest::settings::SettingsSaveRequest;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
 use crate::themes::{TerminalColorScheme, TerminalColorSchemes};
@@ -192,7 +192,7 @@ fn sync(
 mod tests {
     use bevy_ecs::message::Messages;
     use vmux_api::terminal::CursorStyle;
-    use vmux_feature::settings::SettingsSection;
+    use vmux_manifest::settings::SettingsSection;
 
     use super::*;
 

@@ -21,7 +21,7 @@ ci-runtime = [
     "dep:vmux_ecs",
     "dep:vmux_job",
     "dep:yaml-rust2",
-    "vmux_feature/ecs",
+    "vmux_manifest/ecs",
 ]
 development = [
     "ci-runtime",
@@ -79,7 +79,7 @@ tar = { workspace = true, optional = true }
 toml = { workspace = true }
 unicode-width = { workspace = true, optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["manifest"] }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["manifest"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }

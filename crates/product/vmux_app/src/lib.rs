@@ -38,10 +38,6 @@ pub use vmux_ecs::runner;
 pub use vmux_explorer as explorer;
 #[cfg(any(feature = "extension-core", feature = "extension"))]
 pub use vmux_extension as extension;
-#[cfg(feature = "manifest")]
-pub use vmux_feature as feature;
-#[cfg(feature = "manifest")]
-pub use vmux_feature::manifest;
 #[cfg(feature = "flex")]
 pub use vmux_flex as flex;
 #[cfg(any(feature = "gallery", feature = "gallery-core"))]
@@ -66,6 +62,10 @@ pub use vmux_knowledge as knowledge;
 pub use vmux_layout as layout;
 #[cfg(feature = "lsp")]
 pub use vmux_lsp as lsp;
+#[cfg(feature = "manifest")]
+pub use vmux_manifest as feature;
+#[cfg(feature = "manifest")]
+pub use vmux_manifest::manifest;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
 #[cfg(feature = "host")]

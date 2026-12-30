@@ -7,7 +7,7 @@ use vmux_api::protocol::{AgentPayload, AgentReadProcessOutput, AgentRequest, Pro
 use vmux_api::target::TargetSpec;
 use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::{HostShell, ProcessAnchor, ToolCallSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use vmux_tool::{AddedTool, CommandCall, ExecutionContext, Executor, QueryCall, ToolInputPlugin};
 
@@ -22,7 +22,7 @@ pub struct TerminalToolPlugin;
 impl Plugin for TerminalToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             TerminalCliPlugin,
             ToolInputPlugin::<Run>::default(),
             ToolInputPlugin::<ReadTerminal>::default(),

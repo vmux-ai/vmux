@@ -41,7 +41,7 @@ fn sync(
 mod tests {
     use super::*;
     use vmux_api::bookmark::BookmarkFolderSettings;
-    use vmux_feature::settings::SettingsSection;
+    use vmux_manifest::settings::SettingsSection;
 
     #[test]
     fn syncs_browser_settings_into_bookmark_defaults_on_startup_and_update() {

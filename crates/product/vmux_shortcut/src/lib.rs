@@ -13,7 +13,7 @@ pub use overrides::{ShortcutOverrideEntry, ShortcutOverrideRecord, ShortcutOverr
 pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]

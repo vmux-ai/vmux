@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use ron::extensions::Extensions;
 use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome, CliSet};
 use vmux_ecs::{Active, Order};
-use vmux_feature::cli::{CliCommandManifest, CliManifest};
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::cli::{CliCommandManifest, CliManifest};
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::{
     Argument, Command, DefaultCommand, Dispatch, Failure, Probe, Provider, RawFeature, Step,

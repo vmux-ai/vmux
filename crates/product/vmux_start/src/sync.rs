@@ -17,15 +17,15 @@ use vmux_contract::layout::surface::{Browser, StackSurface};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
-use vmux_feature::command::{
+use vmux_git::RepoInfoCache;
+use vmux_git::worktree::RepoInfo;
+use vmux_i18n::{Locale, TranslationValue};
+use vmux_manifest::command::{
     ClaimedUrl, CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
     CommandBarOpenProjection, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkDirectory, CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes,
     ContributedCommand, ContributedPage, ProjectedCommandBarOpen, ResolvedLocale,
 };
-use vmux_git::RepoInfoCache;
-use vmux_git::worktree::RepoInfo;
-use vmux_i18n::{Locale, TranslationValue};
 
 use crate::host::{
     CommandBarFocusRequested, GitProjection, ProjectRowsProjection, StartPlugin, StartWorkSynced,

@@ -10,9 +10,9 @@ pub use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 pub use crate::active_pane::FocusedStack;
 use crate::page_slot::Current;
@@ -40,7 +40,7 @@ pub struct StackPlugin;
 impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.register_required_components::<Stack, Transform>()
             .add_plugins(CommandMessagePlugin {
                 registrations: &[OpenCommandRequest::COMMAND_MESSAGE],

@@ -155,7 +155,7 @@ mod tests {
     use serde::Deserialize;
     use vmux_api::json::JsonValue;
     use vmux_api::protocol::AgentRequest;
-    use vmux_feature::manifest::FeaturePlugin;
+    use vmux_manifest::manifest::ManifestPlugin;
     use vmux_tool::{AddedTool, QueryCall, ToolInputPlugin, ToolRegistryPlugin};
 
     #[vmux_tool::input]
@@ -198,7 +198,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            FeaturePlugin::<TestFeature>::from_source(TestFeature::SOURCE),
+            ManifestPlugin::<TestFeature>::from_source(TestFeature::SOURCE),
             ToolRegistryPlugin,
             ToolInputPlugin::<TestQueryInput>::default(),
         ))

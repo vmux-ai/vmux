@@ -18,7 +18,7 @@ use vmux_ecs::page::{PageManifest, PagePlacement};
 use vmux_ecs::{
     LastActivatedAt, PageMetadata, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
 };
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_manifest::settings::SettingsSaveRequest;
 #[cfg(test)]
 use vmux_path::FileUrl;
 

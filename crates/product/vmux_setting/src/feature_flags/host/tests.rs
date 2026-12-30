@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
 use vmux_api::page::UiPermissionQuery;
 use vmux_ecs::{OperationBundle, UiEvent};
-use vmux_feature::RegistryPlugin;
-use vmux_feature::manifest::{
-    FeatureDeclaration, FeatureManifest, FeatureManifestOwner, FeaturePlugin,
-};
 use vmux_flag::flag::{Context as FlagContext, Value};
 use vmux_flag::http::{AdminEndpointSchema, AdminEndpointSpec};
+use vmux_manifest::RegistryPlugin;
+use vmux_manifest::manifest::{
+    FeatureDeclaration, FeatureManifest, FeatureManifestOwner, ManifestPlugin,
+};
 
 struct Server {
     url: String,
@@ -454,7 +454,7 @@ fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let mut fixture = Fixture::new(&server);
     fixture.app.add_plugins((
         RegistryPlugin,
-        FeaturePlugin::new(DeclaredFeature::MANIFEST),
+        ManifestPlugin::new(DeclaredFeature::MANIFEST),
     ));
     let source = fixture
         .app

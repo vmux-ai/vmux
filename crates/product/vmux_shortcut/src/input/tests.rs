@@ -7,9 +7,9 @@ use std::time::Duration;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::input::KeyboardContext;
 use vmux_ecs::time::{Clock, TimePlugin};
-use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin, Keymap};
-use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin, Keymap};
+use vmux_manifest::manifest::FeatureManifest;
+use vmux_manifest::settings::SettingsSection;
 
 use crate::settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
@@ -23,7 +23,7 @@ impl ShortcutFixture {
             TimePlugin,
             vmux_ecs::UiIpcPlugin,
             AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             CommandRuntimePlugin,
             ShortcutInputPlugin,
         ))

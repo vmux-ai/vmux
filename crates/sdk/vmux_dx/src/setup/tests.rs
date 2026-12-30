@@ -342,7 +342,7 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
             TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             DxPlugin,
         ));
         let op = app
@@ -415,7 +415,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
         TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         DxPlugin,
     ));
     let op = app

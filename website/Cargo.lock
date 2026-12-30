@@ -4470,7 +4470,7 @@ dependencies = [
  "vmux_api",
  "vmux_contract",
  "vmux_ecs",
- "vmux_feature",
+ "vmux_manifest",
  "vmux_ui",
 ]
 
@@ -4531,21 +4531,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_feature"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "ron",
- "semver",
- "serde",
- "serde_json",
- "vmux_api",
- "vmux_ecs",
- "vmux_macro",
-]
-
-[[package]]
 name = "vmux_http"
 version = "0.0.35"
 
@@ -4569,6 +4554,21 @@ dependencies = [
  "ron",
  "serde",
  "syn 2.0.117",
+]
+
+[[package]]
+name = "vmux_manifest"
+version = "0.0.35"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "ron",
+ "semver",
+ "serde",
+ "serde_json",
+ "vmux_api",
+ "vmux_ecs",
+ "vmux_macro",
 ]
 
 [[package]]

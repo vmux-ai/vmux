@@ -290,7 +290,7 @@ impl Scope {
             ("vmux_lsp", "sdk"),
             ("vmux_macro", "sdk"),
             ("vmux_profile", "sdk"),
-            ("vmux_feature", "sdk"),
+            ("vmux_manifest", "sdk"),
         ] {
             repository.package(name, directory, &[], &[]);
         }
@@ -524,7 +524,7 @@ fn special_suites_use_direct_roots_and_feature_graphs_only_for_reuse_inputs() {
             [true, false, false, false, false, false],
         ),
         (
-            "crates/sdk/vmux_feature/src/lib.rs",
+            "crates/sdk/vmux_manifest/src/lib.rs",
             [true, false, false, false, false, false],
         ),
         (

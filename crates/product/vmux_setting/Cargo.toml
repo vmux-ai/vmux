@@ -15,8 +15,8 @@ host = [
     "ui",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_feature/command",
-    "vmux_feature/page-binding",
+    "vmux_manifest/command",
+    "vmux_manifest/page-binding",
     "dep:bevy_app",
     "dep:bevy_window",
     "dep:ron",
@@ -60,7 +60,7 @@ uuid = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", default-features = false, features = ["headless-host", "product"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", default-features = false, features = ["headless-host"], optional = true }
-vmux_feature = { version = "=0.0.35", path = "../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../../sdk/vmux_manifest", default-features = false, features = ["ecs"] }
 vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", default-features = false, optional = true }
 vmux_http = { version = "=0.0.35", path = "../../sdk/vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../../sdk/vmux_job", optional = true }

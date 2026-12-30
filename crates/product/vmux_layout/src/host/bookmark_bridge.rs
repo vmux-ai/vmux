@@ -2,19 +2,19 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 use vmux_ecs::PageMetadata;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
 
 use super::command::LayoutRequestSet;
 
-#[vmux_feature::command::command("bookmark_toggle_active")]
+#[vmux_manifest::command::command("bookmark_toggle_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct BookmarkToggleActiveCommand;
 
-#[vmux_feature::command::command("bookmark_pin_active")]
+#[vmux_manifest::command::command("bookmark_pin_active")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 struct BookmarkPinActiveCommand;
 
@@ -23,7 +23,7 @@ pub(super) struct BookmarkBridgePlugin;
 impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 BookmarkToggleActiveCommand::COMMAND_MESSAGE,
@@ -96,7 +96,7 @@ fn pin_active(
 
 #[cfg(test)]
 mod tests {
-    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
+    use vmux_manifest::command::{CommandInvocation, CommandRuntimePlugin};
 
     use super::*;
 
@@ -105,7 +105,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             CommandRuntimePlugin,
             CommandMessagePlugin {
                 registrations: &[BookmarkToggleActiveCommand::COMMAND_MESSAGE],

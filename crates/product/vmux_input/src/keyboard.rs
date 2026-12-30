@@ -6,7 +6,7 @@ use gestures::KeyboardGesturesPlugin;
 use route::{KeyboardRoutePlugin, NativeChord};
 use std::collections::HashSet;
 use std::time::Instant;
-use vmux_feature::command::Keymap;
+use vmux_manifest::command::Keymap;
 
 mod gestures;
 mod route;

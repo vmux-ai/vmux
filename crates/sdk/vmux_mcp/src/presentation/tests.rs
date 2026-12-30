@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use vmux_ecs::PageOpenRequest;
 use vmux_ecs::time::TimePlugin;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::catalog::Received;
 use vmux_tool::observation::{Handler, PackageProvider};
 use vmux_tool::state::{
@@ -398,10 +398,10 @@ fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         TimePlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
-        FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
-        FeaturePlugin::new(crate::Feature::MANIFEST),
+        ManifestPlugin::new(vmux_tool::Feature::MANIFEST),
+        ManifestPlugin::new(crate::Feature::MANIFEST),
         vmux_tool::ToolRuntimePlugin,
         crate::McpRegistryPlugin,
         crate::host::ToolHostPlugin,

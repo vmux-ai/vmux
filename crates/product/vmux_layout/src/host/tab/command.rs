@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_feature::command::CommandMessagePlugin;
+use vmux_manifest::command::CommandMessagePlugin;
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::super::target::SiblingDirection;
 
@@ -11,7 +11,7 @@ pub struct TabCommandPlugin;
 impl Plugin for TabCommandPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 OpenRequest::COMMAND_MESSAGE,
@@ -35,21 +35,21 @@ impl Plugin for TabCommandPlugin {
     }
 }
 
-#[vmux_feature::command::command("open_in_new_tab")]
+#[vmux_manifest::command::command("open_in_new_tab")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub url: Option<String>,
 }
 
-#[vmux_feature::command::command("new_task")]
+#[vmux_manifest::command::command("new_task")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CreateRequest;
 
-#[vmux_feature::command::command("close_tab")]
+#[vmux_manifest::command::command("close_tab")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloseRequest;
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "next_tab" => Self { kind: TabFocus::Next, index: None },
     "prev_tab" => Self { kind: TabFocus::Previous, index: None },
     "tab_select_1" => Self { kind: TabFocus::Index, index: Some(0) },
@@ -91,25 +91,25 @@ impl FocusRequest {
     }
 }
 
-#[vmux_feature::command::command(
+#[vmux_manifest::command::command(
     "swap_tab_prev" => Self(SiblingDirection::Previous),
     "swap_tab_next" => Self(SiblingDirection::Next),
 )]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveRequest(pub SiblingDirection);
 
-#[vmux_feature::command::command("rename_tab")]
+#[vmux_manifest::command::command("rename_tab")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct RenameTabRequest {
     pub tab: Option<String>,
     pub name: Option<String>,
 }
 
-#[vmux_feature::command::command("choose_tree")]
+#[vmux_manifest::command::command("choose_tree")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChooseTreeRequest;
 
-#[vmux_feature::command::command("find_window")]
+#[vmux_manifest::command::command("find_window")]
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct FindWindowRequest {
     pub query: Option<String>,

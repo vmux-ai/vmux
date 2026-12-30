@@ -28,7 +28,7 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -84,7 +84,7 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -127,7 +127,7 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -184,7 +184,7 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -245,7 +245,7 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -295,7 +295,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
             ToolCliPlugin,
         ));
@@ -354,7 +354,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -418,7 +418,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -521,7 +521,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
             let mut app = App::new();
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
-                vmux_feature::RegistryPlugin,
+                vmux_manifest::RegistryPlugin,
                 vmux_job::JobsPlugin,
                 ToolCliPlugin,
             ));
@@ -595,7 +595,7 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_feature::RegistryPlugin,
+            vmux_manifest::RegistryPlugin,
             vmux_job::JobsPlugin,
             ToolCliPlugin,
         ));
@@ -647,7 +647,7 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -701,7 +701,7 @@ fn missing_cli_import_path_refuses_without_creating_storage() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));
@@ -735,7 +735,7 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         vmux_job::JobsPlugin,
         ToolCliPlugin,
     ));

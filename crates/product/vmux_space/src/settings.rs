@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::Component;
 use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
-use vmux_feature::settings::{SettingsError, SettingsSection};
+use vmux_manifest::settings::{SettingsError, SettingsSection};
 
 pub use access::SpaceProjectRecord;
 pub use policy::{

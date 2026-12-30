@@ -3,7 +3,7 @@ use bevy_ecs::prelude::Resource;
 pub(crate) use session::InspectorSession;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use crate::{
     InspectorAgentActionRequest, InspectorEntitiesLoadMoreRequest, InspectorFilterRequest,
@@ -45,7 +45,7 @@ pub struct InspectorPlugin;
 impl Plugin for InspectorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InspectCorrelationSeq>().add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 InspectorSelectViewRequest,

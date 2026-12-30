@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::page::{PageItemHistory, ReopenItemRequest};
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 
 use super::restore::{Claimed, RestoreAdmissionSet, RestoreIntent, RestoreRequest};
 use super::topology;
@@ -36,7 +36,7 @@ impl Plugin for ReopenPlugin {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ReopenClosedPage;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct StackReopenBinding;
 
 fn issue(

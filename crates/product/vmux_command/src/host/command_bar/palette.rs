@@ -26,7 +26,7 @@ use vmux_contract::launcher::{HostsLauncher, RendersLauncherPanel};
 use vmux_ecs::search::State as SearchState;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 mod branch;
 mod dispatch;
@@ -50,7 +50,7 @@ pub(super) struct PalettePlugin;
 impl Plugin for PalettePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(
             CommandPaletteRemoveAttachmentRequest,
         )>::default())

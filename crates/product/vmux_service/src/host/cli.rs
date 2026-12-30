@@ -8,7 +8,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceCodec;
 
@@ -29,7 +29,7 @@ pub struct ServiceCliPlugin;
 impl Plugin for ServiceCliPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             session::SessionCliPlugin,
         ))
         .add_systems(Update, route)

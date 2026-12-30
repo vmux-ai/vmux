@@ -44,7 +44,7 @@ name = "vmux_mcp"
 path = "src/lib.rs"
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_manifest = { version = "=0.0.35", path = "../vmux_manifest", default-features = false, features = ["ecs"] }
 async-io = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true }

@@ -19,8 +19,8 @@ use vmux_cef::prelude::{BinIpcEventRawChannel, HostWindow};
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{PageOpenRequest, UiEvent};
-use vmux_feature::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 use vmux_flex::prelude::{Display, Node};
+use vmux_manifest::command::{CommandDefinition, CommandInvocation, CommandRuntimePlugin};
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
@@ -560,7 +560,7 @@ fn command_test_app() -> App {
         VmuxTimePlugin,
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         CommandRuntimePlugin,
     ))
     .init_resource::<BinIpcEventRawChannel>()

@@ -21,7 +21,7 @@ fn container_app() -> App {
     app.add_plugins((
         TestCorePlugins,
         vmux_job::JobsPlugin,
-        vmux_feature::RegistryPlugin,
+        vmux_manifest::RegistryPlugin,
         ContainerPlugin,
     ));
     app

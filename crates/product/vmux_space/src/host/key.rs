@@ -2,10 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiStateWrite;
 #[cfg(test)]
-use vmux_feature::command::CommandRuntimePlugin;
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
+use vmux_manifest::command::CommandRuntimePlugin;
+use vmux_manifest::command::{CommandBindingPlugin, CommandDispatch};
 #[cfg(test)]
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 
 use super::plugin::SpaceForm;
 use super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
@@ -16,7 +16,7 @@ pub(crate) struct SpaceKeyPlugin;
 impl Plugin for SpaceKeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(ManifestPlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(CommandBindingPlugin {
             registrations: &[
                 SpaceNextBinding::COMMAND_BINDING,
@@ -32,16 +32,16 @@ impl Plugin for SpaceKeyPlugin {
     }
 }
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SpaceNextBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SpacePreviousBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SpaceAttachBinding;
 
-#[vmux_feature::command::command]
+#[vmux_manifest::command::command]
 struct SpaceDeleteBinding;
 
 fn select_next(
@@ -147,7 +147,7 @@ fn delete_selected(
 mod tests {
     use super::*;
     use crate::event::{SpaceRow, SpacesListEvent};
-    use vmux_feature::command::CommandInvocation;
+    use vmux_manifest::command::CommandInvocation;
 
     struct Keyboard;
 

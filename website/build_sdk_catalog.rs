@@ -242,7 +242,7 @@ fn resolve_depth(
 fn classify_category(name: &str) -> &'static str {
     match name {
         "vmux_sdk" | "vmux_ecs" | "vmux_api" | "vmux_macro" | "vmux_time"
-        | "vmux_job" | "vmux_query" | "vmux_feature" | "vmux_flag" => {
+        | "vmux_job" | "vmux_query" | "vmux_manifest" | "vmux_flag" => {
             "SdkCategory::CoreEcs"
         }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_transport"

@@ -2,11 +2,11 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::Entity;
 use vmux_ecs::PageMetadata;
-use vmux_feature::command::{
+use vmux_i18n::{Locale, TranslationValue};
+use vmux_manifest::command::{
     CommandContext, MenuContribution, MenuResolveInput, MenuSection, MenuSurface, ResolvedMenu,
     When,
 };
-use vmux_i18n::{Locale, TranslationValue};
 
 use crate::BookmarkMenuKind;
 

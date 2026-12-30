@@ -1,5 +1,5 @@
 use super::*;
-use vmux_feature::settings::{RawRonFields, SettingsSection};
+use vmux_manifest::settings::{RawRonFields, SettingsSection};
 
 #[test]
 fn legacy_startup_dir_migrates_to_projects_and_flags_migration() {

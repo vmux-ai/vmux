@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, PageMetadata, Revision, UiEvent, UiPageReady};
-use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
 use vmux_flag::flag::Configuration;
 use vmux_flag::http::{Credential, CredentialSource};
 use vmux_job::JobSet;
+use vmux_manifest::manifest::FeatureManifest;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{

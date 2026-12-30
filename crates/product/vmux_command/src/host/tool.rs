@@ -8,7 +8,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
-use vmux_feature::manifest::FeaturePlugin;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_tool::{
     AddedTool, CliEnvAnchor, CliFail, CliPreparedCall, CliRenderedOutput, CliToolCall,
     CliToolCompleted, CliToolSpawn, CommandCall, CompletedCliTool, QueryCall, QueryMessage,
@@ -30,7 +30,7 @@ pub struct CommandToolPlugin;
 impl Plugin for CommandToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ManifestPlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenCommandBarTool>::default(),
             ToolInputPlugin::<NotifyTool>::default(),
             ToolQueryPlugin::<AgentListCommands>::default(),

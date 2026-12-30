@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_cef::prelude::{HostWindow, RequestReload, RequestReloadIgnoreCache};
 use vmux_contract::browser::SensitivePaneMask;
 use vmux_ecs::{UiEvent, UiStateWrite, page::PageReady};
-use vmux_feature::command::CommandInvocation;
+use vmux_manifest::command::CommandInvocation;
 
 use crate::{
     LayoutCef, ReloadRevision,

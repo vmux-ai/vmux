@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::CommandBarPage;
 pub use vmux_contract::session::surface::ProvidersChanged;
-use vmux_feature::command::ContributedPage;
+use vmux_manifest::command::ContributedPage;
 use vmux_profile::ActiveProfileQuery;
 use vmux_ui::i18n;
 

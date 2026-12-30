@@ -23,7 +23,7 @@ use vmux_contract::layout::space::{Space, SpaceId};
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::WorkspaceCwd;
-use vmux_feature::settings::SettingsSection;
+use vmux_manifest::settings::SettingsSection;
 use vmux_profile::ProjectsDirectory;
 use vmux_test::{Driver, TempDir};
 

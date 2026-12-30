@@ -12,11 +12,11 @@ use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::team::User;
 use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiIpcEventPlugin};
-use vmux_feature::command::{
+use vmux_manifest::command::{
     ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
     ContributedCommand, ContributedPage, ResolvedLocale,
 };
-use vmux_feature::manifest::FeatureManifest;
+use vmux_manifest::manifest::FeatureManifest;
 use vmux_path::{NavigationText, UserHome};
 use vmux_ui::i18n::{Locale, TranslationValue};
 

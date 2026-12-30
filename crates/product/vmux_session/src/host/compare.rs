@@ -10,7 +10,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::{PageOpenId, PageOpenTarget};
-use vmux_feature::command::CommandBarWorkspaceSnapshot;
+use vmux_manifest::command::CommandBarWorkspaceSnapshot;
 use vmux_session::{AgentId, Route};
 
 use super::session::StartRequest;

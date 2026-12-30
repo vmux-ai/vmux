@@ -11,8 +11,8 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin;
-use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::tab::TabClosed;
+use vmux_manifest::manifest::ManifestPlugin;
 use vmux_test::{Driver, JobWake, TempDir};
 use vmux_window::menu::{
     About, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuPlugin, Predefined, Separator,
@@ -24,7 +24,7 @@ fn os_menu_app() -> App {
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_app::VmuxEcsPlugin,
-        FeaturePlugin::new(vmux_app::AppFeature::MANIFEST),
+        ManifestPlugin::new(vmux_app::AppFeature::MANIFEST),
         vmux_ecs::UiIpcPlugin,
         AgentRequestDispatchPlugin,
         MenuPlugin,

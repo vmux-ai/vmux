@@ -14,7 +14,7 @@ use vmux_contract::event::FileDirEntry;
 #[cfg(feature = "ui")]
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 #[cfg(feature = "host")]
-#[vmux_feature::manifest("vmux.ron")]
+#[vmux_manifest::manifest("vmux.ron")]
 pub(crate) struct Feature;
 
 mod catalog;

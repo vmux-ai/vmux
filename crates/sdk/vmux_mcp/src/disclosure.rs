@@ -7,7 +7,7 @@ use bevy_state::state::States;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
-use vmux_feature::manifest::ToolDisclosure;
+use vmux_manifest::manifest::ToolDisclosure;
 use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
 
 use crate::bridge::MergedLiveCommands;

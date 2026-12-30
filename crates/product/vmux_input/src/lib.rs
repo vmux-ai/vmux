@@ -16,7 +16,7 @@ use vmux_api::input::{KeyContextRequest, KeyModifiers, KeyStroke};
 #[cfg(feature = "host")]
 use vmux_ecs::time::Clock;
 #[cfg(feature = "host")]
-use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_manifest::settings::SettingsSectionPlugin;
 
 #[cfg(feature = "host")]
 pub use capture::*;
@@ -40,7 +40,7 @@ pub use vmux_ecs::input::KeyboardContext;
 pub use wheel::{NativeWheelInput, WheelInbox, WheelInputSet, WheelPhase, WheelQueue};
 
 #[cfg(feature = "host")]
-#[vmux_feature::manifest]
+#[vmux_manifest::manifest]
 pub struct Feature;
 
 #[cfg(feature = "host")]
