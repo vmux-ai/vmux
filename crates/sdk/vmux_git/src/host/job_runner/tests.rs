@@ -117,7 +117,7 @@ fn hidden_pages_defer_read_jobs_until_presented() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: "/tmp/repository".into(),
                 refresh_catalogs: false,
@@ -171,7 +171,7 @@ fn opening_page_starts_read_jobs_before_presentation() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: "/tmp/repository".into(),
                 refresh_catalogs: false,
@@ -211,7 +211,7 @@ fn foreground_repository_load_waits_until_the_page_is_transitioning() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             super::super::job::GitForegroundRead,
             RepositoryJob {
                 path: "/tmp/repository".into(),
@@ -244,7 +244,7 @@ fn hidden_reads_do_not_block_an_accepted_mutation() {
     let read = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: repo.path().to_path_buf(),
                 refresh_catalogs: false,
@@ -255,7 +255,7 @@ fn hidden_reads_do_not_block_an_accepted_mutation() {
     let mutation = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             Repository::at(repo.path()),
             StageJob { path: file },
         ))
@@ -280,7 +280,7 @@ fn jobs_for_one_webview_run_in_relationship_order() {
     let first = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: root.path().join("first"),
                 refresh_catalogs: true,
@@ -291,7 +291,7 @@ fn jobs_for_one_webview_run_in_relationship_order() {
     let second = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: root.path().join("first"),
                 refresh_catalogs: true,
@@ -330,7 +330,7 @@ fn repository_requests_start_together_for_runtime_coalescing() {
             .workspace = repo.path().to_string_lossy().into_owned();
     }
     app.world_mut().spawn((
-        GitJob::new(first),
+        GitJob { webview: first },
         RepositoryJob {
             path: repo.path().to_path_buf(),
             refresh_catalogs: true,
@@ -338,7 +338,7 @@ fn repository_requests_start_together_for_runtime_coalescing() {
         },
     ));
     app.world_mut().spawn((
-        GitJob::new(second),
+        GitJob { webview: second },
         RepositoryJob {
             path: repo.path().to_path_buf(),
             refresh_catalogs: true,
@@ -375,7 +375,7 @@ fn stale_repository_output_does_not_replace_a_newer_request() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: first.path().to_path_buf(),
                 refresh_catalogs: true,
@@ -402,7 +402,7 @@ fn failed_diff_job_clears_loading_with_visible_error() {
     let webview = owner(&mut app);
     let repo = test_repo::init();
     let request = crate::event::RepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = RepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::from(&request);
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     {
@@ -421,7 +421,7 @@ fn failed_diff_job_clears_loading_with_visible_error() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             Repository::at(repo.path()),
             DiffJob {
                 path: PathBuf::new(),
@@ -463,7 +463,7 @@ fn stale_operation_output_does_not_mutate_a_different_repository() {
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let request = crate::event::RepositoryRequest::at(second.path().to_string_lossy().into_owned());
-    let mut repository = RepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::from(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();
     let webview = app
@@ -479,7 +479,7 @@ fn stale_operation_output_does_not_mutate_a_different_repository() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             OperationOutput {
                 repository: first.path().to_path_buf(),
                 result: GitOperationResult {
@@ -514,7 +514,7 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let request = crate::event::RepositoryRequest::at(second.path().to_string_lossy().into_owned());
-    let mut repository = RepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::from(&request);
     repository.path = second.path().to_string_lossy().into_owned();
     repository.repo_root = repository.path.clone();
     let webview = app
@@ -531,7 +531,7 @@ fn stale_operation_failure_does_not_mutate_a_different_repository() {
     let operation = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             Repository::at(first.path()),
             FailureOutput(GitOperationError {
                 message: "worker failed".to_string(),
@@ -566,7 +566,7 @@ fn removing_a_git_owner_retains_its_canceled_operation() {
     let mut app = App::new();
     app.add_plugins((vmux_job::JobsPlugin, JobPlugin));
     let owner = app.world_mut().spawn_empty().id();
-    let operation = app.world_mut().spawn(GitJob::new(owner)).id();
+    let operation = app.world_mut().spawn(GitJob { webview: owner }).id();
     app.world_mut().entity_mut(owner).despawn();
 
     app.update();
@@ -585,7 +585,7 @@ fn jobs_are_despawned_when_their_owner_loses_git_state() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             RepositoryJob {
                 path: PathBuf::from("/tmp/repository"),
                 refresh_catalogs: true,
@@ -610,7 +610,7 @@ fn running_diff_job_keeps_its_cancel_marker() {
     let job = app
         .world_mut()
         .spawn((
-            GitJob::new(webview),
+            GitJob { webview },
             Repository::at(repo.path()),
             DiffJob {
                 path: file,
@@ -641,7 +641,7 @@ fn diff_job_emits_projected_viewport() {
     let mut app = app();
     let webview = owner(&mut app);
     app.world_mut().spawn((
-        GitJob::new(webview),
+        GitJob { webview },
         Repository::at(repo.path()),
         DiffJob {
             path: file,
@@ -671,7 +671,7 @@ fn stage_job_emits_result_then_fresh_status() {
     let mut app = app();
     let webview = owner(&mut app);
     app.world_mut().spawn((
-        GitJob::new(webview),
+        GitJob { webview },
         Repository::at(repo.path()),
         StageJob { path: file },
     ));
@@ -694,7 +694,7 @@ fn diff_on_non_repo_emits_empty_viewport() {
     let mut app = app();
     let webview = owner(&mut app);
     app.world_mut().spawn((
-        GitJob::new(webview),
+        GitJob { webview },
         Repository::at(dir.path()),
         DiffJob {
             path: file,

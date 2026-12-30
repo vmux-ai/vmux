@@ -161,9 +161,7 @@ fn identity(
             continue;
         };
         match (outcome, failed) {
-            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
-                if lease::IdentityOps(*identity).matches(metadata) =>
-            {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _) if *identity == *metadata => {
                 commands.queue(FinishStep(operation, job.0, Phase::CleanupHead));
             }
             (Some(io::InspectOutcome(Ok(_))), _) => commands.queue(RetainStep(

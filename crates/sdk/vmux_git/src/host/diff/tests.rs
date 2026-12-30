@@ -84,7 +84,7 @@ impl BranchReads {
                 GitState {
                     snapshot: crate::state::PageSnapshot {
                         workspace: "/repo".to_string(),
-                        repository: Some(crate::event::RepositorySnapshot::loading(&request)),
+                        repository: Some(crate::event::RepositorySnapshot::from(&request)),
                         nonce: 1,
                         diff_viewport: Some(GitDiffViewport {
                             generation: 1,

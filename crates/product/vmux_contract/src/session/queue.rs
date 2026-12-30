@@ -168,12 +168,9 @@ impl QueuedPrompts<'_, '_> {
 
     pub fn take_next(&mut self, session: Entity) -> Option<(u64, String, Vec<AgentAttachment>)> {
         let root = self.root(session)?;
-        PromptItems {
-            queues: &mut self.queues,
-            items: &mut self.items,
-            commands: &mut self.commands,
-        }
-        .take_next(session, root)
+        let (mut text, mut attachments) = (String::new(), Vec::new());
+        let first = QueueTake::from((self, session, root, &mut text, &mut attachments)).0?;
+        Some((first, text, attachments))
     }
 
     fn root(&self, session: Entity) -> Option<Entity> {
@@ -185,47 +182,44 @@ impl QueuedPrompts<'_, '_> {
     }
 }
 
-struct PromptItems<'a, 'w, 's> {
-    queues: &'a mut Query<'w, 's, &'static mut PromptQueue>,
-    items: &'a mut Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static QueuedPromptId,
-            &'static mut QueuedPrompt,
-            &'static Order,
-            &'static PendingPrompt,
-            &'static PendingPromptAttachments,
-        ),
-    >,
-    commands: &'a mut Commands<'w, 's>,
-}
+#[derive(Clone, Copy)]
+struct QueueTake(Option<u64>);
 
-impl PromptItems<'_, '_, '_> {
-    fn take_next(
-        self,
-        session: Entity,
-        root: Entity,
-    ) -> Option<(u64, String, Vec<AgentAttachment>)> {
+impl
+    From<(
+        &mut QueuedPrompts<'_, '_>,
+        Entity,
+        Entity,
+        &mut String,
+        &mut Vec<AgentAttachment>,
+    )> for QueueTake
+{
+    fn from(
+        (prompts, session, root, text, attachments): (
+            &mut QueuedPrompts<'_, '_>,
+            Entity,
+            Entity,
+            &mut String,
+            &mut Vec<AgentAttachment>,
+        ),
+    ) -> Self {
         let mut ordered = Vec::new();
-        for (entity, parent, _, item, order, _, _) in self.items.iter() {
+        for (entity, parent, _, item, order, _, _) in prompts.items.iter() {
             if parent.parent() == root && !item.consumed {
                 ordered.push((order.0, entity));
             }
         }
         ordered.sort_unstable_by_key(|(order, _)| *order);
-        let mut queue = self.queues.get_mut(session).ok()?;
+        let Ok(mut queue) = prompts.queues.get_mut(session) else {
+            return Self(None);
+        };
         if queue.paused {
-            return None;
+            return Self(None);
         }
         let flush = queue.flush_pending;
         let mut first = None;
-        let mut text = String::new();
-        let mut attachments = Vec::new();
         for (_, entity) in ordered {
-            let Ok((_, _, id, mut item, _, body, media)) = self.items.get_mut(entity) else {
+            let Ok((_, _, id, mut item, _, body, media)) = prompts.items.get_mut(entity) else {
                 continue;
             };
             if item.consumed {
@@ -238,15 +232,17 @@ impl PromptItems<'_, '_, '_> {
             text.push_str(&body.0);
             attachments.extend(media.0.iter().cloned());
             item.consumed = true;
-            self.commands.entity(entity).despawn();
+            prompts.commands.entity(entity).despawn();
             if !flush {
                 break;
             }
         }
-        let first = first?;
+        let Some(first) = first else {
+            return Self(None);
+        };
         queue.flush_pending = false;
         queue.revision = queue.revision.wrapping_add(1);
-        Some((first, text, attachments))
+        Self(Some(first))
     }
 }
 

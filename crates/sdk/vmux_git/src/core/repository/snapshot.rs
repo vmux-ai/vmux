@@ -17,22 +17,15 @@ use super::catalog::{BranchRelation, CatalogPage, RepositorySummary};
 use super::{GitError, Repository, RepositoryQuery};
 
 #[cfg(any(feature = "ui", test))]
-pub(crate) struct RequestPath<'a> {
-    display: &'a str,
-    bytes: &'a [u8],
-}
+pub(crate) struct RequestPath(pub(crate) PathBuf);
 
 #[cfg(any(feature = "ui", test))]
-impl<'a> RequestPath<'a> {
-    pub(crate) fn new(display: &'a str, bytes: &'a [u8]) -> Self {
-        Self { display, bytes }
-    }
-
-    pub(crate) fn resolve(&self, repo_root: &Path) -> PathBuf {
-        if self.bytes.is_empty() {
-            return PathBuf::from(self.display);
+impl From<(&Path, &str, &[u8])> for RequestPath {
+    fn from((repo_root, display, bytes): (&Path, &str, &[u8])) -> Self {
+        if bytes.is_empty() {
+            return Self(PathBuf::from(display));
         }
-        repo_root.join(PlatformPath::from(self.bytes).0)
+        Self(repo_root.join(PlatformPath::from(bytes).0))
     }
 }
 

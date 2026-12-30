@@ -97,9 +97,7 @@ impl TryFrom<(PathBuf, PathBuf)> for Locations {
     }
 }
 
-pub(super) struct ResolvedLocation(pub(super) PathBuf);
-
-impl TryFrom<&Locations> for ResolvedLocation {
+impl TryFrom<&Locations> for PathBuf {
     type Error = String;
 
     fn try_from(locations: &Locations) -> Result<Self, Self::Error> {
@@ -109,7 +107,6 @@ impl TryFrom<&Locations> for ResolvedLocation {
         locations
             .found
             .clone()
-            .map(Self)
             .ok_or_else(|| "checkout move identity was not found at its recorded locations".into())
     }
 }
@@ -410,9 +407,7 @@ fn observe_move(
             continue;
         };
         match (outcome, failed) {
-            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
-                if lease::IdentityOps(*identity).matches(metadata) =>
-            {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _) if *identity == *metadata => {
                 if locations.found.is_some() {
                     locations.error =
                         Some("checkout move identity exists at multiple locations".into());
@@ -430,8 +425,8 @@ fn observe_move(
             commands.queue(FinishStep(operation, job.0, Phase::CleanupCustodyInspect));
             continue;
         }
-        let actual = match ResolvedLocation::try_from(&*locations) {
-            Ok(path) => path.0,
+        let actual = match PathBuf::try_from(&*locations) {
+            Ok(path) => path,
             Err(error) => {
                 commands.entity(operation).insert(Returned);
                 commands.queue(RetainStep(operation, Some(job.0), error));

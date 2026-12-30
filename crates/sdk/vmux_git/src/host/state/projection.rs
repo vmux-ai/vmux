@@ -411,7 +411,7 @@ fn repository_request(
         let _ = WatchDirty::from((&mut *watch, webview));
     }
     commands.spawn((
-        GitJob::new(webview),
+        GitJob { webview },
         GitForegroundRead,
         RepositoryRequestIdentity::from(path.as_path()),
         RepositoryJob {

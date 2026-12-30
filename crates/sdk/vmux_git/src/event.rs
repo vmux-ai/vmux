@@ -299,12 +299,6 @@ impl From<&BranchFileEntry> for String {
     }
 }
 
-impl FileEntry {
-    pub fn can_discard(&self) -> bool {
-        self.unstaged && self.status != FileStatus::Untracked
-    }
-}
-
 #[vmux_api::contract(Eq)]
 pub struct CommitEntry {
     pub sha: String,
@@ -393,8 +387,8 @@ pub struct RepositorySummaryRequest {
 }
 
 #[cfg(any(feature = "ui", test))]
-impl RepositorySnapshot {
-    pub(crate) fn loading(request: &RepositoryRequest) -> Self {
+impl From<&RepositoryRequest> for RepositorySnapshot {
+    fn from(request: &RepositoryRequest) -> Self {
         let repo_name = if request.label.trim().is_empty() {
             Path::new(&request.path)
                 .file_name()

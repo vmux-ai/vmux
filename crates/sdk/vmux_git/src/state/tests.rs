@@ -31,7 +31,8 @@ fn repository_selection_replaces_stale_content_immediately() {
     );
     request.request_id = 7;
 
-    state.snapshot.begin_repository(&request);
+    let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+    state.snapshot = PageSnapshot::from((&request, nonce));
     state.controller = PageControllerState {
         selected_branch: request.branch.clone(),
         ..Default::default()

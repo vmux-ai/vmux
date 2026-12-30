@@ -346,7 +346,7 @@ fn branch_files_load_before_branch_catalogs() {
         .expect("git state")
         .bypass_change_detection()
         .snapshot
-        .apply_branch_files_patch(&patch);
+        .extend([&patch]);
     let mut revision = app
         .world_mut()
         .get_mut::<GitCatalogRevision>(page)

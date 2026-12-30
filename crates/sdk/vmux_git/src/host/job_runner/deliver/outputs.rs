@@ -305,10 +305,7 @@ fn branch_files(
                 error: take(&mut error.message),
             },
         };
-        state
-            .bypass_change_detection()
-            .snapshot
-            .apply_branch_files_patch(&patch);
+        state.bypass_change_detection().snapshot.extend([&patch]);
         revision.sequence = revision.sequence.wrapping_add(1).max(1);
         let write = vmux_ecs::UiStateWrite::<RepositoryUiState>::from_event(job.webview, &patch);
         commands.trigger(write);

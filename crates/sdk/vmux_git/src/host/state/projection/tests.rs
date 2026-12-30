@@ -291,13 +291,13 @@ fn repository_switch_cancels_read_and_mutation_jobs() {
     app.add_observer(repository_request);
     let page = app.world_mut().spawn(GitState::default()).id();
     app.world_mut().spawn((
-        GitJob::new(page),
+        GitJob { webview: page },
         super::super::super::job::StageJob {
             path: PathBuf::from("file.rs"),
         },
     ));
     app.world_mut().spawn((
-        GitJob::new(page),
+        GitJob { webview: page },
         RepositoryJob {
             path: PathBuf::from("/tmp/old-repository"),
             refresh_catalogs: true,

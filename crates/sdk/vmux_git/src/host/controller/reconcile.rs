@@ -4,6 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::page_location::{PageLocationUiState, PageLocationUrl};
 
+use crate::event::FileStatus;
 use crate::state::{
     BranchCheckout, BranchCollection, OperationEligibility, PageControllerState, Panel,
 };
@@ -134,11 +135,11 @@ fn reconcile(
                 .map(|entry| entry.reference.clone())
                 .unwrap_or_default();
         }
-        if !repository
-            .files
-            .iter()
-            .any(|entry| entry.path_bytes == next.confirm_discard && entry.can_discard())
-        {
+        if !repository.files.iter().any(|entry| {
+            entry.path_bytes == next.confirm_discard
+                && entry.unstaged
+                && entry.status != FileStatus::Untracked
+        }) {
             next.confirm_discard.clear();
         }
         if *controller != next {
@@ -271,7 +272,8 @@ fn operations(
             stash: !repository.files.is_empty(),
             amend: staged && !repository.commits.is_empty(),
             toggle_stage: file.is_some_and(|entry| entry.staged || entry.unstaged),
-            discard: file.is_some_and(|entry| entry.can_discard()),
+            discard: file
+                .is_some_and(|entry| entry.unstaged && entry.status != FileStatus::Untracked),
             commit: staged,
             push: !repository.branch.is_empty(),
             checkout_branch: branch_checkout.is_some(),

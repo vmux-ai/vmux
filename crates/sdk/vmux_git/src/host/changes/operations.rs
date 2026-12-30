@@ -59,7 +59,7 @@ fn amend_request(
         return;
     };
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         AmendJob,
     ));
@@ -85,7 +85,7 @@ fn checkout_commit_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         CheckoutCommitJob {
             commit: request.commit.clone(),
@@ -113,7 +113,7 @@ fn cherry_pick_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         CherryPickJob {
             commit: request.commit.clone(),
@@ -160,7 +160,7 @@ fn create_branch_request(
         pending.0 = branch.to_string();
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         CreateBranchJob {
             branch: branch.to_string(),
@@ -189,7 +189,7 @@ fn delete_branch_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         DeleteBranchJob {
             branch: request.branch.clone(),
@@ -217,7 +217,7 @@ fn fast_forward_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         FastForwardJob {
             branch: request.branch.clone(),
@@ -245,7 +245,7 @@ fn merge_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         MergeJob {
             branch: request.branch.clone(),
@@ -273,7 +273,7 @@ fn rebase_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         RebaseJob {
             branch: request.branch.clone(),
@@ -301,7 +301,7 @@ fn revert_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         RevertJob {
             commit: request.commit.clone(),
@@ -329,7 +329,7 @@ fn stash_drop_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         StashDropJob {
             reference: request.reference.clone(),
@@ -357,7 +357,7 @@ fn stash_pop_request(
         return;
     }
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         StashPopJob {
             reference: request.reference.clone(),
@@ -386,7 +386,7 @@ fn stash_push_request(
         return;
     };
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(repository.repo_root.clone()),
         StashPushJob,
     ));

@@ -78,7 +78,7 @@ impl CommitSelectionFixture {
                             path: path.to_string(),
                             repo_root: path.to_string(),
                             branch: "main".to_string(),
-                            ..RepositorySnapshot::loading(&request)
+                            ..RepositorySnapshot::from(&request)
                         }),
                         loading: false,
                         ..Default::default()
@@ -244,7 +244,7 @@ fn repository_operations_are_disabled_during_revalidation() {
         .spawn((
             GitState {
                 snapshot: crate::state::PageSnapshot {
-                    repository: Some(RepositorySnapshot::loading(&request)),
+                    repository: Some(RepositorySnapshot::from(&request)),
                     loading: true,
                     ..Default::default()
                 },

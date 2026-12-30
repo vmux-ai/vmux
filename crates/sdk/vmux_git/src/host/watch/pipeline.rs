@@ -119,7 +119,9 @@ impl Command for RequestWatchRefresh {
             revision.0 = revision.0.wrapping_add(1).max(1);
             let revision = revision.0;
             world.spawn((
-                GitJob::new(self.entity),
+                GitJob {
+                    webview: self.entity,
+                },
                 RepositoryRequestIdentity::from(Path::new(&path)),
                 RepositoryJob {
                     path: path.into(),
@@ -211,7 +213,7 @@ fn sync_page_subscriptions(
         state.snapshot.nonce = state.snapshot.nonce.wrapping_add(1).max(1);
         revision.0 = revision.0.wrapping_add(1).max(1);
         commands.spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             RepositoryRequestIdentity::from(path.as_path()),
             RepositoryJob {
                 path,

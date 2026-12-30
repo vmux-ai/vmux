@@ -63,9 +63,9 @@ impl CachedPages {
         self.0.world_mut().flush();
         let mut context = SystemState::<Query<RetainedPageData>>::new(self.0.world_mut());
         let mut entries = context.get_mut(self.0.world_mut()).unwrap();
-        RetainedPages(&mut entries)
-            .restore(&path.to_string_lossy())
-            .map(|(_, cached, _, diff, branch_files)| (cached, diff, branch_files))
+        RestoredPage::try_from((&mut entries, path.to_string_lossy().as_ref()))
+            .ok()
+            .map(|restored| (restored.cached, restored.diff, restored.branch_files))
     }
 }
 
@@ -133,7 +133,7 @@ fn removing_git_state_cancels_queued_jobs_before_reuse() {
         .world_mut()
         .spawn(CachedPages::state(repo.path()))
         .id();
-    let job = pages.0.world_mut().spawn(GitJob::new(page)).id();
+    let job = pages.0.world_mut().spawn(GitJob { webview: page }).id();
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
     pages.0.update();
     assert!(pages.0.world().get_entity(job).is_err());
@@ -261,7 +261,7 @@ fn repository_matches_requested_path_and_discovered_root_only() {
         "project".into(),
         "main".into(),
     );
-    let mut repository = RepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::from(&request);
     repository.repo_root = "/tmp/repository".into();
     let state = GitState {
         snapshot: PageSnapshot {
@@ -280,9 +280,9 @@ fn repository_matches_requested_path_and_discovered_root_only() {
 #[test]
 fn workspace_reset_preserves_the_repository_epoch() {
     let mut state = GitState::from(("/tmp/repository".to_string(), 7));
-    state
-        .snapshot
-        .begin_repository(&RepositoryRequest::at("/tmp/repository"));
+    let request = RepositoryRequest::at("/tmp/repository");
+    let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+    state.snapshot = PageSnapshot::from((&request, nonce));
 
     assert_eq!(state.snapshot.nonce, 8);
 }
@@ -310,9 +310,10 @@ fn workspace_reset_does_not_coalesce_the_first_repository_request() {
 fn cached_repository_keeps_the_page_renderable_while_refreshing() {
     let request = RepositoryRequest::at("/tmp/repository");
     let mut state = GitState::default();
-    state.snapshot.begin_repository(&request);
+    let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+    state.snapshot = PageSnapshot::from((&request, nonce));
     let nonce = state.snapshot.nonce;
-    let mut repository = RepositorySnapshot::loading(&request);
+    let mut repository = RepositorySnapshot::from(&request);
     repository.branch = "main".to_string();
 
     state.snapshot.repository = Some(repository);

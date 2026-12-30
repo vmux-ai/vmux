@@ -203,7 +203,7 @@ fn matching_workspace_update_does_not_supersede_an_explicit_repository_load() {
     let webview = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::PageSnapshot::loading(&request, 1),
+            snapshot: crate::state::PageSnapshot::from((&request, 1)),
         })
         .id();
 
@@ -237,7 +237,7 @@ fn different_workspace_update_supersedes_an_explicit_repository_load() {
     let webview = app
         .world_mut()
         .spawn(GitState {
-            snapshot: crate::state::PageSnapshot::loading(&request, 1),
+            snapshot: crate::state::PageSnapshot::from((&request, 1)),
         })
         .id();
 
@@ -274,7 +274,7 @@ fn cache_restore_does_not_skip_a_workspace_update_in_the_same_patch() {
                         repo_root: "/tmp/cached".to_string(),
                         repo_name: "cached".to_string(),
                         branch: "main".to_string(),
-                        ..RepositorySnapshot::loading(&request)
+                        ..RepositorySnapshot::from(&request)
                     }),
                     loading: false,
                     ..Default::default()
@@ -341,7 +341,7 @@ fn cached_repository_keeps_the_checkout_when_a_legacy_url_names_another_branch()
                             path: path.into(),
                             repo_root: path.into(),
                             branch: "main".into(),
-                            ..RepositorySnapshot::loading(&request)
+                            ..RepositorySnapshot::from(&request)
                         }),
                         branch_files_reference: "main".into(),
                         branch_diff_paths: vec!["old.txt".into()],
@@ -396,7 +396,7 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
                     path: path.into(),
                     repo_root: path.into(),
                     branch: "main".into(),
-                    ..RepositorySnapshot::loading(&request)
+                    ..RepositorySnapshot::from(&request)
                 }),
                 loading: false,
                 ..Default::default()
@@ -475,7 +475,7 @@ fn cache_restore_reuses_the_watch_and_revalidates_in_background() {
                         repo_root: path.clone(),
                         repo_name: "cached".to_string(),
                         branch: "main".to_string(),
-                        ..RepositorySnapshot::loading(&request)
+                        ..RepositorySnapshot::from(&request)
                     }),
                     loading: false,
                     ..Default::default()

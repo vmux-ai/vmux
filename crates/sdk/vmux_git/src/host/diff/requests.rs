@@ -303,7 +303,7 @@ fn load_next(
         &mut commands,
     ));
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         GitForegroundRead,
         Repository::at(query.target.repo_root.clone()),
         job,

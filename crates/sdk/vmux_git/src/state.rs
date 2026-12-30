@@ -275,57 +275,20 @@ impl<'a> Extend<&'a BranchFilesPatch> for PageSnapshot {
 impl PageSnapshot {
     #[cfg(any(feature = "ui", test))]
     pub(crate) const DIFF_CONTEXT_LINES: usize = 3;
+}
 
-    pub(crate) fn apply_catalog_patch(&mut self, patch: &CatalogPatch) {
-        self.extend([patch]);
-    }
-
-    pub(crate) fn apply_branch_files_patch(&mut self, patch: &BranchFilesPatch) {
-        self.extend([patch]);
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn loading(request: &crate::event::RepositoryRequest, nonce: u32) -> Self {
+#[cfg(any(feature = "ui", test))]
+impl From<(&crate::event::RepositoryRequest, u32)> for PageSnapshot {
+    fn from((request, nonce): (&crate::event::RepositoryRequest, u32)) -> Self {
         Self {
             workspace: request.path.clone(),
             repository_request_id: request.request_id,
-            repository: Some(RepositorySnapshot::loading(request)),
+            repository: Some(RepositorySnapshot::from(request)),
             diff_loading: true,
             branch_files_loading: true,
             nonce,
             loading: true,
             ..Default::default()
-        }
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    pub(crate) fn begin_repository(&mut self, request: &crate::event::RepositoryRequest) {
-        let nonce = self.nonce.wrapping_add(1).max(1);
-        *self = Self::loading(request, nonce);
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn invalidate_catalogs(&mut self) {
-        self.local_branches = CatalogProgress::default();
-        self.remote_branches = CatalogProgress::default();
-        self.tags = CatalogProgress::default();
-        self.commits = CatalogProgress::default();
-        self.stashes = CatalogProgress::default();
-    }
-
-    #[cfg(feature = "ui")]
-    pub(crate) fn refresh_catalogs(&mut self) {
-        for progress in [
-            &mut self.local_branches,
-            &mut self.remote_branches,
-            &mut self.tags,
-            &mut self.commits,
-            &mut self.stashes,
-        ] {
-            *progress = CatalogProgress {
-                initialized: progress.initialized,
-                ..Default::default()
-            };
         }
     }
 }

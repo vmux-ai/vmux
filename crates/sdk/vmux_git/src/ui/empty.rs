@@ -112,7 +112,7 @@ mod repository_empty_tests {
     #[test]
     fn empty_branch_waits_for_the_requested_comparison_to_finish() {
         let mut snapshot = PageSnapshot {
-            repository: Some(crate::event::RepositorySnapshot::loading(
+            repository: Some(crate::event::RepositorySnapshot::from(
                 &RepositoryRequest::at("/repo"),
             )),
             ..Default::default()

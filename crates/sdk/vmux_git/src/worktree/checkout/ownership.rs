@@ -242,9 +242,7 @@ fn adopt(
             continue;
         };
         match (outcome, failed) {
-            (Some(InspectOutcome(Ok(Some(metadata)))), _)
-                if lease::IdentityOps(*identity).matches(metadata) =>
-            {
+            (Some(InspectOutcome(Ok(Some(metadata)))), _) if *identity == *metadata => {
                 commands.queue(FinishStep(operation, job.0, Phase::Evidence));
             }
             (Some(InspectOutcome(Ok(_))), _) => commands.queue(RetainStep(

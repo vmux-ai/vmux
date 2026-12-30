@@ -99,12 +99,6 @@ pub(super) struct GitJob {
     pub(super) webview: Entity,
 }
 
-impl GitJob {
-    pub(super) fn new(webview: Entity) -> Self {
-        Self { webview }
-    }
-}
-
 #[derive(Component)]
 #[relationship_target(relationship = GitJob)]
 pub(super) struct GitJobs(Vec<Entity>);

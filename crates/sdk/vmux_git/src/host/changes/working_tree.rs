@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{
-    CommitRequest, DiscardRequest, FetchRequest, HunkRequest, PullRequest, PushRequest,
+    CommitRequest, DiscardRequest, FetchRequest, FileStatus, HunkRequest, PullRequest, PushRequest,
     StageAllRequest, StageRequest, UnstageRequest,
 };
 use crate::state::PageControllerState;
@@ -114,7 +114,8 @@ where
         } else {
             return;
         };
-        let requested = RequestPath::new(&self.display, &self.bytes).resolve(&root);
+        let requested =
+            RequestPath::from((root.as_path(), self.display.as_str(), self.bytes.as_slice())).0;
         let Ok(RepoEntryPath(path)) =
             RepoEntryPath::try_from((root.as_path(), requested.as_path()))
         else {
@@ -134,12 +135,17 @@ where
                 return;
             };
             if let Some(entry) = repository.files.iter().find(|entry| {
-                let candidate = RequestPath::new(&entry.path, &entry.path_bytes).resolve(&root);
+                let candidate = RequestPath::from((
+                    root.as_path(),
+                    entry.path.as_str(),
+                    entry.path_bytes.as_slice(),
+                ))
+                .0;
                 RepoEntryPath::try_from((root.as_path(), candidate.as_path()))
                     .is_ok_and(|candidate| candidate.0 == path)
             }) {
                 if self.discard {
-                    entry.can_discard()
+                    entry.unstaged && entry.status != FileStatus::Untracked
                 } else {
                     entry.staged || entry.unstaged
                 }
@@ -162,7 +168,9 @@ where
             return;
         }
         world.spawn((
-            GitJob::new(self.entity),
+            GitJob {
+                webview: self.entity,
+            },
             Repository::at(root),
             (self.build)(path),
         ));
@@ -239,7 +247,7 @@ fn commit_request(
         return;
     };
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(path.clone()),
         CommitJob {
             path,
@@ -271,7 +279,7 @@ fn fetch_request(
         path
     };
     commands.spawn((
-        GitJob::new(entity),
+        GitJob { webview: entity },
         Repository::at(path.clone()),
         FetchJob { path },
     ));
@@ -288,7 +296,7 @@ fn pull_request(
         return;
     };
     let path = repository.0.clone();
-    commands.spawn((GitJob::new(entity), repository, PullJob { path }));
+    commands.spawn((GitJob { webview: entity }, repository, PullJob { path }));
 }
 
 fn push_request(
@@ -308,7 +316,7 @@ fn push_request(
         return;
     }
     let path = repository.0.clone();
-    commands.spawn((GitJob::new(entity), repository, PushJob { path }));
+    commands.spawn((GitJob { webview: entity }, repository, PushJob { path }));
 }
 
 fn stage_all_request(
@@ -327,7 +335,7 @@ fn stage_all_request(
         return;
     }
     let path = repository.0.clone();
-    commands.spawn((GitJob::new(entity), repository, StageAllJob { path }));
+    commands.spawn((GitJob { webview: entity }, repository, StageAllJob { path }));
 }
 
 fn hunk_request(trigger: On<UiEvent<HunkRequest>>, mut commands: Commands) {

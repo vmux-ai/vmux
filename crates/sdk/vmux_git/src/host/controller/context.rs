@@ -22,7 +22,7 @@ use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitTask, Runtime};
 use super::super::state::{
     GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, RepositoryFailed, RepositoryLoadedAt,
-    RepositoryLoadingAt, RepositoryRequestedAt, RepositoryReset, RetainedPageData, RetainedPages,
+    RepositoryLoadingAt, RepositoryRequestedAt, RepositoryReset, RestoredPage, RetainedPageData,
     WorkspaceErrorApplied,
 };
 use super::super::watch::{GitSubscriptionKind, GitWatch, SubscribedRepoRoot};
@@ -214,65 +214,61 @@ fn repository_received(
         }
         return;
     }
-    match RetainedPages(&mut cache).restore(path) {
-        Some((cached_entity, mut cached, source, diff, branch_files)) => {
-            let changed =
-                super::AppliedControllerUrl::from((&mut cached.controller, page_url, routes)).0;
-            if changed {
-                reset_diff(&mut cached.snapshot);
-            }
-            page.state.snapshot = cached.snapshot;
-            page.load_revision.0 = page.load_revision.0.wrapping_add(1).max(1);
-            *page.controller = cached.controller;
-            let mut entity = commands.entity(webview);
-            entity.remove::<PendingRepositoryProbe>();
-            if let Some(source) = source {
-                entity.insert(source);
-            }
-            if !changed {
-                if let Some(branch_files) = branch_files {
-                    entity.insert(branch_files);
-                }
-                if let Some(diff) = diff {
-                    entity.insert((diff, PrefetchBudget::default()));
-                    commands.queue(ParkBranchDiff {
-                        from: cached_entity,
-                        to: webview,
-                    });
-                }
-            }
-            let workspace = page.state.snapshot.workspace.clone();
-            if !workspace.is_empty() {
-                let revision = page.load_revision.0.wrapping_add(1).max(1);
-                page.load_revision.0 = revision;
-                if let (Some(w), Some(sub)) = (watch.as_deref_mut(), cached.watch) {
-                    let kind = GitSubscriptionKind::Page;
-                    let _ =
-                        SubscribedRepoRoot::from((w, webview, Path::new(&workspace), kind, sub));
-                }
-                let identity = RepositoryRequestIdentity::from(Path::new(&workspace));
-                let job = RepositoryJob {
-                    path: workspace.into(),
-                    refresh_catalogs: true,
-                    revision,
-                };
-                commands.spawn((GitJob::new(webview), GitForegroundRead, identity, job));
-            }
+    if let Ok(mut restored) = RestoredPage::try_from((&mut cache, path.as_str())) {
+        let changed =
+            super::AppliedControllerUrl::from((&mut restored.cached.controller, page_url, routes))
+                .0;
+        if changed {
+            reset_diff(&mut restored.cached.snapshot);
         }
-        None => {
-            let _ =
-                RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
-            *page.controller = PageControllerState::default();
-            let _ = super::AppliedControllerUrl::from((&mut *page.controller, page_url, routes));
-            commands
-                .entity(webview)
-                .remove::<PageRepositorySource>()
-                .insert(PendingRepositoryProbe {
-                    path: path.clone(),
-                    source: request.source.clone(),
-                    revision: page.load_revision.0,
+        page.state.snapshot = restored.cached.snapshot;
+        page.load_revision.0 = page.load_revision.0.wrapping_add(1).max(1);
+        *page.controller = restored.cached.controller;
+        let mut entity = commands.entity(webview);
+        entity.remove::<PendingRepositoryProbe>();
+        if let Some(source) = restored.source {
+            entity.insert(source);
+        }
+        if !changed {
+            if let Some(branch_files) = restored.branch_files {
+                entity.insert(branch_files);
+            }
+            if let Some(diff) = restored.diff {
+                entity.insert((diff, PrefetchBudget::default()));
+                commands.queue(ParkBranchDiff {
+                    from: restored.entity,
+                    to: webview,
                 });
+            }
         }
+        let workspace = page.state.snapshot.workspace.clone();
+        if !workspace.is_empty() {
+            let revision = page.load_revision.0.wrapping_add(1).max(1);
+            page.load_revision.0 = revision;
+            if let (Some(w), Some(sub)) = (watch.as_deref_mut(), restored.cached.watch) {
+                let kind = GitSubscriptionKind::Page;
+                let _ = SubscribedRepoRoot::from((w, webview, Path::new(&workspace), kind, sub));
+            }
+            let identity = RepositoryRequestIdentity::from(Path::new(&workspace));
+            let job = RepositoryJob {
+                path: workspace.into(),
+                refresh_catalogs: true,
+                revision,
+            };
+            commands.spawn((GitJob { webview }, GitForegroundRead, identity, job));
+        }
+    } else {
+        let _ = RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
+        *page.controller = PageControllerState::default();
+        let _ = super::AppliedControllerUrl::from((&mut *page.controller, page_url, routes));
+        commands
+            .entity(webview)
+            .remove::<PageRepositorySource>()
+            .insert(PendingRepositoryProbe {
+                path: path.clone(),
+                source: request.source.clone(),
+                revision: page.load_revision.0,
+            });
     }
     page.pending.0.clear();
     page.revision.0 = 0;

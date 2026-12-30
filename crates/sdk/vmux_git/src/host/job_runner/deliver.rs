@@ -92,7 +92,7 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            GitJob::new(page),
+            GitJob { webview: page },
             Repository::at(repo_root.clone()),
             DiffJob {
                 path: repo_root.join("file.rs"),
@@ -113,7 +113,7 @@ mod tests {
             }),
         ));
         app.world_mut().spawn((
-            GitJob::new(page),
+            GitJob { webview: page },
             Repository::at(PathBuf::from("/tmp/other-repo")),
             CommitJob {
                 path: PathBuf::from("/tmp/other-repo"),
@@ -165,7 +165,7 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             DiffOutput {
                 viewport: GitDiffViewport {
                     generation: 3,
@@ -201,7 +201,7 @@ mod tests {
             .unwrap()
             .refresh = 0;
         app.world_mut().spawn((
-            GitJob::new(entity),
+            GitJob { webview: entity },
             DiffOutput {
                 viewport: GitDiffViewport {
                     generation: 3,
