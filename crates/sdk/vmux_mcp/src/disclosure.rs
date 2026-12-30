@@ -10,7 +10,7 @@ use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
 use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
 
-use crate::bridge::AgentBridge;
+use crate::bridge::MergedLiveCommands;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
 use crate::{ExternalListOutcome, Gateway};
@@ -50,8 +50,10 @@ impl ToolDisclosureMode {
     pub const DESCRIBE_TOOLS: &'static str = "vmux_describe_tools";
     pub const CALL_TOOL: &'static str = "vmux_call_tool";
     pub const FULL_TOOLS_ENV: &'static str = "VMUX_MCP_FULL_TOOLS";
+}
 
-    pub fn from_env_and_flag(full_flag: bool, env_value: Option<&str>) -> Self {
+impl From<(bool, Option<&str>)> for ToolDisclosureMode {
+    fn from((full_flag, env_value): (bool, Option<&str>)) -> Self {
         if full_flag {
             return Self::Full;
         }
@@ -68,20 +70,26 @@ impl ToolDisclosureMode {
 #[derive(Clone, Copy)]
 pub(crate) struct DisclosureCatalog<'a>(pub(crate) &'a [Definition]);
 
-impl DisclosureCatalog<'_> {
-    pub(crate) fn compact_tools(self) -> Vec<Definition> {
+pub(crate) struct CompactTools(pub(crate) Vec<Definition>);
+
+impl From<DisclosureCatalog<'_>> for CompactTools {
+    fn from(catalog: DisclosureCatalog<'_>) -> Self {
         let mut tools = Vec::new();
-        for definition in self.0 {
+        for definition in catalog.0 {
             if definition.disclosure == ToolDisclosure::Eager && definition.group != "meta" {
                 tools.push(definition.clone());
             }
         }
-        tools.extend(self.meta_tools());
-        tools
+        tools.extend(MetaTools::from(catalog).0);
+        Self(tools)
     }
+}
 
-    pub(crate) fn meta_tools(self) -> Vec<Definition> {
-        let groups: BTreeSet<&str> = self
+pub(crate) struct MetaTools(pub(crate) Vec<Definition>);
+
+impl From<DisclosureCatalog<'_>> for MetaTools {
+    fn from(catalog: DisclosureCatalog<'_>) -> Self {
+        let groups: BTreeSet<&str> = catalog
             .0
             .iter()
             .map(|definition| definition.group.trim())
@@ -91,23 +99,25 @@ impl DisclosureCatalog<'_> {
             let list = groups.into_iter().collect::<Vec<_>>().join(", ");
             format!("Optional tool group filter (e.g. {list}).")
         });
-        crate::Feature::MANIFEST
-            .manifest()
-            .tools
-            .iter()
-            .filter(|tool| tool.group.as_deref() == Some("meta"))
-            .map(|tool| {
-                let mut definition = Definition::from(tool);
-                if definition.name == ToolDisclosureMode::LIST_TOOLS
-                    && let Some(description) = &group_description
-                {
+        Self(
+            crate::Feature::MANIFEST
+                .manifest()
+                .tools
+                .iter()
+                .filter(|tool| tool.group.as_deref() == Some("meta"))
+                .map(|tool| {
+                    let mut definition = Definition::from(tool);
+                    if definition.name == ToolDisclosureMode::LIST_TOOLS
+                        && let Some(description) = &group_description
+                    {
+                        definition
+                            .input_schema
+                            .set_property_description("group", description.clone());
+                    }
                     definition
-                        .input_schema
-                        .set_property_description("group", description.clone());
-                }
-                definition
-            })
-            .collect()
+                })
+                .collect(),
+        )
     }
 }
 
@@ -120,8 +130,10 @@ pub(crate) struct ListToolsQuery {
     query: Option<String>,
 }
 
-impl ListToolsQuery {
-    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
+impl TryFrom<&Value> for ListToolsQuery {
+    type Error = String;
+
+    fn try_from(arguments: &Value) -> Result<Self, Self::Error> {
         if !arguments.is_object() {
             return Err("vmux_list_tools arguments must be a JSON object".to_string());
         }
@@ -232,8 +244,10 @@ pub(crate) struct DescribeToolsQuery {
     names: Vec<String>,
 }
 
-impl DescribeToolsQuery {
-    pub(crate) fn parse(arguments: &Value) -> Result<Self, String> {
+impl TryFrom<&Value> for DescribeToolsQuery {
+    type Error = String;
+
+    fn try_from(arguments: &Value) -> Result<Self, Self::Error> {
         if !arguments.is_object() {
             return Err("vmux_describe_tools arguments must be a JSON object".to_string());
         }
@@ -261,7 +275,7 @@ impl TryFrom<DescribeToolsRenderer> for Value {
     type Error = String;
 
     fn try_from(renderer: DescribeToolsRenderer) -> Result<Self, Self::Error> {
-        let meta = DisclosureCatalog(&renderer.definitions).meta_tools();
+        let meta = MetaTools::from(DisclosureCatalog(&renderer.definitions)).0;
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         let mut missing = Vec::new();
@@ -373,15 +387,19 @@ fn start_discovery_list(
                 let mut definitions = if external_only {
                     Vec::new()
                 } else {
-                    AgentBridge(profile)
-                        .merge_live_commands(definitions)
-                        .await?
+                    MergedLiveCommands {
+                        profile,
+                        definitions,
+                    }
+                    .await?
                 };
                 definitions.retain(|definition| definition.group != "meta");
                 let external = if let Some(gateway) = gateway {
-                    tokio::task::spawn_blocking(move || gateway.list_tools(group_filter))
-                        .await
-                        .unwrap_or_default()
+                    tokio::task::spawn_blocking(move || {
+                        ExternalListOutcome::from((&gateway, group_filter))
+                    })
+                    .await
+                    .unwrap_or_default()
                 } else {
                     ExternalListOutcome::default()
                 };
@@ -463,9 +481,11 @@ fn start_discovery_describe(
                 let definitions = if external_only || !needs_builtin {
                     Vec::new()
                 } else {
-                    AgentBridge(profile)
-                        .merge_live_commands(definitions)
-                        .await?
+                    MergedLiveCommands {
+                        profile,
+                        definitions,
+                    }
+                    .await?
                 };
                 let external = if !external_servers.is_empty()
                     && let Some(gateway) = gateway

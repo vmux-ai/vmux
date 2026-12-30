@@ -16,7 +16,9 @@ use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_profile::{Paths, Profile};
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
-use crate::mcp_proxy::Proxy;
+use crate::mcp_proxy::{
+    BuiltProxyHeaders, HeaderBuildRequest, HttpRelayPost, Proxy, RelayResponseFrames,
+};
 use crate::proxy::{
     BoundedLineCount, JsonRpcIo, MAX_EVENT_BYTES, OpenedSseStream, SseEndpointFrame, SseFramePump,
     SsePumpTask, SseStreamClient,
@@ -210,12 +212,12 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>)> for HttpConne
             unreachable!();
         };
         Ok(Self {
-            proxy: Proxy::new(
+            proxy: Proxy::try_from((
                 server.clone(),
                 profile.clone(),
                 paths.clone(),
                 workspace_root,
-            )
+            ))
             .map_err(|error| error.to_string())?,
             url: url.clone(),
             headers: headers.clone(),
@@ -230,15 +232,17 @@ impl TryFrom<(&HttpConnection, u64, &str)> for RpcResponse {
     type Error = String;
 
     fn try_from((conn, id, encoded): (&HttpConnection, u64, &str)) -> Result<Self, Self::Error> {
-        let frames = conn.proxy.relay().post_http(
-            &conn.url,
-            &conn.url,
-            &conn.headers,
-            &conn.header_env,
-            conn.bearer_env.as_deref(),
-            &conn.auth,
-            encoded,
-        )?;
+        let frames = RelayResponseFrames::try_from(HttpRelayPost {
+            relay: &conn.proxy.relay,
+            post_url: &conn.url,
+            resource_url: &conn.url,
+            headers: &conn.headers,
+            header_env: &conn.header_env,
+            bearer_env: conn.bearer_env.as_deref(),
+            auth: &conn.auth,
+            body: encoded,
+        })?
+        .0;
         frames
             .into_iter()
             .find(|frame| frame.get("id").and_then(Value::as_u64) == Some(id))
@@ -251,15 +255,16 @@ impl TryFrom<(&HttpConnection, &str)> for NotificationSent {
     type Error = String;
 
     fn try_from((conn, encoded): (&HttpConnection, &str)) -> Result<Self, Self::Error> {
-        conn.proxy.relay().post_http(
-            &conn.url,
-            &conn.url,
-            &conn.headers,
-            &conn.header_env,
-            conn.bearer_env.as_deref(),
-            &conn.auth,
-            encoded,
-        )?;
+        RelayResponseFrames::try_from(HttpRelayPost {
+            relay: &conn.proxy.relay,
+            post_url: &conn.url,
+            resource_url: &conn.url,
+            headers: &conn.headers,
+            header_env: &conn.header_env,
+            bearer_env: conn.bearer_env.as_deref(),
+            auth: &conn.auth,
+            body: encoded,
+        })?;
         Ok(Self)
     }
 }
@@ -299,12 +304,12 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
         else {
             unreachable!();
         };
-        let proxy = Proxy::new(
+        let proxy = Proxy::try_from((
             server.clone(),
             profile.clone(),
             paths.clone(),
             workspace_root,
-        )
+        ))
         .map_err(|error| error.to_string())?;
         let is_oauth = matches!(auth, AuthSpec::OAuth { .. });
         let client =
@@ -313,14 +318,16 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
             timeout: RESPONSE_TIMEOUT,
         };
         let open = |refresh| {
-            let built = proxy.relay().headers.build(
+            let built = BuiltProxyHeaders::try_from(&HeaderBuildRequest {
+                builder: &proxy.relay.headers,
                 url,
                 headers,
                 header_env,
-                bearer_token_env_var.as_deref(),
+                bearer_env: bearer_token_env_var.as_deref(),
                 is_oauth,
-                refresh,
-            )?;
+                force_refresh: refresh,
+            })?
+            .0;
             OpenedSseStream::try_from((&sse, runtime, &client, url.as_str(), built.as_slice()))
                 .map(|opened| opened.0)
         };
@@ -360,15 +367,17 @@ impl TryFrom<(&SseConnection, u64, &str)> for RpcResponse {
     type Error = String;
 
     fn try_from((conn, id, encoded): (&SseConnection, u64, &str)) -> Result<Self, Self::Error> {
-        let immediate = conn.proxy.relay().post_http(
-            &conn.endpoint,
-            &conn.resource_url,
-            &conn.headers,
-            &conn.header_env,
-            conn.bearer_env.as_deref(),
-            &conn.auth,
-            encoded,
-        )?;
+        let immediate = RelayResponseFrames::try_from(HttpRelayPost {
+            relay: &conn.proxy.relay,
+            post_url: &conn.endpoint,
+            resource_url: &conn.resource_url,
+            headers: &conn.headers,
+            header_env: &conn.header_env,
+            bearer_env: conn.bearer_env.as_deref(),
+            auth: &conn.auth,
+            body: encoded,
+        })?
+        .0;
         if let Some(frame) = immediate
             .into_iter()
             .find(|frame| frame.get("id").and_then(Value::as_u64) == Some(id))
@@ -391,15 +400,16 @@ impl TryFrom<(&SseConnection, &str)> for NotificationSent {
     type Error = String;
 
     fn try_from((conn, encoded): (&SseConnection, &str)) -> Result<Self, Self::Error> {
-        conn.proxy.relay().post_http(
-            &conn.endpoint,
-            &conn.resource_url,
-            &conn.headers,
-            &conn.header_env,
-            conn.bearer_env.as_deref(),
-            &conn.auth,
-            encoded,
-        )?;
+        RelayResponseFrames::try_from(HttpRelayPost {
+            relay: &conn.proxy.relay,
+            post_url: &conn.endpoint,
+            resource_url: &conn.resource_url,
+            headers: &conn.headers,
+            header_env: &conn.header_env,
+            bearer_env: conn.bearer_env.as_deref(),
+            auth: &conn.auth,
+            body: encoded,
+        })?;
         Ok(Self)
     }
 }

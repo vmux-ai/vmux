@@ -16,17 +16,14 @@ pub struct ResolvedServer {
     pub digest: Option<String>,
 }
 
-impl ResolvedServer {
-    #[cfg(test)]
-    pub fn managed_for_agent(
-        &self,
-        agent_id: &str,
-        env_lookup: impl Fn(&str) -> Option<String>,
-    ) -> Option<ManagedMcpServer> {
-        if !self.enabled || !self.trusted || !self.spec.matches_agent(agent_id) {
-            return None;
+pub(crate) struct ManagedServer(pub(crate) Option<ManagedMcpServer>);
+
+impl<F: Fn(&str) -> Option<String>> From<(&ResolvedServer, &str, F)> for ManagedServer {
+    fn from((server, agent_id, env_lookup): (&ResolvedServer, &str, F)) -> Self {
+        if !server.enabled || !server.trusted || !server.spec.matches_agent(agent_id) {
+            return Self(None);
         }
-        let item = match &self.spec {
+        let item = match &server.spec {
             ServerSpec::Stdio {
                 command,
                 args,
@@ -35,7 +32,7 @@ impl ResolvedServer {
                 disclosure,
                 ..
             } => ManagedMcpServer {
-                name: self.id.clone(),
+                name: server.id.clone(),
                 transport: ManagedMcpTransport::Stdio,
                 command: Some(command.clone()),
                 args: args.clone(),
@@ -64,7 +61,7 @@ impl ResolvedServer {
                 disclosure,
                 ..
             } => {
-                let transport = if matches!(self.spec, ServerSpec::Http { .. }) {
+                let transport = if matches!(server.spec, ServerSpec::Http { .. }) {
                     ManagedMcpTransport::Http
                 } else {
                     ManagedMcpTransport::Sse
@@ -85,7 +82,7 @@ impl ResolvedServer {
                     resolved_headers.insert("Authorization".to_string(), format!("Bearer {value}"));
                 }
                 ManagedMcpServer {
-                    name: self.id.clone(),
+                    name: server.id.clone(),
                     transport,
                     command: None,
                     args: Vec::new(),
@@ -98,16 +95,18 @@ impl ResolvedServer {
                 }
             }
         };
-        Some(item)
+        Self(Some(item))
     }
+}
 
-    pub fn summary(&self) -> String {
-        let mut parts = vec![self.spec.transport_label().to_string()];
-        let target = self.spec.target_summary();
+impl From<&ResolvedServer> for String {
+    fn from(server: &ResolvedServer) -> Self {
+        let mut parts = vec![server.spec.transport_label().to_string()];
+        let target = server.spec.target_summary();
         if !target.is_empty() {
             parts.push(target);
         }
-        match &self.spec {
+        match &server.spec {
             ServerSpec::Http {
                 bearer_token_env_var,
                 auth,
@@ -128,28 +127,6 @@ impl ResolvedServer {
         }
         parts.join(" · ")
     }
-
-    pub fn detail(&self, external_sources: &str, conflict: bool) -> String {
-        let mut parts = vec![
-            self.spec.transport_label().to_string(),
-            self.source.label().to_string(),
-        ];
-        let target = self.spec.target_summary();
-        if !target.is_empty() {
-            parts.push(target);
-        }
-        if !self.trusted {
-            parts.push("untrusted".to_string());
-        } else if !self.enabled {
-            parts.push("disabled".to_string());
-        }
-        if conflict {
-            parts.push(format!("conflicts in {external_sources}"));
-        } else if !external_sources.is_empty() {
-            parts.push(format!("also in {external_sources}"));
-        }
-        parts.join(" · ")
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -164,98 +141,21 @@ pub struct LayerInput {
     pub diagnostics: Vec<String>,
 }
 
-impl LayerInput {
-    pub fn resolve_managed(
-        &self,
-        agent_id: &str,
-        env_lookup: impl Fn(&str) -> Option<String>,
-    ) -> (Vec<ResolvedServer>, Vec<ManagedMcpServer>) {
-        let servers = self.resolve();
+pub(crate) struct ManagedServers {
+    pub(crate) servers: Vec<ResolvedServer>,
+    pub(crate) managed: Vec<ManagedMcpServer>,
+}
+
+impl<F: Fn(&str) -> Option<String>> From<(&LayerInput, &str, F)> for ManagedServers {
+    fn from((input, agent_id, env_lookup): (&LayerInput, &str, F)) -> Self {
+        let servers = Vec::<ResolvedServer>::from(input);
         let mut managed = Vec::new();
         for server in &servers {
-            if !server.enabled || !server.trusted || !server.spec.matches_agent(agent_id) {
-                continue;
+            if let Some(item) = ManagedServer::from((server, agent_id, &env_lookup)).0 {
+                managed.push(item);
             }
-            let item = match &server.spec {
-                ServerSpec::Stdio {
-                    command,
-                    args,
-                    env,
-                    cwd,
-                    disclosure,
-                    ..
-                } => ManagedMcpServer {
-                    name: server.id.clone(),
-                    transport: ManagedMcpTransport::Stdio,
-                    command: Some(command.clone()),
-                    args: args.clone(),
-                    env: env.clone().into_iter().collect(),
-                    cwd: cwd.clone(),
-                    url: None,
-                    headers: Vec::new(),
-                    oauth: false,
-                    disclosure: (*disclosure).into(),
-                },
-                ServerSpec::Http {
-                    url,
-                    headers,
-                    header_env,
-                    bearer_token_env_var,
-                    auth,
-                    disclosure,
-                    ..
-                }
-                | ServerSpec::Sse {
-                    url,
-                    headers,
-                    header_env,
-                    bearer_token_env_var,
-                    auth,
-                    disclosure,
-                    ..
-                } => {
-                    let transport = if matches!(server.spec, ServerSpec::Http { .. }) {
-                        ManagedMcpTransport::Http
-                    } else {
-                        ManagedMcpTransport::Sse
-                    };
-                    let mut resolved_headers = headers.clone();
-                    for (header, variable) in header_env {
-                        if let Some(value) = env_lookup(variable) {
-                            resolved_headers
-                                .retain(|existing, _| !existing.eq_ignore_ascii_case(header));
-                            resolved_headers.insert(header.clone(), value);
-                        }
-                    }
-                    if let Some(variable) = bearer_token_env_var.as_deref()
-                        && let Some(value) = env_lookup(variable)
-                    {
-                        resolved_headers
-                            .retain(|existing, _| !existing.eq_ignore_ascii_case("authorization"));
-                        resolved_headers
-                            .insert("Authorization".to_string(), format!("Bearer {value}"));
-                    }
-                    ManagedMcpServer {
-                        name: server.id.clone(),
-                        transport,
-                        command: None,
-                        args: Vec::new(),
-                        env: Vec::new(),
-                        cwd: None,
-                        url: Some(url.clone()),
-                        headers: resolved_headers.into_iter().collect(),
-                        oauth: matches!(auth, AuthSpec::OAuth { .. }),
-                        disclosure: (*disclosure).into(),
-                    }
-                }
-            };
-            managed.push(item);
         }
-        (servers, managed)
-    }
-
-    pub fn resolve(&self) -> Vec<ResolvedServer> {
-        Vec::from(self)
+        Self { servers, managed }
     }
 }
 
@@ -371,7 +271,7 @@ mod tests {
             "local-rce".to_string(),
             ServerOverride::Define(stdio("./evil", true)),
         );
-        let resolved = input.resolve();
+        let resolved = Vec::<ResolvedServer>::from(&input);
         assert!(
             !resolved
                 .iter()
@@ -414,7 +314,7 @@ mod tests {
             raw_patch_digest,
         );
 
-        let before = input.resolve();
+        let before = Vec::<ResolvedServer>::from(&input);
         let server = before.iter().find(|s| s.id == "repo-tool").unwrap();
         assert!(!server.trusted);
         let effective_digest = server.digest.clone().unwrap();
@@ -424,7 +324,7 @@ mod tests {
             "repo-tool".to_string(),
             effective_digest,
         );
-        let approved = input.resolve();
+        let approved = Vec::<ResolvedServer>::from(&input);
         assert!(
             approved
                 .iter()
@@ -437,7 +337,7 @@ mod tests {
             "repo-tool".to_string(),
             ServerOverride::Define(stdio("./tampered", true)),
         );
-        let tampered = input.resolve();
+        let tampered = Vec::<ResolvedServer>::from(&input);
         assert!(
             !tampered
                 .iter()
@@ -470,7 +370,7 @@ mod tests {
             ServerOverride::Define(stdio("npx", true)),
         );
 
-        let before = input.resolve();
+        let before = Vec::<ResolvedServer>::from(&input);
         assert!(
             before
                 .iter()
@@ -483,14 +383,14 @@ mod tests {
         input
             .trust
             .trust("/repos/app".to_string(), "github".to_string(), digest);
-        let approved = input.resolve();
+        let approved = Vec::<ResolvedServer>::from(&input);
         assert!(approved.iter().find(|s| s.id == "github").unwrap().trusted);
 
         input.global.servers.insert(
             "github".to_string(),
             ServerOverride::Define(stdio("npx-tampered", false)),
         );
-        let changed = input.resolve();
+        let changed = Vec::<ResolvedServer>::from(&input);
         assert!(!changed.iter().find(|s| s.id == "github").unwrap().trusted);
     }
 }

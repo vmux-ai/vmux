@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{IoTask, TaskError};
 use vmux_profile::McpCredentials;
 
-use super::super::McpCatalogServer;
 use super::super::auth::{Credentials, Source};
+use super::super::{CatalogServerRule, McpCatalogServer};
 use super::{ActiveIdle, Credential, CredentialLease, Failure, Manifest, Phase, PhaseState, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use vmux_tool::Store;
@@ -193,14 +193,9 @@ fn prepare(
         } else {
             match configured {
                 None => Some(format!("MCP server is not configured: {}", source.id)),
-                Some(configured)
-                    if !super::super::CatalogServerRule::from(server).owns_override(configured) =>
-                {
-                    Some(format!(
-                        "MCP server ID is already managed by mcp.ron: {}",
-                        source.id
-                    ))
-                }
+                Some(configured) if CatalogServerRule::from(server) != *configured => Some(
+                    format!("MCP server ID is already managed by mcp.ron: {}", source.id),
+                ),
                 Some(_) => None,
             }
         };

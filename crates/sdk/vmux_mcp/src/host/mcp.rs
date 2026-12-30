@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent};
 
 use crate::presentation::State as ToolPageState;
+use crate::route::ToolRoute;
 use vmux_tool::Store;
 use vmux_tool::state::{
     ForgetRequest, McpDraftState, McpRegisterRequest, OperationKey, OperationKind, OperationNotice,
@@ -94,7 +95,7 @@ fn register(
     let Ok(metadata) = metadata.get(target) else {
         return;
     };
-    let Some(route) = crate::route::ToolRoute::parse(&metadata.url) else {
+    let Ok(route) = ToolRoute::try_from(metadata.url.as_str()) else {
         return;
     };
     let (registry, store, ref mut sequence) = *registries;
@@ -111,8 +112,8 @@ fn register(
                 page.source = Some((registry, store.clone()));
                 page.generation = operation_id;
             }
-            if page.route != route.id() {
-                page.route = route.id().to_string();
+            if page.route != route.as_ref() {
+                page.route = route.as_ref().to_string();
                 page.selected = None;
                 page.confirm_extension = None;
             }
@@ -130,9 +131,9 @@ fn register(
             page.generation
         }
         Err(_) => {
-            let mut page = ToolPageState::new(operation_id);
+            let mut page = ToolPageState::from(operation_id);
             page.source = Some((registry, store.clone()));
-            page.route = route.id().to_string();
+            page.route = route.as_ref().to_string();
             page.revision = page.revision.wrapping_add(1).max(1);
             commands.entity(target).insert(page);
             operation_id
@@ -171,7 +172,7 @@ fn forget_config(
     let Ok(metadata) = metadata.get(trigger.event_target()) else {
         return;
     };
-    if crate::route::ToolRoute::parse(&metadata.url).is_none() {
+    if ToolRoute::try_from(metadata.url.as_str()).is_err() {
         return;
     }
     commands.spawn(DeleteEntry {

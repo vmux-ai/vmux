@@ -11,6 +11,7 @@ use vmux_profile::{Paths, Profile};
 use crate::mcp_config::{ResolvedServer, ServerSpec};
 use crate::proxy::McpConfigLoader;
 
+pub(crate) use handle::ExternalToolOutput;
 pub use handle::GatewayHandle;
 use transport::{ExternalConnection, RpcResponse};
 

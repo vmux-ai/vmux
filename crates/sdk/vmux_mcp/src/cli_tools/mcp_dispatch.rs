@@ -8,6 +8,8 @@ use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
     WaitingMcpSync, WaitingMcpTrust,
 };
+use crate::mcp_config::ResolvedWorkspaceRoot;
+use crate::mcp_proxy::{ProxyServerTarget, ProxyStdioOutcome};
 use vmux_tool::Store;
 
 pub(super) struct McpDispatchPlugin;
@@ -143,15 +145,19 @@ fn route_write(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let value_os = |id: &str| vmux_ecs::cli::CliArgOsValue::from((invocation, id)).0;
         let target_path = if let Some(dir) = value_os("local") {
-            crate::WorkspaceRoot::resolve(&PathBuf::from(dir))
+            let dir_path = PathBuf::from(dir);
+            ResolvedWorkspaceRoot::from(dir_path.as_path())
+                .0
                 .map(|workspace| workspace.primary_root)
-                .unwrap_or_else(|| PathBuf::from(dir))
+                .unwrap_or(dir_path)
                 .join(".vmux")
                 .join("mcp.local.ron")
         } else if let Some(dir) = value_os("project") {
-            crate::WorkspaceRoot::resolve(&PathBuf::from(dir))
+            let dir_path = PathBuf::from(dir);
+            ResolvedWorkspaceRoot::from(dir_path.as_path())
+                .0
                 .map(|workspace| workspace.checkout_root)
-                .unwrap_or_else(|| PathBuf::from(dir))
+                .unwrap_or(dir_path)
                 .join(".vmux")
                 .join("mcp.ron")
         } else {
@@ -376,17 +382,22 @@ fn route_proxy(
         let cwd = vmux_ecs::cli::CliArgOsValue::from((invocation, "cwd"))
             .0
             .map(PathBuf::from);
-        let result = crate::Proxy::resolve_server(
-            &active_paths.config(),
-            &active_paths.profile(),
+        let result = ProxyServerTarget::try_from((
+            active_paths.config().as_path(),
+            active_paths.profile().as_path(),
             cwd.as_deref(),
             server_id,
-        )
-        .and_then(|(server, workspace_root)| {
-            crate::Proxy::new(server, active_profile, active_paths, workspace_root)
+        ))
+        .and_then(|target| {
+            crate::Proxy::try_from((
+                target.server,
+                active_profile,
+                active_paths,
+                target.workspace_root,
+            ))
         })
-        .and_then(crate::Proxy::run_stdio)
-        .map(|()| 0)
+        .and_then(ProxyStdioOutcome::try_from)
+        .map(|ProxyStdioOutcome| 0)
         .map_err(|error| error.to_string());
         commands.entity(entity).insert(CliOutcome(result));
     }

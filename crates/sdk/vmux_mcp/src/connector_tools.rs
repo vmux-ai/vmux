@@ -17,7 +17,9 @@ use vmux_tool::{
     ToolQueryPlugin, ToolQueryRouteSet,
 };
 
-use crate::connector_remote::ConnectorRemote;
+use crate::connector_remote::{
+    ConnectorRemote, ConnectorToolCall, ConnectorToolList, ConnectorToolOutput,
+};
 
 pub struct ConnectorToolPlugin;
 
@@ -175,9 +177,8 @@ fn list(
         commands.spawn(RequestTask {
             request_id: request.request_id,
             task: IoTaskPool::get().spawn(async move {
-                let result = ConnectorRemote::new(id, credentials)
-                    .list_tools()
-                    .map(|value| value.to_string());
+                let result = ConnectorToolList::try_from(ConnectorRemote { id, credentials })
+                    .map(|value| value.0.to_string());
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);
                 }
@@ -244,9 +245,12 @@ fn invoke(
                             "connector_call requires a tool name and object arguments".to_string()
                         );
                     }
-                    ConnectorRemote::new(id, credentials)
-                        .call_tool(&name, arguments)
-                        .map(|value| value.to_string())
+                    ConnectorToolOutput::try_from(ConnectorToolCall {
+                        remote: ConnectorRemote { id, credentials },
+                        name: &name,
+                        arguments,
+                    })
+                    .map(|value| value.0.to_string())
                 })();
                 if let Some(wake) = wake {
                     let _ = wake.send_event(bevy_winit::WinitUserEvent::WakeUp);

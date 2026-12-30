@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use vmux_ecs::TokioRuntime;
 use vmux_http::client::{Client, ClientConfig, RedirectPolicy};
 use vmux_profile::{Paths, Profile};
 
@@ -10,7 +11,10 @@ use crate::mcp_oauth::{McpOauthError, OauthFlow};
 use crate::proxy::{McpConfigLoader, StdioRelay};
 
 use relay::ProxyHeaderBuilder;
-pub(crate) use relay::{HttpRelay, McpEnvConfig, ProcessMcpEnv};
+pub(crate) use relay::{
+    BuiltProxyHeaders, HeaderBuildRequest, HttpRelay, HttpRelayPost, McpEnvConfig, ProcessMcpEnv,
+    RelayResponseFrames,
+};
 
 mod relay;
 mod stdio;
@@ -51,18 +55,17 @@ impl From<McpOauthError> for McpProxyError {
 
 pub struct Proxy {
     server: ResolvedServer,
-    relay: HttpRelay,
+    pub(crate) relay: HttpRelay,
     workspace_root: Option<PathBuf>,
-    runtime: vmux_ecs::TokioRuntime,
+    runtime: TokioRuntime,
 }
 
-impl Proxy {
-    pub fn new(
-        server: ResolvedServer,
-        profile: Profile,
-        paths: Paths,
-        workspace_root: Option<PathBuf>,
-    ) -> Result<Self, McpProxyError> {
+impl TryFrom<(ResolvedServer, Profile, Paths, Option<PathBuf>)> for Proxy {
+    type Error = McpProxyError;
+
+    fn try_from(
+        (server, profile, paths, workspace_root): (ResolvedServer, Profile, Paths, Option<PathBuf>),
+    ) -> Result<Self, Self::Error> {
         let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(120),
             redirect: RedirectPolicy::None,
@@ -74,23 +77,29 @@ impl Proxy {
         } else {
             None
         };
-        let relay = HttpRelay::new(ProxyHeaderBuilder::new(server.id.clone(), oauth), client);
+        let relay = HttpRelay::from((ProxyHeaderBuilder::from((server.id.clone(), oauth)), client));
         Ok(Self {
             server,
             relay,
             workspace_root,
-            runtime: vmux_ecs::TokioRuntime::new(),
+            runtime: TokioRuntime::new(),
         })
     }
+}
 
-    pub fn run_stdio(self) -> Result<(), McpProxyError> {
-        if !self.server.enabled {
-            return Err(McpProxyError::ServerDisabled(self.server.id));
+pub(crate) struct ProxyStdioOutcome;
+
+impl TryFrom<Proxy> for ProxyStdioOutcome {
+    type Error = McpProxyError;
+
+    fn try_from(proxy: Proxy) -> Result<Self, Self::Error> {
+        if !proxy.server.enabled {
+            return Err(McpProxyError::ServerDisabled(proxy.server.id));
         }
-        if !self.server.trusted {
-            return Err(McpProxyError::ServerUntrusted(self.server.id));
+        if !proxy.server.trusted {
+            return Err(McpProxyError::ServerUntrusted(proxy.server.id));
         }
-        match self.server.spec {
+        match proxy.server.spec {
             ServerSpec::Stdio {
                 command,
                 args,
@@ -103,7 +112,7 @@ impl Proxy {
                     .map(str::trim)
                     .filter(|raw| !raw.is_empty())
                     .map(PathBuf::from)
-                    .map(|path| match (&self.workspace_root, path.is_absolute()) {
+                    .map(|path| match (&proxy.workspace_root, path.is_absolute()) {
                         (Some(root), false) => root.join(path),
                         _ => path,
                     });
@@ -112,34 +121,44 @@ impl Proxy {
                     args,
                     env,
                     cwd,
-                    runtime: self.runtime.handle.clone(),
+                    runtime: proxy.runtime.handle.clone(),
                 }
                 .run()
-                .map_err(McpProxyError::Relay)
+                .map_err(McpProxyError::Relay)?;
+                Ok(Self)
             }
-            spec => stdio::RemoteStdioLoop::new(&self.relay, &spec, &self.runtime.handle)
-                .run()
-                .map_err(McpProxyError::Relay),
+            spec => {
+                stdio::RemoteStdioLoop::new(&proxy.relay, &spec, &proxy.runtime.handle)
+                    .run()
+                    .map_err(McpProxyError::Relay)?;
+                Ok(Self)
+            }
         }
     }
+}
 
-    pub(crate) fn relay(&self) -> &HttpRelay {
-        &self.relay
-    }
+pub(crate) struct ProxyServerTarget {
+    pub(crate) server: ResolvedServer,
+    pub(crate) workspace_root: Option<PathBuf>,
+}
 
-    pub fn resolve_server(
-        config_dir: &Path,
-        profile_dir: &Path,
-        cwd: Option<&Path>,
-        server_id: &str,
-    ) -> Result<(ResolvedServer, Option<PathBuf>), McpProxyError> {
-        McpConfigLoader {
+impl TryFrom<(&Path, &Path, Option<&Path>, &str)> for ProxyServerTarget {
+    type Error = McpProxyError;
+
+    fn try_from(
+        (config_dir, profile_dir, cwd, server_id): (&Path, &Path, Option<&Path>, &str),
+    ) -> Result<Self, Self::Error> {
+        let (server, workspace_root) = McpConfigLoader {
             config_dir: config_dir.to_path_buf(),
             profile_dir: profile_dir.to_path_buf(),
             cwd: cwd.map(Path::to_path_buf),
         }
         .resolve_server(server_id)
-        .map_err(McpProxyError::Resolve)
+        .map_err(McpProxyError::Resolve)?;
+        Ok(Self {
+            server,
+            workspace_root,
+        })
     }
 }
 
@@ -215,10 +234,10 @@ mod tests {
             )
             .unwrap();
 
-        let relay = HttpRelay::new(
-            ProxyHeaderBuilder::new("linear-vmx".into(), Some(oauth)),
+        let relay = HttpRelay::from((
+            ProxyHeaderBuilder::from(("linear-vmx".into(), Some(oauth))),
             Client::new(ClientConfig::default()).unwrap(),
-        );
+        ));
         let mut input = Cursor::new(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}\n");
         let mut output = Vec::new();
         HttpStdioLoop::new(
@@ -332,10 +351,10 @@ mod tests {
             )
             .unwrap();
 
-        let relay = HttpRelay::new(
-            ProxyHeaderBuilder::new("sse-srv".into(), Some(oauth)),
+        let relay = HttpRelay::from((
+            ProxyHeaderBuilder::from(("sse-srv".into(), Some(oauth))),
             Client::new(ClientConfig::default()).unwrap(),
-        );
+        ));
         let output = Arc::new(Mutex::new(Vec::<u8>::new()));
         let watcher_out = Arc::clone(&output);
         let watcher = std::thread::spawn(move || {

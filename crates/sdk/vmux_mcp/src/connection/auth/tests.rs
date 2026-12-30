@@ -11,7 +11,7 @@ use vmux_profile::mcp_credentials::McpCredentialAccess;
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
     let verifier = crate::oauth::PkceVerifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into());
     assert_eq!(
-        verifier.challenge(),
+        crate::oauth::PkceChallenge::from(&verifier).0,
         "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
     );
 }
@@ -51,7 +51,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
         }
     });
 
-    let mut client = crate::oauth::OauthClient::new().unwrap();
+    let mut client = crate::oauth::OauthClient::try_from(()).unwrap();
     client.allow_loopback_http = true;
     let http = Http(client);
     let mut app = App::new();
@@ -550,7 +550,7 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
             },
             Active,
             PhaseState(Phase::Authorization),
-            Http(crate::oauth::OauthClient::new().unwrap()),
+            Http(crate::oauth::OauthClient::try_from(()).unwrap()),
             ProtectedResource {
                 authorization_servers: Vec::new(),
             },

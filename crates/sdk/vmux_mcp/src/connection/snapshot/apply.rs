@@ -8,14 +8,15 @@ use vmux_ecs::{
 };
 
 use super::super::{
-    McpCatalogServer, McpCompletion, McpConfiguredServer, McpObservationVersion, McpPageState,
-    McpServerFacts, auth,
+    CatalogResourceAuthorized, CatalogServerRule, McpCatalogServer, McpCompletion,
+    McpConfiguredServer, McpObservationVersion, McpPageState, McpServerFacts, auth,
 };
 use super::{
     CredentialLease, CredentialLeaseTask, CredentialReadOutcome, CredentialReadTask,
     PendingCredentialRead, Reading, Ready, Refused, SnapshotContext, SnapshotMcp, SnapshotPaths,
     SnapshotServerFacts, Stage,
 };
+use crate::mcp_config::ConfigScope;
 use crate::{McpResolveOutcome, PendingMcpResolve};
 use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
@@ -102,14 +103,16 @@ fn drain(
             .ok()
             .and_then(|servers| servers.iter().find(|candidate| candidate.id == server.id));
         let occupied = configured.is_some();
-        let rule = crate::connection::CatalogServerRule::from(&*server);
-        let owned = configured.is_some_and(|configured| rule.owns_resolved(configured));
+        let rule = CatalogServerRule::from(&*server);
+        let owned = configured.is_some_and(|configured| {
+            configured.source == ConfigScope::Global && rule == configured.spec
+        });
         let authenticated = current
             && !refused
             && owned
             && result.0.as_ref().is_ok_and(|secret| {
                 secret.as_ref().is_some_and(|secret| {
-                    rule.authorizes(&secret.0.resource)
+                    CatalogResourceAuthorized::from((&rule, secret.0.resource.as_str())).0
                         && (!secret.0.expires_soon()
                             || secret
                                 .0
@@ -225,7 +228,7 @@ fn materialize(
                 Name::new(server.id.clone()),
                 McpConfiguredServer {
                     id: server.id.clone(),
-                    description: server.summary(),
+                    description: String::from(server),
                 },
             ));
         }

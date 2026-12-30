@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, PageMetadata, UiEvent};
 
 use crate::presentation::{Context as ToolOperationContext, State as ToolPageState};
+use crate::route::ToolRoute;
 use vmux_tool::state::{
     AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
     OperationKey, OperationNotice, UninstallRequest, UnlinkRequest, UpdateRequest,
@@ -71,7 +72,7 @@ fn request<R>(
     let Ok(metadata) = metadata.get(target) else {
         return;
     };
-    let Some(route) = crate::route::ToolRoute::parse(&metadata.url) else {
+    let Ok(route) = ToolRoute::try_from(metadata.url.as_str()) else {
         return;
     };
     let Ok((registry, store, mut sequence)) = registries.single_mut() else {
@@ -91,8 +92,8 @@ fn request<R>(
                 page.source = Some((registry, store.clone()));
                 page.generation = operation_id;
             }
-            if page.route != route.id() {
-                page.route = route.id().to_string();
+            if page.route != route.as_ref() {
+                page.route = route.as_ref().to_string();
                 page.selected = None;
                 page.confirm_extension = None;
             }
@@ -101,9 +102,9 @@ fn request<R>(
             page.generation
         }
         Err(_) => {
-            let mut page = ToolPageState::new(operation_id);
+            let mut page = ToolPageState::from(operation_id);
             page.source = Some((registry, store.clone()));
-            page.route = route.id().to_string();
+            page.route = route.as_ref().to_string();
             page.revision = page.revision.wrapping_add(1).max(1);
             commands.entity(target).insert(page);
             operation_id

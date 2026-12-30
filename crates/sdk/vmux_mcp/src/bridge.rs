@@ -1,3 +1,5 @@
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -12,51 +14,78 @@ use crate::protocol::Response;
 
 const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(60);
 
-pub(crate) struct AgentBridge(pub(crate) Option<String>);
+pub(crate) struct BridgeCommand {
+    pub(crate) profile: Option<String>,
+    pub(crate) request: AgentRequest,
+    pub(crate) anchor: Option<ProcessId>,
+}
 
-impl AgentBridge {
-    pub(crate) async fn command(
-        self,
-        request: AgentRequest,
-        anchor: Option<ProcessId>,
-    ) -> Result<Value, String> {
-        let socket = ServicePaths::from(self.0.as_deref()).socket();
-        let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
-            .command(request, anchor)
-            .await
-            .map_err(|error| error.to_string())?;
-        Response::try_from(result)
-            .map(|response| response.0)
-            .map_err(|error| error.to_string())
-    }
+impl IntoFuture for BridgeCommand {
+    type Output = Result<Value, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
-    pub(crate) async fn query(self, query: AgentRequest) -> Result<Value, String> {
-        let socket = ServicePaths::from(self.0.as_deref()).socket();
-        let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
-            .query(query)
-            .await
-            .map_err(|error| error.to_string())?;
-        Ok(Response::from(ServiceMessage::AgentQueryResult(result)).0)
-    }
-
-    pub(crate) async fn merge_live_commands(
-        self,
-        mut definitions: Vec<Definition>,
-    ) -> Result<Vec<Definition>, String> {
-        let socket = ServicePaths::from(self.0.as_deref()).socket();
-        if let Ok(connection) = ServiceConnection::connect(&socket).await
-            && let Ok(result) = ServiceRpc::query_on(
-                &connection,
-                AgentRequest::try_from(AgentPayload(&AgentListCommands))?,
-                BRIDGE_RPC_TIMEOUT,
-            )
-            .await
-            && !result.is_error
-            && let Ok(commands) = serde_json::from_str(&result.content)
-        {
-            definitions = Definition::merge_commands(definitions, commands)
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
+                .command(self.request, self.anchor)
+                .await
                 .map_err(|error| error.to_string())?;
-        }
-        Ok(definitions)
+            Response::try_from(result)
+                .map(|response| response.0)
+                .map_err(|error| error.to_string())
+        })
+    }
+}
+
+pub(crate) struct BridgeQuery {
+    pub(crate) profile: Option<String>,
+    pub(crate) query: AgentRequest,
+}
+
+impl IntoFuture for BridgeQuery {
+    type Output = Result<Value, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            let result = ServiceRpc::new(socket, BRIDGE_RPC_TIMEOUT)
+                .query(self.query)
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(Response::from(ServiceMessage::AgentQueryResult(result)).0)
+        })
+    }
+}
+
+pub(crate) struct MergedLiveCommands {
+    pub(crate) profile: Option<String>,
+    pub(crate) definitions: Vec<Definition>,
+}
+
+impl IntoFuture for MergedLiveCommands {
+    type Output = Result<Vec<Definition>, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let mut definitions = self.definitions;
+            let socket = ServicePaths::from(self.profile.as_deref()).socket();
+            if let Ok(connection) = ServiceConnection::connect(&socket).await
+                && let Ok(result) = ServiceRpc::query_on(
+                    &connection,
+                    AgentRequest::try_from(AgentPayload(&AgentListCommands))?,
+                    BRIDGE_RPC_TIMEOUT,
+                )
+                .await
+                && !result.is_error
+                && let Ok(commands) = serde_json::from_str(&result.content)
+            {
+                definitions = Definition::merge_commands(definitions, commands)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(definitions)
+        })
     }
 }

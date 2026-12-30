@@ -49,8 +49,8 @@ pub(crate) struct State {
     catalog: Option<u64>,
 }
 
-impl State {
-    pub(crate) fn new(generation: u64) -> Self {
+impl From<u64> for State {
+    fn from(generation: u64) -> Self {
         Self {
             generation,
             source: None,
@@ -92,7 +92,7 @@ fn ready(
     let Ok(page) = pages.get(entity) else {
         return;
     };
-    let Some(route) = ToolRoute::parse(&page.url) else {
+    let Ok(route) = ToolRoute::try_from(page.url.as_str()) else {
         return;
     };
     let mut refresh = None;
@@ -112,14 +112,14 @@ fn ready(
             }
             refresh = Some(registry);
         }
-        if state.route != route.id() {
-            state.route = route.id().to_string();
+        if state.route != route.as_ref() {
+            state.route = route.as_ref().to_string();
             state.selected = None;
             state.confirm_extension = None;
             state.revision = state.revision.wrapping_add(1).max(1);
         }
     } else {
-        let mut state = State::new(0);
+        let mut state = State::from(0);
         if let Ok((registry, store, mut sequence)) = registries.single_mut() {
             let order = sequence.0;
             sequence.0 = sequence.0.wrapping_add(1);
@@ -129,8 +129,8 @@ fn ready(
             state.revision = state.revision.wrapping_add(1).max(1);
             refresh = Some(registry);
         }
-        if state.route != route.id() {
-            state.route = route.id().to_string();
+        if state.route != route.as_ref() {
+            state.route = route.as_ref().to_string();
             state.selected = None;
             state.confirm_extension = None;
             state.revision = state.revision.wrapping_add(1).max(1);
@@ -225,20 +225,20 @@ fn navigate(
     mut states: Query<&mut State>,
     mut pages: Query<&mut PageMetadata>,
 ) {
-    let Some(route) = ToolRoute::parse(&trigger.event().payload.url) else {
+    let Ok(route) = ToolRoute::try_from(trigger.event().payload.url.as_str()) else {
         return;
     };
     let entity = trigger.event_target();
     let Ok(mut page) = pages.get_mut(entity) else {
         return;
     };
-    if ToolRoute::parse(&page.url).is_none() {
+    if ToolRoute::try_from(page.url.as_str()).is_err() {
         return;
     }
     if let Ok(mut state) = states.get_mut(entity)
-        && state.route != route.id()
+        && state.route != route.as_ref()
     {
-        state.route = route.id().to_string();
+        state.route = route.as_ref().to_string();
         state.selected = None;
         state.confirm_extension = None;
         state.revision = state.revision.wrapping_add(1).max(1);
@@ -256,7 +256,7 @@ fn refresh(
     let Ok(page) = pages.get(trigger.event_target()) else {
         return;
     };
-    let Some(route) = ToolRoute::parse(&page.url) else {
+    let Ok(route) = ToolRoute::try_from(page.url.as_str()) else {
         return;
     };
     let Ok((registry, store, mut sequence)) = registry.single_mut() else {
@@ -265,9 +265,9 @@ fn refresh(
     if !states.contains(trigger.event_target()) {
         let generation = sequence.0;
         sequence.0 = sequence.0.wrapping_add(1);
-        let mut state = State::new(generation);
+        let mut state = State::from(generation);
         state.source = Some((registry, store.clone()));
-        state.route = route.id().to_string();
+        state.route = route.as_ref().to_string();
         state.revision = state.revision.wrapping_add(1).max(1);
         commands.entity(trigger.event_target()).insert(state);
     }
@@ -279,7 +279,7 @@ fn refresh(
 
 fn retire(pages: Query<(Entity, &PageMetadata), With<State>>, mut commands: Commands) {
     for (entity, page) in &pages {
-        if ToolRoute::parse(&page.url).is_none() {
+        if ToolRoute::try_from(page.url.as_str()).is_err() {
             commands
                 .entity(entity)
                 .remove::<(State, UiState<ToolsUiState>)>();

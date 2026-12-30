@@ -103,28 +103,32 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
     )
     .unwrap();
 
-    let handle = GatewayHandle::spawn(Gateway::from((
+    let handle = GatewayHandle::from(Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,
         Some(vec!["linear".into()]),
     )));
 
-    let skipped = handle.list_tools(Some("browser".into()));
+    let skipped = ExternalListOutcome::from((&handle, Some("browser".into())));
     assert!(skipped.tools.is_empty());
     assert_eq!(skipped.configured_servers, vec!["linear"]);
 
-    let first = handle.list_tools(Some("linear".into()));
+    let first = ExternalListOutcome::from((&handle, Some("linear".into())));
     assert_eq!(first.tools.len(), 1);
     assert_eq!(first.tools[0].name, "linear__list_issues");
     assert_eq!(first.tools[0].server, "linear");
 
-    let cached = handle.list_tools(None);
+    let cached = ExternalListOutcome::from((&handle, None));
     assert_eq!(cached.tools.len(), 1);
 
-    let result = handle
-        .call_tool("linear__list_issues".into(), json!({ "team": "VMX" }))
-        .unwrap();
+    let result = ExternalToolOutput::try_from((
+        &handle,
+        "linear__list_issues".into(),
+        json!({ "team": "VMX" }),
+    ))
+    .unwrap()
+    .0;
     assert_eq!(result["content"][0]["text"], "VMX-288");
 
     server_thread.join().unwrap();
@@ -253,14 +257,14 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
     )
     .unwrap();
 
-    let handle = GatewayHandle::spawn(Gateway::from((
+    let handle = GatewayHandle::from(Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,
         Some(vec!["sse-srv".into()]),
     )));
 
-    let listed = handle.list_tools(Some("sse-srv".into()));
+    let listed = ExternalListOutcome::from((&handle, Some("sse-srv".into())));
     assert_eq!(listed.tools.len(), 1);
     assert_eq!(listed.tools[0].name, "sse-srv__ping");
 

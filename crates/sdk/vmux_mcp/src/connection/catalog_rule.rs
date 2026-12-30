@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use crate::mcp_config::{AuthSpec, ConfigScope, ResolvedServer, ServerOverride, ServerSpec};
+use crate::Disclosure;
+use crate::mcp_config::{AuthSpec, ServerOverride, ServerSpec};
 
 use super::McpCatalogServer;
 
@@ -16,7 +17,7 @@ impl From<&McpCatalogServer> for ServerSpec {
             },
             enabled: true,
             agents: Vec::new(),
-            disclosure: crate::Disclosure::Compact,
+            disclosure: Disclosure::Compact,
         }
     }
 }
@@ -35,43 +36,22 @@ impl From<&McpCatalogServer> for CatalogServerRule {
     }
 }
 
-impl CatalogServerRule {
-    pub(crate) fn authorizes(&self, resource: &str) -> bool {
+pub(crate) struct CatalogResourceAuthorized(pub(crate) bool);
+
+impl From<(&CatalogServerRule, &str)> for CatalogResourceAuthorized {
+    fn from((rule, resource): (&CatalogServerRule, &str)) -> Self {
         let Ok(stored) = url::Url::parse(resource) else {
-            return false;
+            return Self(false);
         };
-        let Ok(requested) = url::Url::parse(&self.url) else {
-            return false;
+        let Ok(requested) = url::Url::parse(&rule.url) else {
+            return Self(false);
         };
-        stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
+        Self(stored.scheme() == "https" && requested.scheme() == "https" && stored == requested)
     }
+}
 
-    pub(crate) fn owns_override(&self, entry: &ServerOverride) -> bool {
-        let ServerOverride::Define(ServerSpec::Http {
-            url,
-            headers,
-            header_env,
-            bearer_token_env_var: None,
-            auth,
-            enabled: true,
-            agents,
-            disclosure: crate::Disclosure::Compact,
-        }) = entry
-        else {
-            return false;
-        };
-        url == &self.url
-            && headers.is_empty()
-            && header_env.is_empty()
-            && agents.is_empty()
-            && (matches!(auth, AuthSpec::None)
-                || matches!(auth, AuthSpec::OAuth { scopes } if scopes == &self.scopes))
-    }
-
-    pub(crate) fn owns_resolved(&self, server: &ResolvedServer) -> bool {
-        if server.source != ConfigScope::Global {
-            return false;
-        }
+impl PartialEq<ServerSpec> for CatalogServerRule {
+    fn eq(&self, spec: &ServerSpec) -> bool {
         let ServerSpec::Http {
             url,
             headers,
@@ -80,8 +60,8 @@ impl CatalogServerRule {
             auth,
             enabled: true,
             agents,
-            disclosure: crate::Disclosure::Compact,
-        } = &server.spec
+            disclosure: Disclosure::Compact,
+        } = spec
         else {
             return false;
         };
@@ -91,5 +71,14 @@ impl CatalogServerRule {
             && agents.is_empty()
             && (matches!(auth, AuthSpec::None)
                 || matches!(auth, AuthSpec::OAuth { scopes } if scopes == &self.scopes))
+    }
+}
+
+impl PartialEq<ServerOverride> for CatalogServerRule {
+    fn eq(&self, entry: &ServerOverride) -> bool {
+        let ServerOverride::Define(spec) = entry else {
+            return false;
+        };
+        self == spec
     }
 }

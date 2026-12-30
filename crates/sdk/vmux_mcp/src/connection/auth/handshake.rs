@@ -14,9 +14,11 @@ use super::{
 };
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::oauth::{
-    AuthorizationServer, CancelledWait, ClientRegistration, DeviceAuthorization, DevicePollStep,
-    OauthCallback as CallbackListener, OauthCallbackPoller, OauthDeviceClient, OauthDiscovery,
-    OauthTokenClient, OauthTransport as Http, PkceVerifier, TokenResponse,
+    AuthorizationServer, CancelledWait, ClientRegistration, DeviceAuthorization,
+    DevicePollOutcomeStep, DeviceToken, OauthAccount, OauthAuthorizationRequest,
+    OauthAuthorizationUrl, OauthCallback as CallbackListener, OauthCallbackPoller,
+    OauthEndpointUrl, OauthTransport as Http, PkceChallenge, PkceVerifier, TokenExchangeRequest,
+    TokenResponse,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,11 +99,12 @@ fn device_authorize(
                 ));
                 continue;
             };
-            let url = match http
-                .0
-                .endpoint_url(&device.verification_uri, "verification URI")
-            {
-                Ok(url) => url.to_string(),
+            let url = match OauthEndpointUrl::try_from((
+                &http.0,
+                device.verification_uri.as_str(),
+                "verification URI",
+            )) {
+                Ok(url) => url.0.to_string(),
                 Err(error) => {
                     commands
                         .entity(entity)
@@ -146,7 +149,12 @@ fn device_authorize(
             })?;
             let endpoint = endpoint
                 .ok_or_else(|| "Authorization server does not support device flow".to_string())?;
-            OauthDeviceClient { client }.device_authorize(&endpoint, &client_id, &scopes)
+            DeviceAuthorization::try_from((
+                &client,
+                endpoint.as_str(),
+                client_id.as_str(),
+                scopes.as_slice(),
+            ))
         }));
     }
 }
@@ -177,21 +185,19 @@ fn consent(
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         ));
-        let challenge = verifier.challenge();
+        let challenge = PkceChallenge::from(&verifier).0;
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let url = match (OauthDiscovery {
-            client: http.0.clone(),
-        })
-        .authorization_url(
+        let url = match OauthAuthorizationUrl::try_from(OauthAuthorizationRequest {
+            client: &http.0,
             authorization,
             registration,
-            &callback.redirect,
-            &challenge,
-            &state,
-            &server.url,
-            &server.scopes,
-        ) {
-            Ok(url) => url,
+            redirect_uri: &callback.redirect,
+            challenge: &challenge,
+            state: &state,
+            resource_url: &server.url,
+            scopes: &server.scopes,
+        }) {
+            Ok(url) => url.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -338,14 +344,15 @@ fn device_poll(
         }
         if let Some(outcome) = outcome {
             commands.entity(entity).remove::<DevicePollOutcome>();
-            match DevicePollStep(outcome.0.clone()).advance(&mut polling.interval) {
-                Ok(Some(token)) => {
-                    commands
-                        .entity(entity)
-                        .insert((token, PhaseState(Phase::Account)));
-                    continue;
-                }
-                Ok(None) => {
+            match DevicePollOutcomeStep::try_from((outcome.0.clone(), polling.interval)) {
+                Ok(step) => {
+                    polling.interval = step.next_interval;
+                    if let Some(token) = step.token {
+                        commands
+                            .entity(entity)
+                            .insert((token, PhaseState(Phase::Account)));
+                        continue;
+                    }
                     polling.next_poll = clock
                         .now()
                         .checked_add(Duration::from_secs(polling.interval.clamp(1, 900)))
@@ -376,9 +383,13 @@ fn device_poll(
             if task_clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
-            OauthDeviceClient { client }
-                .device_poll(&endpoint, &client_id, &device_code)
-                .map(DevicePollOutcome)
+            DeviceToken::try_from((
+                &client,
+                endpoint.as_str(),
+                client_id.as_str(),
+                device_code.as_str(),
+            ))
+            .map(DevicePollOutcome)
         }));
     }
 }
@@ -441,14 +452,15 @@ fn exchange(
             };
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                OauthTokenClient { client }.exchange(
-                    &authorization.token_endpoint,
-                    &registration,
-                    &code,
-                    &verifier,
-                    &redirect,
-                    &resource,
-                )
+                TokenResponse::try_from(TokenExchangeRequest {
+                    client: &client,
+                    endpoint: &authorization.token_endpoint,
+                    registration: &registration,
+                    code: &code,
+                    verifier: &verifier,
+                    redirect_uri: &redirect,
+                    resource: &resource,
+                })
             }));
         }
     }
@@ -492,9 +504,8 @@ fn account(
         let endpoint = endpoint.clone();
         let access_token = token.access_token.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            OauthDeviceClient { client }
-                .fetch_account(&endpoint, &access_token)
-                .map(AccountLookup)
+            OauthAccount::try_from((&client, endpoint.as_str(), access_token.as_str()))
+                .map(|account| AccountLookup(account.0))
         }));
     }
 }

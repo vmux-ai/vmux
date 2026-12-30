@@ -246,7 +246,7 @@ fn prepare(
         if original
             .servers
             .get(&source.id)
-            .is_some_and(|configured| !CatalogServerRule::from(server).owns_override(configured))
+            .is_some_and(|configured| CatalogServerRule::from(server) != *configured)
         {
             commands.entity(entity).insert((
                 PrimaryFailure(format!(

@@ -9,6 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bevy_ecs::prelude::Component;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 use vmux_http::client::{
     Client, ClientConfig, ClientRequest, ClientResponse as Response, RedirectPolicy,
@@ -56,27 +57,38 @@ pub(crate) struct DeviceToken {
     pub(crate) error: Option<String>,
 }
 
-pub(crate) struct DevicePollStep(pub(crate) DeviceToken);
+pub(crate) struct DevicePollOutcomeStep {
+    pub(crate) token: Option<TokenResponse>,
+    pub(crate) next_interval: u64,
+}
 
-impl DevicePollStep {
-    pub(crate) fn advance(self, interval: &mut u64) -> Result<Option<TokenResponse>, String> {
-        if let Some(access_token) = self.0.access_token {
+impl TryFrom<(DeviceToken, u64)> for DevicePollOutcomeStep {
+    type Error = String;
+
+    fn try_from((token, interval): (DeviceToken, u64)) -> Result<Self, Self::Error> {
+        if let Some(access_token) = token.access_token {
             if access_token.is_empty() {
                 return Err("Authentication returned an empty token".to_string());
             }
-            return Ok(Some(TokenResponse {
-                access_token,
-                refresh_token: self.0.refresh_token,
-                expires_in: self.0.expires_in,
-                scope: self.0.scope,
-            }));
+            return Ok(Self {
+                token: Some(TokenResponse {
+                    access_token,
+                    refresh_token: token.refresh_token,
+                    expires_in: token.expires_in,
+                    scope: token.scope,
+                }),
+                next_interval: interval,
+            });
         }
-        match self.0.error.as_deref() {
-            Some("authorization_pending") => Ok(None),
-            Some("slow_down") => {
-                *interval = interval.saturating_add(5).min(900);
-                Ok(None)
-            }
+        match token.error.as_deref() {
+            Some("authorization_pending") => Ok(Self {
+                token: None,
+                next_interval: interval,
+            }),
+            Some("slow_down") => Ok(Self {
+                token: None,
+                next_interval: interval.saturating_add(5).min(900),
+            }),
             Some("access_denied") => Err("Authentication was denied".to_string()),
             Some("expired_token") => Err("Authentication timed out".to_string()),
             _ => Err("Authentication failed".to_string()),
@@ -114,8 +126,10 @@ pub(crate) struct OauthClient {
     pub(crate) allow_loopback_http: bool,
 }
 
-impl OauthClient {
-    pub(crate) fn new() -> Result<Self, String> {
+impl TryFrom<()> for OauthClient {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
         let client = Client::new(ClientConfig {
             timeout: Duration::from_secs(30),
             user_agent: Some("Vmux".into()),
@@ -129,41 +143,59 @@ impl OauthClient {
             allow_loopback_http: false,
         })
     }
+}
 
-    pub(crate) fn authorizes(&self, credentials: &McpOauthCredentials, resource_url: &str) -> bool {
+pub(crate) struct OauthResourceAuthorized(pub(crate) bool);
+
+impl From<(&OauthClient, &McpOauthCredentials, &str)> for OauthResourceAuthorized {
+    fn from(
+        (client, credentials, resource_url): (&OauthClient, &McpOauthCredentials, &str),
+    ) -> Self {
         if credentials.authorizes(resource_url) {
-            return true;
+            return Self(true);
         }
         #[cfg(test)]
-        if self.allow_loopback_http {
-            return Url::parse(&credentials.resource).ok() == Url::parse(resource_url).ok();
+        if client.allow_loopback_http {
+            return Self(Url::parse(&credentials.resource).ok() == Url::parse(resource_url).ok());
         }
-        false
+        #[cfg(not(test))]
+        let _ = client;
+        Self(false)
     }
+}
 
-    pub(crate) fn endpoint_url(&self, value: &str, label: &str) -> Result<Url, String> {
+pub(crate) struct OauthEndpointUrl(pub(crate) Url);
+
+impl TryFrom<(&OauthClient, &str, &str)> for OauthEndpointUrl {
+    type Error = String;
+
+    fn try_from((client, value, label): (&OauthClient, &str, &str)) -> Result<Self, Self::Error> {
         let url = Url::parse(value).map_err(|error| format!("invalid {label}: {error}"))?;
         if url.scheme() == "https" {
-            return Ok(url);
+            return Ok(Self(url));
         }
         #[cfg(test)]
-        if self.allow_loopback_http
+        if client.allow_loopback_http
             && url.scheme() == "http"
             && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
         {
-            return Ok(url);
+            return Ok(Self(url));
         }
+        #[cfg(not(test))]
+        let _ = client;
         Err(format!("{label} must use https"))
     }
+}
 
-    pub(crate) fn well_known_url(
-        &self,
-        value: &str,
-        label: &str,
-        metadata: &str,
-        include_path: bool,
-    ) -> Result<Url, String> {
-        let mut url = self.endpoint_url(value, label)?;
+pub(crate) struct OauthWellKnownUrl(pub(crate) Url);
+
+impl TryFrom<(&OauthClient, &str, &str, &str, bool)> for OauthWellKnownUrl {
+    type Error = String;
+
+    fn try_from(
+        (client, value, label, metadata, include_path): (&OauthClient, &str, &str, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let mut url = OauthEndpointUrl::try_from((client, value, label))?.0;
         let suffix = if include_path && url.path() != "/" {
             url.path().to_string()
         } else {
@@ -172,63 +204,112 @@ impl OauthClient {
         url.set_path(&format!("/.well-known/{metadata}{suffix}"));
         url.set_query(None);
         url.set_fragment(None);
-        Ok(url)
+        Ok(Self(url))
     }
+}
 
-    fn send_json<T: for<'de> Deserialize<'de>>(&self, request: ClientRequest) -> Result<T, String> {
-        let response = self
+struct OauthResponseBody(String);
+
+impl TryFrom<Response> for OauthResponseBody {
+    type Error = String;
+
+    fn try_from(response: Response) -> Result<Self, Self::Error> {
+        let bytes = response
+            .read_bounded(MAX_RESPONSE_BYTES, "OAuth response")
+            .map_err(|error| error.to_string())?;
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(|error| error.to_string())
+    }
+}
+
+struct OauthJsonResponse<T>(T);
+
+impl<T: for<'de> Deserialize<'de>> TryFrom<(&OauthClient, ClientRequest)> for OauthJsonResponse<T> {
+    type Error = String;
+
+    fn try_from((client, request): (&OauthClient, ClientRequest)) -> Result<Self, Self::Error> {
+        let response = client
             .client
             .send(request)
             .map_err(|error| error.to_string())?;
         let status = response.status();
-        let body = Self::read_body(response)?;
+        let body = OauthResponseBody::try_from(response)?.0;
         if !status.is_success() {
             return Err(format!("OAuth request failed ({status}): {body}"));
         }
-        serde_json::from_str(&body).map_err(|error| format!("invalid OAuth response: {error}"))
-    }
-
-    fn read_body(response: Response) -> Result<String, String> {
-        let bytes = response
-            .read_bounded(MAX_RESPONSE_BYTES, "OAuth response")
-            .map_err(|error| error.to_string())?;
-        String::from_utf8(bytes).map_err(|error| error.to_string())
+        serde_json::from_str(&body)
+            .map(Self)
+            .map_err(|error| format!("invalid OAuth response: {error}"))
     }
 }
 
-pub(crate) struct OauthDiscovery {
-    pub(crate) client: OauthClient,
+struct OauthMetadataResponse<T>(T);
+
+impl<T: for<'de> Deserialize<'de>> TryFrom<(&OauthClient, &str, &str, &str)>
+    for OauthMetadataResponse<T>
+{
+    type Error = String;
+
+    fn try_from(
+        (client, value, label, metadata): (&OauthClient, &str, &str, &str),
+    ) -> Result<Self, Self::Error> {
+        let suffixed = OauthWellKnownUrl::try_from((client, value, label, metadata, true))?.0;
+        match OauthJsonResponse::<T>::try_from((client, ClientRequest::get(suffixed))) {
+            Ok(parsed) => Ok(Self(parsed.0)),
+            Err(first_error) => {
+                let root = OauthWellKnownUrl::try_from((client, value, label, metadata, false))?.0;
+                OauthJsonResponse::<T>::try_from((client, ClientRequest::get(root)))
+                    .map(|parsed| Self(parsed.0))
+                    .map_err(|_| first_error)
+            }
+        }
+    }
 }
 
-impl OauthDiscovery {
-    pub(crate) fn discover_protected(
-        &self,
-        resource_url: &str,
-    ) -> Result<ProtectedResource, String> {
-        self.discover_json(resource_url, "MCP resource", "oauth-protected-resource")
-    }
+impl TryFrom<(&OauthClient, &str)> for ProtectedResource {
+    type Error = String;
 
-    pub(crate) fn discover_authorization(
-        &self,
-        issuer: &str,
-    ) -> Result<AuthorizationServer, String> {
-        self.discover_json(issuer, "OAuth issuer", "oauth-authorization-server")
+    fn try_from((client, resource_url): (&OauthClient, &str)) -> Result<Self, Self::Error> {
+        Ok(OauthMetadataResponse::try_from((
+            client,
+            resource_url,
+            "MCP resource",
+            "oauth-protected-resource",
+        ))?
+        .0)
     }
+}
 
-    pub(crate) fn register(
-        &self,
-        authorization: &AuthorizationServer,
-        redirect_uri: &str,
-    ) -> Result<ClientRegistration, String> {
+impl TryFrom<(&OauthClient, &str)> for AuthorizationServer {
+    type Error = String;
+
+    fn try_from((client, issuer): (&OauthClient, &str)) -> Result<Self, Self::Error> {
+        Ok(OauthMetadataResponse::try_from((
+            client,
+            issuer,
+            "OAuth issuer",
+            "oauth-authorization-server",
+        ))?
+        .0)
+    }
+}
+
+impl TryFrom<(&OauthClient, &AuthorizationServer, &str)> for ClientRegistration {
+    type Error = String;
+
+    fn try_from(
+        (client, authorization, redirect_uri): (&OauthClient, &AuthorizationServer, &str),
+    ) -> Result<Self, Self::Error> {
         let endpoint = authorization
             .registration_endpoint
             .as_ref()
             .ok_or_else(|| {
                 "OAuth server does not support dynamic client registration".to_string()
             })?;
-        let endpoint = self
-            .client
-            .endpoint_url(endpoint, "OAuth registration endpoint")?;
+        let endpoint =
+            OauthEndpointUrl::try_from((client, endpoint.as_str(), "OAuth registration endpoint"))?
+                .0;
         let req = ClientRequest::post(endpoint)
             .json(&RegistrationRequest {
                 client_name: "vmux",
@@ -238,88 +319,88 @@ impl OauthDiscovery {
                 token_endpoint_auth_method: "none",
             })
             .map_err(|error| error.to_string())?;
-        self.client.send_json(req)
+        Ok(OauthJsonResponse::try_from((client, req))?.0)
     }
+}
 
-    pub(crate) fn authorization_url(
-        &self,
-        authorization: &AuthorizationServer,
-        registration: &ClientRegistration,
-        redirect_uri: &str,
-        challenge: &str,
-        state: &str,
-        resource_url: &str,
-        scopes: &[String],
-    ) -> Result<Url, String> {
-        let mut url = self.client.endpoint_url(
-            &authorization.authorization_endpoint,
+pub(crate) struct OauthAuthorizationRequest<'a> {
+    pub(crate) client: &'a OauthClient,
+    pub(crate) authorization: &'a AuthorizationServer,
+    pub(crate) registration: &'a ClientRegistration,
+    pub(crate) redirect_uri: &'a str,
+    pub(crate) challenge: &'a str,
+    pub(crate) state: &'a str,
+    pub(crate) resource_url: &'a str,
+    pub(crate) scopes: &'a [String],
+}
+
+pub(crate) struct OauthAuthorizationUrl(pub(crate) Url);
+
+impl TryFrom<OauthAuthorizationRequest<'_>> for OauthAuthorizationUrl {
+    type Error = String;
+
+    fn try_from(req: OauthAuthorizationRequest<'_>) -> Result<Self, Self::Error> {
+        let mut url = OauthEndpointUrl::try_from((
+            req.client,
+            req.authorization.authorization_endpoint.as_str(),
             "OAuth authorization endpoint",
-        )?;
+        ))?
+        .0;
         url.query_pairs_mut()
             .append_pair("response_type", "code")
-            .append_pair("client_id", &registration.client_id)
-            .append_pair("redirect_uri", redirect_uri)
-            .append_pair("code_challenge", challenge)
+            .append_pair("client_id", &req.registration.client_id)
+            .append_pair("redirect_uri", req.redirect_uri)
+            .append_pair("code_challenge", req.challenge)
             .append_pair("code_challenge_method", "S256")
-            .append_pair("state", state)
-            .append_pair("resource", resource_url);
-        if !scopes.is_empty() {
+            .append_pair("state", req.state)
+            .append_pair("resource", req.resource_url);
+        if !req.scopes.is_empty() {
             url.query_pairs_mut()
-                .append_pair("scope", &scopes.join(" "));
+                .append_pair("scope", &req.scopes.join(" "));
         }
-        Ok(url)
-    }
-
-    fn discover_json<T: for<'de> Deserialize<'de>>(
-        &self,
-        value: &str,
-        label: &str,
-        metadata: &str,
-    ) -> Result<T, String> {
-        let suffixed = self.client.well_known_url(value, label, metadata, true)?;
-        match self.client.send_json(ClientRequest::get(suffixed)) {
-            Ok(parsed) => Ok(parsed),
-            Err(first_error) => {
-                let root = self.client.well_known_url(value, label, metadata, false)?;
-                self.client
-                    .send_json(ClientRequest::get(root))
-                    .map_err(|_| first_error)
-            }
-        }
+        Ok(Self(url))
     }
 }
 
-pub(crate) struct OauthTokenClient {
-    pub(crate) client: OauthClient,
+pub(crate) struct TokenExchangeRequest<'a> {
+    pub(crate) client: &'a OauthClient,
+    pub(crate) endpoint: &'a str,
+    pub(crate) registration: &'a ClientRegistration,
+    pub(crate) code: &'a str,
+    pub(crate) verifier: &'a str,
+    pub(crate) redirect_uri: &'a str,
+    pub(crate) resource: &'a str,
 }
 
-impl OauthTokenClient {
-    pub(crate) fn exchange(
-        &self,
-        endpoint: &str,
-        registration: &ClientRegistration,
-        code: &str,
-        verifier: &str,
-        redirect_uri: &str,
-        resource: &str,
-    ) -> Result<TokenResponse, String> {
+impl TryFrom<TokenExchangeRequest<'_>> for TokenResponse {
+    type Error = String;
+
+    fn try_from(req: TokenExchangeRequest<'_>) -> Result<Self, Self::Error> {
         let mut form = vec![
             ("grant_type", "authorization_code".to_string()),
-            ("code", code.to_string()),
-            ("client_id", registration.client_id.clone()),
-            ("redirect_uri", redirect_uri.to_string()),
-            ("code_verifier", verifier.to_string()),
-            ("resource", resource.to_string()),
+            ("code", req.code.to_string()),
+            ("client_id", req.registration.client_id.clone()),
+            ("redirect_uri", req.redirect_uri.to_string()),
+            ("code_verifier", req.verifier.to_string()),
+            ("resource", req.resource.to_string()),
         ];
-        if let Some(secret) = &registration.client_secret {
+        if let Some(secret) = &req.registration.client_secret {
             form.push(("client_secret", secret.clone()));
         }
-        let endpoint = self.client.endpoint_url(endpoint, "OAuth token endpoint")?;
-        self.client
-            .send_json(ClientRequest::post(endpoint).form(&form))
+        let endpoint =
+            OauthEndpointUrl::try_from((req.client, req.endpoint, "OAuth token endpoint"))?.0;
+        Ok(OauthJsonResponse::try_from((req.client, ClientRequest::post(endpoint).form(&form)))?.0)
     }
+}
 
-    pub(crate) fn refresh(&self, credentials: &mut McpOauthCredentials) -> Result<(), String> {
+pub(crate) struct RefreshedOauthCredentials(pub(crate) McpOauthCredentials);
+
+impl TryFrom<(&OauthClient, McpOauthCredentials)> for RefreshedOauthCredentials {
+    type Error = String;
+
+    fn try_from(
+        (client, mut credentials): (&OauthClient, McpOauthCredentials),
+    ) -> Result<Self, Self::Error> {
         let refresh_token = credentials
             .refresh_token
             .as_ref()
@@ -338,12 +419,14 @@ impl OauthTokenClient {
         if !credentials.scope.is_empty() {
             form.push(("scope", credentials.scope.clone()));
         }
-        let endpoint = self
-            .client
-            .endpoint_url(&credentials.token_endpoint, "OAuth token endpoint")?;
-        let token: TokenResponse = self
-            .client
-            .send_json(ClientRequest::post(endpoint).form(&form))?;
+        let endpoint = OauthEndpointUrl::try_from((
+            client,
+            credentials.token_endpoint.as_str(),
+            "OAuth token endpoint",
+        ))?
+        .0;
+        let token: TokenResponse =
+            OauthJsonResponse::try_from((client, ClientRequest::post(endpoint).form(&form)))?.0;
         if token.access_token.is_empty() {
             return Err("OAuth refresh response returned an empty access token".to_string());
         }
@@ -355,39 +438,34 @@ impl OauthTokenClient {
         if let Some(scope) = token.scope {
             credentials.scope = scope;
         }
-        Ok(())
+        Ok(Self(credentials))
     }
 }
 
-pub(crate) struct OauthDeviceClient {
-    pub(crate) client: OauthClient,
-}
+impl TryFrom<(&OauthClient, &str, &str, &[String])> for DeviceAuthorization {
+    type Error = String;
 
-impl OauthDeviceClient {
-    pub(crate) fn device_authorize(
-        &self,
-        endpoint: &str,
-        client_id: &str,
-        scopes: &[String],
-    ) -> Result<DeviceAuthorization, String> {
-        let endpoint = self
-            .client
-            .endpoint_url(endpoint, "device authorization endpoint")?;
+    fn try_from(
+        (client, endpoint, client_id, scopes): (&OauthClient, &str, &str, &[String]),
+    ) -> Result<Self, Self::Error> {
+        let endpoint =
+            OauthEndpointUrl::try_from((client, endpoint, "device authorization endpoint"))?.0;
         let scope = scopes.join(" ");
         let req = ClientRequest::post(endpoint)
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
             .form(&[("client_id", client_id), ("scope", scope.as_str())]);
-        self.client.send_json(req)
+        Ok(OauthJsonResponse::try_from((client, req))?.0)
     }
+}
 
-    pub(crate) fn device_poll(
-        &self,
-        endpoint: &str,
-        client_id: &str,
-        device_code: &str,
-    ) -> Result<DeviceToken, String> {
-        let endpoint = self.client.endpoint_url(endpoint, "token endpoint")?;
+impl TryFrom<(&OauthClient, &str, &str, &str)> for DeviceToken {
+    type Error = String;
+
+    fn try_from(
+        (client, endpoint, client_id, device_code): (&OauthClient, &str, &str, &str),
+    ) -> Result<Self, Self::Error> {
+        let endpoint = OauthEndpointUrl::try_from((client, endpoint, "token endpoint"))?.0;
         let req = ClientRequest::post(endpoint)
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
@@ -396,39 +474,43 @@ impl OauthDeviceClient {
                 ("device_code", device_code),
                 ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
             ]);
-        let response = self
-            .client
-            .client
-            .send(req)
-            .map_err(|error| error.to_string())?;
-        let body = OauthClient::read_body(response)?;
+        let response = client.client.send(req).map_err(|error| error.to_string())?;
+        let body = OauthResponseBody::try_from(response)?.0;
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
+}
 
-    pub(crate) fn fetch_account(
-        &self,
-        endpoint: &str,
-        access_token: &str,
-    ) -> Result<Option<String>, String> {
-        let endpoint = self.client.endpoint_url(endpoint, "account endpoint")?;
+pub(crate) struct OauthAccount(pub(crate) Option<String>);
+
+impl TryFrom<(&OauthClient, &str, &str)> for OauthAccount {
+    type Error = String;
+
+    fn try_from(
+        (client, endpoint, access_token): (&OauthClient, &str, &str),
+    ) -> Result<Self, Self::Error> {
+        let endpoint = OauthEndpointUrl::try_from((client, endpoint, "account endpoint"))?.0;
         let req = ClientRequest::get(endpoint)
             .bearer_auth(access_token)
             .map_err(|error| error.to_string())?;
-        let value: serde_json::Value = self.client.send_json(req)?;
-        Ok(value
-            .get("preferred_username")
-            .or_else(|| value.get("login"))
-            .or_else(|| value.get("name"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string))
+        let value: Value = OauthJsonResponse::try_from((client, req))?.0;
+        Ok(Self(
+            value
+                .get("preferred_username")
+                .or_else(|| value.get("login"))
+                .or_else(|| value.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string),
+        ))
     }
 }
 
 pub(crate) struct PkceVerifier(pub(crate) String);
 
-impl PkceVerifier {
-    pub(crate) fn challenge(&self) -> String {
-        URL_SAFE_NO_PAD.encode(digest(&SHA256, self.0.as_bytes()).as_ref())
+pub(crate) struct PkceChallenge(pub(crate) String);
+
+impl From<&PkceVerifier> for PkceChallenge {
+    fn from(verifier: &PkceVerifier) -> Self {
+        Self(URL_SAFE_NO_PAD.encode(digest(&SHA256, verifier.0.as_bytes()).as_ref()))
     }
 }
 
@@ -473,19 +555,17 @@ mod tests {
             seen
         });
 
-        let mut client = OauthClient::new().unwrap();
+        let mut client = OauthClient::try_from(()).unwrap();
         client.allow_loopback_http = true;
-        let discovery = OauthDiscovery { client };
-        let protected = discovery
-            .discover_protected(&format!("{base}/mcp"))
-            .unwrap();
+        let protected =
+            ProtectedResource::try_from((&client, format!("{base}/mcp").as_str())).unwrap();
         assert_eq!(
             protected.authorization_servers,
             vec![format!("{base}/tenant")]
         );
-        let auth = discovery
-            .discover_authorization(&protected.authorization_servers[0])
-            .unwrap();
+        let auth =
+            AuthorizationServer::try_from((&client, protected.authorization_servers[0].as_str()))
+                .unwrap();
         assert_eq!(auth.authorization_endpoint, format!("{base}/auth"));
         assert_eq!(auth.token_endpoint, format!("{base}/token"));
 
@@ -531,7 +611,7 @@ mod tests {
     fn pkce_challenge_uses_url_safe_base64_without_padding() {
         let verifier = PkceVerifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into());
         assert_eq!(
-            verifier.challenge(),
+            PkceChallenge::from(&verifier).0,
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
     }

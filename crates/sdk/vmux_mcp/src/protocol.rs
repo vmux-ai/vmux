@@ -1,4 +1,5 @@
 use std::fmt;
+use std::future::IntoFuture;
 
 use base64::Engine;
 use bevy_app::{App, Plugin, Update};
@@ -16,10 +17,13 @@ use vmux_tool::{
     ToolRequestSet, ToolResolveSet, UnclaimedToolInvocation,
 };
 
-use crate::bridge::AgentBridge;
+use crate::ExternalListOutcome;
+use crate::bridge::{BridgeCommand, BridgeQuery, MergedLiveCommands};
 use crate::disclosure::{
-    DescribeToolsQuery, DisclosurePlugin, ExternalCatalog, ListToolsQuery, ToolDisclosureMode,
+    CompactTools, DescribeToolsQuery, DisclosureCatalog, DisclosurePlugin, ExternalCatalog,
+    ListToolsQuery, MetaTools, ToolDisclosureMode,
 };
+use crate::mcp_gateway::ExternalToolOutput;
 pub(crate) use crate::request::{
     AttachCatalog, AttachInvocation, McpConfig, McpInput, McpMethod, McpOutcome, McpOutput,
     McpParams, McpProtocolError, McpRequestId, McpRequestSequence, McpRouted, McpRuntime,
@@ -219,13 +223,13 @@ fn route_request(
                 return;
             }
             let error = match name.as_str() {
-                ToolDisclosureMode::LIST_TOOLS => ListToolsQuery::parse(&arguments)
+                ToolDisclosureMode::LIST_TOOLS => ListToolsQuery::try_from(&arguments)
                     .map(|q| {
                         commands.entity(entity).insert(q);
                         commands.queue(AttachCatalog { entity, config });
                     })
                     .err(),
-                ToolDisclosureMode::DESCRIBE_TOOLS => DescribeToolsQuery::parse(&arguments)
+                ToolDisclosureMode::DESCRIBE_TOOLS => DescribeToolsQuery::try_from(&arguments)
                     .map(|q| {
                         commands.entity(entity).insert(q);
                         commands.queue(AttachCatalog { entity, config });
@@ -233,10 +237,13 @@ fn route_request(
                     .err(),
                 qualified if crate::Gateway::split_qualified_name(qualified).is_some() => {
                     if let Some(gateway) = config.gateway.clone() {
+                        let call =
+                            move || ExternalToolOutput::try_from((&gateway, name, arguments));
                         commands.entity(entity).insert(executor.spawn(async move {
-                            tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
+                            tokio::task::spawn_blocking(call)
                                 .await
                                 .map_err(|error| error.to_string())?
+                                .map(|output| output.0)
                                 .map_err(|error| error.to_string())
                         }));
                         None
@@ -324,9 +331,9 @@ fn start_list_tools_compact(
     let external_only = configs.single().is_ok_and(|cfg| cfg.external_only);
     for (entity, request) in &requests {
         let tools = if external_only {
-            crate::disclosure::DisclosureCatalog(&[]).meta_tools()
+            MetaTools::from(DisclosureCatalog(&[])).0
         } else {
-            crate::disclosure::DisclosureCatalog(&request.0).compact_tools()
+            CompactTools::from(DisclosureCatalog(&request.0)).0
         };
         commands
             .entity(entity)
@@ -366,17 +373,20 @@ fn start_list_tools_full(
                     let mut definitions = if external_only {
                         Vec::new()
                     } else {
-                        let mut merged = AgentBridge(profile)
-                            .merge_live_commands(definitions)
-                            .await?;
+                        let mut merged = MergedLiveCommands {
+                            profile,
+                            definitions,
+                        }
+                        .await?;
                         merged.retain(|definition| definition.group != "meta");
                         merged
                     };
                     if let Some(gateway) = gateway {
-                        let external =
-                            tokio::task::spawn_blocking(move || gateway.list_tools(None))
-                                .await
-                                .unwrap_or_default();
+                        let external = tokio::task::spawn_blocking(move || {
+                            ExternalListOutcome::from((&gateway, None))
+                        })
+                        .await
+                        .unwrap_or_default();
                         definitions.extend(Vec::from(ExternalCatalog(&external)));
                     }
                     Ok(json!({ "tools": definitions }))
@@ -405,8 +415,12 @@ fn start_tool_commands(
             Ok(command) => {
                 request.insert(
                     executor.spawn(
-                        AgentBridge(execution_context.profile.clone())
-                            .command(command, anchor.map(|anchor| anchor.0)),
+                        BridgeCommand {
+                            profile: execution_context.profile.clone(),
+                            request: command,
+                            anchor: anchor.map(|anchor| anchor.0),
+                        }
+                        .into_future(),
                     ),
                 );
             }
@@ -431,7 +445,13 @@ fn start_tool_queries(
         match result.0.clone() {
             Ok(query) => {
                 request.insert(
-                    executor.spawn(AgentBridge(execution_context.profile.clone()).query(query)),
+                    executor.spawn(
+                        BridgeQuery {
+                            profile: execution_context.profile.clone(),
+                            query,
+                        }
+                        .into_future(),
+                    ),
                 );
             }
             Err(message) => {

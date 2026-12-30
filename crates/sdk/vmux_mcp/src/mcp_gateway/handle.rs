@@ -1,5 +1,6 @@
 use crossbeam_channel::{Sender, bounded, unbounded};
 use serde_json::Value;
+use vmux_ecs::TokioRuntime;
 
 use super::{ExternalListOutcome, Gateway, McpGatewayError};
 
@@ -22,19 +23,21 @@ enum GatewayCommand {
 #[derive(Clone)]
 pub struct GatewayHandle {
     sender: Sender<GatewayCommand>,
-    _runtime: vmux_ecs::TokioRuntime,
+    _runtime: TokioRuntime,
 }
 
-impl GatewayHandle {
-    #[cfg(test)]
-    pub fn spawn(gateway: Gateway) -> Self {
-        Self::spawn_with_runtime(gateway, vmux_ecs::TokioRuntime::new())
+#[cfg(test)]
+impl From<Gateway> for GatewayHandle {
+    fn from(gateway: Gateway) -> Self {
+        Self::from((gateway, TokioRuntime::new()))
     }
+}
 
-    pub fn spawn_with_runtime(mut gateway: Gateway, runtime: vmux_ecs::TokioRuntime) -> Self {
+impl From<(Gateway, TokioRuntime)> for GatewayHandle {
+    fn from((mut gateway, runtime): (Gateway, TokioRuntime)) -> Self {
         let (sender, receiver) = unbounded::<GatewayCommand>();
         let handle = runtime.handle.clone();
-        gateway.attach_runtime(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
+        gateway.attach_runtime(TokioRuntime::from_handle(handle.clone()));
         handle.spawn_blocking(move || {
             while let Ok(command) = receiver.recv() {
                 match command {
@@ -62,10 +65,12 @@ impl GatewayHandle {
             _runtime: runtime,
         }
     }
+}
 
-    pub fn list_tools(&self, server_filter: Option<String>) -> ExternalListOutcome {
+impl From<(&GatewayHandle, Option<String>)> for ExternalListOutcome {
+    fn from((handle, server_filter): (&GatewayHandle, Option<String>)) -> Self {
         let (reply, rx) = bounded(1);
-        if self
+        if handle
             .sender
             .send(GatewayCommand::List {
                 server_filter,
@@ -73,25 +78,9 @@ impl GatewayHandle {
             })
             .is_err()
         {
-            return ExternalListOutcome::default();
+            return Self::default();
         }
         rx.recv().unwrap_or_default()
-    }
-
-    pub fn call_tool(
-        &self,
-        qualified_name: String,
-        arguments: Value,
-    ) -> Result<Value, McpGatewayError> {
-        let (reply, rx) = bounded(1);
-        self.sender
-            .send(GatewayCommand::Call {
-                qualified_name,
-                arguments,
-                reply,
-            })
-            .map_err(|_| McpGatewayError::Stopped)?;
-        rx.recv().map_err(|_| McpGatewayError::Closed)?
     }
 }
 
@@ -106,5 +95,27 @@ impl From<(&GatewayHandle, Vec<String>)> for ExternalListOutcome {
             return Self::default();
         }
         rx.recv().unwrap_or_default()
+    }
+}
+
+pub(crate) struct ExternalToolOutput(pub(crate) Value);
+
+impl TryFrom<(&GatewayHandle, String, Value)> for ExternalToolOutput {
+    type Error = McpGatewayError;
+
+    fn try_from(
+        (handle, qualified_name, arguments): (&GatewayHandle, String, Value),
+    ) -> Result<Self, Self::Error> {
+        let (reply, rx) = bounded(1);
+        handle
+            .sender
+            .send(GatewayCommand::Call {
+                qualified_name,
+                arguments,
+                reply,
+            })
+            .map_err(|_| McpGatewayError::Stopped)?;
+        let value = rx.recv().map_err(|_| McpGatewayError::Closed)??;
+        Ok(Self(value))
     }
 }

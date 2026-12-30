@@ -15,7 +15,7 @@ use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_tool::io::LocalFs;
 use vmux_tool::storage::LegacyToolsMigration;
 
-use crate::mcp_config::ResolvedServer;
+use crate::mcp_config::{ResolvedServer, ResolvedWorkspaceRoot};
 
 pub(crate) const MAX_EVENT_BYTES: usize = 2 * 1024 * 1024;
 
@@ -389,7 +389,10 @@ impl McpConfigLoader {
         LegacyToolsMigration(&self.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
-        let workspace = self.cwd.as_deref().and_then(crate::WorkspaceRoot::resolve);
+        let workspace = self
+            .cwd
+            .as_deref()
+            .and_then(|cwd| ResolvedWorkspaceRoot::from(cwd).0);
         let mut input = crate::LayerInput::default();
         if let Ok(text) = LocalFs(&self.config_dir.join("mcp.ron")).read_to_string() {
             input.global = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
@@ -427,7 +430,7 @@ impl McpConfigLoader {
         } else {
             None
         };
-        Ok((input.resolve(), checkout_root))
+        Ok((Vec::<ResolvedServer>::from(&input), checkout_root))
     }
 
     pub(crate) fn resolve_server(

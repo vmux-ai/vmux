@@ -16,7 +16,10 @@ use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
 
 use super::{LayerKind, MCP_FILE_LIMIT, ResolvedServers, Stage};
-use crate::mcp_config::{ConfigFile, LayerInput, TrustStore, WorkspaceRoot};
+use crate::mcp_config::{
+    ConfigFile, LayerInput, ManagedServers, ResolvedServer, ResolvedWorkspaceRoot, TrustStore,
+    WorkspaceRoot,
+};
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 
 pub(super) struct ResolvePlugin;
@@ -101,7 +104,9 @@ fn submit_workspace_root(
                         .err()
                         .map(|error| error.to_string());
                     Ok((
-                        job.cwd.as_deref().and_then(WorkspaceRoot::resolve),
+                        job.cwd
+                            .as_deref()
+                            .and_then(|cwd| ResolvedWorkspaceRoot::from(cwd).0),
                         diagnostic,
                     ))
                 };
@@ -354,14 +359,15 @@ fn collect(
                 .iter()
                 .map(|(key, value)| (key.as_str(), value.as_str()))
                 .collect();
-            input.resolve_managed(agent_id, |variable| {
+            let resolved = ManagedServers::from((&input, agent_id.as_str(), |variable: &str| {
                 env_map
                     .get(variable)
                     .map(|value| (*value).to_string())
                     .or_else(|| env.vars.get(variable).cloned())
-            })
+            }));
+            (resolved.servers, resolved.managed)
         } else {
-            (input.resolve(), Vec::new())
+            (Vec::<ResolvedServer>::from(&input), Vec::new())
         };
         commands
             .entity(entity)

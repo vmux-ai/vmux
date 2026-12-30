@@ -49,8 +49,8 @@ pub fn Page() -> Element {
     let connector_state = connectors();
     let route = if state.view.route.is_empty() {
         try_consume_context::<PageMetadata>()
-            .and_then(|metadata| ToolRoute::parse(&metadata.url))
-            .map(|parsed| parsed.id().to_string())
+            .and_then(|metadata| ToolRoute::try_from(metadata.url.as_str()).ok())
+            .map(|parsed| parsed.as_ref().to_string())
             .unwrap_or_else(|| "acp".to_string())
     } else {
         state.view.route.clone()
@@ -450,19 +450,21 @@ mod tests {
     #[test]
     fn tool_routes_are_data_driven() {
         assert_eq!(
-            ToolRoute::parse("vmux://tools/").unwrap_or_default().id(),
+            ToolRoute::try_from("vmux://tools/")
+                .unwrap_or_default()
+                .as_ref(),
             "acp"
         );
         assert_eq!(
-            ToolRoute::parse("vmux://tools/acp")
+            ToolRoute::try_from("vmux://tools/acp")
                 .unwrap_or_default()
-                .id(),
+                .as_ref(),
             "acp"
         );
         assert_eq!(
-            ToolRoute::parse("vmux://tools/lsp/")
+            ToolRoute::try_from("vmux://tools/lsp/")
                 .unwrap_or_default()
-                .id(),
+                .as_ref(),
             "lsp"
         );
     }

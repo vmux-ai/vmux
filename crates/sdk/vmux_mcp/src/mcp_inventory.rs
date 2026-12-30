@@ -297,75 +297,79 @@ fn publish(
         }
         let _ = manifests.get(parent.parent());
         let layer = LayerInput {
-            global: global.map(|config| config.0.clone()).unwrap_or_default(),
+            global: global.map(|c| c.0.clone()).unwrap_or_default(),
             ..Default::default()
         };
-        let managed_servers: BTreeMap<String, ResolvedServer> = layer
-            .resolve()
-            .into_iter()
-            .map(|server| (server.id.clone(), server))
-            .collect();
-        let mut names: BTreeSet<String> = definitions
-            .iter()
-            .filter(|(_, _, _, owner)| owner.parent() == entity)
-            .map(|(id, _, _, _)| id.0.clone())
-            .collect();
-        names.extend(managed_servers.keys().cloned());
+        let mut managed_servers = BTreeMap::new();
+        for server in Vec::<ResolvedServer>::from(&layer) {
+            managed_servers.insert(server.id.clone(), server);
+        }
+        let mut names: BTreeSet<String> = managed_servers.keys().cloned().collect();
+        for (id, _, _, owner) in &definitions {
+            if owner.parent() == entity {
+                names.insert(id.0.clone());
+            }
+        }
         for name in names {
-            let mut external = None;
-            let mut paths = Vec::new();
-            let mut conflict = false;
+            let (mut external, mut paths, mut conflict) = (None, Vec::new(), false);
             for (id, definition, source, owner) in &definitions {
-                if owner.parent() != entity || id.0 != name {
-                    continue;
+                if owner.parent() == entity && id.0 == name {
+                    conflict |= external.is_some_and(|first| first != definition);
+                    external.get_or_insert(definition);
+                    paths.push(source.0.to_string_lossy().into_owned());
                 }
-                conflict |= external.is_some_and(|first| first != definition);
-                external.get_or_insert(definition);
-                paths.push(source.0.to_string_lossy().into_owned());
             }
             let sources_text = paths.join(", ");
-            let (subtitle, detail, status, operations, managed) =
-                if let Some(resolved) = managed_servers.get(&name) {
-                    let status = match (conflict, resolved.enabled) {
-                        (true, _) => Status::Conflict,
-                        (false, true) => Status::Installed,
-                        (false, false) => Status::Available,
+            let (subtitle, detail, status, ops, managed) =
+                if let Some(s) = managed_servers.get(&name) {
+                    let status = if conflict {
+                        Status::Conflict
+                    } else if s.enabled {
+                        Status::Installed
+                    } else {
+                        Status::Available
                     };
+                    let mut detail = format!("{} · {}", s.spec.transport_label(), s.source.label());
+                    let target = s.spec.target_summary();
+                    if !target.is_empty() {
+                        detail.push_str(&format!(" · {target}"));
+                    }
+                    if !s.trusted {
+                        detail.push_str(" · untrusted");
+                    } else if !s.enabled {
+                        detail.push_str(" · disabled");
+                    }
+                    if conflict {
+                        detail.push_str(&format!(" · conflicts in {sources_text}"));
+                    } else if !sources_text.is_empty() {
+                        detail.push_str(&format!(" · also in {sources_text}"));
+                    }
                     (
-                        Some(resolved.summary()),
-                        resolved.detail(&sources_text, conflict),
+                        Some(String::from(s)),
+                        detail,
                         status,
                         vec![OperationKind::Forget],
                         true,
                     )
                 } else if let Some(definition) = external {
                     let transport = format!("{:?}", definition.transport).to_ascii_lowercase();
-                    let detail = if conflict {
-                        format!("Conflicting definitions in {sources_text}")
+                    let (detail, status) = if conflict {
+                        (
+                            format!("Conflicting definitions in {sources_text}"),
+                            Status::Conflict,
+                        )
                     } else {
-                        format!("{transport} · configured in {sources_text}")
-                    };
-                    let status = if conflict {
-                        Status::Conflict
-                    } else {
-                        Status::Installed
+                        (
+                            format!("{transport} · configured in {sources_text}"),
+                            Status::Installed,
+                        )
                     };
                     (None, detail, status, Vec::new(), false)
                 } else {
                     continue;
                 };
-            let mut item = commands.spawn((
-                ObservedTool::new(
-                    name.clone(),
-                    name,
-                    subtitle,
-                    None,
-                    detail,
-                    status,
-                    operations,
-                ),
-                ChildOf(entity),
-            ));
+            let tool = ObservedTool::new(name.clone(), name, subtitle, None, detail, status, ops);
+            let mut item = commands.spawn((tool, ChildOf(entity)));
             if managed {
                 item.insert(vmux_tool::observation::Managed);
             }
