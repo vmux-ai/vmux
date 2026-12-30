@@ -238,6 +238,8 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     fixture.app.world_mut().entity_mut(server).insert(transport);
     fixture.app.update();
     let calls: Vec<(String, serde_json::Value)> = captured
+        .lock()
+        .unwrap()
         .try_iter()
         .map(|frame| {
             (

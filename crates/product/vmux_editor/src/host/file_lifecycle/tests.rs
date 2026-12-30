@@ -2,12 +2,12 @@ use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, TaskPoolPlugin};
 use bevy_ecs::component::StorageType;
 use bevy_time::TimePlugin;
-use crossbeam_channel::unbounded;
 use url::Url;
 use vmux_api::editor::WordWrap;
 use vmux_cef::prelude::Browsers;
@@ -172,7 +172,7 @@ fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
         .single(app.world())
         .unwrap()
         .clone();
-    let (outgoing, reply) = unbounded();
+    let (outgoing, reply) = mpsc::sync_channel(64);
     sender
         .apply_edits
         .send(ApplyEditInput {

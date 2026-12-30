@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_ecs::system::SystemState;
 use lsp_types::ServerCapabilities;
@@ -13,8 +13,8 @@ mod requests;
 
 #[derive(Clone, Debug)]
 pub(super) struct Probe {
-    outgoing_tx: crossbeam_channel::Sender<Value>,
-    outgoing_rx: crossbeam_channel::Receiver<Value>,
+    outgoing_tx: mpsc::SyncSender<Value>,
+    outgoing_rx: Arc<Mutex<mpsc::Receiver<Value>>>,
     pub(super) pending: PendingReplies,
     canceled: Arc<Mutex<Vec<i64>>>,
     calls: Arc<Mutex<Vec<(String, Value)>>>,
@@ -31,10 +31,10 @@ impl Default for Probe {
 
 impl Probe {
     pub(super) fn with_capabilities(capabilities: ServerCapabilities) -> Self {
-        let (outgoing_tx, outgoing_rx) = crossbeam_channel::unbounded();
+        let (outgoing_tx, outgoing_rx) = mpsc::sync_channel(256);
         Self {
             outgoing_tx,
-            outgoing_rx,
+            outgoing_rx: Arc::new(Mutex::new(outgoing_rx)),
             pending: Arc::new(Mutex::new(HashMap::new())),
             canceled: Arc::new(Mutex::new(Vec::new())),
             calls: Arc::new(Mutex::new(Vec::new())),
@@ -60,7 +60,7 @@ impl Probe {
     }
 
     fn drain(&self) {
-        while let Ok(frame) = self.outgoing_rx.try_recv() {
+        while let Ok(frame) = self.outgoing_rx.lock().unwrap().try_recv() {
             let method = frame
                 .get("method")
                 .and_then(Value::as_str)

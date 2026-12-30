@@ -450,9 +450,8 @@ fn multiline_range_underlines_first_line_to_eol() {
 fn drain_empties_outbox() {
     let mut app = App::new();
     let (outbox, inbox) = LspDiagnosticsSender::channel();
-    let probe = inbox.0.clone();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
-    app.world_mut().spawn(inbox);
+    let entity = app.world_mut().spawn(inbox).id();
     outbox.send(PathDiagnostics {
         path: PathBuf::from("/x.rs"),
         diagnostics: vec![],
@@ -461,10 +460,17 @@ fn drain_empties_outbox() {
         transport: None,
     });
     app.add_systems(Update, |inbox: Single<&LspDiagnosticsInbox>| {
-        inbox.0.try_iter().for_each(drop);
+        let _ = inbox.0.drain();
     });
     app.update();
-    assert!(probe.is_empty());
+    assert!(
+        app.world()
+            .get::<LspDiagnosticsInbox>(entity)
+            .unwrap()
+            .0
+            .drain()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -491,9 +497,9 @@ fn diagnostics_map_through_editor() {
     ))
     .insert_non_send(Browsers::default());
     app.world_mut().spawn(inbox);
-    let (_, lint_rx) = crossbeam_channel::unbounded();
+    let (_, lint_rx) = ChannelSender::unbounded();
     app.world_mut()
-        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
+        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx.0));
     let root = app
         .world_mut()
         .spawn((WorkspaceRoot, vmux_ecs::Cwd("/tmp".into())))
@@ -577,7 +583,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     let path = tmp.write_file("sample.py", "import os\n").unwrap();
     let mut app = App::new();
     let (_outbox, inbox) = LspDiagnosticsSender::channel();
-    let (lint_tx, lint_rx) = crossbeam_channel::unbounded();
+    let (lint_tx, lint_rx) = ChannelSender::unbounded();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_test::TestCorePlugins,
@@ -587,7 +593,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
     .insert_non_send(Browsers::default());
     app.world_mut().spawn(inbox);
     app.world_mut()
-        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
+        .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx.0));
     let view = app.world_mut().spawn(FileView { path: path.clone() }).id();
 
     let (wake, wakes) = vmux_test::JobWake::channel(4);

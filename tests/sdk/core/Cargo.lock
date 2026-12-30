@@ -2616,7 +2616,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_math",
  "bevy_reflect",
- "crossbeam-channel",
  "lsp-types",
  "rkyv",
  "serde",
@@ -3328,7 +3327,6 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
- "crossbeam-channel",
  "lsp-types",
  "serde",
  "serde_json",

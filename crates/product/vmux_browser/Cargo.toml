@@ -56,7 +56,7 @@ bevy_transform = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 vmux_cef = { workspace = true, optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { workspace = true, features = ["png"], optional = true }
 rkyv = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 serde = { workspace = true }

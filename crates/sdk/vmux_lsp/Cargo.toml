@@ -28,7 +28,6 @@ runtime = [
 [dependencies]
 bevy_app.workspace = true
 bevy_ecs.workspace = true
-crossbeam-channel.workspace = true
 lsp-types = "0.97"
 serde.workspace = true
 serde_json.workspace = true

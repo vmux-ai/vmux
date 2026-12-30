@@ -1,3 +1,4 @@
+use std::sync::{PoisonError, mpsc};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -186,10 +187,16 @@ fn cancel(
 
 fn collect(mut requests: Query<(Entity, &mut PendingCall)>, mut commands: Commands) {
     for (entity, mut request) in &mut requests {
-        let response = match request.wire.receiver.try_recv() {
+        let response = match request
+            .wire
+            .receiver
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_recv()
+        {
             Ok(response) => response,
-            Err(crossbeam_channel::TryRecvError::Empty) => continue,
-            Err(crossbeam_channel::TryRecvError::Disconnected) => {
+            Err(mpsc::TryRecvError::Empty) => continue,
+            Err(mpsc::TryRecvError::Disconnected) => {
                 if !request.cancel.finished {
                     let _ =
                         CancelledWireRequest::from((&*request.cancel.transport, request.cancel.id));

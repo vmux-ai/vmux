@@ -40,7 +40,7 @@ bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
-image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+image = { workspace = true, features = ["png"], optional = true }
 rkyv.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, optional = true }

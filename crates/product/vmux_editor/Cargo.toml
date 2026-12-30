@@ -43,7 +43,6 @@ host = [
     "dep:bevy_time",
     "dep:bevy_transform",
     "dep:chardetng",
-    "dep:crossbeam-channel",
     "dep:encoding_rs",
     "dep:image",
     "dep:ron",
@@ -69,7 +68,7 @@ regex.workspace = true
 serde = { workspace = true }
 rkyv = { workspace = true }
 unicode-width = "0.2"
-base64 = { version = "0.22", optional = true }
+base64 = { workspace = true, optional = true }
 bevy_app = { workspace = true }
 vmux_cef = { workspace = true, optional = true }
 bevy_ecs = { workspace = true }
@@ -79,15 +78,14 @@ bevy_tasks = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
 bevy_transform = { workspace = true, optional = true }
 chardetng = { version = "1", optional = true }
-crossbeam-channel = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }
 encoding_rs = { version = "0.8", optional = true }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"], optional = true }
+image = { workspace = true, features = ["png", "jpeg", "gif", "webp"], optional = true }
 ron = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 syntect = { workspace = true, features = ["parsing", "dump-load", "regex-fancy"], optional = true }
 toml = { workspace = true, optional = true }
-tracing = { version = "0.1", optional = true }
+tracing = { workspace = true, optional = true }
 unicode-segmentation = { version = "1", optional = true }
 url = { workspace = true, optional = true }
 vmux_api = { version = "=0.0.35", path = "../../sdk/vmux_api", features = ["product"] }
@@ -112,13 +110,13 @@ vmux_ui = { version = "=0.0.35", path = "../../sdk/vmux_ui", default-features = 
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
 url = { workspace = true }
 vmux_test = { version = "=0.0.35", path = "../../sdk/vmux_test" }
-dioxus-ssr = "=0.7.9"
+dioxus-ssr = { workspace = true }
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 tokio = { workspace = true, features = ["rt", "time"] }
 
