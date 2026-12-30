@@ -72,11 +72,13 @@ impl TermRowRef<'_> {
     pub(crate) fn line(&self, preserve_indexed: bool) -> TermLine {
         let line_idx = self.row_idx as i32 - self.offset;
         let Some(row) = EmulatorRow::from((self.emulator, line_idx)).0 else {
-            return TermLineBuilder::default().finish();
+            return TermLine::from(TermLineBuilder::default());
         };
-        let mut builder = TermLineBuilder::default();
-        for (col_idx, cell) in row.cells.iter().enumerate() {
-            builder.push(TermLineCell {
+        let builder: TermLineBuilder = row
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(col_idx, cell)| TermLineCell {
                 col_idx,
                 ch: cell.ch,
                 fg: TermColor::from(CellColor(cell.fg, preserve_indexed)),
@@ -87,9 +89,9 @@ impl TermRowRef<'_> {
                     .map(|color| TermColor::from(CellColor(color, preserve_indexed))),
                 wide_spacer: (cell.flags & CellFlags::WIDE_CHAR_SPACER) != CellFlags::EMPTY,
                 hyperlink: cell.hyperlink.as_deref(),
-            });
-        }
-        builder.finish()
+            })
+            .collect();
+        TermLine::from(builder)
     }
 }
 

@@ -56,9 +56,9 @@ impl From<TermCellFlags> for u16 {
 
 struct HyperlinkUri<'a>(&'a str);
 
-impl HyperlinkUri<'_> {
-    fn is_allowed(&self) -> bool {
-        let trimmed = self.0.trim();
+impl From<HyperlinkUri<'_>> for bool {
+    fn from(uri: HyperlinkUri<'_>) -> Self {
+        let trimmed = uri.0.trim();
         if trimmed.is_empty() || trimmed.len() > 4096 {
             return false;
         }
@@ -98,72 +98,78 @@ pub(crate) struct TermLineBuilder {
     span_grid_cols: u16,
 }
 
-impl TermLineBuilder {
-    pub(crate) fn push(&mut self, cell: TermLineCell<'_>) {
-        if let Some(uri) = cell.hyperlink
-            && HyperlinkUri(uri).is_allowed()
-        {
-            let col = cell.col_idx as u16;
-            if let Some(last) = self.links.last_mut()
-                && last.url == uri
-                && last.end_col.saturating_add(1) == col
+impl<'a> FromIterator<TermLineCell<'a>> for TermLineBuilder {
+    fn from_iter<T: IntoIterator<Item = TermLineCell<'a>>>(iter: T) -> Self {
+        let mut builder = Self::default();
+        for cell in iter {
+            if let Some(uri) = cell.hyperlink
+                && bool::from(HyperlinkUri(uri))
             {
-                last.end_col = col;
-            } else {
-                self.links.push(LinkRange {
-                    start_col: col,
-                    end_col: col,
-                    url: uri.to_string(),
-                });
+                let col = cell.col_idx as u16;
+                if let Some(last) = builder.links.last_mut()
+                    && last.url == uri
+                    && last.end_col.saturating_add(1) == col
+                {
+                    last.end_col = col;
+                } else {
+                    builder.links.push(LinkRange {
+                        start_col: col,
+                        end_col: col,
+                        url: uri.to_string(),
+                    });
+                }
             }
-        }
-        if cell.wide_spacer {
-            self.span_grid_cols += 1;
-            return;
-        }
-        if cell.fg != self.cur_fg
-            || cell.bg != self.cur_bg
-            || cell.flags != self.cur_flags
-            || cell.underline_color != self.cur_ul
-        {
-            if !self.text.is_empty() {
-                self.spans.push(TermSpan {
-                    text: mem::take(&mut self.text),
-                    fg: mem::replace(&mut self.cur_fg, cell.fg),
-                    bg: mem::replace(&mut self.cur_bg, cell.bg),
-                    flags: mem::replace(&mut self.cur_flags, cell.flags),
-                    col: self.span_col_start,
-                    grid_cols: self.span_grid_cols,
-                    underline_color: mem::replace(&mut self.cur_ul, cell.underline_color),
-                });
-                self.span_col_start = cell.col_idx as u16;
-                self.span_grid_cols = 0;
-            } else {
-                self.cur_fg = cell.fg;
-                self.cur_bg = cell.bg;
-                self.cur_flags = cell.flags;
-                self.cur_ul = cell.underline_color;
+            if cell.wide_spacer {
+                builder.span_grid_cols += 1;
+                continue;
             }
+            if cell.fg != builder.cur_fg
+                || cell.bg != builder.cur_bg
+                || cell.flags != builder.cur_flags
+                || cell.underline_color != builder.cur_ul
+            {
+                if !builder.text.is_empty() {
+                    builder.spans.push(TermSpan {
+                        text: mem::take(&mut builder.text),
+                        fg: mem::replace(&mut builder.cur_fg, cell.fg),
+                        bg: mem::replace(&mut builder.cur_bg, cell.bg),
+                        flags: mem::replace(&mut builder.cur_flags, cell.flags),
+                        col: builder.span_col_start,
+                        grid_cols: builder.span_grid_cols,
+                        underline_color: mem::replace(&mut builder.cur_ul, cell.underline_color),
+                    });
+                    builder.span_col_start = cell.col_idx as u16;
+                    builder.span_grid_cols = 0;
+                } else {
+                    builder.cur_fg = cell.fg;
+                    builder.cur_bg = cell.bg;
+                    builder.cur_flags = cell.flags;
+                    builder.cur_ul = cell.underline_color;
+                }
+            }
+            builder.text.push(cell.ch);
+            builder.span_grid_cols += 1;
         }
-        self.text.push(cell.ch);
-        self.span_grid_cols += 1;
+        builder
     }
+}
 
-    pub(crate) fn finish(mut self) -> TermLine {
-        if !self.text.is_empty() {
-            self.spans.push(TermSpan {
-                text: self.text,
-                fg: self.cur_fg,
-                bg: self.cur_bg,
-                flags: self.cur_flags,
-                col: self.span_col_start,
-                grid_cols: self.span_grid_cols,
-                underline_color: self.cur_ul,
+impl From<TermLineBuilder> for TermLine {
+    fn from(mut builder: TermLineBuilder) -> Self {
+        if !builder.text.is_empty() {
+            builder.spans.push(TermSpan {
+                text: builder.text,
+                fg: builder.cur_fg,
+                bg: builder.cur_bg,
+                flags: builder.cur_flags,
+                col: builder.span_col_start,
+                grid_cols: builder.span_grid_cols,
+                underline_color: builder.cur_ul,
             });
         }
-        TermLine {
-            spans: self.spans,
-            links: self.links,
+        Self {
+            spans: builder.spans,
+            links: builder.links,
         }
     }
 }

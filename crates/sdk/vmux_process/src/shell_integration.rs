@@ -42,16 +42,28 @@ pub(crate) enum Shell {
     Nu,
 }
 
+impl TryFrom<&str> for Shell {
+    type Error = ();
+
+    fn try_from(command: &str) -> Result<Self, Self::Error> {
+        let base = Path::new(command)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(())?;
+        match base {
+            "bash" => Ok(Self::Bash),
+            "zsh" => Ok(Self::Zsh),
+            "fish" => Ok(Self::Fish),
+            "nu" | "nushell" => Ok(Self::Nu),
+            _ => Err(()),
+        }
+    }
+}
+
+#[cfg(test)]
 impl Shell {
     pub(crate) fn detect(command: &str) -> Option<Self> {
-        let base = Path::new(command).file_name()?.to_str()?;
-        match base {
-            "bash" => Some(Self::Bash),
-            "zsh" => Some(Self::Zsh),
-            "fish" => Some(Self::Fish),
-            "nu" | "nushell" => Some(Self::Nu),
-            _ => None,
-        }
+        Self::try_from(command).ok()
     }
 }
 
@@ -67,7 +79,7 @@ impl ShellIntegration<'_> {
         if args.iter().any(|argument| argument == "-c") {
             return;
         }
-        let Some(shell) = Shell::detect(command) else {
+        let Ok(shell) = Shell::try_from(command) else {
             return;
         };
         let _ = CreatedDirectory::try_from(self.0);
@@ -217,7 +229,7 @@ impl ShellDirectory<'_> {
                 "directory path contains control characters".to_string(),
             ));
         }
-        match Shell::detect(self.0) {
+        match Shell::try_from(self.0).ok() {
             Some(Shell::Nu) => {
                 let path = path.replace('\\', "\\\\").replace('"', "\\\"");
                 Ok(format!("cd \"{path}\"\r"))

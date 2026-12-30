@@ -3,8 +3,6 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process;
 #[cfg(unix)]
-use std::sync::Arc;
-#[cfg(unix)]
 use std::time::Instant;
 
 #[cfg(unix)]
@@ -188,12 +186,19 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
         "ready-shell",
         &format!("printf '%s\n' '{ENV_BEGIN}' 'VMUX_CAPTURE_FIXTURE=retained' '{ENV_END}'"),
     );
-    let cache = Arc::new(EnvironmentCache::native());
-    let captured = cache.clone();
+    let cache: &'static EnvironmentCache = Box::leak(Box::new(EnvironmentCache {
+        values: OnceLock::new(),
+        capture: Mutex::new(()),
+        allow_isolation: false,
+    }));
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::BlockingRuntime::default();
     let mut task = runtime
-        .spawn_process_with_cancel(None, move |cancel| captured.get(&shell, &cancel).to_vec())
+        .spawn_process_with_cancel(None, move |cancel| {
+            LoginShellEnvironment::from((cache, shell.as_str(), &cancel))
+                .entries
+                .to_vec()
+        })
         .unwrap();
     let pid = blocked.process();
     task.cancel();
@@ -221,17 +226,21 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     );
     let expected = [("VMUX_CAPTURE_FIXTURE".to_string(), "retained".to_string())];
     assert_eq!(
-        cache.get(
+        LoginShellEnvironment::from((
+            cache,
             successful.paths().shell.to_str().unwrap(),
             &CancelToken::none(),
-        ),
+        ))
+        .entries,
         expected
     );
     assert_eq!(
-        cache.get(
+        LoginShellEnvironment::from((
+            cache,
             blocked.paths().shell.to_str().unwrap(),
             &CancelToken::none(),
-        ),
+        ))
+        .entries,
         expected,
         "a successful snapshot stays cached"
     );
@@ -270,9 +279,11 @@ fn pty_capture_retains_sparse_environment_output_until_stream_completion() {
 
 #[test]
 fn parse_env_splits_on_first_equals() {
-    let out = b"PATH=/usr/bin:/bin\nKEY=a=b=c\nEMPTY=\nnovalue\n=novalue\n";
+    let raw = format!(
+        "{ENV_BEGIN}\nPATH=/usr/bin:/bin\nKEY=a=b=c\nEMPTY=\nnovalue\n=novalue\n{ENV_END}\n"
+    );
     assert_eq!(
-        LoginShellEnvironment::parse(out),
+        Vec::from(CapturedEnvironment(raw.as_bytes())),
         vec![
             ("PATH".to_string(), "/usr/bin:/bin".to_string()),
             ("KEY".to_string(), "a=b=c".to_string()),
@@ -284,18 +295,22 @@ fn parse_env_splits_on_first_equals() {
 #[test]
 fn merge_overrides_existing_keys_keeping_order() {
     let mut env = vec![
-        ("VIBE_MCP_SERVERS".to_string(), "[...]".to_string()),
-        ("ANTHROPIC_FOUNDRY_API_KEY".to_string(), "stale".to_string()),
-        ("ANTHROPIC_FOUNDRY_API_KEY".to_string(), "fresh".to_string()),
-        ("PATH".to_string(), "/login/bin".to_string()),
+        ("VMUX_MERGE_FIRST".to_string(), "[...]".to_string()),
+        ("VMUX_MERGE_DUP".to_string(), "stale".to_string()),
+        ("VMUX_MERGE_DUP".to_string(), "fresh".to_string()),
+        ("VMUX_MERGE_LAST".to_string(), "/login/bin".to_string()),
     ];
-    LoginShellEnvironment::dedup(&mut env);
+    LoginShellEnvironment::merge(&mut env, "/bin/sh");
+    let subset: Vec<(String, String)> = env
+        .into_iter()
+        .filter(|(key, _)| key.starts_with("VMUX_MERGE_"))
+        .collect();
     assert_eq!(
-        env,
+        subset,
         vec![
-            ("VIBE_MCP_SERVERS".to_string(), "[...]".to_string()),
-            ("ANTHROPIC_FOUNDRY_API_KEY".to_string(), "fresh".to_string()),
-            ("PATH".to_string(), "/login/bin".to_string()),
+            ("VMUX_MERGE_FIRST".to_string(), "[...]".to_string()),
+            ("VMUX_MERGE_DUP".to_string(), "fresh".to_string()),
+            ("VMUX_MERGE_LAST".to_string(), "/login/bin".to_string()),
         ]
     );
 }
@@ -306,7 +321,7 @@ fn extract_env_ignores_noise_outside_sentinels() {
         "Welcome banner\r\nuser@host prompt $\r\n{ENV_BEGIN}\r\nPATH=/usr/bin:/bin\r\nFOO=bar\r\n{ENV_END}\r\nexit noise\r\n"
     );
     assert_eq!(
-        LoginShellEnvironment::extract(raw.as_bytes()),
+        Vec::from(CapturedEnvironment(raw.as_bytes())),
         vec![
             ("PATH".to_string(), "/usr/bin:/bin".to_string()),
             ("FOO".to_string(), "bar".to_string()),
@@ -318,7 +333,7 @@ fn extract_env_ignores_noise_outside_sentinels() {
 fn extract_env_finds_marker_with_prompt_prefix() {
     let raw = format!("host% {ENV_BEGIN}\nKEY=val\n{ENV_END}\n");
     assert_eq!(
-        LoginShellEnvironment::extract(raw.as_bytes()),
+        Vec::from(CapturedEnvironment(raw.as_bytes())),
         vec![("KEY".to_string(), "val".to_string())]
     );
 }
@@ -326,7 +341,7 @@ fn extract_env_finds_marker_with_prompt_prefix() {
 #[test]
 fn extract_env_without_markers_is_empty() {
     let raw = b"PATH=/usr/bin\nFOO=bar\n";
-    assert!(LoginShellEnvironment::extract(raw).is_empty());
+    assert!(Vec::from(CapturedEnvironment(raw)).is_empty());
 }
 
 #[cfg(unix)]
@@ -336,7 +351,12 @@ fn pty_capture_reads_env_from_login_shell() {
         .into_iter()
         .find(|path| Path::new(path).exists())
         .expect("a POSIX login shell should exist on unix");
-    let env = LoginShellEnvironment::capture(shell);
+    let cache: &'static EnvironmentCache = Box::leak(Box::new(EnvironmentCache {
+        values: OnceLock::new(),
+        capture: Mutex::new(()),
+        allow_isolation: true,
+    }));
+    let env = LoginShellEnvironment::from((cache, shell, &CancelToken::none())).entries;
     assert!(
         env.iter().any(|(key, _)| key == "PATH"),
         "expected PATH in env captured from {shell}, got {} vars",
@@ -350,14 +370,14 @@ fn profile_credentials_cannot_escape_through_explicit_agent_environment() {
     let first_home = directory.path().join("profiles/first/home");
     let second_home = directory.path().join("profiles/second/home");
     for home in [&first_home, &second_home] {
-        let environment = LoginShellEnvironment::isolated(
+        let environment = Vec::from(IsolatedEnvironment(
             home,
-            [
+            vec![
                 ("VIBE_HOME".into(), "/personal/vibe".into()),
                 ("VIBE_TEST_DISABLE_KEYRING".into(), "0".into()),
                 ("PATH".into(), "/usr/bin:/bin".into()),
             ],
-        );
+        ));
         let mut command = Command::new("/usr/bin/printenv");
         command
             .env_clear()
@@ -370,7 +390,7 @@ fn profile_credentials_cannot_escape_through_explicit_agent_environment() {
             .env("VIBE_HOME", "/personal/vibe")
             .env("VIBE_TEST_DISABLE_KEYRING", "0")
             .env("BROWSER", "scoped-browser-command");
-        LoginShellEnvironment::protect_configuration(&mut command, &environment);
+        let _ = usize::from(IsolatedCommand(&mut command, environment.as_slice()));
         let result = command.output().unwrap();
         assert!(result.status.success());
         let output = String::from_utf8(result.stdout).unwrap();
@@ -388,9 +408,9 @@ fn profile_credentials_cannot_escape_through_explicit_agent_environment() {
 #[test]
 fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credentials() {
     let fixture = Path::new("/fixture/home");
-    let environment = LoginShellEnvironment::isolated(
+    let environment = Vec::from(IsolatedEnvironment(
         fixture,
-        [
+        vec![
             ("HOME".into(), "/real/home".into()),
             ("XDG_CONFIG_HOME".into(), "/real/config".into()),
             ("CARGO_HOME".into(), "/real/cargo".into()),
@@ -402,7 +422,7 @@ fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credent
                 "must-not-be-inherited".into(),
             ),
         ],
-    );
+    ));
     let mut command = Command::new("/usr/bin/printenv");
     command.env_clear().envs(environment.clone());
     let output = command.output().unwrap();
@@ -420,7 +440,7 @@ fn isolated_agent_environment_replaces_dotfile_paths_and_omits_unrelated_credent
     let mut pty = CommandBuilder::new("/usr/bin/printenv");
     pty.cwd(env::temp_dir());
     pty.env("AWS_SECRET_ACCESS_KEY", "must-not-be-inherited");
-    LoginShellEnvironment::isolate_pty(&mut pty, &environment);
+    let _ = usize::from(IsolatedPty(&mut pty, environment.as_slice()));
     let pair = NativePtySystem::default()
         .openpty(PtySize::default())
         .unwrap();
@@ -445,7 +465,7 @@ fn isolated_installation_can_use_the_installed_toolchain_without_host_cargo_conf
     let toolchain = output.split_whitespace().next().unwrap();
     let home = env::temp_dir().join(format!("vmux-rustup-fixture-{}", process::id()));
     fs::create_dir_all(&home).unwrap();
-    let environment = LoginShellEnvironment::isolated(&home, env::vars());
+    let environment = Vec::from(IsolatedEnvironment(&home, env::vars().collect()));
     let output = Command::new("rustup")
         .args(["run", toolchain, "rustc", "--version"])
         .current_dir(&home)

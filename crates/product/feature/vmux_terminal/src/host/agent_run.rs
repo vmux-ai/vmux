@@ -1,5 +1,6 @@
 use std::path::Path;
 
+#[cfg(test)]
 use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -61,6 +62,93 @@ impl Plugin for AgentRunPlugin {
 
 pub(super) struct AgentRunShell<'a>(pub(super) &'a str);
 
+impl From<(ProcessId, &str, &str, Option<&str>, bool)> for TerminalReinputRequest {
+    fn from(
+        (process_id, shell, command, token, set_pager): (ProcessId, &str, &str, Option<&str>, bool),
+    ) -> Self {
+        let line = match token {
+            None => command.to_string(),
+            Some(token) => {
+                let base = Path::new(shell)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(shell);
+                let pager = if !set_pager {
+                    ""
+                } else {
+                    match base {
+                        "nu" | "nushell" => {
+                            "$env.GIT_PAGER = \"cat\"; $env.PAGER = \"cat\"; $env.LESS = \"FRX\"; "
+                        }
+                        "fish" => "set -gx GIT_PAGER cat; set -gx PAGER cat; set -gx LESS FRX; ",
+                        _ => "export GIT_PAGER=cat PAGER=cat LESS=FRX; ",
+                    }
+                };
+                let osc = RUN_OSC;
+                let trimmed = command.trim_end_matches([' ', '\t']);
+                let last_line = trimmed.rsplit('\n').next().unwrap_or(trimmed);
+                let sep = if last_line.contains('#') || trimmed.contains('\n') {
+                    "\n"
+                } else if trimmed.is_empty() || trimmed.ends_with(';') || trimmed.ends_with('&') {
+                    " "
+                } else {
+                    "; "
+                };
+                match base {
+                    "nu" | "nushell" => format!(
+                        "{pager}$env.LAST_EXIT_CODE = 0; let __vmux_status = try {{ {trimmed}{sep}$env.LAST_EXIT_CODE }} catch {{|error| $error.exit_code? | default 1 }}; print -rn $\"\\u{{1b}}]{osc};{token};($__vmux_status)\\u{{7}}\""
+                    ),
+                    "fish" => format!(
+                        "{pager}{trimmed}{sep}set __vmux_status $status; printf '\\033]{osc};{token};%s\\007' $__vmux_status"
+                    ),
+                    _ => format!(
+                        "{pager}{trimmed}{sep}__vmux_status=\"$?\"; printf '\\033]{osc};{token};%s\\007' \"$__vmux_status\""
+                    ),
+                }
+            }
+        };
+        let mut data = line.into_bytes();
+        data.push(b'\r');
+        Self { process_id, data }
+    }
+}
+
+impl From<(ProcessId, &TerminalLaunch, &str, Option<&str>, bool)> for TerminalReinputRequest {
+    fn from(
+        (process_id, launch, command, token, set_pager): (
+            ProcessId,
+            &TerminalLaunch,
+            &str,
+            Option<&str>,
+            bool,
+        ),
+    ) -> Self {
+        Self::from((
+            process_id,
+            launch.command.as_str(),
+            command,
+            token,
+            set_pager,
+        ))
+    }
+}
+
+impl TryFrom<AgentRunShell<'_>> for () {
+    type Error = String;
+
+    fn try_from(shell: AgentRunShell<'_>) -> Result<Self, Self::Error> {
+        if vmux_path::Executable::find(shell.0).is_some() {
+            Ok(())
+        } else {
+            Err(format!(
+                "terminal shell not found or not executable: {}",
+                shell.0
+            ))
+        }
+    }
+}
+
+#[cfg(test)]
 impl AgentRunShell<'_> {
     pub(super) fn command_with_marker(
         &self,
@@ -68,42 +156,9 @@ impl AgentRunShell<'_> {
         token: &str,
         set_pager: bool,
     ) -> String {
-        let base = Path::new(self.0)
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(self.0);
-        let pager = if !set_pager {
-            ""
-        } else {
-            match base {
-                "nu" | "nushell" => {
-                    "$env.GIT_PAGER = \"cat\"; $env.PAGER = \"cat\"; $env.LESS = \"FRX\"; "
-                }
-                "fish" => "set -gx GIT_PAGER cat; set -gx PAGER cat; set -gx LESS FRX; ",
-                _ => "export GIT_PAGER=cat PAGER=cat LESS=FRX; ",
-            }
-        };
-        let osc = RUN_OSC;
-        let trimmed = command.trim_end_matches([' ', '\t']);
-        let last_line = trimmed.rsplit('\n').next().unwrap_or(trimmed);
-        let sep = if last_line.contains('#') || trimmed.contains('\n') {
-            "\n"
-        } else if trimmed.is_empty() || trimmed.ends_with(';') || trimmed.ends_with('&') {
-            " "
-        } else {
-            "; "
-        };
-        match base {
-            "nu" | "nushell" => format!(
-                "{pager}$env.LAST_EXIT_CODE = 0; let __vmux_status = try {{ {trimmed}{sep}$env.LAST_EXIT_CODE }} catch {{|error| $error.exit_code? | default 1 }}; print -rn $\"\\u{{1b}}]{osc};{token};($__vmux_status)\\u{{7}}\""
-            ),
-            "fish" => format!(
-                "{pager}{trimmed}{sep}set __vmux_status $status; printf '\\033]{osc};{token};%s\\007' $__vmux_status"
-            ),
-            _ => format!(
-                "{pager}{trimmed}{sep}__vmux_status=\"$?\"; printf '\\033]{osc};{token};%s\\007' \"$__vmux_status\""
-            ),
-        }
+        let mut data = self.format_input(command, Some(token), set_pager);
+        let _ = data.pop();
+        String::from_utf8(data).unwrap()
     }
 
     pub(super) fn format_line(
@@ -112,10 +167,9 @@ impl AgentRunShell<'_> {
         token: Option<&str>,
         set_pager: bool,
     ) -> String {
-        match token {
-            Some(token) => self.command_with_marker(command, token, set_pager),
-            None => command.to_string(),
-        }
+        let mut data = self.format_input(command, token, set_pager);
+        let _ = data.pop();
+        String::from_utf8(data).unwrap()
     }
 
     pub(super) fn format_input(
@@ -124,9 +178,7 @@ impl AgentRunShell<'_> {
         token: Option<&str>,
         set_pager: bool,
     ) -> Vec<u8> {
-        let mut data = self.format_line(command, token, set_pager).into_bytes();
-        data.push(b'\r');
-        data
+        TerminalReinputRequest::from((ProcessId::default(), self.0, command, token, set_pager)).data
     }
 
     pub(super) fn reinput(
@@ -136,10 +188,7 @@ impl AgentRunShell<'_> {
         token: Option<&str>,
         set_pager: bool,
     ) -> TerminalReinputRequest {
-        TerminalReinputRequest {
-            process_id,
-            data: AgentRunShell(&launch.command).format_input(command, token, set_pager),
-        }
+        TerminalReinputRequest::from((process_id, launch, command, token, set_pager))
     }
 
     pub(super) fn for_new_terminal(
@@ -153,21 +202,17 @@ impl AgentRunShell<'_> {
     }
 
     pub(super) fn validate(&self) -> Result<(), String> {
-        if vmux_path::Executable::find(self.0).is_some() {
-            Ok(())
-        } else {
-            Err(format!(
-                "terminal shell not found or not executable: {}",
-                self.0
-            ))
-        }
+        <()>::try_from(AgentRunShell(self.0))
     }
 }
 
 impl AgentRun {
-    const OVERRIDE_DISABLED: &'static str =
+    pub(super) const OVERRIDE_DISABLED: &'static str =
         "run placement overrides are disabled; omit mode, direction, and beside and retry";
+}
 
+#[cfg(test)]
+impl AgentRun {
     fn validate_placement(
         &self,
         placement_override: bool,

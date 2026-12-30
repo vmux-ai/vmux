@@ -355,8 +355,7 @@ fn run_reuses_existing_terminal_when_region_cache_is_empty() {
         pane_spawn_seq: 7,
     }];
 
-    let picked =
-        RunTerminalCandidate::choose_reusable_terminal(&region, agent_pane, &candidates).unwrap();
+    let picked = RunTerminalCandidate::try_from((&region, agent_pane, &candidates[..])).unwrap();
 
     assert_eq!(picked.pid, terminal);
     assert_eq!(picked.pane, terminal_pane);
@@ -390,8 +389,7 @@ fn run_reuses_cached_terminal_before_newer_terminal_candidates() {
         },
     ];
 
-    let picked =
-        RunTerminalCandidate::choose_reusable_terminal(&region, agent_pane, &candidates).unwrap();
+    let picked = RunTerminalCandidate::try_from((&region, agent_pane, &candidates[..])).unwrap();
 
     assert_eq!(picked.pid, cached);
     assert_eq!(picked.pane, cached_pane);
@@ -458,7 +456,10 @@ fn split_run_stacks_into_cached_terminal_bucket_pane() {
     }];
 
     assert_eq!(
-        RunTerminalCandidate::choose_bucket_pane(&region, agent_pane, &candidates),
+        RunTerminalCandidate::try_from((&region, agent_pane, &candidates[..]))
+            .ok()
+            .map(|candidate| candidate.pane)
+            .or_else(|| region.run_pane.filter(|pane| *pane != agent_pane)),
         Some(terminal_pane)
     );
 }
@@ -474,7 +475,10 @@ fn split_run_keeps_cached_terminal_bucket_after_process_exits() {
     let candidates = [];
 
     assert_eq!(
-        RunTerminalCandidate::choose_bucket_pane(&region, agent_pane, &candidates),
+        RunTerminalCandidate::try_from((&region, agent_pane, &candidates[..]))
+            .ok()
+            .map(|candidate| candidate.pane)
+            .or_else(|| region.run_pane.filter(|pane| *pane != agent_pane)),
         Some(terminal_pane)
     );
 }

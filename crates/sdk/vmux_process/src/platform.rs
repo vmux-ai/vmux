@@ -25,6 +25,7 @@ use vmux_profile::Paths;
 pub(crate) use unix::UnixPtyReaderState as PlatformPtyReaderState;
 
 use crate::LoginShellEnvironment;
+use crate::login_shell::IsolatedPty;
 use crate::pty::NativePty;
 use crate::signal::{Liveness, SignalDelivery};
 
@@ -192,8 +193,11 @@ impl TryFrom<PtyCommandRequest<'_>> for BuiltPtyCommand {
         let paths = Paths::current();
         if paths.isolated() {
             let _ = fs::create_dir_all(paths.tool_home());
+            let _ = usize::from(IsolatedPty(
+                &mut cmd,
+                LoginShellEnvironment::default().entries,
+            ));
         }
-        LoginShellEnvironment::apply_pty_isolation(&mut cmd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("LANG", "en_US.UTF-8");

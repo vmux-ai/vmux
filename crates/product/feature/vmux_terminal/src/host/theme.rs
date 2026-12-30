@@ -40,45 +40,25 @@ pub struct TerminalFontSizeCommand {
     pub change: TerminalFontSizeChange,
 }
 
-impl TerminalFontSizeCommand {
-    pub fn increase() -> Self {
-        Self {
-            change: TerminalFontSizeChange::Increase,
-        }
-    }
-
-    pub fn decrease() -> Self {
-        Self {
-            change: TerminalFontSizeChange::Decrease,
-        }
-    }
-
-    pub fn reset() -> Self {
-        Self {
-            change: TerminalFontSizeChange::Reset,
-        }
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 struct AppliedTerminalTheme(u64);
 
-struct ThemeSignature<'a>(&'a TerminalTheme);
+struct ThemeSignature<'a>(&'a TerminalTheme, &'a TerminalColorScheme, bool);
 
-impl ThemeSignature<'_> {
-    fn compute(&self, colors: &TerminalColorScheme, follow_app_theme: bool) -> u64 {
+impl From<ThemeSignature<'_>> for u64 {
+    fn from(ThemeSignature(theme, colors, follow_app_theme): ThemeSignature<'_>) -> Self {
         let mut hasher = DefaultHasher::new();
         follow_app_theme.hash(&mut hasher);
         colors.foreground.hash(&mut hasher);
         colors.background.hash(&mut hasher);
         colors.cursor.hash(&mut hasher);
         colors.ansi.hash(&mut hasher);
-        self.0.font_size.to_bits().hash(&mut hasher);
-        self.0.line_height.to_bits().hash(&mut hasher);
-        self.0.padding.to_bits().hash(&mut hasher);
-        self.0.font_family.hash(&mut hasher);
-        self.0.cursor_style.hash(&mut hasher);
-        self.0.cursor_blink.hash(&mut hasher);
+        theme.font_size.to_bits().hash(&mut hasher);
+        theme.line_height.to_bits().hash(&mut hasher);
+        theme.padding.to_bits().hash(&mut hasher);
+        theme.font_family.hash(&mut hasher);
+        theme.cursor_style.hash(&mut hasher);
+        theme.cursor_blink.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -172,7 +152,7 @@ fn sync(
         Some(counterpart) => resolve_scheme(counterpart).unwrap_or(base_colors),
         None => base_colors,
     };
-    let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
+    let hash = u64::from(ThemeSignature(&theme, &colors, follow_app_theme));
 
     let mut targets = Vec::new();
     for (entity, applied) in &terminals {
@@ -280,41 +260,70 @@ mod tests {
             themes: Vec::new(),
             ..Default::default()
         };
-        let (size, saves) =
-            ThemeFixture::run_with_settings(settings, TerminalFontSizeCommand::increase());
+        let (size, saves) = ThemeFixture::run_with_settings(
+            settings,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Increase,
+            },
+        );
         assert_eq!(size, 15.0);
         assert_eq!(saves, 1);
     }
 
     #[test]
     fn font_size_increase_steps_up_and_persists() {
-        let (size, writes) = ThemeFixture::run_font_size(14.0, TerminalFontSizeCommand::increase());
+        let (size, writes) = ThemeFixture::run_font_size(
+            14.0,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Increase,
+            },
+        );
         assert_eq!(size, 15.0);
         assert_eq!(writes, 1);
     }
 
     #[test]
     fn font_size_decrease_steps_down_and_persists() {
-        let (size, writes) = ThemeFixture::run_font_size(14.0, TerminalFontSizeCommand::decrease());
+        let (size, writes) = ThemeFixture::run_font_size(
+            14.0,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Decrease,
+            },
+        );
         assert_eq!(size, 13.0);
         assert_eq!(writes, 1);
     }
 
     #[test]
     fn font_size_increase_clamps_at_40() {
-        let (size, _) = ThemeFixture::run_font_size(40.0, TerminalFontSizeCommand::increase());
+        let (size, _) = ThemeFixture::run_font_size(
+            40.0,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Increase,
+            },
+        );
         assert_eq!(size, 40.0);
     }
 
     #[test]
     fn font_size_decrease_clamps_at_6() {
-        let (size, _) = ThemeFixture::run_font_size(6.0, TerminalFontSizeCommand::decrease());
+        let (size, _) = ThemeFixture::run_font_size(
+            6.0,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Decrease,
+            },
+        );
         assert_eq!(size, 6.0);
     }
 
     #[test]
     fn font_size_reset_returns_to_14() {
-        let (size, writes) = ThemeFixture::run_font_size(20.0, TerminalFontSizeCommand::reset());
+        let (size, writes) = ThemeFixture::run_font_size(
+            20.0,
+            TerminalFontSizeCommand {
+                change: TerminalFontSizeChange::Reset,
+            },
+        );
         assert_eq!(size, 14.0);
         assert_eq!(writes, 1);
     }
@@ -333,12 +342,12 @@ mod tests {
         let small = ThemeFixture::terminal_theme(14.0);
         let large = ThemeFixture::terminal_theme(15.0);
         assert_ne!(
-            ThemeSignature(&small).compute(&colors, true),
-            ThemeSignature(&large).compute(&colors, true)
+            u64::from(ThemeSignature(&small, &colors, true)),
+            u64::from(ThemeSignature(&large, &colors, true))
         );
         assert_ne!(
-            ThemeSignature(&small).compute(&colors, true),
-            ThemeSignature(&small).compute(&colors, false)
+            u64::from(ThemeSignature(&small, &colors, true)),
+            u64::from(ThemeSignature(&small, &colors, false))
         );
     }
 }

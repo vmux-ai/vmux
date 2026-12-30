@@ -127,90 +127,174 @@ impl Plugin for TerminalPlugin {
     }
 }
 
-struct CopyModeBinding<'a>(CopyModeKeyInput<'a>);
+enum CopyModeBinding<'a> {
+    Key(CopyModeKeyInput<'a>),
+    Pending(CopyModePendingKey, CopyModeKeyInput<'a>),
+    Prompt(&'a mut CopyModePrompt, CopyModeKeyInput<'a>),
+}
 
+#[cfg(test)]
 impl CopyModeBinding<'_> {
-    #[cfg(test)]
     fn map_key(key: &Key, ctrl: bool) -> Option<CopyModeKey> {
-        CopyModeBinding(CopyModeKeyInput {
+        Option::from(&CopyModeBinding::Key(CopyModeKeyInput {
             key,
             key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
-        })
-        .resolve()
+        }))
     }
+}
 
-    fn resolve(&self) -> Option<CopyModeKey> {
-        let input = self.0;
-        match (input.key, input.ctrl) {
-            (Key::ArrowLeft, _) => Some(K::Left),
-            (Key::ArrowRight, _) => Some(K::Right),
-            (Key::ArrowUp, _) => Some(K::Up),
-            (Key::ArrowDown, _) => Some(K::Down),
-            (Key::Enter, _) => Some(K::Copy),
-            (Key::Escape, _) => Some(K::Exit),
-            (Key::Home, _) => Some(K::LineStart),
-            (Key::End, _) => Some(K::LineEnd),
-            (Key::PageUp, _) => Some(K::PageUp),
-            (Key::PageDown, _) => Some(K::PageDown),
-            _ if input.ctrl && self.key_char_eq('u') => Some(K::PageUp),
-            _ if input.ctrl && self.key_char_eq('d') => Some(K::PageDown),
-            _ if input.ctrl && self.key_char_eq('e') => Some(K::Down),
-            _ if input.ctrl && self.key_char_eq('y') => Some(K::Up),
-            _ if input.ctrl && self.key_char_eq('b') => Some(K::PageUp),
-            _ if input.ctrl && self.key_char_eq('f') => Some(K::PageDown),
-            _ if input.ctrl && self.key_char_eq('v') => Some(K::ToggleBlockSelection),
-            _ if input.ctrl && self.key_char_eq('c') => Some(K::Exit),
-            _ if self.key_char_eq('h') => Some(K::Left),
-            _ if self.key_char_eq('j') => Some(K::Down),
-            _ if self.key_char_eq('k') => Some(K::Up),
-            _ if self.key_char_eq('l') => Some(K::Right),
-            _ if self.key_char_eq('0') => Some(K::LineStart),
-            _ if self.key_char_eq('$') => Some(K::LineEnd),
-            _ if self.key_char_eq('^') => Some(K::FirstNonBlank),
-            _ if self.key_char_eq('w') => Some(K::WordForward),
-            _ if self.key_char_eq('W') => Some(K::BigWordForward),
-            _ if self.key_char_eq('b') => Some(K::WordBackward),
-            _ if self.key_char_eq('B') => Some(K::BigWordBackward),
-            _ if self.key_char_eq('e') => Some(K::WordEndForward),
-            _ if self.key_char_eq('E') => Some(K::BigWordEndForward),
-            _ if self.key_char_eq('G') => Some(K::Bottom),
-            _ if self.key_char_eq('H') => Some(K::ScreenTop),
-            _ if self.key_char_eq('M') => Some(K::ScreenMiddle),
-            _ if self.key_char_eq('L') => Some(K::ScreenBottom),
-            _ if self.key_char_eq('{') => Some(K::PrevParagraph),
-            _ if self.key_char_eq('}') => Some(K::NextParagraph),
-            _ if self.key_char_eq(';') => Some(K::RepeatFind),
-            _ if self.key_char_eq(',') => Some(K::RepeatFindReverse),
-            _ if self.key_char_eq('n') => Some(K::SearchNext),
-            _ if self.key_char_eq('N') => Some(K::SearchPrev),
-            _ if self.key_char_eq('o') => Some(K::SwapSelectionEnds),
-            _ if self.key_char_eq('v') => Some(K::StartSelection),
-            _ if self.key_char_eq('V') => Some(K::StartLineSelection),
-            _ if self.key_char_eq('y') => Some(K::Copy),
-            _ if self.key_char_eq('q') => Some(K::Exit),
-            _ => None,
+impl From<CopyModeBinding<'_>> for (bool, Option<CopyModeKey>) {
+    fn from(binding: CopyModeBinding<'_>) -> Self {
+        let CopyModeBinding::Prompt(prompt, input) = binding else {
+            return (false, None);
+        };
+        let key_binding = CopyModeBinding::Key(input);
+        match input.key {
+            Key::Escape => (true, None),
+            Key::Backspace => {
+                prompt.input.pop();
+                (false, None)
+            }
+            Key::Enter => {
+                let text = mem::take(&mut prompt.input);
+                let key = match prompt.kind {
+                    CopyModePromptKind::SearchForward => Some(K::SearchForward(text)),
+                    CopyModePromptKind::SearchBackward => Some(K::SearchBackward(text)),
+                    CopyModePromptKind::GotoLine => {
+                        text.trim().parse::<u32>().ok().map(K::GotoLine)
+                    }
+                };
+                (true, key)
+            }
+            _ if input.ctrl && key_binding == 'c' => (true, None),
+            _ => {
+                if !input.ctrl
+                    && let Some(ch) = Option::<char>::from(&key_binding)
+                    && !ch.is_control()
+                {
+                    prompt.input.push(ch);
+                }
+                (false, None)
+            }
         }
     }
+}
 
-    fn input_char(&self) -> Option<char> {
-        match self.0.key {
+impl From<&CopyModeBinding<'_>> for Option<CopyModeKey> {
+    fn from(binding: &CopyModeBinding<'_>) -> Self {
+        match *binding {
+            CopyModeBinding::Pending(pending, input) => {
+                let key_binding = CopyModeBinding::Key(input);
+                match pending {
+                    CopyModePendingKey::G if !input.ctrl && key_binding == '_' => {
+                        Some(K::LastNonBlank)
+                    }
+                    CopyModePendingKey::G if !input.ctrl && key_binding == 'g' => Some(K::Top),
+                    CopyModePendingKey::G if !input.ctrl && key_binding == 'e' => {
+                        Some(K::WordEndBackward)
+                    }
+                    CopyModePendingKey::G if !input.ctrl && key_binding == 'E' => {
+                        Some(K::BigWordEndBackward)
+                    }
+                    CopyModePendingKey::FindForward => {
+                        Option::<char>::from(&key_binding).map(K::FindForward)
+                    }
+                    CopyModePendingKey::FindBackward => {
+                        Option::<char>::from(&key_binding).map(K::FindBackward)
+                    }
+                    CopyModePendingKey::TillForward => {
+                        Option::<char>::from(&key_binding).map(K::TillForward)
+                    }
+                    CopyModePendingKey::TillBackward => {
+                        Option::<char>::from(&key_binding).map(K::TillBackward)
+                    }
+                    _ => None,
+                }
+            }
+            CopyModeBinding::Key(input) => {
+                let eq = |ch: char| *binding == ch;
+                match (input.key, input.ctrl) {
+                    (Key::ArrowLeft, _) => Some(K::Left),
+                    (Key::ArrowRight, _) => Some(K::Right),
+                    (Key::ArrowUp, _) => Some(K::Up),
+                    (Key::ArrowDown, _) => Some(K::Down),
+                    (Key::Enter, _) => Some(K::Copy),
+                    (Key::Escape, _) => Some(K::Exit),
+                    (Key::Home, _) => Some(K::LineStart),
+                    (Key::End, _) => Some(K::LineEnd),
+                    (Key::PageUp, _) => Some(K::PageUp),
+                    (Key::PageDown, _) => Some(K::PageDown),
+                    _ if input.ctrl && eq('u') => Some(K::PageUp),
+                    _ if input.ctrl && eq('d') => Some(K::PageDown),
+                    _ if input.ctrl && eq('e') => Some(K::Down),
+                    _ if input.ctrl && eq('y') => Some(K::Up),
+                    _ if input.ctrl && eq('b') => Some(K::PageUp),
+                    _ if input.ctrl && eq('f') => Some(K::PageDown),
+                    _ if input.ctrl && eq('v') => Some(K::ToggleBlockSelection),
+                    _ if input.ctrl && eq('c') => Some(K::Exit),
+                    _ if eq('h') => Some(K::Left),
+                    _ if eq('j') => Some(K::Down),
+                    _ if eq('k') => Some(K::Up),
+                    _ if eq('l') => Some(K::Right),
+                    _ if eq('0') => Some(K::LineStart),
+                    _ if eq('$') => Some(K::LineEnd),
+                    _ if eq('^') => Some(K::FirstNonBlank),
+                    _ if eq('w') => Some(K::WordForward),
+                    _ if eq('W') => Some(K::BigWordForward),
+                    _ if eq('b') => Some(K::WordBackward),
+                    _ if eq('B') => Some(K::BigWordBackward),
+                    _ if eq('e') => Some(K::WordEndForward),
+                    _ if eq('E') => Some(K::BigWordEndForward),
+                    _ if eq('G') => Some(K::Bottom),
+                    _ if eq('H') => Some(K::ScreenTop),
+                    _ if eq('M') => Some(K::ScreenMiddle),
+                    _ if eq('L') => Some(K::ScreenBottom),
+                    _ if eq('{') => Some(K::PrevParagraph),
+                    _ if eq('}') => Some(K::NextParagraph),
+                    _ if eq(';') => Some(K::RepeatFind),
+                    _ if eq(',') => Some(K::RepeatFindReverse),
+                    _ if eq('n') => Some(K::SearchNext),
+                    _ if eq('N') => Some(K::SearchPrev),
+                    _ if eq('o') => Some(K::SwapSelectionEnds),
+                    _ if eq('v') => Some(K::StartSelection),
+                    _ if eq('V') => Some(K::StartLineSelection),
+                    _ if eq('y') => Some(K::Copy),
+                    _ if eq('q') => Some(K::Exit),
+                    _ => None,
+                }
+            }
+            CopyModeBinding::Prompt(..) => None,
+        }
+    }
+}
+
+impl From<&CopyModeBinding<'_>> for Option<char> {
+    fn from(binding: &CopyModeBinding<'_>) -> Self {
+        let input = match binding {
+            CopyModeBinding::Key(input)
+            | CopyModeBinding::Pending(_, input)
+            | CopyModeBinding::Prompt(_, input) => input,
+        };
+        match input.key {
             Key::Character(s) => s.chars().next(),
             _ => None,
         }
     }
+}
 
-    fn input_digit(&self) -> Option<u16> {
-        self.input_char()?.to_digit(10).map(|d| d as u16)
-    }
-
-    fn key_char_eq(&self, expected: char) -> bool {
-        if self.input_char() == Some(expected) {
+impl PartialEq<char> for CopyModeBinding<'_> {
+    fn eq(&self, expected: &char) -> bool {
+        if Option::<char>::from(self) == Some(*expected) {
             return true;
         }
-        let input = self.0;
-        match expected {
+        let input = match self {
+            CopyModeBinding::Key(input)
+            | CopyModeBinding::Pending(_, input)
+            | CopyModeBinding::Prompt(_, input) => input,
+        };
+        match *expected {
             '_' => input.shift && input.key_code == KeyCode::Minus,
             '$' => input.shift && input.key_code == KeyCode::Digit4,
             '^' => input.shift && input.key_code == KeyCode::Digit6,
@@ -234,75 +318,25 @@ impl CopyModeBinding<'_> {
     }
 }
 
-impl CopyModePrompt {
-    fn apply(
-        &mut self,
-        binding: &CopyModeBinding<'_>,
-        input: CopyModeKeyInput<'_>,
-    ) -> (bool, Option<CopyModeKey>) {
-        match input.key {
-            Key::Escape => (true, None),
-            Key::Backspace => {
-                self.input.pop();
-                (false, None)
-            }
-            Key::Enter => {
-                let text = mem::take(&mut self.input);
-                let key = match self.kind {
-                    CopyModePromptKind::SearchForward => Some(K::SearchForward(text)),
-                    CopyModePromptKind::SearchBackward => Some(K::SearchBackward(text)),
-                    CopyModePromptKind::GotoLine => {
-                        text.trim().parse::<u32>().ok().map(K::GotoLine)
-                    }
-                };
-                (true, key)
-            }
-            _ if input.ctrl && binding.key_char_eq('c') => (true, None),
-            _ => {
-                if !input.ctrl
-                    && let Some(ch) = binding.input_char()
-                    && !ch.is_control()
-                {
-                    self.input.push(ch);
-                }
-                (false, None)
-            }
-        }
-    }
-}
-
-impl CopyModePendingKey {
-    fn resolve(self, binding: &CopyModeBinding<'_>, ctrl: bool) -> Option<CopyModeKey> {
-        match self {
-            Self::G if !ctrl && binding.key_char_eq('_') => Some(K::LastNonBlank),
-            Self::G if !ctrl && binding.key_char_eq('g') => Some(K::Top),
-            Self::G if !ctrl && binding.key_char_eq('e') => Some(K::WordEndBackward),
-            Self::G if !ctrl && binding.key_char_eq('E') => Some(K::BigWordEndBackward),
-            Self::FindForward => binding.input_char().map(K::FindForward),
-            Self::FindBackward => binding.input_char().map(K::FindBackward),
-            Self::TillForward => binding.input_char().map(K::TillForward),
-            Self::TillBackward => binding.input_char().map(K::TillBackward),
-            _ => None,
-        }
-    }
-}
-
 impl CopyModeInputState {
     fn map_keys(&mut self, input: CopyModeKeyInput<'_>) -> Vec<CopyModeKey> {
-        let binding = CopyModeBinding(input);
         if let Some(prompt) = self.prompt.as_mut() {
-            let (close, key) = prompt.apply(&binding, input);
+            let (close, key) =
+                <(bool, Option<CopyModeKey>)>::from(CopyModeBinding::Prompt(prompt, input));
             if close {
                 self.prompt = None;
             }
             return key.into_iter().collect();
         }
-        if let Some(pending) = self.pending_key.take()
-            && let Some(key) = pending.resolve(&binding, input.ctrl)
-        {
-            return self.repeat_key(key);
-        }
-        if let Some(digit) = binding.input_digit()
+        let binding = CopyModeBinding::Key(input);
+        let pending_resolved = self.pending_key.take().and_then(|pending| {
+            Option::<CopyModeKey>::from(&CopyModeBinding::Pending(pending, input))
+        });
+        let resolved = if pending_resolved.is_some() {
+            pending_resolved
+        } else if let Some(digit) = Option::<char>::from(&binding)
+            .and_then(|ch| ch.to_digit(10))
+            .map(|d| d as u16)
             && (!matches!(digit, 0) || self.count.is_some())
             && !input.ctrl
         {
@@ -313,46 +347,39 @@ impl CopyModeInputState {
                 .saturating_add(digit);
             self.count = Some(next.min(999));
             return Vec::new();
-        }
-        if !input.ctrl && self.begin_prefix(&binding) {
+        } else if !input.ctrl {
+            for (ch, pending) in [
+                ('g', CopyModePendingKey::G),
+                ('f', CopyModePendingKey::FindForward),
+                ('F', CopyModePendingKey::FindBackward),
+                ('t', CopyModePendingKey::TillForward),
+                ('T', CopyModePendingKey::TillBackward),
+            ] {
+                if binding == ch {
+                    self.pending_key = Some(pending);
+                    return Vec::new();
+                }
+            }
+            for (ch, kind) in [
+                ('/', CopyModePromptKind::SearchForward),
+                ('?', CopyModePromptKind::SearchBackward),
+                (':', CopyModePromptKind::GotoLine),
+            ] {
+                if binding == ch {
+                    self.prompt = Some(CopyModePrompt {
+                        kind,
+                        input: String::new(),
+                    });
+                    return Vec::new();
+                }
+            }
+            Option::<CopyModeKey>::from(&binding)
+        } else {
+            Option::<CopyModeKey>::from(&binding)
+        };
+        let Some(key) = resolved else {
             return Vec::new();
-        }
-        binding
-            .resolve()
-            .map(|key| self.repeat_key(key))
-            .unwrap_or_default()
-    }
-
-    fn begin_prefix(&mut self, binding: &CopyModeBinding<'_>) -> bool {
-        for (ch, pending) in [
-            ('g', CopyModePendingKey::G),
-            ('f', CopyModePendingKey::FindForward),
-            ('F', CopyModePendingKey::FindBackward),
-            ('t', CopyModePendingKey::TillForward),
-            ('T', CopyModePendingKey::TillBackward),
-        ] {
-            if binding.key_char_eq(ch) {
-                self.pending_key = Some(pending);
-                return true;
-            }
-        }
-        for (ch, kind) in [
-            ('/', CopyModePromptKind::SearchForward),
-            ('?', CopyModePromptKind::SearchBackward),
-            (':', CopyModePromptKind::GotoLine),
-        ] {
-            if binding.key_char_eq(ch) {
-                self.prompt = Some(CopyModePrompt {
-                    kind,
-                    input: String::new(),
-                });
-                return true;
-            }
-        }
-        false
-    }
-
-    fn repeat_key(&mut self, key: CopyModeKey) -> Vec<CopyModeKey> {
+        };
         let repeatable = !matches!(
             key,
             K::StartSelection

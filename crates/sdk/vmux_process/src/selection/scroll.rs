@@ -6,61 +6,66 @@ use crate::grid::TerminalModes;
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
-#[derive(Clone, Copy)]
-pub(crate) struct CopyModeScrollOp {
-    pub(crate) cols: u16,
-    pub(crate) rows: u16,
-}
+pub(crate) struct CopyModeScrollOp<'a>(
+    pub(crate) (u16, u16),
+    pub(crate) &'a mut CopyModeState,
+    pub(crate) i32,
+    pub(crate) &'a mut TerminalEmulator,
+    pub(crate) &'a PtyInputWriter,
+    pub(crate) &'a mut ProcessViewport,
+);
 
-impl CopyModeScrollOp {
-    pub(crate) fn scroll_viewport(
-        self,
-        state: &mut CopyModeState,
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        viewport: &mut ProcessViewport,
-    ) -> i32 {
+impl From<CopyModeScrollOp<'_>> for i32 {
+    fn from(
+        CopyModeScrollOp((cols, rows), state, delta, emulator, pty_writer, viewport): CopyModeScrollOp<'_>,
+    ) -> Self {
         let mut actual = emulator.scroll_display(delta);
         if actual == 0
             && let Some((bytes, scroll_rows)) =
-                CopyModeAltScroll(emulator.mode()).bytes(delta, self.cols, self.rows)
+                Option::from(CopyModeAltScroll(emulator.mode(), delta, cols, rows))
         {
             pty_writer.write_bytes(&bytes);
             actual = scroll_rows;
         }
         if actual != 0 {
             viewport.line_hashes.clear();
-            state.cursor.1 =
-                Self::offset_row(state.cursor.1, actual).min(self.rows.saturating_sub(1));
+            let shifted = if actual >= 0 {
+                state.cursor.1.saturating_add(actual as u16)
+            } else {
+                state.cursor.1.saturating_sub((-actual) as u16)
+            };
+            state.cursor.1 = shifted.min(rows.saturating_sub(1));
             state.anchor.1 = state.anchor.1.saturating_add(actual);
         }
         actual
     }
+}
 
-    pub(super) fn move_vertically(
-        self,
-        state: &mut CopyModeState,
-        (col, row): (u16, u16),
-        delta: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        viewport: &mut ProcessViewport,
-    ) -> (u16, u16) {
-        let max_row = self.rows.saturating_sub(1);
+impl From<CopyModeScrollOp<'_>> for (u16, u16) {
+    fn from(
+        CopyModeScrollOp(size, state, delta, emulator, pty_writer, viewport): CopyModeScrollOp<'_>,
+    ) -> Self {
+        let (col, row) = state.cursor;
+        let max_row = size.1.saturating_sub(1);
         if delta < 0 {
             let dist = (-delta) as u16;
             if row >= dist {
                 return (col, row - dist);
             }
-            let scrolled =
-                self.scroll_viewport(state, i32::from(dist - row), emulator, pty_writer, viewport);
-            return (
-                col,
-                Self::offset_row(row, scrolled)
-                    .saturating_sub(dist)
-                    .min(max_row),
-            );
+            let scrolled = i32::from(CopyModeScrollOp(
+                size,
+                state,
+                i32::from(dist - row),
+                emulator,
+                pty_writer,
+                viewport,
+            ));
+            let shifted = if scrolled >= 0 {
+                row.saturating_add(scrolled as u16)
+            } else {
+                row.saturating_sub((-scrolled) as u16)
+            };
+            return (col, shifted.saturating_sub(dist).min(max_row));
         }
         if delta > 0 {
             let dist = delta as u16;
@@ -68,122 +73,131 @@ impl CopyModeScrollOp {
                 return (col, row + dist);
             }
             let missing = row.saturating_add(dist).saturating_sub(max_row);
-            let scrolled =
-                self.scroll_viewport(state, -i32::from(missing), emulator, pty_writer, viewport);
-            return (
-                col,
-                Self::offset_row(row, scrolled)
-                    .saturating_add(dist)
-                    .min(max_row),
-            );
+            let scrolled = i32::from(CopyModeScrollOp(
+                size,
+                state,
+                -i32::from(missing),
+                emulator,
+                pty_writer,
+                viewport,
+            ));
+            let shifted = if scrolled >= 0 {
+                row.saturating_add(scrolled as u16)
+            } else {
+                row.saturating_sub((-scrolled) as u16)
+            };
+            return (col, shifted.saturating_add(dist).min(max_row));
         }
         (col, row)
     }
-
-    fn offset_row(row: u16, delta: i32) -> u16 {
-        if delta >= 0 {
-            row.saturating_add(delta as u16)
-        } else {
-            row.saturating_sub((-delta) as u16)
-        }
-    }
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct CopyModeJumpOp {
-    pub(super) cols: u16,
-    pub(super) rows: u16,
+pub(super) enum CopyModeJumpOp<'a> {
+    ScrollToLine(
+        (u16, u16),
+        &'a mut CopyModeState,
+        u16,
+        i32,
+        &'a mut TerminalEmulator,
+        &'a PtyInputWriter,
+        &'a mut ProcessViewport,
+    ),
+    JumpEdge(
+        (u16, u16),
+        &'a mut CopyModeState,
+        bool,
+        &'a mut TerminalEmulator,
+        &'a PtyInputWriter,
+        &'a mut ProcessViewport,
+    ),
+    SwapEnds(
+        (u16, u16),
+        &'a mut CopyModeState,
+        &'a mut TerminalEmulator,
+        &'a PtyInputWriter,
+        &'a mut ProcessViewport,
+    ),
+    LastNonBlank(&'a TerminalEmulator, u16),
 }
 
-impl CopyModeJumpOp {
-    pub(super) fn scroll_to_line(
-        self,
-        state: &mut CopyModeState,
-        target_line: i32,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        viewport: &mut ProcessViewport,
-    ) -> u16 {
-        let current_offset = emulator.display_offset();
-        let max_row = i32::from(self.rows.saturating_sub(1));
-        let rel = target_line + current_offset;
-        if rel >= 0 && rel <= max_row {
-            return rel as u16;
-        }
-        let delta = (i32::from(self.rows / 2) - target_line).max(0) - current_offset;
-        if delta != 0 {
-            CopyModeScrollOp {
-                cols: self.cols,
-                rows: self.rows,
+impl From<CopyModeJumpOp<'_>> for (u16, u16) {
+    fn from(op: CopyModeJumpOp<'_>) -> Self {
+        match op {
+            CopyModeJumpOp::ScrollToLine(
+                size,
+                state,
+                col,
+                target_line,
+                emulator,
+                pty_writer,
+                viewport,
+            ) => {
+                let current_offset = emulator.display_offset();
+                let max_row = i32::from(size.1.saturating_sub(1));
+                let rel = target_line + current_offset;
+                if rel >= 0 && rel <= max_row {
+                    return (col, rel as u16);
+                }
+                let delta = (i32::from(size.1 / 2) - target_line).max(0) - current_offset;
+                if delta != 0 {
+                    let _ = i32::from(CopyModeScrollOp(
+                        size, state, delta, emulator, pty_writer, viewport,
+                    ));
+                }
+                (
+                    col,
+                    (target_line + emulator.display_offset()).clamp(0, max_row) as u16,
+                )
             }
-            .scroll_viewport(state, delta, emulator, pty_writer, viewport);
-        }
-        (target_line + emulator.display_offset()).clamp(0, max_row) as u16
-    }
-
-    pub(super) fn jump_edge(
-        self,
-        state: &mut CopyModeState,
-        top: bool,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        viewport: &mut ProcessViewport,
-    ) -> (u16, u16) {
-        let delta = if top { 1_000_000 } else { -1_000_000 };
-        CopyModeScrollOp {
-            cols: self.cols,
-            rows: self.rows,
-        }
-        .scroll_viewport(state, delta, emulator, pty_writer, viewport);
-        let row = if top { 0 } else { self.rows.saturating_sub(1) };
-        (emulator.first_non_blank_col(row), row)
-    }
-
-    pub(super) fn swap_ends(
-        self,
-        state: &mut CopyModeState,
-        emulator: &mut TerminalEmulator,
-        pty_writer: &PtyInputWriter,
-        viewport: &mut ProcessViewport,
-    ) {
-        if state.visual.is_none() {
-            return;
-        }
-        let (old_cursor, old_anchor) = ((state.cursor.0, i32::from(state.cursor.1)), state.anchor);
-        let max_row = i32::from(self.rows.saturating_sub(1));
-        let delta = (-old_anchor.1).max(0) + (max_row - old_anchor.1).min(0);
-        let actual = if delta != 0 {
-            CopyModeScrollOp {
-                cols: self.cols,
-                rows: self.rows,
+            CopyModeJumpOp::JumpEdge(size, state, top, emulator, pty_writer, viewport) => {
+                let delta = if top { 1_000_000 } else { -1_000_000 };
+                let _ = i32::from(CopyModeScrollOp(
+                    size, state, delta, emulator, pty_writer, viewport,
+                ));
+                let row = if top { 0 } else { size.1.saturating_sub(1) };
+                (emulator.first_non_blank_col(row), row)
             }
-            .scroll_viewport(state, delta, emulator, pty_writer, viewport)
-        } else {
-            0
-        };
-        let row = old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16;
-        state.cursor = (old_anchor.0, row);
-        state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
-    }
-
-    pub(super) fn last_non_blank_col(self, emulator: &TerminalEmulator, row: u16) -> u16 {
-        let (_, screen_lines, _) = emulator.dimensions();
-        if (row as usize) >= screen_lines {
-            return 0;
+            CopyModeJumpOp::SwapEnds(size, state, emulator, pty_writer, viewport) => {
+                if state.visual.is_none() {
+                    return state.cursor;
+                }
+                let (old_cursor, old_anchor) =
+                    ((state.cursor.0, i32::from(state.cursor.1)), state.anchor);
+                let max_row = i32::from(size.1.saturating_sub(1));
+                let delta = (-old_anchor.1).max(0) + (max_row - old_anchor.1).min(0);
+                let actual = if delta != 0 {
+                    i32::from(CopyModeScrollOp(
+                        size, state, delta, emulator, pty_writer, viewport,
+                    ))
+                } else {
+                    0
+                };
+                let row = old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16;
+                state.cursor = (old_anchor.0, row);
+                state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
+                state.cursor
+            }
+            CopyModeJumpOp::LastNonBlank(emulator, row) => {
+                let (_, screen_lines, _) = emulator.dimensions();
+                if (row as usize) >= screen_lines {
+                    return (0, row);
+                }
+                let line_idx = i32::from(row) - emulator.display_offset();
+                let col = EmulatorRow::from((emulator, line_idx))
+                    .0
+                    .and_then(|line| line.cells.iter().rposition(|cell| !cell.ch.is_whitespace()))
+                    .map_or(0, |col| col as u16);
+                (col, row)
+            }
         }
-        let line_idx = i32::from(row) - emulator.display_offset();
-        EmulatorRow::from((emulator, line_idx))
-            .0
-            .and_then(|line| line.cells.iter().rposition(|cell| !cell.ch.is_whitespace()))
-            .map_or(0, |col| col as u16)
     }
 }
 
-struct CopyModeAltScroll(TerminalModes);
+struct CopyModeAltScroll(TerminalModes, i32, u16, u16);
 
-impl CopyModeAltScroll {
-    fn bytes(&self, delta: i32, cols: u16, rows: u16) -> Option<(Vec<u8>, i32)> {
-        if !self.0.alt_screen {
+impl From<CopyModeAltScroll> for Option<(Vec<u8>, i32)> {
+    fn from(CopyModeAltScroll(modes, delta, cols, rows): CopyModeAltScroll) -> Self {
+        if !modes.alt_screen {
             return None;
         }
         let button = match delta.cmp(&0) {

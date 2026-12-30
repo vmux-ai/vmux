@@ -50,11 +50,10 @@ impl CaptureOptions {
             .line(self.escape_sequences);
             rows.push((line, wrapped));
         }
-        Ok(CaptureFormatter {
+        Ok(String::from(CaptureFormatter {
             rows: &rows,
             options: self,
-        }
-        .format())
+        }))
     }
 }
 
@@ -63,87 +62,76 @@ pub(crate) struct CaptureFormatter<'a> {
     pub(crate) options: CaptureOptions,
 }
 
-impl CaptureFormatter<'_> {
-    pub(crate) fn format(self) -> String {
-        let mut out = String::new();
+impl From<CaptureFormatter<'_>> for String {
+    fn from(formatter: CaptureFormatter<'_>) -> Self {
+        let mut out = Self::new();
         let mut prev_wrapped = false;
-        for (idx, (line, wrapped)) in self.rows.iter().enumerate() {
-            let keep_trailing = self.options.join_lines && *wrapped;
-            let text = if self.options.escape_sequences {
-                Self::format_ansi_line(line, keep_trailing)
-            } else {
-                Self::format_plain_line(line, keep_trailing)
-            };
-            if idx > 0 && !(self.options.join_lines && prev_wrapped) {
+        for (idx, (line, wrapped)) in formatter.rows.iter().enumerate() {
+            let keep_trailing = formatter.options.join_lines && *wrapped;
+            if idx > 0 && !(formatter.options.join_lines && prev_wrapped) {
                 out.push('\n');
             }
-            out.push_str(&text);
-            prev_wrapped = *wrapped;
-        }
-        out
-    }
-
-    fn format_plain_line(line: &TermLine, keep_trailing: bool) -> String {
-        let mut text = String::new();
-        for span in &line.spans {
-            text.push_str(&span.text);
-        }
-        if !keep_trailing {
-            while text.ends_with(' ') {
-                text.pop();
-            }
-        }
-        text
-    }
-
-    fn format_ansi_line(line: &TermLine, keep_trailing: bool) -> String {
-        let mut spans = line.spans.as_slice();
-        let mut trimmed_tail = None;
-        if !keep_trailing {
-            while let Some((last, rest)) = spans.split_last() {
-                let visible_style = last.bg != TermColor::Default
-                    || (last.flags & (FLAG_INVERSE | FLAG_UNDERLINE | FLAG_STRIKETHROUGH)) != 0;
-                if visible_style {
-                    break;
-                }
-                let stripped = last.text.trim_end_matches(' ');
-                if stripped.is_empty() {
-                    spans = rest;
-                } else {
-                    if stripped.len() < last.text.len() {
-                        trimmed_tail = Some(stripped);
+            if formatter.options.escape_sequences {
+                let mut spans = line.spans.as_slice();
+                let mut trimmed_tail = None;
+                if !keep_trailing {
+                    while let Some((last, rest)) = spans.split_last() {
+                        let visible_style = last.bg != TermColor::Default
+                            || (last.flags & (FLAG_INVERSE | FLAG_UNDERLINE | FLAG_STRIKETHROUGH))
+                                != 0;
+                        if visible_style {
+                            break;
+                        }
+                        let stripped = last.text.trim_end_matches(' ');
+                        if stripped.is_empty() {
+                            spans = rest;
+                        } else {
+                            if stripped.len() < last.text.len() {
+                                trimmed_tail = Some(stripped);
+                            }
+                            break;
+                        }
                     }
-                    break;
                 }
-            }
-        }
-        let mut out = String::new();
-        let mut cur_fg = TermColor::Default;
-        let mut cur_bg = TermColor::Default;
-        let mut cur_flags = 0u16;
-        for (idx, span) in spans.iter().enumerate() {
-            let text = if idx + 1 == spans.len()
-                && let Some(tail) = trimmed_tail
-            {
-                tail
+                let mut cur_fg = TermColor::Default;
+                let mut cur_bg = TermColor::Default;
+                let mut cur_flags = 0u16;
+                for (span_idx, span) in spans.iter().enumerate() {
+                    let text = if span_idx + 1 == spans.len()
+                        && let Some(tail) = trimmed_tail
+                    {
+                        tail
+                    } else {
+                        span.text.as_str()
+                    };
+                    if span.fg != cur_fg || span.bg != cur_bg || span.flags != cur_flags {
+                        out.push_str(&Self::from(SgrStyle {
+                            fg: &span.fg,
+                            bg: &span.bg,
+                            flags: span.flags,
+                        }));
+                        cur_fg = span.fg.clone();
+                        cur_bg = span.bg.clone();
+                        cur_flags = span.flags;
+                    }
+                    out.push_str(text);
+                }
+                if cur_fg != TermColor::Default || cur_bg != TermColor::Default || cur_flags != 0 {
+                    out.push_str("\x1b[0m");
+                }
             } else {
-                span.text.as_str()
-            };
-            if span.fg != cur_fg || span.bg != cur_bg || span.flags != cur_flags {
-                SgrStyle {
-                    fg: &span.fg,
-                    bg: &span.bg,
-                    flags: span.flags,
+                let mut text = Self::new();
+                for span in &line.spans {
+                    text.push_str(&span.text);
                 }
-                .append_to(&mut out);
-                cur_fg = span.fg.clone();
-                cur_bg = span.bg.clone();
-                cur_flags = span.flags;
+                if !keep_trailing {
+                    while text.ends_with(' ') {
+                        text.pop();
+                    }
+                }
+                out.push_str(&text);
             }
-            out.push_str(text);
-        }
-        if cur_fg != TermColor::Default || cur_bg != TermColor::Default || cur_flags != 0 {
-            out.push_str("\x1b[0m");
+            prev_wrapped = *wrapped;
         }
         out
     }
@@ -155,32 +143,31 @@ struct SgrStyle<'a> {
     flags: u16,
 }
 
-impl SgrStyle<'_> {
-    fn append_to(self, out: &mut String) {
-        if *self.fg == TermColor::Default && *self.bg == TermColor::Default && self.flags == 0 {
-            out.push_str("\x1b[0m");
-            return;
+impl From<SgrStyle<'_>> for String {
+    fn from(style: SgrStyle<'_>) -> Self {
+        if *style.fg == TermColor::Default && *style.bg == TermColor::Default && style.flags == 0 {
+            return Self::from("\x1b[0m");
         }
-        out.push_str("\x1b[0");
-        if self.flags & FLAG_BOLD != 0 {
+        let mut out = Self::from("\x1b[0");
+        if style.flags & FLAG_BOLD != 0 {
             out.push_str(";1");
         }
-        if self.flags & FLAG_DIM != 0 {
+        if style.flags & FLAG_DIM != 0 {
             out.push_str(";2");
         }
-        if self.flags & FLAG_ITALIC != 0 {
+        if style.flags & FLAG_ITALIC != 0 {
             out.push_str(";3");
         }
-        if self.flags & FLAG_UNDERLINE != 0 {
+        if style.flags & FLAG_UNDERLINE != 0 {
             out.push_str(";4");
         }
-        if self.flags & FLAG_INVERSE != 0 {
+        if style.flags & FLAG_INVERSE != 0 {
             out.push_str(";7");
         }
-        if self.flags & FLAG_STRIKETHROUGH != 0 {
+        if style.flags & FLAG_STRIKETHROUGH != 0 {
             out.push_str(";9");
         }
-        match *self.fg {
+        match *style.fg {
             TermColor::Default => {}
             TermColor::Indexed(i) if i < 8 => {
                 let _ = write!(out, ";{}", 30 + i);
@@ -195,7 +182,7 @@ impl SgrStyle<'_> {
                 let _ = write!(out, ";38;2;{r};{g};{b}");
             }
         }
-        match *self.bg {
+        match *style.bg {
             TermColor::Default => {}
             TermColor::Indexed(i) if i < 8 => {
                 let _ = write!(out, ";{}", 40 + i);
@@ -211,6 +198,7 @@ impl SgrStyle<'_> {
             }
         }
         out.push('m');
+        out
     }
 }
 

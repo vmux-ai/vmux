@@ -18,8 +18,8 @@ use super::targeting::{
     RunTerminalCandidate,
 };
 use super::{AgentRunShell, PlacementMode};
-use crate::settings::TerminalSettings;
-use crate::{Terminal, TerminalStackSpawnRequest};
+use crate::settings::{TerminalSettings, TerminalTheme};
+use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
 
 pub(super) struct AgentRunAllocationPlugin;
 
@@ -145,9 +145,16 @@ fn plan_placement(
         else {
             break 'run AgentCommandResult::Error("agent terminal placement source changed".into());
         };
-        let (shell, data) =
-            AgentRunShell::for_new_terminal(settings, &run.command, run.done_marker.as_deref());
-        if let Err(error) = AgentRunShell(&shell).validate() {
+        let shell = TerminalTheme::resolve_from(settings, &settings.default_theme).shell;
+        let data = TerminalReinputRequest::from((
+            ProcessId::default(),
+            shell.as_str(),
+            run.command.as_str(),
+            run.done_marker.as_deref(),
+            true,
+        ))
+        .data;
+        if let Err(error) = <()>::try_from(AgentRunShell(&shell)) {
             break 'run AgentCommandResult::Error(error);
         }
         let explicit = if let Some(pid) = run.beside {
@@ -173,7 +180,10 @@ fn plan_placement(
         let bucket = (is_split && explicit.is_none())
             .then(|| {
                 let buckets = buckets?;
-                RunTerminalCandidate::choose_bucket_pane(region, pane, candidates)
+                RunTerminalCandidate::try_from((region, pane, candidates))
+                    .ok()
+                    .map(|candidate| candidate.pane)
+                    .or_else(|| region.run_pane.filter(|target| *target != pane))
                     .filter(|target| buckets.panes.contains(target))
                     .or(buckets.newest)
             })
