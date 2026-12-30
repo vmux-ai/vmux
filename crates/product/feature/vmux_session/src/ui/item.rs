@@ -102,7 +102,7 @@ fn MessageMeta(
     } else {
         "left-0 justify-start"
     };
-    let timestamp = MessageTimestamp(created_at_ms).format();
+    let timestamp = Option::<String>::from(MessageTimestamp(created_at_ms));
     if timestamp.is_none() && text.is_empty() && edit_action.is_none() && retry_action.is_none() {
         return rsx! {};
     }
@@ -149,12 +149,12 @@ fn MessageMeta(
 #[derive(Clone, Copy)]
 struct MessageTimestamp(u64);
 
-impl MessageTimestamp {
-    fn format(self) -> Option<String> {
-        if self.0 == 0 {
+impl From<MessageTimestamp> for Option<String> {
+    fn from(timestamp: MessageTimestamp) -> Self {
+        if timestamp.0 == 0 {
             return None;
         }
-        let timestamp = i64::try_from(self.0).ok()?;
+        let timestamp = i64::try_from(timestamp.0).ok()?;
         let local = CivilDateTime::try_from(Local(EpochMillis(timestamp))).ok()?;
         Some(HourMinute(local).to_string())
     }
@@ -381,8 +381,8 @@ fn RichUrlChip(url: String) -> Element {
                 });
             },
             oncontextmenu: move |_| {
-                if let Some(menu) = menu {
-                    menu.select(context_url.clone());
+                if let Some(mut menu) = menu {
+                    menu.0.set(context_url.clone());
                 }
             },
             Favicon {

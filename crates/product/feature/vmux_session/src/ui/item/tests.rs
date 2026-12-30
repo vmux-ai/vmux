@@ -4,9 +4,8 @@ mod timestamp_tests {
 
     #[test]
     fn message_timestamp_is_local_clock_time() {
-        let timestamp = MessageTimestamp(1_788_979_740_000)
-            .format()
-            .expect("timestamp");
+        let timestamp =
+            Option::<String>::from(MessageTimestamp(1_788_979_740_000)).expect("timestamp");
 
         assert_eq!(timestamp.len(), 5);
         assert_eq!(timestamp.as_bytes()[2], b':');
@@ -15,7 +14,7 @@ mod timestamp_tests {
 
     #[test]
     fn missing_message_timestamp_stays_hidden() {
-        assert_eq!(MessageTimestamp(0).format(), None);
+        assert_eq!(Option::<String>::from(MessageTimestamp(0)), None);
     }
 
     #[test]
@@ -268,14 +267,14 @@ mod disclosure_tests {
             }
         }
         let content = "Script completed\nWall time 0.2 seconds\nOutput:\n{\"exit_code\":0,\"output\":\"Actual output\\nRemaining output\"}";
-        assert_eq!(OutputPreview::new(content).0, "Actual output");
-        assert_eq!(OutputPreview::new("Script completed\n\nclean").0, "clean");
+        assert_eq!(OutputPreview::from(content).0, "Actual output");
+        assert_eq!(OutputPreview::from("Script completed\n\nclean").0, "clean");
         assert_eq!(
-            OutputPreview::new("Script completed successfully\n\nDetails").0,
+            OutputPreview::from("Script completed successfully\n\nDetails").0,
             "Script completed successfully"
         );
         assert_eq!(
-            OutputPreview::new("First line\n\nSecond line").0,
+            OutputPreview::from("First line\n\nSecond line").0,
             "First line"
         );
     }
@@ -324,18 +323,18 @@ mod disclosure_tests {
 
     #[test]
     fn file_references_resolve_relative_paths_and_preserve_editor_locations() {
-        let file = FileReference::new("src/a #?.rs", "/work/p root");
+        let file = FileReference::from(("src/a #?.rs", "/work/p root"));
         assert_eq!(
             file.url.as_deref(),
             Some("file:///work/p%20root/src/a%20%23%3F.rs")
         );
         assert_eq!(file.label, "src/a #?.rs");
-        let file = FileReference::new("file:///work/src/main.rs#L9", "/work");
+        let file = FileReference::from(("file:///work/src/main.rs#L9", "/work"));
         assert_eq!(file.url.as_deref(), Some("file:///work/src/main.rs#L9"));
         assert_eq!(file.label, "src/main.rs");
-        assert!(FileReference::new("src/main.rs", "").url.is_none());
+        assert!(FileReference::from(("src/main.rs", "")).url.is_none());
         assert!(
-            FileReference::new("https://example.com/main.rs", "/work")
+            FileReference::from(("https://example.com/main.rs", "/work"))
                 .url
                 .is_none()
         );
@@ -389,10 +388,14 @@ mod disclosure_tests {
 
     #[component]
     fn ResponsiveFileLink() -> Element {
-        let placement = FilePlacement::provide();
+        let mut placement = FilePlacement::default();
         rsx! {
             main {
-                onresize: move |event: UiEvent<ResizeData>| placement.resize(&event.data()),
+                onresize: move |event: UiEvent<ResizeData>| {
+                    if let Ok(size) = event.data().get_content_box_size() {
+                        placement.0.set(size.width);
+                    }
+                },
                 ToolFileLink { path: "/work/main.rs" }
             }
         }

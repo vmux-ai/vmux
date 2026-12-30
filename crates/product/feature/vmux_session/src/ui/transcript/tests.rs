@@ -69,7 +69,7 @@ fn LargeTranscriptFixture(turn_count: usize, loaded_start: u32, has_older: bool)
     use_hook(move || {
         root.set(state);
     });
-    let _file_placement = super::super::FilePlacement::provide();
+    let _file_placement = super::super::FilePlacement::default();
     let chat: Chat = use_chat("long-session".into());
     rsx! { ChatTranscript { chat } }
 }

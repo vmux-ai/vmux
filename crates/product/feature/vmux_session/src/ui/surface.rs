@@ -18,13 +18,17 @@ pub(super) fn Page(
             "if(!window.__vmuxCodeCopyInstalled){window.__vmuxCodeCopyInstalled=true;document.addEventListener('click',function(e){var btn=e.target&&e.target.closest&&e.target.closest('[data-vmux-copy-code]');if(!btn)return;var wrap=btn.closest('.chat-code-block');var code=wrap&&wrap.querySelector('pre code,pre');if(!code||!navigator.clipboard)return;var orig=btn.textContent;navigator.clipboard.writeText(code.textContent||'').then(function(){btn.textContent='\\u2713';setTimeout(function(){btn.textContent=orig;},1200);}).catch(function(){});});}",
         );
     });
-    let file_placement = super::FilePlacement::provide();
+    let mut file_placement = super::FilePlacement::default();
     rsx! {
         super::item::ToolFileMenu {
         main {
             class: "session-chat-page relative isolate flex h-dvh flex-col overflow-hidden bg-background text-foreground outline-none",
             style: "--agent-accent:{accent};",
-            onresize: move |event: ResizeEvent| file_placement.resize(&event.data()),
+            onresize: move |event: ResizeEvent| {
+                if let Ok(size) = event.data().get_content_box_size() {
+                    file_placement.0.set(size.width);
+                }
+            },
             "data-vmux-setup-motion": setup.then_some(""),
             "data-vmux-onboarding-entry": onboarding_entry.then_some(""),
             tabindex: "-1",

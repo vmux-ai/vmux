@@ -7,7 +7,9 @@ use vmux_api::media::MediaKind;
 
 use crate::platform::RegularReadFile;
 
-pub enum MediaThumbnail {}
+pub enum MediaThumbnail {
+    Encoded(String),
+}
 
 impl MediaThumbnail {
     pub const SOURCE_LIMIT: u64 = 25 * 1024 * 1024;
@@ -24,10 +26,13 @@ impl MediaThumbnail {
         let Ok(RegularReadFile((file, _))) = RegularReadFile::try_from(path) else {
             return String::new();
         };
-        Self::read_from_reader(file, limit, edge)
+        let Self::Encoded(encoded) = Self::from((file, limit, edge));
+        encoded
     }
+}
 
-    fn read_from_reader(reader: impl Read, limit: u64, edge: u32) -> String {
+impl<R: Read> From<(R, u64, u32)> for MediaThumbnail {
+    fn from((reader, limit, edge): (R, u64, u32)) -> Self {
         let mut bytes = Vec::new();
         if reader
             .take(limit.saturating_add(1))
@@ -35,10 +40,10 @@ impl MediaThumbnail {
             .is_err()
             || bytes.len() as u64 > limit
         {
-            return String::new();
+            return Self::Encoded(String::new());
         }
         let Ok(image) = image::load_from_memory(&bytes) else {
-            return String::new();
+            return Self::Encoded(String::new());
         };
         let thumbnail = image.thumbnail(edge, edge);
         let mut output = Cursor::new(Vec::new());
@@ -46,12 +51,12 @@ impl MediaThumbnail {
             .write_to(&mut output, image::ImageFormat::Png)
             .is_err()
         {
-            return String::new();
+            return Self::Encoded(String::new());
         }
-        format!(
+        Self::Encoded(format!(
             "data:image/png;base64,{}",
             STANDARD.encode(output.into_inner())
-        )
+        ))
     }
 }
 
@@ -86,11 +91,11 @@ mod tests {
             remaining: total,
             bytes_read: 0,
         };
-        let encoded = MediaThumbnail::read_from_reader(
+        let MediaThumbnail::Encoded(encoded) = MediaThumbnail::from((
             &mut reader,
             MediaThumbnail::SOURCE_LIMIT,
             MediaThumbnail::MAX_EDGE,
-        );
+        ));
         assert!(encoded.is_empty());
         assert_eq!(reader.bytes_read, MediaThumbnail::SOURCE_LIMIT + 1);
     }

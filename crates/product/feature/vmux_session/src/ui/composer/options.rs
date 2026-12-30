@@ -83,10 +83,18 @@ impl From<Chat> for ChatMenuSet {
                 PromptFocus::end(PROMPT_INPUT_ID);
             }),
         };
+        let on_pick = |pick: ProjectPick| {
+            let _ = send(&ChatGoToBranch {
+                project: pick.project,
+                branch: pick.branch,
+                checkout: pick.checkout,
+            });
+            PromptFocus::end(PROMPT_INPUT_ID);
+        };
         let project = ProjectMenuData {
             projects: context.projects.clone(),
             loaded: (chat.composer.ready)(),
-            on_pick: EventHandler::new(Self::go_to),
+            on_pick: EventHandler::new(on_pick),
             on_choose_another: EventHandler::new(move |()| {
                 let _ = send(&ChatSelectWorkspace);
                 PromptFocus::end(PROMPT_INPUT_ID);
@@ -97,7 +105,7 @@ impl From<Chat> for ChatMenuSet {
             project: context.cwd.clone(),
             branches: branches.branches,
             loaded: branches.project == context.cwd && !branches.loading,
-            on_pick: EventHandler::new(Self::go_to),
+            on_pick: EventHandler::new(on_pick),
         };
 
         let live_state = *chat.live_view.read();
@@ -122,17 +130,6 @@ impl From<Chat> for ChatMenuSet {
             branch,
             live_view,
         }
-    }
-}
-
-impl ChatMenuSet {
-    fn go_to(pick: ProjectPick) {
-        let _ = send(&ChatGoToBranch {
-            project: pick.project,
-            branch: pick.branch,
-            checkout: pick.checkout,
-        });
-        PromptFocus::end(PROMPT_INPUT_ID);
     }
 }
 

@@ -65,7 +65,20 @@ impl Default for Configuration {
                 Ok(None) => panic!("Session feature declares its configuration"),
                 Err(error) => panic!("embedded Session configuration must be valid RON: {error}"),
             };
-        session.validate();
+        let mut ids = HashSet::new();
+        let mut orders = HashSet::new();
+        for stage in &session.stages {
+            assert!(
+                !stage.id.trim().is_empty(),
+                "Session stage ID must not be empty"
+            );
+            assert!(ids.insert(stage.id.as_str()), "duplicate Session stage ID");
+            assert!(orders.insert(stage.order), "duplicate Session stage order");
+        }
+        assert!(
+            ids.contains(session.default_stage.as_str()),
+            "default Session stage must reference a configured stage"
+        );
         Self {
             default_stage: StageId(session.default_stage),
             stages: session.stages,
@@ -77,25 +90,6 @@ impl Default for Configuration {
 struct SessionConfiguration {
     default_stage: String,
     stages: Vec<StageSeed>,
-}
-
-impl SessionConfiguration {
-    fn validate(&self) {
-        let mut ids = HashSet::new();
-        let mut orders = HashSet::new();
-        for stage in &self.stages {
-            assert!(
-                !stage.id.trim().is_empty(),
-                "Session stage ID must not be empty"
-            );
-            assert!(ids.insert(stage.id.as_str()), "duplicate Session stage ID");
-            assert!(orders.insert(stage.order), "duplicate Session stage order");
-        }
-        assert!(
-            ids.contains(self.default_stage.as_str()),
-            "default Session stage must reference a configured stage"
-        );
-    }
 }
 
 #[derive(Clone, Deserialize)]

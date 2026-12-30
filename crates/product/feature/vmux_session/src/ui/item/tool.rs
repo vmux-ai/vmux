@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use vmux_api::chat::{
     ChatActivityKind, ChatToolArgument, ChatToolArgumentValue, ChatToolArguments, ChatToolCall,
@@ -146,11 +148,18 @@ pub(super) fn FinishedToolCalls(
     #[props(default)] active: bool,
     #[props(default)] identity: String,
 ) -> Element {
+    let block_identity = try_consume_context::<BlockIdentity>();
     let disclosure = if !identity.is_empty()
-        && calls
-            .first()
-            .is_some_and(|call| BlockIdentity::source(call.index).is_some())
-    {
+        && calls.first().is_some_and(|call| {
+            block_identity
+                .and_then(|id| {
+                    id.0.read()
+                        .get(call.index as usize)
+                        .filter(|id| !id.is_empty())
+                        .cloned()
+                })
+                .is_some()
+        }) {
         format!("{identity}:finished")
     } else {
         String::new()
@@ -176,7 +185,17 @@ pub(super) fn FinishedToolCalls(
             }
             div { class: "mt-0.5 flex flex-col gap-0.5 pl-3",
                 for call in calls {
-                    ToolCall { key: "{BlockIdentity::key(call.index)}", call }
+                    {
+                        let call_key = block_identity
+                            .and_then(|id| {
+                                id.0.read()
+                                    .get(call.index as usize)
+                                    .filter(|id| !id.is_empty())
+                                    .cloned()
+                            })
+                            .unwrap_or_else(|| call.index.to_string());
+                        rsx! { ToolCall { key: "{call_key}", call } }
+                    }
                 }
             }
         }
@@ -202,7 +221,7 @@ pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Elemen
     let cwd = binding
         .map(|binding| binding.state.read().composer.cwd.clone())
         .unwrap_or_default();
-    let file = FileReference::new(&path, &cwd);
+    let file = FileReference::from((path.as_str(), cwd.as_str()));
     let label = if read {
         translate_with(
             "agent-tool-explore-read",
@@ -229,8 +248,8 @@ pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Elemen
                         let _ = send(&crate::event::ChatToolFileOpen { url: clicked_url.clone(), width, open });
                     },
                     oncontextmenu: move |_| {
-                        if let Some(menu) = menu {
-                            menu.select(url.clone());
+                        if let Some(mut menu) = menu {
+                            menu.0.set(url.clone());
                         }
                     },
                     "{label}"
@@ -273,13 +292,7 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct FileMenu(Signal<String>);
-
-impl FileMenu {
-    pub(super) fn select(mut self, url: String) {
-        self.0.set(url);
-    }
-}
+pub(super) struct FileMenu(pub(super) Signal<String>);
 
 #[component]
 fn ToolFileOpenItem(index: usize, url: String, target: OpenTarget, label: &'static str) -> Element {
@@ -301,8 +314,8 @@ pub(super) struct FileReference {
     pub(super) url: Option<String>,
 }
 
-impl FileReference {
-    pub(super) fn new(path: &str, cwd: &str) -> Self {
+impl From<(&str, &str)> for FileReference {
+    fn from((path, cwd): (&str, &str)) -> Self {
         let existing = url::Url::parse(path).ok();
         let path = if let Some(url) = &existing {
             let Ok(path) = url.to_file_path() else {
@@ -374,9 +387,16 @@ pub(super) fn ToolExploration(steps: Vec<ExploreStep>) -> Element {
 
 #[component]
 pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> Element {
-    let key = BlockIdentity::key(call.index);
-    let anchor = BlockIdentity::anchor(call.index, "tool");
-    let disclosure = BlockIdentity::disclosure(call.index, "tool");
+    let identity = try_consume_context::<BlockIdentity>();
+    let source = identity.and_then(|id| {
+        id.0.read()
+            .get(call.index as usize)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let key = source.clone().unwrap_or_else(|| call.index.to_string());
+    let anchor = format!("chat-tool-{}", URL_SAFE_NO_PAD.encode(&key));
+    let disclosure = source.map(|id| format!("{id}:tool")).unwrap_or_default();
     let paths = call.file_paths();
     let edits = call.edited_paths();
     let command = if edits.is_empty() {
@@ -386,11 +406,11 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
     };
     let exploration = command.as_ref().and_then(|command| command.exploration());
     let label = if !edits.is_empty() {
-        ToolPresentation::for_call(ChatToolKind::WriteFile, &call.fallback_label).label
+        ToolPresentation::from((ChatToolKind::WriteFile, call.fallback_label.as_str())).label
     } else if let Some(steps) = &exploration {
-        ToolPresentation::for_exploration(steps).label
+        ToolPresentation::from(steps.as_slice()).label
     } else {
-        ToolPresentation::for_call(call.kind, &call.fallback_label).label
+        ToolPresentation::from((call.kind, call.fallback_label.as_str())).label
     };
     let children = call.children.clone();
     let icon_kind = if !edits.is_empty() {
@@ -453,7 +473,17 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
                 if !children.is_empty() {
                     div { class: "mt-1.5 flex flex-col gap-1",
                         for child in children {
-                            ToolChild { key: "{BlockIdentity::key(child.index())}", child }
+                            {
+                                let child_key = identity
+                                    .and_then(|id| {
+                                        id.0.read()
+                                            .get(child.index() as usize)
+                                            .filter(|id| !id.is_empty())
+                                            .cloned()
+                                    })
+                                    .unwrap_or_else(|| child.index().to_string());
+                                rsx! { ToolChild { key: "{child_key}", child } }
+                            }
                         }
                     }
                 }

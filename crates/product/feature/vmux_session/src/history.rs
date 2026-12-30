@@ -42,23 +42,6 @@ impl BevyPlugin for HistoryPlugin {
 pub(crate) struct HistoryDiff<'a>(pub(crate) &'a [Message]);
 
 impl HistoryDiff<'_> {
-    fn units(messages: &[Message]) -> Vec<Message> {
-        let mut units = Vec::new();
-        for message in messages {
-            match message {
-                Message::Assistant { blocks } => {
-                    for block in blocks {
-                        units.push(Message::Assistant {
-                            blocks: vec![block.clone()],
-                        });
-                    }
-                }
-                _ => units.push(message.clone()),
-            }
-        }
-        units
-    }
-
     pub(crate) fn same(left: &Message, right: &Message) -> bool {
         match (left, right) {
             (
@@ -110,8 +93,22 @@ impl HistoryDiff<'_> {
     }
 
     pub(crate) fn unseen(self, incoming: Vec<Message>) -> Vec<Message> {
-        let known = Self::units(self.0);
-        let incoming = Self::units(&incoming);
+        let [known, incoming] = [self.0, incoming.as_slice()].map(|messages| {
+            let mut units = Vec::new();
+            for message in messages {
+                match message {
+                    Message::Assistant { blocks } => {
+                        for block in blocks {
+                            units.push(Message::Assistant {
+                                blocks: vec![block.clone()],
+                            });
+                        }
+                    }
+                    _ => units.push(message.clone()),
+                }
+            }
+            units
+        });
         if incoming.is_empty() {
             return incoming;
         }

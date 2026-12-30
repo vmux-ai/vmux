@@ -62,8 +62,76 @@ impl Source {
         }
         PathBuf::from(path)
     }
+}
 
-    fn open_at(port: u16, path: &Path) -> io::Result<Self> {
+impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
+    type Error = io::Error;
+
+    fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        let files = Arc::new(Mutex::new(HashMap::<String, Weak<RegisteredFile>>::new()));
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let worker_files = Arc::clone(&files);
+        let worker_shutdown = Arc::clone(&shutdown);
+        let worker_runtime = start.0.clone();
+        let join = start.0.handle.spawn_blocking(move || {
+            for stream in listener.incoming().flatten() {
+                if worker_shutdown.load(Ordering::Acquire) {
+                    break;
+                }
+                let files = Arc::clone(&worker_files);
+                worker_runtime.spawn_blocking(move || {
+                    let mut stream = stream;
+                    let _ = (|| -> io::Result<()> {
+                        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                        stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+                        let request = VideoRequest::try_from(&mut stream)?;
+                        if request.host != format!("127.0.0.1:{port}") {
+                            return write!(
+                                &mut stream,
+                                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            );
+                        }
+                        if request.method != "GET" && request.method != "HEAD" {
+                            return write!(
+                                &mut stream,
+                                "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            );
+                        }
+                        let source = files
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .get(request.target.strip_prefix('/').unwrap_or_default())
+                            .and_then(Weak::upgrade);
+                        let Some(source) = source else {
+                            return write!(
+                                &mut stream,
+                                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            );
+                        };
+                        ByteRange::try_from((&request, &mut stream, source.as_ref())).map(|_| ())
+                    })();
+                });
+            }
+            drop(worker_runtime);
+        });
+        let task = vmux_ecs::TokioTask::new(join).0;
+        Ok((
+            VideoServerHandle {
+                port,
+                files,
+                shutdown,
+            },
+            task,
+        ))
+    }
+}
+
+impl TryFrom<(u16, &Path)> for Source {
+    type Error = io::Error;
+
+    fn try_from((port, path): (u16, &Path)) -> io::Result<Self> {
         let (file, size) = RegularReadFile::try_from(path)?.0;
         let mime = MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
@@ -86,70 +154,9 @@ impl Source {
     }
 }
 
-impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
-    type Error = io::Error;
-
-    fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-        let port = listener.local_addr()?.port();
-        let files = Arc::new(Mutex::new(HashMap::new()));
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let worker_files = Arc::clone(&files);
-        let worker_shutdown = Arc::clone(&shutdown);
-        let worker_runtime = start.0.clone();
-        let join = start.0.handle.spawn_blocking(move || {
-            for stream in listener.incoming().flatten() {
-                if worker_shutdown.load(Ordering::Acquire) {
-                    break;
-                }
-                let files = Arc::clone(&worker_files);
-                worker_runtime.spawn_blocking(move || {
-                    let mut stream = stream;
-                    let _ = (|| -> io::Result<()> {
-                        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-                        stream.set_write_timeout(Some(Duration::from_secs(15)))?;
-                        let Some(request) = VideoRequest::read(&mut stream)? else {
-                            return Ok(());
-                        };
-                        if request.host != format!("127.0.0.1:{port}") {
-                            return VideoRequest::write_error(&mut stream, 403, "Forbidden");
-                        }
-                        if request.method != "GET" && request.method != "HEAD" {
-                            return VideoRequest::write_error(
-                                &mut stream,
-                                405,
-                                "Method Not Allowed",
-                            );
-                        }
-                        let source = files
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .get(request.target.strip_prefix('/').unwrap_or_default())
-                            .and_then(Weak::upgrade);
-                        let Some(source) = source else {
-                            return VideoRequest::write_error(&mut stream, 404, "Not Found");
-                        };
-                        request.write_response(&mut stream, &source)
-                    })();
-                });
-            }
-            drop(worker_runtime);
-        });
-        let task = vmux_ecs::TokioTask::new(join).0;
-        Ok((
-            VideoServerHandle {
-                port,
-                files,
-                shutdown,
-            },
-            task,
-        ))
-    }
-}
-
 impl VideoServerHandle {
     pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
-        let source = Source::open_at(self.port, path)?;
+        let source = Source::try_from((self.port, path))?;
         let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
         files.retain(|_, file| file.strong_count() != 0);
         files.insert(source.0.token.clone(), Arc::downgrade(&source.0));
@@ -164,8 +171,10 @@ struct VideoRequest {
     host: String,
 }
 
-impl VideoRequest {
-    fn read(stream: &mut TcpStream) -> io::Result<Option<Self>> {
+impl TryFrom<&mut TcpStream> for VideoRequest {
+    type Error = io::Error;
+
+    fn try_from(stream: &mut TcpStream) -> io::Result<Self> {
         let mut request = BufReader::new((&*stream).take(16 * 1024));
         let mut line = String::new();
         request.read_line(&mut line)?;
@@ -177,15 +186,21 @@ impl VideoRequest {
         loop {
             line.clear();
             if request.read_line(&mut line)? == 0 {
-                Self::write_error(stream, 400, "Bad Request")?;
-                return Ok(None);
+                write!(
+                    stream,
+                    "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )?;
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "bad request"));
             }
             if line == "\r\n" {
                 break;
             }
             let Some((name, value)) = line.split_once(':') else {
-                Self::write_error(stream, 400, "Bad Request")?;
-                return Ok(None);
+                write!(
+                    stream,
+                    "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                )?;
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "bad request"));
             };
             if name.eq_ignore_ascii_case("range") {
                 range = Some(value.trim().to_string());
@@ -194,30 +209,41 @@ impl VideoRequest {
                 host = value.trim().to_string();
             }
         }
-        Ok(Some(Self {
+        Ok(VideoRequest {
             method,
             target,
             range,
             host,
-        }))
+        })
     }
+}
 
-    fn write_response(&self, stream: &mut TcpStream, source: &RegisteredFile) -> io::Result<()> {
-        let selected = if self.method == "HEAD" {
+impl TryFrom<(&VideoRequest, &mut TcpStream, &RegisteredFile)> for ByteRange {
+    type Error = io::Error;
+
+    fn try_from(
+        (request, stream, source): (&VideoRequest, &mut TcpStream, &RegisteredFile),
+    ) -> io::Result<Self> {
+        let selected = if request.method == "HEAD" {
             Ok(ByteRange {
                 start: 0,
                 length: source.size,
                 partial: false,
             })
         } else {
-            ByteRange::parse(self.range.as_deref(), source.size)
+            ByteRange::try_from((request.range.as_deref(), source.size))
         };
         let Ok(selected) = selected else {
-            return write!(
+            write!(
                 stream,
                 "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 source.size
-            );
+            )?;
+            return Ok(ByteRange {
+                start: 0,
+                length: 0,
+                partial: false,
+            });
         };
         let status = if selected.partial {
             "206 Partial Content"
@@ -239,8 +265,8 @@ impl VideoRequest {
             )?;
         }
         write!(stream, "\r\n")?;
-        if self.method == "HEAD" {
-            return Ok(());
+        if request.method == "HEAD" {
+            return Ok(selected);
         }
         let mut position = selected.start;
         let mut remaining = selected.length;
@@ -256,14 +282,7 @@ impl VideoRequest {
             position += count as u64;
             remaining -= count as u64;
         }
-        Ok(())
-    }
-
-    fn write_error(stream: &mut TcpStream, status: u16, reason: &str) -> io::Result<()> {
-        write!(
-            stream,
-            "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-        )
+        Ok(selected)
     }
 }
 
@@ -274,8 +293,10 @@ struct ByteRange {
     partial: bool,
 }
 
-impl ByteRange {
-    fn parse(header: Option<&str>, size: u64) -> Result<Self, ()> {
+impl TryFrom<(Option<&str>, u64)> for ByteRange {
+    type Error = ();
+
+    fn try_from((header, size): (Option<&str>, u64)) -> Result<Self, ()> {
         let Some(header) = header else {
             return Ok(Self {
                 start: 0,
@@ -393,8 +414,8 @@ mod tests {
             "items=1-2",
             "bytes=a-2",
         ] {
-            assert!(ByteRange::parse(Some(range), 10).is_err(), "{range}");
+            assert!(ByteRange::try_from((Some(range), 10)).is_err(), "{range}");
         }
-        assert!(ByteRange::parse(Some("bytes=0-"), 0).is_err());
+        assert!(ByteRange::try_from((Some("bytes=0-"), 0)).is_err());
     }
 }

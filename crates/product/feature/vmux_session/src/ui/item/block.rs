@@ -1,5 +1,7 @@
 use std::cell::RefCell;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use vmux_api::chat::{ChatDiffLineKind, ChatPlanStatus, ChatTurnRow};
 use vmux_api::protocol::{AgentDelegationEnvelope, AgentPromptEnvelope};
@@ -23,7 +25,14 @@ pub fn TurnBlock(
     #[props(default)] expanded: bool,
 ) -> Element {
     let key = row.index();
-    let stable = BlockIdentity::key(key);
+    let block_identity = try_consume_context::<BlockIdentity>();
+    let source = block_identity.and_then(|id| {
+        id.0.read()
+            .get(key as usize)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let stable = source.clone().unwrap_or_else(|| key.to_string());
     let shimmer = if active { "chat-active-shimmer " } else { "" };
     match row {
         ChatTurnRow::Text { text, .. } => {
@@ -33,10 +42,14 @@ pub fn TurnBlock(
                 }
             }
         }
-        ChatTurnRow::Thinking { text, .. } => rsx! {
+        ChatTurnRow::Thinking { text, .. } => {
+            let disclosure = source
+                .map(|id| format!("{id}:thinking"))
+                .unwrap_or_default();
+            rsx! {
             div { key: "{stable}", class: "agent-row-hover flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors",
                 ActivityIconView { kind: ActivityIcon::Thinking }
-                details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "thinking"),
+                details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,
                     summary { class: ROW_SUMMARY,
                         DisclosureIcon {}
                         span { class: "{shimmer}font-medium", {translate("agent-thinking")} }
@@ -44,7 +57,8 @@ pub fn TurnBlock(
                     div { class: "mt-1.5 whitespace-pre-wrap border-l border-foreground/15 pl-2.5 text-xs leading-relaxed", "{text}" }
                 }
             }
-        },
+            }
+        }
         ChatTurnRow::Tool(call) => rsx! { ToolCall { call, active } },
         ChatTurnRow::FinishedTools { calls, .. } => {
             rsx! { FinishedToolCalls { calls, open: expanded, active, identity } }
@@ -52,10 +66,11 @@ pub fn TurnBlock(
         ChatTurnRow::Subagent(subagent) => rsx! { SubagentRow { subagent, active } },
         ChatTurnRow::Plan { steps, .. } => {
             let n = steps.len();
+            let disclosure = source.map(|id| format!("{id}:plan")).unwrap_or_default();
             rsx! {
                 div { key: "{stable}", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-foreground/[0.025]",
                     ActivityIconView { kind: ActivityIcon::Plan }
-                    details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "plan"),
+                    details { open: false, class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,
                         summary { class: ROW_SUMMARY,
                             DisclosureIcon {}
                             span { class: "{shimmer}font-medium text-foreground/80", {translate("agent-plan")} }
@@ -98,10 +113,11 @@ pub fn TurnBlock(
             }
         }
         ChatTurnRow::Diff(diff) => {
+            let disclosure = source.map(|id| format!("{id}:diff")).unwrap_or_default();
             rsx! {
                 div { key: "{stable}", class: "flex items-start gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-foreground/[0.025]",
                     FileActivityIcon { path: diff.path.clone(), write: true }
-                    details { class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": BlockIdentity::disclosure(key, "diff"),
+                    details { class: "disclosure min-w-0 flex-1 text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,
                         summary { class: ROW_SUMMARY,
                             DisclosureIcon {}
                             span { class: "font-medium", {format!("{} ", translate("agent-edited"))} }
@@ -157,11 +173,18 @@ pub fn TurnBlock(
 
 #[component]
 pub(super) fn NestedToolResult(result_key: usize, content: String, is_error: bool) -> Element {
-    let key = BlockIdentity::key(result_key as u32);
-    let anchor = BlockIdentity::anchor(result_key as u32, "result");
-    let disclosure = BlockIdentity::disclosure(result_key as u32, "result");
+    let block_identity = try_consume_context::<BlockIdentity>();
+    let source = block_identity.and_then(|id| {
+        id.0.read()
+            .get(result_key)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let key = source.clone().unwrap_or_else(|| result_key.to_string());
+    let anchor = format!("chat-result-{}", URL_SAFE_NO_PAD.encode(&key));
+    let disclosure = source.map(|id| format!("{id}:result")).unwrap_or_default();
     let content = content.as_str();
-    let preview = OutputPreview::new(content);
+    let preview = OutputPreview::from(content);
     let tone = if is_error {
         "text-red-500"
     } else {
@@ -191,9 +214,16 @@ pub(super) fn NestedToolResult(result_key: usize, content: String, is_error: boo
 
 #[component]
 pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error: bool) -> Element {
-    let key = BlockIdentity::key(result_key as u32);
-    let anchor = BlockIdentity::anchor(result_key as u32, "result");
-    let disclosure = BlockIdentity::disclosure(result_key as u32, "result");
+    let block_identity = try_consume_context::<BlockIdentity>();
+    let source = block_identity.and_then(|id| {
+        id.0.read()
+            .get(result_key)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let key = source.clone().unwrap_or_else(|| result_key.to_string());
+    let anchor = format!("chat-result-{}", URL_SAFE_NO_PAD.encode(&key));
+    let disclosure = source.map(|id| format!("{id}:result")).unwrap_or_default();
     let content = content.as_str();
     let incoming = if is_error {
         None
@@ -204,7 +234,7 @@ pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error:
         Some(input) => AgentPromptEnvelope::new(input).display().unwrap_or(input),
         None => content,
     };
-    let preview = OutputPreview::new(content);
+    let preview = OutputPreview::from(content);
     let tone = if is_error {
         "text-red-500"
     } else {
@@ -255,8 +285,8 @@ pub(super) fn StandaloneToolResult(result_key: usize, content: String, is_error:
 
 pub(super) struct OutputPreview(pub(super) String);
 
-impl OutputPreview {
-    pub(super) fn new(content: &str) -> Self {
+impl From<&str> for OutputPreview {
+    fn from(content: &str) -> Self {
         let mut body = content.trim();
         if (body.starts_with("Script completed") || body.starts_with("Script running"))
             && let Some((_, output)) = body.split_once("\nOutput:\n")

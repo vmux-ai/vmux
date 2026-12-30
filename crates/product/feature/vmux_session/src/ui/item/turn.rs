@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
+use std::iter;
 use std::rc::Rc;
 
 use base64::Engine;
@@ -33,7 +34,14 @@ pub fn TurnView(
         ids.set(Rc::from(turn.block_ids.clone()));
     }
     use_context_provider(|| BlockIdentity(ids));
-    let stable_keys = row_keys.borrow_mut().assign(&turn.rows, &turn.block_ids);
+    let stable_keys = {
+        let mut row_keys = row_keys.borrow_mut();
+        row_keys.extend(iter::once((
+            turn.rows.as_slice(),
+            turn.block_ids.as_slice(),
+        )));
+        row_keys.keys.clone()
+    };
     let key = turn_index;
     let turn = &turn;
     let reconnecting = matches!(turn.rows.last(), Some(ChatTurnRow::Reconnect { .. }));
@@ -82,12 +90,12 @@ pub fn TurnView(
             )
         }
     });
-    let segments = TurnSegments::group(
-        &turn.rows,
-        &stable_keys,
+    let segments = TurnSegments::from((
+        turn.rows.as_slice(),
+        stable_keys.as_slice(),
         turn.running && !reconnecting,
         duration_label.as_deref(),
-    );
+    ));
     let consumed_duration = segments.used_duration;
     rsx! {
         div {
@@ -153,12 +161,9 @@ struct TurnSegments {
     used_duration: bool,
 }
 
-impl TurnSegments {
-    fn group(
-        rows: &[ChatTurnRow],
-        keys: &[String],
-        running: bool,
-        duration_label: Option<&str>,
+impl From<(&[ChatTurnRow], &[String], bool, Option<&str>)> for TurnSegments {
+    fn from(
+        (rows, keys, running, duration_label): (&[ChatTurnRow], &[String], bool, Option<&str>),
     ) -> Self {
         let mut raw: Vec<Result<(String, ChatTurnRow), Vec<(String, ChatTurnRow)>>> = Vec::new();
         for (row, key) in rows.iter().cloned().zip(keys.iter().cloned()) {
@@ -197,10 +202,8 @@ impl TurnSegments {
                     {
                         used_duration = true;
                         label.to_string()
-                    } else if active {
-                        ActivitySummary(&batch).live_label()
                     } else {
-                        ActivitySummary(&batch).finished_label()
+                        String::from(ActivitySummary(&batch, active))
                     };
                     items.push(TurnSegment {
                         identity,
@@ -219,49 +222,14 @@ impl TurnSegments {
 }
 
 #[derive(Clone, Copy)]
-struct ActivitySummary<'a>(&'a [(String, ChatTurnRow)]);
+struct ActivitySummary<'a>(&'a [(String, ChatTurnRow)], bool);
 
-impl ActivitySummary<'_> {
-    fn live_label(self) -> String {
-        let (tool_count, _, _) = self.counts();
-        let suffix = (tool_count > 0).then(|| {
-            translate_with(
-                "agent-tool-calls",
-                &[("count", TranslationValue::Number(tool_count))],
-            )
-        });
-        let head = match self.0.last().map(|(_, row)| row) {
-            Some(ChatTurnRow::Tool(call)) => {
-                if !call.fallback_label.is_empty() {
-                    call.fallback_label.clone()
-                } else {
-                    call.name.clone()
-                }
-            }
-            Some(ChatTurnRow::Thinking { .. }) => translate("agent-thinking"),
-            Some(ChatTurnRow::Plan { .. }) => translate("agent-plan"),
-            Some(ChatTurnRow::Diff(diff)) => format!("{} {}", translate("agent-edited"), diff.name),
-            _ => return self.finished_label(),
-        };
-        match suffix {
-            Some(count_label)
-                if tool_count > 1
-                    || matches!(
-                        self.0.last().map(|(_, r)| r),
-                        Some(ChatTurnRow::Thinking { .. })
-                    ) =>
-            {
-                format!("{head} · {count_label}")
-            }
-            _ => head,
-        }
-    }
-
-    fn counts(self) -> (i64, bool, bool) {
+impl From<ActivitySummary<'_>> for String {
+    fn from(summary: ActivitySummary<'_>) -> Self {
         let mut tool_count: i64 = 0;
         let mut has_thinking = false;
         let mut has_plan = false;
-        for (_, row) in self.0 {
+        for (_, row) in summary.0 {
             match row {
                 ChatTurnRow::Tool(_)
                 | ChatTurnRow::Subagent(_)
@@ -273,11 +241,41 @@ impl ActivitySummary<'_> {
                 ChatTurnRow::Text { .. } | ChatTurnRow::Reconnect { .. } => {}
             }
         }
-        (tool_count, has_thinking, has_plan)
-    }
-
-    fn finished_label(self) -> String {
-        let (tool_count, has_thinking, has_plan) = self.counts();
+        if summary.1 {
+            let suffix = (tool_count > 0).then(|| {
+                translate_with(
+                    "agent-tool-calls",
+                    &[("count", TranslationValue::Number(tool_count))],
+                )
+            });
+            let head = match summary.0.last().map(|(_, row)| row) {
+                Some(ChatTurnRow::Tool(call)) => Some(if !call.fallback_label.is_empty() {
+                    call.fallback_label.clone()
+                } else {
+                    call.name.clone()
+                }),
+                Some(ChatTurnRow::Thinking { .. }) => Some(translate("agent-thinking")),
+                Some(ChatTurnRow::Plan { .. }) => Some(translate("agent-plan")),
+                Some(ChatTurnRow::Diff(diff)) => {
+                    Some(format!("{} {}", translate("agent-edited"), diff.name))
+                }
+                _ => None,
+            };
+            if let Some(head) = head {
+                return match suffix {
+                    Some(count_label)
+                        if tool_count > 1
+                            || matches!(
+                                summary.0.last().map(|(_, r)| r),
+                                Some(ChatTurnRow::Thinking { .. })
+                            ) =>
+                    {
+                        format!("{head} · {count_label}")
+                    }
+                    _ => head,
+                };
+            }
+        }
         if tool_count > 0 {
             translate_with(
                 "agent-tool-calls",
@@ -290,7 +288,7 @@ impl ActivitySummary<'_> {
         } else {
             translate_with(
                 "agent-tool-calls",
-                &[("count", TranslationValue::Number(self.0.len() as i64))],
+                &[("count", TranslationValue::Number(summary.0.len() as i64))],
             )
         }
     }
@@ -341,71 +339,48 @@ fn ActivityLog(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct BlockIdentity(Signal<Rc<[String]>>);
-
-impl BlockIdentity {
-    pub(super) fn source(index: u32) -> Option<String> {
-        let identity = try_consume_context::<Self>()?;
-        identity
-            .0
-            .read()
-            .get(index as usize)
-            .filter(|id| !id.is_empty())
-            .cloned()
-    }
-
-    pub(super) fn key(index: u32) -> String {
-        Self::source(index).unwrap_or_else(|| index.to_string())
-    }
-
-    pub(super) fn anchor(index: u32, kind: &str) -> String {
-        let id = Self::key(index);
-        let encoded = URL_SAFE_NO_PAD.encode(id);
-        format!("chat-{kind}-{encoded}")
-    }
-
-    pub(super) fn disclosure(index: u32, kind: &str) -> String {
-        Self::source(index)
-            .map(|id| format!("{id}:{kind}"))
-            .unwrap_or_default()
-    }
-}
+pub(super) struct BlockIdentity(pub(super) Signal<Rc<[String]>>);
 
 #[derive(Default)]
-pub(super) struct RowKeys(HashMap<String, String>);
+pub(super) struct RowKeys {
+    map: HashMap<String, String>,
+    keys: Vec<String>,
+}
 
-impl RowKeys {
-    pub(super) fn assign(&mut self, rows: &[ChatTurnRow], ids: &[String]) -> Vec<String> {
-        let mut next = HashMap::new();
-        let mut keys = Vec::new();
-        for row in rows {
-            let indices = match row {
-                ChatTurnRow::FinishedTools { calls, .. } => {
-                    calls.iter().map(|call| call.index).collect::<Vec<_>>()
+impl<'a> Extend<(&'a [ChatTurnRow], &'a [String])> for RowKeys {
+    fn extend<T: IntoIterator<Item = (&'a [ChatTurnRow], &'a [String])>>(&mut self, iter: T) {
+        for (rows, ids) in iter {
+            let mut next = HashMap::new();
+            let mut keys = Vec::new();
+            for row in rows {
+                let indices = match row {
+                    ChatTurnRow::FinishedTools { calls, .. } => {
+                        calls.iter().map(|call| call.index).collect::<Vec<_>>()
+                    }
+                    _ => vec![row.index()],
+                };
+                let mut members = Vec::new();
+                for index in indices {
+                    let id = ids
+                        .get(index as usize)
+                        .filter(|id| !id.is_empty())
+                        .cloned()
+                        .unwrap_or_else(|| index.to_string());
+                    members.push(id);
                 }
-                _ => vec![row.index()],
-            };
-            let mut members = Vec::new();
-            for index in indices {
-                let id = ids
-                    .get(index as usize)
-                    .filter(|id| !id.is_empty())
+                let key = members
+                    .iter()
+                    .find_map(|id| self.map.get(id))
                     .cloned()
-                    .unwrap_or_else(|| index.to_string());
-                members.push(id);
+                    .unwrap_or_else(|| members[0].clone());
+                for id in members {
+                    next.insert(id, key.clone());
+                }
+                keys.push(key);
             }
-            let key = members
-                .iter()
-                .find_map(|id| self.0.get(id))
-                .cloned()
-                .unwrap_or_else(|| members[0].clone());
-            for id in members {
-                next.insert(id, key.clone());
-            }
-            keys.push(key);
+            self.map = next;
+            self.keys = keys;
         }
-        self.0 = next;
-        keys
     }
 }
 
