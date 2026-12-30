@@ -5,7 +5,7 @@ use bevy_ecs::prelude::Name;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, Revision};
 
-use crate::{Repository, Ticket, WriteTaskRequest};
+use crate::Repository;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -25,21 +25,9 @@ pub struct Record {
     pub revision: u64,
 }
 
-impl Snapshot {
-    pub(crate) fn write_request(self, ticket: Ticket) -> WriteTaskRequest {
-        WriteTaskRequest {
-            ticket,
-            snapshot: self,
-        }
-    }
-}
-
-impl Record {
-    pub(crate) fn capture(
-        name: &Name,
-        directory: &Cwd,
-        repository: &Repository,
-        revision: &Revision,
+impl From<(&Name, &Cwd, &Repository, &Revision)> for Record {
+    fn from(
+        (name, directory, repository, revision): (&Name, &Cwd, &Repository, &Revision),
     ) -> Self {
         Self {
             name: name.as_str().to_string(),

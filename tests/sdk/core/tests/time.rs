@@ -82,11 +82,13 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
             CreatedAt::default(),
             Deadline::<Refresh>::after(&clock, Duration::from_secs(2)),
             Debounce::<Autosave>::new(Duration::from_secs(3)),
-            RetryBackoff::<Reconnect>::scheduled(
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(3))
-                    .with_max_attempts(3),
+            RetryBackoff::<Reconnect>::from((
+                BackoffPolicy {
+                    max_attempts: Some(3),
+                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(3))
+                },
                 &clock,
-            ),
+            )),
             ExpiresAt::after(&clock, Duration::from_secs(10)),
         ))
         .id();
@@ -106,7 +108,7 @@ fn clock_deadlines_debounce_retry_and_timestamps_work_deterministically_through_
         .world_mut()
         .get_mut::<RetryBackoff<Reconnect>>(child)
         .unwrap();
-    *retry = retry.with_failure(&clock);
+    *retry = RetryBackoff::from((*retry, &clock));
     let mut debounce = app
         .world_mut()
         .get_mut::<Debounce<Autosave>>(child)
@@ -190,9 +192,10 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
 
     let endpoint = app
         .world_mut()
-        .spawn(RateLimiter::<String>::new(
-            RateLimitPolicy::per_second(2, 2).with_max_entries(2),
-        ))
+        .spawn(RateLimiter::<String>::new(RateLimitPolicy {
+            max_entries: 2,
+            ..RateLimitPolicy::per_second(2, 2)
+        }))
         .id();
 
     app.world_mut()
@@ -202,15 +205,15 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
                 let now = clock.now();
                 assert_eq!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
-                    RateLimitDecision::allowed()
+                    RateLimitDecision::default()
                 );
                 assert_eq!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
-                    RateLimitDecision::allowed()
+                    RateLimitDecision::default()
                 );
                 assert_eq!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
-                    RateLimitDecision::limited(Duration::from_millis(500))
+                    RateLimitDecision::from(Duration::from_millis(500))
                 );
                 assert_eq!(RateLimitBucketCount::from(&*limiter).0, 1);
             },
@@ -230,7 +233,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
         .unwrap();
     assert_eq!(
         peeked,
-        RateLimitDecision::limited(Duration::from_millis(250))
+        RateLimitDecision::from(Duration::from_millis(250))
     );
 
     clock.advance(Duration::from_millis(250));
@@ -240,8 +243,7 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
                 let mut limiter = limiters.get_mut(endpoint).unwrap();
                 let now = clock.now();
                 assert!(
-                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string()))
-                        .is_allowed()
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())).allowed
                 );
                 assert!(
                     RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string()))

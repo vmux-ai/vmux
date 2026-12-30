@@ -8,7 +8,7 @@ use bevy_ecs::world::DeferredWorld;
 
 pub use crate::scheduler::{DeadlineScheduler, DeadlineSchedulerHandle};
 use crate::scheduler::{DeadlineSchedulerIndex, Key};
-use crate::{Clock, Instant, Throttle, ThrottlePolicy, TimePlugin};
+use crate::{Clock, Instant, Throttle, TimePlugin};
 
 #[cfg(test)]
 mod tests;
@@ -132,14 +132,52 @@ impl<T: Send + Sync + 'static> Debounce<T> {
             marker: PhantomData,
         }
     }
+}
 
-    pub fn with_max_wait(mut self, max_wait: Duration) -> Self {
-        self.max_wait = Some(max_wait);
-        if let (Some(first), Some(due)) = (self.first_at, self.due_at) {
-            let cap = ThrottlePolicy::add_duration(first, max_wait);
-            self.due_at = Some(due.min(cap));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackoffDelay(pub Duration);
+
+impl From<(BackoffPolicy, u32, u64)> for BackoffDelay {
+    fn from((policy, attempt, seed): (BackoffPolicy, u32, u64)) -> Self {
+        if policy.initial.is_zero() {
+            return Self(Duration::ZERO);
         }
-        self
+        let cap = policy.max.max(policy.initial);
+        let mut base = policy.initial;
+        for _ in 0..attempt {
+            if base >= cap {
+                base = cap;
+                break;
+            }
+            base = base.saturating_mul(2).min(cap);
+        }
+        if policy.jitter_bps == 0 {
+            return Self(base);
+        }
+        let bps = u128::from(policy.jitter_bps.min(10_000));
+        let base_nanos = base.as_nanos();
+        let spread = base_nanos.saturating_mul(bps) / 10_000;
+        if spread == 0 {
+            return Self(base);
+        }
+        let mut z = seed.wrapping_add(u64::from(attempt).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        let mix = z ^ (z >> 31);
+        let span = spread.saturating_mul(2).saturating_add(1);
+        let offset = u128::from(mix) % span;
+        let nanos = base_nanos
+            .saturating_sub(spread)
+            .saturating_add(offset)
+            .min(cap.as_nanos());
+        let secs = (nanos / 1_000_000_000).min(u128::from(u64::MAX)) as u64;
+        Self(Duration::new(secs, (nanos % 1_000_000_000) as u32))
+    }
+}
+
+impl From<(BackoffPolicy, u32)> for BackoffDelay {
+    fn from((policy, attempt): (BackoffPolicy, u32)) -> Self {
+        Self::from((policy, attempt, 0))
     }
 }
 
@@ -161,72 +199,11 @@ impl BackoffPolicy {
         }
     }
 
-    pub const fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.max_attempts = Some(max_attempts);
-        self
-    }
-
-    pub const fn with_jitter_bps(mut self, bps: u16) -> Self {
-        self.jitter_bps = if bps > 10_000 { 10_000 } else { bps };
-        self
-    }
-
-    pub const fn exhausted(&self, attempts: u32) -> bool {
-        match self.max_attempts {
-            Some(limit) => attempts >= limit,
-            None => false,
-        }
-    }
-
-    pub fn delay_for(&self, attempt: u32) -> Duration {
-        self.delay_for_seeded(attempt, 0)
-    }
-
-    pub fn delay_for_seeded(&self, attempt: u32, seed: u64) -> Duration {
-        if self.initial.is_zero() {
-            return Duration::ZERO;
-        }
-        let cap = self.max.max(self.initial);
-        let mut base = self.initial;
-        for _ in 0..attempt {
-            if base >= cap {
-                base = cap;
-                break;
-            }
-            base = base.saturating_mul(2).min(cap);
-        }
-        if self.jitter_bps == 0 {
-            return base;
-        }
-        let bps = u128::from(self.jitter_bps.min(10_000));
-        let base_nanos = base.as_nanos();
-        let spread = base_nanos.saturating_mul(bps) / 10_000;
-        if spread == 0 {
-            return base;
-        }
-        let mut z = seed.wrapping_add(u64::from(attempt).wrapping_mul(0x9E37_79B9_7F4A_7C15));
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        let mix = z ^ (z >> 31);
-        let span = spread.saturating_mul(2).saturating_add(1);
-        let offset = u128::from(mix) % span;
-        let nanos = base_nanos
-            .saturating_sub(spread)
-            .saturating_add(offset)
-            .min(cap.as_nanos());
-        let secs = (nanos / 1_000_000_000).min(u128::from(u64::MAX)) as u64;
-        Duration::new(secs, (nanos % 1_000_000_000) as u32)
-    }
-
     pub fn next_delay(&self, attempts: &mut u32) -> Option<Duration> {
-        self.next_delay_seeded(attempts, 0)
-    }
-
-    pub fn next_delay_seeded(&self, attempts: &mut u32, seed: u64) -> Option<Duration> {
-        if self.exhausted(*attempts) {
+        if self.max_attempts.is_some_and(|limit| *attempts >= limit) {
             return None;
         }
-        let delay = self.delay_for_seeded(*attempts, seed);
+        let delay = BackoffDelay::from((*self, *attempts, 0)).0;
         *attempts = attempts.saturating_add(1);
         Some(delay)
     }
@@ -253,8 +230,8 @@ impl<T: Send + Sync + 'static> Clone for RetryBackoff<T> {
 
 impl<T: Send + Sync + 'static> Copy for RetryBackoff<T> {}
 
-impl<T: Send + Sync + 'static> RetryBackoff<T> {
-    pub fn new(policy: BackoffPolicy) -> Self {
+impl<T: Send + Sync + 'static> From<BackoffPolicy> for RetryBackoff<T> {
+    fn from(policy: BackoffPolicy) -> Self {
         Self {
             policy,
             attempts: 0,
@@ -262,35 +239,28 @@ impl<T: Send + Sync + 'static> RetryBackoff<T> {
             marker: PhantomData,
         }
     }
+}
 
-    pub fn exponential(initial: Duration, max: Duration) -> Self {
-        Self::new(BackoffPolicy::exponential(initial, max))
+impl<T: Send + Sync + 'static> From<(BackoffPolicy, &Clock)> for RetryBackoff<T> {
+    fn from((policy, clock): (BackoffPolicy, &Clock)) -> Self {
+        Self::from((Self::from(policy), clock))
     }
+}
 
-    pub fn with_max_attempts(mut self, max_attempts: u32) -> Self {
-        self.policy = self.policy.with_max_attempts(max_attempts);
-        self
-    }
-
-    pub fn scheduled(policy: BackoffPolicy, clock: &Clock) -> Self {
-        Self::new(policy).with_failure(clock)
-    }
-
-    pub fn with_failure(mut self, clock: &Clock) -> Self {
-        if self.policy.exhausted(self.attempts) {
-            self.next_retry = None;
-            return self;
+impl<T: Send + Sync + 'static> From<(Self, &Clock)> for RetryBackoff<T> {
+    fn from((mut retry, clock): (Self, &Clock)) -> Self {
+        if retry
+            .policy
+            .max_attempts
+            .is_some_and(|limit| retry.attempts >= limit)
+        {
+            retry.next_retry = None;
+            return retry;
         }
-        let delay = self.policy.delay_for(self.attempts);
-        self.attempts = self.attempts.saturating_add(1);
-        self.next_retry = Some(clock.deadline(delay));
-        self
-    }
-
-    pub fn reset_state(mut self) -> Self {
-        self.attempts = 0;
-        self.next_retry = None;
-        self
+        let delay = BackoffDelay::from((retry.policy, retry.attempts)).0;
+        retry.attempts = retry.attempts.saturating_add(1);
+        retry.next_retry = Some(clock.deadline(delay));
+        retry
     }
 }
 
@@ -332,10 +302,19 @@ fn register_debounce<T: Send + Sync + 'static>(mut world: DeferredWorld, context
     let first = *debounce.first_at.get_or_insert(now);
     let candidate = match debounce.due_at {
         Some(at) => at,
-        None => ThrottlePolicy::add_duration(now, debounce.window),
+        None => now
+            .checked_add(debounce.window)
+            .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+            .unwrap_or(now),
     };
     let at = match debounce.max_wait {
-        Some(limit) => candidate.min(ThrottlePolicy::add_duration(first, limit)),
+        Some(limit) => {
+            let cap = first
+                .checked_add(limit)
+                .or_else(|| first.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                .unwrap_or(first);
+            candidate.min(cap)
+        }
         None => candidate,
     };
     debounce.due_at = Some(at);
@@ -456,10 +435,19 @@ fn sync<T: Send + Sync + 'static>(
         let first = *debounce.first_at.get_or_insert(now);
         let candidate = match debounce.due_at {
             Some(at) => at,
-            None => ThrottlePolicy::add_duration(now, debounce.window),
+            None => now
+                .checked_add(debounce.window)
+                .or_else(|| now.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                .unwrap_or(now),
         };
         let at = match debounce.max_wait {
-            Some(limit) => candidate.min(ThrottlePolicy::add_duration(first, limit)),
+            Some(limit) => {
+                let cap = first
+                    .checked_add(limit)
+                    .or_else(|| first.checked_add(Duration::from_secs(u64::from(u32::MAX))))
+                    .unwrap_or(first);
+                candidate.min(cap)
+            }
             None => candidate,
         };
         debounce.due_at = Some(at);

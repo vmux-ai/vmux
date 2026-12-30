@@ -9,7 +9,9 @@ use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntr
 use vmux_ecs::search::SearchSet;
 use vmux_ecs::{CommandSet, DomainSet, JobWake, PipelinePlugin};
 use vmux_path::FileUrl;
-use vmux_project::search::{FileWalkConfig, FuzzyMatcher, IndexedPath, WorkspaceFileIndex};
+use vmux_project::search::{
+    FileWalkConfig, FuzzyMatch, FuzzyMatcher, IndexedPath, WorkspaceFileIndex,
+};
 
 mod index;
 mod queries;
@@ -80,10 +82,11 @@ impl CompletionRanker<'_> {
                     0
                 };
                 for path in &walked.0.paths {
-                    let Some(score) = matcher.score_folded(path.folded(), path.mask()) else {
+                    let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
+                    let Ok(hit) = FuzzyMatch::try_from((&matcher, folded, path.mask())) else {
                         continue;
                     };
-                    Self::offer(&mut best, &mut seen, (score + lift, *root, path));
+                    Self::offer(&mut best, &mut seen, (hit.score + lift, *root, path));
                 }
             }
         }
@@ -113,7 +116,11 @@ impl CompletionRanker<'_> {
         left: &(i32, &Path, &IndexedPath),
         right: &(i32, &Path, &IndexedPath),
     ) -> Ordering {
-        FuzzyMatcher::compare((left.0, &left.2.relative), (right.0, &right.2.relative))
+        right
+            .0
+            .cmp(&left.0)
+            .then(left.2.relative.len().cmp(&right.2.relative.len()))
+            .then(left.2.relative.cmp(&right.2.relative))
     }
 
     fn offer<'a>(

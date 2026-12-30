@@ -45,7 +45,7 @@ impl SemanticHighlight {
             let mut resolved = [[0u8; 3]; 7];
             for (slot, kind) in SemanticKind::ALL.iter().enumerate() {
                 let mut stack = ScopeStack::new();
-                if let Ok(scope) = kind.scope().parse() {
+                if let Ok(scope) = kind.as_ref().parse() {
                     stack.push(scope);
                 }
                 let style = highlighter.style_for_stack(stack.as_slice());
@@ -131,7 +131,7 @@ mod tests {
             let theme = EditorHighlighter::theme(dark);
             let highlighter = Highlighter::new(theme);
             let mut stack = ScopeStack::new();
-            if let Ok(scope) = kind.scope().parse() {
+            if let Ok(scope) = kind.as_ref().parse() {
                 stack.push(scope);
             }
             let style = highlighter.style_for_stack(stack.as_slice());

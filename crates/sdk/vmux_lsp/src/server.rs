@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -329,7 +330,7 @@ fn poll(
     mut commands: Commands,
 ) {
     for (server, transport) in &transports {
-        if !transport.exited() {
+        if !transport.exited.load(Ordering::Acquire) {
             continue;
         }
         for (document, parent) in &documents {

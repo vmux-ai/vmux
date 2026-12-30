@@ -393,8 +393,10 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             AutoSavePolicy::new(
                 Duration::from_millis(100),
                 None,
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
-                    .with_max_attempts(2),
+                BackoffPolicy {
+                    max_attempts: Some(2),
+                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                },
             ),
         ))
         .id();
@@ -509,8 +511,10 @@ fn retry_save_runs_when_mutation_occurs_on_retry_deadline_frame() {
             AutoSavePolicy::new(
                 Duration::from_millis(500),
                 None,
-                BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
-                    .with_max_attempts(1),
+                BackoffPolicy {
+                    max_attempts: Some(1),
+                    ..BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4))
+                },
             ),
         ))
         .id();

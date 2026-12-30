@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +28,26 @@ impl From<&str> for CharMask {
     }
 }
 
+impl TryFrom<(&FuzzyMatcher, &str, u64)> for FuzzyMatch {
+    type Error = ();
+
+    fn try_from((matcher, folded, candidate_mask): (&FuzzyMatcher, &str, u64)) -> Result<Self, ()> {
+        if candidate_mask & matcher.mask != matcher.mask {
+            return Err(());
+        }
+        let mut score = 0i32;
+        for term in &matcher.terms {
+            score += TermMatcher::from((folded, term.as_str(), None))
+                .0
+                .ok_or(())?;
+        }
+        Ok(Self {
+            score,
+            indices: Vec::new(),
+        })
+    }
+}
+
 impl FuzzyMatcher {
     pub fn new(query: &str) -> Self {
         let mut terms = Vec::new();
@@ -46,17 +64,6 @@ impl FuzzyMatcher {
         self.mask
     }
 
-    pub fn score_folded(&self, folded: &str, candidate_mask: u64) -> Option<i32> {
-        if candidate_mask & self.mask != self.mask {
-            return None;
-        }
-        let mut total = 0i32;
-        for term in &self.terms {
-            total += TermMatcher::from((folded, term.as_str(), None)).0?;
-        }
-        Some(total)
-    }
-
     pub fn match_text(&self, candidate: &str) -> Option<FuzzyMatch> {
         let lowered = candidate.to_lowercase();
         let candidate_mask = CharMask::from(lowered.as_str()).0;
@@ -71,14 +78,6 @@ impl FuzzyMatcher {
         indices.sort_unstable();
         indices.dedup();
         Some(FuzzyMatch { score, indices })
-    }
-
-    pub fn compare(left: (i32, &str), right: (i32, &str)) -> Ordering {
-        right
-            .0
-            .cmp(&left.0)
-            .then(left.1.len().cmp(&right.1.len()))
-            .then(left.1.cmp(right.1))
     }
 }
 

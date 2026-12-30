@@ -50,14 +50,15 @@ impl<'a> TryFrom<ProjectRoute<'a>> for ProjectTail<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProjectRoute<'a>(pub &'a str);
+#[cfg(feature = "filesystem")]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AttachedProjectRoute(pub String);
 
-impl ProjectRoute<'_> {
-    pub const HOST: &'static str = "projects";
+#[cfg(feature = "filesystem")]
+impl TryFrom<(&str, &Path, &Path)> for AttachedProjectRoute {
+    type Error = crate::Error;
 
-    #[cfg(feature = "filesystem")]
-    pub fn attach(scheme: &str, root: &Path, directory: &Path) -> Result<String, crate::Error> {
+    fn try_from((scheme, root, directory): (&str, &Path, &Path)) -> Result<Self, Self::Error> {
         EnsuredDirectory::try_from(root)?;
         let root = root
             .canonicalize()
@@ -68,12 +69,21 @@ impl ProjectRoute<'_> {
         if !selected.is_dir() {
             return Err(crate::Error::InvalidName);
         }
-        if let Some(url) = Self::from_path(scheme, &root, &selected) {
-            return Ok(url);
+        if let Some(url) = ProjectRoute::from_path(scheme, &root, &selected) {
+            return Ok(Self(url));
         }
         let candidate = ImportedDirectoryLink::try_from((root.as_path(), selected.as_path()))?.0;
-        Self::from_path(scheme, &root, &candidate).ok_or(crate::Error::InvalidName)
+        ProjectRoute::from_path(scheme, &root, &candidate)
+            .map(Self)
+            .ok_or(crate::Error::InvalidName)
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProjectRoute<'a>(pub &'a str);
+
+impl ProjectRoute<'_> {
+    pub const HOST: &'static str = "projects";
 
     pub fn is_page(&self) -> bool {
         ProjectTail::try_from(*self).is_ok()
@@ -173,12 +183,19 @@ mod tests {
         )
         .unwrap();
         for path in [&managed, &worktree, &external.path().to_path_buf()] {
-            let url = ProjectRoute::attach("app", root.path(), path).unwrap();
+            let url = AttachedProjectRoute::try_from(("app", root.path(), path.as_path()))
+                .unwrap()
+                .0;
             assert_eq!(
                 ProjectRoute(&url).resolve(root.path()).unwrap().unwrap(),
                 path.canonicalize().unwrap()
             );
-            assert_eq!(ProjectRoute::attach("app", root.path(), path).unwrap(), url);
+            assert_eq!(
+                AttachedProjectRoute::try_from(("app", root.path(), path.as_path()))
+                    .unwrap()
+                    .0,
+                url
+            );
         }
         assert_eq!(
             fs::read_dir(root.path().join("imported")).unwrap().count(),

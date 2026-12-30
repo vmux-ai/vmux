@@ -35,7 +35,12 @@ impl ProjectPresentation {
                         ProjectFilter::Archived => entry.archived,
                     })
                 };
-                entry.matches(&search) && matches_filters
+                let matches_search = search.is_empty()
+                    || entry.name.to_ascii_lowercase().contains(&search)
+                    || entry.source.to_ascii_lowercase().contains(&search)
+                    || entry.path.to_ascii_lowercase().contains(&search)
+                    || entry.branch.to_ascii_lowercase().contains(&search);
+                matches_search && matches_filters
             })
             .cloned()
             .collect();

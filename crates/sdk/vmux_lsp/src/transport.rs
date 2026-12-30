@@ -42,7 +42,7 @@ pub struct TransportHandle {
     pending: PendingReplies,
     next_id: Arc<AtomicI64>,
     capabilities: Arc<ServerCapabilities>,
-    exited: Arc<AtomicBool>,
+    pub(crate) exited: Arc<AtomicBool>,
     _guard: Option<Arc<dyn Any + Send + Sync>>,
 }
 
@@ -92,10 +92,6 @@ impl TransportHandle {
 
     pub fn capabilities(&self) -> &ServerCapabilities {
         &self.capabilities
-    }
-
-    pub fn exited(&self) -> bool {
-        self.exited.load(Ordering::Acquire)
     }
 
     pub fn provides(&self, method: &str) -> bool {

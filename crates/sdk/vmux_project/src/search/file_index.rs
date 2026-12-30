@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ignore::{Walk, WalkBuilder};
+use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
 
-use super::FuzzyMatcher;
 use super::fuzzy::CharMask;
+use super::{FuzzyMatch, FuzzyMatcher};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileWalkConfig {
@@ -33,7 +33,11 @@ impl Default for FileWalkConfig {
 }
 
 impl FileWalkConfig {
-    pub(super) fn build_walker(self, root: &Path) -> Walk {
+    pub fn find_first(
+        self,
+        root: &Path,
+        mut predicate: impl FnMut(&Path, bool) -> bool,
+    ) -> Option<PathBuf> {
         let mut builder = WalkBuilder::new(root);
         builder
             .hidden(self.hidden)
@@ -45,15 +49,7 @@ impl FileWalkConfig {
             .follow_links(self.follow_links)
             .max_depth(self.max_depth)
             .max_filesize(self.max_filesize);
-        builder.build()
-    }
-
-    pub fn find_first(
-        self,
-        root: &Path,
-        mut predicate: impl FnMut(&Path, bool) -> bool,
-    ) -> Option<PathBuf> {
-        for entry in self.build_walker(root) {
+        for entry in builder.build() {
             let Ok(entry) = entry else {
                 continue;
             };
@@ -78,7 +74,7 @@ impl FileWalkConfig {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexedPath {
     pub relative: String,
-    folded: Option<String>,
+    pub folded: Option<String>,
     mask: u64,
     pub is_dir: bool,
 }
@@ -100,13 +96,6 @@ impl IndexedPath {
         }
     }
 
-    pub fn folded(&self) -> &str {
-        match &self.folded {
-            Some(folded) => folded.as_str(),
-            None => self.relative.as_str(),
-        }
-    }
-
     pub fn mask(&self) -> u64 {
         self.mask
     }
@@ -119,18 +108,21 @@ pub struct WorkspaceFileIndex {
     pub canceled: bool,
 }
 
-impl WorkspaceFileIndex {
-    pub fn scan(root: &Path, config: FileWalkConfig) -> Self {
-        Self::scan_cancellable(root, config, None)
-    }
-
-    pub fn scan_cancellable(
-        root: &Path,
-        config: FileWalkConfig,
-        cancel: Option<&AtomicBool>,
-    ) -> Self {
+impl From<(&Path, FileWalkConfig, Option<&AtomicBool>)> for WorkspaceFileIndex {
+    fn from((root, config, cancel): (&Path, FileWalkConfig, Option<&AtomicBool>)) -> Self {
         let mut index = Self::default();
-        for entry in config.build_walker(root) {
+        let mut builder = WalkBuilder::new(root);
+        builder
+            .hidden(config.hidden)
+            .parents(config.respect_gitignore)
+            .git_ignore(config.respect_gitignore)
+            .git_global(config.respect_gitignore)
+            .git_exclude(config.respect_gitignore)
+            .ignore(config.respect_gitignore)
+            .follow_links(config.follow_links)
+            .max_depth(config.max_depth)
+            .max_filesize(config.max_filesize);
+        for entry in builder.build() {
             if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 index.canceled = true;
                 index.partial = true;
@@ -166,6 +158,12 @@ impl WorkspaceFileIndex {
         }
         index
     }
+}
+
+impl WorkspaceFileIndex {
+    pub fn scan(root: &Path, config: FileWalkConfig) -> Self {
+        Self::from((root, config, None))
+    }
 
     pub fn push_capped(&mut self, relative: String, is_dir: bool, ceiling: usize) -> bool {
         if self.paths.len() >= ceiling {
@@ -184,30 +182,32 @@ impl WorkspaceFileIndex {
         let mut best: Vec<(i32, &IndexedPath)> = Vec::with_capacity(max_results.saturating_add(1));
         let mut seen = 0usize;
         for path in &self.paths {
-            let Some(score) = matcher.score_folded(path.folded(), path.mask()) else {
+            let folded = path.folded.as_deref().unwrap_or(path.relative.as_str());
+            let Ok(hit) = FuzzyMatch::try_from((matcher, folded, path.mask())) else {
                 continue;
             };
             seen += 1;
             if max_results == 0 {
                 continue;
             }
-            let candidate = (score, path);
+            let candidate = (hit.score, path);
             if best.len() == max_results
                 && let Some(worst) = best.last()
-                && FuzzyMatcher::compare(
-                    (candidate.0, &candidate.1.relative),
-                    (worst.0, &worst.1.relative),
-                )
-                .is_ge()
+                && worst
+                    .0
+                    .cmp(&candidate.0)
+                    .then(candidate.1.relative.len().cmp(&worst.1.relative.len()))
+                    .then(candidate.1.relative.cmp(&worst.1.relative))
+                    .is_ge()
             {
                 continue;
             }
             let at = best.partition_point(|held| {
-                FuzzyMatcher::compare(
-                    (candidate.0, &candidate.1.relative),
-                    (held.0, &held.1.relative),
-                )
-                .is_ge()
+                held.0
+                    .cmp(&candidate.0)
+                    .then(candidate.1.relative.len().cmp(&held.1.relative.len()))
+                    .then(candidate.1.relative.cmp(&held.1.relative))
+                    .is_ge()
             });
             best.insert(at, candidate);
             best.truncate(max_results);

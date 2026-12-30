@@ -174,7 +174,7 @@ impl From<(&Query<'_, '_, RegistrationData, RegistrationFilter>, &Path)> for Sna
             {
                 snapshot.projects.insert(
                     id.0.clone(),
-                    Record::capture(name, directory, repository, revision),
+                    Record::from((name, directory, repository, revision)),
                 );
             }
             if item.hidden {
@@ -233,7 +233,7 @@ impl
                 .and_then(|owner| owner.root)
                 .is_some_and(|dir| dir.0 == root);
             if id.0 == url && owns {
-                return Self(Some(Record::capture(name, directory, repository, revision)));
+                return Self(Some(Record::from((name, directory, repository, revision))));
             }
         }
         Self(None)

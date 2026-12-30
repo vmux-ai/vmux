@@ -40,14 +40,6 @@ impl ProjectEntry {
         }
         &self.name
     }
-
-    pub fn matches(&self, needle: &str) -> bool {
-        needle.is_empty()
-            || self.name.to_ascii_lowercase().contains(needle)
-            || self.source.to_ascii_lowercase().contains(needle)
-            || self.path.to_ascii_lowercase().contains(needle)
-            || self.branch.to_ascii_lowercase().contains(needle)
-    }
 }
 
 #[vmux_api::contract(Default, Eq)]

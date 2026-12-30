@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use vmux_ecs::time::ThrottlePolicy;
+use vmux_ecs::time::{ThrottleDecision, ThrottlePolicy};
 
 use crate::platform::{
     ProcessSamplerBackend, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest,
@@ -78,11 +78,12 @@ impl From<(&mut DiscoveryGate, Instant, bool, Option<bool>)> for SamplerNeedsDis
         if !gate.requested && gate.trailing_due.is_none_or(|due| now < due) {
             return Self(false);
         }
-        let decision = DiscoveryGate::REQUEST_POLICY.evaluate(
+        let decision = ThrottleDecision::from((
+            DiscoveryGate::REQUEST_POLICY,
             now,
             &mut gate.last_fired,
             &mut gate.trailing_due,
-        );
+        ));
         if decision.should_fire() {
             gate.requested = false;
             return Self(true);
@@ -129,11 +130,12 @@ impl ProcessSampler {
         } else {
             let mut trailing = None;
             let _ = self.last_sample.get_or_insert(now);
-            let decision = ThrottlePolicy::leading_only(self.sample_interval).evaluate(
+            let decision = ThrottleDecision::from((
+                ThrottlePolicy::leading_only(self.sample_interval),
                 now,
                 &mut self.last_sample,
                 &mut trailing,
-            );
+            ));
             if !decision.should_fire() {
                 return None;
             }
