@@ -10,6 +10,7 @@ use vmux_contract::session::{
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
 use vmux_manifest::settings::DefaultShell;
+use vmux_process::LoginShellEnvironment;
 use vmux_transport::ServiceRequest;
 
 use super::acp::installed::InstalledAgent;
@@ -242,7 +243,7 @@ fn capture(
         .as_deref()
         .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let environment = vmux_process::LoginShellEnvironment::get(&shell);
+        let environment = LoginShellEnvironment::from(shell.as_str()).entries;
         let mut result = AgentCredential::default();
         for (name, value) in environment {
             if value.trim().is_empty() {

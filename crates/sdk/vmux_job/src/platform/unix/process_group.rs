@@ -29,7 +29,9 @@ impl From<&mut ChildHandle> for bool {
             return false;
         };
         if handle.reaped {
-            ProcessGroup::kill_pid(child.id());
+            if let Ok(group) = ProcessGroup::try_from(child.id()) {
+                let _ = <()>::try_from(&group);
+            }
             handle.group_cleaned = true;
             return true;
         }
@@ -50,10 +52,10 @@ impl TryFrom<&mut ChildHandle> for ExitStatus {
             .child
             .as_mut()
             .ok_or_else(|| io::Error::other("owned child taken"))?;
-        let group = ProcessGroup::of(child.id()).ok();
+        let group = ProcessGroup::try_from(child.id()).ok();
         let kill_group = || {
             if let Some(group) = &group {
-                let _ = group.kill();
+                let _ = <()>::try_from(group);
             }
         };
         if let Some(status) = child.try_wait()? {
@@ -66,8 +68,8 @@ impl TryFrom<&mut ChildHandle> for ExitStatus {
             if let Some(group) = &group {
                 let _ = unsafe { libc::kill(-group.0, libc::SIGTERM) };
             }
-            let deadline = Deadline::after(handle.grace.min(Duration::from_secs(3600)));
-            while !deadline.reached() {
+            let deadline = Deadline::from(handle.grace.min(Duration::from_secs(3600)));
+            while !bool::from(&deadline) {
                 if let Some(status) = child.try_wait()? {
                     kill_group();
                     handle.reaped = true;
@@ -86,29 +88,34 @@ impl TryFrom<&mut ChildHandle> for ExitStatus {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessAlive(pub bool);
+
+impl From<i32> for ProcessAlive {
+    fn from(pid: i32) -> Self {
+        Self(pid > 0 && unsafe { libc::kill(pid as pid_t, 0) } == 0)
+    }
+}
+
 pub struct ProcessGroup(pid_t);
 
-impl ProcessGroup {
-    pub fn of(pid: u32) -> io::Result<Self> {
+impl TryFrom<u32> for ProcessGroup {
+    type Error = io::Error;
+
+    fn try_from(pid: u32) -> io::Result<Self> {
         let pid = pid_t::try_from(pid).map_err(|_| io::Error::other("invalid child PID"))?;
         if pid <= 1 {
             return Err(io::Error::other("invalid child PID"));
         }
         Ok(Self(pid))
     }
+}
 
-    pub fn alive(pid: i32) -> bool {
-        pid > 0 && unsafe { libc::kill(pid as pid_t, 0) } == 0
-    }
+impl TryFrom<&ProcessGroup> for () {
+    type Error = io::Error;
 
-    pub fn kill_pid(pid: u32) {
-        if let Ok(group) = Self::of(pid) {
-            let _ = group.kill();
-        }
-    }
-
-    pub fn kill(&self) -> io::Result<()> {
-        if unsafe { libc::kill(-self.0, libc::SIGKILL) } == 0 {
+    fn try_from(group: &ProcessGroup) -> io::Result<Self> {
+        if unsafe { libc::kill(-group.0, libc::SIGKILL) } == 0 {
             return Ok(());
         }
         let error = io::Error::last_os_error();

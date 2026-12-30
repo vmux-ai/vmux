@@ -23,7 +23,7 @@ struct RelayChild(OwnedProcessGroup);
 
 impl Drop for RelayChild {
     fn drop(&mut self) {
-        OwnedProcessGroupIo::kill_and_reap(&mut self.0);
+        let _ = OwnedProcessGroupIo::from(&mut self.0);
     }
 }
 
@@ -48,14 +48,18 @@ impl StdioRelay {
             cmd.current_dir(dir);
         }
         let mut child =
-            RelayChild(OwnedProcessGroup::spawn(&mut cmd).map_err(|error| {
+            RelayChild(OwnedProcessGroup::try_from(&mut cmd).map_err(|error| {
                 format!("failed to spawn MCP server {}: {error}", self.command)
             })?);
-        let mut child_stdin = OwnedProcessGroupIo::child_mut(&mut child.0)
+        let mut child_stdin = child
+            .0
+            .as_mut()
             .stdin
             .take()
             .ok_or("child stdin unavailable")?;
-        let mut child_stdout = OwnedProcessGroupIo::child_mut(&mut child.0)
+        let mut child_stdout = child
+            .0
+            .as_mut()
             .stdout
             .take()
             .ok_or("child stdout unavailable")?;

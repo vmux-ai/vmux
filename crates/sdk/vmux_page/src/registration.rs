@@ -8,7 +8,7 @@ use vmux_ui::page::{PageComponentCatalog, PageRegistration as UiPageRegistration
 
 use dependency::{PageDependencyPlugin, ReactivePageDependency};
 use entry::ReadInstance;
-pub use entry::{PageCatalog, PagePlacement, PageRegistration, PageRegistrationId};
+pub use entry::{CatalogPage, PageCatalog, PagePlacement, PageRegistration, PageRegistrationId};
 
 use crate::{Instance, Page, PageScope};
 
@@ -218,7 +218,7 @@ impl PagePlugin {
         let Some(value) = entity.get::<C>().cloned() else {
             return Instance::default();
         };
-        Instance::from(move |scope: PageScope<'_>| scope.provide(value))
+        Instance::from(move |scope: PageScope<'_>| (&scope).extend([value]))
     }
 }
 

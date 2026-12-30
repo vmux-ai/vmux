@@ -3,7 +3,9 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use vmux_vm::{EngineClient, NativeVm, NetworkProxy, Settings};
+use vmux_vm::{
+    EngineClient, EngineShutdown, EngineStartup, NativeVm, NetworkProxy, Settings, Status,
+};
 
 fn main() -> ExitCode {
     let invocation = match Invocation::try_from(env::args_os()) {
@@ -14,16 +16,16 @@ fn main() -> ExitCode {
         }
     };
     let settings = if matches!(invocation.command.as_str(), "network" | "native" | "run") {
-        Settings::load(&invocation.path)
+        Settings::try_from(invocation.path.as_path())
     } else {
         let path = invocation.path.join("settings.ron");
         if path.exists() || invocation.path.join("settings.json").exists() {
-            Settings::load(&path)
+            Settings::try_from(path.as_path())
         } else {
-            Ok(Settings::new(
+            Ok(Settings::from((
                 invocation.path.clone(),
                 invocation.shared.clone(),
-            ))
+            )))
         }
     };
     let settings = match settings {
@@ -39,25 +41,24 @@ fn main() -> ExitCode {
             .to_string_lossy()
             .parse::<u16>()
             .map_err(io::Error::other)
-            .and_then(|ssh_port| NetworkProxy { settings, ssh_port }.run())
+            .and_then(|ssh_port| <()>::try_from(NetworkProxy { settings, ssh_port }))
     } else if invocation.command == "native" {
-        NativeVm::new(settings).run()
+        NativeVm::try_from(settings).map(|_| ())
     } else if invocation.command == "run" {
         env::current_exe().and_then(|helper| {
-            EngineClient::try_from((EngineClient::new(settings), helper)).map(|_| ())
+            EngineClient::try_from((EngineClient::from(settings), helper)).map(|_| ())
         })
     } else {
-        let engine = EngineClient::new(settings);
         match invocation.command.as_str() {
-            "prepare" => engine.prepare(),
+            "prepare" => EngineStartup::try_from((&settings, None)).map(|_| ()),
             "start" => env::current_exe().and_then(|helper| {
-                let status = engine.start(&helper)?;
+                let status = Status::try_from((&settings, helper.as_path()))?;
                 println!("Docker ready: unix://{}", status.socket.display());
                 Ok(())
             }),
-            "stop" => engine.stop(),
+            "stop" => EngineShutdown::try_from(&settings).map(|_| ()),
             "status" => {
-                let status = engine.status();
+                let status = Status::from(&settings);
                 println!(
                     "running={} docker_ready={} socket={} log={}",
                     status.running,

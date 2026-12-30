@@ -1,13 +1,12 @@
-use std::io;
 use std::ops::Deref;
 
 use tokio::runtime::Handle;
 
 pub struct SingleWorkerRuntime(vmux_ecs::AsyncRuntime);
 
-impl SingleWorkerRuntime {
-    pub fn new() -> io::Result<Self> {
-        Ok(Self(vmux_ecs::AsyncRuntime::new()))
+impl Default for SingleWorkerRuntime {
+    fn default() -> Self {
+        Self(vmux_ecs::AsyncRuntime::new())
     }
 }
 

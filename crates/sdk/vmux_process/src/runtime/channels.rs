@@ -1,4 +1,3 @@
-use bevy_ecs::prelude::*;
 use tokio::sync::mpsc;
 
 use super::requests::{
@@ -51,8 +50,29 @@ pub(super) struct ProcessQuerySenders {
     pub(super) is_copy_mode: mpsc::UnboundedSender<IsCopyModeRequest>,
 }
 
-impl ProcessRequestSenders {
-    pub(super) fn open() -> (Self, impl Bundle) {
+pub(super) struct OpenedProcessRequests(
+    pub(super) ProcessRequestSenders,
+    pub(super)  (
+        RuntimeInbox<CreateRequest>,
+        RuntimeInbox<SubscribeRequest>,
+        RuntimeInbox<SubscribeOutputRequest>,
+        RuntimeInbox<InputRequest>,
+        RuntimeInbox<DirectoryRequest>,
+        RuntimeInbox<MouseWheelRequest>,
+        RuntimeInbox<ScrollWindowRequest>,
+        RuntimeInbox<ResizeRequest>,
+        RuntimeInbox<ListRequest>,
+        RuntimeInbox<RemoveRequest>,
+        RuntimeInbox<KillRequest>,
+        RuntimeInbox<SnapshotRequest>,
+        RuntimeInbox<SetSelectionRequest>,
+        RuntimeInbox<ExtendSelectionRequest>,
+        RuntimeInbox<SelectWordRequest>,
+    ),
+);
+
+impl From<()> for OpenedProcessRequests {
+    fn from((): ()) -> Self {
         let (create, create_rx) = mpsc::unbounded_channel();
         let (subscribe, subscribe_rx) = mpsc::unbounded_channel();
         let (subscribe_output, subscribe_output_rx) = mpsc::unbounded_channel();
@@ -68,8 +88,8 @@ impl ProcessRequestSenders {
         let (set_selection, set_selection_rx) = mpsc::unbounded_channel();
         let (extend_selection, extend_selection_rx) = mpsc::unbounded_channel();
         let (select_word, select_word_rx) = mpsc::unbounded_channel();
-        (
-            Self {
+        Self(
+            ProcessRequestSenders {
                 create,
                 subscribe,
                 subscribe_output,
@@ -107,8 +127,50 @@ impl ProcessRequestSenders {
     }
 }
 
-impl ProcessQuerySenders {
-    pub(super) fn open() -> (Self, impl Bundle) {
+#[cfg(any(test, debug_assertions))]
+pub(super) struct OpenedProcessQueries(
+    pub(super) ProcessQuerySenders,
+    pub(super)  (
+        RuntimeInbox<SelectLineRequest>,
+        RuntimeInbox<SelectionTextRequest>,
+        RuntimeInbox<EnterCopyModeRequest>,
+        RuntimeInbox<ExitCopyModeRequest>,
+        RuntimeInbox<CopyModeRequest>,
+        RuntimeInbox<ShutdownRequest>,
+        RuntimeInbox<CountRequest>,
+        RuntimeInbox<OutputRequest>,
+        RuntimeInbox<CaptureRequest>,
+        RuntimeInbox<TranscriptRequest>,
+        RuntimeInbox<CommandExitRequest>,
+        RuntimeInbox<RunCompletionRequest>,
+        RuntimeInbox<ExitCodeRequest>,
+        RuntimeInbox<FeedOutputRequest>,
+        RuntimeInbox<IsCopyModeRequest>,
+    ),
+);
+
+#[cfg(not(any(test, debug_assertions)))]
+pub(super) struct OpenedProcessQueries(
+    pub(super) ProcessQuerySenders,
+    pub(super)  (
+        RuntimeInbox<SelectLineRequest>,
+        RuntimeInbox<SelectionTextRequest>,
+        RuntimeInbox<EnterCopyModeRequest>,
+        RuntimeInbox<ExitCopyModeRequest>,
+        RuntimeInbox<CopyModeRequest>,
+        RuntimeInbox<ShutdownRequest>,
+        RuntimeInbox<CountRequest>,
+        RuntimeInbox<OutputRequest>,
+        RuntimeInbox<CaptureRequest>,
+        RuntimeInbox<TranscriptRequest>,
+        RuntimeInbox<CommandExitRequest>,
+        RuntimeInbox<RunCompletionRequest>,
+        RuntimeInbox<ExitCodeRequest>,
+    ),
+);
+
+impl From<()> for OpenedProcessQueries {
+    fn from((): ()) -> Self {
         let (select_line, select_line_rx) = mpsc::unbounded_channel();
         let (selection_text, selection_text_rx) = mpsc::unbounded_channel();
         let (enter_copy_mode, enter_copy_mode_rx) = mpsc::unbounded_channel();
@@ -126,7 +188,7 @@ impl ProcessQuerySenders {
         let (feed_output, feed_output_rx) = mpsc::unbounded_channel();
         #[cfg(any(test, debug_assertions))]
         let (is_copy_mode, is_copy_mode_rx) = mpsc::unbounded_channel();
-        let senders = Self {
+        let senders = ProcessQuerySenders {
             select_line,
             selection_text,
             enter_copy_mode,
@@ -179,6 +241,6 @@ impl ProcessQuerySenders {
             RuntimeInbox(run_completion_rx),
             RuntimeInbox(exit_code_rx),
         );
-        (senders, inboxes)
+        Self(senders, inboxes)
     }
 }

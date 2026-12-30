@@ -36,18 +36,17 @@ impl Plugin for BatchPlugin {
     }
 }
 
-pub(crate) struct Runtime(Client);
+#[derive(Debug)]
+pub(crate) struct Runtime;
 
-impl Runtime {
-    pub(crate) fn new(client: Client) -> Self {
-        Self(client)
-    }
+impl TryFrom<(Client, &[String], Option<&Owner>)> for Runtime {
+    type Error = io::Error;
 
-    pub(crate) fn run(self, ids: &[String], owner: Option<&Owner>) -> io::Result<()> {
+    fn try_from((client, ids, owner): (Client, &[String], Option<&Owner>)) -> io::Result<Self> {
         if let Some(owner) = owner {
-            owner.check()?;
+            <()>::try_from(owner)?;
         }
-        let containers = self.0.list()?;
+        let containers = Vec::<Container>::try_from(&client)?;
         let mut app = App::new();
         app.add_plugins(BatchPlugin);
         let root = app
@@ -56,7 +55,7 @@ impl Runtime {
                 Name::new("Docker startup"),
                 Scope,
                 Stage::Ingest,
-                Endpoint(self.0),
+                Endpoint(client),
                 Requested(ids.to_vec()),
                 Deadline(Instant::now() + Duration::from_secs(120)),
                 Sequence::default(),
@@ -76,6 +75,7 @@ impl Runtime {
                 return completion
                     .0
                     .clone()
+                    .map(|()| Self)
                     .map_err(|(kind, error)| io::Error::new(kind, error));
             }
             let next = finished.iter(app.world()).count();
@@ -103,7 +103,7 @@ fn cancel(
         if *stage == Stage::Done {
             continue;
         }
-        if let Err(error) = cancellation.0.check() {
+        if let Err(error) = <()>::try_from(&cancellation.0) {
             *stage = Stage::Done;
             commands
                 .entity(root)
@@ -331,6 +331,7 @@ impl From<(&Query<'_, '_, EntryView, With<Entry>>, Entity)> for NextCandidate {
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::atomic::Ordering;
 
     use vmux_test::TempDir;
 
@@ -339,7 +340,7 @@ mod tests {
     #[test]
     fn cancelling_an_authorized_start_retires_its_effect_before_more_io() {
         let directory = TempDir::new("vm").unwrap();
-        let owner = Owner::new(directory.join("profile"));
+        let owner = Owner::from(directory.join("profile"));
         let mut app = App::new();
         app.add_plugins(BatchPlugin);
         let root = app
@@ -347,7 +348,9 @@ mod tests {
             .spawn((
                 Scope,
                 Stage::Execute,
-                Endpoint(Client::new(&directory.path().join("missing.sock"))),
+                Endpoint(Client::from(
+                    directory.path().join("missing.sock").as_path(),
+                )),
                 Requested(vec!["aaaaaaaaaaaa".into()]),
                 Deadline(Instant::now() + Duration::from_secs(1)),
                 Sequence::default(),
@@ -371,7 +374,7 @@ mod tests {
                 RetryAt(Instant::now()),
             ))
             .id();
-        owner.cancel();
+        owner.cancelled.store(true, Ordering::Release);
         app.update();
         let completion = app.world().get::<Completion>(root).unwrap();
         let Err((kind, _)) = &completion.0 else {
@@ -396,11 +399,12 @@ mod tests {
     #[test]
     fn a_cancelled_owner_refuses_inventory_io_before_creating_a_batch() {
         let directory = TempDir::new("vm").unwrap();
-        let owner = Owner::new(directory.join("profile"));
-        owner.cancel();
-        let error = Client::new(&directory.join("missing.sock"))
-            .start_many_owned(&["aaaaaaaaaaaa".into()], &owner)
-            .unwrap_err();
+        let owner = Owner::from(directory.join("profile"));
+        owner.cancelled.store(true, Ordering::Release);
+        let client = Client::from(directory.join("missing.sock").as_path());
+        let error = Client::try_from((&client, ["aaaaaaaaaaaa".into()].as_slice(), &owner))
+            .err()
+            .unwrap();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
     }
 
@@ -413,7 +417,7 @@ mod tests {
             .spawn((
                 Scope,
                 Stage::Ingest,
-                Endpoint(Client::new(Path::new("/missing/docker.sock"))),
+                Endpoint(Client::from(Path::new("/missing/docker.sock"))),
                 Requested(vec!["aaaaaaaaaaaa".into()]),
                 Deadline(Instant::now() + Duration::from_secs(1)),
                 Sequence::default(),

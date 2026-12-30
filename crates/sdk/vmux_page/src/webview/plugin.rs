@@ -2,7 +2,8 @@ use bevy_app::{App, Plugin, PostUpdate, PreUpdate};
 use bevy_ecs::prelude::{Changed, Entity, IntoScheduleConfigs, NonSend, Query};
 use tracing::error;
 
-use crate::platform::PlatformWebViewPlugin;
+use crate::platform::{PlatformWebViewPlugin, WebViewAppearance};
+use crate::webview::dom::{CancelledReads, DomInteractionEpoch};
 
 use super::{
     PageInteractiveState, PageNavigationCommitted, PageRouteState, PageSurfaceAppearance,
@@ -83,14 +84,21 @@ fn sync_appearance(
             && handle.mirror.appearance.get() != appearance.0
         {
             handle.mirror.appearance.set(appearance.0);
-            PlatformWebView(&handle.raw).set_appearance(appearance.0, route.transparent);
+            let _ = WebViewAppearance::from((
+                PlatformWebView(&handle.raw),
+                appearance.0,
+                route.transparent,
+            ));
         }
         if let Some(replacement) = views.replacements.get(&entity)
             && replacement.mirror.appearance.get() != appearance.0
         {
             replacement.mirror.appearance.set(appearance.0);
-            PlatformWebView(&replacement.raw)
-                .set_appearance(appearance.0, replacement.mirror.page.get().transparent);
+            let _ = WebViewAppearance::from((
+                PlatformWebView(&replacement.raw),
+                appearance.0,
+                replacement.mirror.page.get().transparent,
+            ));
         }
     }
 }
@@ -108,10 +116,10 @@ fn sync_interactive(
         if previous_blocked != state.blocked || previous_epoch != state.ipc_epoch {
             handle.mirror.blocked.set(state.blocked);
             if state.blocked && !previous_blocked {
-                handle.dom.cancel_pending_reads();
+                let _ = CancelledReads::from(&handle.dom);
             }
             handle.mirror.ipc_epoch.set(state.ipc_epoch);
-            handle.dom.interaction_epoch_changed(previous_epoch);
+            let _ = DomInteractionEpoch::from((&handle.dom, previous_epoch));
         }
         if !state.sync_pending || state.sync_attempted {
             continue;
@@ -139,24 +147,24 @@ mod tests {
 
     #[test]
     fn interactive_state_advances_epoch_only_on_blocked_transition_and_rearms_sync() {
-        let initial = PageInteractiveState::new(true, 1);
+        let initial = PageInteractiveState::from((true, 1));
         assert!(!initial.blocked);
         assert_eq!(initial.ipc_epoch, 1);
         assert!(!initial.sync_pending);
 
-        let blocked = initial.with_interactive(false);
+        let blocked = PageInteractiveState::from((initial, false));
         assert!(blocked.blocked);
         assert_eq!(blocked.ipc_epoch, 2);
         assert!(blocked.sync_pending);
         assert!(!blocked.sync_attempted);
 
-        let repeated = blocked.with_interactive(false);
+        let repeated = PageInteractiveState::from((blocked, false));
         assert!(repeated.blocked);
         assert_eq!(repeated.ipc_epoch, 2);
         assert!(repeated.sync_pending);
         assert!(!repeated.sync_attempted);
 
-        let restored = repeated.with_interactive(true);
+        let restored = PageInteractiveState::from((repeated, true));
         assert!(!restored.blocked);
         assert_eq!(restored.ipc_epoch, 3);
         assert!(restored.sync_pending);
@@ -171,7 +179,7 @@ mod tests {
             .world_mut()
             .spawn((
                 PageSurfaceAppearance(Appearance::Dark),
-                PageInteractiveState::new(true, 1),
+                PageInteractiveState::from((true, 1)),
                 PageNavigationCommitted(false),
             ))
             .id();

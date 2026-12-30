@@ -290,7 +290,7 @@ mod tests {
             base_url: "https://127.0.0.1:0".to_string(),
             relay_token: "relay-1".to_string(),
             credential: Some(ClientCredential::Device("device-1".to_string())),
-            client_id: DeviceId::new("phone-1"),
+            client_id: DeviceId::from("phone-1"),
             fingerprint: "a".repeat(64),
             device: "mac-1".to_string(),
         };

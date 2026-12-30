@@ -1,4 +1,6 @@
-use crate::emulator::{EmulatorRow, TerminalEmulator};
+use crate::emulator::{
+    EmulatorCellChar, EmulatorMetrics, EmulatorRow, FirstNonBlankCol, TerminalEmulator,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyModeCharClass {
@@ -9,7 +11,7 @@ enum CopyModeCharClass {
 
 impl From<(&TerminalEmulator, u16, u16, bool)> for CopyModeCharClass {
     fn from((emulator, col, row, big_word): (&TerminalEmulator, u16, u16, bool)) -> Self {
-        let Some(ch) = emulator.cell_char(col, row) else {
+        let Some(ch) = EmulatorCellChar::from((emulator, col, row)).0 else {
             return Self::Space;
         };
         if ch.is_whitespace() {
@@ -158,11 +160,11 @@ impl From<ParagraphMotion<'_>> for (u16, u16) {
         ParagraphMotion(emulator, (cols, rows), (col, row), forward): ParagraphMotion<'_>,
     ) -> Self {
         let row_is_blank = |r: u16| -> bool {
-            let (_, screen_lines, _) = emulator.dimensions();
-            if (r as usize) >= screen_lines {
+            let metrics = EmulatorMetrics::from(emulator);
+            if (r as usize) >= metrics.rows {
                 return true;
             }
-            let line_idx = i32::from(r) - emulator.display_offset();
+            let line_idx = i32::from(r) - metrics.display_offset;
             EmulatorRow::from((emulator, line_idx))
                 .0
                 .is_none_or(|line| line.cells.iter().all(|cell| cell.ch.is_whitespace()))
@@ -178,7 +180,7 @@ impl From<ParagraphMotion<'_>> for (u16, u16) {
             while target > 0 && !row_is_blank(target.saturating_sub(1)) {
                 target -= 1;
             }
-            return (emulator.first_non_blank_col(target), target);
+            return (FirstNonBlankCol::from((emulator, target)).0, target);
         }
         let max_row = rows.saturating_sub(1);
         if row >= max_row {
@@ -194,6 +196,6 @@ impl From<ParagraphMotion<'_>> for (u16, u16) {
         while target < max_row && row_is_blank(target) {
             target += 1;
         }
-        (emulator.first_non_blank_col(target), target)
+        (FirstNonBlankCol::from((emulator, target)).0, target)
     }
 }

@@ -64,31 +64,37 @@ pub(crate) struct DeferredEvents {
 
 impl DeferredEvents {
     pub(super) const LIMIT: usize = 256;
+}
 
-    pub(crate) fn push(&mut self, deferred: DeferredEvent) {
-        if let Some(index) = self.events.iter().position(|current| {
-            current.event.0.element == deferred.event.0.element
-                && current.event.0.name == deferred.event.0.name
-        }) {
-            self.events[index] = deferred;
-            return;
+impl Extend<DeferredEvent> for DeferredEvents {
+    fn extend<T: IntoIterator<Item = DeferredEvent>>(&mut self, iter: T) {
+        for deferred in iter {
+            if let Some(index) = self.events.iter().position(|current| {
+                current.event.0.element == deferred.event.0.element
+                    && current.event.0.name == deferred.event.0.name
+            }) {
+                self.events[index] = deferred;
+                continue;
+            }
+            if self.events.len() == Self::LIMIT {
+                self.events.pop_front();
+            }
+            self.events.push_back(deferred);
         }
-        if self.events.len() == Self::LIMIT {
-            self.events.pop_front();
-        }
-        self.events.push_back(deferred);
     }
+}
 
-    pub(super) fn take(
-        &mut self,
-        revision: u64,
-        epoch: u64,
-    ) -> Vec<(EventRequest, EventSelection)> {
-        mem::take(&mut self.events)
-            .into_iter()
-            .filter(|deferred| deferred.revision == revision && deferred.epoch == epoch)
-            .map(|deferred| (deferred.event, deferred.selection))
-            .collect()
+pub(super) struct TakenDeferredEvents(pub(super) Vec<(EventRequest, EventSelection)>);
+
+impl From<(&mut DeferredEvents, u64, u64)> for TakenDeferredEvents {
+    fn from((deferred, revision, epoch): (&mut DeferredEvents, u64, u64)) -> Self {
+        Self(
+            mem::take(&mut deferred.events)
+                .into_iter()
+                .filter(|item| item.revision == revision && item.epoch == epoch)
+                .map(|item| (item.event, item.selection))
+                .collect(),
+        )
     }
 }
 
@@ -281,7 +287,7 @@ impl From<SurfaceBridge> for HostBinding {
             if host.blocked.get() {
                 return Err(EventListenerError::Unsupported);
             }
-            host.outbox.send(
+            (host.outbox.send)(
                 id,
                 bytes,
                 host.navigation_revision.get(),

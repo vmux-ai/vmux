@@ -1,10 +1,12 @@
 use std::env;
 use std::fmt::Write;
+use std::future::{Future, IntoFuture};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
-use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
+use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig as RustlsQuicServerConfig};
 use quinn::{
     AsyncUdpSocket, ClientConfig, Endpoint, EndpointConfig, ServerConfig, TokioRuntime,
     TransportConfig,
@@ -39,8 +41,10 @@ pub struct SelfSignedIdentity {
     pub fingerprint: String,
 }
 
-impl SelfSignedIdentity {
-    pub fn generate(subject_alt_names: Vec<String>) -> Result<Self, QuicEndpointError> {
+impl TryFrom<Vec<String>> for SelfSignedIdentity {
+    type Error = QuicEndpointError;
+
+    fn try_from(subject_alt_names: Vec<String>) -> Result<Self, Self::Error> {
         let certified = rcgen::generate_simple_self_signed(subject_alt_names)
             .map_err(|error| QuicEndpointError::CertificateGeneration(error.to_string()))?;
         let digest = digest::digest(&digest::SHA256, certified.cert.der().as_ref());
@@ -54,11 +58,12 @@ impl SelfSignedIdentity {
             fingerprint,
         })
     }
+}
 
-    pub fn from_pem(
-        certificate_pem: String,
-        private_key_pem: String,
-    ) -> Result<Self, QuicEndpointError> {
+impl TryFrom<(String, String)> for SelfSignedIdentity {
+    type Error = QuicEndpointError;
+
+    fn try_from((certificate_pem, private_key_pem): (String, String)) -> Result<Self, Self::Error> {
         let certificate = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
             .next()
             .ok_or(QuicEndpointError::MissingCertificate)?
@@ -74,36 +79,60 @@ impl SelfSignedIdentity {
             fingerprint,
         })
     }
+}
 
-    pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
-        let config = self.server_config()?;
-        BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
+pub struct QuicServerConfig(pub ServerConfig);
+
+impl TryFrom<&SelfSignedIdentity> for QuicServerConfig {
+    type Error = QuicEndpointError;
+
+    fn try_from(identity: &SelfSignedIdentity) -> Result<Self, Self::Error> {
+        let address = (Ipv4Addr::UNSPECIFIED, 0).into();
+        ServerBind::try_from((identity, vec![ALPN.to_vec()], address)).map(|bind| Self(bind.config))
     }
+}
 
-    pub fn listen_answering_probes(
-        &self,
-        address: SocketAddr,
-    ) -> Result<Endpoint, QuicEndpointError> {
-        let bind = ServerBind::try_from((self, vec![ALPN.to_vec(), PROBE_ALPN.to_vec()], address))?;
-        BoundEndpoint::try_from(bind).map(|bound| bound.0)
+pub struct QuicServerEndpoint(pub Endpoint);
+
+impl TryFrom<(&SelfSignedIdentity, SocketAddr)> for QuicServerEndpoint {
+    type Error = QuicEndpointError;
+
+    fn try_from(
+        (identity, address): (&SelfSignedIdentity, SocketAddr),
+    ) -> Result<Self, Self::Error> {
+        let config = QuicServerConfig::try_from(identity)?.0;
+        BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| Self(bound.0))
     }
+}
 
+impl TryFrom<(&SelfSignedIdentity, SocketAddr, bool)> for QuicServerEndpoint {
+    type Error = QuicEndpointError;
+
+    fn try_from(
+        (identity, address, answer_probes): (&SelfSignedIdentity, SocketAddr, bool),
+    ) -> Result<Self, Self::Error> {
+        let alpn = if answer_probes {
+            vec![ALPN.to_vec(), PROBE_ALPN.to_vec()]
+        } else {
+            vec![ALPN.to_vec()]
+        };
+        let bind = ServerBind::try_from((identity, alpn, address))?;
+        BoundEndpoint::try_from(bind).map(|bound| Self(bound.0))
+    }
+}
+
+impl SelfSignedIdentity {
     pub fn server_endpoint_on(
         &self,
         socket: Arc<dyn AsyncUdpSocket>,
     ) -> Result<Endpoint, QuicEndpointError> {
-        let config = self.server_config()?;
+        let config = QuicServerConfig::try_from(self)?.0;
         BoundEndpoint::try_from(AbstractBind {
             server_config: Some(config),
             socket,
             is_server: true,
         })
         .map(|bound| bound.0)
-    }
-
-    pub fn server_config(&self) -> Result<ServerConfig, QuicEndpointError> {
-        let address = (Ipv4Addr::UNSPECIFIED, 0).into();
-        ServerBind::try_from((self, vec![ALPN.to_vec()], address)).map(|bind| bind.config)
     }
 }
 
@@ -113,59 +142,74 @@ pub enum Trust {
     Relay,
 }
 
-impl Trust {
-    pub fn endpoint(&self, remote: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
+pub struct QuicClientEndpoint(pub Endpoint);
+
+impl TryFrom<(&Trust, SocketAddr)> for QuicClientEndpoint {
+    type Error = QuicEndpointError;
+
+    fn try_from((trust, remote): (&Trust, SocketAddr)) -> Result<Self, Self::Error> {
         let local: SocketAddr = if remote.is_ipv4() {
             (Ipv4Addr::UNSPECIFIED, 0).into()
         } else {
             (Ipv6Addr::UNSPECIFIED, 0).into()
         };
-        let mut trust = self.clone();
-        if matches!(self, Self::Relay)
+        let mut effective = trust.clone();
+        if matches!(trust, Trust::Relay)
             && remote.ip().is_loopback()
             && matches!(option_env!("VMUX_BUILD_PROFILE"), Some("dev" | "local"))
             && let Ok(fingerprint) = env::var("VMUX_LOCAL_QUIC_FINGERPRINT")
         {
-            trust = Self::Desktop { fingerprint };
+            effective = Trust::Desktop { fingerprint };
         }
-        BoundEndpoint::try_from(ClientBind::try_from((local, &trust, ALPN))?).map(|bound| bound.0)
+        BoundEndpoint::try_from(ClientBind::try_from((local, &effective, ALPN))?)
+            .map(|bound| Self(bound.0))
     }
+}
 
-    pub fn endpoint_on(
-        &self,
-        socket: Arc<dyn AsyncUdpSocket>,
-    ) -> Result<Endpoint, QuicEndpointError> {
+impl TryFrom<(&Trust, Arc<dyn AsyncUdpSocket>)> for QuicClientEndpoint {
+    type Error = QuicEndpointError;
+
+    fn try_from((trust, socket): (&Trust, Arc<dyn AsyncUdpSocket>)) -> Result<Self, Self::Error> {
         let mut endpoint = BoundEndpoint::try_from(AbstractBind {
             server_config: None,
             socket,
             is_server: false,
         })?
         .0;
-        let config = ClientBind::try_from(((Ipv4Addr::UNSPECIFIED, 0).into(), self, ALPN))?.config;
+        let config = ClientBind::try_from(((Ipv4Addr::UNSPECIFIED, 0).into(), trust, ALPN))?.config;
         endpoint.set_default_client_config(config);
-        Ok(endpoint)
+        Ok(Self(endpoint))
     }
+}
 
-    pub async fn probe(
-        &self,
-        remote: SocketAddr,
-        server_name: &str,
-    ) -> Result<(), QuicEndpointError> {
-        let local: SocketAddr = if remote.is_ipv4() {
-            (Ipv4Addr::UNSPECIFIED, 0).into()
-        } else {
-            (Ipv6Addr::UNSPECIFIED, 0).into()
-        };
-        let endpoint = BoundEndpoint::try_from(ClientBind::try_from((local, self, PROBE_ALPN))?)?.0;
+pub struct QuicProbe<'a> {
+    pub trust: &'a Trust,
+    pub remote: SocketAddr,
+    pub server_name: &'a str,
+}
 
-        let connection = endpoint
-            .connect(remote, server_name)
-            .map_err(|error| QuicEndpointError::ProbeConnect(error.to_string()))?
-            .await
-            .map_err(|error| QuicEndpointError::ProbeHandshake(error.to_string()))?;
-        connection.close(0u32.into(), b"probe");
-        endpoint.wait_idle().await;
-        Ok(())
+impl<'a> IntoFuture for QuicProbe<'a> {
+    type Output = Result<(), QuicEndpointError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let local: SocketAddr = if self.remote.is_ipv4() {
+                (Ipv4Addr::UNSPECIFIED, 0).into()
+            } else {
+                (Ipv6Addr::UNSPECIFIED, 0).into()
+            };
+            let endpoint =
+                BoundEndpoint::try_from(ClientBind::try_from((local, self.trust, PROBE_ALPN))?)?.0;
+            let connection = endpoint
+                .connect(self.remote, self.server_name)
+                .map_err(|error| QuicEndpointError::ProbeConnect(error.to_string()))?
+                .await
+                .map_err(|error| QuicEndpointError::ProbeHandshake(error.to_string()))?;
+            connection.close(0u32.into(), b"probe");
+            endpoint.wait_idle().await;
+            Ok(())
+        })
     }
 }
 
@@ -201,7 +245,7 @@ impl TryFrom<(&SelfSignedIdentity, Vec<Vec<u8>>, SocketAddr)> for ServerBind {
             .with_single_cert(certificates, key)
             .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
         crypto.alpn_protocols = alpn_protocols;
-        let quic = QuicServerConfig::try_from(crypto)
+        let quic = RustlsQuicServerConfig::try_from(crypto)
             .map_err(|error| QuicEndpointError::QuicServerConfig(error.to_string()))?;
         let mut transport = TransportConfig::default();
         transport.max_idle_timeout(Some(
@@ -318,17 +362,19 @@ pub struct QuicAddress<'a> {
     pub port: u16,
 }
 
-impl<'a> QuicAddress<'a> {
-    pub async fn resolve_preferring_ipv4(
-        host: &'a str,
-        port: u16,
-    ) -> Result<SocketAddr, QuicEndpointError> {
-        let all: Vec<SocketAddr> = lookup_host((host, port))
-            .await
-            .map_err(|e| QuicEndpointError::ResolveFailed(host.into(), e.to_string()))?
-            .collect();
-        let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
-        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(host.into()))
+impl<'a> IntoFuture for QuicAddress<'a> {
+    type Output = Result<SocketAddr, QuicEndpointError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let all: Vec<SocketAddr> = lookup_host((self.host, self.port))
+                .await
+                .map_err(|e| QuicEndpointError::ResolveFailed(self.host.into(), e.to_string()))?
+                .collect();
+            let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
+            first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(self.host.into()))
+        })
     }
 }
 
@@ -410,8 +456,8 @@ mod tests {
 
     #[test]
     fn a_fingerprint_is_stable_and_key_specific() {
-        let first = SelfSignedIdentity::generate(vec!["localhost".into()]).unwrap();
-        let second = SelfSignedIdentity::generate(vec!["localhost".into()]).unwrap();
+        let first = SelfSignedIdentity::try_from(vec!["localhost".into()]).unwrap();
+        let second = SelfSignedIdentity::try_from(vec!["localhost".into()]).unwrap();
 
         assert_eq!(first.fingerprint.len(), 64);
         assert!(
@@ -428,12 +474,12 @@ mod tests {
 
     #[test]
     fn an_identity_reloaded_from_pem_keeps_its_fingerprint() {
-        let minted = SelfSignedIdentity::generate(vec!["localhost".into()]).unwrap();
+        let minted = SelfSignedIdentity::try_from(vec!["localhost".into()]).unwrap();
 
-        let reloaded = SelfSignedIdentity::from_pem(
+        let reloaded = SelfSignedIdentity::try_from((
             minted.certificate_pem.clone(),
             minted.private_key_pem.clone(),
-        )
+        ))
         .unwrap();
 
         assert_eq!(reloaded.fingerprint, minted.fingerprint);
@@ -442,16 +488,18 @@ mod tests {
     #[tokio::test]
     async fn configs_build_for_both_ends() {
         let identity =
-            SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+            SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
         let remote: SocketAddr = (Ipv4Addr::LOCALHOST, 443).into();
 
-        identity.server_config().unwrap();
-        Trust::Desktop {
-            fingerprint: identity.fingerprint.clone(),
-        }
-        .endpoint(remote)
+        QuicServerConfig::try_from(&identity).unwrap();
+        QuicClientEndpoint::try_from((
+            &Trust::Desktop {
+                fingerprint: identity.fingerprint.clone(),
+            },
+            remote,
+        ))
         .unwrap();
-        Trust::Relay.endpoint(remote).unwrap();
+        QuicClientEndpoint::try_from((&Trust::Relay, remote)).unwrap();
     }
 
     #[test]

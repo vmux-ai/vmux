@@ -1,5 +1,5 @@
 use std::env;
-use std::fs::File;
+use std::fs::{File, TryLockError};
 use std::io::{self, Read};
 use std::os::unix::process::{CommandExt, parent_id};
 use std::path::{Path, PathBuf};
@@ -10,9 +10,12 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::{Component, Resource};
 use vmux_job::process::{Descriptors, ProcessGroup};
+use vmux_path::FileLock;
 
 use crate::control::GuestControl;
-use crate::storage::fs::{LocalCommand, ProcessFs};
+use crate::storage::fs::LocalCommand;
+#[cfg(test)]
+use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsPaths};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -65,9 +68,11 @@ pub(crate) struct Process {
     pub(crate) supervised: bool,
 }
 
-impl Process {
-    pub(crate) fn new(command: &mut Command, supervised: bool) -> io::Result<Self> {
-        Descriptors::isolate(command)?;
+impl TryFrom<(&mut Command, bool)> for Process {
+    type Error = io::Error;
+
+    fn try_from((command, supervised): (&mut Command, bool)) -> io::Result<Self> {
+        Descriptors::try_from(&mut *command)?;
         if supervised {
             command.process_group(0);
             Ok(Self {
@@ -131,8 +136,8 @@ impl Drop for Process {
             }
         }
         if self.supervised {
-            if let Ok(group) = ProcessGroup::of(self.child.id()) {
-                let _ = group.kill();
+            if let Ok(group) = ProcessGroup::try_from(self.child.id()) {
+                let _ = <()>::try_from(&group);
             }
             let _ = self.child.wait();
         } else if !exited {
@@ -145,9 +150,19 @@ impl Drop for Process {
 #[derive(Component)]
 pub(crate) struct Lease(File);
 
-impl Lease {
-    pub(crate) fn new(directory: &Path, name: &str) -> io::Result<Self> {
-        Ok(Self(ProcessFs::new(directory).open_lease(name)?))
+impl TryFrom<(&Path, &str)> for Lease {
+    type Error = io::Error;
+
+    fn try_from((directory, name): (&Path, &str)) -> io::Result<Self> {
+        if !directory.exists() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        let file = FileLock::open_regular(directory.join(name))?;
+        match FileLock::try_lock_exclusive(&file) {
+            Ok(()) => Ok(Self(file)),
+            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
     }
 }
 
@@ -156,16 +171,20 @@ pub struct NetworkProxy {
     pub ssh_port: u16,
 }
 
-impl NetworkProxy {
-    pub fn run(self) -> io::Result<()> {
-        let _lease = Lease::new(&self.settings.directory, "network.lock")?;
-        let mut command = LocalCommand::command(PathBuf::from(Executable::try_from("gvproxy")?));
-        Descriptors::isolate(&mut command)?;
-        let paths = SettingsPaths::from(&self.settings);
+impl TryFrom<NetworkProxy> for () {
+    type Error = io::Error;
+
+    fn try_from(proxy: NetworkProxy) -> io::Result<Self> {
+        let _lease = Lease::try_from((proxy.settings.directory.as_path(), "network.lock"))?;
+        let mut command = Command::from(LocalCommand(PathBuf::from(Executable::try_from(
+            "gvproxy",
+        )?)));
+        Descriptors::try_from(&mut command)?;
+        let paths = SettingsPaths::from(&proxy.settings);
         let sock = format!("unixgram://{}", paths.network_socket.display());
         let api = format!("unix://{}", paths.network_api.display());
         command
-            .args(["-ssh-port", &self.ssh_port.to_string()])
+            .args(["-ssh-port", &proxy.ssh_port.to_string()])
             .args(["-listen-vfkit", &sock])
             .args(["-services", &api])
             .stdin(Stdio::null());
@@ -193,7 +212,7 @@ impl TryFrom<Settings> for ParentWatch {
                 }
                 let deadline = Instant::now() + Duration::from_secs(60);
                 while Instant::now() < deadline {
-                    let _ = GuestControl::for_settings(&watched).stop();
+                    let _ = <()>::try_from(&GuestControl::from(&watched));
                     thread::sleep(Duration::from_secs(1));
                 }
                 process::exit(1);
@@ -214,22 +233,24 @@ mod tests {
     use std::fs;
     use std::os::unix::net::UnixStream;
     use std::str;
+    use vmux_job::process::ProcessAlive;
     use vmux_path::SecurePath;
 
     #[test]
     fn named_helpers_remain_executable_and_replace_obsolete_copies() {
         let directory = vmux_test::TempDir::new("vm").unwrap();
-        let settings = Settings::new(directory.path().join("Docker"), directory.path());
+        let settings = Settings::from((directory.path().join("Docker"), directory.path()));
         let source = directory.path().join("helper");
         fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
         SecurePath::set_mode(&source, 0o755).unwrap();
-        let helper = ProcessFs::new(&settings.directory)
-            .named_helper(&source, " - Linux")
-            .unwrap();
+        let process_fs = ProcessFs::from(&settings.directory);
+        let helper = ProcessFs::try_from((&process_fs, source.as_path(), " - Linux"))
+            .unwrap()
+            .0;
         fs::write(&helper, b"obsolete helper").unwrap();
-        let helper = ProcessFs::new(&settings.directory)
-            .named_helper(&source, " - Linux")
-            .unwrap();
+        let helper = ProcessFs::try_from((&process_fs, source.as_path(), " - Linux"))
+            .unwrap()
+            .0;
         let result = Command::new(&helper).output().unwrap();
         assert!(result.status.success());
         assert_eq!(
@@ -248,7 +269,7 @@ mod tests {
         command
             .args(["-c", "read line; sleep 0.1; touch \"$1\"", "cleanup"])
             .arg(&marker);
-        let mut process = Process::new(&mut command, true).unwrap();
+        let mut process = Process::try_from((&mut command, true)).unwrap();
         process.child.stdin.take();
         drop(process);
         assert!(marker.exists());
@@ -262,6 +283,6 @@ mod tests {
         let watcher = thread::spawn(move || Process::try_from((child, input)));
         drop(parent);
         watcher.join().unwrap().unwrap();
-        assert!(!ProcessGroup::alive(pid as i32));
+        assert!(!ProcessAlive::from(pid as i32).0);
     }
 }

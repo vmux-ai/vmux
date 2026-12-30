@@ -2,23 +2,24 @@ use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryData;
 use vmux_api::ProcessId;
 use vmux_api::protocol::ProcessInfo;
 
 use super::poll::ProcessPoll;
+use super::selection::SelectionProcess;
 use super::{
     ProcessDirectory, ProcessExit, ProcessInput, ProcessPid, ProcessShell, ProcessSize,
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
-use crate::emulator::{CellSelection, ProcessEmulator};
+use crate::emulator::{EmulatorResized, ProcessEmulator};
 use crate::platform::{KilledPty, PtyReaderDrained, ResizedPty};
-use crate::pty::ProcessPty;
+use crate::pty::{ProcessPty, PtyBytesWritten};
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
 use crate::viewport::{
-    Mode, ProcessTerminalMode, ProcessViewport, Snapshot, Update as ProcessUpdate, ViewportFrame,
+    AlternateScrollBytes, Mode, MouseWheelBytes, ProcessTerminalMode, ProcessViewport, Snapshot,
+    Update as ProcessUpdate, ViewportChangedRows,
 };
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -26,7 +27,6 @@ enum InteractSet {
     Input,
     Viewport,
     Control,
-    Selection,
 }
 
 pub(super) struct InteractPlugin;
@@ -39,7 +39,6 @@ impl Plugin for InteractPlugin {
                 InteractSet::Input,
                 InteractSet::Viewport,
                 InteractSet::Control,
-                InteractSet::Selection,
             )
                 .chain()
                 .in_set(ProcessStepSet::Interact),
@@ -59,12 +58,6 @@ impl Plugin for InteractPlugin {
         .add_systems(
             Update,
             (list, kill, snapshot).chain().in_set(InteractSet::Control),
-        )
-        .add_systems(
-            Update,
-            (set_selection, extend_selection, select_word, select_line)
-                .chain()
-                .in_set(InteractSet::Selection),
         );
     }
 }
@@ -90,9 +83,9 @@ fn subscribe(
                 let receiver = updates.0.subscribe();
                 let _ = updates.0.send(ProcessUpdate::Directory {
                     cwd: directory.0.clone(),
-                    ready: input.0.is_prompt_ready(),
+                    ready: bool::from(&input.0),
                 });
-                let current = Mode::from((emulator.0.get().mode(), copy_mode.state.is_some()));
+                let current = Mode::from((emulator.0.get().modes, copy_mode.state.is_some()));
                 terminal_mode.0 = Some(current);
                 let _ = updates.0.send(ProcessUpdate::Mode(current));
                 Ok(receiver)
@@ -117,10 +110,10 @@ fn input(
         let result = match processes.iter().find(|(id, ..)| **id == request.process_id) {
             Some((_, copy_mode, input, directory, updates)) => {
                 if copy_mode.state.is_none() {
-                    input.0.write_bytes(&request.data);
+                    let _ = PtyBytesWritten::from((&input.0, request.data.as_slice()));
                     let _ = updates.0.send(ProcessUpdate::Directory {
                         cwd: directory.0.clone(),
-                        ready: input.0.is_prompt_ready(),
+                        ready: bool::from(&input.0),
                     });
                 }
                 Ok(())
@@ -152,7 +145,7 @@ fn change_directory(
                         let target = Path::new(&request.path);
                         if became_exited
                             || process.copy_mode.state.is_some()
-                            || emulator.mode().alt_screen
+                            || emulator.modes.alt_screen
                         {
                             Err(ProcessRuntimeError::NotAtEmptyShellPrompt)
                         } else if directory.0 != request.cwd {
@@ -166,15 +159,18 @@ fn change_directory(
                                     &pty.reader_state,
                                 ))
                                 .0;
-                            ShellDirectory(&process.shell.0)
-                                .command(target)
+                            String::try_from(ShellDirectory(&process.shell.0, target))
                                 .and_then(|cmd| {
-                                    process.input.0.write_directory_command(&cmd, drained)
+                                    PtyBytesWritten::try_from((
+                                        &process.input.0,
+                                        cmd.as_str(),
+                                        drained,
+                                    ))
                                 })
-                                .map(|()| {
+                                .map(|_| {
                                     let _ = process.updates.0.send(ProcessUpdate::Directory {
                                         cwd: directory.0.clone(),
-                                        ready: process.input.0.is_prompt_ready(),
+                                        ready: bool::from(&process.input.0),
                                     });
                                 })
                         }
@@ -218,29 +214,31 @@ fn mouse_wheel(
                         )) != 0
                     {
                         *selection = ProcessSelection::from((&*state, size.cols));
-                        ViewportFrame::apply(
-                            &mut vp,
-                            emulator,
-                            &mut selection,
-                            &copy_mode,
+                        let _ = ViewportChangedRows::from((
+                            &mut *vp,
+                            &*emulator,
+                            &mut *selection,
+                            &*copy_mode,
                             &updates.0,
-                        );
+                        ));
                     }
                 } else {
-                    let mode = emulator.mode();
+                    let mode = emulator.modes;
                     let mouse_capture =
                         mode.mouse_report_click || mode.mouse_drag || mode.mouse_motion;
                     if mouse_capture {
-                        let bytes = Mode::sgr_mouse_wheel_bytes(
+                        let bytes = MouseWheelBytes::from((
                             request.up,
                             request.col,
                             request.row,
                             request.modifiers,
-                        );
-                        input.0.write_bytes(&bytes);
+                        ))
+                        .0;
+                        let _ = PtyBytesWritten::from((&input.0, bytes.as_slice()));
                     } else if mode.alt_screen && mode.alternate_scroll {
-                        let bytes = Mode::alternate_scroll_bytes(request.up, mode.app_cursor_keys);
-                        input.0.write_bytes(bytes);
+                        let bytes =
+                            AlternateScrollBytes::from((request.up, mode.app_cursor_keys)).0;
+                        let _ = PtyBytesWritten::from((&input.0, bytes));
                     }
                 }
                 Ok(())
@@ -265,7 +263,13 @@ fn scroll_window(
                     vp.view_top = request.top_row;
                     vp.win_hashes.clear();
                     vp.last_win = None;
-                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
+                    let _ = ViewportChangedRows::from((
+                        &mut *vp,
+                        &*emu,
+                        &mut *p.selection,
+                        p.copy_mode,
+                        &p.updates.0,
+                    ));
                 }
                 Ok(())
             }
@@ -308,7 +312,7 @@ fn resize(
                 size.cols = cols;
                 size.rows = rows;
                 let _ = ResizedPty::from((&*pty.0.get(), cols, rows));
-                emulator.0.get().resize(cols, rows);
+                let _ = EmulatorResized::from((emulator.0.get(), cols, rows));
                 if let Some(state) = copy_mode.state.as_mut() {
                     let (max_col, max_row) = (cols.saturating_sub(1), rows.saturating_sub(1));
                     state.cursor = (state.cursor.0.min(max_col), state.cursor.1.min(max_row));
@@ -324,7 +328,13 @@ fn resize(
                     vp.win_hashes.clear();
                     vp.last_win = None;
                     let emu = emulator.0.get();
-                    ViewportFrame::apply(&mut vp, emu, &mut selection, &copy_mode, &updates.0);
+                    let _ = ViewportChangedRows::from((
+                        &mut *vp,
+                        &*emu,
+                        &mut *selection,
+                        &*copy_mode,
+                        &updates.0,
+                    ));
                 }
                 Ok(())
             }
@@ -391,118 +401,6 @@ fn snapshot(
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| Snapshot::from(&*emulator.0.get()))
             .ok_or(ProcessRuntimeError::NotFound(request.process_id));
-        let _ = request.reply.send(result);
-    }
-}
-
-#[derive(QueryData)]
-#[query_data(mutable)]
-struct SelectionProcess {
-    entity: Entity,
-    id: &'static ProcessId,
-    size: &'static ProcessSize,
-    updates: &'static ProcessUpdates,
-    emulator: &'static mut ProcessEmulator,
-    selection: &'static mut ProcessSelection,
-    copy_mode: &'static ProcessCopyMode,
-}
-
-fn set_selection(
-    mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
-    mut processes: Query<SelectionProcess>,
-    mut viewports: Query<&mut ProcessViewport>,
-) {
-    while let Ok(request) = requests.0.try_recv() {
-        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
-            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some(mut p) => {
-                let (cols, rows) = (p.size.cols, p.size.rows);
-                *p.selection =
-                    ProcessSelection::from((SelectionBounds { cols, rows }, request.range));
-                let emu = p.emulator.0.get();
-                if let Ok(mut vp) = viewports.get_mut(p.entity) {
-                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
-                }
-                Ok(())
-            }
-        };
-        let _ = request.reply.send(result);
-    }
-}
-
-fn extend_selection(
-    mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
-    mut processes: Query<SelectionProcess>,
-    mut viewports: Query<&mut ProcessViewport>,
-) {
-    while let Ok(request) = requests.0.try_recv() {
-        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
-            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some(mut p) => {
-                let (cols, rows) = (p.size.cols, p.size.rows);
-                *p.selection = ProcessSelection::from((
-                    SelectionBounds { cols, rows },
-                    p.selection.0.take(),
-                    request.col,
-                    request.row,
-                ));
-                let emu = p.emulator.0.get();
-                if let Ok(mut vp) = viewports.get_mut(p.entity) {
-                    ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, &p.updates.0);
-                }
-                Ok(())
-            }
-        };
-        let _ = request.reply.send(result);
-    }
-}
-
-fn select_word(
-    mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
-    mut processes: Query<SelectionProcess>,
-    mut viewports: Query<&mut ProcessViewport>,
-) {
-    while let Ok(request) = requests.0.try_recv() {
-        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
-            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some(mut p) => {
-                let emu = p.emulator.0.get();
-                if let Some(range) =
-                    Option::from(CellSelection::Word(request.col, request.row, emu))
-                {
-                    p.selection.0 = Some(range);
-                    if let Ok(mut vp) = viewports.get_mut(p.entity) {
-                        let upd = &p.updates.0;
-                        ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, upd);
-                    }
-                }
-                Ok(())
-            }
-        };
-        let _ = request.reply.send(result);
-    }
-}
-
-fn select_line(
-    mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
-    mut processes: Query<SelectionProcess>,
-    mut viewports: Query<&mut ProcessViewport>,
-) {
-    while let Ok(request) = requests.0.try_recv() {
-        let result = match processes.iter_mut().find(|p| *p.id == request.process_id) {
-            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some(mut p) => {
-                let emu = p.emulator.0.get();
-                if let Some(range) = Option::from(CellSelection::Line(request.row, emu)) {
-                    p.selection.0 = Some(range);
-                    if let Ok(mut vp) = viewports.get_mut(p.entity) {
-                        let upd = &p.updates.0;
-                        ViewportFrame::apply(&mut vp, emu, &mut p.selection, p.copy_mode, upd);
-                    }
-                }
-                Ok(())
-            }
-        };
         let _ = request.reply.send(result);
     }
 }

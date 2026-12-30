@@ -1,5 +1,6 @@
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -10,7 +11,9 @@ use vmux_api::protocol::{
 };
 use vmux_api::target::TargetSpec;
 use vmux_process::{CaptureOptions, Runtime};
-use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
+use vmux_transport::service::{
+    ServiceProtocolConnection, ServiceProtocolHandle, StatelessProtocol,
+};
 
 use super::broker::AgentBroker;
 use super::connection::AcpServiceConnection;
@@ -26,7 +29,7 @@ pub(crate) struct AcpService {
 
 impl From<AcpService> for ServiceProtocolHandle {
     fn from(service: AcpService) -> Self {
-        Self::new(move |_local, outbound| {
+        Self(Arc::new(move |_local, outbound| {
             let (tx, mut rx) = mpsc::unbounded_channel::<(
                 ClientMessage,
                 oneshot::Sender<Result<(), ClientMessage>>,
@@ -38,7 +41,7 @@ impl From<AcpService> for ServiceProtocolHandle {
                     let _ = reply.send(outcome);
                 }
             });
-            ServiceProtocolConnection::stateless(move |message| {
+            ServiceProtocolConnection::from(StatelessProtocol(move |message| {
                 let tx = tx.clone();
                 Box::pin(async move {
                     let (reply_tx, reply_rx) = oneshot::channel();
@@ -47,8 +50,8 @@ impl From<AcpService> for ServiceProtocolHandle {
                         Err(send_err) => Err(send_err.0.0),
                     }
                 })
-            })
-        })
+            }))
+        }))
     }
 }
 
@@ -225,6 +228,10 @@ mod tests {
     use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpWake};
     use bevy_app::{App, TaskPoolPlugin};
     use tokio::runtime::Handle;
+    use vmux_transport::service::{
+        ServiceClientRead, ServiceClientWrite, ServiceCodec, ServiceMessageRead,
+        ServiceMessageWrite,
+    };
 
     #[tokio::test]
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
@@ -257,22 +264,24 @@ mod tests {
         let mut connection = AcpServiceConnection::new(service, outbound);
         let request_id = AgentRequestId::new();
         let (mut client, mut server) = tokio::io::duplex(4096);
-        vmux_transport::service::ServiceCodec::default()
-            .write_client(
-                &mut client,
-                &ClientMessage::RebindAcpWorkspaceWithReply {
-                    request_id,
-                    sid: "missing-session".into(),
-                    cwd: std::env::temp_dir().to_string_lossy().into_owned(),
-                },
-            )
-            .await
-            .unwrap();
-        let request = vmux_transport::service::ServiceCodec::default()
-            .read_client(&mut server)
-            .await
-            .unwrap()
-            .unwrap();
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut client,
+            message: &ClientMessage::RebindAcpWorkspaceWithReply {
+                request_id,
+                sid: "missing-session".into(),
+                cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            },
+        }
+        .await
+        .unwrap();
+        let request = ServiceClientRead {
+            codec: ServiceCodec::default(),
+            reader: &mut server,
+        }
+        .await
+        .unwrap()
+        .unwrap();
         let task = tokio::spawn(async move {
             connection.dispatch(request).await.unwrap();
         });
@@ -280,15 +289,20 @@ mod tests {
         loop {
             app.update();
             if let Ok(message) = received.try_recv() {
-                vmux_transport::service::ServiceCodec::default()
-                    .write_service(&mut server, &message)
-                    .await
-                    .unwrap();
-                let message = vmux_transport::service::ServiceCodec::default()
-                    .read_service(&mut client)
-                    .await
-                    .unwrap()
-                    .unwrap();
+                ServiceMessageWrite {
+                    codec: ServiceCodec::default(),
+                    writer: &mut server,
+                    message: &message,
+                }
+                .await
+                .unwrap();
+                let message = ServiceMessageRead {
+                    codec: ServiceCodec::default(),
+                    reader: &mut client,
+                }
+                .await
+                .unwrap()
+                .unwrap();
                 let ServiceMessage::AcpWorkspaceRebindResult {
                     request_id: actual,
                     sid,

@@ -151,9 +151,9 @@ impl<F: Fn() -> io::Result<()>> TryFrom<(&mut Command, F)> for CancellableProces
     fn try_from((command, check): (&mut Command, F)) -> io::Result<Self> {
         check()?;
         command.process_group(0);
-        Descriptors::isolate(command)?;
+        Descriptors::try_from(&mut *command)?;
         let mut child = command.spawn()?;
-        let group = ProcessGroup::of(child.id())?;
+        let group = ProcessGroup::try_from(child.id())?;
         let result = loop {
             if let Err(error) = check() {
                 break Err(error);
@@ -165,7 +165,7 @@ impl<F: Fn() -> io::Result<()>> TryFrom<(&mut Command, F)> for CancellableProces
             }
         };
         if result.is_err() {
-            let _ = group.kill();
+            let _ = <()>::try_from(&group);
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -199,7 +199,7 @@ impl<F: Fn() -> io::Result<()>> TryFrom<EngineHelperSpec<'_, F>> for EngineHelpe
         if let Some(scope) = spec.owner_scope {
             command.env("VMUX_ENGINE_OWNER", scope);
         }
-        Descriptors::isolate(&mut command)?;
+        Descriptors::try_from(&mut command)?;
         (spec.check)()?;
         command.spawn().map(Self)
     }

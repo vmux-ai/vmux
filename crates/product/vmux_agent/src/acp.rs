@@ -18,7 +18,7 @@ use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnSender;
 use vmux_ecs::{AsyncTaskHandle, CreatedAt, ProcessId};
-use vmux_process::Runtime;
+use vmux_process::{IsolatedConfiguration, LoginShellEnvironment, Runtime};
 
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
 pub(crate) use self::state::{
@@ -319,16 +319,14 @@ fn spawn(
             let args = mem::take(&mut request.args);
             let std_cmd = AgentCommand::from((command.as_str(), args.as_slice(), env.as_slice())).0;
             let mut launch = Command::from(std_cmd);
-            vmux_process::LoginShellEnvironment::apply_isolation(launch.as_std_mut());
+            let _ = LoginShellEnvironment::from(launch.as_std_mut());
             launch
                 .envs(env)
                 .current_dir(&cwd)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            vmux_process::LoginShellEnvironment::protect_isolated_configuration(
-                launch.as_std_mut(),
-            );
+            let _ = IsolatedConfiguration::from(launch.as_std_mut());
             let inputs = AcpTransportInputs {
                 prompts,
                 approvals,

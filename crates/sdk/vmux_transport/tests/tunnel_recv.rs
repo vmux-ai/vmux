@@ -1,12 +1,15 @@
 use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
 use quinn::AsyncUdpSocket;
 use quinn::udp::RecvMeta;
 use tokio::time::timeout;
-use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+use vmux_transport::quic::endpoint::{
+    QuicClientEndpoint, QuicServerEndpoint, SelfSignedIdentity, Trust,
+};
 use vmux_transport::quic::tunnel::TunnelSocket;
 
 struct TestRelay {
@@ -17,11 +20,11 @@ struct TestRelay {
 
 impl TestRelay {
     fn start() -> Self {
-        let identity = SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()])
+        let identity = SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()])
             .expect("generate identity");
-        let endpoint = identity
-            .listen((Ipv4Addr::LOCALHOST, 0).into())
-            .expect("bind server");
+        let endpoint = QuicServerEndpoint::try_from((&identity, (Ipv4Addr::LOCALHOST, 0).into()))
+            .expect("bind server")
+            .0;
         let address = endpoint.local_addr().expect("local addr");
         Self {
             identity,
@@ -48,7 +51,9 @@ async fn a_closed_control_connection_reports_an_error_quinn_will_not_swallow() {
         }
     });
 
-    let client = trust.endpoint(relay.address).expect("bind client");
+    let client = QuicClientEndpoint::try_from((&trust, relay.address))
+        .expect("bind client")
+        .0;
     let control = timeout(
         Duration::from_secs(5),
         client.connect(relay.address, "localhost").expect("dial"),
@@ -58,7 +63,7 @@ async fn a_closed_control_connection_reports_an_error_quinn_will_not_swallow() {
     .expect("handshake should succeed against the paired certificate");
     assert!(accepting.await.expect("accept task"));
 
-    let socket = TunnelSocket::new(control.clone());
+    let socket = Arc::new(TunnelSocket::from(control.clone()));
     control.close(0u32.into(), b"relay went away");
 
     let mut buffer = [0u8; 1500];

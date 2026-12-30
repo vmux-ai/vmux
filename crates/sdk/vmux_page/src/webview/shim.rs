@@ -9,7 +9,7 @@ impl From<Shim> for String {
         shim.0
             .replace(
                 "__VMUX_HISTORY_SWIPE__",
-                &HistorySwipe::script("postMessage('history:' + direction);"),
+                &HistorySwipe::from("postMessage('history:' + direction);").0,
             )
             .replace("__VMUX_POPUP_RUNTIME__", &String::from(SurfaceRuntime))
             .replace(

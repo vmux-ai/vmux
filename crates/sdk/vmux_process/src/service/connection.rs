@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use tokio::sync::{mpsc, oneshot};
@@ -16,8 +17,8 @@ pub struct Service {
     processes: Runtime,
 }
 
-impl Service {
-    pub fn new(processes: Runtime) -> Self {
+impl From<Runtime> for Service {
+    fn from(processes: Runtime) -> Self {
         Self { processes }
     }
 }
@@ -25,7 +26,7 @@ impl Service {
 impl From<Service> for ServiceProtocolHandle {
     fn from(service: Service) -> Self {
         let processes = service.processes;
-        Self::new(move |_local, outbound| {
+        Self(Arc::new(move |_local, outbound| {
             let (dispatch_tx, mut dispatch_rx) = mpsc::unbounded_channel::<(
                 ClientMessage,
                 oneshot::Sender<Result<(), ClientMessage>>,
@@ -72,7 +73,7 @@ impl From<Service> for ServiceProtocolHandle {
                     }
                 }
             });
-            ServiceProtocolConnection::new(
+            ServiceProtocolConnection::from((
                 move |message| {
                     let tx = dispatch_tx.clone();
                     Box::pin(async move {
@@ -92,8 +93,8 @@ impl From<Service> for ServiceProtocolHandle {
                         }
                     })
                 },
-            )
-        })
+            ))
+        }))
     }
 }
 

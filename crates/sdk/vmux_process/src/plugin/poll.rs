@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
@@ -10,11 +11,13 @@ use super::{
     Exited, KeepAfterExit, ProcessCommandStatus, ProcessDirectory, ProcessExit, ProcessInput,
     ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessUpdates,
 };
-use crate::emulator::{FeedEmulator, ProcessEmulator, TerminalEmulator};
+use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::platform::PtyReaderDrained;
 use crate::pty::{NativePty, ProcessPty};
+use crate::run_marker::RunMarkers;
 use crate::selection::{ProcessCopyMode, ProcessSelection};
-use crate::shell_events::ShellEvent;
+use crate::shell_events::{ParsedShellEvents, ShellEvent};
+use crate::shell_integration::ShellInputApplied;
 use crate::viewport::{
     CommandLifecycle, Mode, ProcessTerminalMode, ProcessViewport, Update, ViewportFrame,
 };
@@ -114,15 +117,15 @@ impl
             if raw_output.0.receiver_count() > 0 {
                 let _ = raw_output.0.send(data.clone());
             }
-            let _ = FeedEmulator::from((&mut *emulator, data.as_slice()));
-            let events = emulator.shell_events.feed(&data);
-            let markers = emulator.run_marker.feed(&data);
+            let _ = emulator.write(&data);
+            let events = ParsedShellEvents::from((&mut emulator.shell_events, data.as_slice())).0;
+            let markers = RunMarkers::from((&mut emulator.run_marker, data.as_slice())).0;
             for event in events {
                 match event {
                     ShellEvent::Directory(cwd) => directory.0 = cwd,
                     ShellEvent::CommandStart => {
                         if let Ok(mut shell_input) = input.0.shell_input.lock() {
-                            shell_input.started();
+                            let _ = ShellInputApplied::from((&mut *shell_input, true));
                         }
                         let _ = updates
                             .0
@@ -130,7 +133,7 @@ impl
                     }
                     ShellEvent::CommandEnd(exit_code) => {
                         if let Ok(mut shell_input) = input.0.shell_input.lock() {
-                            shell_input.finished();
+                            let _ = ShellInputApplied::from((&mut *shell_input, false));
                         }
                         command_status.ended_seq = command_status.ended_seq.wrapping_add(1);
                         command_status.last_exit = exit_code;
@@ -143,7 +146,7 @@ impl
                 }
                 let _ = updates.0.send(Update::Directory {
                     cwd: directory.0.clone(),
-                    ready: input.0.is_prompt_ready(),
+                    ready: bool::from(&input.0),
                 });
             }
             if let Some(marker) = markers.into_iter().last() {
@@ -215,7 +218,7 @@ impl ProcessPoll<'_, '_> {
             ))
             .err()
         });
-        let mode = Mode::from((emulator.mode(), in_copy_mode));
+        let mode = Mode::from((emulator.modes, in_copy_mode));
         if process.terminal_mode.0 != Some(mode) {
             process.terminal_mode.0 = Some(mode);
             let _ = process.updates.0.send(Update::Mode(mode));

@@ -462,7 +462,7 @@ fn lane_backpressure_defers_submission_until_capacity_wakes_and_retry_succeeds()
     assert!(app.world().get::<PendingCompute>(entity).is_none());
 
     let deadline = Instant::now() + Duration::from_secs(3);
-    while !first.is_finished() || !second.is_finished() {
+    while !bool::from(&first) || !bool::from(&second) {
         assert!(Instant::now() < deadline);
         thread::yield_now();
     }

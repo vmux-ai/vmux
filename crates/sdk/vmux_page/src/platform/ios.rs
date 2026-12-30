@@ -14,7 +14,8 @@ use super::RegularReadFlags;
 use super::unix::UnixRegularReadFlags;
 use super::{
     ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
-    PlatformDocumentUrl, WebViewRuntimeReady,
+    PlatformDocumentUrl, WebViewAppearance, WebViewFocus, WebViewReload, WebViewRuntimeReady,
+    WebViewSiblingOrder,
 };
 use crate::webview::{Appearance, SiblingOrder};
 
@@ -86,19 +87,23 @@ impl From<IosWebView<'_>> for () {
     }
 }
 
-impl IosWebView<'_> {
-    pub fn reload_ignore_cache(&self) -> bool {
-        self.0
-            .reload()
-            .inspect_err(|e| error!("vmux_page: reload failed on iOS: {e}"))
-            .is_ok()
+impl From<IosWebView<'_>> for WebViewReload {
+    fn from(view: IosWebView<'_>) -> Self {
+        Self(
+            view.0
+                .reload()
+                .inspect_err(|e| error!("vmux_page: reload failed on iOS: {e}"))
+                .is_ok(),
+        )
     }
+}
 
-    pub fn order_among_siblings(&self, order: SiblingOrder) {
-        let wk = self.0.webview();
+impl From<(IosWebView<'_>, SiblingOrder)> for WebViewSiblingOrder {
+    fn from((view, order): (IosWebView<'_>, SiblingOrder)) -> Self {
+        let wk = view.0.webview();
         let view: &UIView = &wk;
         let Some(parent) = view.superview() else {
-            return;
+            return Self;
         };
         let subviews = parent.subviews();
         let occupant = match order {
@@ -106,35 +111,41 @@ impl IosWebView<'_> {
             SiblingOrder::Back => subviews.firstObject(),
         };
         if occupant.is_some_and(|held| ptr::eq(&*held, view)) {
-            return;
+            return Self;
         }
         match order {
             SiblingOrder::Front => parent.bringSubviewToFront(view),
             SiblingOrder::Back => parent.sendSubviewToBack(view),
         }
+        Self
     }
+}
 
-    pub fn set_appearance(&self, appearance: Appearance, _transparent: bool) {
+impl From<(IosWebView<'_>, Appearance, bool)> for WebViewAppearance {
+    fn from((view, appearance, _transparent): (IosWebView<'_>, Appearance, bool)) -> Self {
         let style = match appearance {
             Appearance::Light => UIUserInterfaceStyle::Light,
             Appearance::Dark => UIUserInterfaceStyle::Dark,
             Appearance::System => UIUserInterfaceStyle::Unspecified,
         };
-        let wk = self.0.webview();
+        let wk = view.0.webview();
         let view: &UIView = &wk;
         view.setOverrideUserInterfaceStyle(style);
+        Self
     }
+}
 
-    pub fn take_first_responder(&self) -> bool {
-        let wk = self.0.webview();
+impl From<IosWebView<'_>> for WebViewFocus {
+    fn from(view: IosWebView<'_>) -> Self {
+        let wk = view.0.webview();
         let view: &UIView = &wk;
         if view.isFirstResponder() {
-            return true;
+            return Self(true);
         }
         let accepted = view.becomeFirstResponder();
         if !accepted {
             warn!("vmux_page: the view refused first responder, this page cannot be typed in");
         }
-        accepted
+        Self(accepted)
     }
 }

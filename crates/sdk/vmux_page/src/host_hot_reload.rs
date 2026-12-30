@@ -230,7 +230,7 @@ mod tests {
         let page = app
             .world_mut()
             .spawn((
-                HostedPage::new(&STYLED_PAGE),
+                HostedPage::from(&STYLED_PAGE),
                 children![(
                     HotReloadStylesheet::from("theme"),
                     FilePath::from(css_path.as_path()),

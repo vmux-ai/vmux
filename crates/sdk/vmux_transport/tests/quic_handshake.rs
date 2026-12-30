@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,8 +9,10 @@ use rustls::crypto::ring::default_provider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::version::TLS13;
 use tokio::time::timeout;
-use vmux_transport::framing::{Frame, FrameStream};
-use vmux_transport::quic::endpoint::{SelfSignedIdentity, Trust};
+use vmux_transport::framing::{Frame, FrameStream, FrameStreamRoundTrip};
+use vmux_transport::quic::endpoint::{
+    QuicClientEndpoint, QuicProbe, QuicServerEndpoint, SelfSignedIdentity, Trust,
+};
 use vmux_transport::{Accepted, DeviceId, MessageType, PeerRole, RelaySetup, SingleWorkerRuntime};
 
 struct TestDesktop {
@@ -20,11 +23,11 @@ struct TestDesktop {
 
 impl TestDesktop {
     fn start() -> Self {
-        let identity = SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()])
+        let identity = SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()])
             .expect("generate identity");
-        let endpoint = identity
-            .listen((Ipv4Addr::LOCALHOST, 0).into())
-            .expect("bind server");
+        let endpoint = QuicServerEndpoint::try_from((&identity, (Ipv4Addr::LOCALHOST, 0).into()))
+            .expect("bind server")
+            .0;
         let address = endpoint.local_addr().expect("local addr");
         Self {
             identity,
@@ -52,11 +55,14 @@ async fn the_paired_fingerprint_connects() {
     let server = TestDesktop::start();
     let accepting = tokio::spawn(TestDesktop::accept_once(server.endpoint));
 
-    let client = Trust::Desktop {
-        fingerprint: server.identity.fingerprint.clone(),
-    }
-    .endpoint(server.address)
-    .expect("bind client");
+    let client = QuicClientEndpoint::try_from((
+        &Trust::Desktop {
+            fingerprint: server.identity.fingerprint.clone(),
+        },
+        server.address,
+    ))
+    .expect("bind client")
+    .0;
     let connecting = client.connect(server.address, "localhost").expect("dial");
     let connection = timeout(Duration::from_secs(5), connecting)
         .await
@@ -72,12 +78,15 @@ async fn a_different_certificate_is_refused() {
     let server = TestDesktop::start();
     let accepting = tokio::spawn(TestDesktop::accept_once(server.endpoint));
 
-    let impostor = SelfSignedIdentity::generate(vec!["localhost".into()]).expect("second identity");
-    let client = Trust::Desktop {
-        fingerprint: impostor.fingerprint.clone(),
-    }
-    .endpoint(server.address)
-    .expect("bind client");
+    let impostor = SelfSignedIdentity::try_from(vec!["localhost".into()]).expect("second identity");
+    let client = QuicClientEndpoint::try_from((
+        &Trust::Desktop {
+            fingerprint: impostor.fingerprint.clone(),
+        },
+        server.address,
+    ))
+    .expect("bind client")
+    .0;
     let connecting = client.connect(server.address, "localhost").expect("dial");
     let outcome = timeout(Duration::from_secs(5), connecting)
         .await
@@ -98,7 +107,9 @@ async fn a_private_relay_with_an_untrusted_certificate_is_refused() {
     let server = TestDesktop::start();
     let accepting = tokio::spawn(TestDesktop::accept_once(server.endpoint));
 
-    let client = Trust::Relay.endpoint(server.address).expect("bind client");
+    let client = QuicClientEndpoint::try_from((&Trust::Relay, server.address))
+        .expect("bind client")
+        .0;
     let connecting = client.connect(server.address, "localhost").expect("dial");
     let outcome = timeout(Duration::from_secs(5), connecting)
         .await
@@ -137,20 +148,24 @@ async fn a_peer_offering_another_alpn_is_rejected() {
 
 #[tokio::test]
 async fn a_probe_completes_against_a_listener_that_answers_them() {
-    let identity = SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()])
+    let identity = SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()])
         .expect("generate identity");
-    let server = identity
-        .listen_answering_probes((Ipv4Addr::LOCALHOST, 0).into())
-        .expect("bind server");
+    let server = QuicServerEndpoint::try_from((&identity, (Ipv4Addr::LOCALHOST, 0).into(), true))
+        .expect("bind server")
+        .0;
     let address = server.local_addr().expect("local addr");
     let accepting = tokio::spawn(TestDesktop::accept_once(server));
 
+    let trust = Trust::Desktop {
+        fingerprint: identity.fingerprint.clone(),
+    };
     let outcome = timeout(
         Duration::from_secs(5),
-        Trust::Desktop {
-            fingerprint: identity.fingerprint.clone(),
-        }
-        .probe(address, "localhost"),
+        QuicProbe {
+            trust: &trust,
+            remote: address,
+            server_name: "localhost",
+        },
     )
     .await
     .expect("probe did not settle");
@@ -164,12 +179,16 @@ async fn an_ordinary_listener_refuses_a_probe() {
     let server = TestDesktop::start();
     let accepting = tokio::spawn(TestDesktop::accept_once(server.endpoint));
 
+    let trust = Trust::Desktop {
+        fingerprint: server.identity.fingerprint.clone(),
+    };
     let outcome = timeout(
         Duration::from_secs(5),
-        Trust::Desktop {
-            fingerprint: server.identity.fingerprint.clone(),
-        }
-        .probe(server.address, "localhost"),
+        QuicProbe {
+            trust: &trust,
+            remote: server.address,
+            server_name: "localhost",
+        },
     )
     .await
     .expect("probe did not settle");
@@ -192,7 +211,7 @@ async fn frame_stream_round_trip_json_exchanges_account_messages() {
         let request: RelaySetup = frame
             .read_json(MessageType::ACCOUNT_REQUEST)
             .expect("decode request");
-        assert_eq!(request.device_id, DeviceId::new("acct-dev"));
+        assert_eq!(request.device_id, DeviceId::from("acct-dev"));
         let reply = Frame::json(MessageType::ACCOUNT_RESPONSE, &Accepted::default()).unwrap();
         FrameStream::SETUP
             .open(&mut send, &reply)
@@ -202,25 +221,29 @@ async fn frame_stream_round_trip_json_exchanges_account_messages() {
         endpoint.wait_idle().await;
     });
 
-    let client = trust.endpoint(address).expect("client");
+    let client = QuicClientEndpoint::try_from((&trust, address))
+        .expect("client")
+        .0;
     let connection = client
         .connect(address, "localhost")
         .expect("dial")
         .await
         .expect("connect");
-    let reply: Accepted = FrameStream::SETUP
-        .round_trip_json(
-            &connection,
-            MessageType::ACCOUNT_REQUEST,
-            &RelaySetup {
-                device_id: DeviceId::new("acct-dev"),
-                role: PeerRole::Client,
-                token: "tok".into(),
-            },
-            MessageType::ACCOUNT_RESPONSE,
-        )
-        .await
-        .expect("round trip");
+    let setup = RelaySetup {
+        device_id: DeviceId::from("acct-dev"),
+        role: PeerRole::Client,
+        token: "tok".into(),
+    };
+    let reply: Accepted = FrameStreamRoundTrip {
+        stream: FrameStream::SETUP,
+        connection: &connection,
+        request_type: MessageType::ACCOUNT_REQUEST,
+        request: &setup,
+        response_type: MessageType::ACCOUNT_RESPONSE,
+        response: PhantomData,
+    }
+    .await
+    .expect("round trip");
     assert_eq!(reply, Accepted::default());
     connection.close(0u32.into(), b"done");
     responder.await.expect("responder");
@@ -228,7 +251,7 @@ async fn frame_stream_round_trip_json_exchanges_account_messages() {
 
 #[test]
 fn single_worker_runtime_executes_and_drops_cleanly() {
-    let runtime = SingleWorkerRuntime::new().expect("build runtime");
+    let runtime = SingleWorkerRuntime::default();
     let value = runtime.block_on(async { 42usize });
     assert_eq!(value, 42);
     drop(runtime);

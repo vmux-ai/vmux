@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::task::Waker;
@@ -14,9 +15,9 @@ use vmux_job::{
     WorkerTaskSpawned,
 };
 use vmux_transport::SingleWorkerRuntime;
-use vmux_transport::framing::{FrameStream, RoundTripError};
+use vmux_transport::framing::{FrameStream, FrameStreamRoundTrip, RoundTripError};
 use vmux_transport::quic::MessageType;
-use vmux_transport::quic::endpoint::{QuicAddress, Trust};
+use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, Trust};
 
 use crate::Server;
 use crate::wire::{Request, Response};
@@ -150,8 +151,7 @@ fn submit_open(
         let job = job.clone();
         if WorkerTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Long, move |cancel: CancelToken| {
             let result = (|| -> Result<Transport, String> {
-                let runtime =
-                    Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
+                let runtime = Arc::new(SingleWorkerRuntime::default());
                 let opened = runtime.block_on(async {
                     let canceled = async {
                         while !cancel.is_canceled() {
@@ -161,9 +161,9 @@ fn submit_open(
                     tokio::select! {
                         _ = canceled => Err("account connection canceled".to_string()),
                         result = timeout(Duration::from_secs(10), async {
-                            let address = QuicAddress::resolve_preferring_ipv4(&job.host, job.port).await.map_err(|error| error.to_string())?;
+                            let address = QuicAddress { host: &job.host, port: job.port }.await.map_err(|error| error.to_string())?;
                             if job.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
-                            let endpoint = job.trust.endpoint(address).map_err(|error| error.to_string())?;
+                            let endpoint = QuicClientEndpoint::try_from((&job.trust, address)).map_err(|error| error.to_string())?.0;
                             let connection = endpoint.connect(address, &job.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
                             Ok::<_, String>((endpoint, connection))
                         }) => result.map_err(|_| "account connection timed out".to_string())?,
@@ -231,14 +231,15 @@ fn submit_round_trip(
                     tokio::select! {
                         _ = canceled => Err("account request canceled".to_string()),
                         result = timeout(Duration::from_secs(10), async {
-                            let response: Response = FrameStream::SETUP
-                                .round_trip_json(
-                                    &job.connection,
-                                    MessageType::ACCOUNT_REQUEST,
-                                    &job.request,
-                                    MessageType::ACCOUNT_RESPONSE,
-                                )
-                                .await
+                            let response: Response = FrameStreamRoundTrip {
+                                stream: FrameStream::SETUP,
+                                connection: &job.connection,
+                                request_type: MessageType::ACCOUNT_REQUEST,
+                                request: &job.request,
+                                response_type: MessageType::ACCOUNT_RESPONSE,
+                                response: PhantomData,
+                            }
+                            .await
                                 .map_err(|error| match error {
                                     RoundTripError::FrameTooLarge { .. } => {
                                         "account request exceeds frame limit".to_string()

@@ -4,7 +4,10 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, On};
-use vmux_vm::{DockerClient, EngineClient, Owner, SettingsPaths};
+use vmux_vm::{
+    ContainerRemoved, ContainerRestarted, ContainerStopped, DockerClient, Owner, SettingsPaths,
+    Status,
+};
 
 use super::{
     AdmitOperation, Changed, Mutation, RemoveContainers, RestartContainers, StartContainers,
@@ -35,16 +38,17 @@ fn start(trigger: On<StartContainers>, mut commands: Commands) {
             stopping: false,
         }),
         work: move |helper: PathBuf, owner: Owner| {
-            let client = EngineClient::new(settings.clone());
-            let result = if client.status().docker_ready {
+            let result = if Status::from(&settings).docker_ready {
                 Ok(())
             } else {
-                client.start_owned(&helper, &owner).map(|_| ())
+                Status::try_from((&settings, helper.as_path(), &owner)).map(|_| ())
             };
             match result {
-                Ok(()) => DockerClient::new(&SettingsPaths::from(&settings).socket)
-                    .start_many_owned(&ids, &owner)
-                    .map(|()| Changed),
+                Ok(()) => {
+                    let docker =
+                        DockerClient::from(SettingsPaths::from(&settings).socket.as_path());
+                    DockerClient::try_from((&docker, ids.as_slice(), &owner)).map(|_| Changed)
+                }
                 Err(error) => Err(error),
             }
         },
@@ -65,10 +69,10 @@ fn stop(trigger: On<StopContainers>, mut commands: Commands) {
             stopping: false,
         }),
         work: move |_, _| {
-            let docker = DockerClient::new(&SettingsPaths::from(&settings).socket);
+            let docker = DockerClient::from(SettingsPaths::from(&settings).socket.as_path());
             let mut errors = Vec::new();
             for id in ids {
-                if let Err(error) = docker.stop(&id) {
+                if let Err(error) = ContainerStopped::try_from((&docker, id.as_str())) {
                     errors.push(format!("{id}: {error}"));
                 }
             }
@@ -95,10 +99,10 @@ fn restart(trigger: On<RestartContainers>, mut commands: Commands) {
             stopping: false,
         }),
         work: move |_, _| {
-            let docker = DockerClient::new(&SettingsPaths::from(&settings).socket);
+            let docker = DockerClient::from(SettingsPaths::from(&settings).socket.as_path());
             let mut errors = Vec::new();
             for id in ids {
-                if let Err(error) = docker.restart(&id) {
+                if let Err(error) = ContainerRestarted::try_from((&docker, id.as_str())) {
                     errors.push(format!("{id}: {error}"));
                 }
             }
@@ -125,10 +129,10 @@ fn remove(trigger: On<RemoveContainers>, mut commands: Commands) {
             stopping: false,
         }),
         work: move |_, _| {
-            let docker = DockerClient::new(&SettingsPaths::from(&settings).socket);
+            let docker = DockerClient::from(SettingsPaths::from(&settings).socket.as_path());
             let mut errors = Vec::new();
             for id in ids {
-                if let Err(error) = docker.remove(&id) {
+                if let Err(error) = ContainerRemoved::try_from((&docker, id.as_str())) {
                     errors.push(format!("{id}: {error}"));
                 }
             }

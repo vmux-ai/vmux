@@ -54,20 +54,20 @@ fn default_candidates() -> Vec<SyncedCandidateDescriptor> {
 fn sync_and_connect(app: &mut App, device: &str) {
     app.world_mut().write_message(PeerListSynced {
         peers: vec![SyncedPeerDescriptor {
-            device_id: DeviceId::new(device),
+            device_id: DeviceId::from(device),
             public_key: format!("pk-{device}"),
             candidates: default_candidates(),
             revoked: false,
         }],
     });
     app.world_mut().write_message(PeerConnectRequested {
-        device_id: DeviceId::new(device),
+        device_id: DeviceId::from(device),
     });
     app.update();
 }
 
 fn peer_state(app: &mut App, device: &str) -> (Entity, Option<ActivePath>, PeerPresence, bool) {
-    let target = DeviceId::new(device);
+    let target = DeviceId::from(device);
     let mut query = app.world_mut().query_filtered::<(
         Entity,
         &NodeDeviceId,
@@ -102,7 +102,7 @@ fn lan_upgrade_preserves_session_and_emits_path_upgraded() {
     assert!(!revoked);
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::DirectUdp,
         endpoint: "203.0.113.10:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -110,7 +110,7 @@ fn lan_upgrade_preserves_session_and_emits_path_upgraded() {
         now_ms: 1_040,
     });
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -130,7 +130,7 @@ fn lan_upgrade_preserves_session_and_emits_path_upgraded() {
     assert_eq!(
         upgrades,
         vec![PathUpgraded {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             from: PathKind::RelayQuic,
             to: PathKind::Lan,
             rtt_ms: 2,
@@ -144,7 +144,7 @@ fn direct_path_loss_falls_back_to_relay_without_session_drop() {
     sync_and_connect(&mut app, "desk-1");
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -160,7 +160,7 @@ fn direct_path_loss_falls_back_to_relay_without_session_drop() {
     let _ = drain_messages::<PathUpgraded>(&mut app);
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::TimedOut,
@@ -180,7 +180,7 @@ fn direct_path_loss_falls_back_to_relay_without_session_drop() {
     assert_eq!(
         degradations,
         vec![PeerPathDegraded {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             from: PathKind::Lan,
             to: PathKind::RelayQuic,
         }]
@@ -193,7 +193,7 @@ fn network_link_changed_invalidates_stale_candidates_and_reprobes() {
     sync_and_connect(&mut app, "desk-1");
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -239,7 +239,7 @@ fn network_link_changed_invalidates_stale_candidates_and_reprobes() {
     assert_eq!(
         reprobes,
         vec![ReprobeRequested {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             generation: 1,
         }]
     );
@@ -247,14 +247,14 @@ fn network_link_changed_invalidates_stale_candidates_and_reprobes() {
     assert_eq!(
         degradations,
         vec![PeerPathDegraded {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             from: PathKind::Lan,
             to: PathKind::RelayQuic,
         }]
     );
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::DirectUdp,
         endpoint: "203.0.113.10:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -273,7 +273,7 @@ fn network_link_changed_invalidates_stale_candidates_and_reprobes() {
     assert_eq!(
         upgrades,
         vec![PathUpgraded {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             from: PathKind::RelayQuic,
             to: PathKind::DirectUdp,
             rtt_ms: 14,
@@ -291,7 +291,7 @@ fn udp_blocked_triggers_tcp443_fallback() {
     assert_eq!(initial_path.kind, PathKind::RelayQuic);
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::DirectUdp,
         endpoint: "203.0.113.10:4433".to_string(),
         outcome: ProbeOutcome::TimedOut,
@@ -299,7 +299,7 @@ fn udp_blocked_triggers_tcp443_fallback() {
         now_ms: 1_050,
     });
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::RelayQuic,
         endpoint: "relay-us.vmux.ai:443".to_string(),
         outcome: ProbeOutcome::TimedOut,
@@ -319,7 +319,7 @@ fn udp_blocked_triggers_tcp443_fallback() {
     assert_eq!(
         degradations,
         vec![PeerPathDegraded {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             from: PathKind::RelayQuic,
             to: PathKind::RelayTcp443,
         }]
@@ -417,7 +417,7 @@ fn peer_revocation_marks_revoked_and_rejects_reconnect() {
     assert!(!revoked);
 
     app.world_mut().write_message(PeerRevokeRequested {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
     });
     app.update();
 
@@ -428,15 +428,15 @@ fn peer_revocation_marks_revoked_and_rejects_reconnect() {
     assert_eq!(
         drain_messages::<PeerRevoked>(&mut app),
         vec![PeerRevoked {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
         }]
     );
 
     app.world_mut().write_message(PeerConnectRequested {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
     });
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,

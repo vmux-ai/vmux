@@ -1,19 +1,22 @@
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::future::Future;
+use std::future::{Future, IntoFuture};
+use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use quinn::{Connection, ConnectionError, Endpoint as QuinnEndpoint, RecvStream};
+use quinn::{AsyncUdpSocket, Connection, ConnectionError, Endpoint as QuinnEndpoint, RecvStream};
 use rkyv::rancor;
 use rkyv::util::AlignedVec;
 use tokio::sync::Mutex;
 use tokio::time;
 use vmux_api::protocol::{SharedEvent, SharedFailure};
-use vmux_transport::framing::{Frame, FrameStream, RoundTripError};
-use vmux_transport::quic::endpoint::{QuicAddress, Trust};
-use vmux_transport::quic::tunnel::TunnelSocket;
+use vmux_transport::framing::{
+    Frame, FrameBody, FrameStream, FrameStreamNext, FrameStreamRoundTrip, RoundTripError,
+};
+use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, Trust};
+use vmux_transport::quic::tunnel::{RelayedPeerAddr, TunnelSocket};
 use vmux_transport::quic::{
     Accepted, ClientSetup, CloseCode, MessageType, RelaySetup, SessionAccepted,
 };
@@ -52,7 +55,10 @@ impl Display for QuicError {
 
 impl From<u64> for QuicError {
     fn from(code: u64) -> Self {
-        match u32::try_from(code).ok().and_then(CloseCode::from_u32) {
+        match u32::try_from(code)
+            .ok()
+            .and_then(|value| CloseCode::try_from(value).ok())
+        {
             Some(CloseCode::Unauthorized) => Self::Unauthorized,
             Some(CloseCode::RemoteDisabled) => Self::RemoteDisabled,
             _ => Self::Transport(translate("mobile-error-connection-closed")),
@@ -102,7 +108,7 @@ pub(super) enum StreamFrame {
 
 impl From<&Frame> for StreamFrame {
     fn from(frame: &Frame) -> Self {
-        let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
+        let Ok(FrameBody(body)) = FrameBody::try_from((frame, MessageType::SESSION_EVENT)) else {
             return Self::Malformed;
         };
         let mut aligned = AlignedVec::<16>::with_capacity(body.len());
@@ -134,6 +140,72 @@ struct Handshake<'a> {
     credential: &'a Mutex<ClientCredential>,
 }
 
+struct InnerHandshake<'a> {
+    endpoint: &'a Endpoint,
+    credential: &'a Mutex<ClientCredential>,
+    control: &'a Connection,
+}
+
+impl<'a> IntoFuture for InnerHandshake<'a> {
+    type Output = Result<(Connection, QuinnEndpoint), QuicError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let relay_setup = RelaySetup {
+                device_id: self.endpoint.desktop.clone(),
+                role: PeerRole::Client,
+                token: self.endpoint.relay_token.clone(),
+            };
+            let _: Accepted = FrameStreamRoundTrip {
+                stream: FrameStream::SETUP,
+                connection: self.control,
+                request_type: MessageType::RELAY_SETUP,
+                request: &relay_setup,
+                response_type: MessageType::RELAY_ACCEPTED,
+                response: PhantomData,
+            }
+            .await
+            .map_err(|error| QuicError::from((self.control, error)))?;
+            let inner_trust = Trust::Desktop {
+                fingerprint: self.endpoint.fingerprint.clone(),
+            };
+            let inner_endpoint = QuicClientEndpoint::try_from((
+                &inner_trust,
+                Arc::new(TunnelSocket::from(self.control.clone())) as Arc<dyn AsyncUdpSocket>,
+            ))
+            .map_err(|error| QuicError::Transport(error.to_string()))?
+            .0;
+            let connection = inner_endpoint
+                .connect(
+                    RelayedPeerAddr::from(TunnelSocket::DESKTOP_TAG).0,
+                    "desktop",
+                )
+                .map_err(|error| QuicError::Transport(error.to_string()))?
+                .await
+                .map_err(|error| QuicError::from(&error))?;
+            let client_setup = ClientSetup {
+                client_id: self.endpoint.client_id.clone(),
+                credential: self.credential.lock().await.clone(),
+            };
+            let accepted: SessionAccepted = FrameStreamRoundTrip {
+                stream: FrameStream::SETUP,
+                connection: &connection,
+                request_type: MessageType::CLIENT_SETUP,
+                request: &client_setup,
+                response_type: MessageType::SESSION_ACCEPTED,
+                response: PhantomData,
+            }
+            .await
+            .map_err(|error| QuicError::from((&connection, error)))?;
+            if let Some(device_token) = accepted.device_token {
+                *self.credential.lock().await = ClientCredential::Device(device_token);
+            }
+            Ok((connection, inner_endpoint))
+        })
+    }
+}
+
 type DialFuture<'a> = Pin<Box<dyn Future<Output = Result<Dialled, QuicError>> + Send + 'a>>;
 
 impl<'a> From<Handshake<'a>> for DialFuture<'a> {
@@ -150,62 +222,21 @@ impl<'a> From<Handshake<'a>> for DialFuture<'a> {
                 let port: u16 = port
                     .parse()
                     .map_err(|_| QuicError::Transport(translate("mobile-error-address-no-port")))?;
-                let address = QuicAddress::resolve_preferring_ipv4(host, port)
+                let address = QuicAddress { host, port }
                     .await
                     .map_err(|error| QuicError::Transport(error.to_string()))?;
-                let relay_endpoint = Trust::Relay
-                    .endpoint(address)
-                    .map_err(|error| QuicError::Transport(error.to_string()))?;
+                let relay_endpoint = QuicClientEndpoint::try_from((&Trust::Relay, address))
+                    .map_err(|error| QuicError::Transport(error.to_string()))?
+                    .0;
                 let control = relay_endpoint
                     .connect(address, host)
                     .map_err(|error| QuicError::Transport(error.to_string()))?
                     .await
                     .map_err(|error| QuicError::from(&error))?;
-                let inner = async {
-                    let relay_setup = RelaySetup {
-                        device_id: endpoint.desktop.clone(),
-                        role: PeerRole::Client,
-                        token: endpoint.relay_token.clone(),
-                    };
-                    let _: Accepted = FrameStream::SETUP
-                        .round_trip_json(
-                            &control,
-                            MessageType::RELAY_SETUP,
-                            &relay_setup,
-                            MessageType::RELAY_ACCEPTED,
-                        )
-                        .await
-                        .map_err(|error| QuicError::from((&control, error)))?;
-                    let inner_endpoint = Trust::Desktop {
-                        fingerprint: endpoint.fingerprint.clone(),
-                    }
-                    .endpoint_on(TunnelSocket::new(control.clone()))
-                    .map_err(|error| QuicError::Transport(error.to_string()))?;
-                    let connection = inner_endpoint
-                        .connect(
-                            TunnelSocket::relayed_peer(TunnelSocket::DESKTOP_TAG),
-                            "desktop",
-                        )
-                        .map_err(|error| QuicError::Transport(error.to_string()))?
-                        .await
-                        .map_err(|error| QuicError::from(&error))?;
-                    let client_setup = ClientSetup {
-                        client_id: endpoint.client_id.clone(),
-                        credential: credential.lock().await.clone(),
-                    };
-                    let accepted: SessionAccepted = FrameStream::SETUP
-                        .round_trip_json(
-                            &connection,
-                            MessageType::CLIENT_SETUP,
-                            &client_setup,
-                            MessageType::SESSION_ACCEPTED,
-                        )
-                        .await
-                        .map_err(|error| QuicError::from((&connection, error)))?;
-                    if let Some(device_token) = accepted.device_token {
-                        *credential.lock().await = ClientCredential::Device(device_token);
-                    }
-                    Ok((connection, inner_endpoint))
+                let inner = InnerHandshake {
+                    endpoint,
+                    credential,
+                    control: &control,
                 }
                 .await;
                 let (connection, inner_endpoint) = match inner {
@@ -373,7 +404,12 @@ impl<'a> From<&'a mut Subscription> for NextFrameFuture<'a> {
     fn from(subscription: &'a mut Subscription) -> Self {
         Box::pin(async move {
             let frame = if subscription.opened {
-                match FrameStream::CONTROL.next(&mut subscription.recv).await {
+                match (FrameStreamNext {
+                    stream: FrameStream::CONTROL,
+                    reader: &mut subscription.recv,
+                })
+                .await
+                {
                     Ok(Some(frame)) => frame,
                     Ok(None) => return StreamFrame::Ended,
                     Err(_) => {
@@ -444,7 +480,7 @@ mod tests {
                 base_url: "https://127.0.0.1:8787".to_string(),
                 relay_token: "relay".to_string(),
                 credential: Some(ClientCredential::Pairing("pair".to_string())),
-                client_id: DeviceId::new("phone-a"),
+                client_id: DeviceId::from("phone-a"),
                 fingerprint: "deadbeef".to_string(),
                 device: "mac-a".to_string(),
             };

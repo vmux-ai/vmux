@@ -2,9 +2,9 @@ use tracing::{error, warn};
 use wry::RequestAsyncResponder;
 use wry::http::{HeaderMap, Request, Response, StatusCode, header::CONTENT_TYPE};
 
-use super::Dom;
+use super::{CancelledReads, Dom, NextFrame, RestartedRendering};
 use crate::EventRequest;
-use crate::webview::dom_request::{DomRequest, QueuedDomRequest};
+use crate::webview::dom_request::{DomRequest, QueuedDomRequest, TakenDomRequests};
 use crate::webview::embed::LifecycleUpdate;
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::PageFrame;
@@ -50,7 +50,7 @@ impl From<(&HeaderMap, u64, u64, bool)> for EventAdmission {
                 Self::Invalid
             };
         };
-        let event = match EventRequest::from_header(payload) {
+        let event = match EventRequest::try_from(payload) {
             Ok(event) => event,
             Err(error) => {
                 warn!("vmux_page: {error}");
@@ -88,7 +88,7 @@ pub(super) struct DeliveredFrame {
 impl From<(&PageFrame, u64, u64, u8)> for DeliveredFrame {
     fn from((frame, sequence, revision, failures): (&PageFrame, u64, u64, u8)) -> Self {
         let requests = frame
-            .requests()
+            .requests
             .iter()
             .filter(|request| {
                 !matches!(
@@ -115,27 +115,32 @@ pub(super) struct FramePoll {
     pub(super) failed: Option<u64>,
 }
 
-impl FramePoll {
-    pub(super) fn from(request: &Request<Vec<u8>>) -> Option<Self> {
+impl TryFrom<&Request<Vec<u8>>> for FramePoll {
+    type Error = ();
+
+    fn try_from(request: &Request<Vec<u8>>) -> Result<Self, Self::Error> {
         let headers = request.headers();
         let revision = headers
-            .get(NAVIGATION_REVISION)?
+            .get(NAVIGATION_REVISION)
+            .ok_or(())?
             .to_str()
-            .ok()?
+            .map_err(|_| ())?
             .parse::<u64>()
-            .ok()?;
+            .map_err(|_| ())?;
         let epoch = headers
-            .get(FRAME_EPOCH)?
+            .get(FRAME_EPOCH)
+            .ok_or(())?
             .to_str()
-            .ok()?
+            .map_err(|_| ())?
             .parse::<u64>()
-            .ok()?;
+            .map_err(|_| ())?;
         let capability = headers
-            .get(FRAME_CAPABILITY)?
+            .get(FRAME_CAPABILITY)
+            .ok_or(())?
             .to_str()
-            .ok()?
+            .map_err(|_| ())?
             .parse::<u64>()
-            .ok()?;
+            .map_err(|_| ())?;
         let sequence = |name: &str| {
             headers
                 .get(name)
@@ -146,9 +151,9 @@ impl FramePoll {
         let acknowledged = sequence(FRAME_APPLIED);
         let failed = sequence(FRAME_FAILED);
         if acknowledged.is_some() && failed.is_some() {
-            return None;
+            return Err(());
         }
-        Some(Self {
+        Ok(Self {
             revision,
             epoch,
             capability,
@@ -156,26 +161,36 @@ impl FramePoll {
             failed,
         })
     }
+}
 
-    pub(super) fn accepted_by(&self, dom: &Dom) -> bool {
-        if self.epoch != dom.ipc_epoch.get() || self.capability != dom.frame_capability {
-            return false;
+pub(super) struct FramePollAccepted(pub(super) bool);
+
+impl From<(&FramePoll, &Dom)> for FramePollAccepted {
+    fn from((poll, dom): (&FramePoll, &Dom)) -> Self {
+        if poll.epoch != dom.ipc_epoch.get() || poll.capability != dom.frame_capability {
+            return Self(false);
         }
-        if self.revision == dom.navigation_revision.get() {
-            return true;
+        if poll.revision == dom.navigation_revision.get() {
+            return Self(true);
         }
-        self.revision == 0
-            && self.acknowledged.is_none()
-            && self.failed.is_none()
-            && dom.delivered_frame.borrow().is_none()
+        Self(
+            poll.revision == 0
+                && poll.acknowledged.is_none()
+                && poll.failed.is_none()
+                && dom.delivered_frame.borrow().is_none(),
+        )
     }
+}
 
-    pub(super) fn acknowledge(&self, dom: &Dom) -> bool {
-        if !self.accepted_by(dom) {
-            return false;
+pub(super) struct FramePollAcknowledged(pub(super) bool);
+
+impl From<(&FramePoll, &Dom)> for FramePollAcknowledged {
+    fn from((poll, dom): (&FramePoll, &Dom)) -> Self {
+        if !FramePollAccepted::from((poll, dom)).0 {
+            return Self(false);
         }
-        let Some(sequence) = self.acknowledged else {
-            return false;
+        let Some(sequence) = poll.acknowledged else {
+            return Self(false);
         };
         let Some(revision) = ({
             dom.delivered_frame
@@ -183,13 +198,13 @@ impl FramePoll {
                 .take_if(|frame| frame.sequence == sequence)
                 .map(|frame| frame.revision)
         }) else {
-            return false;
+            return Self(false);
         };
         if let Ok(mut page) = dom.page.try_borrow_mut() {
             page.flushed();
         }
         (dom.lifecycle.0)(LifecycleUpdate::FrameApplied(revision));
-        true
+        Self(true)
     }
 }
 
@@ -278,7 +293,7 @@ impl From<&Dom> for FrameResponse {
         if dom.parked.borrow().is_none() || dom.delivered_frame.borrow().is_some() {
             return Self;
         }
-        let Some(frame) = dom.next_frame() else {
+        let Some(frame) = NextFrame::from(dom).0 else {
             return Self;
         };
         let Some(responder) = dom.parked.borrow_mut().take() else {
@@ -292,7 +307,7 @@ impl From<&Dom> for FrameResponse {
 
 impl From<(&Dom, &Request<Vec<u8>>, RequestAsyncResponder)> for FrameResponse {
     fn from((dom, request, responder): (&Dom, &Request<Vec<u8>>, RequestAsyncResponder)) -> Self {
-        let Some(poll) = FramePoll::from(request) else {
+        let Ok(poll) = FramePoll::try_from(request) else {
             warn!(
                 "vmux_page: invalid edits poll revision={:?} epoch={:?} capability={:?}",
                 request.headers().get(NAVIGATION_REVISION),
@@ -301,7 +316,7 @@ impl From<(&Dom, &Request<Vec<u8>>, RequestAsyncResponder)> for FrameResponse {
             );
             return Self::from((dom, responder));
         };
-        if !poll.accepted_by(dom) {
+        if !FramePollAccepted::from((&poll, dom)).0 {
             warn!(
                 "vmux_page: stale edits poll revision={} epoch={} capability={} expected_revision={} expected_epoch={} expected_capability={}",
                 poll.revision,
@@ -313,7 +328,7 @@ impl From<(&Dom, &Request<Vec<u8>>, RequestAsyncResponder)> for FrameResponse {
             );
             return Self::from((dom, responder));
         }
-        if poll.acknowledged.is_some() && !poll.acknowledge(dom) {
+        if poll.acknowledged.is_some() && !FramePollAcknowledged::from((&poll, dom)).0 {
             return Self::from((dom, responder));
         }
         if let Some(sequence) = poll.failed {
@@ -330,16 +345,16 @@ impl From<(&Dom, &Request<Vec<u8>>, RequestAsyncResponder)> for FrameResponse {
                 return Self::from((dom, responder));
             };
             if failures >= 3 {
-                dom.restart_rendering();
+                let _ = RestartedRendering::from(dom);
                 (dom.lifecycle.0)(LifecycleUpdate::FrameFailed(revision));
                 return Self::from(responder);
             }
             let mut requests = vec![QueuedDomRequest::from((&dom.requests, DomRequest::Remount))];
             requests.extend(retry_requests);
-            requests.extend(dom.requests.take());
+            requests.extend(TakenDomRequests::from(&dom.requests).0);
             let batch = {
                 let _reactor = dom.reactor.enter();
-                dom.cancel_pending_reads();
+                let _ = CancelledReads::from(dom);
                 *dom.selection.borrow_mut() = EventSelection::default();
                 let mut page = dom.page.borrow_mut();
                 if let Some(instance) = dom.pending_instance.borrow_mut().take() {

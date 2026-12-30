@@ -21,24 +21,24 @@ pub struct PageRegistrationId(pub usize);
 #[derive(Default)]
 pub struct PageCatalog {
     pub(super) registrations: Vec<(&'static Page, Option<ReadInstance>)>,
-    pub(crate) hosted: HashMap<Entity, &'static Page>,
+    pub hosted: HashMap<Entity, &'static Page>,
     pub startup: Option<&'static Page>,
 }
 
-impl PageCatalog {
-    pub fn page(&self, id: PageRegistrationId) -> &'static Page {
-        self.registrations[id.0].0
-    }
+pub struct CatalogPage(pub &'static Page);
 
-    pub fn instance(&self, id: PageRegistrationId, entity: EntityRef<'_>) -> Instance {
-        match self.registrations[id.0].1 {
+impl From<(&PageCatalog, PageRegistrationId)> for CatalogPage {
+    fn from((catalog, id): (&PageCatalog, PageRegistrationId)) -> Self {
+        Self(catalog.registrations[id.0].0)
+    }
+}
+
+impl From<(&PageCatalog, PageRegistrationId, EntityRef<'_>)> for Instance {
+    fn from((catalog, id, entity): (&PageCatalog, PageRegistrationId, EntityRef<'_>)) -> Self {
+        match catalog.registrations[id.0].1 {
             Some(read) => read(entity),
-            None => Instance::default(),
+            None => Self::default(),
         }
-    }
-
-    pub fn hosted(&self, entity: Entity) -> Option<&'static Page> {
-        self.hosted.get(&entity).copied()
     }
 }
 

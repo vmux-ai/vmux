@@ -17,7 +17,9 @@ use vmux_contract::layout::{
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CascadeRemovePlugin, PagePresented, PageTransition, UiStateFlushSet};
-use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
+use vmux_page::{
+    PagePlacement, PlatformWebView, SiblingOrder, WebViewPresentationSettled, WryWebViews,
+};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
 use super::renderer::{PageRenderer, RetiredPage};
@@ -288,7 +290,7 @@ fn place(
             && !item.revealing
             && !views.replacements.contains_key(&entity);
         let rect = Option::<wry::Rect>::from(native);
-        let rev = surface.navigation_revision();
+        let rev = u64::from(surface);
         let cached = reusable
             && layer == PresentationLayer::Incoming
             && item
@@ -414,7 +416,7 @@ fn confirm(
         return;
     };
     let native = PlatformWebView(&surface.raw);
-    if completed.cached && native.presentation_settled(1.0) {
+    if completed.cached && WebViewPresentationSettled::from((native, 1.0)).0 {
         commands.write_message(NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
@@ -424,7 +426,7 @@ fn confirm(
             ..
         } = applied.presentation
     {
-        let navigation_revision = surface.navigation_revision();
+        let navigation_revision = u64::from(surface);
         let remembered = history.cached.is_some_and(|entry| {
             entry.generation == generation.0
                 && entry.navigation_revision == navigation_revision
@@ -432,7 +434,7 @@ fn confirm(
         });
         if !remembered
             && Option::<wry::Rect>::from(native).is_some_and(|rect| frame == rect)
-            && native.presentation_settled(1.0)
+            && WebViewPresentationSettled::from((native, 1.0)).0
         {
             history.cached = Some(CachedNativeFrame {
                 generation: generation.0,

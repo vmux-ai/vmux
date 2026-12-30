@@ -88,7 +88,8 @@ fn submit_docker_list(
                     )
                     .0;
                     let output =
-                        BoundedProcess::run_output(command, Duration::from_secs(5), 512 * 1024)
+                        BoundedProcess::try_from((command, Duration::from_secs(5), 512 * 1024))
+                            .map(|process| process.0)
                             .map_err(|error| format!("docker unavailable: {error}"))?;
                     if !output.status.success() {
                         let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -151,8 +152,8 @@ fn submit_docker_logs(
             move |_| {
                 let command = DockerCommand::from(&["logs", "--tail", "80", &container_id][..]).0;
                 let text =
-                    match BoundedProcess::run_output(command, Duration::from_secs(5), 512 * 1024) {
-                        Ok(out) => {
+                    match BoundedProcess::try_from((command, Duration::from_secs(5), 512 * 1024)) {
+                        Ok(BoundedProcess(out)) => {
                             let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
                             let stderr = String::from_utf8_lossy(&out.stderr);
                             if !stderr.trim().is_empty() {

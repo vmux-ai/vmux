@@ -1,5 +1,4 @@
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
@@ -13,8 +12,8 @@ pub struct Settings {
     pub disk_gib: u64,
 }
 
-impl Settings {
-    pub fn new(directory: impl Into<PathBuf>, shared_directory: impl Into<PathBuf>) -> Self {
+impl<D: Into<PathBuf>, S: Into<PathBuf>> From<(D, S)> for Settings {
+    fn from((directory, shared_directory): (D, S)) -> Self {
         Self {
             directory: directory.into(),
             shared_directory: shared_directory.into(),
@@ -22,10 +21,6 @@ impl Settings {
             memory_mib: 2048,
             disk_gib: 32,
         }
-    }
-
-    pub fn load(path: &Path) -> io::Result<Self> {
-        Self::try_from(path)
     }
 }
 

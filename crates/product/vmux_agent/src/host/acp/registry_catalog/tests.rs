@@ -7,6 +7,7 @@ use bevy_ecs::prelude::{Entity, Name};
 use vmux_contract::agent::SwapStackSession;
 use vmux_contract::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
+use vmux_job::{Lane, WorkerRuntime};
 use vmux_manifest::manifest::ManifestPlugin;
 use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_os::installer::http::HttpBytes;
@@ -348,8 +349,8 @@ fn retired_install_keeps_native_ownership_until_completion() {
     let task = fixture
         .app
         .world()
-        .resource::<vmux_job::WorkerRuntime>()
-        .spawn_process(None, move || {
+        .resource::<WorkerRuntime>()
+        .try_spawn(Lane::Process, None, move || {
             started.send(()).unwrap();
             wait.recv_timeout(Duration::from_secs(5)).unwrap();
             AcpInstallTaskOutcome {

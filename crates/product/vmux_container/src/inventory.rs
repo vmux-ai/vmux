@@ -348,7 +348,8 @@ fn begin(
         commands.entity(entity).insert(SnapshotTask {
             revision: *revision,
             task: IoTaskPool::get().spawn(async move {
-                let result = DockerClient::new(&socket).list();
+                let result =
+                    Vec::<DockerContainer>::try_from(&DockerClient::from(socket.as_path()));
                 if let Some(wake) = wake {
                     wake.wake();
                 }

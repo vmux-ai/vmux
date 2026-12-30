@@ -1,4 +1,5 @@
 use std::io;
+use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -8,19 +9,21 @@ use super::Status;
 use super::preparation::Owner;
 use super::startup::EngineLocks;
 use crate::engine::{Phase, State, StateFile};
-use crate::http::UnixHttp;
+use crate::http::{Response, UnixHttp};
 use crate::platform::StopCommandSent;
-use crate::storage::fs::{ProcessFs, Timeout};
+use crate::process::Lease;
+use crate::storage::fs::{EngineLockHeld, ProcessFs, Timeout};
 use crate::{Settings, SettingsPaths};
 
 impl From<&Settings> for Status {
     fn from(settings: &Settings) -> Self {
-        let running = ProcessFs::new(&settings.directory).is_lease_locked("engine.lock");
-        let state =
-            BoundedFile::read_decoded(StateFile(&settings.directory).path(), 64 * 1024, |bytes| {
-                serde_json::from_slice::<State>(bytes)
-            })
-            .ok();
+        let running = EngineLockHeld::from(settings.directory.join("engine.lock").as_path()).0;
+        let state = BoundedFile::read_decoded(
+            PathBuf::from(StateFile(&settings.directory)),
+            64 * 1024,
+            |bytes| serde_json::from_slice::<State>(bytes),
+        )
+        .ok();
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
                 Some(Phase::Stopped | Phase::Failed) | None => Phase::Created,
@@ -37,10 +40,9 @@ impl From<&Settings> for Status {
         let paths = SettingsPaths::from(settings);
         let socket = paths.socket;
         let docker_ready = running
-            && match UnixHttp::new(&socket).get("/_ping") {
-                Ok(response) => matches!(response.require_success(), Ok(body) if body == b"OK"),
-                Err(_) => false,
-            };
+            && Response::try_from((&UnixHttp::from(socket.as_path()), "/_ping"))
+                .and_then(Vec::<u8>::try_from)
+                .is_ok_and(|body| body == b"OK");
         Self {
             running,
             docker_ready,
@@ -52,7 +54,7 @@ impl From<&Settings> for Status {
     }
 }
 
-pub(super) struct EngineShutdown;
+pub struct EngineShutdown;
 
 impl TryFrom<&Settings> for EngineShutdown {
     type Error = io::Error;
@@ -74,8 +76,7 @@ impl TryFrom<&Settings> for EngineShutdown {
             ) && (matches!(
                 status.phase,
                 Phase::Created | Phase::NetworkStarting | Phase::Stopping
-            ) || ProcessFs::new(&settings.directory)
-                .open_lease("start.lock")
+            ) || Lease::try_from((settings.directory.as_path(), "start.lock"))
                 .is_err_and(|error| error.kind() == io::ErrorKind::WouldBlock)
                 || !Status::from(settings).running))
         {
@@ -130,7 +131,7 @@ impl TryFrom<(&Settings, Timeout)> for EngineShutdown {
     }
 }
 
-pub(super) struct OwnedShutdown;
+pub struct OwnedShutdown;
 
 impl TryFrom<(&Settings, &Owner)> for OwnedShutdown {
     type Error = io::Error;
@@ -147,7 +148,7 @@ impl TryFrom<(&Settings, &Owner)> for OwnedShutdown {
             Err(error) => return Err(error),
         };
         let Some(state) = BoundedFile::read_optional_decoded(
-            StateFile(&settings.directory).path(),
+            PathBuf::from(StateFile(&settings.directory)),
             64 * 1024,
             |bytes| serde_json::from_slice::<State>(bytes),
         )
@@ -167,7 +168,7 @@ impl TryFrom<(&Settings, &Owner)> for OwnedShutdown {
             EngineShutdown::try_from((settings, deadline))?;
             return Ok(Self);
         }
-        if let Err(error) = ProcessFs::new(&settings.directory).retired() {
+        if let Err(error) = <()>::try_from(&ProcessFs::from(&settings.directory)) {
             if error.kind() != io::ErrorKind::WouldBlock {
                 return Err(error);
             }

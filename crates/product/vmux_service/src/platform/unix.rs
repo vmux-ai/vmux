@@ -138,7 +138,7 @@ impl TryFrom<&Path> for DetachedServiceChild {
             }
         };
         let mut command = Command::new(binary);
-        Descriptors::isolate(&mut command)?;
+        Descriptors::try_from(&mut command)?;
         let child = unsafe {
             command
                 .stdin(Stdio::null())

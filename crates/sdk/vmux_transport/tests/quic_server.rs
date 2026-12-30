@@ -13,23 +13,26 @@ use vmux_ecs::{HeadlessTokioRunner, RunnerHandle};
 use vmux_ecs::{ShutdownPlugin, ShutdownRequest, ShutdownTimeout};
 use vmux_time::{Clock, TimePlugin};
 use vmux_transport::quic::server::{
-    Bytes, Endpoint, Frame, FrameStream, LengthPrefixed, QuicFrameReceived, QuicPeer,
-    QuicPeerConnected, QuicPeerDisconnected, QuicRuntime, QuicSendFrame, QuicSendRejected,
-    QuicServer, QuicServerBound, QuicServerError, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
-    SelfSignedIdentity, Trust,
+    Bytes, Endpoint, Frame, FrameStream, LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite,
+    QuicClientEndpoint, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
+    QuicRuntime, QuicSendFrame, QuicSendRejected, QuicServer, QuicServerBound, QuicServerConfig,
+    QuicServerError, QuicServerPlugin, QuicServerSet, RateLimitPolicy, SelfSignedIdentity, Trust,
 };
 use vmux_transport::quic::{ALPN, MessageType};
 
 fn test_identity() -> SelfSignedIdentity {
-    SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap()
+    SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()]).unwrap()
 }
 
 fn test_client(identity: &SelfSignedIdentity, addr: SocketAddr) -> Endpoint {
-    Trust::Desktop {
-        fingerprint: identity.fingerprint.clone(),
-    }
-    .endpoint(addr)
+    QuicClientEndpoint::try_from((
+        &Trust::Desktop {
+            fingerprint: identity.fingerprint.clone(),
+        },
+        addr,
+    ))
     .unwrap()
+    .0
 }
 
 #[derive(Resource)]
@@ -99,7 +102,7 @@ fn echo_frames(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
     let identity = test_identity();
-    let server_config = identity.server_config().unwrap();
+    let server_config = QuicServerConfig::try_from(&identity).unwrap().0;
     let (addr_tx, addr_rx) = oneshot::channel();
     let mut runner = HeadlessTokioRunner::new(Handle::current())
         .with_housekeeping_floor(Duration::from_secs(30));
@@ -129,15 +132,39 @@ async fn framed_roundtrip_and_peer_lifecycle_clean_up_on_disconnect() {
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = LengthPrefixed::new(1024 * 1024);
+        let codec = LengthPrefixed::from(1024 * 1024);
 
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        codec.write(&mut send, b"hello").await.unwrap();
-        let first = codec.read(&mut recv).await.unwrap().unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"hello",
+        }
+        .await
+        .unwrap();
+        let first = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(first, b"echo:hello");
 
-        codec.write(&mut send, b"world").await.unwrap();
-        let second = codec.read(&mut recv).await.unwrap().unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"world",
+        }
+        .await
+        .unwrap();
+        let second = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(second, b"echo:world");
 
         conn.close(0u32.into(), b"done");
@@ -168,7 +195,7 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
     let identity = test_identity();
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
-        server_config: Some(identity.server_config().unwrap()),
+        server_config: Some(QuicServerConfig::try_from(&identity).unwrap().0),
         max_peers: 0,
         handshake_timeout: Duration::from_secs(5),
         max_frame_bytes: 64 * 1024,
@@ -199,11 +226,23 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
         let addr = addr_rx.await.unwrap();
         let client_a = test_client(&client_identity, addr);
         let conn_a = client_a.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = LengthPrefixed::new(64 * 1024);
+        let codec = LengthPrefixed::from(64 * 1024);
         let (mut send_a, mut recv_a) = conn_a.open_bi().await.unwrap();
-        codec.write(&mut send_a, b"first").await.unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send_a,
+            body: b"first",
+        }
+        .await
+        .unwrap();
         assert_eq!(
-            codec.read(&mut recv_a).await.unwrap().unwrap(),
+            LengthPrefixedRead {
+                codec,
+                reader: &mut recv_a,
+            }
+            .await
+            .unwrap()
+            .unwrap(),
             b"echo:first"
         );
 
@@ -227,9 +266,21 @@ async fn max_peers_refuses_excess_and_recovers_after_disconnect() {
             sleep(Duration::from_millis(15)).await;
         };
         let (mut send_c, mut recv_c) = conn_c.1.open_bi().await.unwrap();
-        codec.write(&mut send_c, b"recovered").await.unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send_c,
+            body: b"recovered",
+        }
+        .await
+        .unwrap();
         assert_eq!(
-            codec.read(&mut recv_c).await.unwrap().unwrap(),
+            LengthPrefixedRead {
+                codec,
+                reader: &mut recv_c,
+            }
+            .await
+            .unwrap()
+            .unwrap(),
             b"echo:recovered"
         );
         conn_c.1.close(0u32.into(), b"done");
@@ -248,7 +299,7 @@ async fn rate_limit_sheds_excess_connections_from_same_ip_deterministically() {
     let policy = RateLimitPolicy::per_second(2, 1);
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
-        server_config: Some(identity.server_config().unwrap()),
+        server_config: Some(QuicServerConfig::try_from(&identity).unwrap().0),
         rate_limit: Some(policy),
         ..Default::default()
     };
@@ -322,7 +373,7 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
         );
     app.world_mut().spawn(QuicServer::from((
         "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
+        QuicServerConfig::try_from(&identity).unwrap().0,
     )));
 
     let client_identity = identity.clone();
@@ -330,10 +381,22 @@ async fn graceful_shutdown_drains_active_peer_and_honors_timeout() {
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = LengthPrefixed::new(1024 * 1024);
+        let codec = LengthPrefixed::from(1024 * 1024);
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        codec.write(&mut send, b"stop").await.unwrap();
-        let reply = codec.read(&mut recv).await.unwrap().unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"stop",
+        }
+        .await
+        .unwrap();
+        let reply = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(reply, b"bye");
         conn.close(0u32.into(), b"done");
         client.wait_idle().await;
@@ -372,7 +435,7 @@ async fn shutdown_timeout_force_closes_stalled_peer() {
         .add_systems(Update, publish_bound.in_set(QuicServerSet::Receive));
     app.world_mut().spawn(QuicServer::from((
         "127.0.0.1:0".parse().unwrap(),
-        identity.server_config().unwrap(),
+        QuicServerConfig::try_from(&identity).unwrap().0,
     )));
 
     let client_identity = identity.clone();
@@ -413,7 +476,7 @@ fn serve_raw_connections(
     for (entity, peer) in &peers {
         let connection = peer.connection.clone();
         let task = AsyncTaskHandle::from(runtime.0.spawn(async move {
-            let codec = FrameStream::new(64 * 1024);
+            let codec = FrameStream::from(64 * 1024);
             let Ok((mut send, mut recv)) = connection.accept_bi().await else {
                 return;
             };
@@ -448,7 +511,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
         );
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
-        server_config: Some(identity.server_config().unwrap()),
+        server_config: Some(QuicServerConfig::try_from(&identity).unwrap().0),
         framed_streams: false,
         ..Default::default()
     };
@@ -460,7 +523,7 @@ async fn raw_connection_mode_exposes_quinn_connection_for_custom_protocols() {
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = FrameStream::new(64 * 1024);
+        let codec = FrameStream::from(64 * 1024);
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
         codec
             .open(
@@ -491,7 +554,7 @@ fn missing_runtime_records_server_error() {
         .world_mut()
         .spawn(QuicServer::from((
             "127.0.0.1:0".parse().unwrap(),
-            identity.server_config().unwrap(),
+            QuicServerConfig::try_from(&identity).unwrap().0,
         )))
         .id();
     app.update();
@@ -549,7 +612,7 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
     let identity = test_identity();
     let server_spec = QuicServer {
         addr: Some("127.0.0.1:0".parse().unwrap()),
-        server_config: Some(identity.server_config().unwrap()),
+        server_config: Some(QuicServerConfig::try_from(&identity).unwrap().0),
         max_frame_bytes: 16,
         ..Default::default()
     };
@@ -590,10 +653,22 @@ async fn peer_send_frame_enforces_max_frame_bytes() {
         let addr = addr_rx.await.unwrap();
         let client = test_client(&client_identity, addr);
         let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = LengthPrefixed::new(64);
+        let codec = LengthPrefixed::from(64);
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        codec.write(&mut send, b"ping").await.unwrap();
-        let reply = codec.read(&mut recv).await.unwrap().unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"ping",
+        }
+        .await
+        .unwrap();
+        let reply = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(reply, b"0123456789abcdef");
         conn.close(0u32.into(), b"done");
         client.wait_idle().await;

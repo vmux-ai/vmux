@@ -17,31 +17,28 @@ impl TryFrom<(Command, Option<&str>, Duration, &CancelToken)> for GitHubCli {
     fn try_from(
         (command, payload, timeout, cancel): (Command, Option<&str>, Duration, &CancelToken),
     ) -> Result<Self, Self::Error> {
-        let mut options = BoundedProcessOptions::new(timeout, Self::MAX_OUTPUT_BYTES)
-            .with_grace(Duration::from_millis(200));
-        if let Some(body) = payload {
-            options = options.with_stdin(body.as_bytes().to_vec());
-        }
-        let output =
-            BoundedProcess::run(command, options, cancel.checker()).map_err(
-                |error| match error {
-                    ProcessError::Spawn(error) => format!("failed to launch gh CLI: {error}"),
-                    ProcessError::Io(error) => {
-                        format!("failed to communicate with gh CLI: {error}")
-                    }
-                    ProcessError::Canceled => "gh CLI review command canceled".to_string(),
-                    ProcessError::TimedOut => format!(
-                        "gh CLI review command timed out after {}s",
-                        timeout.as_secs()
-                    ),
-                    ProcessError::OutputLimitExceeded(_) => {
-                        "gh CLI review output exceeded limit".to_string()
-                    }
-                    ProcessError::PipesRemainedOpen => {
-                        "gh CLI review output did not close".to_string()
-                    }
-                },
-            )?;
+        let options = BoundedProcessOptions {
+            grace: Duration::from_millis(200),
+            stdin: payload.map(|body| body.as_bytes().to_vec()),
+            ..BoundedProcessOptions::from((timeout, Self::MAX_OUTPUT_BYTES))
+        };
+        let output = BoundedProcess::try_from((command, options, cancel.checker()))
+            .map(|process| process.0)
+            .map_err(|error| match error {
+                ProcessError::Spawn(error) => format!("failed to launch gh CLI: {error}"),
+                ProcessError::Io(error) => {
+                    format!("failed to communicate with gh CLI: {error}")
+                }
+                ProcessError::Canceled => "gh CLI review command canceled".to_string(),
+                ProcessError::TimedOut => format!(
+                    "gh CLI review command timed out after {}s",
+                    timeout.as_secs()
+                ),
+                ProcessError::OutputLimitExceeded(_) => {
+                    "gh CLI review output exceeded limit".to_string()
+                }
+                ProcessError::PipesRemainedOpen => "gh CLI review output did not close".to_string(),
+            })?;
         if !output.status.success() {
             let err_text = String::from_utf8_lossy(&output.stderr).trim().to_string();
             return Err(if err_text.is_empty() {

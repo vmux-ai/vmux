@@ -82,7 +82,7 @@ fn revoke(
 ) {
     requests.write(RevokeRemoteDevice {
         target: *runtime,
-        client_id: DeviceId::new(&trigger.event().payload.client_id),
+        client_id: DeviceId::from(trigger.event().payload.client_id.as_str()),
     });
     if let Some(wake) = wake.as_deref() {
         wake.0.wake_by_ref();
@@ -103,7 +103,7 @@ fn apply_revoked(
             Ok(true) => {
                 for (entity, device, owner) in &devices {
                     if owner.parent() == revoked.target
-                        && device.as_str() == revoked.client_id.as_str()
+                        && device.as_str() == revoked.client_id.as_ref()
                     {
                         commands.entity(entity).despawn();
                     }
@@ -135,7 +135,7 @@ fn reconcile_devices(
         if !snapshot
             .devices
             .iter()
-            .any(|incoming| incoming.id.as_str() == device.as_str())
+            .any(|incoming| incoming.id.as_ref() == device.as_str())
         {
             commands.entity(entity).despawn();
         }
@@ -149,7 +149,7 @@ fn reconcile_devices(
         }
         let mut existing = None;
         for (entity, device, owner) in &devices {
-            if owner.parent() == snapshot.entity && device.as_str() == incoming.id.as_str() {
+            if owner.parent() == snapshot.entity && device.as_str() == incoming.id.as_ref() {
                 existing = Some(entity);
                 break;
             }
@@ -162,7 +162,7 @@ fn reconcile_devices(
             commands.entity(entity).insert(fields);
         } else {
             commands.spawn((
-                Name::new(incoming.id.as_str().to_string()),
+                Name::new(incoming.id.as_ref().to_string()),
                 Authorized,
                 ChildOf(snapshot.entity),
                 fields,

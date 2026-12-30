@@ -1,17 +1,15 @@
 use std::io;
 use std::os::windows::process::CommandExt;
-use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output};
 use std::time::{Duration, Instant};
 
-use bounded::{BoundedFileReader, BoundedRunner};
+use bounded::BoundedRunner;
 use process_group::ObjectGuard;
-pub use process_group::ProcessGroup;
+pub use process_group::{ProcessAlive, ProcessGroup};
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
 use crate::platform::win32_spec::{
-    ISOLATED_CREATION_FLAGS, JOB_TERMINATION_EXIT_CODE, Win32BoundedReadSpec, Win32CommandFlags,
-    Win32JobLimits,
+    ISOLATED_CREATION_FLAGS, JOB_TERMINATION_EXIT_CODE, Win32CommandFlags, Win32JobLimits,
 };
 
 mod bounded;
@@ -21,13 +19,15 @@ pub struct Descriptors {
     creation_flags: u32,
 }
 
-impl Descriptors {
-    pub fn isolate(command: &mut Command) -> io::Result<()> {
+impl TryFrom<&mut Command> for Descriptors {
+    type Error = io::Error;
+
+    fn try_from(command: &mut Command) -> io::Result<Self> {
         let spec = Self {
             creation_flags: u32::from(Win32CommandFlags::default()),
         };
         command.creation_flags(spec.creation_flags);
-        Ok(())
+        Ok(spec)
     }
 }
 
@@ -51,11 +51,12 @@ impl From<BoundedOutput> for Output {
 pub struct OwnedProcessGroup {
     job: Option<ObjectGuard>,
     child: process_group::ChildHandle,
-    grace: Duration,
 }
 
-impl OwnedProcessGroup {
-    pub fn spawn(command: &mut Command) -> io::Result<Self> {
+impl TryFrom<&mut Command> for OwnedProcessGroup {
+    type Error = io::Error;
+
+    fn try_from(command: &mut Command) -> io::Result<Self> {
         Self::try_from((command, Duration::from_millis(50)))
     }
 }
@@ -79,8 +80,8 @@ impl TryFrom<(&mut Command, Duration)> for OwnedProcessGroup {
             child: process_group::ChildHandle {
                 child: Some(child),
                 reaped: false,
+                grace,
             },
-            grace,
         })
     }
 }
@@ -95,9 +96,18 @@ impl From<Child> for OwnedProcessGroup {
             child: process_group::ChildHandle {
                 child: Some(child),
                 reaped: false,
+                grace: Duration::from_millis(50),
             },
-            grace: Duration::from_millis(50),
         }
+    }
+}
+
+impl AsMut<Child> for OwnedProcessGroup {
+    fn as_mut(&mut self) -> &mut Child {
+        self.child
+            .child
+            .as_mut()
+            .expect("owned child already taken")
     }
 }
 
@@ -105,16 +115,8 @@ pub struct OwnedProcessGroupIo {
     exit_code: u32,
 }
 
-impl OwnedProcessGroupIo {
-    pub fn child_mut(group: &mut OwnedProcessGroup) -> &mut Child {
-        group
-            .child
-            .child
-            .as_mut()
-            .expect("owned child already taken")
-    }
-
-    pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
+impl From<&mut OwnedProcessGroup> for OwnedProcessGroupIo {
+    fn from(group: &mut OwnedProcessGroup) -> Self {
         let io = Self {
             exit_code: JOB_TERMINATION_EXIT_CODE,
         };
@@ -122,49 +124,41 @@ impl OwnedProcessGroupIo {
             let _ = ProcessGroup::try_from((job, io.exit_code));
         }
         group.job = None;
-        if let Some(child) = group.child.child.as_mut()
-            && ProcessGroup::terminate_then_kill(child, group.grace).is_ok()
-        {
+        if ExitStatus::try_from(&mut group.child).is_ok() {
             group.child.reaped = true;
         }
+        io
     }
 }
 
-pub struct BoundedProcess {
-    options: BoundedProcessOptions,
-}
+#[derive(Debug)]
+pub struct BoundedProcess(pub BoundedOutput);
 
-impl BoundedProcess {
-    pub fn run_output(
-        command: Command,
-        timeout: Duration,
-        max_output_bytes: usize,
-    ) -> Result<BoundedOutput, ProcessError> {
-        Self::run(
+impl TryFrom<(Command, Duration, usize)> for BoundedProcess {
+    type Error = ProcessError;
+
+    fn try_from(
+        (command, timeout, max_output_bytes): (Command, Duration, usize),
+    ) -> Result<Self, Self::Error> {
+        Self::try_from((
             command,
-            BoundedProcessOptions::new(timeout, max_output_bytes),
+            BoundedProcessOptions::from((timeout, max_output_bytes)),
             || false,
-        )
+        ))
     }
+}
 
-    pub fn run(
-        command: Command,
-        options: BoundedProcessOptions,
-        is_canceled: impl Fn() -> bool,
-    ) -> Result<BoundedOutput, ProcessError> {
+impl<F: Fn() -> bool> TryFrom<(Command, BoundedProcessOptions, F)> for BoundedProcess {
+    type Error = ProcessError;
+
+    fn try_from(
+        (command, options, is_canceled): (Command, BoundedProcessOptions, F),
+    ) -> Result<Self, Self::Error> {
         if is_canceled() {
             return Err(ProcessError::Canceled);
         }
-        let process = Self { options };
-        BoundedOutput::try_from((
-            BoundedRunner::try_from((command, process.options))?,
-            is_canceled,
-        ))
-    }
-
-    pub fn read_regular_file(path: &Path, max_bytes: usize) -> io::Result<Vec<u8>> {
-        BoundedFileReader::try_from((Win32BoundedReadSpec::from(max_bytes), path))
-            .map(|reader| reader.bytes)
+        BoundedOutput::try_from((BoundedRunner::try_from((command, options))?, is_canceled))
+            .map(Self)
     }
 }
 

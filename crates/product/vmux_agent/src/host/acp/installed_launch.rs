@@ -7,6 +7,7 @@ use vmux_job::{
     WorkerTaskRunning, WorkerTaskSpawned,
 };
 use vmux_os::installer::store::Receipt;
+use vmux_process::LoginShellEnvironment;
 use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
 use super::AcpLaunch;
@@ -110,10 +111,9 @@ fn submit_environment(
                 let outcome = if cancel.is_canceled() {
                     Err("ACP catalog environment canceled".into())
                 } else {
-                    Ok(
-                        vmux_process::LoginShellEnvironment::get_cancellable(&shell, &cancel)
-                            .to_vec(),
-                    )
+                    Ok(LoginShellEnvironment::from((shell.as_str(), &cancel))
+                        .entries
+                        .to_vec())
                 };
                 LoginEnvironmentOutcome(outcome)
             },

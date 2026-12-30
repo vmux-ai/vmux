@@ -1,7 +1,4 @@
-use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,7 +8,7 @@ use std::time::Duration;
 
 use super::{BoundedOutput, Deadline, OwnedProcessGroup, OwnedProcessGroupIo, ProcessGroup};
 use crate::handle::{BoundedProcessOptions, ProcessError};
-use crate::platform::win32_spec::{JOB_TERMINATION_EXIT_CODE, Win32BoundedReadSpec};
+use crate::platform::win32_spec::JOB_TERMINATION_EXIT_CODE;
 
 pub(super) struct BoundedRunner {
     group: OwnedProcessGroup,
@@ -36,7 +33,7 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
             .stderr(stdio(options.capture_stderr));
         let mut group = OwnedProcessGroup::try_from((&mut command, options.grace))
             .map_err(ProcessError::Spawn)?;
-        let child = OwnedProcessGroupIo::child_mut(&mut group);
+        let child = group.as_mut();
         let stdout_pipe = child
             .stdout
             .take()
@@ -100,12 +97,12 @@ impl<F: Fn() -> bool> TryFrom<(BoundedRunner, F)> for BoundedOutput {
         let exit_status = loop {
             if is_canceled() {
                 runner.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(ProcessError::Canceled);
             }
             if bool::from(&deadline) {
                 runner.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(ProcessError::TimedOut);
             }
             let poll_result =
@@ -115,7 +112,7 @@ impl<F: Fn() -> bool> TryFrom<(BoundedRunner, F)> for BoundedOutput {
                 });
             if let Err(error) = poll_result {
                 runner.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
+                let _ = OwnedProcessGroupIo::from(&mut runner.group);
                 return Err(error);
             }
             if status.is_none()
@@ -267,48 +264,5 @@ impl TryFrom<&mut PipeCollector> for () {
                 Ok(())
             }
         }
-    }
-}
-
-pub(super) struct BoundedFileReader {
-    pub(super) bytes: Vec<u8>,
-}
-
-impl TryFrom<(Win32BoundedReadSpec, &Path)> for BoundedFileReader {
-    type Error = io::Error;
-
-    fn try_from((spec, path): (Win32BoundedReadSpec, &Path)) -> io::Result<Self> {
-        let mut options = OpenOptions::new();
-        options.read(true);
-        let flags = u32::from(spec);
-        if flags != 0 {
-            options.custom_flags(flags);
-        }
-        let file = options.open(path)?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file()
-            || Win32BoundedReadSpec::try_from((spec, metadata.file_attributes())).is_err()
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "path must reference a regular non-reparse file",
-            ));
-        }
-        if Win32BoundedReadSpec::try_from((spec, metadata.len())).is_err() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("file exceeds {} bytes", spec.max_bytes),
-            ));
-        }
-        let mut bytes = Vec::new();
-        let limit = spec.max_bytes as u64;
-        file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
-        if Win32BoundedReadSpec::try_from((spec, bytes.len() as u64)).is_err() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("file exceeds {} bytes", spec.max_bytes),
-            ));
-        }
-        Ok(Self { bytes })
     }
 }

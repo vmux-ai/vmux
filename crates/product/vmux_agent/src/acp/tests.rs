@@ -39,7 +39,7 @@ impl ScriptedOperations {
     fn handle(self: &Arc<Self>) -> RemoteOperationHandle {
         let claim_ops = Arc::clone(self);
         let release_ops = Arc::clone(self);
-        RemoteOperationHandle::new(
+        RemoteOperationHandle::from((
             move |_id| {
                 let ops = Arc::clone(&claim_ops);
                 Box::pin(async move {
@@ -57,7 +57,7 @@ impl ScriptedOperations {
                     ops.events.lock().unwrap().push("release");
                 })
             },
-        )
+        ))
     }
 }
 
@@ -116,10 +116,9 @@ impl RemoteFixture {
             ))
             .id();
         let (outbound, received) = mpsc::unbounded_channel();
-        let mut connection = ServiceProtocolHandle::from(service).connect(outbound);
+        let connection = (ServiceProtocolHandle::from(service).0)(None, outbound);
         if subscribe {
-            connection
-                .dispatch(ClientMessage::SubscribeAgentCommands)
+            (connection.dispatch)(ClientMessage::SubscribeAgentCommands)
                 .await
                 .unwrap();
         }
@@ -164,13 +163,12 @@ impl RemoteFixture {
     }
 
     async fn respond(&mut self, id: AgentRequestId, result: AgentCommandResult) {
-        self.connection
-            .dispatch(ClientMessage::AgentCommandResponse {
-                request_id: id,
-                result,
-            })
-            .await
-            .unwrap();
+        (self.connection.dispatch)(ClientMessage::AgentCommandResponse {
+            request_id: id,
+            result,
+        })
+        .await
+        .unwrap();
     }
 
     async fn settle(&mut self, mut task: JoinHandle<SharedResponse>) -> SharedResponse {
@@ -259,9 +257,7 @@ async fn remote_failed_chat_releases_before_retry_and_success_blocks_duplicate()
         *fixture.operations.events.lock().unwrap(),
         ["claim", "release"]
     );
-    fixture
-        .connection
-        .dispatch(ClientMessage::SubscribeAgentCommands)
+    (fixture.connection.dispatch)(ClientMessage::SubscribeAgentCommands)
         .await
         .unwrap();
     let retry = fixture.chat();
@@ -279,7 +275,7 @@ async fn remote_failed_chat_releases_before_retry_and_success_blocks_duplicate()
         ["claim", "release", "claim", "claim"]
     );
     assert!(fixture.received.try_recv().is_err());
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[tokio::test]
@@ -323,7 +319,7 @@ async fn remote_canonical_model_request_reaches_the_native_broker() {
             .count(),
         0
     );
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[test]
@@ -377,7 +373,7 @@ fn remote_shutdown_does_not_poll_an_already_joined_native_task_again() {
         runtime.block_on(request).unwrap(),
         SharedResponse::Failed(SharedFailure::NoDesktop)
     ));
-    runtime.block_on(fixture.connection.disconnect());
+    runtime.block_on((fixture.connection.disconnect)());
 }
 
 #[tokio::test]
@@ -407,7 +403,7 @@ async fn remote_owner_retirement_retains_broker_io_until_failure_cleanup() {
         *fixture.operations.events.lock().unwrap(),
         ["claim", "release"]
     );
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[tokio::test]
@@ -425,7 +421,7 @@ async fn remote_caller_disappearance_does_not_abandon_claim_cleanup() {
         *fixture.operations.events.lock().unwrap(),
         ["claim", "release"]
     );
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[tokio::test]
@@ -461,7 +457,7 @@ async fn remote_prompt_refuses_invalid_text_and_files_outside_home() {
         fixture.settle(outside).await,
         SharedResponse::Failed(SharedFailure::Invalid)
     ));
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[tokio::test]
@@ -503,7 +499,7 @@ async fn remote_media_returns_filtered_directory_first_results_and_png_preview()
             .pixels()
             .all(|pixel| pixel.0 == [255, 255, 255, 255])
     );
-    fixture.connection.disconnect().await;
+    (fixture.connection.disconnect)().await;
 }
 
 #[test]

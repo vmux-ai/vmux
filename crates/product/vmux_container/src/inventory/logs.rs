@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CascadeRemovePlugin, JobWake, TaskPoll, UiEvent};
-use vmux_vm::{DockerClient, Settings};
+use vmux_vm::{ContainerLogs, DockerClient, Settings};
 
 use crate::event::ContainerInspectRequest;
 use crate::host::{EngineView, Observed, PageView};
@@ -114,7 +114,9 @@ fn begin(
         commands.entity(page).insert(LogTask {
             id,
             task: IoTaskPool::get().spawn(async move {
-                let result = DockerClient::new(&socket).logs(&request_id);
+                let docker = DockerClient::from(socket.as_path());
+                let result =
+                    ContainerLogs::try_from((&docker, request_id.as_str())).map(|out| out.0);
                 if let Some(wake) = wake {
                     wake.wake();
                 }

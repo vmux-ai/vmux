@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, KeyboardOwner, Revision, TaskPoll};
-use vmux_vm::{EngineClient, Settings};
+use vmux_vm::{Settings, Status};
 
 use crate::control::{Busy, Ownership, Start, Target};
 use crate::platform::SUPPORTS_CONTAINER_VM;
@@ -77,7 +77,7 @@ fn inspect(
             settings: requested,
             revision: *revision,
             task: IoTaskPool::get().spawn(async move {
-                let status = EngineClient::new(settings).status();
+                let status = Status::from(&settings);
                 if let Some(wake) = wake {
                     wake.wake();
                 }

@@ -46,7 +46,7 @@ fn peer_snapshot(
     PeerPresence,
     bool,
 ) {
-    let target = DeviceId::new(device);
+    let target = DeviceId::from(device);
     let mut query = app.world_mut().query_filtered::<(
         Entity,
         &NodeDeviceId,
@@ -75,7 +75,7 @@ fn link_watcher_coalesces_rapid_flaps_into_single_network_link_changed() {
     let mut app = build_app(250, 1_000);
     app.world_mut().write_message(PeerListSynced {
         peers: vec![SyncedPeerDescriptor {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             public_key: PeerPublicKey::from([0x11; 32]).0,
             candidates: vec![
                 SyncedCandidateDescriptor {
@@ -91,12 +91,12 @@ fn link_watcher_coalesces_rapid_flaps_into_single_network_link_changed() {
         }],
     });
     app.world_mut().write_message(PeerConnectRequested {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
     });
     app.update();
 
     app.world_mut().write_message(ProbeSampleRecorded {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
         kind: PathKind::Lan,
         endpoint: "192.168.1.42:4433".to_string(),
         outcome: ProbeOutcome::Succeeded,
@@ -163,7 +163,7 @@ fn link_watcher_coalesces_rapid_flaps_into_single_network_link_changed() {
     assert_eq!(
         drain_messages::<ReprobeRequested>(&mut app),
         vec![ReprobeRequested {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
             generation: 1,
         }]
     );
@@ -242,7 +242,7 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
     assert_eq!(sync_state.last_sequence, 1);
 
     app.world_mut().write_message(PeerConnectRequested {
-        device_id: DeviceId::new("desk-1"),
+        device_id: DeviceId::from("desk-1"),
     });
     app.update();
     let (_, pk_before, active_before, _, revoked_before) = peer_snapshot(&mut app, "desk-1");
@@ -356,7 +356,7 @@ fn device_sync_enforces_monotonic_sequence_rotation_and_revocation_propagation()
     assert_eq!(
         drain_messages::<PeerRevoked>(&mut app),
         vec![PeerRevoked {
-            device_id: DeviceId::new("desk-1"),
+            device_id: DeviceId::from("desk-1"),
         }]
     );
     let (_, _, active_revoked, presence_revoked, is_revoked) = peer_snapshot(&mut app, "desk-1");

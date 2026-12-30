@@ -7,6 +7,7 @@ use std::thread;
 use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
 use super::*;
+use crate::pty::PtyBytesWritten;
 
 #[test]
 fn process_plugin_update_schedule_has_no_ambiguities() {
@@ -148,7 +149,7 @@ fn holding_a_key_is_paced_by_the_frame_interval() {
 
 #[test]
 fn input_priority_waits_for_fresh_pty_output() {
-    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn Write + Send>);
     writer.mark_input_pending();
 
     let got_data = false;
@@ -162,9 +163,11 @@ fn input_priority_waits_for_fresh_pty_output() {
 #[test]
 fn write_input_to_writer_does_not_need_process_lock() {
     let captured = Arc::new(Mutex::new(Vec::new()));
-    let writer = PtyInputWriter::new(Box::new(CapturingWriter(Arc::clone(&captured))));
+    let writer = PtyInputWriter::from(
+        Box::new(CapturingWriter(Arc::clone(&captured))) as Box<dyn Write + Send>
+    );
 
-    writer.write_bytes(b"abc");
+    let _ = PtyBytesWritten::from((&writer, b"abc".as_slice()));
 
     assert_eq!(*captured.lock().unwrap(), b"abc".to_vec());
     assert!(writer.is_input_pending());

@@ -248,13 +248,15 @@ mod tests {
 
     #[test]
     fn bounded_process_options_preserve_timeouts_limits_and_group_flags() {
-        let options = BoundedProcessOptions::new(Duration::from_secs(12), 65_536)
-            .with_combined_limit(true)
-            .with_grace(Duration::from_millis(75))
-            .with_drain_timeout(Duration::from_millis(300))
-            .with_capture_stderr(false)
-            .with_kill_group_on_exit(false)
-            .with_stdin(b"payload".to_vec());
+        let options = BoundedProcessOptions {
+            combined_limit: true,
+            grace: Duration::from_millis(75),
+            drain_timeout: Duration::from_millis(300),
+            capture_stderr: false,
+            kill_group_on_exit: false,
+            stdin: Some(b"payload".to_vec()),
+            ..BoundedProcessOptions::from((Duration::from_secs(12), 65_536))
+        };
         assert_eq!(options.timeout, Duration::from_secs(12));
         assert_eq!(options.max_output_bytes, 65_536);
         assert!(options.combined_limit);

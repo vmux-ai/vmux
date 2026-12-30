@@ -105,6 +105,7 @@ impl Drop for ProcessHandleGuard {
 pub(super) struct ChildHandle {
     pub(super) child: Option<Child>,
     pub(super) reaped: bool,
+    pub(super) grace: Duration,
 }
 
 impl Drop for ChildHandle {
@@ -119,67 +120,25 @@ impl Drop for ChildHandle {
     }
 }
 
-pub struct ProcessGroup(u32);
+impl TryFrom<&mut ChildHandle> for ExitStatus {
+    type Error = io::Error;
 
-impl ProcessGroup {
-    pub fn of(pid: u32) -> io::Result<Self> {
-        if pid <= 1 {
-            return Err(io::Error::other("invalid child PID"));
-        }
-        Ok(Self(pid))
-    }
-
-    pub fn alive(pid: i32) -> bool {
-        if pid <= 0 {
-            return false;
-        }
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
-        if raw.is_null() {
-            return false;
-        }
-        let handle = ProcessHandleGuard(raw);
-        let mut exit_code = 0u32;
-        unsafe { GetExitCodeProcess(handle.0, &mut exit_code) != 0 && exit_code == STILL_ACTIVE }
-    }
-
-    pub fn kill_pid(pid: u32) {
-        if let Ok(group) = Self::of(pid) {
-            let _ = group.kill();
-        }
-    }
-
-    pub fn terminate(&self) -> io::Result<()> {
-        if unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, self.0) } != 0 {
-            return Ok(());
-        }
-        self.kill()
-    }
-
-    pub fn kill(&self) -> io::Result<()> {
-        let raw = unsafe { OpenProcess(PROCESS_TERMINATE, 0, self.0) };
-        if raw.is_null() {
-            return Ok(());
-        }
-        let handle = ProcessHandleGuard(raw);
-        if unsafe { TerminateProcess(handle.0, JOB_TERMINATION_EXIT_CODE) } != 0 {
-            return Ok(());
-        }
-        if !Self::alive(self.0 as i32) {
-            return Ok(());
-        }
-        Err(io::Error::last_os_error())
-    }
-
-    pub fn terminate_then_kill(child: &mut Child, grace: Duration) -> io::Result<ExitStatus> {
-        let group = Self::of(child.id()).ok();
+    fn try_from(handle: &mut ChildHandle) -> io::Result<Self> {
+        let child = handle
+            .child
+            .as_mut()
+            .ok_or_else(|| io::Error::other("owned child already taken"))?;
+        let group = ProcessGroup::try_from(child.id()).ok();
         if let Some(status) = child.try_wait()? {
             return Ok(status);
         }
-        if !grace.is_zero() {
-            if let Some(group) = &group {
-                let _ = group.terminate();
+        if !handle.grace.is_zero() {
+            if let Some(group) = &group
+                && unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, group.0) } == 0
+            {
+                let _ = <()>::try_from(group);
             }
-            let deadline = Deadline::from(grace.min(Duration::from_secs(3600)));
+            let deadline = Deadline::from(handle.grace.min(Duration::from_secs(3600)));
             while !bool::from(&deadline) {
                 if let Some(status) = child.try_wait()? {
                     return Ok(status);
@@ -188,10 +147,62 @@ impl ProcessGroup {
             }
         }
         if let Some(group) = &group {
-            let _ = group.kill();
+            let _ = <()>::try_from(group);
         }
         let _ = child.kill();
         child.wait()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProcessAlive(pub bool);
+
+impl From<i32> for ProcessAlive {
+    fn from(pid: i32) -> Self {
+        if pid <= 0 {
+            return Self(false);
+        }
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32) };
+        if raw.is_null() {
+            return Self(false);
+        }
+        let handle = ProcessHandleGuard(raw);
+        let mut exit_code = 0u32;
+        Self(unsafe {
+            GetExitCodeProcess(handle.0, &mut exit_code) != 0 && exit_code == STILL_ACTIVE
+        })
+    }
+}
+
+pub struct ProcessGroup(u32);
+
+impl TryFrom<u32> for ProcessGroup {
+    type Error = io::Error;
+
+    fn try_from(pid: u32) -> io::Result<Self> {
+        if pid <= 1 {
+            return Err(io::Error::other("invalid child PID"));
+        }
+        Ok(Self(pid))
+    }
+}
+
+impl TryFrom<&ProcessGroup> for () {
+    type Error = io::Error;
+
+    fn try_from(group: &ProcessGroup) -> io::Result<Self> {
+        let raw = unsafe { OpenProcess(PROCESS_TERMINATE, 0, group.0) };
+        if raw.is_null() {
+            return Ok(());
+        }
+        let handle = ProcessHandleGuard(raw);
+        if unsafe { TerminateProcess(handle.0, JOB_TERMINATION_EXIT_CODE) } != 0 {
+            return Ok(());
+        }
+        if !ProcessAlive::from(group.0 as i32).0 {
+            return Ok(());
+        }
+        Err(io::Error::last_os_error())
     }
 }
 

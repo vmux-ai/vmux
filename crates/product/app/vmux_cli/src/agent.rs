@@ -18,7 +18,7 @@ use vmux_tool::{
     Call, CliEnvAnchor, CliFail, CliRenderedOutput, CliToolCall, CliToolCompleted, CliToolSet,
     CommandCall, DispatchFlush, Invocation, QueryCall, ToolDispatchError, ToolResolveSet,
 };
-use vmux_transport::service::ServiceRpc;
+use vmux_transport::service::{ServiceRpc, ServiceRpcCommand, ServiceRpcQuery};
 
 use crate::platform::{CliEnvConfig, ProcessCliEnv, SavedImagePath};
 
@@ -188,9 +188,14 @@ fn start_commands(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
+            let rpc = ServiceRpc { socket, timeout };
             let outcome = tokio_timeout(
                 timeout,
-                ServiceRpc::new(socket, timeout).command(command, anchor),
+                ServiceRpcCommand {
+                    rpc: &rpc,
+                    request: command,
+                    anchor,
+                },
             )
             .await
             .map_err(|_| "vmux_service timed out waiting for command response".to_string())
@@ -237,7 +242,8 @@ fn start_queries(
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
-            let outcome = tokio_timeout(timeout, ServiceRpc::new(socket, timeout).query(query))
+            let rpc = ServiceRpc { socket, timeout };
+            let outcome = tokio_timeout(timeout, ServiceRpcQuery { rpc: &rpc, query })
                 .await
                 .map_err(|_| "vmux_service timed out waiting for query response".to_string())
                 .and_then(|result| {

@@ -10,8 +10,12 @@ pub struct EventRequest(pub(crate) HtmlEvent);
 
 impl EventRequest {
     pub const HEADER: &'static str = "dioxus-data";
+}
 
-    pub fn from_header(value: &str) -> Result<Self, EventRequestError> {
+impl TryFrom<&str> for EventRequest {
+    type Error = EventRequestError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         let json = STANDARD
             .decode(value)
             .map_err(|_| EventRequestError::NotBase64)?;
@@ -91,7 +95,8 @@ mod tests {
         };
         let header = STANDARD.encode(serde_json::to_vec(&sent).expect("an event serializes"));
 
-        let received = EventRequest::from_header(&header).expect("the page encodes exactly this");
+        let received =
+            EventRequest::try_from(header.as_str()).expect("the page encodes exactly this");
 
         let received: HtmlEvent = received.into();
 
@@ -103,7 +108,7 @@ mod tests {
     #[test]
     fn a_header_that_is_not_base64_is_refused_rather_than_read_as_an_event() {
         assert!(matches!(
-            EventRequest::from_header("not base64!!"),
+            EventRequest::try_from("not base64!!"),
             Err(EventRequestError::NotBase64)
         ));
     }
@@ -113,7 +118,7 @@ mod tests {
         let header = STANDARD.encode(r#"{"something":"else"}"#);
 
         assert!(matches!(
-            EventRequest::from_header(&header),
+            EventRequest::try_from(header.as_str()),
             Err(EventRequestError::NotAnEvent(_))
         ));
     }

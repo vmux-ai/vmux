@@ -69,20 +69,29 @@ impl Shell {
 
 pub(crate) struct ShellIntegration<'a>(pub(crate) &'a Path);
 
-impl ShellIntegration<'_> {
-    pub(crate) fn inject(
-        self,
-        command: &str,
-        args: &mut Vec<String>,
-        env: &mut Vec<(String, String)>,
-    ) {
+impl<'a>
+    From<(
+        ShellIntegration<'a>,
+        &str,
+        &mut Vec<String>,
+        &mut Vec<(String, String)>,
+    )> for ShellIntegration<'a>
+{
+    fn from(
+        (integration, command, args, env): (
+            ShellIntegration<'a>,
+            &str,
+            &mut Vec<String>,
+            &mut Vec<(String, String)>,
+        ),
+    ) -> Self {
         if args.iter().any(|argument| argument == "-c") {
-            return;
+            return integration;
         }
         let Ok(shell) = Shell::try_from(command) else {
-            return;
+            return integration;
         };
-        let _ = CreatedDirectory::try_from(self.0);
+        let _ = CreatedDirectory::try_from(integration.0);
         let write_atomic = |path: &Path, content: &[u8]| -> io::Result<()> {
             if BoundedFile::read_optional_regular(path, content.len() as u64)
                 .ok()
@@ -99,7 +108,7 @@ impl ShellIntegration<'_> {
         };
         match shell {
             Shell::Bash => {
-                let rc = self.0.join("bashrc");
+                let rc = integration.0.join("bashrc");
                 if write_atomic(&rc, BASH_RC.as_bytes()).is_ok() {
                     prepend_args(
                         args,
@@ -108,7 +117,7 @@ impl ShellIntegration<'_> {
                 }
             }
             Shell::Zsh => {
-                let zdir = self.0.join("zsh");
+                let zdir = integration.0.join("zsh");
                 if CreatedDirectory::try_from(zdir.as_path()).is_ok()
                     && write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
                     && write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
@@ -151,7 +160,7 @@ impl ShellIntegration<'_> {
                 );
             }
             Shell::Nu => {
-                let config = self.0.join("config.nu");
+                let config = integration.0.join("config.nu");
                 if write_atomic(&config, NuConfig::from(env.as_slice()).0.as_bytes()).is_ok() {
                     prepend_args(
                         args,
@@ -163,6 +172,7 @@ impl ShellIntegration<'_> {
                 }
             }
         }
+        integration
     }
 }
 
@@ -217,10 +227,12 @@ impl From<&[(String, String)]> for NuConfig {
     }
 }
 
-pub(crate) struct ShellDirectory<'a>(pub(crate) &'a str);
+pub(crate) struct ShellDirectory<'a>(pub(crate) &'a str, pub(crate) &'a Path);
 
-impl ShellDirectory<'_> {
-    pub(crate) fn command(&self, path: &Path) -> Result<String, ProcessRuntimeError> {
+impl TryFrom<ShellDirectory<'_>> for String {
+    type Error = ProcessRuntimeError;
+
+    fn try_from(ShellDirectory(shell, path): ShellDirectory<'_>) -> Result<Self, Self::Error> {
         let path = path.to_str().ok_or_else(|| {
             ProcessRuntimeError::InvalidDirectoryPath("directory path is not UTF-8".to_string())
         })?;
@@ -229,7 +241,7 @@ impl ShellDirectory<'_> {
                 "directory path contains control characters".to_string(),
             ));
         }
-        match Shell::try_from(self.0).ok() {
+        match Shell::try_from(shell).ok() {
             Some(Shell::Nu) => {
                 let path = path.replace('\\', "\\\\").replace('"', "\\\"");
                 Ok(format!("cd \"{path}\"\r"))
@@ -254,65 +266,68 @@ pub(crate) struct ShellInput {
     executing: Option<u64>,
     interrupted: Option<u64>,
     prompt_observed: bool,
-    ready: bool,
+    pub(crate) ready: bool,
     overflowed: bool,
     last_was_cr: bool,
 }
 
-impl ShellInput {
-    pub(crate) fn typed(&mut self, bytes: &[u8]) {
+#[derive(Clone, Copy)]
+pub(crate) struct ShellInputApplied;
+
+impl From<(&mut ShellInput, &[u8])> for ShellInputApplied {
+    fn from((input, bytes): (&mut ShellInput, &[u8])) -> Self {
         if bytes.is_empty() || bytes.iter().all(|byte| *byte == 0x0c) {
-            return;
+            return Self;
         }
-        self.revision = self.revision.wrapping_add(1).max(1);
-        self.ready = false;
+        input.revision = input.revision.wrapping_add(1).max(1);
+        input.ready = false;
         if bytes == b"\x03" {
-            let confirmed = self.overflowed
-                || self.executing.is_some()
-                || (self.prompt_observed && self.submitted.is_empty());
-            self.interrupted = confirmed.then_some(self.revision);
-            if self.overflowed {
-                self.submitted.clear();
-                self.overflowed = false;
+            let confirmed = input.overflowed
+                || input.executing.is_some()
+                || (input.prompt_observed && input.submitted.is_empty());
+            input.interrupted = confirmed.then_some(input.revision);
+            if input.overflowed {
+                input.submitted.clear();
+                input.overflowed = false;
             }
         }
         for &byte in bytes {
-            if byte == b'\n' && self.last_was_cr {
-                self.last_was_cr = false;
+            if byte == b'\n' && input.last_was_cr {
+                input.last_was_cr = false;
                 continue;
             }
-            self.last_was_cr = byte == b'\r';
+            input.last_was_cr = byte == b'\r';
             if !matches!(byte, b'\r' | b'\n') {
                 continue;
             }
-            if self.submitted.len() == 256 {
-                self.overflowed = true;
-                return;
+            if input.submitted.len() == 256 {
+                input.overflowed = true;
+                return Self;
             }
-            self.submitted.push_back(self.revision);
+            input.submitted.push_back(input.revision);
         }
+        Self
     }
+}
 
-    pub(crate) fn started(&mut self) {
-        self.ready = false;
-        self.executing = self.submitted.pop_front();
-    }
-
-    pub(crate) fn finished(&mut self) {
-        self.prompt_observed = true;
-        let revision = self
-            .executing
-            .take()
-            .or_else(|| self.submitted.pop_front())
-            .unwrap_or(0);
-        let interrupted = self.interrupted.take() == Some(self.revision);
-        self.ready = !self.overflowed
-            && self.submitted.is_empty()
-            && (revision == self.revision || interrupted);
-    }
-
-    pub(crate) fn ready(&self) -> bool {
-        self.ready
+impl From<(&mut ShellInput, bool)> for ShellInputApplied {
+    fn from((input, started): (&mut ShellInput, bool)) -> Self {
+        if started {
+            input.ready = false;
+            input.executing = input.submitted.pop_front();
+        } else {
+            input.prompt_observed = true;
+            let revision = input
+                .executing
+                .take()
+                .or_else(|| input.submitted.pop_front())
+                .unwrap_or(0);
+            let interrupted = input.interrupted.take() == Some(input.revision);
+            input.ready = !input.overflowed
+                && input.submitted.is_empty()
+                && (revision == input.revision || interrupted);
+        }
+        Self
     }
 }
 

@@ -24,8 +24,9 @@ use vmux_ecs::page::PageReady;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, PageTransition};
 use vmux_page::{
-    Appearance, LayoutOverlayRenderers, PageCatalog, PageInteractiveState, PagePlacement,
-    PageRegistration, PageRouteState, WryWebView, WryWebViewBuilder, WryWebViewState, WryWebViews,
+    Appearance, BuiltWebView, CatalogPage, Instance, InstanceContext, LayoutOverlayRenderers,
+    PageCatalog, PageInteractiveState, PagePlacement, PageRegistration, PageRouteState,
+    WebViewNavigation, WryWebView, WryWebViewBuilder, WryWebViewState, WryWebViews,
 };
 use wry::dpi::{LogicalPosition, LogicalSize};
 
@@ -210,7 +211,7 @@ fn resolve_wanted(
             }
             continue;
         };
-        let page = catalog.page(registration.id);
+        let page = CatalogPage::from((&*catalog, registration.id)).0;
         let Ok(candidate) = entities.get(entity) else {
             continue;
         };
@@ -284,7 +285,7 @@ fn reuse_or_queue_wanted(
     for item in resolved.read() {
         let entity = item.entity;
         let registration = item.registration;
-        let page = catalog.page(registration.id);
+        let page = CatalogPage::from((&*catalog, registration.id)).0;
         let placement = registration.placement;
         let reusable = item
             .current
@@ -307,8 +308,10 @@ fn reuse_or_queue_wanted(
         let fragment_only =
             same_page && route_changed && current.url.split('#').next() == url.split('#').next();
         if fragment_only && !item.reactivating && !item.instance_changed {
-            if let Some(surface) = state.p1().0.active.get(&entity) {
-                surface.outbox.set_page(url);
+            if let Some(surface) = state.p1().0.active.get(&entity)
+                && let Some(on_page) = &surface.outbox.on_page
+            {
+                on_page(url);
             }
         } else if same_document || route_changed || item.reactivating || item.instance_changed {
             let instance = {
@@ -316,9 +319,9 @@ fn reuse_or_queue_wanted(
                 let Ok(candidate) = entities.get(entity) else {
                     continue;
                 };
-                let mut instance = catalog.instance(registration.id, candidate);
+                let mut instance = Instance::from((&*catalog, registration.id, candidate));
                 if let Some(overlays) = &overlays {
-                    instance = instance.with_context((*overlays).clone());
+                    instance = Instance::from(InstanceContext(instance, (*overlays).clone()));
                 }
                 instance
             };
@@ -331,12 +334,13 @@ fn reuse_or_queue_wanted(
                     continue;
                 };
                 if item.blocked {
-                    *interactive = interactive.with_interactive(false);
+                    *interactive = PageInteractiveState::from((*interactive, false));
                 }
                 let ipc_epoch = interactive.ipc_epoch;
-                let remounted = surface.navigate(&mut route, page, url, instance);
+                let remounted =
+                    WebViewNavigation::from((surface, &mut *route, page, url, instance)).0;
                 commands.entity(entity).insert((
-                    BinIpcNavigationRevision(surface.navigation_revision()),
+                    BinIpcNavigationRevision(u64::from(surface)),
                     BinIpcEpoch(ipc_epoch),
                 ));
                 remounted
@@ -414,15 +418,15 @@ fn build_wanted(
         let entity = build.entity;
         let registration = build.registration;
         let window_entity = build.window_entity;
-        let page = catalog.page(registration.id);
+        let page = CatalogPage::from((&*catalog, registration.id)).0;
         let instance = {
             let entities = state.p0();
             let Ok(candidate) = entities.get(entity) else {
                 continue;
             };
-            let mut instance = catalog.instance(registration.id, candidate);
+            let mut instance = Instance::from((&*catalog, registration.id, candidate));
             if let Some(overlays) = &overlays {
-                instance = instance.with_context((*overlays).clone());
+                instance = Instance::from(InstanceContext(instance, (*overlays).clone()));
             }
             instance
         };
@@ -434,7 +438,7 @@ fn build_wanted(
             WINIT_WINDOWS.with(|winit_windows| {
                 let winit_windows = winit_windows.borrow();
                 let window = winit_windows.get_window(window_entity)?;
-                Some(
+                Some(BuiltWebView::try_from((
                     WryWebViewBuilder {
                         page,
                         bounds,
@@ -442,9 +446,10 @@ fn build_wanted(
                         instance,
                         appearance,
                         interactive: !build.blocked,
-                    }
-                    .build(&**window, &views.context),
-                )
+                    },
+                    &**window,
+                    &views.context,
+                )))
             })
         };
         match built {
@@ -456,7 +461,7 @@ fn build_wanted(
                     info!("browser_platform: waiting, primary window has no winit window yet");
                 }
             }
-            Some(Ok((surface, webview_state))) => {
+            Some(Ok(BuiltWebView(surface, webview_state))) => {
                 state.p2().built.push(BuiltSurface {
                     build: build.clone(),
                     generation,

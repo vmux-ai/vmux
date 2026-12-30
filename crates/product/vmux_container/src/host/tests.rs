@@ -8,7 +8,7 @@ use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
 use vmux_test::{Driver, TempDir, TestCorePlugins};
-use vmux_vm::{EngineClient, Phase, Settings, Status};
+use vmux_vm::{EngineStartup, Phase, Settings, Status};
 
 use crate::ContainerPlugin;
 use crate::control::{Configured, Finished, LogText, Started};
@@ -107,15 +107,15 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
 #[test]
 fn typed_configuration_persists_and_projects_the_accepted_operation() {
     let directory = TempDir::new("vc").unwrap();
-    let mut settings = Settings::new(directory.join("engine"), directory.path());
+    let mut settings = Settings::from((directory.join("engine"), directory.path()));
     settings.cpus = 1;
-    let settings = EngineClient::new(settings).configure().unwrap();
+    let settings = EngineStartup::try_from(&settings).unwrap().0;
     let mut app = container_app();
     let engine = app
         .world_mut()
         .spawn((
             EngineView,
-            Observed(EngineClient::new(settings.clone()).status()),
+            Observed(Status::from(&settings)),
             settings.clone(),
             Logs::default(),
             LastError::default(),
@@ -140,7 +140,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
             world.get::<ConfigurationRevision>(engine).unwrap().0 != 0
         })
         .expect("configuration did not complete");
-    let persisted = Settings::load(&settings.directory.join("settings.ron")).unwrap();
+    let persisted = Settings::try_from(settings.directory.join("settings.ron").as_path()).unwrap();
     assert_eq!(persisted.cpus, 2);
     assert_eq!(persisted.memory_mib, 2048);
     assert_eq!(app.world().get::<Settings>(engine).unwrap(), &persisted);
@@ -165,13 +165,13 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
 fn log_retry_clears_its_failure_and_preserves_other_completion_errors() {
     for interrupted in [false, true] {
         let directory = TempDir::new("vc").unwrap();
-        let settings = Settings::new(directory.path(), directory.path());
+        let settings = Settings::from((directory.path(), directory.path()));
         let mut app = container_app();
         let engine = app
             .world_mut()
             .spawn((
                 EngineView,
-                Observed(EngineClient::new(settings.clone()).status()),
+                Observed(Status::from(&settings)),
                 settings,
                 Logs::default(),
                 LastError::default(),
@@ -260,7 +260,7 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
         .add_observer(record_write)
         .add_observer(record_frame);
     let directory = TempDir::new("vc").unwrap();
-    let settings = Settings::new(directory.path(), directory.path());
+    let settings = Settings::from((directory.path(), directory.path()));
     let engine = app
         .world_mut()
         .spawn((

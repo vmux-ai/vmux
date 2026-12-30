@@ -112,7 +112,7 @@ fn sync_account_credential(
         .then(|| root_entry.and_then(|(_, assertion)| assertion))
         .flatten()
         .map(|assertion| AccountRelayAssertion {
-            device_id: DeviceId::new(assertion.device_id.to_string()),
+            device_id: DeviceId::from(assertion.device_id.to_string()),
             assertion: assertion.compact.clone(),
         });
     let mut wrote = false;

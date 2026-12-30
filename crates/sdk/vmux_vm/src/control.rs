@@ -30,13 +30,18 @@ struct StopRead(Task<io::Result<UnixStream>>);
 
 pub(crate) struct GuestControl(PathBuf);
 
-impl GuestControl {
-    pub(crate) fn for_settings(settings: &Settings) -> Self {
+impl From<&Settings> for GuestControl {
+    fn from(settings: &Settings) -> Self {
         Self(SettingsPaths::from(settings).guest_control)
     }
+}
 
-    pub(crate) fn stop(&self) -> io::Result<()> {
-        StopCommandSent::try_from((self.0.as_path(), "guest refused shutdown")).map(|sent| sent.0)
+impl TryFrom<&GuestControl> for () {
+    type Error = io::Error;
+
+    fn try_from(control: &GuestControl) -> io::Result<Self> {
+        StopCommandSent::try_from((control.0.as_path(), "guest refused shutdown"))
+            .map(|sent| sent.0)
     }
 }
 

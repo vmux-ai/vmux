@@ -17,7 +17,7 @@ impl From<ClientOperations> for RemoteOperationHandle {
     fn from(operations: ClientOperations) -> Self {
         let claims = operations.claims;
         let releases = operations.releases;
-        Self::new(
+        Self::from((
             move |id| {
                 let claims = claims.clone();
                 Box::pin(async move {
@@ -50,7 +50,7 @@ impl From<ClientOperations> for RemoteOperationHandle {
                     let _ = receiver.await;
                 })
             },
-        )
+        ))
     }
 }
 

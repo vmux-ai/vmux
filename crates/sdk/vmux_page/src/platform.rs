@@ -100,6 +100,30 @@ pub(crate) struct PlatformDocumentUrl(pub(crate) String);
 
 pub(crate) struct NormalizedWebViewUrl<'a>(pub(crate) Cow<'a, str>);
 
+#[derive(Clone, Copy)]
+pub struct WebViewReload(pub bool);
+
+#[derive(Clone, Copy)]
+pub struct WebViewAppearance;
+
+#[derive(Clone, Copy)]
+pub struct WebViewFocus(pub bool);
+
+#[derive(Clone, Copy)]
+pub struct WebViewSiblingOrder;
+
+#[derive(Clone, Copy)]
+pub struct WebViewPresentationSettled(pub bool);
+
+#[derive(Clone, Copy)]
+pub struct WebViewOpacity;
+
+#[derive(Clone, Copy)]
+pub struct WebViewCornerRadius;
+
+#[derive(Clone, Copy)]
+pub struct WebViewFocusRing;
+
 #[cfg(any(target_os = "windows", test))]
 pub(crate) struct NormalizedWebView2Url<'a>(pub(crate) Cow<'a, str>);
 

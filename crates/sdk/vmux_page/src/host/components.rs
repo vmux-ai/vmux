@@ -29,23 +29,6 @@ pub struct PageHostConfig {
     pub asset_directory: Option<FilePath>,
 }
 
-impl PageHostConfig {
-    pub fn appearance(mut self, appearance: PageAppearance) -> Self {
-        self.appearance = appearance;
-        self
-    }
-
-    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
-        self.stylesheet = Some(css.into());
-        self
-    }
-
-    pub fn asset_directory(mut self, directory: impl Into<FilePath>) -> Self {
-        self.asset_directory = Some(directory.into());
-        self
-    }
-}
-
 #[derive(Component, Clone, Copy)]
 pub(super) struct BackendMode(pub(super) bool);
 
@@ -71,8 +54,8 @@ pub struct HostedPage {
     pub permissions: &'static [&'static str],
 }
 
-impl HostedPage {
-    pub const fn new(page: &'static Page) -> Self {
+impl From<&'static Page> for HostedPage {
+    fn from(page: &'static Page) -> Self {
         Self {
             url: page.url,
             document_url: page.document_url(),
@@ -93,7 +76,7 @@ impl Command for AttachHostedPage {
 
     fn apply(self, world: &mut World) {
         if let Ok(mut entity) = world.get_entity_mut(self.entity) {
-            entity.insert(HostedPage::new(self.page));
+            entity.insert(HostedPage::from(self.page));
             if !world.contains_non_send::<crate::PageCatalog>() {
                 world.init_non_send::<crate::PageCatalog>();
             }

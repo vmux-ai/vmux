@@ -8,12 +8,12 @@ use vmux_api::{
 
 use crate::grid::CellFlags;
 
-pub(crate) struct Osc52Payload<'a>(pub(crate) &'a str);
+pub(crate) struct Osc52Payload<'a>(pub(crate) &'a str, pub(crate) usize);
 
-impl Osc52Payload<'_> {
-    pub(crate) fn sanitize(self, max_bytes: usize) -> String {
-        let mut out = String::with_capacity(self.0.len().min(max_bytes));
-        for ch in self.0.chars() {
+impl From<Osc52Payload<'_>> for String {
+    fn from(Osc52Payload(raw, max_bytes): Osc52Payload<'_>) -> Self {
+        let mut out = Self::with_capacity(raw.len().min(max_bytes));
+        for ch in raw.chars() {
             if ch == '\0' {
                 continue;
             }
@@ -85,34 +85,32 @@ pub(crate) struct TermLineCell<'a> {
     pub(crate) hyperlink: Option<&'a str>,
 }
 
-#[derive(Default)]
-pub(crate) struct TermLineBuilder {
-    spans: Vec<TermSpan>,
-    links: Vec<LinkRange>,
-    text: String,
-    cur_fg: TermColor,
-    cur_bg: TermColor,
-    cur_flags: u16,
-    cur_ul: Option<TermColor>,
-    span_col_start: u16,
-    span_grid_cols: u16,
-}
+#[derive(Clone, Copy)]
+pub(crate) struct TermLineCells<'a>(pub(crate) &'a [TermLineCell<'a>]);
 
-impl<'a> FromIterator<TermLineCell<'a>> for TermLineBuilder {
-    fn from_iter<T: IntoIterator<Item = TermLineCell<'a>>>(iter: T) -> Self {
-        let mut builder = Self::default();
-        for cell in iter {
+impl From<TermLineCells<'_>> for TermLine {
+    fn from(TermLineCells(cells): TermLineCells<'_>) -> Self {
+        let mut spans = Vec::new();
+        let mut links: Vec<LinkRange> = Vec::new();
+        let mut text = String::new();
+        let mut cur_fg = TermColor::default();
+        let mut cur_bg = TermColor::default();
+        let mut cur_flags = 0u16;
+        let mut cur_ul = None;
+        let mut span_col_start = 0u16;
+        let mut span_grid_cols = 0u16;
+        for cell in cells {
             if let Some(uri) = cell.hyperlink
                 && bool::from(HyperlinkUri(uri))
             {
                 let col = cell.col_idx as u16;
-                if let Some(last) = builder.links.last_mut()
+                if let Some(last) = links.last_mut()
                     && last.url == uri
                     && last.end_col.saturating_add(1) == col
                 {
                     last.end_col = col;
                 } else {
-                    builder.links.push(LinkRange {
+                    links.push(LinkRange {
                         start_col: col,
                         end_col: col,
                         url: uri.to_string(),
@@ -120,56 +118,47 @@ impl<'a> FromIterator<TermLineCell<'a>> for TermLineBuilder {
                 }
             }
             if cell.wide_spacer {
-                builder.span_grid_cols += 1;
+                span_grid_cols += 1;
                 continue;
             }
-            if cell.fg != builder.cur_fg
-                || cell.bg != builder.cur_bg
-                || cell.flags != builder.cur_flags
-                || cell.underline_color != builder.cur_ul
+            if cell.fg != cur_fg
+                || cell.bg != cur_bg
+                || cell.flags != cur_flags
+                || cell.underline_color != cur_ul
             {
-                if !builder.text.is_empty() {
-                    builder.spans.push(TermSpan {
-                        text: mem::take(&mut builder.text),
-                        fg: mem::replace(&mut builder.cur_fg, cell.fg),
-                        bg: mem::replace(&mut builder.cur_bg, cell.bg),
-                        flags: mem::replace(&mut builder.cur_flags, cell.flags),
-                        col: builder.span_col_start,
-                        grid_cols: builder.span_grid_cols,
-                        underline_color: mem::replace(&mut builder.cur_ul, cell.underline_color),
+                if !text.is_empty() {
+                    spans.push(TermSpan {
+                        text: mem::take(&mut text),
+                        fg: mem::replace(&mut cur_fg, cell.fg.clone()),
+                        bg: mem::replace(&mut cur_bg, cell.bg.clone()),
+                        flags: mem::replace(&mut cur_flags, cell.flags),
+                        col: span_col_start,
+                        grid_cols: span_grid_cols,
+                        underline_color: mem::replace(&mut cur_ul, cell.underline_color.clone()),
                     });
-                    builder.span_col_start = cell.col_idx as u16;
-                    builder.span_grid_cols = 0;
+                    span_col_start = cell.col_idx as u16;
+                    span_grid_cols = 0;
                 } else {
-                    builder.cur_fg = cell.fg;
-                    builder.cur_bg = cell.bg;
-                    builder.cur_flags = cell.flags;
-                    builder.cur_ul = cell.underline_color;
+                    cur_fg = cell.fg.clone();
+                    cur_bg = cell.bg.clone();
+                    cur_flags = cell.flags;
+                    cur_ul = cell.underline_color.clone();
                 }
             }
-            builder.text.push(cell.ch);
-            builder.span_grid_cols += 1;
+            text.push(cell.ch);
+            span_grid_cols += 1;
         }
-        builder
-    }
-}
-
-impl From<TermLineBuilder> for TermLine {
-    fn from(mut builder: TermLineBuilder) -> Self {
-        if !builder.text.is_empty() {
-            builder.spans.push(TermSpan {
-                text: builder.text,
-                fg: builder.cur_fg,
-                bg: builder.cur_bg,
-                flags: builder.cur_flags,
-                col: builder.span_col_start,
-                grid_cols: builder.span_grid_cols,
-                underline_color: builder.cur_ul,
+        if !text.is_empty() {
+            spans.push(TermSpan {
+                text,
+                fg: cur_fg,
+                bg: cur_bg,
+                flags: cur_flags,
+                col: span_col_start,
+                grid_cols: span_grid_cols,
+                underline_color: cur_ul,
             });
         }
-        Self {
-            spans: builder.spans,
-            links: builder.links,
-        }
+        Self { spans, links }
     }
 }

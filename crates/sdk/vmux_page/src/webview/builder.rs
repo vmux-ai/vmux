@@ -5,10 +5,11 @@ use std::task::Waker;
 use vmux_ui::favicon::FaviconScheme;
 use wry::raw_window_handle::HasWindowHandle;
 
+use crate::InstanceContext;
 use crate::page::Page;
 use crate::platform::{
     ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
-    WebViewRuntimeReady,
+    WebViewAppearance, WebViewRuntimeReady,
 };
 
 use super::dom::Dom;
@@ -114,47 +115,67 @@ pub struct WryWebViewBuilder {
     pub interactive: bool,
 }
 
-impl WryWebViewBuilder {
-    pub fn build(
-        self,
-        window: &impl HasWindowHandle,
-        context: &WebViewPlatformContext,
-    ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
-        self.build_with_runtime(window, vmux_ecs::AsyncRuntime::new(), context)
-    }
+pub struct BuiltWebView(pub WryWebView, pub WryWebViewState);
 
-    pub fn build_with_runtime(
-        self,
-        window: &impl HasWindowHandle,
-        runtime: vmux_ecs::AsyncRuntime,
-        context: &WebViewPlatformContext,
-    ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
+impl<W: HasWindowHandle> TryFrom<(WryWebViewBuilder, &W, &WebViewPlatformContext)>
+    for BuiltWebView
+{
+    type Error = wry::Error;
+
+    fn try_from(
+        (builder, window, context): (WryWebViewBuilder, &W, &WebViewPlatformContext),
+    ) -> Result<Self, Self::Error> {
+        Self::try_from((builder, window, vmux_ecs::AsyncRuntime::new(), context))
+    }
+}
+
+impl<W: HasWindowHandle>
+    TryFrom<(
+        WryWebViewBuilder,
+        &W,
+        vmux_ecs::AsyncRuntime,
+        &WebViewPlatformContext,
+    )> for BuiltWebView
+{
+    type Error = wry::Error;
+
+    fn try_from(
+        (builder, window, runtime, context): (
+            WryWebViewBuilder,
+            &W,
+            vmux_ecs::AsyncRuntime,
+            &WebViewPlatformContext,
+        ),
+    ) -> Result<Self, Self::Error> {
         WebViewRuntimeReady::try_from(())?;
-        let blocked = Rc::new(Cell::new(!self.interactive));
-        let ipc_epoch = self.embed.ipc_epoch.clone();
+        let blocked = Rc::new(Cell::new(!builder.interactive));
+        let ipc_epoch = builder.embed.ipc_epoch.clone();
         let initial_epoch = ipc_epoch.get();
-        let mut instance = self.instance;
-        if let Some((scheme, _)) = self.page.document_url().split_once("://")
+        let mut instance = builder.instance;
+        if let Some((scheme, _)) = builder.page.document_url().split_once("://")
             && !scheme.is_empty()
             && !matches!(
                 scheme.to_ascii_lowercase().as_str(),
                 "http" | "https" | "ftp" | "file" | "ws" | "wss"
             )
         {
-            instance = instance.with_context(FaviconScheme(scheme.to_ascii_lowercase()));
+            instance = crate::Instance::from(InstanceContext(
+                instance,
+                FaviconScheme(scheme.to_ascii_lowercase()),
+            ));
         }
-        let dom = Dom::mount(
-            self.page.component,
+        let dom = Dom::from((
+            builder.page.component,
             instance,
-            &self.embed,
+            &builder.embed,
             blocked.clone(),
             runtime,
-        );
-        let current_page = Rc::new(Cell::new(self.page));
-        let current_appearance = Rc::new(Cell::new(self.appearance));
-        let outbox = self.embed.outbox.clone();
+        ));
+        let current_page = Rc::new(Cell::new(builder.page));
+        let current_appearance = Rc::new(Cell::new(builder.appearance));
+        let outbox = builder.embed.outbox.clone();
         let load_events = Rc::new(RefCell::new(Vec::new()));
-        let waker = self.embed.waker.clone();
+        let waker = builder.embed.waker.clone();
         let message = PageMessage {
             page: current_page.clone(),
             outbox: outbox.clone(),
@@ -162,18 +183,18 @@ impl WryWebViewBuilder {
             ipc_epoch: ipc_epoch.clone(),
             blocked: blocked.clone(),
             reads: dom.reads.clone(),
-            waker: self.embed.waker,
-            lifecycle: self.embed.lifecycle,
+            waker: builder.embed.waker,
+            lifecycle: builder.embed.lifecycle,
         };
         let routes = Rc::new(PageRoutes {
             page: current_page.clone(),
             appearance: current_appearance.clone(),
             dom: dom.clone(),
-            assets: self.embed.assets,
+            assets: builder.embed.assets,
         });
         let raw = wry::WebViewBuilder::from(WryProtocolConfig {
-            page: self.page,
-            appearance: self.appearance,
+            page: builder.page,
+            appearance: builder.appearance,
             frame_capability: dom.frame_capability,
             navigation_page: current_page.clone(),
             routes,
@@ -185,11 +206,15 @@ impl WryWebViewBuilder {
             let uri = request.uri().to_string();
             (&message).extend([(uri.as_str(), request.body().as_str())]);
         })
-        .with_url(self.page.document_url())
-        .with_bounds(self.bounds)
+        .with_url(builder.page.document_url())
+        .with_bounds(builder.bounds)
         .build_as_child(window)?;
         let _ = FinalizedWebView::from(&raw);
-        PlatformWebView(&raw).set_appearance(self.appearance, self.page.transparent);
+        let _ = WebViewAppearance::from((
+            PlatformWebView(&raw),
+            builder.appearance,
+            builder.page.transparent,
+        ));
         let mirror = CallbackMirror {
             page: current_page,
             appearance: current_appearance,
@@ -205,11 +230,11 @@ impl WryWebViewBuilder {
             mirror,
         };
         let state = WryWebViewState {
-            route: PageRouteState::from(self.page),
-            appearance: PageSurfaceAppearance(self.appearance),
-            interactive: PageInteractiveState::new(self.interactive, initial_epoch),
+            route: PageRouteState::from(builder.page),
+            appearance: PageSurfaceAppearance(builder.appearance),
+            interactive: PageInteractiveState::from((builder.interactive, initial_epoch)),
             navigation_committed: PageNavigationCommitted(false),
         };
-        Ok((handle, state))
+        Ok(Self(handle, state))
     }
 }

@@ -59,7 +59,7 @@ impl From<EmbeddedOperations> for RemoteOperationHandle {
     fn from(operations: EmbeddedOperations) -> Self {
         let claim_tx = operations.claim;
         let release_tx = operations.release;
-        Self::new(
+        Self::from((
             move |id| {
                 let tx = claim_tx.clone();
                 Box::pin(async move {
@@ -74,7 +74,7 @@ impl From<EmbeddedOperations> for RemoteOperationHandle {
                 let _ = release_tx.send(id);
                 Box::pin(async {})
             },
-        )
+        ))
     }
 }
 
@@ -112,25 +112,25 @@ impl TryFrom<EmbeddedService> for ServiceDriver {
         let bridge_stop = Arc::clone(&stop);
         let driver = runtime.handle.spawn(async move {
             let process_service =
-                ServiceProtocolHandle::from(Service::new(process_runtime.clone()));
+                ServiceProtocolHandle::from(Service::from(process_runtime.clone()));
             let mut connections: Vec<ServiceProtocolConnection> = registered_protocols
                 .iter()
-                .map(|driver| driver.connect(raw_tx.clone()))
+                .map(|driver| (driver.0)(None, raw_tx.clone()))
                 .collect();
-            connections.push(process_service.connect(raw_tx));
+            connections.push((process_service.0)(None, raw_tx));
             while let Some(command) = cmd_rx.recv().await {
                 let mut pending = Some(command);
                 for connection in &mut connections {
                     let Some(message) = pending.take() else {
                         break;
                     };
-                    if let Err(unhandled) = connection.dispatch(message).await {
+                    if let Err(unhandled) = (connection.dispatch)(message).await {
                         pending = Some(unhandled);
                     }
                 }
             }
             for connection in &mut connections {
-                connection.disconnect().await;
+                (connection.disconnect)().await;
             }
             let _ = process_runtime.shutdown().await;
             bridge_stop.store(true, Ordering::Release);

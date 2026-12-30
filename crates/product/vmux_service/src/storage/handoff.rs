@@ -189,6 +189,7 @@ mod tests {
     use rkyv::rancor;
     use vmux_api::protocol::ServiceMessage;
     use vmux_test::TempDir;
+    use vmux_transport::framing::{LengthPrefixedBlockingRead, LengthPrefixedBlockingWrite};
 
     use super::*;
 
@@ -227,19 +228,25 @@ mod tests {
         let (release, released) = mpsc::channel();
         let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let payload = ServiceCodec::default()
-                .read_raw_blocking(&mut stream)
-                .unwrap()
-                .unwrap();
+            let payload = LengthPrefixedBlockingRead::try_from((
+                ServiceCodec::default().framing,
+                &mut stream,
+            ))
+            .unwrap()
+            .0
+            .unwrap();
             let message = rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
             let response = rkyv::to_bytes::<rancor::Error>(&ServiceMessage::ProcessList {
                 processes: Vec::new(),
             })
             .unwrap();
-            ServiceCodec::default()
-                .write_raw_blocking(&mut stream, &response)
-                .unwrap();
+            let _ = LengthPrefixedBlockingWrite::try_from((
+                ServiceCodec::default().framing,
+                &mut stream,
+                response.as_slice(),
+            ))
+            .unwrap();
             acknowledged.send(()).unwrap();
             released.recv_timeout(Duration::from_secs(2)).unwrap();
             drop(file);
@@ -301,10 +308,13 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(1)))
                 .unwrap();
-            let payload = ServiceCodec::default()
-                .read_raw_blocking(&mut stream)
-                .unwrap()
-                .unwrap();
+            let payload = LengthPrefixedBlockingRead::try_from((
+                ServiceCodec::default().framing,
+                &mut stream,
+            ))
+            .unwrap()
+            .0
+            .unwrap();
             let message = rkyv::from_bytes::<ClientMessage, rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
         });

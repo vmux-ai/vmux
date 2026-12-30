@@ -11,42 +11,50 @@ pub(crate) struct UnixHttp {
     pub(crate) timeout: Duration,
 }
 
-impl UnixHttp {
-    pub(crate) fn new(path: &Path) -> Self {
+impl From<&Path> for UnixHttp {
+    fn from(path: &Path) -> Self {
         Self {
             socket: path.to_path_buf(),
             timeout: Duration::from_secs(2),
         }
-    }
-
-    pub(crate) fn get(&self, path: &str) -> io::Result<Response> {
-        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
-            socket: &self.socket,
-            timeout: self.timeout,
-            method: "GET",
-            path,
-            body: &[],
-        })?
-        .0;
-        Response::try_from(bytes)
-    }
-
-    pub(crate) fn post(&self, path: &str, body: &[u8]) -> io::Result<Response> {
-        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
-            socket: &self.socket,
-            timeout: self.timeout,
-            method: "POST",
-            path,
-            body,
-        })?
-        .0;
-        Response::try_from(bytes)
     }
 }
 
 pub(crate) struct Response {
     pub(crate) status: u16,
     pub(crate) body: Vec<u8>,
+}
+
+impl TryFrom<(&UnixHttp, &str)> for Response {
+    type Error = io::Error;
+
+    fn try_from((http, path): (&UnixHttp, &str)) -> io::Result<Self> {
+        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
+            socket: &http.socket,
+            timeout: http.timeout,
+            method: "GET",
+            path,
+            body: &[],
+        })?
+        .0;
+        Self::try_from(bytes)
+    }
+}
+
+impl TryFrom<(&UnixHttp, &str, &[u8])> for Response {
+    type Error = io::Error;
+
+    fn try_from((http, path, body): (&UnixHttp, &str, &[u8])) -> io::Result<Self> {
+        let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
+            socket: &http.socket,
+            timeout: http.timeout,
+            method: "POST",
+            path,
+            body,
+        })?
+        .0;
+        Self::try_from(bytes)
+    }
 }
 
 impl TryFrom<Vec<u8>> for Response {
@@ -106,15 +114,17 @@ impl TryFrom<Vec<u8>> for Response {
     }
 }
 
-impl Response {
-    pub(crate) fn require_success(self) -> io::Result<Vec<u8>> {
-        if (200..300).contains(&self.status) {
-            return Ok(self.body);
+impl TryFrom<Response> for Vec<u8> {
+    type Error = io::Error;
+
+    fn try_from(response: Response) -> io::Result<Self> {
+        if (200..300).contains(&response.status) {
+            return Ok(response.body);
         }
         Err(io::Error::other(format!(
             "HTTP {}: {}",
-            self.status,
-            String::from_utf8_lossy(&self.body)
+            response.status,
+            String::from_utf8_lossy(&response.body)
         )))
     }
 }
@@ -127,16 +137,16 @@ mod tests {
     fn docker_readiness_accepts_http11_and_rejects_truncated_responses() {
         let response =
             Response::try_from(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".to_vec()).unwrap();
-        assert_eq!(response.require_success().unwrap(), b"OK");
+        assert_eq!(Vec::<u8>::try_from(response).unwrap(), b"OK");
         let error = Response::try_from(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nO".to_vec())
             .err()
             .unwrap();
         assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
         assert!(
-            Response::try_from(b"HTTP/1.0 500 Broken\r\n\r\nfailed".to_vec())
-                .unwrap()
-                .require_success()
-                .is_err()
+            Vec::<u8>::try_from(
+                Response::try_from(b"HTTP/1.0 500 Broken\r\n\r\nfailed".to_vec()).unwrap()
+            )
+            .is_err()
         );
     }
 }

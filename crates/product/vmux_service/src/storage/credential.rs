@@ -21,7 +21,7 @@ impl TryFrom<(DeviceId, String)> for AccountRelayCredential {
     type Error = ();
 
     fn try_from((device_id, assertion): (DeviceId, String)) -> Result<Self, ()> {
-        let valid_device = uuid::Uuid::parse_str(device_id.as_str()).is_ok_and(|id| !id.is_nil());
+        let valid_device = uuid::Uuid::parse_str(device_id.as_ref()).is_ok_and(|id| !id.is_nil());
         let valid_assertion = assertion
             .strip_prefix("a1.")
             .and_then(|rest| rest.split_once('.'))
@@ -52,7 +52,7 @@ impl FromStr for AccountRelayCredential {
         if lines.next().is_some() {
             return Err(());
         }
-        Self::try_from((DeviceId::new(device_id), assertion.to_string()))
+        Self::try_from((DeviceId::from(device_id), assertion.to_string()))
     }
 }
 
@@ -111,7 +111,7 @@ impl TryFrom<(&Path, &DeviceId, &str)> for AccountRelayCredentialWritten {
                 "invalid account relay assertion",
             ));
         }
-        let body = format!("{}\n{}\n", device_id.as_str(), assertion);
+        let body = format!("{}\n{}\n", device_id.as_ref(), assertion);
         let _ = PrivateFileWritten::try_from((path, body.as_bytes()))?;
         Ok(Self)
     }
@@ -157,7 +157,7 @@ mod tests {
     fn account_relay_credential_round_trips_and_rejects_anonymous_tokens() {
         let dir = TempDir::new("vmux-svc-cred").expect("tempdir");
         let path = dir.join("remote-relay-assertion");
-        let device = DeviceId::new(uuid::Uuid::new_v4().to_string());
+        let device = DeviceId::from(uuid::Uuid::new_v4().to_string());
         let assertion = "a1.deadbeef.cafebabe";
 
         AccountRelayCredentialWritten::try_from((path.as_path(), &device, assertion))
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(loaded.assertion, assertion);
 
         assert!(
-            format!("{}\nanonymous-token", device.as_str())
+            format!("{}\nanonymous-token", device.as_ref())
                 .parse::<AccountRelayCredential>()
                 .is_err()
         );

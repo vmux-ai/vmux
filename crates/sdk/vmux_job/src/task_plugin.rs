@@ -147,7 +147,8 @@ where
     ) -> Result<Self, Self::Error> {
         let waker = wake.map(|wake| wake.0.clone());
         let task = runtime.try_spawn_with_cancel(lane, waker, run)?;
-        let (canceled, finished) = task.in_flight_flags();
+        let canceled = Arc::clone(&task.guard.canceled);
+        let finished = Arc::clone(&task.finished);
         let capture = commands
             .spawn((
                 OperationTarget::new(entity),
@@ -381,7 +382,7 @@ fn collect<Out: Component>(
                 .try_remove::<WorkerTaskRunning<Out>>();
             continue;
         }
-        if !running.task.is_finished() {
+        if !bool::from(&running.task) {
             continue;
         }
         let Some(result) = running.task.poll() else {

@@ -41,7 +41,7 @@ impl From<&Credentials> for Option<Endpoint> {
     fn from(credentials: &Credentials) -> Self {
         if credentials.fingerprint.is_empty()
             || credentials.device.is_empty()
-            || credentials.client_id.as_str().is_empty()
+            || credentials.client_id.as_ref().is_empty()
         {
             return None;
         }
@@ -55,7 +55,7 @@ impl From<&Credentials> for Option<Endpoint> {
             credential,
             client_id: credentials.client_id.clone(),
             fingerprint: credentials.fingerprint.clone(),
-            desktop: DeviceId::new(&credentials.device),
+            desktop: DeviceId::from(credentials.device.as_str()),
         })
     }
 }
@@ -64,7 +64,7 @@ impl TryFrom<&str> for Credentials {
     type Error = String;
 
     fn try_from(input: &str) -> Result<Self, Self::Error> {
-        let link = PairingLink::parse(input).map_err(|error| match error {
+        let link = input.parse::<PairingLink>().map_err(|error| match error {
             PairingLinkError::MissingUrl => translate("mobile-url-paste-full"),
             PairingLinkError::InvalidUrl => translate("mobile-url-invalid"),
             PairingLinkError::MissingAddress => translate("mobile-url-no-address"),
@@ -76,7 +76,7 @@ impl TryFrom<&str> for Credentials {
             base_url: link.base_url,
             relay_token: link.relay_token,
             credential: Some(ClientCredential::Pairing(link.pairing_token)),
-            client_id: DeviceId::new(uuid::Uuid::new_v4().simple().to_string()),
+            client_id: DeviceId::from(uuid::Uuid::new_v4().simple().to_string()),
             fingerprint: link.fingerprint,
             device: link.device,
         })
@@ -148,7 +148,7 @@ mod tests {
             base_url: "https://mac.example.ts.net".to_string(),
             relay_token: "relay-secret".to_string(),
             credential: Some(ClientCredential::Pairing("pairing-secret".to_string())),
-            client_id: DeviceId::new("phone-a"),
+            client_id: DeviceId::from("phone-a"),
             fingerprint: "c620a502885ddf230420184cc3a1b190".to_string(),
             device: "device-1".to_string(),
         };
@@ -159,7 +159,7 @@ mod tests {
         assert_eq!(parsed.credential, original.credential);
         assert_eq!(parsed.fingerprint, original.fingerprint);
         assert_eq!(parsed.device, original.device);
-        assert!(!parsed.client_id.as_str().is_empty());
+        assert!(!parsed.client_id.as_ref().is_empty());
         assert_ne!(parsed.client_id, original.client_id);
     }
 
@@ -177,7 +177,7 @@ mod tests {
         );
         assert!(credentials.fingerprint.is_empty());
         assert!(credentials.device.is_empty());
-        assert!(!credentials.client_id.as_str().is_empty());
+        assert!(!credentials.client_id.as_ref().is_empty());
     }
 
     #[test]

@@ -31,8 +31,10 @@ impl TunnelSocket {
     const TAG_BYTES: usize = 2;
     const TUNNEL_LOCAL: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 2)), 443);
     const INBOX_DEPTH: usize = 256;
+}
 
-    pub fn new(control: quinn::Connection) -> Arc<Self> {
+impl From<quinn::Connection> for TunnelSocket {
+    fn from(control: quinn::Connection) -> Self {
         let (tx, rx) = mpsc::channel(Self::INBOX_DEPTH);
         let control_pump = control.clone();
         let pump = tokio::spawn(async move {
@@ -50,21 +52,37 @@ impl TunnelSocket {
                 }
             }
         });
-        Arc::new(Self {
+        Self {
             control,
             inbox: Mutex::new(rx),
             _pump: PumpAbortGuard(pump),
-        })
+        }
     }
+}
 
-    pub fn usable_mtu(&self) -> Option<usize> {
-        self.control
-            .max_datagram_size()?
-            .checked_sub(Self::TAG_BYTES)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TunnelMtu(pub Option<usize>);
+
+impl From<&TunnelSocket> for TunnelMtu {
+    fn from(socket: &TunnelSocket) -> Self {
+        Self(
+            socket
+                .control
+                .max_datagram_size()
+                .and_then(|mtu| mtu.checked_sub(TunnelSocket::TAG_BYTES)),
+        )
     }
+}
 
-    pub fn relayed_peer(tag: u16) -> SocketAddr {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), tag)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RelayedPeerAddr(pub SocketAddr);
+
+impl From<u16> for RelayedPeerAddr {
+    fn from(tag: u16) -> Self {
+        Self(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)),
+            tag,
+        ))
     }
 }
 
@@ -114,7 +132,7 @@ impl AsyncUdpSocket for TunnelSocket {
         let len = payload.len().min(buffer.len());
         buffer[..len].copy_from_slice(&payload[..len]);
         *meta_slot = RecvMeta {
-            addr: Self::relayed_peer(tag),
+            addr: RelayedPeerAddr::from(tag).0,
             len,
             stride: len,
             ecn: None,

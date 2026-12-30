@@ -1,3 +1,8 @@
+#[cfg(native_host)]
+use std::any::Any;
+
+#[cfg(native_host)]
+use crate::{PageInteractiveState, WebViewDomFlush, WebViewEventDelivered, WryWebViews};
 use bevy_app::{App, Plugin};
 #[cfg(native_host)]
 use bevy_ecs::prelude::NonSend;
@@ -42,7 +47,7 @@ fn deliver(
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
     mode: Single<&BackendMode>,
-    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
+    #[cfg(native_host)] views: NonSend<WryWebViews>,
 ) {
     let event = trigger.event();
     let entity = event.target;
@@ -71,11 +76,20 @@ fn deliver(
                 return;
             };
             let ok = match event.payload.typed.as_ref().map(|(typed, _)| typed) {
-                Some(typed) if view.deliver_typed(event.id, typed.as_ref()) => true,
-                _ => view.deliver(event.id, event.payload.as_ref()),
+                Some(typed)
+                    if WebViewEventDelivered::from((
+                        view,
+                        event.id,
+                        typed.as_ref() as &dyn Any,
+                    ))
+                    .0 =>
+                {
+                    true
+                }
+                _ => WebViewEventDelivered::from((view, event.id, event.payload.as_ref())).0,
             };
             if ok {
-                view.flush_dom();
+                let _ = WebViewDomFlush::from(view);
             }
             ok
         } else {
@@ -97,7 +111,7 @@ fn evaluate_script(
     trigger: On<PageScriptRequest>,
     mut lifecycles: Query<&mut PageLifecycle, (With<HostedPage>, With<UiIpcReady>)>,
     mode: Single<&BackendMode>,
-    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
+    #[cfg(native_host)] views: NonSend<WryWebViews>,
 ) {
     let request = trigger.event();
     let Ok(mut lifecycle) = lifecycles.get_mut(request.page) else {
@@ -130,7 +144,7 @@ fn focus(
     trigger: On<PageFocusRequest>,
     pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mode: Single<&BackendMode>,
-    #[cfg(native_host)] views: NonSend<crate::WryWebViews>,
+    #[cfg(native_host)] views: NonSend<WryWebViews>,
 ) {
     let entity = trigger.event().page;
     if !pages.contains(entity) {
@@ -151,7 +165,7 @@ fn focus(
 fn block(
     trigger: On<Add<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut PageInteractiveState, With<HostedPage>>,
     mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
@@ -161,7 +175,7 @@ fn block(
     #[cfg(native_host)]
     if mode.0 {
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = state.with_interactive(false);
+            *state = PageInteractiveState::from((*state, false));
             epoch.0 = state.ipc_epoch;
         }
         return;
@@ -173,7 +187,7 @@ fn block(
 fn restore(
     trigger: On<Remove<UiIpcBlocked>>,
     mut epochs: Query<&mut UiIpcEpoch, With<HostedPage>>,
-    #[cfg(native_host)] mut states: Query<&mut crate::PageInteractiveState, With<HostedPage>>,
+    #[cfg(native_host)] mut states: Query<&mut PageInteractiveState, With<HostedPage>>,
     mode: Single<&BackendMode>,
 ) {
     let entity = trigger.event_target();
@@ -183,7 +197,7 @@ fn restore(
     #[cfg(native_host)]
     if mode.0 {
         if let Ok(mut state) = states.get_mut(entity) {
-            *state = state.with_interactive(true);
+            *state = PageInteractiveState::from((*state, true));
             epoch.0 = state.ipc_epoch;
         }
         return;

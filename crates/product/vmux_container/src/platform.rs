@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn read_caps_tail_to_64kib() {
         let dir = TempDir::new("vmux-container-tail").unwrap();
-        let settings = Settings::new(dir.path(), dir.path());
+        let settings = Settings::from((dir.path(), dir.path()));
         let mut payload = vec![b'a'; 128 * 1024];
         payload.extend_from_slice(b"TAIL");
         dir.write_file("guest.log", payload).unwrap();
@@ -121,7 +121,7 @@ mod tests {
         let secret = dir.write_file("secret.txt", "top-secret").unwrap();
         let link = dir.join("guest.log");
         unix_fs::symlink(&secret, &link).unwrap();
-        let settings = Settings::new(dir.path(), dir.path());
+        let settings = Settings::from((dir.path(), dir.path()));
         assert!(EngineLogs::try_from(&settings).is_err());
 
         fs::remove_file(&link).unwrap();

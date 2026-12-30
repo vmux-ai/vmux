@@ -9,7 +9,7 @@ use wry::{Error as WryError, Theme, WebView, WebViewBuilder, WebViewExtWindows};
 use super::RegularReadFlags;
 use super::{
     ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebView2Url, NormalizedWebViewUrl,
-    PlatformContext, PlatformDocumentUrl, WebViewRuntimeReady,
+    PlatformContext, PlatformDocumentUrl, WebViewAppearance, WebViewReload, WebViewRuntimeReady,
 };
 use crate::webview::Appearance;
 
@@ -75,21 +75,25 @@ impl From<WindowsWebView<'_>> for Option<wry::Rect> {
     }
 }
 
-impl WindowsWebView<'_> {
-    pub fn reload_ignore_cache(&self) -> bool {
-        self.0
-            .reload()
-            .inspect_err(|e| error!("vmux_page: reload failed on Windows: {e}"))
-            .is_ok()
+impl From<WindowsWebView<'_>> for WebViewReload {
+    fn from(view: WindowsWebView<'_>) -> Self {
+        Self(
+            view.0
+                .reload()
+                .inspect_err(|e| error!("vmux_page: reload failed on Windows: {e}"))
+                .is_ok(),
+        )
     }
+}
 
-    pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
+impl From<(WindowsWebView<'_>, Appearance, bool)> for WebViewAppearance {
+    fn from((view, appearance, transparent): (WindowsWebView<'_>, Appearance, bool)) -> Self {
         let theme = match appearance {
             Appearance::Light => Theme::Light,
             Appearance::Dark => Theme::Dark,
             Appearance::System => Theme::Auto,
         };
-        if let Err(error) = self.0.set_theme(theme) {
+        if let Err(error) = view.0.set_theme(theme) {
             error!("vmux_page: set_theme failed on Windows: {error}");
         }
         let rgba = if transparent {
@@ -97,8 +101,9 @@ impl WindowsWebView<'_> {
         } else {
             appearance.into()
         };
-        if let Err(error) = self.0.set_background_color(rgba) {
+        if let Err(error) = view.0.set_background_color(rgba) {
             error!("vmux_page: set_background_color failed on Windows: {error}");
         }
+        Self
     }
 }

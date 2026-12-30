@@ -136,12 +136,6 @@ impl TryFrom<(&PairingLink, &str)> for PairingDeepLink {
     }
 }
 
-impl PairingLink {
-    pub fn parse(input: &str) -> Result<Self, PairingLinkError> {
-        input.parse()
-    }
-}
-
 impl FromStr for PairingLink {
     type Err = PairingLinkError;
 
@@ -284,22 +278,22 @@ mod tests {
                 } else {
                     assert!(deep.contains("fp="), "missing fp in {deep}");
                 }
-                assert_eq!(PairingLink::parse(&deep), Ok(link.clone()));
+                assert_eq!(deep.parse::<PairingLink>(), Ok(link.clone()));
             }
             if link.fingerprint.is_empty() {
                 assert!(!web.contains("fp="), "unexpected empty fp in {web}");
             } else {
                 assert!(web.contains("fp="), "missing fp in {web}");
             }
-            assert_eq!(PairingLink::parse(&web), Ok(link));
+            assert_eq!(web.parse::<PairingLink>(), Ok(link));
         }
     }
 
     #[test]
     fn parse_supports_legacy_single_token_and_surrounding_prose() {
-        let parsed =
-            PairingLink::parse("paste into Vmux: https://mac.example.ts.net/#token=secret")
-                .unwrap();
+        let parsed: PairingLink = "paste into Vmux: https://mac.example.ts.net/#token=secret"
+            .parse()
+            .unwrap();
         assert_eq!(parsed.base_url, "https://mac.example.ts.net");
         assert_eq!(parsed.relay_token, "secret");
         assert_eq!(parsed.pairing_token, "secret");
@@ -310,27 +304,27 @@ mod tests {
     #[test]
     fn parse_reports_typed_errors() {
         assert_eq!(
-            PairingLink::parse("not a link"),
+            "not a link".parse::<PairingLink>(),
             Err(PairingLinkError::MissingUrl)
         );
         assert_eq!(
-            PairingLink::parse("vmux://other?base=https%3A%2F%2Fexample.com&token=t"),
+            "vmux://other?base=https%3A%2F%2Fexample.com&token=t".parse::<PairingLink>(),
             Err(PairingLinkError::InvalidUrl)
         );
         assert_eq!(
-            PairingLink::parse("vmux://pair?token=t"),
+            "vmux://pair?token=t".parse::<PairingLink>(),
             Err(PairingLinkError::MissingAddress)
         );
         assert_eq!(
-            PairingLink::parse("vmux://pair?base=not-a-url&token=t"),
+            "vmux://pair?base=not-a-url&token=t".parse::<PairingLink>(),
             Err(PairingLinkError::InvalidAddress)
         );
         assert_eq!(
-            PairingLink::parse("vmux://pair?base=ftp%3A%2F%2Fexample.com&token=t"),
+            "vmux://pair?base=ftp%3A%2F%2Fexample.com&token=t".parse::<PairingLink>(),
             Err(PairingLinkError::UnsupportedScheme)
         );
         assert_eq!(
-            PairingLink::parse("https://relay.vmux.ai/#device=dev-1"),
+            "https://relay.vmux.ai/#device=dev-1".parse::<PairingLink>(),
             Err(PairingLinkError::MissingToken)
         );
         assert_eq!(

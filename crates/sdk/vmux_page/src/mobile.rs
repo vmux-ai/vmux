@@ -402,7 +402,7 @@ fn spawn_startup(
     };
     commands.spawn(page.page_permissions());
     let mut entity_commands = commands.spawn((
-        HostedPage::new(page),
+        HostedPage::from(page),
         PageRoot,
         config.appearance,
         PageMetadata {

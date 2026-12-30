@@ -1,7 +1,5 @@
-use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
-use std::net::TcpListener;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -9,6 +7,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
+
+use crate::process::Lease;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Timeout(Instant);
@@ -27,17 +27,27 @@ impl Iterator for Timeout {
     }
 }
 
-pub(crate) struct ProcessFs(PathBuf);
+pub(crate) struct ProcessFs(pub(crate) PathBuf);
 
-impl ProcessFs {
-    pub(crate) fn new(directory: impl Into<PathBuf>) -> Self {
-        Self(directory.into())
+impl From<&Path> for ProcessFs {
+    fn from(directory: &Path) -> Self {
+        Self(directory.to_path_buf())
     }
+}
 
-    pub(crate) fn named_helper(&self, helper: &Path, role: &str) -> io::Result<PathBuf> {
-        let directory = self.0.join("helpers");
+impl From<&PathBuf> for ProcessFs {
+    fn from(directory: &PathBuf) -> Self {
+        Self(directory.clone())
+    }
+}
+
+impl TryFrom<(&ProcessFs, &Path, &str)> for ProcessFs {
+    type Error = io::Error;
+
+    fn try_from((process_fs, helper, role): (&ProcessFs, &Path, &str)) -> io::Result<Self> {
+        let directory = process_fs.0.join("helpers");
         fs::create_dir_all(&directory)?;
-        let name = self
+        let name = process_fs
             .0
             .file_name()
             .and_then(|name| name.to_str())
@@ -61,77 +71,44 @@ impl ProcessFs {
                 .is_ok()
                 && cached == source
             {
-                return Ok(path);
+                return Ok(Self(path));
             }
         }
         let mode = fs::metadata(helper)?.permissions().mode();
         AtomicFile::write_with_mode(&path, &source, mode)?;
-        Ok(path)
+        Ok(Self(path))
     }
+}
 
-    pub(crate) fn open_lease(&self, name: &str) -> io::Result<File> {
-        if !self.0.exists() {
-            return Err(io::Error::from(io::ErrorKind::NotFound));
-        }
-        let file = FileLock::open_regular(self.0.join(name))?;
-        match FileLock::try_lock_exclusive(&file) {
-            Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
-    }
+impl TryFrom<&ProcessFs> for () {
+    type Error = io::Error;
 
-    pub(crate) fn is_lease_locked(&self, name: &str) -> bool {
-        let Ok(file) = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(self.0.join(name))
-        else {
-            return false;
-        };
-        if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
-            return false;
-        }
-        matches!(
-            FileLock::try_lock_shared(&file),
-            Err(TryLockError::WouldBlock)
-        )
-    }
-
-    pub(crate) fn retired(&self) -> io::Result<()> {
-        let machine = self.open_lease("machine.lock")?;
-        let network = self.open_lease("network.lock")?;
-        let _ = network.unlock();
-        let _ = machine.unlock();
+    fn try_from(process_fs: &ProcessFs) -> io::Result<Self> {
+        let machine = Lease::try_from((process_fs.0.as_path(), "machine.lock"))?;
+        let network = Lease::try_from((process_fs.0.as_path(), "network.lock"))?;
+        drop(network);
+        drop(machine);
         Ok(())
     }
-
-    pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
-        Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
-    }
 }
 
-pub(crate) struct LocalCommand(Command);
+pub(crate) struct RegularFile(pub(crate) PathBuf);
 
-impl LocalCommand {
-    pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
-        Self(Command::new(program)).0
-    }
-}
-
-pub(crate) struct RegularFile(PathBuf);
-
-impl RegularFile {
-    pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
+impl<P: Into<PathBuf>> From<P> for RegularFile {
+    fn from(path: P) -> Self {
         Self(path.into())
     }
+}
 
-    pub(crate) fn open_append(&self) -> io::Result<File> {
+impl TryFrom<&RegularFile> for File {
+    type Error = io::Error;
+
+    fn try_from(regular: &RegularFile) -> io::Result<Self> {
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.0)?;
+            .open(&regular.0)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -148,12 +125,16 @@ impl RegularFile {
         }
         Ok(file)
     }
+}
 
-    pub(crate) fn open_optional(&self) -> io::Result<Option<File>> {
+impl TryFrom<&RegularFile> for Option<File> {
+    type Error = io::Error;
+
+    fn try_from(regular: &RegularFile) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        match options.open(&self.0) {
+        match options.open(&regular.0) {
             Ok(file) => {
                 if !file.metadata()?.file_type().is_file() {
                     return Err(io::Error::new(
@@ -167,9 +148,13 @@ impl RegularFile {
             Err(error) => Err(error),
         }
     }
+}
 
-    pub(crate) fn dev_ino(&self) -> io::Result<Option<(u64, u64)>> {
-        match fs::symlink_metadata(&self.0) {
+impl TryFrom<&RegularFile> for Option<(u64, u64)> {
+    type Error = io::Error;
+
+    fn try_from(regular: &RegularFile) -> io::Result<Self> {
+        match fs::symlink_metadata(&regular.0) {
             Ok(meta) if !meta.file_type().is_file() => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "VM stop marker must be a regular file",
@@ -178,5 +163,33 @@ impl RegularFile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
         }
+    }
+}
+
+pub(crate) struct LocalCommand(pub(crate) PathBuf);
+
+impl From<LocalCommand> for Command {
+    fn from(command: LocalCommand) -> Self {
+        Self::new(command.0)
+    }
+}
+
+pub(crate) struct EngineLockHeld(pub(crate) bool);
+
+impl From<&Path> for EngineLockHeld {
+    fn from(path: &Path) -> Self {
+        let held = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()
+            .is_some_and(|file| {
+                file.metadata().is_ok_and(|meta| meta.file_type().is_file())
+                    && matches!(
+                        FileLock::try_lock_shared(&file),
+                        Err(TryLockError::WouldBlock)
+                    )
+            });
+        Self(held)
     }
 }

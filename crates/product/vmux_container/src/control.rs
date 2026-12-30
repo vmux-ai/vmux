@@ -2,6 +2,7 @@ use std::env;
 use std::io;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 use bevy_app::{App, AppExit, Last, Plugin, Update};
 use bevy_ecs::name::Name;
@@ -12,7 +13,7 @@ use vmux_ecs::{
     JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
 };
 use vmux_transport::{Restarting, ShutdownSet};
-use vmux_vm::{EngineClient, Owner, Settings, Status};
+use vmux_vm::{OwnedShutdown, Owner, Settings, Status};
 
 use self::containers::ContainerOperationsPlugin;
 use self::engine::EngineControlPlugin;
@@ -71,7 +72,7 @@ struct Lifetime {
 impl Default for Lifetime {
     fn default() -> Self {
         Self {
-            owner: Owner::new(vmux_profile::Paths::current().profile()),
+            owner: Owner::from(vmux_profile::Paths::current().profile()),
         }
     }
 }
@@ -86,9 +87,9 @@ fn shutdown(
     if restarting.is_some() {
         return;
     }
-    lifetime.owner.cancel();
+    lifetime.owner.cancelled.store(true, Ordering::Release);
     for settings in &configured {
-        if let Err(error) = EngineClient::new(settings.clone()).stop_owned(&lifetime.owner) {
+        if let Err(error) = OwnedShutdown::try_from((settings, &lifetime.owner)) {
             tracing::error!(%error, "application-owned VM shutdown failed");
         }
     }
@@ -220,10 +221,9 @@ impl TryFrom<(&Start, &Path, &Owner)> for Started {
     type Error = io::Error;
 
     fn try_from((request, helper, owner): (&Start, &Path, &Owner)) -> io::Result<Self> {
-        let client = EngineClient::new(request.target.settings.clone());
         let status = match request.ownership {
-            Ownership::Independent => client.start(helper)?,
-            Ownership::Application => client.start_owned(helper, owner)?,
+            Ownership::Independent => Status::try_from((&request.target.settings, helper))?,
+            Ownership::Application => Status::try_from((&request.target.settings, helper, owner))?,
         };
         Ok(Self(status))
     }
@@ -260,7 +260,7 @@ where
             if mutation.stopping && busy.starting {
                 let active_operation = busy.operation;
                 if let Some(owner) = world.get::<RequestOwner>(active_operation) {
-                    owner.0.cancel();
+                    owner.0.cancelled.store(true, Ordering::Release);
                 }
             } else {
                 world.trigger(Finished::<R> {
@@ -299,7 +299,7 @@ where
         let Ok(lifetime) = world.query::<&Lifetime>().single(world) else {
             return;
         };
-        let owner = lifetime.owner.operation();
+        let owner = Owner::from(&lifetime.owner);
         let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
         let task_owner = owner.clone();
         let task = IoTaskPool::get().spawn(async move {
@@ -396,21 +396,21 @@ mod tests {
     #[test]
     fn stop_supersedes_start_without_accepting_its_old_completion() {
         let directory = TempDir::new("vc").unwrap();
-        let mut settings = Settings::new(directory.join("engine"), directory.path());
-        vmux_vm::SettingsIo::validate(&mut settings).unwrap();
+        let mut settings = Settings::from((directory.join("engine"), directory.path()));
+        vmux_vm::SettingsIo::try_from(&mut settings).unwrap();
         let lease = fs::File::create(settings.directory.join("start.lock")).unwrap();
         lease.lock().unwrap();
         let mut app = App::new();
         app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin));
         let target = app.world_mut().spawn_empty().id();
-        let owner = app
-            .world_mut()
-            .query::<&Lifetime>()
-            .single(app.world())
-            .unwrap()
-            .owner
-            .operation();
-        let status = EngineClient::new(settings.clone()).status();
+        let owner = Owner::from(
+            &app.world_mut()
+                .query::<&Lifetime>()
+                .single(app.world())
+                .unwrap()
+                .owner,
+        );
+        let status = Status::from(&settings);
         let old = app
             .world_mut()
             .spawn((
@@ -446,9 +446,7 @@ mod tests {
         app.world_mut().flush();
         let replacement = app.world().get::<Busy>(target).unwrap().operation;
         assert_ne!(replacement, old);
-        let error = EngineClient::new(settings)
-            .start_owned(Path::new("unused"), &owner)
-            .unwrap_err();
+        let error = Status::try_from((&settings, Path::new("unused"), &owner)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
         Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
@@ -470,10 +468,10 @@ mod tests {
     #[test]
     fn application_cancellation_cannot_cancel_an_independent_cli_start() {
         let directory = TempDir::new("vc").unwrap();
-        let mut settings = Settings::new(directory.join("engine"), directory.path());
+        let mut settings = Settings::from((directory.join("engine"), directory.path()));
         settings.cpus = 0;
-        let owner = Owner::new(directory.join("profile"));
-        owner.cancel();
+        let owner = Owner::from(directory.join("profile"));
+        owner.cancelled.store(true, Ordering::Release);
         let application = Started::try_from((
             &Start {
                 entity: Entity::PLACEHOLDER,
@@ -522,8 +520,8 @@ mod tests {
         for restarting in [false, true] {
             let temp = TempDir::new("vc").unwrap();
             let profile = temp.create_dir("profile").unwrap().canonicalize().unwrap();
-            let mut settings = Settings::new(temp.join("engine"), temp.path());
-            vmux_vm::SettingsIo::validate(&mut settings).unwrap();
+            let mut settings = Settings::from((temp.join("engine"), temp.path()));
+            vmux_vm::SettingsIo::try_from(&mut settings).unwrap();
             let lease = fs::File::create(settings.directory.join("engine.lock")).unwrap();
             lease.lock().unwrap();
             fs::write(
@@ -573,7 +571,7 @@ mod tests {
             app.world_mut().spawn((
                 Name::new("Container lifetime"),
                 Lifetime {
-                    owner: Owner::new(profile),
+                    owner: Owner::from(profile),
                 },
             ));
             app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin))

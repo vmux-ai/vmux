@@ -24,12 +24,18 @@ use crate::page::Page;
 #[cfg(native_webview)]
 use crate::platform::PlatformDocumentUrl;
 #[cfg(native_webview)]
-use crate::webview::dom::{Dom, FrameResponse};
+use crate::webview::dom::{
+    CancelledReads, Dom, DomDelivered, DomInstanceUpdated, DomInteractionEpoch, DomRemounted,
+    FrameResponse,
+};
 #[cfg(native_webview)]
 use crate::webview::embed::LifecycleUpdate;
 
 #[cfg(native_webview)]
-pub use crate::platform::PlatformWebView;
+pub use crate::platform::{
+    PlatformWebView, WebViewAppearance, WebViewCornerRadius, WebViewFocus, WebViewFocusRing,
+    WebViewOpacity, WebViewPresentationSettled, WebViewReload, WebViewSiblingOrder,
+};
 #[cfg(feature = "webview")]
 pub use automation::{
     ConsoleBuffer, ConsoleEntry, ConsoleRecorded, DispatchedEvals, DispatchedSnapshots,
@@ -41,7 +47,7 @@ pub use automation::{
     SnapshotDispatch, WebviewAutomationPlugin,
 };
 #[cfg(native_webview)]
-pub use builder::WryWebViewBuilder;
+pub use builder::{BuiltWebView, WryWebViewBuilder};
 #[cfg(feature = "webview")]
 pub use cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl, SensitiveUrl};
 #[cfg(feature = "webview")]
@@ -54,7 +60,7 @@ pub use drag::{
     ClippedDragRegion, DragPointQuery, DragRegionHit, PublishedWindowDragRegions, WindowDragRegion,
 };
 #[cfg(native_webview)]
-pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
+pub use embed::{AssetReply, AssetResponse, Assets, Embedding, LifecycleSink, Outbox};
 #[cfg(native_webview)]
 pub(crate) use frame::InitialFrame;
 #[cfg(feature = "webview")]
@@ -219,8 +225,8 @@ pub struct PageInteractiveState {
 }
 
 #[cfg(native_webview)]
-impl PageInteractiveState {
-    pub fn new(interactive: bool, ipc_epoch: u64) -> Self {
+impl From<(bool, u64)> for PageInteractiveState {
+    fn from((interactive, ipc_epoch): (bool, u64)) -> Self {
         Self {
             blocked: !interactive,
             ipc_epoch,
@@ -228,16 +234,19 @@ impl PageInteractiveState {
             sync_attempted: false,
         }
     }
+}
 
-    pub fn with_interactive(mut self, interactive: bool) -> Self {
+#[cfg(native_webview)]
+impl From<(PageInteractiveState, bool)> for PageInteractiveState {
+    fn from((mut state, interactive): (PageInteractiveState, bool)) -> Self {
         let blocked = !interactive;
-        if self.blocked != blocked {
-            self.blocked = blocked;
-            self.ipc_epoch = self.ipc_epoch.wrapping_add(1).max(1);
+        if state.blocked != blocked {
+            state.blocked = blocked;
+            state.ipc_epoch = state.ipc_epoch.wrapping_add(1).max(1);
         }
-        self.sync_pending = true;
-        self.sync_attempted = false;
-        self
+        state.sync_pending = true;
+        state.sync_attempted = false;
+        state
     }
 }
 
@@ -285,63 +294,100 @@ pub struct WryWebView {
 }
 
 #[cfg(native_webview)]
-impl WryWebView {
-    pub fn navigate(
-        &self,
-        route: &mut PageRouteState,
-        page: &'static Page,
-        url: &str,
-        instance: crate::Instance,
-    ) -> bool {
-        let previous = self.mirror.page.get();
+#[derive(Clone, Copy)]
+pub struct WebViewNavigation(pub bool);
+
+#[cfg(native_webview)]
+impl
+    From<(
+        &WryWebView,
+        &mut PageRouteState,
+        &'static Page,
+        &str,
+        crate::Instance,
+    )> for WebViewNavigation
+{
+    fn from(
+        (view, route, page, url, instance): (
+            &WryWebView,
+            &mut PageRouteState,
+            &'static Page,
+            &str,
+            crate::Instance,
+        ),
+    ) -> Self {
+        let previous = view.mirror.page.get();
         let document_changed = previous.document_url() != page.document_url();
         let remounted = !previous.preserves_dom_for(page);
         *route = PageRouteState::from(page);
-        self.mirror.page.set(page);
+        view.mirror.page.set(page);
         if remounted {
-            self.dom.remount(page.component, instance);
+            let _ = DomRemounted::from((&view.dom, page.component, instance));
         } else {
-            self.dom.update_instance(instance);
+            let _ = DomInstanceUpdated::from((&view.dom, instance));
         }
-        self.outbox.set_page(url);
+        if let Some(handler) = &view.outbox.on_page {
+            handler(url);
+        }
         if document_changed {
             let target = PlatformDocumentUrl::from(page.document_url()).0;
-            if let Err(error) = self.raw.load_url(&target) {
+            if let Err(error) = view.raw.load_url(&target) {
                 error!("vmux_page: navigation failed for {}: {error}", page.url);
             }
         }
-        remounted
+        Self(remounted)
     }
+}
 
-    pub fn navigation_revision(&self) -> u64 {
-        self.dom.navigation_revision.get()
+#[cfg(native_webview)]
+impl From<&WryWebView> for u64 {
+    fn from(view: &WryWebView) -> Self {
+        view.dom.navigation_revision.get()
     }
+}
 
-    pub fn flush_dom(&self) {
-        let _ = FrameResponse::from(&self.dom);
+#[cfg(native_webview)]
+#[derive(Clone, Copy)]
+pub struct WebViewDomFlush;
+
+#[cfg(native_webview)]
+impl From<&WryWebView> for WebViewDomFlush {
+    fn from(view: &WryWebView) -> Self {
+        let _ = FrameResponse::from(&view.dom);
+        Self
     }
+}
 
-    pub fn deliver(&self, id: &str, payload: &[u8]) -> bool {
-        self.dom.deliver(id, payload)
+#[cfg(native_webview)]
+#[derive(Clone, Copy)]
+pub struct WebViewEventDelivered(pub bool);
+
+#[cfg(native_webview)]
+impl From<(&WryWebView, &str, &[u8])> for WebViewEventDelivered {
+    fn from((view, id, payload): (&WryWebView, &str, &[u8])) -> Self {
+        Self(DomDelivered::from((&view.dom, id, payload)).0)
     }
+}
 
-    pub fn deliver_typed(&self, id: &str, value: &dyn Any) -> bool {
-        let _reactor = self.dom.reactor.enter();
-        let Ok(mut borrowed) = self.dom.host.typed_listeners.try_borrow_mut() else {
+#[cfg(native_webview)]
+impl From<(&WryWebView, &str, &dyn Any)> for WebViewEventDelivered {
+    fn from((view, id, value): (&WryWebView, &str, &dyn Any)) -> Self {
+        let _reactor = view.dom.reactor.enter();
+        let Ok(mut borrowed) = view.dom.host.typed_listeners.try_borrow_mut() else {
             warn!("vmux_page: a host emit arrived while the page was registering listeners");
-            return false;
+            return Self(false);
         };
         let Some(mut registered) = borrowed.remove(id) else {
-            return false;
+            return Self(false);
         };
         drop(borrowed);
         if registered.is_empty() {
-            return false;
+            return Self(false);
         }
         registered.retain_mut(|listener| listener(value));
-        self.dom.host.waker.wake_by_ref();
-        (self.dom.host.lifecycle.0)(LifecycleUpdate::HostEventDelivered);
-        if let Ok(mut borrowed) = self.dom.host.typed_listeners.try_borrow_mut() {
+        view.dom.host.waker.wake_by_ref();
+        (view.dom.host.lifecycle.0)(LifecycleUpdate::HostEventDelivered);
+        if let Ok(mut borrowed) = view.dom.host.typed_listeners.try_borrow_mut() {
             if let Some(mut added) = borrowed.remove(id) {
                 registered.append(&mut added);
             }
@@ -349,24 +395,32 @@ impl WryWebView {
                 borrowed.insert(id.to_string(), registered);
             }
         }
-        true
+        Self(true)
     }
+}
 
-    pub fn disable_interaction(&self) {
-        let previous_epoch = self.mirror.ipc_epoch.get();
-        if !self.mirror.blocked.replace(true) {
-            self.dom.cancel_pending_reads();
+#[cfg(native_webview)]
+#[derive(Clone, Copy)]
+pub struct WebViewInteractionDisabled;
+
+#[cfg(native_webview)]
+impl From<&WryWebView> for WebViewInteractionDisabled {
+    fn from(view: &WryWebView) -> Self {
+        let previous_epoch = view.mirror.ipc_epoch.get();
+        if !view.mirror.blocked.replace(true) {
+            let _ = CancelledReads::from(&view.dom);
             let epoch = previous_epoch.wrapping_add(1).max(1);
-            self.mirror.ipc_epoch.set(epoch);
-            self.dom.interaction_epoch_changed(previous_epoch);
+            view.mirror.ipc_epoch.set(epoch);
+            let _ = DomInteractionEpoch::from((&view.dom, previous_epoch));
         }
         let script = format!(
             "(()=>{{globalThis.__vmuxIpcEpoch={};const apply=()=>{{if(document.activeElement instanceof HTMLElement)document.activeElement.blur();if(document.body)document.body.inert=true;}};if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply,{{once:true}});}})();",
-            self.mirror.ipc_epoch.get()
+            view.mirror.ipc_epoch.get()
         );
-        if let Err(error) = self.raw.evaluate_script(&script) {
+        if let Err(error) = view.raw.evaluate_script(&script) {
             error!("vmux_page: script evaluation failed: {error}");
-            self.waker.wake_by_ref();
+            view.waker.wake_by_ref();
         }
+        Self
     }
 }

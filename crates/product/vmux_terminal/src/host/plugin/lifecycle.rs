@@ -11,6 +11,7 @@ use vmux_contract::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PrewarmPage;
 use vmux_ecs::{DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, PresentSet};
+use vmux_process::LoginShellEnvironment;
 use vmux_transport::{
     ServiceConnected, ServiceDetaching, ServiceMessageSet, ServicePersistent, ServiceRequest,
 };
@@ -57,7 +58,7 @@ fn prewarm(settings: Query<&TerminalSettings, Added<TerminalSettings>>, mut comm
     let Ok(settings) = settings.single() else {
         return;
     };
-    vmux_process::LoginShellEnvironment::prewarm(DefaultTerminalShell::from(settings).0);
+    let _ = LoginShellEnvironment::from(DefaultTerminalShell::from(settings).0);
     commands.spawn(PrewarmPage::renderer(TerminalPlugin::url(), "Terminal", 2));
 }
 
@@ -372,10 +373,10 @@ fn restart_pty(
         }
     };
     if agent_run {
-        vmux_process::LoginShellEnvironment::merge(
+        let _ = LoginShellEnvironment::from((
             &mut env,
-            &DefaultTerminalShell::from(settings).0,
-        );
+            DefaultTerminalShell::from(settings).0.as_str(),
+        ));
     }
 
     let (cols, rows) = grid.map(|g| (g.cols, g.rows)).unwrap_or((80, 24));

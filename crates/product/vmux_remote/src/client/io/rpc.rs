@@ -8,7 +8,7 @@ use rkyv::util::AlignedVec;
 use tokio::time;
 use vmux_api::protocol::{SharedFailure, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, CreatedChatReceipt, RemoteMediaEntry, SessionId};
-use vmux_transport::framing::{Frame, FrameStream};
+use vmux_transport::framing::{Frame, FrameBody, FrameStream};
 use vmux_transport::quic::MessageType;
 use vmux_ui::i18n::translate;
 
@@ -73,9 +73,9 @@ impl From<QuicRpc> for RpcRequestFn {
                         .accept(&mut recv)
                         .await
                         .map_err(|_| QuicError::from(&connection))?;
-                    let body = answer
-                        .body_of(MessageType::CONTROL_RESPONSE)
-                        .map_err(|_| QuicError::from(&connection))?;
+                    let FrameBody(body) =
+                        FrameBody::try_from((&answer, MessageType::CONTROL_RESPONSE))
+                            .map_err(|_| QuicError::from(&connection))?;
                     let mut aligned = AlignedVec::<16>::with_capacity(body.len());
                     aligned.extend_from_slice(body);
                     let response = rkyv::from_bytes::<SharedResponse, rancor::Error>(&aligned)
@@ -192,7 +192,7 @@ mod tests {
             base_url: "https://127.0.0.1:8787".to_string(),
             relay_token: "relay".to_string(),
             credential: Some(ClientCredential::Pairing("pair".to_string())),
-            client_id: DeviceId::new("phone-a"),
+            client_id: DeviceId::from("phone-a"),
             fingerprint: "deadbeef".to_string(),
             device: "mac-a".to_string(),
         })

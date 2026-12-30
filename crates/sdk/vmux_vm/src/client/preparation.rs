@@ -1,7 +1,7 @@
 use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -13,12 +13,12 @@ use crate::storage::fs::RegularFile;
 #[derive(Clone)]
 pub struct Owner {
     pub(super) scope: PathBuf,
-    cancelled: Arc<AtomicBool>,
+    pub cancelled: Arc<AtomicBool>,
     lifetime: Option<Arc<AtomicBool>>,
 }
 
-impl Owner {
-    pub fn new(scope: PathBuf) -> Self {
+impl From<PathBuf> for Owner {
+    fn from(scope: PathBuf) -> Self {
         let mut normalized = None;
         for ancestor in scope.ancestors() {
             if let Ok(resolved) = ancestor.canonicalize()
@@ -34,22 +34,30 @@ impl Owner {
             lifetime: None,
         }
     }
+}
 
-    pub fn operation(&self) -> Self {
+impl From<&Owner> for Owner {
+    fn from(parent: &Owner) -> Self {
         Self {
-            scope: self.scope.clone(),
+            scope: parent.scope.clone(),
             cancelled: Arc::new(AtomicBool::new(false)),
-            lifetime: Some(self.lifetime.as_ref().unwrap_or(&self.cancelled).clone()),
+            lifetime: Some(
+                parent
+                    .lifetime
+                    .as_ref()
+                    .unwrap_or(&parent.cancelled)
+                    .clone(),
+            ),
         }
     }
+}
 
-    pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
-    }
+impl TryFrom<&Owner> for () {
+    type Error = io::Error;
 
-    pub(crate) fn check(&self) -> io::Result<()> {
-        if self.cancelled.load(Ordering::Acquire)
-            || self
+    fn try_from(owner: &Owner) -> io::Result<Self> {
+        if owner.cancelled.load(Ordering::Acquire)
+            || owner
                 .lifetime
                 .as_ref()
                 .is_some_and(|token| token.load(Ordering::Acquire))
@@ -68,24 +76,32 @@ pub(crate) struct Preparation<'a> {
     stop: Option<(PathBuf, Option<File>)>,
 }
 
-impl<'a> Preparation<'a> {
-    pub(crate) fn new(owner: Option<&'a Owner>) -> Self {
+impl<'a> From<Option<&'a Owner>> for Preparation<'a> {
+    fn from(owner: Option<&'a Owner>) -> Self {
         Self { owner, stop: None }
     }
+}
 
-    pub(super) fn watch(mut self, directory: &Path) -> io::Result<Self> {
+impl<'a> TryFrom<(Preparation<'a>, &Path)> for Preparation<'a> {
+    type Error = io::Error;
+
+    fn try_from((mut preparation, directory): (Preparation<'a>, &Path)) -> io::Result<Self> {
         let path = directory.join("stop.request");
-        let previous = RegularFile::new(&path).open_optional()?;
-        self.stop = Some((path, previous));
-        Ok(self)
+        let previous = Option::<File>::try_from(&RegularFile::from(&path))?;
+        preparation.stop = Some((path, previous));
+        Ok(preparation)
     }
+}
 
-    pub(crate) fn check(&self) -> io::Result<()> {
-        if let Some(owner) = self.owner {
-            owner.check()?;
+impl TryFrom<&Preparation<'_>> for () {
+    type Error = io::Error;
+
+    fn try_from(preparation: &Preparation<'_>) -> io::Result<Self> {
+        if let Some(owner) = preparation.owner {
+            <()>::try_from(owner)?;
         }
-        if let Some((path, previous)) = &self.stop {
-            let current = RegularFile::new(path).dev_ino()?;
+        if let Some((path, previous)) = &preparation.stop {
+            let current = Option::<(u64, u64)>::try_from(&RegularFile::from(path))?;
             let previous = previous
                 .as_ref()
                 .map(|file| FileDevIno::try_from(file).map(|dev_ino| dev_ino.0))
@@ -99,8 +115,12 @@ impl<'a> Preparation<'a> {
         }
         Ok(())
     }
+}
 
-    pub(crate) fn run(&self, command: &mut Command) -> io::Result<ExitStatus> {
-        CancellableProcessExit::try_from((command, || self.check())).map(|exit| exit.0)
+impl TryFrom<(&Preparation<'_>, &mut Command)> for CancellableProcessExit {
+    type Error = io::Error;
+
+    fn try_from((preparation, command): (&Preparation<'_>, &mut Command)) -> io::Result<Self> {
+        Self::try_from((command, || <()>::try_from(preparation)))
     }
 }

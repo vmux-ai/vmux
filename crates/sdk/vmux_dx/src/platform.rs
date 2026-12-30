@@ -5,7 +5,7 @@ use std::path::Path;
 #[cfg(feature = "development")]
 use std::path::PathBuf;
 
-use vmux_job::process::ProcessGroup;
+use vmux_job::process::{ProcessAlive, ProcessGroup};
 
 use crate::Result;
 use crate::execution::Failure;
@@ -126,7 +126,7 @@ pub struct SignalAlive(pub bool);
 
 impl From<u32> for SignalAlive {
     fn from(pid: u32) -> Self {
-        Self(i32::try_from(pid).is_ok_and(ProcessGroup::alive))
+        Self(i32::try_from(pid).is_ok_and(|pid| ProcessAlive::from(pid).0))
     }
 }
 
@@ -134,7 +134,9 @@ pub struct SignalGroupTerminated(pub ());
 
 impl From<u32> for SignalGroupTerminated {
     fn from(pid: u32) -> Self {
-        ProcessGroup::kill_pid(pid);
+        if let Ok(group) = ProcessGroup::try_from(pid) {
+            let _ = <()>::try_from(&group);
+        }
         Self(())
     }
 }

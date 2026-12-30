@@ -8,8 +8,9 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::job::JobsPlugin;
 use vmux_app::quic::{
-    Bytes, LengthPrefixed, QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected,
-    QuicRuntime, QuicSendFrame, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet,
+    Bytes, LengthPrefixed, LengthPrefixedRead, LengthPrefixedWrite, QuicClientEndpoint,
+    QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicRuntime,
+    QuicSendFrame, QuicServer, QuicServerBound, QuicServerConfig, QuicServerPlugin, QuicServerSet,
     RateLimitPolicy, SelfSignedIdentity, Trust,
 };
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
@@ -78,8 +79,8 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
         .build()
         .unwrap();
     let identity =
-        SelfSignedIdentity::generate(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
-    let server_config = identity.server_config().unwrap();
+        SelfSignedIdentity::try_from(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
+    let server_config = QuicServerConfig::try_from(&identity).unwrap().0;
     let (addr_tx, addr_rx) = oneshot::channel();
 
     let mut app = App::new();
@@ -109,19 +110,46 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
     let client_identity = identity.clone();
     let client = runtime.spawn(async move {
         let addr = addr_rx.await.unwrap();
-        let endpoint = Trust::Desktop {
-            fingerprint: client_identity.fingerprint.clone(),
-        }
-        .endpoint(addr)
-        .unwrap();
+        let endpoint = QuicClientEndpoint::try_from((
+            &Trust::Desktop {
+                fingerprint: client_identity.fingerprint.clone(),
+            },
+            addr,
+        ))
+        .unwrap()
+        .0;
         let conn = endpoint.connect(addr, "localhost").unwrap().await.unwrap();
-        let codec = LengthPrefixed::new(1024 * 1024);
+        let codec = LengthPrefixed::from(1024 * 1024);
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
 
-        codec.write(&mut send, b"ping").await.unwrap();
-        let ping = codec.read(&mut recv).await.unwrap().unwrap();
-        codec.write(&mut send, b"stop").await.unwrap();
-        let stop = codec.read(&mut recv).await.unwrap().unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"ping",
+        }
+        .await
+        .unwrap();
+        let ping = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut send,
+            body: b"stop",
+        }
+        .await
+        .unwrap();
+        let stop = LengthPrefixedRead {
+            codec,
+            reader: &mut recv,
+        }
+        .await
+        .unwrap()
+        .unwrap();
 
         conn.close(0u32.into(), b"done");
         endpoint.wait_idle().await;

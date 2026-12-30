@@ -2,7 +2,8 @@ use std::iter;
 use std::thread;
 
 use super::*;
-use crate::viewport::Snapshot;
+use crate::emulator::{EmulatorMetrics, EmulatorResized};
+use crate::viewport::{MouseWheelBytes, Snapshot};
 
 #[test]
 fn mouse_wheel_in_mouse_mode_forwards_sgr() {
@@ -98,15 +99,16 @@ fn scroll_window_serves_document_row_window() {
     while patches.try_recv().is_ok() {}
 
     let entity = fixture.entity(id).unwrap();
-    let total = fixture
-        .app
-        .world_mut()
-        .get_mut::<ProcessEmulator>(entity)
-        .unwrap()
-        .0
-        .get()
-        .dimensions()
-        .2;
+    let total = EmulatorMetrics::from(
+        &*fixture
+            .app
+            .world_mut()
+            .get_mut::<ProcessEmulator>(entity)
+            .unwrap()
+            .0
+            .get(),
+    )
+    .total_rows;
     assert!(
         total >= 40,
         "expected scrollback to accumulate, got {total}"
@@ -117,14 +119,16 @@ fn scroll_window_serves_document_row_window() {
         .run(async move { runtime.scroll_window(id, 0, false).await })
         .unwrap();
 
-    let offset = fixture
-        .app
-        .world_mut()
-        .get_mut::<ProcessEmulator>(entity)
-        .unwrap()
-        .0
-        .get()
-        .display_offset();
+    let offset = EmulatorMetrics::from(
+        &*fixture
+            .app
+            .world_mut()
+            .get_mut::<ProcessEmulator>(entity)
+            .unwrap()
+            .0
+            .get(),
+    )
+    .display_offset;
     assert_eq!(offset, 0);
     assert!(
         captured.lock().unwrap().is_empty(),
@@ -234,7 +238,7 @@ fn create_process_returns_real_pid() {
 #[test]
 fn proxy_broadcasts_process_title_on_term_title_event() {
     let (tx, mut rx) = broadcast::channel::<ProcessUpdate>(8);
-    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn Write + Send>);
     let mut emu = TerminalEmulator::new(40, 4, writer, tx);
 
     emu.advance_term_only(b"\x1b]2;hello-osc\x07");
@@ -248,7 +252,7 @@ fn proxy_broadcasts_process_title_on_term_title_event() {
 #[test]
 fn proxy_broadcasts_bell_on_term_bell_event() {
     let (tx, mut rx) = broadcast::channel::<ProcessUpdate>(8);
-    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn Write + Send>);
     let mut emu = TerminalEmulator::new(40, 4, writer, tx);
 
     emu.advance_term_only(b"\x07");
@@ -576,17 +580,21 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
     }
 
     let (tx, _) = broadcast::channel(8);
-    let writer = PtyInputWriter::new(Box::new(io::sink()));
+    let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn Write + Send>);
     for (req_cols, req_rows, exp_cols, exp_rows) in [(0, 24, 1, 24), (80, 0, 80, 1), (0, 0, 1, 1)] {
         let mut emu = TerminalEmulator::new(req_cols, req_rows, writer.clone(), tx.clone());
-        let (cols, rows, _) = emu.dimensions();
-        assert_eq!((cols, rows), (usize::from(exp_cols), usize::from(exp_rows)));
-        let _ = emu.cursor_point();
+        let metrics = EmulatorMetrics::from(&emu);
+        assert_eq!(
+            (metrics.cols, metrics.rows),
+            (usize::from(exp_cols), usize::from(exp_rows))
+        );
+        let _ = metrics.cursor;
         let snap = Snapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
-        emu.resize(0, 0);
-        assert_eq!(emu.dimensions().0, 1);
-        assert_eq!(emu.dimensions().1, 1);
+        let _ = EmulatorResized::from((&mut emu, 0, 0));
+        let resized = EmulatorMetrics::from(&emu);
+        assert_eq!(resized.cols, 1);
+        assert_eq!(resized.rows, 1);
         let snap = Snapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (1, 1));
     }
@@ -671,11 +679,11 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
 #[test]
 fn sgr_mouse_wheel_bytes_saturates_max_coordinates() {
     assert_eq!(
-        crate::viewport::Mode::sgr_mouse_wheel_bytes(true, u16::MAX, u16::MAX, 0),
+        MouseWheelBytes::from((true, u16::MAX, u16::MAX, 0)).0,
         b"\x1b[<64;65535;65535M".to_vec()
     );
     assert_eq!(
-        crate::viewport::Mode::sgr_mouse_wheel_bytes(false, u16::MAX, 0, 0),
+        MouseWheelBytes::from((false, u16::MAX, 0, 0)).0,
         b"\x1b[<65;65535;1M".to_vec()
     );
 }

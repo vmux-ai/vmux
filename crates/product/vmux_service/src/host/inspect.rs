@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use tokio::sync::{mpsc, oneshot};
@@ -11,7 +13,9 @@ use vmux_inspect::{
     SnapshotsListed, TraceControlRequest, TraceControlResponse, TraceQueryRequest,
     TraceQueryResponse, WorldRequest, WorldResponse,
 };
-use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
+use vmux_transport::service::{
+    ServiceProtocolConnection, ServiceProtocolHandle, StatelessProtocol,
+};
 use vmux_transport::{Register, Wake};
 
 use super::server::Daemon;
@@ -81,10 +85,10 @@ struct InspectDriver {
 
 impl From<InspectDriver> for ServiceProtocolHandle {
     fn from(driver: InspectDriver) -> Self {
-        Self::new(move |local, outbound| {
+        Self(Arc::new(move |local, outbound| {
             let is_local = local.is_some();
             let driver = driver.clone();
-            ServiceProtocolConnection::stateless(move |message| {
+            ServiceProtocolConnection::from(StatelessProtocol(move |message| {
                 let driver = driver.clone();
                 let outbound = outbound.clone();
                 Box::pin(async move {
@@ -129,8 +133,8 @@ impl From<InspectDriver> for ServiceProtocolHandle {
                     }
                     Ok(())
                 })
-            })
-        })
+            }))
+        }))
     }
 }
 

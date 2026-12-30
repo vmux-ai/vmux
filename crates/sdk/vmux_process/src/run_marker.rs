@@ -13,29 +13,30 @@ pub struct RunMarkerScanner {
     parser: Parser,
 }
 
-impl RunMarkerScanner {
-    pub fn new() -> Self {
+impl Default for RunMarkerScanner {
+    fn default() -> Self {
         Self {
             parser: Parser::new(),
         }
     }
+}
 
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<RunMarker> {
+pub(crate) struct RunMarkers(pub(crate) Vec<RunMarker>);
+
+impl From<(&mut RunMarkerScanner, &[u8])> for RunMarkers {
+    fn from((scanner, bytes): (&mut RunMarkerScanner, &[u8])) -> Self {
         let mut collector = Collector::default();
-        self.parser.advance(&mut collector, bytes);
-        collector.markers
+        scanner.parser.advance(&mut collector, bytes);
+        Self(collector.markers)
     }
-    #[cfg(test)]
+}
+
+#[cfg(test)]
+impl RunMarkerScanner {
     fn esc(seq: &str) -> Vec<u8> {
         seq.replace("\\e", "\u{1b}")
             .replace("\\a", "\u{07}")
             .into_bytes()
-    }
-}
-
-impl Default for RunMarkerScanner {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -72,9 +73,13 @@ mod tests {
 
     #[test]
     fn extracts_token_and_exit() {
-        let mut s = RunMarkerScanner::new();
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc("\\e]6973;abc123;0\\a")),
+            RunMarkers::from((
+                &mut s,
+                RunMarkerScanner::esc("\\e]6973;abc123;0\\a").as_slice()
+            ))
+            .0,
             vec![RunMarker {
                 token: "abc123".to_string(),
                 exit: 0
@@ -84,9 +89,13 @@ mod tests {
 
     #[test]
     fn extracts_nonzero_exit() {
-        let mut s = RunMarkerScanner::new();
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc("\\e]6973;tok;130\\a")),
+            RunMarkers::from((
+                &mut s,
+                RunMarkerScanner::esc("\\e]6973;tok;130\\a").as_slice()
+            ))
+            .0,
             vec![RunMarker {
                 token: "tok".to_string(),
                 exit: 130
@@ -96,9 +105,13 @@ mod tests {
 
     #[test]
     fn accepts_st_terminator() {
-        let mut s = RunMarkerScanner::new();
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc("\\e]6973;tok;1\\e\\")),
+            RunMarkers::from((
+                &mut s,
+                RunMarkerScanner::esc("\\e]6973;tok;1\\e\\").as_slice()
+            ))
+            .0,
             vec![RunMarker {
                 token: "tok".to_string(),
                 exit: 1
@@ -108,10 +121,13 @@ mod tests {
 
     #[test]
     fn reassembles_sequence_split_across_feeds() {
-        let mut s = RunMarkerScanner::new();
-        assert_eq!(s.feed(&RunMarkerScanner::esc("\\e]6973;tok")), vec![]);
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc(";7\\a")),
+            RunMarkers::from((&mut s, RunMarkerScanner::esc("\\e]6973;tok").as_slice())).0,
+            vec![]
+        );
+        assert_eq!(
+            RunMarkers::from((&mut s, RunMarkerScanner::esc(";7\\a").as_slice())).0,
             vec![RunMarker {
                 token: "tok".to_string(),
                 exit: 7
@@ -121,33 +137,53 @@ mod tests {
 
     #[test]
     fn ignores_osc133_and_other_osc() {
-        let mut s = RunMarkerScanner::new();
-        assert_eq!(s.feed(&RunMarkerScanner::esc("\\e]133;D;0\\a")), vec![]);
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc("\\e]0;window title\\a")),
+            RunMarkers::from((&mut s, RunMarkerScanner::esc("\\e]133;D;0\\a").as_slice())).0,
+            vec![]
+        );
+        assert_eq!(
+            RunMarkers::from((
+                &mut s,
+                RunMarkerScanner::esc("\\e]0;window title\\a").as_slice()
+            ))
+            .0,
             vec![]
         );
     }
 
     #[test]
     fn ignores_plain_text() {
-        let mut s = RunMarkerScanner::new();
-        assert_eq!(s.feed(b"__VMUX_DONE_tok_0__\n"), vec![]);
+        let mut s = RunMarkerScanner::default();
+        assert_eq!(
+            RunMarkers::from((&mut s, b"__VMUX_DONE_tok_0__\n".as_slice())).0,
+            vec![]
+        );
     }
 
     #[test]
     fn drops_marker_with_missing_or_bad_exit() {
-        let mut s = RunMarkerScanner::new();
-        assert_eq!(s.feed(&RunMarkerScanner::esc("\\e]6973;tok\\a")), vec![]);
+        let mut s = RunMarkerScanner::default();
         assert_eq!(
-            s.feed(&RunMarkerScanner::esc("\\e]6973;tok;notanumber\\a")),
+            RunMarkers::from((&mut s, RunMarkerScanner::esc("\\e]6973;tok\\a").as_slice())).0,
+            vec![]
+        );
+        assert_eq!(
+            RunMarkers::from((
+                &mut s,
+                RunMarkerScanner::esc("\\e]6973;tok;notanumber\\a").as_slice()
+            ))
+            .0,
             vec![]
         );
     }
 
     #[test]
     fn drops_marker_with_empty_token() {
-        let mut s = RunMarkerScanner::new();
-        assert_eq!(s.feed(&RunMarkerScanner::esc("\\e]6973;;0\\a")), vec![]);
+        let mut s = RunMarkerScanner::default();
+        assert_eq!(
+            RunMarkers::from((&mut s, RunMarkerScanner::esc("\\e]6973;;0\\a").as_slice())).0,
+            vec![]
+        );
     }
 }

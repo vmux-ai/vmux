@@ -22,7 +22,10 @@ use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_flag::clock::ClockPlugin;
 use vmux_process::Service;
 use vmux_test::TempDir;
-use vmux_transport::service::{ServiceCodec, ServiceProtocolHandle};
+use vmux_transport::framing::LengthPrefixedWrite;
+use vmux_transport::service::{
+    ServiceClientWrite, ServiceCodec, ServiceMessageRead, ServiceProtocolHandle,
+};
 
 use super::*;
 use crate::platform::{
@@ -63,15 +66,20 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let client = tokio::spawn(async move {
             let stream = UnixStream::connect(path).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
-            ServiceCodec::default()
-                .write_client(&mut writer, &ClientMessage::Status)
-                .await
-                .unwrap();
-            let response = ServiceCodec::default()
-                .read_service(&mut reader)
-                .await
-                .unwrap()
-                .unwrap();
+            ServiceClientWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut writer,
+                message: &ClientMessage::Status,
+            }
+            .await
+            .unwrap();
+            let response = ServiceMessageRead {
+                codec: ServiceCodec::default(),
+                reader: &mut reader,
+            }
+            .await
+            .unwrap()
+            .unwrap();
             let _ = held.await;
             response
         });
@@ -83,9 +91,9 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
                 .query::<(&ClientPeer, Has<DesktopPeer>)>()
                 .single(world)
             {
-                assert_eq!(peer.0.uid(), EffectiveUid::from(()).0);
-                assert_eq!(peer.0.pid(), Some(process::id()));
-                assert_eq!(peer.0.verified_code(), trusted);
+                assert_eq!(peer.0.uid, EffectiveUid::from(()).0);
+                assert_eq!(peer.0.pid, Some(process::id()));
+                assert_eq!(peer.0.verified_code, trusted);
                 assert_eq!(admitted, trusted);
                 break;
             }
@@ -111,14 +119,19 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let shutdown = tokio::spawn(async move {
             let stream = UnixStream::connect(socket).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
-            ServiceCodec::default()
-                .write_client(&mut writer, &ClientMessage::Shutdown)
-                .await
-                .unwrap();
-            ServiceCodec::default()
-                .read_service(&mut reader)
-                .await
-                .unwrap()
+            ServiceClientWrite {
+                codec: ServiceCodec::default(),
+                writer: &mut writer,
+                message: &ClientMessage::Shutdown,
+            }
+            .await
+            .unwrap();
+            ServiceMessageRead {
+                codec: ServiceCodec::default(),
+                reader: &mut reader,
+            }
+            .await
+            .unwrap()
         });
         let until = Instant::now() + Duration::from_secs(5);
         loop {
@@ -199,7 +212,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let (connections, mut connection_inbox) = mpsc::unbounded_channel();
     let (shutdown, shutdown_inbox) = mpsc::channel(1);
     let (exit, mut exit_inbox) = mpsc::channel(1);
-    let process = ServiceProtocolHandle::from(Service::new(processes.clone()));
+    let process = ServiceProtocolHandle::from(Service::from(processes.clone()));
     let runtime = ConnectionRuntime {
         processes,
         protocols: vec![process],
@@ -243,10 +256,13 @@ async fn shutdown_message_breaks_run_server() {
     let stream = UnixStream::connect(&sock).await.unwrap();
     let (_r, mut w) = stream.into_split();
     let bytes = rkyv::to_bytes::<rancor::Error>(&ClientMessage::Shutdown).expect("serialize");
-    ServiceCodec::default()
-        .write_raw(&mut w, &bytes)
-        .await
-        .expect("write shutdown");
+    LengthPrefixedWrite {
+        codec: ServiceCodec::default().framing,
+        writer: &mut w,
+        body: &bytes,
+    }
+    .await
+    .expect("write shutdown");
 
     let res = time::timeout(Duration::from_secs(3), server).await;
     assert!(res.is_ok(), "run_server did not exit after Shutdown");
@@ -305,10 +321,13 @@ async fn client_disconnect_reaps_created_processes() {
         history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rancor::Error>(&create).expect("serialize");
-    ServiceCodec::default()
-        .write_raw(&mut w, &bytes)
-        .await
-        .expect("write create");
+    LengthPrefixedWrite {
+        codec: ServiceCodec::default().framing,
+        writer: &mut w,
+        body: &bytes,
+    }
+    .await
+    .expect("write create");
 
     let pid = await_child_pid(&pidfile)
         .await
@@ -368,10 +387,13 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rancor::Error>(&create).expect("serialize");
-    ServiceCodec::default()
-        .write_raw(&mut w, &bytes)
-        .await
-        .expect("write create");
+    LengthPrefixedWrite {
+        codec: ServiceCodec::default().framing,
+        writer: &mut w,
+        body: &bytes,
+    }
+    .await
+    .expect("write create");
 
     let pid = await_child_pid(&pidfile)
         .await
@@ -445,18 +467,26 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
             persistent: true,
             history_limit: None,
         };
-        ServiceCodec::default()
-            .write_client(&mut w, &create)
-            .await
-            .expect("write create");
-        let _ = ServiceCodec::default()
-            .read_service(&mut r)
-            .await
-            .expect("created");
-        ServiceCodec::default()
-            .write_client(&mut w, &ClientMessage::DetachProcess { process_id })
-            .await
-            .expect("write detach");
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut w,
+            message: &create,
+        }
+        .await
+        .expect("write create");
+        let _ = ServiceMessageRead {
+            codec: ServiceCodec::default(),
+            reader: &mut r,
+        }
+        .await
+        .expect("created");
+        ServiceClientWrite {
+            codec: ServiceCodec::default(),
+            writer: &mut w,
+            message: &ClientMessage::DetachProcess { process_id },
+        }
+        .await
+        .expect("write detach");
     }
 
     let pid = await_child_pid(&pidfile)
@@ -472,15 +502,20 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
 
     let stream = UnixStream::connect(&sock).await.unwrap();
     let (mut r, mut w) = stream.into_split();
-    ServiceCodec::default()
-        .write_client(&mut w, &ClientMessage::ListProcesses)
-        .await
-        .expect("write list");
-    let list = ServiceCodec::default()
-        .read_service(&mut r)
-        .await
-        .expect("read list")
-        .expect("list response");
+    ServiceClientWrite {
+        codec: ServiceCodec::default(),
+        writer: &mut w,
+        message: &ClientMessage::ListProcesses,
+    }
+    .await
+    .expect("write list");
+    let list = ServiceMessageRead {
+        codec: ServiceCodec::default(),
+        reader: &mut r,
+    }
+    .await
+    .expect("read list")
+    .expect("list response");
     match list {
         ServiceMessage::ProcessList { processes } => {
             assert!(
@@ -491,10 +526,13 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
         other => panic!("expected ProcessList, got {other:?}"),
     }
 
-    ServiceCodec::default()
-        .write_client(&mut w, &ClientMessage::KillProcess { process_id })
-        .await
-        .expect("write kill");
+    ServiceClientWrite {
+        codec: ServiceCodec::default(),
+        writer: &mut w,
+        message: &ClientMessage::KillProcess { process_id },
+    }
+    .await
+    .expect("write kill");
     let reaped = time::timeout(Duration::from_secs(5), async {
         while process_alive(pid, &identity) {
             time::sleep(Duration::from_millis(50)).await;

@@ -97,7 +97,7 @@ impl AcpTransport {
                 &self.shared.projection,
                 "acp spawn missing piped stdio".to_string(),
             );
-            let _ = child.group.kill();
+            let _ = <()>::try_from(&child.group);
             let _ = child.child.kill().await;
             return;
         };
@@ -137,7 +137,7 @@ impl AcpTransport {
         AcpTerminalController::new(self.shared.clone())
             .release_all()
             .await;
-        let _ = child.group.kill();
+        let _ = <()>::try_from(&child.group);
         let _ = child.child.kill().await;
     }
 }

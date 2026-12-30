@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use crate::docker::{Id, RunState};
-use crate::http::UnixHttp;
+use crate::http::{Response, UnixHttp};
 
 use super::{
     BatchSet, Cancellation, Completion, Effect, Entry, EntryView, Failure, Finished, Identifier,
@@ -51,7 +51,7 @@ fn inspect(
     let cancellation = cancellations.get(root.entity).ok();
     for (target, _) in &links.0 {
         if Instant::now() >= root.deadline.0
-            || cancellation.is_some_and(|cancellation| cancellation.0.check().is_err())
+            || cancellation.is_some_and(|cancellation| <()>::try_from(&cancellation.0).is_err())
         {
             return;
         }
@@ -175,7 +175,7 @@ fn apply(
         if parent.parent() != root.entity {
             continue;
         }
-        if cancellation.is_some_and(|cancellation| cancellation.0.check().is_err()) {
+        if cancellation.is_some_and(|cancellation| <()>::try_from(&cancellation.0).is_err()) {
             return;
         }
         if Instant::now() >= root.deadline.0 {
@@ -193,11 +193,12 @@ fn apply(
                 socket: root.endpoint.0.0.socket.clone(),
                 timeout: Duration::from_secs(30),
             };
-            let response = http.post(&format!("/containers/{}/start", valid_id.0), &[])?;
+            let path = format!("/containers/{}/start", valid_id.0);
+            let response = Response::try_from((&http, path.as_str(), [].as_slice()))?;
             if response.status == 304 {
                 return Ok(());
             }
-            response.require_success()?;
+            Vec::<u8>::try_from(response)?;
             Ok(())
         });
         if let Err(error) = start_result {

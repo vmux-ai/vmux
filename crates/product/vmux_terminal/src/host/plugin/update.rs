@@ -11,6 +11,7 @@ use vmux_contract::layout::{
 use vmux_contract::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaces, WorkspaceCwd};
 use vmux_contract::{GlobalStartupDir, event::TerminalUiState, notify::BellReceived};
 use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite, ui::UiIpcReady};
+use vmux_process::LoginShellEnvironment;
 use vmux_transport::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
@@ -218,10 +219,10 @@ fn send_create_requests(
     for (entity, process_id, launch, grid, agent_run) in pending_create.iter().take(create_budget) {
         let mut env = launch.env.clone();
         if agent_run {
-            vmux_process::LoginShellEnvironment::merge(
+            let _ = LoginShellEnvironment::from((
                 &mut env,
-                &DefaultTerminalShell::from(settings).0,
-            );
+                DefaultTerminalShell::from(settings).0.as_str(),
+            ));
         }
         env.push(("VMUX_PROCESS_ID".into(), process_id.to_string()));
         let history_limit = Some(settings.history_limit.min(MAX_HISTORY_LIMIT) as u32);
@@ -487,10 +488,10 @@ fn apply_service_errors(
             });
             let new_id = ProcessId::default();
             if agent_run {
-                vmux_process::LoginShellEnvironment::merge(
+                let _ = LoginShellEnvironment::from((
                     &mut launch.env,
-                    &DefaultTerminalShell::from(settings).0,
-                );
+                    DefaultTerminalShell::from(settings).0.as_str(),
+                ));
             }
             launch.env.retain(|(key, _)| key != "VMUX_PROCESS_ID");
             launch

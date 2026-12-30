@@ -7,6 +7,7 @@ use std::task::Waker;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use vmux_process::LoginShellEnvironment;
 use vmux_profile::Paths;
 
 use crate::framing::Frame;
@@ -282,7 +283,7 @@ impl
             env,
         })
         .0;
-        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let _ = LoginShellEnvironment::from(&mut command);
         let mut child = command
             .current_dir(root)
             .env("PATH", path)

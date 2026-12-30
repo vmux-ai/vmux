@@ -4,7 +4,10 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::runtime::Builder;
-use vmux_transport::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
+use vmux_transport::framing::{
+    Frame, FrameError, FrameStream, FrameStreamNext, LengthPrefixed, LengthPrefixedRead,
+    LengthPrefixedReadInto, LengthPrefixedWrite,
+};
 use vmux_transport::quic::{FRAME_VERSION, MessageType};
 
 struct InterruptingReader {
@@ -91,19 +94,39 @@ impl AsyncWrite for InterruptingWriter {
 fn length_prefixed_and_frame_stream_retry_eintr_across_headers_bodies_and_writes() {
     let runtime = Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
-        let codec = LengthPrefixed::new(1024);
+        let codec = LengthPrefixed::from(1024);
         let mut writer = InterruptingWriter::new();
-        codec.write(&mut writer, b"hello world").await.unwrap();
+        LengthPrefixedWrite {
+            codec,
+            writer: &mut writer,
+            body: b"hello world",
+        }
+        .await
+        .unwrap();
 
         let mut reader = InterruptingReader::new(writer.data.clone());
         assert_eq!(
-            codec.read(&mut reader).await.unwrap().as_deref(),
+            LengthPrefixedRead {
+                codec,
+                reader: &mut reader,
+            }
+            .await
+            .unwrap()
+            .as_deref(),
             Some(b"hello world".as_slice())
         );
 
         let mut reuse = Vec::new();
         let mut reader2 = InterruptingReader::new(writer.data);
-        assert!(codec.read_into(&mut reader2, &mut reuse).await.unwrap());
+        assert!(
+            LengthPrefixedReadInto {
+                codec,
+                reader: &mut reader2,
+                body: &mut reuse,
+            }
+            .await
+            .unwrap()
+        );
         assert_eq!(reuse, b"hello world");
 
         let stream = FrameStream::SETUP;
@@ -115,16 +138,34 @@ fn length_prefixed_and_frame_stream_retry_eintr_across_headers_bodies_and_writes
 
         let mut frame_reader = InterruptingReader::new(frame_writer.data);
         assert_eq!(stream.accept(&mut frame_reader).await.unwrap(), first);
-        assert_eq!(stream.next(&mut frame_reader).await.unwrap(), Some(second));
-        assert_eq!(stream.next(&mut frame_reader).await.unwrap(), None);
+        assert_eq!(
+            FrameStreamNext {
+                stream,
+                reader: &mut frame_reader,
+            }
+            .await
+            .unwrap(),
+            Some(second)
+        );
+        assert_eq!(
+            FrameStreamNext {
+                stream,
+                reader: &mut frame_reader,
+            }
+            .await
+            .unwrap(),
+            None
+        );
 
         let mut truncated_data = (64_u32 * 1024 * 1024).to_le_bytes().to_vec();
         truncated_data.extend_from_slice(b"short");
         let mut truncated = InterruptingReader::new(truncated_data);
-        let err = LengthPrefixed::new(64 * 1024 * 1024)
-            .read(&mut truncated)
-            .await
-            .unwrap_err();
+        let err = LengthPrefixedRead {
+            codec: LengthPrefixed::from(64 * 1024 * 1024),
+            reader: &mut truncated,
+        }
+        .await
+        .unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::UnexpectedEof);
 
         let mut bad_stream = InterruptingReader::new(vec![FRAME_VERSION, 7]);

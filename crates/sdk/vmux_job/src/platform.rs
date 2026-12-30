@@ -3,12 +3,12 @@ pub use crate::handle::{BoundedProcessOptions, ProcessError, Reaper};
 #[cfg(unix)]
 pub use unix::{
     BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
-    ProcessGroup,
+    ProcessAlive, ProcessGroup,
 };
 #[cfg(target_os = "windows")]
 pub use windows::{
     BoundedOutput, BoundedProcess, Descriptors, OwnedProcessGroup, OwnedProcessGroupIo,
-    ProcessGroup,
+    ProcessAlive, ProcessGroup,
 };
 
 #[cfg(not(any(unix, target_os = "windows")))]

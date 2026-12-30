@@ -18,16 +18,17 @@ impl CodeRequirement {
 
 #[derive(Clone, Copy, Debug)]
 pub struct LocalPeer {
-    uid: u32,
-    gid: Option<u32>,
-    pid: Option<u32>,
-    verified_code: bool,
+    pub uid: u32,
+    pub gid: Option<u32>,
+    pub pid: Option<u32>,
+    pub verified_code: bool,
 }
 
-impl LocalPeer {
-    pub fn inspect(
-        stream: &LocalStream,
-        requirement: Option<&CodeRequirement>,
+impl TryFrom<(&LocalStream, Option<&CodeRequirement>)> for LocalPeer {
+    type Error = io::Error;
+
+    fn try_from(
+        (stream, requirement): (&LocalStream, Option<&CodeRequirement>),
     ) -> io::Result<Self> {
         let credentials = LocalPeerCredentials::try_from(stream)?.0;
         let verified_code = match requirement {
@@ -42,18 +43,6 @@ impl LocalPeer {
             pid: credentials.pid,
             verified_code,
         })
-    }
-
-    pub fn uid(&self) -> u32 {
-        self.uid
-    }
-
-    pub fn pid(&self) -> Option<u32> {
-        self.pid
-    }
-
-    pub fn verified_code(&self) -> bool {
-        self.verified_code
     }
 }
 
@@ -116,14 +105,14 @@ mod tests {
     async fn kernel_peer_matches_its_live_signed_executable_and_refuses_a_foreign_requirement() {
         let (server, _client) = UnixStream::pair().unwrap();
         let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
-        let peer = LocalPeer::inspect(&server, Some(&expected)).unwrap();
-        assert_eq!(peer.uid(), unsafe { libc::geteuid() });
+        let peer = LocalPeer::try_from((&server, Some(&expected))).unwrap();
+        assert_eq!(peer.uid, unsafe { libc::geteuid() });
         assert_eq!(
             PeerCredentials::from(&peer).gid,
             Some(unsafe { libc::getegid() })
         );
-        assert_eq!(peer.pid(), Some(process::id()));
-        assert!(peer.verified_code());
+        assert_eq!(peer.pid, Some(process::id()));
+        assert!(peer.verified_code);
         let foreign_path = if cfg!(target_os = "macos") {
             "/bin/ls"
         } else {
@@ -131,11 +120,11 @@ mod tests {
         };
         let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
         assert!(
-            !LocalPeer::inspect(&server, Some(&foreign))
+            !LocalPeer::try_from((&server, Some(&foreign)))
                 .unwrap()
-                .verified_code()
+                .verified_code
         );
-        assert!(!LocalPeer::inspect(&server, None).unwrap().verified_code());
+        assert!(!LocalPeer::try_from((&server, None)).unwrap().verified_code);
     }
 
     #[cfg(target_os = "macos")]

@@ -95,13 +95,15 @@ where
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = OwnedProcessGroup::spawn(&mut process.command)
+        let mut child = OwnedProcessGroup::try_from(&mut process.command)
             .map_err(|error| format!("failed to run gh: {error}"))?;
-        let stdout = OwnedProcessGroupIo::child_mut(&mut child)
+        let stdout = child
+            .as_mut()
             .stdout
             .take()
             .ok_or_else(|| "failed to read gh output".to_string())?;
-        let stderr = OwnedProcessGroupIo::child_mut(&mut child)
+        let stderr = child
+            .as_mut()
             .stderr
             .take()
             .ok_or_else(|| "failed to read gh errors".to_string())?;
@@ -121,7 +123,7 @@ where
             });
             loop {
                 if canceled() {
-                    OwnedProcessGroupIo::kill_and_reap(&mut child);
+                    let _ = OwnedProcessGroupIo::from(&mut child);
                     return Err("GitHub authorization canceled".to_string());
                 }
                 let mut received = false;
@@ -136,9 +138,9 @@ where
                     }
                     lines.push(line);
                 }
-                match OwnedProcessGroupIo::child_mut(&mut child).try_wait() {
+                match child.as_mut().try_wait() {
                     Ok(Some(status)) => {
-                        OwnedProcessGroupIo::kill_and_reap(&mut child);
+                        let _ = OwnedProcessGroupIo::from(&mut child);
                         return Ok(status);
                     }
                     Ok(None) => {
@@ -148,7 +150,7 @@ where
                     }
                     Err(error) if error.kind() == ErrorKind::Interrupted => continue,
                     Err(error) => {
-                        OwnedProcessGroupIo::kill_and_reap(&mut child);
+                        let _ = OwnedProcessGroupIo::from(&mut child);
                         return Err(format!("failed to wait for gh: {error}"));
                     }
                 }

@@ -18,11 +18,11 @@ pub struct BoundedProcessOptions {
     pub kill_group_on_exit: bool,
 }
 
-impl BoundedProcessOptions {
-    pub fn new(timeout: Duration, max_output_bytes: usize) -> Self {
+impl Default for BoundedProcessOptions {
+    fn default() -> Self {
         Self {
-            timeout,
-            max_output_bytes,
+            timeout: Duration::from_secs(30),
+            max_output_bytes: 1024 * 1024,
             combined_limit: false,
             grace: Duration::from_millis(50),
             drain_timeout: Duration::from_millis(250),
@@ -31,35 +31,15 @@ impl BoundedProcessOptions {
             kill_group_on_exit: true,
         }
     }
+}
 
-    pub fn with_kill_group_on_exit(mut self, kill_group_on_exit: bool) -> Self {
-        self.kill_group_on_exit = kill_group_on_exit;
-        self
-    }
-
-    pub fn with_combined_limit(mut self, combined: bool) -> Self {
-        self.combined_limit = combined;
-        self
-    }
-
-    pub fn with_grace(mut self, grace: Duration) -> Self {
-        self.grace = grace;
-        self
-    }
-
-    pub fn with_drain_timeout(mut self, drain_timeout: Duration) -> Self {
-        self.drain_timeout = drain_timeout;
-        self
-    }
-
-    pub fn with_stdin(mut self, bytes: Vec<u8>) -> Self {
-        self.stdin = Some(bytes);
-        self
-    }
-
-    pub fn with_capture_stderr(mut self, capture_stderr: bool) -> Self {
-        self.capture_stderr = capture_stderr;
-        self
+impl From<(Duration, usize)> for BoundedProcessOptions {
+    fn from((timeout, max_output_bytes): (Duration, usize)) -> Self {
+        Self {
+            timeout,
+            max_output_bytes,
+            ..Self::default()
+        }
     }
 }
 

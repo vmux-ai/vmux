@@ -1,9 +1,11 @@
 use std::cmp::Ordering;
 
 use super::CopyModeState;
-use crate::emulator::{EmulatorRow, TerminalEmulator};
+use crate::emulator::{
+    EmulatorMetrics, EmulatorRow, EmulatorScrolled, FirstNonBlankCol, TerminalEmulator,
+};
 use crate::grid::TerminalModes;
-use crate::pty::PtyInputWriter;
+use crate::pty::{PtyBytesWritten, PtyInputWriter};
 use crate::viewport::ProcessViewport;
 
 pub(crate) struct CopyModeScrollOp<'a>(
@@ -19,12 +21,12 @@ impl From<CopyModeScrollOp<'_>> for i32 {
     fn from(
         CopyModeScrollOp((cols, rows), state, delta, emulator, pty_writer, viewport): CopyModeScrollOp<'_>,
     ) -> Self {
-        let mut actual = emulator.scroll_display(delta);
+        let mut actual = EmulatorScrolled::from((&mut *emulator, delta)).0;
         if actual == 0
             && let Some((bytes, scroll_rows)) =
-                Option::from(CopyModeAltScroll(emulator.mode(), delta, cols, rows))
+                Option::from(CopyModeAltScroll(emulator.modes, delta, cols, rows))
         {
-            pty_writer.write_bytes(&bytes);
+            let _ = PtyBytesWritten::from((pty_writer, bytes.as_slice()));
             actual = scroll_rows;
         }
         if actual != 0 {
@@ -132,7 +134,7 @@ impl From<CopyModeJumpOp<'_>> for (u16, u16) {
                 pty_writer,
                 viewport,
             ) => {
-                let current_offset = emulator.display_offset();
+                let current_offset = EmulatorMetrics::from(&*emulator).display_offset;
                 let max_row = i32::from(size.1.saturating_sub(1));
                 let rel = target_line + current_offset;
                 if rel >= 0 && rel <= max_row {
@@ -146,7 +148,8 @@ impl From<CopyModeJumpOp<'_>> for (u16, u16) {
                 }
                 (
                     col,
-                    (target_line + emulator.display_offset()).clamp(0, max_row) as u16,
+                    (target_line + EmulatorMetrics::from(&*emulator).display_offset)
+                        .clamp(0, max_row) as u16,
                 )
             }
             CopyModeJumpOp::JumpEdge(size, state, top, emulator, pty_writer, viewport) => {
@@ -155,7 +158,7 @@ impl From<CopyModeJumpOp<'_>> for (u16, u16) {
                     size, state, delta, emulator, pty_writer, viewport,
                 ));
                 let row = if top { 0 } else { size.1.saturating_sub(1) };
-                (emulator.first_non_blank_col(row), row)
+                (FirstNonBlankCol::from((&*emulator, row)).0, row)
             }
             CopyModeJumpOp::SwapEnds(size, state, emulator, pty_writer, viewport) => {
                 if state.visual.is_none() {
@@ -178,11 +181,11 @@ impl From<CopyModeJumpOp<'_>> for (u16, u16) {
                 state.cursor
             }
             CopyModeJumpOp::LastNonBlank(emulator, row) => {
-                let (_, screen_lines, _) = emulator.dimensions();
-                if (row as usize) >= screen_lines {
+                let metrics = EmulatorMetrics::from(emulator);
+                if (row as usize) >= metrics.rows {
                     return (0, row);
                 }
-                let line_idx = i32::from(row) - emulator.display_offset();
+                let line_idx = i32::from(row) - metrics.display_offset;
                 let col = EmulatorRow::from((emulator, line_idx))
                     .0
                     .and_then(|line| line.cells.iter().rposition(|cell| !cell.ch.is_whitespace()))
@@ -193,6 +196,7 @@ impl From<CopyModeJumpOp<'_>> for (u16, u16) {
     }
 }
 
+#[derive(Clone, Copy)]
 struct CopyModeAltScroll(TerminalModes, i32, u16, u16);
 
 impl From<CopyModeAltScroll> for Option<(Vec<u8>, i32)> {

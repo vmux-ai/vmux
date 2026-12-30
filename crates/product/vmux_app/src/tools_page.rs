@@ -87,10 +87,11 @@ mod tests {
             .query::<&PageRegistration>()
             .single(app.world())
             .unwrap();
-        let instance = app
-            .world()
-            .non_send::<PageCatalog>()
-            .instance(registration.id, app.world().entity(entity));
+        let instance = vmux_page::Instance::from((
+            app.world().non_send::<PageCatalog>(),
+            registration.id,
+            app.world().entity(entity),
+        ));
         let mut page = PageDom::mount(ReadyTools, instance);
         let rendered = page.rebuild();
         let intro = translate_with(

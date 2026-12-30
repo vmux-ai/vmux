@@ -1,6 +1,6 @@
 use vmux_api::TermSelectionRange;
 
-use super::{EmulatorRow, TerminalEmulator};
+use super::{EmulatorMetrics, EmulatorRow, TerminalEmulator};
 use crate::grid::CellFlags;
 
 #[derive(Clone, Copy)]
@@ -20,21 +20,27 @@ impl From<TermSelectionRange> for SignedSelection {
     }
 }
 
-impl SignedSelection {
-    pub(crate) fn extract(self, emulator: &TerminalEmulator) -> Option<String> {
-        let (num_cols, _, _) = emulator.dimensions();
-        let offset = emulator.display_offset();
-        let (sr, sc, er, ec) = if (self.start.1, self.start.0) <= (self.end.1, self.end.0) {
-            (self.start.1, self.start.0, self.end.1, self.end.0)
+pub(crate) struct ExtractedSelection<'a>(
+    pub(crate) SignedSelection,
+    pub(crate) &'a TerminalEmulator,
+);
+
+impl From<ExtractedSelection<'_>> for Option<String> {
+    fn from(ExtractedSelection(sel, emulator): ExtractedSelection<'_>) -> Self {
+        let metrics = EmulatorMetrics::from(emulator);
+        let num_cols = metrics.cols;
+        let offset = metrics.display_offset;
+        let (sr, sc, er, ec) = if (sel.start.1, sel.start.0) <= (sel.end.1, sel.end.0) {
+            (sel.start.1, sel.start.0, sel.end.1, sel.end.0)
         } else {
-            (self.end.1, self.end.0, self.start.1, self.start.0)
+            (sel.end.1, sel.end.0, sel.start.1, sel.start.0)
         };
         let max_col = num_cols.saturating_sub(1);
-        let (top_line, bottom_line) = emulator.grid_bounds();
-        let (block_lo, block_hi) = if self.is_block {
+        let (top_line, bottom_line) = (metrics.top_line, metrics.bottom_line);
+        let (block_lo, block_hi) = if sel.is_block {
             (
-                self.start.0.min(self.end.0) as usize,
-                self.start.0.max(self.end.0) as usize,
+                sel.start.0.min(sel.end.0) as usize,
+                sel.start.0.max(sel.end.0) as usize,
             )
         } else {
             (0, 0)
@@ -51,7 +57,7 @@ impl SignedSelection {
             let Some(line) = EmulatorRow::from((emulator, line_idx)).0 else {
                 continue;
             };
-            let (lo, hi) = if self.is_block {
+            let (lo, hi) = if sel.is_block {
                 (block_lo, block_hi)
             } else if sr == er {
                 (sc as usize, ec as usize)
@@ -102,11 +108,12 @@ impl From<CellSelection<'_>> for Option<TermSelectionRange> {
             CellSelection::Word(col, row, emulator) => {
                 let is_word =
                     |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.' | '/' | '-');
-                let (num_cols, screen_lines, _) = emulator.dimensions();
+                let metrics = EmulatorMetrics::from(emulator);
+                let (num_cols, screen_lines) = (metrics.cols, metrics.rows);
                 if (row as usize) >= screen_lines || (col as usize) >= num_cols {
                     return None;
                 }
-                let line_idx = i32::from(row) - emulator.display_offset();
+                let line_idx = i32::from(row) - metrics.display_offset;
                 let line = EmulatorRow::from((emulator, line_idx)).0?;
                 let (mut start, mut end) = (col as usize, col as usize);
                 if line.cells.get(start).is_some_and(|item| is_word(item.ch)) {
@@ -133,11 +140,11 @@ impl From<CellSelection<'_>> for Option<TermSelectionRange> {
                 })
             }
             CellSelection::Line(row, emulator) => {
-                let (_, screen_lines, _) = emulator.dimensions();
-                if (row as usize) >= screen_lines {
+                let metrics = EmulatorMetrics::from(emulator);
+                if (row as usize) >= metrics.rows {
                     return None;
                 }
-                let line_idx = i32::from(row) - emulator.display_offset();
+                let line_idx = i32::from(row) - metrics.display_offset;
                 let line = EmulatorRow::from((emulator, line_idx)).0?;
                 let end_col = line
                     .cells

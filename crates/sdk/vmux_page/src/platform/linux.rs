@@ -15,7 +15,7 @@ use super::RegularReadFlags;
 use super::unix::UnixRegularReadFlags;
 use super::{
     ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
-    PlatformDocumentUrl, WebViewRuntimeReady,
+    PlatformDocumentUrl, WebViewAppearance, WebViewReload, WebViewRuntimeReady,
 };
 use crate::webview::{Appearance, WryWebViewSet};
 
@@ -96,22 +96,27 @@ impl From<LinuxWebView<'_>> for Option<wry::Rect> {
     }
 }
 
-impl LinuxWebView<'_> {
-    pub fn reload_ignore_cache(&self) -> bool {
-        self.0
-            .reload()
-            .inspect_err(|e| error!("vmux_page: reload failed on Linux: {e}"))
-            .is_ok()
+impl From<LinuxWebView<'_>> for WebViewReload {
+    fn from(view: LinuxWebView<'_>) -> Self {
+        Self(
+            view.0
+                .reload()
+                .inspect_err(|e| error!("vmux_page: reload failed on Linux: {e}"))
+                .is_ok(),
+        )
     }
+}
 
-    pub fn set_appearance(&self, appearance: Appearance, transparent: bool) {
+impl From<(LinuxWebView<'_>, Appearance, bool)> for WebViewAppearance {
+    fn from((view, appearance, transparent): (LinuxWebView<'_>, Appearance, bool)) -> Self {
         let rgba = if transparent {
             (0, 0, 0, 0)
         } else {
             appearance.into()
         };
-        if let Err(error) = self.0.set_background_color(rgba) {
+        if let Err(error) = view.0.set_background_color(rgba) {
             error!("vmux_page: set_background_color failed on Linux: {error}");
         }
+        Self
     }
 }

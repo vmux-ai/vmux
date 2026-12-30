@@ -14,17 +14,21 @@ use crate::platform::{UnixHttpRequest, UnixHttpResponse};
 #[derive(Clone)]
 pub struct Client(pub(crate) UnixHttp);
 
-impl Client {
-    pub fn new(socket: &Path) -> Self {
-        Self(UnixHttp::new(socket))
+impl From<&Path> for Client {
+    fn from(socket: &Path) -> Self {
+        Self(UnixHttp::from(socket))
     }
+}
 
-    pub fn list(&self) -> io::Result<Vec<Container>> {
+impl TryFrom<&Client> for Vec<Container> {
+    type Error = io::Error;
+
+    fn try_from(client: &Client) -> io::Result<Self> {
         let mut retries = 0;
         loop {
-            match self.0.get("/containers/json?all=1") {
+            match Response::try_from((&client.0, "/containers/json?all=1")) {
                 Ok(response) => {
-                    return ContainerList::try_from(response.require_success()?.as_slice())
+                    return ContainerList::try_from(Vec::<u8>::try_from(response)?.as_slice())
                         .map(|list| list.0);
                 }
                 Err(error) => {
@@ -48,67 +52,93 @@ impl Client {
             }
         }
     }
+}
 
-    pub fn stop(&self, id: &str) -> io::Result<()> {
+pub struct ContainerStopped;
+
+impl TryFrom<(&Client, &str)> for ContainerStopped {
+    type Error = io::Error;
+
+    fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
         let id = Id::try_from(id)?;
         let http = UnixHttp {
-            socket: self.0.socket.clone(),
+            socket: client.0.socket.clone(),
             timeout: Duration::from_secs(30),
         };
-        let response = http.post(&format!("/containers/{}/stop?t=10", id.0), &[])?;
+        let path = format!("/containers/{}/stop?t=10", id.0);
+        let response = Response::try_from((&http, path.as_str(), [].as_slice()))?;
         if response.status == 304 {
-            return Ok(());
+            return Ok(Self);
         }
-        response.require_success()?;
-        Ok(())
+        Vec::<u8>::try_from(response)?;
+        Ok(Self)
     }
+}
 
-    pub fn restart(&self, id: &str) -> io::Result<()> {
+pub struct ContainerRestarted;
+
+impl TryFrom<(&Client, &str)> for ContainerRestarted {
+    type Error = io::Error;
+
+    fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
         let id = Id::try_from(id)?;
         let http = UnixHttp {
-            socket: self.0.socket.clone(),
+            socket: client.0.socket.clone(),
             timeout: Duration::from_secs(30),
         };
-        let response = http.post(&format!("/containers/{}/restart?t=10", id.0), &[])?;
-        response.require_success()?;
-        Ok(())
+        let path = format!("/containers/{}/restart?t=10", id.0);
+        let response = Response::try_from((&http, path.as_str(), [].as_slice()))?;
+        Vec::<u8>::try_from(response)?;
+        Ok(Self)
     }
+}
 
-    pub fn remove(&self, id: &str) -> io::Result<()> {
+pub struct ContainerRemoved;
+
+impl TryFrom<(&Client, &str)> for ContainerRemoved {
+    type Error = io::Error;
+
+    fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
         let id = Id::try_from(id)?;
         let path = format!("/containers/{}?force=false&v=false", id.0);
         let bytes = UnixHttpResponse::try_from(UnixHttpRequest {
-            socket: &self.0.socket,
+            socket: &client.0.socket,
             timeout: Duration::from_secs(30),
             method: "DELETE",
             path: &path,
             body: &[],
         })?
         .0;
-        Response::try_from(bytes)?.require_success()?;
-        Ok(())
+        Vec::<u8>::try_from(Response::try_from(bytes)?)?;
+        Ok(Self)
     }
+}
 
-    pub fn start_many_owned(&self, ids: &[String], owner: &crate::Owner) -> io::Result<()> {
-        crate::batch::Runtime::new(self.clone()).run(ids, Some(owner))
+impl TryFrom<(&Client, &[String], &crate::Owner)> for Client {
+    type Error = io::Error;
+
+    fn try_from((client, ids, owner): (&Client, &[String], &crate::Owner)) -> io::Result<Self> {
+        crate::batch::Runtime::try_from((client.clone(), ids, Some(owner)))?;
+        Ok(client.clone())
     }
+}
 
-    pub fn logs(&self, id: &str) -> io::Result<String> {
+impl TryFrom<(&Client, &str)> for Output {
+    type Error = io::Error;
+
+    fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
         let id = Id::try_from(id)?;
-        let inspection = self
-            .0
-            .get(&format!("/containers/{}/json", id.0))?
-            .require_success()?;
+        let inspect_path = format!("/containers/{}/json", id.0);
+        let inspection =
+            Vec::<u8>::try_from(Response::try_from((&client.0, inspect_path.as_str()))?)?;
         let inspection: Inspection =
             serde_json::from_slice(&inspection).map_err(io::Error::other)?;
-        let body = self
-            .0
-            .get(&format!(
-                "/containers/{}/logs?stdout=1&stderr=1&tail=200&timestamps=1",
-                id.0
-            ))?
-            .require_success()?;
-        Output::try_from((body.as_slice(), inspection.config.tty)).map(|output| output.0)
+        let logs_path = format!(
+            "/containers/{}/logs?stdout=1&stderr=1&tail=200&timestamps=1",
+            id.0
+        );
+        let body = Vec::<u8>::try_from(Response::try_from((&client.0, logs_path.as_str()))?)?;
+        Self::try_from((body.as_slice(), inspection.config.tty))
     }
 }
 
@@ -117,10 +147,8 @@ impl TryFrom<(&Client, &str)> for RunState {
 
     fn try_from((client, id): (&Client, &str)) -> io::Result<Self> {
         let id = Id::try_from(id)?;
-        let body = client
-            .0
-            .get(&format!("/containers/{}/json", id.0))?
-            .require_success()?;
+        let path = format!("/containers/{}/json", id.0);
+        let body = Vec::<u8>::try_from(Response::try_from((&client.0, path.as_str()))?)?;
         let observation: Readiness = serde_json::from_slice(&body).map_err(io::Error::other)?;
         Ok(observation.state)
     }
@@ -325,7 +353,7 @@ struct Configuration {
 }
 
 #[derive(Debug)]
-struct Output(String);
+pub struct Output(pub String);
 
 impl TryFrom<(&[u8], bool)> for Output {
     type Error = io::Error;

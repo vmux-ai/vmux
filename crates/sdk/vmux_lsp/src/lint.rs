@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use vmux_api::lsp::{DiagSeverity, FileDiagnostic};
+use vmux_process::LoginShellEnvironment;
 
 use crate::platform::{LinterCommand, LinterOutput, LinterRunSpec};
 use crate::registry::{LintFormat, LinterSpec};
@@ -160,7 +161,7 @@ impl LinterSpec {
 
     pub fn run(&self, path: &Path, program: &Path, path_env: &OsStr) -> Vec<FileDiagnostic> {
         let mut command = LinterCommand::from(program).0;
-        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let _ = LoginShellEnvironment::from(&mut command);
         command
             .args(&self.args)
             .arg("--")

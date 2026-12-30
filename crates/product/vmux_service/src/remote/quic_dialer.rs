@@ -1,5 +1,6 @@
 use std::future::{Future, IntoFuture};
 use std::io;
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
@@ -7,9 +8,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::time;
 use vmux_ecs::time::BackoffPolicy;
-use vmux_transport::framing::{FrameStream, RoundTripError};
-use vmux_transport::quic::endpoint::{QuicAddress, SelfSignedIdentity, Trust};
-use vmux_transport::quic::tunnel::TunnelSocket;
+use vmux_transport::framing::{FrameStream, FrameStreamRoundTrip, RoundTripError};
+use vmux_transport::quic::endpoint::{QuicAddress, QuicClientEndpoint, SelfSignedIdentity, Trust};
+use vmux_transport::quic::tunnel::{TunnelMtu, TunnelSocket};
 use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
 
@@ -163,7 +164,7 @@ impl<'a> IntoFuture for OpenRegistration<'a> {
             let registered = RegisteredDevice::try_from(self.device_id).map_err(|error| {
                 SessionEnd::Unregistered(format!("persist relay registration: {error}"))
             })?;
-            tracing::info!(device_id = %self.device_id.as_str(), relay = %relay.as_ref(), "remote quic: registered with the relay");
+            tracing::info!(device_id = %self.device_id.as_ref(), relay = %relay.as_ref(), "remote quic: registered with the relay");
             Ok(Registration {
                 control,
                 _registered: registered,
@@ -186,8 +187,8 @@ impl<'a> IntoFuture for ServeRegistration<'a> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let socket = TunnelSocket::new(self.registration.control.clone());
-            let Some(budget) = socket.usable_mtu() else {
+            let socket = TunnelSocket::from(self.registration.control.clone());
+            let Some(budget) = TunnelMtu::from(&socket).0 else {
                 return SessionEnd::from((
                     self.registration,
                     "the relay refused datagrams, so no packet can be tunnelled".to_string(),
@@ -201,7 +202,7 @@ impl<'a> IntoFuture for ServeRegistration<'a> {
                     ),
                 ));
             }
-            let inner = match InnerEndpoint::try_from((socket, self.identity)) {
+            let inner = match InnerEndpoint::try_from((socket.into(), self.identity)) {
                 Ok(inner) => inner,
                 Err(error) => return SessionEnd::from((self.registration, error)),
             };
@@ -238,31 +239,32 @@ impl<'a> IntoFuture for RelayRegistrationRequest<'a> {
                 role: PeerRole::Desktop,
                 token: self.token.to_string(),
             };
-            FrameStream::SETUP
-                .round_trip_json::<_, Accepted>(
-                    self.control,
-                    MessageType::RELAY_SETUP,
-                    &setup,
-                    MessageType::RELAY_ACCEPTED,
-                )
-                .await
-                .map_err(|error| match error {
-                    RoundTripError::OpenStream(error) => {
-                        SessionEnd::Unregistered(format!("relay stream: {error}"))
-                    }
-                    RoundTripError::Encode(error) => {
-                        SessionEnd::Unregistered(format!("encode setup: {error}"))
-                    }
-                    RoundTripError::FrameTooLarge { .. } | RoundTripError::Write(_) => {
-                        SessionEnd::Unregistered(format!("write setup: {error}"))
-                    }
-                    RoundTripError::Finish(error) => {
-                        SessionEnd::Unregistered(format!("finish: {error}"))
-                    }
-                    RoundTripError::Receive(error) => {
-                        SessionEnd::from((self.control, format!("read acceptance: {error:?}")))
-                    }
-                })?;
+            let _: Accepted = FrameStreamRoundTrip {
+                stream: FrameStream::SETUP,
+                connection: self.control,
+                request_type: MessageType::RELAY_SETUP,
+                request: &setup,
+                response_type: MessageType::RELAY_ACCEPTED,
+                response: PhantomData,
+            }
+            .await
+            .map_err(|error| match error {
+                RoundTripError::OpenStream(error) => {
+                    SessionEnd::Unregistered(format!("relay stream: {error}"))
+                }
+                RoundTripError::Encode(error) => {
+                    SessionEnd::Unregistered(format!("encode setup: {error}"))
+                }
+                RoundTripError::FrameTooLarge { .. } | RoundTripError::Write(_) => {
+                    SessionEnd::Unregistered(format!("write setup: {error}"))
+                }
+                RoundTripError::Finish(error) => {
+                    SessionEnd::Unregistered(format!("finish: {error}"))
+                }
+                RoundTripError::Receive(error) => {
+                    SessionEnd::from((self.control, format!("read acceptance: {error:?}")))
+                }
+            })?;
             Ok(())
         })
     }
@@ -301,13 +303,13 @@ impl TryFrom<&IdentityStore> for LoadedIdentity {
         ) && !certificate_pem.trim().is_empty()
             && !private_key_pem.trim().is_empty()
         {
-            let identity = SelfSignedIdentity::from_pem(certificate_pem, private_key_pem)
+            let identity = SelfSignedIdentity::try_from((certificate_pem, private_key_pem))
                 .map_err(io::Error::other)?;
             let _ = PersistedFingerprint::try_from((&store.0, identity.fingerprint.as_str()))?;
             return Ok(Self(identity));
         }
         let identity =
-            SelfSignedIdentity::generate(vec!["localhost".to_string(), "127.0.0.1".to_string()])
+            SelfSignedIdentity::try_from(vec!["localhost".to_string(), "127.0.0.1".to_string()])
                 .map_err(io::Error::other)?;
         let _ = RemoteFileWritten::try_from((
             cert_path.as_path(),
@@ -338,12 +340,17 @@ impl<'a> IntoFuture for RelayDialer<'a> {
                 .ok_or_else(|| SessionEnd::Unregistered("relay url has no host".to_string()))?;
             let server_name = raw_host.trim_matches(['[', ']']).to_string();
             let port = parsed.port().unwrap_or(443);
-            let address = QuicAddress::resolve_preferring_ipv4(&server_name, port)
-                .await
-                .map_err(|error| SessionEnd::Unregistered(error.to_string()))?;
-            let endpoint = Trust::Relay.endpoint(address).map_err(|error| {
-                SessionEnd::Unregistered(format!("relay client endpoint: {error}"))
-            })?;
+            let address = QuicAddress {
+                host: &server_name,
+                port,
+            }
+            .await
+            .map_err(|error| SessionEnd::Unregistered(error.to_string()))?;
+            let endpoint = QuicClientEndpoint::try_from((&Trust::Relay, address))
+                .map_err(|error| {
+                    SessionEnd::Unregistered(format!("relay client endpoint: {error}"))
+                })?
+                .0;
             let connecting = endpoint.connect(address, &server_name).map_err(|error| {
                 SessionEnd::Unregistered(format!(
                     "relay dial {} at {address}: {error}",
@@ -371,7 +378,7 @@ impl From<(&quinn::Connection, String)> for SessionEnd {
         if let Some(quinn::ConnectionError::ApplicationClosed(frame)) = control.close_reason()
             && u32::try_from(frame.error_code.into_inner())
                 .ok()
-                .and_then(CloseCode::from_u32)
+                .and_then(|value| CloseCode::try_from(value).ok())
                 == Some(CloseCode::Unentitled)
         {
             return Self::Unentitled;
@@ -442,7 +449,7 @@ impl TryFrom<&DeviceId> for RegisteredDevice {
 
     fn try_from(device_id: &DeviceId) -> io::Result<Self> {
         let path = RemotePaths::current().relay_registration();
-        let _ = PrivateFileWritten::try_from((path.as_path(), device_id.as_str().as_bytes()))?;
+        let _ = PrivateFileWritten::try_from((path.as_path(), device_id.as_ref().as_bytes()))?;
         Ok(Self { path })
     }
 }
@@ -460,6 +467,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     use tokio::sync::oneshot;
+    use vmux_transport::quic::endpoint::QuicServerEndpoint;
 
     use super::*;
 
@@ -569,10 +577,10 @@ mod tests {
 
     #[tokio::test]
     async fn registration_distinguishes_unentitled_close_from_retryable_refusals() {
-        let identity = SelfSignedIdentity::generate(vec!["localhost".into()]).expect("self-signed");
-        let server = identity
-            .listen((Ipv4Addr::LOCALHOST, 0).into())
-            .expect("listen");
+        let identity = SelfSignedIdentity::try_from(vec!["localhost".into()]).expect("self-signed");
+        let server = QuicServerEndpoint::try_from((&identity, (Ipv4Addr::LOCALHOST, 0).into()))
+            .expect("listen")
+            .0;
         let address = server.local_addr().expect("local addr");
         let fingerprint = identity.fingerprint.clone();
 
@@ -588,11 +596,12 @@ mod tests {
         };
 
         let server_task = accept_once(server.clone(), CloseCode::Unentitled);
-        let client = Trust::Desktop {
+        let trust = Trust::Desktop {
             fingerprint: fingerprint.clone(),
-        }
-        .endpoint(address)
-        .expect("client");
+        };
+        let client = QuicClientEndpoint::try_from((&trust, address))
+            .expect("client")
+            .0;
         let control = client
             .connect(address, "localhost")
             .expect("dial")
@@ -600,7 +609,7 @@ mod tests {
             .expect("connect");
         let ended = RelayRegistrationRequest {
             control: &control,
-            device_id: &DeviceId::new("desk-1"),
+            device_id: &DeviceId::from("desk-1"),
             token: "assertion",
         }
         .await
@@ -616,7 +625,7 @@ mod tests {
             .expect("connect");
         let ended = RelayRegistrationRequest {
             control: &control,
-            device_id: &DeviceId::new("desk-1"),
+            device_id: &DeviceId::from("desk-1"),
             token: "assertion",
         }
         .await

@@ -6,8 +6,9 @@ use crate::platform::CredentialRead;
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
 use vmux_contract::session::{AgentId, Preparation, PreparationPhase, SessionId};
-use vmux_job::worker::SpawnError;
+use vmux_job::worker::{Lane, SpawnError};
 use vmux_os::installer::store::PackageStore;
+use vmux_process::LoginShellEnvironment;
 use vmux_profile::ActiveProfileQuery;
 
 mod delivery;
@@ -184,8 +185,8 @@ fn environment(
             .unwrap_or(key.agents.as_path())
             .to_path_buf();
         let shell = key.shell.clone();
-        match workers.spawn_process(wake.clone(), move || {
-            let mut login_env = vmux_process::LoginShellEnvironment::get(&shell).to_vec();
+        match workers.try_spawn(Lane::Process, wake.clone(), move || {
+            let mut login_env = LoginShellEnvironment::from(shell.as_str()).entries.to_vec();
             if let Some(variable) = AgentKey(&agent_id).variable() {
                 match CredentialRead::try_from((application_data.as_path(), variable))
                     .map(|value| value.0)

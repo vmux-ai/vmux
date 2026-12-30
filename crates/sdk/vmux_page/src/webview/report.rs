@@ -128,14 +128,10 @@ impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
         for (source, body) in iter {
             let page = self.page.get();
             let normalized = NormalizedWebViewUrl::from((source, page.document_url())).0;
-            if !matches!(
-                Route::try_from((normalized.as_ref(), page)),
-                Ok(Route::Document)
-            ) {
+            let Ok(Route::Document) = Route::try_from((normalized.as_ref(), page)) else {
                 continue;
-            }
-            let epoch = self.ipc_epoch.get();
-            let revision = self.navigation_revision.get();
+            };
+            let (epoch, revision) = (self.ipc_epoch.get(), self.navigation_revision.get());
             let Ok(envelope) = PageReportEnvelope::try_from(body) else {
                 continue;
             };
@@ -143,17 +139,16 @@ impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
                 continue;
             }
             let report = PageReport::from(envelope.payload);
-            if self.blocked.get()
-                && !matches!(
-                    &report,
-                    PageReport::Console { .. }
-                        | PageReport::Measured { .. }
-                        | PageReport::Presented(_)
-                        | PageReport::Title(_)
-                        | PageReport::Favicon(_)
-                        | PageReport::Emitted(_)
-                )
-            {
+            let allowed_when_blocked = matches!(
+                &report,
+                PageReport::Console { .. }
+                    | PageReport::Measured { .. }
+                    | PageReport::Presented(_)
+                    | PageReport::Title(_)
+                    | PageReport::Favicon(_)
+                    | PageReport::Emitted(_)
+            );
+            if self.blocked.get() && !allowed_when_blocked {
                 continue;
             }
             match report {
@@ -178,20 +173,18 @@ impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
                         self.waker.wake_by_ref();
                     }
                 }
-                PageReport::Link(href) => {
-                    let name = page.url;
-                    warn!(
-                        "{name}: no link is followed from a page hosted here, {href} went nowhere"
-                    );
-                }
+                PageReport::Link(href) => warn!(
+                    "{}: no link is followed from a page hosted here, {href} went nowhere",
+                    page.url
+                ),
                 PageReport::Title(title) => {
-                    if page.reports_title {
-                        self.outbox.set_title(title);
+                    if let Some(f) = self.outbox.on_title.as_ref().filter(|_| page.reports_title) {
+                        f(title);
                     }
                 }
                 PageReport::Favicon(href) => {
-                    if page.favicon {
-                        self.outbox.set_favicon(href);
+                    if let Some(f) = self.outbox.on_favicon.as_ref().filter(|_| page.favicon) {
+                        f(href);
                     }
                 }
                 PageReport::Interaction => (self.lifecycle.0)(LifecycleUpdate::PageInteracted),
@@ -215,7 +208,7 @@ impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
                     if self.blocked.get() && id != vmux_api::PageReady::id() {
                         continue;
                     }
-                    if self.outbox.send(&id, &bytes, revision, epoch).is_err() {
+                    if (self.outbox.send)(&id, &bytes, revision, epoch).is_err() {
                         error!("vmux_page: the host outbox is closed");
                     }
                 }
@@ -246,19 +239,29 @@ mod tests {
         let for_send = recorded.clone();
         let for_title = recorded.clone();
         let for_favicon = recorded.clone();
-        let outbox = Outbox::new(move |id, _, _, _| {
-            for_send.events.borrow_mut().push(id.to_string());
-            Ok(())
-        })
-        .with_title(move |title| for_title.titles.borrow_mut().push(title.to_string()))
-        .with_favicon(move |url| for_favicon.favicons.borrow_mut().push(url.to_string()));
+        let outbox = Outbox {
+            send: Rc::new(move |id, _, _, _| {
+                for_send.events.borrow_mut().push(id.to_string());
+                Ok(())
+            }),
+            on_page: None,
+            on_title: Some(Rc::new(move |title| {
+                for_title.titles.borrow_mut().push(title.to_string());
+            })),
+            on_favicon: Some(Rc::new(move |url| {
+                for_favicon.favicons.borrow_mut().push(url.to_string());
+            })),
+            on_console: None,
+        };
         (outbox, recorded)
     }
 
     fn history_probe() -> (LifecycleSink, Rc<RefCell<Vec<LifecycleUpdate>>>) {
         let updates = Rc::new(RefCell::new(Vec::new()));
         let sink_updates = updates.clone();
-        let sink = LifecycleSink::new(move |update| sink_updates.borrow_mut().push(update));
+        let sink = LifecycleSink(Rc::new(move |update| {
+            sink_updates.borrow_mut().push(update);
+        }));
         (sink, updates)
     }
 
@@ -358,7 +361,7 @@ mod tests {
             navigation_revision: Rc::new(Cell::new(7)),
             ipc_epoch: Rc::new(Cell::new(3)),
             blocked: blocked.clone(),
-            reads: PendingReads::new(lifecycle.clone()),
+            reads: PendingReads::from(lifecycle.clone()),
             waker: Waker::noop().clone(),
             lifecycle,
         };
@@ -392,7 +395,7 @@ mod tests {
             navigation_revision: Rc::new(Cell::new(1)),
             ipc_epoch: Rc::new(Cell::new(1)),
             blocked: Rc::new(Cell::new(false)),
-            reads: PendingReads::new(lifecycle.clone()),
+            reads: PendingReads::from(lifecycle.clone()),
             waker: Waker::noop().clone(),
             lifecycle,
         };
@@ -409,7 +412,7 @@ mod tests {
         let (outbox, recorded) = recorded_outbox();
         let blocked = Rc::new(Cell::new(true));
         let lifecycle = LifecycleSink::default();
-        let reads = PendingReads::new(lifecycle.clone());
+        let reads = PendingReads::from(lifecycle.clone());
         let mut measurement = Measurement::from((&reads, true));
         let token = measurement.token;
         let message = PageMessage {
@@ -464,7 +467,7 @@ mod tests {
             navigation_revision: Rc::new(Cell::new(1)),
             ipc_epoch: Rc::new(Cell::new(2)),
             blocked: Rc::new(Cell::new(false)),
-            reads: PendingReads::new(lifecycle.clone()),
+            reads: PendingReads::from(lifecycle.clone()),
             waker: Waker::noop().clone(),
             lifecycle,
         };

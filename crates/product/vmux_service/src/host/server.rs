@@ -24,7 +24,9 @@ use crate::remote::server::ObservationSource;
 use crate::wake::ServiceWake;
 use connection::{Connection, ConnectionRuntime};
 use listener::Listener as ListenerDriver;
-use vmux_transport::service::{RemoteOperationHandle, ServiceProtocolHandle};
+use vmux_transport::service::{
+    BoundLocalProtocol, LocalConnection, RemoteOperationHandle, ServiceProtocolHandle,
+};
 use vmux_transport::service_peer::LocalPeer;
 
 mod connection;
@@ -112,7 +114,7 @@ fn prepare(
             Name::new("vmux service"),
             RuntimeHandle(processes.clone()),
             Operations(RemoteOperationHandle::from(client_operations)),
-            Protocols(vec![ServiceProtocolHandle::from(Service::new(processes))]),
+            Protocols(vec![ServiceProtocolHandle::from(Service::from(processes))]),
             Remote::default(),
             authorizations,
             process_runtime,
@@ -175,7 +177,7 @@ fn start_clients(
     let policy = policies.get(root).ok();
     while let Ok(stream) = inbox.0.try_recv() {
         let requirement = policy.and_then(|policy| policy.requirement.as_ref());
-        let peer = match LocalPeer::inspect(&stream, requirement) {
+        let peer = match LocalPeer::try_from((&stream, requirement)) {
             Ok(peer) => peer,
             Err(error) => {
                 tracing::warn!(%error, "local peer identity unavailable");
@@ -185,16 +187,15 @@ fn start_clients(
         let expected_uid = policy
             .map(|policy| policy.uid)
             .unwrap_or_else(|| EffectiveUid::from(()).0);
-        if peer.uid() != expected_uid {
+        if peer.uid != expected_uid {
             tracing::warn!(
-                peer_uid = peer.uid(),
+                peer_uid = peer.uid,
                 expected_uid,
                 "rejected local daemon connection from different UID"
             );
             continue;
         }
-        let admitted =
-            policy.is_some_and(|policy| peer.uid() == policy.uid && peer.verified_code());
+        let admitted = policy.is_some_and(|policy| peer.uid == policy.uid && peer.verified_code);
         let mut client = commands.spawn((
             Name::new("service client"),
             Client,
@@ -242,11 +243,14 @@ fn dispatch_clients(
         };
         let mut bound_protocols = Vec::with_capacity(protocols.0.len());
         for protocol in &protocols.0 {
-            bound_protocols.push(
-                protocol
-                    .clone()
-                    .bind_local(entity.to_bits(), peer.0, admitted),
-            );
+            bound_protocols.push(ServiceProtocolHandle::from(BoundLocalProtocol {
+                handle: protocol,
+                local: LocalConnection {
+                    client: entity.to_bits(),
+                    peer: peer.0,
+                    admitted,
+                },
+            }));
         }
         let client = ConnectionRuntime {
             processes: processes.0.clone(),

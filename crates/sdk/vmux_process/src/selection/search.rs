@@ -1,7 +1,7 @@
 use regex::Regex;
 use vmux_api::protocol::CopyModeKey;
 
-use crate::emulator::{EmulatorRow, TerminalEmulator};
+use crate::emulator::{EmulatorMetrics, EmulatorRow, TerminalEmulator};
 use crate::grid::CellFlags;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,7 +69,8 @@ impl From<CopyModeSearchRequest<'_>> for Option<CopyModeSearchOutcome> {
                 })
             }
             CopyModeKey::GotoLine(line_number) => {
-                let (top, bottom) = emulator.grid_bounds();
+                let metrics = EmulatorMetrics::from(emulator);
+                let (top, bottom) = (metrics.top_line, metrics.bottom_line);
                 let span = (bottom - top).max(0) as u32;
                 let offset = line_number.saturating_sub(1).min(span) as i32;
                 let target_line = (top + offset).clamp(top, bottom);
@@ -135,11 +136,12 @@ impl From<(&TerminalEmulator, &str, u16, u16, bool)> for GridSearch {
         else {
             return Self(None);
         };
-        let (top, bottom) = emulator.grid_bounds();
+        let metrics = EmulatorMetrics::from(emulator);
+        let (top, bottom) = (metrics.top_line, metrics.bottom_line);
         if top > bottom {
             return Self(None);
         }
-        let cur_line = (i32::from(cur_row) - emulator.display_offset()).clamp(top, bottom);
+        let cur_line = (i32::from(cur_row) - metrics.display_offset).clamp(top, bottom);
         if forward {
             if let Some(col) = LineMatches::from((emulator, &regex, cur_line))
                 .0
@@ -202,14 +204,16 @@ mod tests {
     use tokio::sync::broadcast;
     use vmux_api::protocol::CopyModeKey;
 
-    use super::super::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
+    use super::super::{
+        CopyModeKeyApply, CopyModeKeyOutcome, CopyModeState, ProcessCopyMode, ProcessSelection,
+    };
     use crate::emulator::TerminalEmulator;
     use crate::pty::PtyInputWriter;
     use crate::viewport::ProcessViewport;
 
     fn test_emulator(cols: u16, rows: u16, data: &[u8]) -> (TerminalEmulator, PtyInputWriter) {
         let (tx, _) = broadcast::channel(8);
-        let writer = PtyInputWriter::new(Box::new(io::sink()));
+        let writer = PtyInputWriter::from(Box::new(io::sink()) as Box<dyn io::Write + Send>);
         let mut emulator = TerminalEmulator::new(cols, rows, writer.clone(), tx);
         emulator.advance_term_only(data);
         (emulator, writer)
@@ -219,61 +223,66 @@ mod tests {
     fn search_forward_backward_next_prev_and_invalid_regex_fallback() {
         let (mut emu, writer) = test_emulator(30, 4, b"alpha [err] one\r\nbeta [err] two\r\ngamma");
         let mut cm = ProcessCopyMode {
-            state: Some(CopyModeState::enter(&emu, 30, 4)),
+            state: Some(CopyModeState::from((&emu, 30, 4))),
         };
         let mut sel = ProcessSelection::default();
         let mut vp = ProcessViewport::default();
         let apply = CopyModeKeyApply { cols: 30, rows: 4 };
         cm.state.as_mut().unwrap().cursor = (0, 0);
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::SearchForward("[err".into()),
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (6, 0));
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (5, 1));
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::SearchNext,
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (6, 0));
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::SearchPrev,
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (5, 1));
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::SearchBackward("alpha|gamma".into()),
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (0, 0));
     }
 
@@ -281,20 +290,21 @@ mod tests {
     fn goto_line_and_block_selection_copy_rectangular_region() {
         let (mut emu, writer) = test_emulator(20, 4, b"0123456789\r\nabcdefghij\r\nABCDEFGHIJ");
         let mut cm = ProcessCopyMode {
-            state: Some(CopyModeState::enter(&emu, 20, 4)),
+            state: Some(CopyModeState::from((&emu, 20, 4))),
         };
         let mut sel = ProcessSelection::default();
         let mut vp = ProcessViewport::default();
         let apply = CopyModeKeyApply { cols: 20, rows: 4 };
 
-        apply.apply_key(
+        let _ = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::GotoLine(1),
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert_eq!(cm.state.as_ref().unwrap().cursor, (0, 0));
 
         for key in [
@@ -306,18 +316,21 @@ mod tests {
             CopyModeKey::Right,
             CopyModeKey::Right,
         ] {
-            apply.apply_key(&mut cm, key, &mut emu, &writer, &mut sel, &mut vp);
+            let _ = CopyModeKeyOutcome::from((
+                apply, &mut cm, key, &mut emu, &writer, &mut sel, &mut vp,
+            ));
         }
         assert!(sel.0.unwrap().is_block);
 
-        let (exited, copied) = apply.apply_key(
+        let CopyModeKeyOutcome(exited, copied) = CopyModeKeyOutcome::from((
+            apply,
             &mut cm,
             CopyModeKey::Copy,
             &mut emu,
             &writer,
             &mut sel,
             &mut vp,
-        );
+        ));
         assert!(exited);
         assert_eq!(copied.as_deref(), Some("234\ncde\nCDE"));
     }

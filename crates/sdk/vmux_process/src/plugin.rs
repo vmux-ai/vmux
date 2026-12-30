@@ -11,6 +11,7 @@ use vmux_ecs::{AsyncRuntime, AsyncRuntimePlugin};
 
 use inspect::InspectPlugin;
 use interact::InteractPlugin;
+use selection::SelectionPlugin;
 
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
@@ -26,6 +27,7 @@ use crate::viewport::{ProcessTerminalMode, ProcessViewport, Update as ProcessUpd
 mod inspect;
 mod interact;
 mod poll;
+mod selection;
 #[cfg(test)]
 mod tests;
 
@@ -35,6 +37,7 @@ pub struct ProcessPlugin;
 enum ProcessStepSet {
     Create,
     Interact,
+    Select,
     Inspect,
     Finish,
 }
@@ -43,30 +46,36 @@ impl Plugin for ProcessPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| ProcessEnvConfig::from(CurrentProcessEnv));
-        app.add_plugins((AsyncRuntimePlugin::default(), InteractPlugin, InspectPlugin))
-            .configure_sets(
-                Update,
-                (
-                    ProcessStepSet::Create,
-                    ProcessStepSet::Interact,
-                    ProcessStepSet::Inspect,
-                    ProcessStepSet::Finish,
-                )
-                    .chain(),
+        app.add_plugins((
+            AsyncRuntimePlugin::default(),
+            InteractPlugin,
+            SelectionPlugin,
+            InspectPlugin,
+        ))
+        .configure_sets(
+            Update,
+            (
+                ProcessStepSet::Create,
+                ProcessStepSet::Interact,
+                ProcessStepSet::Select,
+                ProcessStepSet::Inspect,
+                ProcessStepSet::Finish,
             )
-            .add_systems(
-                Update,
-                (create, ApplyDeferred)
-                    .chain()
-                    .in_set(ProcessStepSet::Create),
-            )
-            .add_systems(
-                Update,
-                (remove, shutdown, ApplyDeferred, poll)
-                    .chain()
-                    .in_set(ProcessStepSet::Finish),
-            )
-            .add_systems(vmux_ecs::ShutdownComplete, finish_shutdown);
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            (create, ApplyDeferred)
+                .chain()
+                .in_set(ProcessStepSet::Create),
+        )
+        .add_systems(
+            Update,
+            (remove, shutdown, ApplyDeferred, poll)
+                .chain()
+                .in_set(ProcessStepSet::Finish),
+        )
+        .add_systems(vmux_ecs::ShutdownComplete, finish_shutdown);
     }
 }
 

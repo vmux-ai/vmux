@@ -318,7 +318,7 @@ mod host_tests {
 
         let page = app
             .world_mut()
-            .spawn(HostedPage::new(&HOSTED_CONTRACT_PAGE))
+            .spawn(HostedPage::from(&HOSTED_CONTRACT_PAGE))
             .id();
         app.update();
 

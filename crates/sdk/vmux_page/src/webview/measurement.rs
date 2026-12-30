@@ -26,8 +26,8 @@ pub(crate) enum Slot {
     Answered(Option<Measured>),
 }
 
-impl PendingReads {
-    pub(crate) fn new(lifecycle: LifecycleSink) -> Self {
+impl From<LifecycleSink> for PendingReads {
+    fn from(lifecycle: LifecycleSink) -> Self {
         Self {
             slots: Rc::default(),
             last_token: Rc::default(),
@@ -112,7 +112,7 @@ impl Drop for Measurement {
 
 impl Default for PendingReads {
     fn default() -> Self {
-        Self::new(LifecycleSink::default())
+        Self::from(LifecycleSink::default())
     }
 }
 
@@ -215,14 +215,14 @@ mod tests {
     fn poll_drops_slots_borrow_before_notifying_lifecycle_sink() {
         let holder: Rc<RefCell<Option<PendingReads>>> = Rc::new(RefCell::new(None));
         let holder_for_sink = holder.clone();
-        let sink = LifecycleSink::new(move |update| {
+        let sink = LifecycleSink(Rc::new(move |update| {
             if matches!(update, LifecycleUpdate::MeasurementFinished)
                 && let Some(reads) = holder_for_sink.borrow().as_ref()
             {
                 clear_reads(reads);
             }
-        });
-        let reads = PendingReads::new(sink);
+        }));
+        let reads = PendingReads::from(sink);
         *holder.borrow_mut() = Some(reads.clone());
 
         let mut measurement = Measurement::from((&reads, true));

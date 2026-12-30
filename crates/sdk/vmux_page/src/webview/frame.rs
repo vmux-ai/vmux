@@ -7,19 +7,13 @@ use crate::webview::dom_request::QueuedDomRequest;
 
 #[derive(Clone)]
 pub(crate) struct PageFrame {
-    requests: Vec<QueuedDomRequest>,
+    pub(crate) requests: Vec<QueuedDomRequest>,
     edits: Vec<u8>,
 }
 
 impl From<(Vec<QueuedDomRequest>, Vec<u8>)> for PageFrame {
     fn from((requests, edits): (Vec<QueuedDomRequest>, Vec<u8>)) -> Self {
         Self { requests, edits }
-    }
-}
-
-impl PageFrame {
-    pub(crate) fn requests(&self) -> &[QueuedDomRequest] {
-        &self.requests
     }
 }
 
