@@ -384,6 +384,9 @@ impl<'tcx> Ownership<'tcx> {
         if matches!(krate, "tokio_util" | "async_lock") {
             return true;
         }
+        if krate == "vmux_ecs" {
+            return Self::is_ecs_runtime_path(cx, function);
+        }
         if !matches!(krate, "std" | "tokio") {
             return false;
         }
@@ -790,7 +793,7 @@ impl<'tcx> Ownership<'tcx> {
             if cx.tcx.def_span(method).from_expansion()
                 || self.has_role(owner, "job")
                 || self.has_role(owner, "parameter")
-                || (cx.tcx.crate_name(owner.krate).as_str() == "vmux_task"
+                || (cx.tcx.crate_name(owner.krate).as_str() == "vmux_ecs"
                     && cx.tcx.item_name(owner).as_str() == "TokioRuntime")
             {
                 continue;
@@ -1347,6 +1350,7 @@ impl<'tcx> Ownership<'tcx> {
             let krate = cx.tcx.crate_name(owner.did().krate);
             let name = cx.tcx.item_name(owner.did());
             if Self::is_external_io_crate(krate.as_str())
+                || (krate.as_str() == "vmux_ecs" && Self::is_ecs_runtime_path(cx, owner.did()))
                 || krate.as_str() == "tokio" && Self::is_tokio_io_handle(name.as_str())
                 || krate.as_str() == "tokio_util" && name.as_str() == "CancellationToken"
                 || krate.as_str() == "std" && Self::is_std_io_handle(name.as_str())
@@ -1357,6 +1361,12 @@ impl<'tcx> Ownership<'tcx> {
         false
     }
 
+    fn is_ecs_runtime_path(cx: &LateContext<'tcx>, def_id: DefId) -> bool {
+        let path = cx.tcx.def_path(def_id).to_string_no_crate_verbose();
+        (path.starts_with("::channel::") && !path.starts_with("::channel::wire::"))
+            || path.starts_with("::runner::")
+    }
+
     fn is_external_io_crate(krate: &str) -> bool {
         Self::is_native_runtime_crate(krate) || Self::is_codec_or_utility_crate(krate)
     }
@@ -1365,12 +1375,10 @@ impl<'tcx> Ownership<'tcx> {
         [
             "crossbeam_channel",
             "async_channel",
-            "vmux_channel",
             "vmux_http",
             "vmux_os",
             "vmux_job",
             "vmux_transport",
-            "vmux_runner",
             "async_io",
             "async_lock",
             "socket2",
@@ -1648,6 +1656,7 @@ impl<'tcx> ValueGraph<'tcx> {
             let krate = cx.tcx.crate_name(trait_id.krate);
             let path = cx.tcx.def_path_str(trait_id);
             Ownership::is_external_io_crate(krate.as_str())
+                || (krate.as_str() == "vmux_ecs" && Ownership::is_ecs_runtime_path(cx, trait_id))
                 || path.starts_with("std::io::")
                 || path.starts_with("tokio::io::")
                 || path.starts_with("core::any::")
@@ -1787,6 +1796,7 @@ impl<'tcx> ValueGraph<'tcx> {
             return true;
         }
         if Ownership::is_external_io_crate(package.as_str())
+            || (package.as_str() == "vmux_ecs" && Ownership::is_ecs_runtime_path(cx, owner.did()))
             || package.as_str() == "tokio" && Ownership::is_tokio_io_handle(name.as_str())
             || package.as_str() == "tokio_util" && name.as_str() == "CancellationToken"
             || package.as_str() == "std" && Ownership::is_std_io_handle(name.as_str())

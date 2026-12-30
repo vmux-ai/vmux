@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use serde::de::DeserializeOwned;
-use vmux_task::{IoTask, TaskError, TaskWake};
+use vmux_ecs::{IoTask, TaskError, TaskWake};
 
 use crate::autosave::{Dirty, StorePath, StoreWriteResult};
 use crate::state::{Phase, State};

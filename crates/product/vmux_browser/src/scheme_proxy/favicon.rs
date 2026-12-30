@@ -6,8 +6,8 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
-use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
@@ -441,8 +441,8 @@ mod tests {
         app.add_plugins(FaviconProxyPlugin);
         app.world_mut().resource_mut::<FaviconProxyRuntime>().client = None;
         let sender = app.world().resource::<FaviconProxySender>().clone();
-        let (tx1, rx1) = vmux_channel::ChannelSender::bounded(1);
-        let (tx2, rx2) = vmux_channel::ChannelSender::bounded(1);
+        let (tx1, rx1) = ChannelSender::bounded(1);
+        let (tx2, rx2) = ChannelSender::bounded(1);
         let url = "vmux://favicon/host/dedup-test.example.invalid.png";
         assert!(FaviconProxyEnvelope::handle_cef(
             url,

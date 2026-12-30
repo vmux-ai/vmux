@@ -3,15 +3,15 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub use crate::channel::wire::UiEmitPayload;
+use crate::channel::wire::{
+    HostEvent, OwnedEmitPayload, PageIcon, UiEvent as UiEventContract, UiEventPermissions,
+};
 use bevy_ecs::prelude::{Bundle, Component, Entity, EntityEvent, Message, ReflectComponent};
 use bevy_reflect::Reflect;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-pub use vmux_channel::wire::UiEmitPayload;
-use vmux_channel::wire::{
-    HostEvent, OwnedEmitPayload, PageIcon, UiEvent as UiEventContract, UiEventPermissions,
-};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]

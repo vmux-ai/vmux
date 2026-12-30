@@ -30,7 +30,7 @@ impl Plugin for CommandPlugin {
             CommandRuntimePlugin,
             PipelinePlugin,
             DeadlinePlugin::<CommandSettleWake>::default(),
-            vmux_runner::WinitWakePlugin,
+            vmux_ecs::WinitWakePlugin,
         ))
         .add_plugins((
             AgentRequestRoutePlugin::<AgentInvokeCommand>::default(),

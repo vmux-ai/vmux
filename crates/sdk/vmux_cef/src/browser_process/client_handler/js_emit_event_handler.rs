@@ -4,7 +4,7 @@ use std::rc::Rc;
 use bevy_ecs::prelude::Entity;
 use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
 use serde::{Deserialize, Serialize};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use super::HandledClientMessage;
 use crate::embedded_page::{EmbeddedPageEnvConfig, ipc_allowed_browser_with};

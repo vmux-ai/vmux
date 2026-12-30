@@ -23,7 +23,7 @@ use super::surface_state::{
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,
 };
 use crate::present::PaneFrame;
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 use vmux_page::webview::mailbox::{
     PageConsoleSender, PageLifecycleReceiver, PageMetadataReceiver, PageMetadataSender,
 };

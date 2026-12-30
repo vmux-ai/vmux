@@ -25,7 +25,7 @@ enum BranchPhase {
 
 impl Plugin for BranchesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_runner::WinitWakePlugin)
+        app.add_plugins(vmux_ecs::WinitWakePlugin)
             .init_resource::<Runtime>()
             .add_plugins((
                 UiIpcEventPlugin::<(StartBranchesRequest,)>::default(),

@@ -1,10 +1,10 @@
 use std::fmt;
 use std::str::FromStr;
 
-#[cfg(feature = "bevy")]
 use bevy_ecs::component::Component;
 
 #[derive(
+    Component,
     Debug,
     Clone,
     Copy,
@@ -17,7 +17,6 @@ use bevy_ecs::component::Component;
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
-#[cfg_attr(feature = "bevy", derive(Component))]
 pub struct ProcessId(pub [u8; 16]);
 
 impl Default for ProcessId {

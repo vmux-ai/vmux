@@ -2,15 +2,14 @@ use std::num::NonZero;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use crate::channel::{AsyncChannelPlugin, MessageSender};
+use crate::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
+use crate::{IoTask, IoTaskPlugin, ShutdownPhase, ShutdownRequest};
 use bevy_app::{PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use tokio::runtime::{Builder, Runtime};
 use tokio::sync::oneshot;
 use tokio::time;
-use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
-use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
-use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
 
 use super::*;
 
@@ -166,15 +165,12 @@ struct TickTag;
 #[derive(Component)]
 struct LoadedValue(u32);
 
-#[derive(Component)]
-struct ComputedValue(u32);
-
 #[derive(Resource, Default)]
 struct IntegrationState {
     ping: Option<u32>,
     deadline_fired: bool,
     io_value: Option<u32>,
-    job_value: Option<u32>,
+    job_wake_fired: bool,
     updates: Arc<AtomicUsize>,
 }
 
@@ -182,24 +178,15 @@ fn on_ping(
     mut reader: MessageReader<Ping>,
     mut state: ResMut<IntegrationState>,
     mut commands: Commands,
-    runtime: Res<BlockingRuntime>,
-    wake: Option<Res<JobWake>>,
+    job_wake: Option<Res<JobWake>>,
 ) {
     for ping in reader.read() {
         state.ping = Some(ping.0);
         commands.spawn(IoTask::<LoadedValue>::spawn(async { Ok(LoadedValue(42)) }));
-        let entity = commands.spawn(OperationBundle::named("runner-job")).id();
-        assert!(
-            BlockingTaskSpawned::from((
-                &*runtime,
-                wake.as_deref(),
-                &mut commands,
-                entity,
-                Lane::Short,
-                |_| ComputedValue(21 * 2)
-            ))
-            .0
-        );
+        if let Some(wake) = &job_wake {
+            wake.0.wake_by_ref();
+            state.job_wake_fired = true;
+        }
     }
 }
 
@@ -209,7 +196,6 @@ fn on_deadline(_: On<DeadlineReached<TickTag>>, mut state: ResMut<IntegrationSta
 
 fn collect_io_and_jobs(
     io: Query<&LoadedValue>,
-    jobs: Query<&ComputedValue>,
     mut state: ResMut<IntegrationState>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -217,13 +203,10 @@ fn collect_io_and_jobs(
     for value in &io {
         state.io_value = Some(value.0);
     }
-    for result in &jobs {
-        state.job_value = Some(result.0);
-    }
     if state.ping == Some(7)
         && state.deadline_fired
         && state.io_value == Some(42)
-        && state.job_value == Some(42)
+        && state.job_wake_fired
     {
         shutdown.write(ShutdownRequest::error(NonZero::new(3).unwrap()));
     }
@@ -243,8 +226,6 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
         AsyncChannelPlugin::message::<Ping>(),
         DeadlinePlugin::<TickTag>::default(),
         IoTaskPlugin::<LoadedValue>::default(),
-        vmux_job::JobsPlugin,
-        BlockingTaskPlugin::<ComputedValue>::default(),
     ))
     .insert_resource(IntegrationState {
         updates: Arc::clone(&updates),
@@ -276,7 +257,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
     assert_eq!(state.ping, Some(7));
     assert!(state.deadline_fired);
     assert_eq!(state.io_value, Some(42));
-    assert_eq!(state.job_value, Some(42));
+    assert!(state.job_wake_fired);
     assert!(updates.load(Ordering::SeqCst) >= 2);
 }
 

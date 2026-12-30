@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy_winit::WinitUserEvent;
 use cef::rc::{Rc, RcImpl};
 use cef::*;
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_time::ClockHandle;
 use winit::event_loop::EventLoopProxy;
 

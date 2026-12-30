@@ -30,7 +30,7 @@ vmux_sdk = { version = "0.0.35", features = ["desktop", "db", "secret"] }
 
 | Feature | Default | Enables |
 | --- | --- | --- |
-| `ecs` | Yes | Core ECS runtime (`vmux_ecs`, `vmux_time`, `vmux_channel`, `vmux_task`) |
+| `ecs` | Yes | Core ECS runtime (`vmux_ecs`, `vmux_time`) |
 | `desktop` | No | Native window, Dioxus UI, native menus/dialogs/displays/hotkeys/tray, `query`, `store`, clipboard, file watch |
 | `web` | No | `http`, `ui`, runner, and Dioxus SSR (`WebPlugin`) |
 | `mobile` | No | `ecs`, `page`, `ui`, and `vmux_page` mobile support |

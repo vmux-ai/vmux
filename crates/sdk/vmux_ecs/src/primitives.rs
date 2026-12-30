@@ -1,7 +1,7 @@
+#[cfg(feature = "contracts")]
+use crate::channel::wire::{BuiltinIcon, PageIcon};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-#[cfg(feature = "contracts")]
-use vmux_channel::wire::{BuiltinIcon, PageIcon};
 
 use crate::{
     Active, Busy, Collapsed, CollectionView, ContentDigest, ContextMenuAnchor, Cwd, Description,

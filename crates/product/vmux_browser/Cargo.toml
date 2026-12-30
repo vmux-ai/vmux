@@ -23,7 +23,6 @@ host = [
     "dep:bevy_window",
     "dep:bevy_winit",
     "dep:vmux_cef",
-    "dep:vmux_channel",
     "dep:image",
     "dep:rkyv",
     "dep:ron",
@@ -57,7 +56,6 @@ bevy_transform = { workspace = true, optional = true }
 bevy_window = { workspace = true, optional = true }
 bevy_winit = { workspace = true, optional = true }
 vmux_cef = { workspace = true, optional = true }
-vmux_channel = { version = "=0.0.35", path = "../../sdk/vmux_channel", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 rkyv = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }

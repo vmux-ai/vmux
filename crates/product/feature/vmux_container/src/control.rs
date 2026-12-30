@@ -29,7 +29,7 @@ impl Plugin for ControlPlugin {
                 .thread_name("Container I/O".into())
                 .build()
         });
-        app.add_plugins(vmux_runner::WinitWakePlugin)
+        app.add_plugins(vmux_ecs::WinitWakePlugin)
             .add_plugins((EngineControlPlugin, ContainerOperationsPlugin))
             .add_systems(Last, shutdown.before(ShutdownSet))
             .add_systems(

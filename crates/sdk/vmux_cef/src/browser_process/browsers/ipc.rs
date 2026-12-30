@@ -12,7 +12,7 @@ use cef::{
     WrapDevToolsMessageObserver, binary_value_create, dictionary_value_create,
     process_message_create,
 };
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::client_handler::{BinIpcAuthorityToken, BinIpcBlockUpdate};
 use crate::browser_process::renderer_handler::TextureWake;

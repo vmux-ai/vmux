@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::BinIpcNavigationRevision;
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_page::{PageNavigationCommitted, WryWebViews};
 
 use super::native_focus::HostedSurfaceGeneration;

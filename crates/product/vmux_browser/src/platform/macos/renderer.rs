@@ -13,10 +13,10 @@ use vmux_api::UiEventPermissions;
 use vmux_api::page::UiPermissionQuery;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
-use vmux_channel::ChannelSender;
 use vmux_contract::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
 use vmux_contract::overlay::PopupDismissRequest;
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::PageReady;
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_page::{

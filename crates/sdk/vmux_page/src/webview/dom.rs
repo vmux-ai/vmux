@@ -35,7 +35,7 @@ mod tests;
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
     pub(crate) host: Rc<SurfaceHost>,
-    pub(crate) reactor: vmux_task::TokioRuntime,
+    pub(crate) reactor: vmux_ecs::TokioRuntime,
     waker: Waker,
     selection: Rc<RefCell<EventSelection>>,
     requests: RequestQueue,
@@ -92,7 +92,7 @@ impl Dom {
         instance: crate::Instance,
         embed: &Embedding,
         blocked: Rc<Cell<bool>>,
-        reactor: vmux_task::TokioRuntime,
+        reactor: vmux_ecs::TokioRuntime,
     ) -> Self {
         let requests = RequestQueue::from(embed);
         let reads = PendingReads::new(embed.lifecycle.clone());
@@ -260,12 +260,6 @@ impl Dom {
         self.waker.wake_by_ref();
     }
 
-    fn page_flushed(&self) {
-        if let Ok(mut page) = self.page.try_borrow_mut() {
-            page.flushed();
-        }
-    }
-
     fn next_batch(&self) -> Option<Vec<u8>> {
         let _reactor = self.reactor.enter();
         let mut page = self.page.try_borrow_mut().ok()?;
@@ -337,8 +331,8 @@ impl Dom {
         }
         let abandoned = self.delivered_frame.borrow_mut().take().is_some();
         self.delivered_revision.set(0);
-        if abandoned {
-            self.page_flushed();
+        if abandoned && let Ok(mut page) = self.page.try_borrow_mut() {
+            page.flushed();
         }
         self.requests.take();
         self.cancel_pending_reads();

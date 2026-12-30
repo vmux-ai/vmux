@@ -28,15 +28,15 @@ desktop = [
     "vmux_window/hotkey",
     "vmux_window/tray",
 ]
-web = ["http", "ui", "dep:vmux_runner", "dep:dioxus", "dep:dioxus-ssr"]
+web = ["http", "ui", "vmux_ecs/runner", "dep:dioxus", "dep:dioxus-ssr"]
 mobile = ["ecs", "page", "ui", "vmux_page/mobile"]
-tui = ["ecs", "dep:vmux_runner", "dep:vmux_ui", "vmux_ui/tui"]
-server = ["http", "transport", "store", "jobs", "dep:vmux_runner"]
+tui = ["ecs", "vmux_ecs/runner", "dep:vmux_ui", "vmux_ui/tui"]
+server = ["http", "transport", "store", "jobs", "vmux_ecs/runner"]
 
-ecs = ["dep:vmux_ecs", "dep:vmux_time", "dep:vmux_channel", "dep:vmux_task"]
+ecs = ["dep:vmux_ecs", "dep:vmux_time"]
 ui = ["ecs", "dep:rkyv", "dep:serde", "vmux_ecs/ui", "dep:vmux_ui", "vmux_ui/dioxus"]
 page = ["ecs", "dep:rkyv", "dep:serde", "vmux_ecs/ui", "dep:vmux_page", "vmux_page/host"]
-window = ["page", "dep:vmux_runner", "dep:vmux_window", "vmux_window/menu"]
+window = ["page", "vmux_ecs/runner", "dep:vmux_window", "vmux_window/menu"]
 http = [
     "ecs",
     "dep:bevy_ecs",
@@ -76,7 +76,6 @@ dioxus-ssr = { workspace = true, optional = true }
 rkyv = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
-vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_db = { version = "=0.0.35", path = "../vmux_db", optional = true }
 vmux_deeplink = { version = "=0.0.35", path = "../vmux_deeplink", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
@@ -85,10 +84,8 @@ vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_os = { version = "=0.0.35", path = "../vmux_os", default-features = false, optional = true }
 vmux_page = { version = "=0.0.35", path = "../vmux_page", optional = true }
 vmux_query = { version = "=0.0.35", path = "../vmux_query", optional = true }
-vmux_runner = { version = "=0.0.35", path = "../vmux_runner", optional = true }
 vmux_secret = { version = "=0.0.35", path = "../vmux_secret", optional = true }
 vmux_store = { version = "=0.0.35", path = "../vmux_store", optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
 vmux_test = { version = "=0.0.35", path = "../vmux_test", optional = true }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 vmux_transport = { version = "=0.0.35", path = "../vmux_transport", default-features = false, optional = true }

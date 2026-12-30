@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Add, Commands, IntoScheduleConfigs, NonSend, On, Remove, ResMut, Resource, SystemSet,
 };
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::core::prelude::{
     BinIpcBlocked, BinIpcEpoch, BinIpcEventRaw, Browsers, bin_ipc_context, set_bin_ipc_blocked,

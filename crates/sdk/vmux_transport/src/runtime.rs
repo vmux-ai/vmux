@@ -3,11 +3,11 @@ use std::ops::Deref;
 
 use tokio::runtime::Handle;
 
-pub struct SingleWorkerRuntime(vmux_task::TokioRuntime);
+pub struct SingleWorkerRuntime(vmux_ecs::TokioRuntime);
 
 impl SingleWorkerRuntime {
     pub fn new() -> io::Result<Self> {
-        Ok(Self(vmux_task::TokioRuntime::new()))
+        Ok(Self(vmux_ecs::TokioRuntime::new()))
     }
 }
 

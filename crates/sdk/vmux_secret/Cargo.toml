@@ -12,14 +12,14 @@ categories = ["os", "cryptography"]
 
 [features]
 default = ["ecs"]
-ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:tracing", "dep:vmux_task"]
+ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:tracing", "dep:vmux_ecs"]
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 thiserror = { workspace = true }
 tracing = { version = "0.1", optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", optional = true }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

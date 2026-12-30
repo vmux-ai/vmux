@@ -6,7 +6,7 @@ use std::time::Instant;
 use bevy_ecs::prelude::{Entity, Message};
 use cef::rc::{Rc, RcImpl};
 use cef::{Browser, Frame, ImplFrame, ImplLoadHandler, TransitionType, WrapLoadHandler, sys};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 use vmux_time::ClockHandle;
 
 use crate::browser_process::client_handler::BinIpcContext;

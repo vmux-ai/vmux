@@ -1,8 +1,9 @@
 use std::time::Duration;
 
+use crate::platform::runner::RunnerPlatformPlugin;
+use crate::task::{TokioRuntime, TokioRuntimePlugin};
 use bevy_app::{App, Plugin};
 use tokio::runtime::Handle;
-use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
 use super::{AppRunner, HeadlessTokioRunner};
 
@@ -72,7 +73,7 @@ impl Plugin for HeadlessRunnerPlugin {
             runner = runner.with_shutdown_timeout(timeout);
         }
         if self.os_signals {
-            app.add_plugins(crate::platform::RunnerPlatformPlugin);
+            app.add_plugins(RunnerPlatformPlugin);
             runner = runner.with_os_signals();
         }
         app.set_runner(AppRunner::from(runner));

@@ -27,31 +27,46 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
         "crates/sdk/vmux_api/src/service.rs",
         "ServiceMessageVariant",
     ),
-    ("crates/sdk/vmux_channel/src/wire/bin_event.rs", "BinEvent"),
-    ("crates/sdk/vmux_channel/src/wire/bin_event.rs", "HostEvent"),
-    ("crates/sdk/vmux_channel/src/wire/bin_event.rs", "UiEvent"),
     (
-        "crates/sdk/vmux_channel/src/wire/bin_event.rs",
+        "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
+        "BinEvent",
+    ),
+    (
+        "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
+        "HostEvent",
+    ),
+    (
+        "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
+        "UiEvent",
+    ),
+    (
+        "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
         "UiEventRegistrar",
     ),
     (
-        "crates/sdk/vmux_channel/src/wire/bin_event.rs",
+        "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
         "UiEventSet",
     ),
-    ("crates/sdk/vmux_channel/src/wire/ui_state.rs", "UiState"),
     (
-        "crates/sdk/vmux_channel/src/wire/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
+        "UiState",
+    ),
+    (
+        "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
         "UiStatePatch",
     ),
     (
-        "crates/sdk/vmux_channel/src/wire/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
         "UiStateProjection",
     ),
     (
-        "crates/sdk/vmux_channel/src/wire/ui_state.rs",
+        "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
         "UiStateRegistrar",
     ),
-    ("crates/sdk/vmux_channel/src/wire/ui_state.rs", "UiStateSet"),
+    (
+        "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
+        "UiStateSet",
+    ),
     ("crates/sdk/vmux_ecs/src/types.rs", "Schema"),
     ("crates/sdk/vmux_feature/src/settings.rs", "SettingsSection"),
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsComponent"),
@@ -144,7 +159,7 @@ fn trait_policy_allows_metadata_codecs_and_rejects_other_non_platform_traits() {
     .expect("parse allowlisted bin_event");
     assert!(
         collect_non_allowlisted_traits(
-            "crates/sdk/vmux_channel/src/wire/bin_event.rs",
+            "crates/sdk/vmux_ecs/src/channel/wire/bin_event.rs",
             &allowlisted_bin
         )
         .is_empty()
@@ -173,7 +188,7 @@ fn trait_policy_allows_metadata_codecs_and_rejects_other_non_platform_traits() {
     .expect("parse allowlisted ui_state");
     assert!(
         collect_non_allowlisted_traits(
-            "crates/sdk/vmux_channel/src/wire/ui_state.rs",
+            "crates/sdk/vmux_ecs/src/channel/wire/ui_state.rs",
             &allowlisted_ui_state
         )
         .is_empty()

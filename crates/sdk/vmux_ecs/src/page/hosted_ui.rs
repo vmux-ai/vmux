@@ -1,10 +1,10 @@
 use std::marker::PhantomData;
 
+use crate::channel::wire::{RouteMatch, RouteSpecificity};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Changed, Commands, Component, Entity, Has, IntoScheduleConfigs, Name, Query, With,
 };
-use vmux_channel::wire::{RouteMatch, RouteSpecificity};
 
 use super::{HostedPage, HostsPage, PageManifest};
 use crate::{PageMetadata, PageOpenSet};

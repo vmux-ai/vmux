@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::icon::{BuiltinIcon, PageIcon};
+pub use vmux_ecs::channel::wire::icon::{BuiltinIcon, PageIcon};
 
 pub struct ShellIcon<'a>(pub &'a str);
 

@@ -4,7 +4,7 @@ use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::observer::On;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Query;
-use vmux_channel::{AsyncChannelPlugin, ChannelReceived};
+use vmux_ecs::channel::{AsyncChannelPlugin, ChannelReceived};
 use vmux_ecs::system_set;
 
 pub use manifest::{
@@ -14,7 +14,7 @@ pub use model::{
     ArgvReceived, DeepLinkError, DeepLinkOpened, DeepLinkReceived, DeepLinkRejected,
     DeepLinkSource, DeepLinkTarget, FileAssociation, FileAssociationSpec, SchemeRole, UrlScheme,
 };
-pub use vmux_channel::{AsyncChannel, ChannelSender, MessageSender};
+pub use vmux_ecs::channel::{AsyncChannel, ChannelSender, MessageSender};
 
 mod manifest;
 mod model;

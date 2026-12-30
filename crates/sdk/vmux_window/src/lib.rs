@@ -252,7 +252,7 @@ impl Plugin for WindowHostPlugin {
             app.add_plugins((
                 bevy_input::InputPlugin,
                 bevy_winit::WinitPlugin::default(),
-                vmux_runner::WinitWakePlugin,
+                vmux_ecs::WinitWakePlugin,
             ));
         }
         #[cfg(feature = "relaunch")]

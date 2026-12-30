@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::input::KeyModifiers;
+pub use vmux_ecs::channel::wire::input::KeyModifiers;
 
 #[vmux_api::ui_event(Default, Eq)]
 pub struct KeyContextRequest {

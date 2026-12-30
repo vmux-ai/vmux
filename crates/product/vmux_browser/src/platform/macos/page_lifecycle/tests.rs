@@ -9,11 +9,11 @@ use bevy_ecs::prelude::{
 use bevy_math::prelude::Vec2;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
 use vmux_cef::prelude::HostWindow;
-use vmux_channel::ChannelSender;
 use vmux_contract::layout::surface::{
     Browser, Current, Loading, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
 };
 use vmux_contract::layout::window::WindowHost;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 use vmux_page::LifecycleUpdate;
 use vmux_page::webview::mailbox::{

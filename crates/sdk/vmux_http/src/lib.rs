@@ -57,15 +57,15 @@ pub use ui_bridge::{
     AllowedWebHost, WebSession, WebSessionConfig, WebSessionOutbox, WebSessionPlugin, WebSessionSet,
 };
 #[cfg(feature = "ui-bridge")]
-pub use vmux_api as api;
+pub use vmux_ecs::channel::wire as api;
 #[cfg(feature = "server")]
-use vmux_channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
+use vmux_ecs::channel::{AsyncChannelPlugin, ChannelWake, SpawnReceiver};
 #[cfg(feature = "server")]
-use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet};
+use vmux_ecs::{
+    Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPlugin, ShutdownSet, TokioTask,
+};
 #[cfg(feature = "server")]
-use vmux_task::TokioTask;
-#[cfg(feature = "server")]
-pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
+pub use vmux_ecs::{TokioRuntime, TokioRuntimePlugin};
 
 #[cfg(feature = "server")]
 pub mod cache;

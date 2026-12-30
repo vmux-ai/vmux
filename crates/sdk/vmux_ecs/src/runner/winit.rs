@@ -1,10 +1,10 @@
 use std::sync::Arc;
 use std::task::{Wake, Waker};
 
+use crate::JobWake;
 use bevy_app::{App, First, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Res, Resource};
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
-use vmux_ecs::JobWake;
 
 pub struct WinitWakePlugin;
 

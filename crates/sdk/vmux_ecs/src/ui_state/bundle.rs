@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
+use crate::channel::wire::{UiEventSet, UiStateSet};
 use bevy_app::{App, Plugin};
-use vmux_channel::wire::{UiEventSet, UiStateSet};
 
 use super::UiStatePlugin;
 use crate::ui::UiIpcEventPlugin;

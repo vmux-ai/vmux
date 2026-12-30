@@ -9,7 +9,6 @@ on:
       - "crates/sdk/vmux_window/**"
       - "crates/sdk/vmux_ui/**"
       - "crates/sdk/vmux_sdk/**"
-      - "crates/sdk/vmux_runner/**"
       - "crates/sdk/vmux_flex/**"
       - ".github/workflows/native-hosts.yml"
   push:

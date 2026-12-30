@@ -215,6 +215,7 @@ dependencies = [
  "foldhash 0.2.0",
  "glam",
  "indexmap",
+ "inventory",
  "serde",
  "smallvec",
  "smol_str",
@@ -841,6 +842,15 @@ dependencies = [
  "hashbrown 0.17.1",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.29"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "788ca6fc4011e5807409aa60950a718845b4e834e6d6aa65163a23a576bc6a41"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -1475,6 +1485,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing"
+version = "0.1.45"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
+dependencies = [
+ "pin-project-lite",
+ "tracing-attributes",
+ "tracing-core",
+]
+
+[[package]]
+name = "tracing-attributes"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "tracing-core"
+version = "0.1.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
 name = "typeid"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1572,7 +1610,7 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
- "vmux_channel",
+ "vmux_ecs",
  "vmux_macro",
  "zeroize",
 ]
@@ -1588,13 +1626,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_channel"
+name = "vmux_ecs"
 version = "0.0.35"
 dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_reflect",
+ "bevy_tasks",
+ "libc",
  "rkyv",
  "serde",
+ "serde_json",
+ "tracing",
  "url",
  "uuid",
+ "vmux_macro",
+ "vmux_time",
+ "web-time",
 ]
 
 [[package]]

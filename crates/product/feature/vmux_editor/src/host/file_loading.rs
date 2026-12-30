@@ -32,7 +32,7 @@ pub(super) struct FileLoadingPlugin;
 
 impl Plugin for FileLoadingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((vmux_runner::WinitWakePlugin, FileJobsPlugin))
+        app.add_plugins((vmux_ecs::WinitWakePlugin, FileJobsPlugin))
             .add_message::<Failed>()
             .add_systems(
                 Update,

@@ -9,15 +9,16 @@ pub use vmux_macro::plugin;
 pub use vmux_macro::system_set;
 pub use vmux_macro::types;
 
-pub use vmux_channel as channel;
-pub use vmux_task::{
+#[cfg(feature = "runner")]
+pub use runner::{AppRunner, HeadlessRunnerPlugin, HeadlessTokioRunner, ParkOutcome, RunnerHandle};
+#[cfg(feature = "winit")]
+pub use runner::{WinitWake, WinitWakePlugin};
+pub use task::{
     AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
     TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
 };
-#[cfg(feature = "headless-host")]
-pub use vmux_task::{
-    TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskHandle, TokioTaskOutcome,
-};
+#[cfg(feature = "tokio")]
+pub use task::{TokioRuntime, TokioRuntimePlugin, TokioTask, TokioTaskHandle, TokioTaskOutcome};
 
 pub use bevy_ecs::error::{
     BevyError, ContextExt, ErrorContext, ErrorHandler, FallbackErrorHandler, Result as EcsResult,
@@ -130,6 +131,7 @@ pub use undo::{
 };
 
 mod cascade_remove;
+pub mod channel;
 #[cfg(feature = "cli")]
 pub mod cli;
 mod component;
@@ -172,6 +174,8 @@ pub mod record;
 mod rename;
 mod resource_path;
 pub mod revision;
+#[cfg(feature = "runner")]
+pub mod runner;
 mod schedule;
 pub mod scroll;
 #[cfg(all(host, feature = "headless-host"))]
@@ -181,6 +185,7 @@ mod shutdown;
 mod status;
 #[cfg(all(host, feature = "host"))]
 mod storage;
+pub mod task;
 pub mod time;
 mod timestamp;
 mod toggle;

@@ -2,7 +2,7 @@
 
 Declarative custom URL schemes, file associations, single-instance deep-link routing, and OS packaging manifest builders for pure Data-Oriented Bevy ECS.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Any plugin can declare `UrlScheme` or `FileAssociation` entities independently; `DeepLinkPlugin` ingests startup `argv`, OS launch callbacks, and single-instance IPC deliveries via `vmux_channel` and routes validated matches to `DeepLinkOpened` or `DeepLinkRejected`.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Any plugin can declare `UrlScheme` or `FileAssociation` entities independently; `DeepLinkPlugin` ingests startup `argv`, OS launch callbacks, and single-instance IPC deliveries via `vmux_ecs::channel` and routes validated matches to `DeepLinkOpened` or `DeepLinkRejected`.
 
 ## Quickstart
 
@@ -42,7 +42,7 @@ fn on_opened(mut opened: MessageReader<DeepLinkOpened>) {
 
 | Feature | Default | Description |
 | --- | --- | --- |
-| *(none)* | — | Ships with URL scheme/file association routing, platform argv ingestion, `vmux_channel` handoff, and OS manifest builders enabled by default |
+| *(none)* | — | Ships with URL scheme/file association routing, platform argv ingestion, `vmux_ecs::channel` handoff, and OS manifest builders enabled by default |
 
 When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable the `deeplink` feature flag (`vmux_sdk::deeplink`).
 

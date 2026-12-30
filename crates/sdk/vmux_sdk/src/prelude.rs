@@ -51,6 +51,13 @@ pub use vmux_ecs::{
     SelectionChanged, SelectionMode, SelectionPlugin, ShutdownPlugin, ShutdownRequest,
     StatusPlugin,
 };
+#[cfg(any(
+    feature = "window",
+    feature = "web",
+    feature = "tui",
+    feature = "server"
+))]
+pub use vmux_ecs::{HeadlessRunnerPlugin, TokioRuntime};
 #[cfg(any(feature = "ui", feature = "page", feature = "http", feature = "test"))]
 pub use vmux_ecs::{
     UiEmitEvent, UiEvent, UiIpcReady, UiPageActivated, UiPageReady, UiPlugin, UiState,
@@ -92,13 +99,6 @@ pub use vmux_query::{
     QueryPlugin, QuerySet, Snapshot as QuerySnapshot, Subscription as QuerySubscription,
     Tags as QueryTags,
 };
-#[cfg(any(
-    feature = "window",
-    feature = "web",
-    feature = "tui",
-    feature = "server"
-))]
-pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};
 #[cfg(feature = "secret")]
 pub use vmux_secret::SecretPlugin;
 #[cfg(feature = "store")]

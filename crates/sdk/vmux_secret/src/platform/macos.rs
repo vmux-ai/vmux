@@ -14,7 +14,7 @@ use security_framework::passwords::{
 };
 use security_framework_sys::base::{errSecAuthFailed, errSecItemNotFound};
 #[cfg(feature = "ecs")]
-use vmux_task::IoTask;
+use vmux_ecs::IoTask;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "ecs")]

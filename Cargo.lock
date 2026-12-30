@@ -8826,7 +8826,7 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
- "vmux_channel",
+ "vmux_ecs",
  "vmux_macro",
  "zeroize",
 ]
@@ -8879,7 +8879,6 @@ dependencies = [
  "vmux_profile",
  "vmux_project",
  "vmux_remote",
- "vmux_runner",
  "vmux_service",
  "vmux_session",
  "vmux_setting",
@@ -8957,7 +8956,6 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
- "vmux_channel",
  "vmux_contract",
  "vmux_ecs",
  "vmux_feature",
@@ -9035,23 +9033,10 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
- "vmux_channel",
+ "vmux_ecs",
  "vmux_time",
  "winit",
  "zeroize",
-]
-
-[[package]]
-name = "vmux_channel"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_reflect",
- "rkyv",
- "serde",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -9112,7 +9097,6 @@ dependencies = [
  "vmux_flex",
  "vmux_path",
  "vmux_project",
- "vmux_runner",
  "vmux_test",
  "vmux_tool",
  "vmux_transport",
@@ -9145,7 +9129,6 @@ dependencies = [
  "vmux_page",
  "vmux_path",
  "vmux_profile",
- "vmux_runner",
  "vmux_store",
  "vmux_test",
  "vmux_transport",
@@ -9204,7 +9187,6 @@ dependencies = [
  "thiserror 2.0.22",
  "tracing",
  "url",
- "vmux_channel",
  "vmux_ecs",
 ]
 
@@ -9255,7 +9237,6 @@ dependencies = [
  "vmux_os",
  "vmux_path",
  "vmux_profile",
- "vmux_runner",
  "vmux_service",
  "vmux_setting",
  "vmux_simulator",
@@ -9320,6 +9301,7 @@ dependencies = [
  "bevy_math",
  "bevy_reflect",
  "bevy_tasks",
+ "bevy_winit",
  "libc",
  "notify",
  "objc2-app-kit 0.3.2",
@@ -9329,13 +9311,12 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
  "tracing",
  "url",
  "uuid",
- "vmux_channel",
  "vmux_macro",
  "vmux_path",
- "vmux_task",
  "vmux_time",
  "web-time",
 ]
@@ -9389,7 +9370,6 @@ dependencies = [
  "vmux_path",
  "vmux_profile",
  "vmux_project",
- "vmux_runner",
  "vmux_store",
  "vmux_syntax",
  "vmux_test",
@@ -9657,11 +9637,8 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "vmux_api",
- "vmux_channel",
  "vmux_ecs",
- "vmux_runner",
- "vmux_task",
+ "vmux_macro",
  "webpki-roots",
 ]
 
@@ -9917,7 +9894,6 @@ dependencies = [
  "vmux_os",
  "vmux_path",
  "vmux_profile",
- "vmux_runner",
  "vmux_tool",
  "vmux_transport",
  "vmux_ui",
@@ -10018,8 +9994,6 @@ dependencies = [
  "vmux_ecs",
  "vmux_flex",
  "vmux_macro",
- "vmux_runner",
- "vmux_task",
  "vmux_test",
  "vmux_ui",
  "wry",
@@ -10149,21 +10123,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_runner"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "bevy_winit",
- "tokio",
- "tracing",
- "vmux_ecs",
- "vmux_job",
- "vmux_task",
-]
-
-[[package]]
 name = "vmux_sdk"
 version = "0.0.35"
 dependencies = [
@@ -10173,7 +10132,6 @@ dependencies = [
  "dioxus-ssr",
  "rkyv",
  "serde",
- "vmux_channel",
  "vmux_db",
  "vmux_deeplink",
  "vmux_ecs",
@@ -10183,10 +10141,8 @@ dependencies = [
  "vmux_os",
  "vmux_page",
  "vmux_query",
- "vmux_runner",
  "vmux_secret",
  "vmux_store",
- "vmux_task",
  "vmux_test",
  "vmux_time",
  "vmux_transport",
@@ -10204,7 +10160,7 @@ dependencies = [
  "security-framework-sys",
  "thiserror 2.0.22",
  "tracing",
- "vmux_task",
+ "vmux_ecs",
  "zeroize",
 ]
 
@@ -10240,7 +10196,6 @@ dependencies = [
  "vmux_path",
  "vmux_process",
  "vmux_profile",
- "vmux_runner",
  "vmux_store",
  "vmux_test",
  "vmux_transport",
@@ -10442,7 +10397,6 @@ dependencies = [
  "vmux_i18n",
  "vmux_page",
  "vmux_profile",
- "vmux_runner",
  "vmux_store",
  "vmux_test",
  "vmux_ui",
@@ -10462,9 +10416,9 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "vmux_ecs",
  "vmux_macro",
  "vmux_path",
- "vmux_task",
  "vmux_time",
 ]
 
@@ -10474,17 +10428,6 @@ version = "0.0.35"
 dependencies = [
  "syntect",
  "two-face",
-]
-
-[[package]]
-name = "vmux_task"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -10583,13 +10526,11 @@ dependencies = [
  "serde",
  "serde_json",
  "vmux_api",
- "vmux_channel",
  "vmux_db",
  "vmux_ecs",
  "vmux_http",
  "vmux_job",
  "vmux_store",
- "vmux_task",
  "vmux_time",
 ]
 
@@ -10650,10 +10591,7 @@ dependencies = [
  "tracing",
  "url",
  "vmux_api",
- "vmux_channel",
  "vmux_ecs",
- "vmux_runner",
- "vmux_task",
  "vmux_time",
  "webpki-roots",
  "zeroize",
@@ -10829,15 +10767,12 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
- "vmux_channel",
  "vmux_ecs",
  "vmux_http",
  "vmux_macro",
  "vmux_path",
  "vmux_profile",
- "vmux_runner",
  "vmux_store",
- "vmux_task",
  "vmux_test",
  "windows-sys 0.61.2",
 ]

@@ -410,10 +410,8 @@ done
             ("sdk", "vmux_feature"),
             ("sdk", "vmux_ecs"),
             ("sdk", "vmux_api"),
-            ("sdk", "vmux_channel"),
             ("sdk", "vmux_job"),
             ("sdk", "vmux_store"),
-            ("sdk", "vmux_task"),
             ("sdk", "vmux_time"),
             ("sdk", "vmux_macro"),
         ] {

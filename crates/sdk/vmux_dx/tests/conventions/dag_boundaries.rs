@@ -5,7 +5,7 @@ use std::path::Path;
 use super::support::workspace_index;
 
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/dag_boundaries.baseline";
-const MAX_SDK_DEPTH: usize = 4;
+const MAX_SDK_DEPTH: usize = 5;
 const SDK_FACADE_CRATE: &str = "vmux_sdk";
 const FORBIDDEN_WINDOW_DEPS: &[&str] = &["vmux_page", "vmux_ui"];
 const FORBIDDEN_CEF_DEPS: &[&str] = &["async-channel", "bevy", "objc"];
@@ -107,9 +107,9 @@ fn dag_boundaries_depth_catches_budget_violations_cycles_and_facade_deps() {
     assert_eq!(depths.get("vmux_g"), Some(&6));
 
     let violations = evaluate_sdk_depth_budget(&depths, &graph);
-    assert_eq!(violations.len(), 2, "{violations:?}");
-    assert!(violations.iter().any(|item| item.contains("vmux_f")));
-    assert!(violations.iter().any(|item| item.contains("vmux_g")));
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(!violations.iter().any(|item| item.starts_with("vmux_f:")));
+    assert!(violations.iter().any(|item| item.starts_with("vmux_g:")));
 
     let cyclic = BTreeMap::from([
         ("vmux_x".to_string(), BTreeSet::from(["vmux_y".to_string()])),

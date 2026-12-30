@@ -4,8 +4,8 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
-use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_http::client::{Client, ClientConfig, ClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
@@ -303,7 +303,7 @@ mod tests {
         app.add_plugins(MapTileProxyPlugin);
         app.world_mut().resource_mut::<MapTileProxyRuntime>().client = None;
         let sender = app.world().resource::<MapTileProxySender>().clone();
-        let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
+        let (tx, rx) = ChannelSender::bounded(1);
         assert!(MapTileProxyEnvelope::handle_cef(
             "vmux://map/tiles/light/18/262143/262143.png",
             Responser(tx),

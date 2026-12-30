@@ -20,7 +20,7 @@ pub(crate) struct ToolHostPlugin;
 impl Plugin for ToolHostPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_runner::WinitWakePlugin,
+            vmux_ecs::WinitWakePlugin,
             crate::McpConnectionPlugin,
             crate::presentation::ToolPagePlugin,
             crate::open::ToolOpenPlugin,

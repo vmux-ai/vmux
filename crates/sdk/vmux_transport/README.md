@@ -2,7 +2,7 @@
 
 Authenticated QUIC transport contracts, pairing links, length-prefixed framing, local IPC endpoints, and an ECS-native QUIC server plugin for Vmux clients and hosts.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Built on `quinn`, `rustls`, `rkyv`, and `vmux_task`, `vmux_transport` isolates network I/O onto Tokio worker tasks while projecting peer lifecycle and framed messages into pure Data-Oriented Bevy ECS entities and messages.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Built on `quinn`, `rustls`, `rkyv`, and `vmux_ecs`, `vmux_transport` isolates network I/O onto Tokio worker tasks while projecting peer lifecycle and framed messages into pure Data-Oriented Bevy ECS entities and messages.
 
 ## Quickstart
 

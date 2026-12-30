@@ -78,6 +78,7 @@ pub(crate) struct LocalProviderStatus {
 #[derive(Component)]
 struct LocalModelProbe;
 
+#[derive(Clone, Copy)]
 pub(in crate::host) struct LocalAgentAllowed(pub(in crate::host) bool);
 
 impl From<(&str, Option<&AcpAgentConfig>, Option<&AcpEnvConfig>)> for LocalAgentAllowed {

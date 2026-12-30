@@ -11,7 +11,7 @@ use cef::{
     LogSeverity, WrapDisplayHandler, sys,
 };
 use cef_dll_sys::{cef_cursor_type_t, cef_log_severity_t};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::platform::active::PlatformCursorHandle;
 

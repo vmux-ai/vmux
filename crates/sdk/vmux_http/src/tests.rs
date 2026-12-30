@@ -7,8 +7,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream as TokioTcpStream;
 use tokio::runtime::Runtime as AsyncRuntime;
 use tokio::sync::oneshot;
+use vmux_ecs::HeadlessTokioRunner;
 use vmux_ecs::ShutdownRequest;
-use vmux_runner::HeadlessTokioRunner;
 
 use super::*;
 

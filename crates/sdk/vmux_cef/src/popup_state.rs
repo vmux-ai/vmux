@@ -1,7 +1,7 @@
 use std::ops::Deref;
 
 use bevy_ecs::prelude::Resource;
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::core::prelude::WebviewPopupEvent;
 

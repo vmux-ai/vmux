@@ -1,9 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::marker::PhantomData;
 
+use crate::channel::wire::{CanonicalRouteUrl, UiState as UiStateContract};
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Query, ResMut, Resource, World};
 use bevy_ecs::system::{Command, SystemParam};
-use vmux_channel::wire::{CanonicalRouteUrl, UiState as UiStateContract};
 
 use crate::ui::{UiEmitEvent, UiEmitJsonEvent, UiWireFormat};
 

@@ -25,7 +25,7 @@ host = [
     "dep:vmux_git",
     "dep:vmux_page",
     "dep:vmux_profile",
-    "dep:vmux_runner",
+    "vmux_ecs/winit",
     "dep:vmux_window",
 ]
 
@@ -46,7 +46,6 @@ vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = tru
 vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = ["product"] }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["ecs"], optional = true }
-vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", features = ["product"], optional = true }
 vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features = ["dialog"], optional = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["bevy", "product"] }

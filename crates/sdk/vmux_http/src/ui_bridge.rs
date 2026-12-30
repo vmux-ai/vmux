@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
     Add, ChildOf, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageWriter, On,
     Query, Res, Resource, With, Without,
 };
-use vmux_api::{BinEvent, PageIcon, PageReady, UiEventPermissions};
+use vmux_ecs::channel::wire::{BinEvent, PageIcon, PageReady, UiEventPermissions};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{
     PageMetadata, RegisteredUiPermissions, Shutdown, ShutdownSet, UiEmitJsonEvent, UiIpcEpoch,

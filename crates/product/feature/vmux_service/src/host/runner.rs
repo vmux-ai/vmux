@@ -1,6 +1,6 @@
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
-use vmux_runner::{AppRunner, HeadlessTokioRunner};
+use vmux_ecs::{AppRunner, HeadlessTokioRunner};
 
 pub struct WakeDrivenRunner {
     inner: HeadlessTokioRunner,
@@ -34,7 +34,7 @@ mod tests {
     use std::time::Duration;
 
     use bevy_app::prelude::*;
-    use vmux_runner::ParkOutcome;
+    use vmux_ecs::ParkOutcome;
 
     use super::*;
 

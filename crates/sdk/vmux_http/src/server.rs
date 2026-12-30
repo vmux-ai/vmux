@@ -19,9 +19,9 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener as TokioTcpListener, TcpStream};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
-use vmux_channel::{ChannelWake, SpawnQueue, SpawnSender};
+use vmux_ecs::channel::{ChannelWake, SpawnQueue, SpawnSender};
 use vmux_ecs::{ShutdownPhase, ShutdownState};
-use vmux_task::{TokioRuntime, TokioTask};
+use vmux_ecs::{TokioRuntime, TokioTask};
 
 use crate::{
     Call, HttpServerError, IncomingRequest, ReplyChannel, Request, Response, Runtime, Server,

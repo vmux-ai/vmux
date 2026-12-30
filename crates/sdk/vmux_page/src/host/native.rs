@@ -82,7 +82,7 @@ impl From<PageAppearance> for Appearance {
 pub(super) struct NativePages<'w> {
     pub(super) renderer: NonSendMut<'w, NativeRenderer>,
     pub(super) views: NonSendMut<'w, WryWebViews>,
-    pub(super) runtime: Res<'w, vmux_task::TokioRuntime>,
+    pub(super) runtime: Res<'w, vmux_ecs::TokioRuntime>,
 }
 
 pub(super) struct NativePageMount {
@@ -106,7 +106,7 @@ impl NativePages<'_> {
         let page_url = Arc::new(Mutex::new(mount.page.url.to_string()));
         let navigation_revision = Rc::new(Cell::new(1));
         let ipc_epoch = Rc::new(Cell::new(1));
-        let waker = vmux_runner::WinitWake::optional_waker(mount.proxy)
+        let waker = vmux_ecs::WinitWake::optional_waker(mount.proxy)
             .unwrap_or_else(|| Waker::noop().clone());
         let embed = Embedding {
             outbox: Outbox::from(ChannelOutbox {

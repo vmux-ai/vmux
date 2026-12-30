@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_tasks::TaskPoolBuilder;
-use vmux_task::{AsyncTask, TaskOutcome, TaskPlugin, TaskWake, TaskWaker};
+use vmux_ecs::{AsyncTask, TaskOutcome, TaskPlugin, TaskWake, TaskWaker};
 
 struct ChannelWake(mpsc::SyncSender<()>);
 

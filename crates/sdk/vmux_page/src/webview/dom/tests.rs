@@ -57,10 +57,10 @@ fn Second() -> Element {
     rsx! { div { "second page" } }
 }
 
-fn test_runtime() -> vmux_task::TokioRuntime {
-    static TEST_RUNTIME: OnceLock<vmux_task::TokioRuntime> = OnceLock::new();
+fn test_runtime() -> vmux_ecs::TokioRuntime {
+    static TEST_RUNTIME: OnceLock<vmux_ecs::TokioRuntime> = OnceLock::new();
     TEST_RUNTIME
-        .get_or_init(vmux_task::TokioRuntime::new)
+        .get_or_init(vmux_ecs::TokioRuntime::new)
         .clone()
 }
 
@@ -128,7 +128,9 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     let blocked = Rc::new(Cell::new(true));
     let dom = mount_dom(Subscribing, Instance::default(), &embed, blocked.clone());
     assert!(dom.next_batch().is_some());
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     dom.next_batch();
     assert!(recorded.borrow().is_empty());
     assert_eq!(
@@ -139,7 +141,9 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     );
     dom.update_instance(Instance::default());
     dom.next_batch();
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     dom.next_batch();
     blocked.set(false);
     dom.ipc_epoch.set(2);
@@ -243,7 +247,9 @@ fn remount_replaces_the_document_without_replacing_the_surface() {
     );
     let first_render = dom.next_batch().unwrap();
     assert!(String::from_utf8_lossy(&first_render).contains("first page"));
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
 
     dom.remount(Second, Instance::default());
 
@@ -408,7 +414,9 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     );
     let _ = dom.next_batch().unwrap();
     for _ in 0..4 {
-        dom.page_flushed();
+        if let Ok(mut page) = dom.page.try_borrow_mut() {
+            page.flushed();
+        }
         let _ = dom.next_batch();
     }
     let frame = vmux_api::UiStateFrame::<PaintState, PaintState>::Snapshot(PaintState {
@@ -416,7 +424,9 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     });
     let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
     assert!(dom.deliver(PaintState::id(), &bytes));
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     let populated = dom.next_batch().unwrap();
     assert!(String::from_utf8_lossy(&populated).contains("already rendered data"));
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
@@ -434,7 +444,9 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     assert!(acknowledged.acknowledge(&dom));
     assert!(dom.next_batch().is_none());
     let _ = dom.next_frame();
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
 
     dom.remount(PopulatedPage, Instance::default());
     let replacement = dom.next_batch().unwrap();
@@ -460,7 +472,9 @@ fn first_document_load_keeps_an_unacknowledged_initial_frame() {
     assert!(dom.requests.take().is_empty());
     assert!(dom.mounted.get());
     assert!(dom.page.borrow().awaiting_flush());
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     assert!(dom.next_batch().is_none());
 }
 
@@ -490,7 +504,9 @@ fn document_reload_rebuilds_the_current_page() {
         Rc::new(Cell::new(false)),
     );
     let _ = dom.next_batch().unwrap();
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     dom.begin_document();
 
     dom.begin_document();
@@ -627,7 +643,9 @@ fn navigation_and_focus_preserve_shared_layout_until_the_inflight_frame_is_ackno
     );
     let _ = dom.next_batch().unwrap();
     layout.expanded.borrow_mut().as_mut().unwrap().set(true);
-    dom.page_flushed();
+    if let Ok(mut page) = dom.page.try_borrow_mut() {
+        page.flushed();
+    }
     let _ = dom.next_batch().unwrap();
     dom.delivered_frame.borrow_mut().replace(DeliveredFrame {
         sequence: 9,

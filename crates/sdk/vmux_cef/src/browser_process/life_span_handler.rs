@@ -9,7 +9,7 @@ use cef::{
     Browser, BrowserSettings, CefString, Client, DictionaryValue, Frame, ImplLifeSpanHandler,
     LifeSpanHandler, PopupFeatures, WindowInfo, WindowOpenDisposition, WrapLifeSpanHandler, sys,
 };
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::permission_handler::{
     PendingMediaPermissions, revoke_webview_permissions_in,

@@ -1,6 +1,6 @@
 use bevy_ecs::message::Message;
 use bevy_ecs::prelude::{Entity, Resource};
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::core::prelude::SnapshotResultRaw;
 

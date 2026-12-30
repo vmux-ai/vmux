@@ -10,7 +10,7 @@ use vmux_cef::core::prelude::{
     BinIpcEventRaw, EmbeddedPageEnvConfig, Responser, SchemeRequest, SchemeRequestSender,
     SchemeResponse, asset_load_path_from_request_url_with,
 };
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::time::Clock;
 use vmux_page::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
 use vmux_ui::hooks::EventListenerError;

@@ -420,6 +420,7 @@ fn navigate(
 #[cfg(test)]
 mod visit_tests {
     use super::*;
+    use vmux_ecs::channel::ChannelSender;
 
     struct Visits {
         app: App,
@@ -430,7 +431,7 @@ mod visit_tests {
     impl Visits {
         fn new() -> Self {
             let mut app = App::new();
-            let (_, receiver) = vmux_channel::ChannelSender::unbounded();
+            let (_, receiver) = ChannelSender::unbounded();
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 CommandRuntimePlugin,
@@ -531,6 +532,7 @@ mod committed_navigation_tests {
         TransitionCore, TransitionQualifiers, WebviewCommittedNavigationEvent,
     };
     use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
+    use vmux_ecs::channel::ChannelSender;
 
     #[derive(Resource, Default)]
     struct Collected(Vec<Entity>);
@@ -547,7 +549,7 @@ mod committed_navigation_tests {
         let mut app = App::new();
         let infrastructure = app.world_mut().spawn((crate::InfrastructureWebview,)).id();
         let visible = app.world_mut().spawn_empty().id();
-        let (sender, receiver) = vmux_channel::ChannelSender::unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         app.insert_resource(WebviewCommittedNavigationReceiver(receiver.0))
             .init_resource::<Collected>()
             .add_message::<WebviewCommittedNavigationEvent>()

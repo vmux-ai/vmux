@@ -11,7 +11,7 @@ use bevy_ecs::prelude::{
 use bevy_log::error;
 use bevy_tasks::IoTaskPool;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::custom_scheme::{
     RawMediaRequestReceiver, RawMediaRequestSender, SchemeRequestReceiver, SchemeRequestSender,
@@ -193,7 +193,7 @@ mod tests {
     use bevy_asset::io::AssetSourceBuilder;
     use bevy_asset::io::memory::MemoryAssetReader;
     use bevy_asset::{AssetApp, AssetPlugin};
-    use vmux_channel::ChannelSender;
+    use vmux_ecs::channel::ChannelSender;
     use vmux_time::ClockHandle;
 
     use super::CustomSchemeProxy;

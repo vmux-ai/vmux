@@ -4,27 +4,26 @@ use std::sync::Arc;
 use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
+use crate::channel::ChannelWake;
+use crate::platform::runner::RunnerPlatformPlugin;
+use crate::task::TokioTask;
+pub use crate::task::{TokioRuntime, TokioRuntimePlugin};
+use crate::time::TimeWake;
+use crate::{
+    JobWake, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase,
+    ShutdownPlugin, ShutdownState, ShutdownTimeout, TaskWake,
+};
 use bevy_app::{App, AppExit, PluginsState, SubApp};
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::{Component, Entity, Resource, With};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::{task, time};
-use vmux_ecs::channel::ChannelWake;
-use vmux_ecs::time::TimeWake;
-use vmux_ecs::{
-    JobWake, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPending, ShutdownPhase,
-    ShutdownPlugin, ShutdownState, ShutdownTimeout, TaskWake,
-};
-use vmux_task::TokioTask;
-pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
-use platform::RunnerPlatformPlugin;
 pub use plugin::HeadlessRunnerPlugin;
 #[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
 
-mod platform;
 mod plugin;
 #[cfg(test)]
 mod tests;

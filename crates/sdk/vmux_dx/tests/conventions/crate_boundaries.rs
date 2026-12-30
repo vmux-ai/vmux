@@ -357,7 +357,6 @@ name = "vmux_tool"
 vmux_os = { path = "../vmux_os" }
 vmux_http = { path = "../vmux_http" }
 vmux_page = { path = "../vmux_page" }
-vmux_runner = { path = "../vmux_runner" }
 vmux_ui = { path = "../vmux_ui" }
 "#;
     assert_eq!(
@@ -367,8 +366,6 @@ vmux_ui = { path = "../vmux_ui" }
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_http`"
                 .to_string(),
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_page`"
-                .to_string(),
-            "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_runner`"
                 .to_string(),
             "crates/sdk/vmux_tool/Cargo.toml: `vmux_tool` must not depend on `vmux_ui`".to_string(),
         ]
@@ -669,13 +666,7 @@ fn audit_crate_boundaries(rel: &str, manifest_source: &str) -> Vec<String> {
     }
 
     if crate_name == "vmux_tool" {
-        for forbidden in [
-            "vmux_os",
-            "vmux_http",
-            "vmux_page",
-            "vmux_runner",
-            "vmux_ui",
-        ] {
+        for forbidden in ["vmux_os", "vmux_http", "vmux_page", "vmux_ui"] {
             if deps.contains(forbidden) {
                 violations.push(format!(
                     "{rel}: `vmux_tool` must not depend on `{forbidden}`"

@@ -1,1 +1,1 @@
-pub use vmux_channel::wire::{PageIdentity, PageMetadata};
+pub use crate::channel::wire::{PageIdentity, PageMetadata};

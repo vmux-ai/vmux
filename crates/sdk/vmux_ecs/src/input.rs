@@ -1,9 +1,9 @@
+use crate::channel::wire::KeyModifiers;
 use bevy_ecs::prelude::{Component, Entity, Message};
 use bevy_input::keyboard::KeyCode;
 use bevy_input::mouse::MouseButton;
 use bevy_math::Vec2;
 use std::time::Instant;
-use vmux_channel::wire::KeyModifiers;
 
 #[derive(Component, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyboardContext {

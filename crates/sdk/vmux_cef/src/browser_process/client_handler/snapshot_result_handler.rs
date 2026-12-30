@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::Entity;
 use cef::{Browser, Frame, ImplListValue, ListValue};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use super::HandledClientMessage;
 use crate::v8::cef_string_into_string;

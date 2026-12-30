@@ -8,7 +8,7 @@ pub struct DesktopPluginGroup;
 impl PluginGroup for DesktopPluginGroup {
     fn build(self) -> PluginGroupBuilder {
         let mut builder = PluginGroupBuilder::start::<Self>()
-            .add(vmux_runner::TokioRuntimePlugin::default())
+            .add(vmux_ecs::TokioRuntimePlugin::default())
             .add(crate::bookmark_defaults::BookmarkDefaultsSyncPlugin)
             .add(crate::window::WindowPlugin)
             .add(crate::boot_status::BootStatusPlugin)

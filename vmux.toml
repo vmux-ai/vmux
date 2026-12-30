@@ -146,10 +146,8 @@ bootstrap_crates = [
     "crates/sdk/vmux_feature",
     "crates/sdk/vmux_ecs",
     "crates/sdk/vmux_api",
-    "crates/sdk/vmux_channel",
     "crates/sdk/vmux_job",
     "crates/sdk/vmux_store",
-    "crates/sdk/vmux_task",
     "crates/sdk/vmux_time",
     "crates/sdk/vmux_macro",
 ]
@@ -189,7 +187,7 @@ forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "
 
 [ci.consumer_graphs.host]
 required = ["vmux_app", "vmux_profile"]
-forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_ecs", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_service", "vmux_browser", "wry"]
+forbidden = ["bevy", "bevy_cef", "bevy_cef_core", "vmux_cef", "vmux_cef_core", "bevy_winit", "vmux_editor", "vmux_ui", "vmux_layout", "vmux_service", "vmux_browser", "wry"]
 
 [ci.consumer_graphs.pure]
 required = ["vmux_sdk", "vmux_ecs", "vmux_api", "vmux_os"]
@@ -204,12 +202,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_time"
 dir = "crates/sdk/vmux_time"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_task"
-dir = "crates/sdk/vmux_task"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -245,8 +237,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_channel"
-dir = "crates/sdk/vmux_channel"
+name = "vmux_ecs"
+dir = "crates/sdk/vmux_ecs"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -268,12 +260,6 @@ name = "vmux_cef"
 dir = "crates/sdk/vmux_cef"
 tier = "sdk"
 in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_ecs"
-dir = "crates/sdk/vmux_ecs"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_db"
@@ -308,12 +294,6 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_query"
 dir = "crates/sdk/vmux_query"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_runner"
-dir = "crates/sdk/vmux_runner"
 tier = "sdk"
 in_sdk_closure = true
 

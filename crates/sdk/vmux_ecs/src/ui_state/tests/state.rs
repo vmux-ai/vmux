@@ -3,8 +3,8 @@ pub use bevy_ecs::prelude::{IntoScheduleConfigs, Res, Resource, With};
 
 pub(in crate::ui_state) use super::super::state::{CacheStore, UiStateStore};
 pub use super::super::*;
+pub use crate::channel::wire::{BinEvent, UiEventPermissions, UiStateProjection};
 pub use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
-pub use vmux_channel::wire::{BinEvent, UiEventPermissions, UiStateProjection};
 
 mod cache;
 mod delivery;

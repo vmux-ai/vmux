@@ -11,16 +11,23 @@ pub use groups::{DefaultPlugins, WindowPlugins};
 #[cfg(feature = "ecs")]
 pub use prelude::{EcsComponent, EcsData, EcsKey, EcsResource, EcsValue};
 
-#[cfg(feature = "ecs")]
-pub use vmux_channel as channel;
 #[cfg(feature = "db")]
 pub use vmux_db as db;
 #[cfg(feature = "deeplink")]
 pub use vmux_deeplink as deeplink;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
+#[cfg(feature = "ecs")]
+pub use vmux_ecs::channel;
 #[cfg(feature = "desktop")]
 pub use vmux_ecs::clipboard;
+#[cfg(any(
+    feature = "window",
+    feature = "web",
+    feature = "tui",
+    feature = "server"
+))]
+pub use vmux_ecs::runner;
 #[cfg(feature = "desktop")]
 pub use vmux_ecs::watch;
 #[cfg(feature = "http")]
@@ -41,13 +48,6 @@ pub use vmux_page as page;
 pub use vmux_page::api;
 #[cfg(feature = "query")]
 pub use vmux_query as query;
-#[cfg(any(
-    feature = "window",
-    feature = "web",
-    feature = "tui",
-    feature = "server"
-))]
-pub use vmux_runner as runner;
 #[cfg(feature = "secret")]
 pub use vmux_secret as secret;
 #[cfg(feature = "store")]
@@ -78,16 +78,16 @@ pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
 
 #[cfg(feature = "ecs")]
 pub mod task {
+    pub use vmux_ecs::task::{
+        AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
+        TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
+    };
     #[cfg(feature = "jobs")]
     pub use vmux_job::{
         BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, BlockingTaskAttempt,
         BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
         BlockingTaskSpawned, CancelBlockingGroup, CancelToken, CancellationGroup, Capture, JobSet,
         JobWake, JobsPlugin, Lane, SpawnError, blocking, process,
-    };
-    pub use vmux_task::{
-        AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,
-        TaskPlugin, TaskSet, TaskState, TaskToken, TaskWake, TaskWaker,
     };
 }
 

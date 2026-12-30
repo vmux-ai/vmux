@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ecs")]
-use vmux_task::IoTask;
+use vmux_ecs::IoTask;
 
 use super::{KeychainBytes, KeychainExists, KeychainStored};
 #[cfg(feature = "ecs")]

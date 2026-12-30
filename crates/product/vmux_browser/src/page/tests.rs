@@ -5,6 +5,7 @@ use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
 use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
 use vmux_contract::layout::tab::Retiring;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 
 #[test]
@@ -243,7 +244,7 @@ fn renderer_recovery_resets_after_a_stable_window() {
 
 #[test]
 fn exhausted_renderer_under_non_stack_parent_does_not_attach_error_page() {
-    let (tx, rx) = vmux_channel::ChannelSender::unbounded();
+    let (tx, rx) = ChannelSender::unbounded();
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),

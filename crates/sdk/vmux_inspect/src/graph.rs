@@ -64,12 +64,12 @@ impl SourcePath<'_> {
         let bucket = match crate_name {
             "vmux_cli" | "vmux_desktop" | "vmux_mobile" | "vmux_tui" => "crates/product/app",
             "vmux_app" | "vmux_browser" | "vmux_vm" => "crates/product",
-            "vmux_api" | "vmux_capture" | "vmux_channel" | "vmux_ecs" | "vmux_feature"
-            | "vmux_flex" | "vmux_git" | "vmux_http" | "vmux_inspect" | "vmux_job" | "vmux_lsp"
+            "vmux_api" | "vmux_capture" | "vmux_ecs" | "vmux_feature" | "vmux_flex"
+            | "vmux_git" | "vmux_http" | "vmux_inspect" | "vmux_job" | "vmux_lsp"
             | "vmux_macro" | "vmux_markdown" | "vmux_mcp" | "vmux_os" | "vmux_page"
-            | "vmux_path" | "vmux_process" | "vmux_profile" | "vmux_project" | "vmux_runner"
-            | "vmux_sdk" | "vmux_store" | "vmux_task" | "vmux_test" | "vmux_time"
-            | "vmux_transport" | "vmux_ui" | "vmux_window" => "crates/sdk",
+            | "vmux_path" | "vmux_process" | "vmux_profile" | "vmux_project" | "vmux_sdk"
+            | "vmux_store" | "vmux_test" | "vmux_time" | "vmux_transport" | "vmux_ui"
+            | "vmux_window" => "crates/sdk",
             _ => "crates/product/feature",
         };
         Some(format!("{bucket}/{crate_name}/src/lib.rs"))
