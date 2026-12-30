@@ -1,6 +1,9 @@
+use std::fmt;
+
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, Parser, Tag, TagEnd, html};
 
 use crate::map::{MapHtmlRenderer, MapStop};
+use crate::url::{ExternalHost, FilteredEvent};
 use crate::{HtmlRenderer, Parser as MarkdownParser, RichLinkLabel, TextUrlParts, Url};
 
 pub struct RichHtml<'a> {
@@ -29,50 +32,67 @@ impl<'a> RichHtml<'a> {
     }
 
     pub fn render(self) -> String {
-        let events: Vec<Event<'_>> = Parser::new_ext(self.source, MarkdownParser::base_options())
-            .filter_map(Url::filter_event)
+        let events: Vec<Event<'_>> = Parser::new_ext(self.source, MarkdownParser::BASE_OPTIONS)
+            .filter_map(|event| Option::from(FilteredEvent(event)))
             .collect();
-        let decorated = RichEventDecorator {
-            copy_label: self.copy_label,
+        let decorated = Vec::from(RichLinkChips {
             app_scheme: self.app_scheme,
-            map_title: self.map_title,
-            map_open_label: self.map_open_label,
-        }
-        .apply(events);
+            events: Vec::from(RichEventDecorator {
+                copy_label: self.copy_label,
+                app_scheme: self.app_scheme,
+                map_title: self.map_title,
+                map_open_label: self.map_open_label,
+                events,
+            }),
+        });
         let mut out = String::new();
         html::push_html(&mut out, decorated.into_iter());
         out
     }
 
     pub fn render_streaming(self, previous: &str) -> String {
-        let events = RichStream(self.source).events(previous);
-        let decorated = RichEventDecorator {
-            copy_label: self.copy_label,
+        let events = Vec::from(RichStream {
+            source: self.source,
+            previous,
+        });
+        let decorated = Vec::from(RichLinkChips {
             app_scheme: self.app_scheme,
-            map_title: self.map_title,
-            map_open_label: self.map_open_label,
-        }
-        .apply(events);
+            events: Vec::from(RichEventDecorator {
+                copy_label: self.copy_label,
+                app_scheme: self.app_scheme,
+                map_title: self.map_title,
+                map_open_label: self.map_open_label,
+                events,
+            }),
+        });
         let mut out = String::new();
         html::push_html(&mut out, decorated.into_iter());
         out
     }
 }
 
-struct RichStream<'a>(&'a str);
+struct RichStream<'a> {
+    source: &'a str,
+    previous: &'a str,
+}
 
-impl<'a> RichStream<'a> {
-    fn events(self, previous: &str) -> Vec<Event<'a>> {
-        let stable = Self::shared_prefix(
-            &HtmlRenderer::plain_text(previous),
-            &HtmlRenderer::plain_text(self.0),
-        );
+impl<'a> From<RichStream<'a>> for Vec<Event<'a>> {
+    fn from(stream: RichStream<'a>) -> Self {
+        let prev_plain = HtmlRenderer::plain_text(stream.previous);
+        let curr_plain = HtmlRenderer::plain_text(stream.source);
+        let mut stable = 0;
+        for (left, right) in prev_plain.chars().zip(curr_plain.chars()) {
+            if left != right {
+                break;
+            }
+            stable += left.len_utf8();
+        }
         let mut visible_offset = 0;
-        let mut word_index = 0;
+        let mut word_index = 0usize;
         let mut metadata_depth = 0usize;
-        let mut events = Vec::new();
-        for event in
-            Parser::new_ext(self.0, MarkdownParser::base_options()).filter_map(Url::filter_event)
+        let mut events = Self::new();
+        for event in Parser::new_ext(stream.source, MarkdownParser::BASE_OPTIONS)
+            .filter_map(|event| Option::from(FilteredEvent(event)))
         {
             match event {
                 Event::Start(Tag::MetadataBlock(_)) => {
@@ -97,7 +117,36 @@ impl<'a> RichStream<'a> {
                             if !prefix.is_empty() {
                                 events.push(Event::Text(CowStr::Boxed(prefix.into())));
                             }
-                            Self::push_words(&mut events, suffix, &mut word_index);
+                            let mut start = 0;
+                            while let Some(rest) = suffix.get(start..)
+                                && !rest.is_empty()
+                            {
+                                let ws = rest.chars().next().is_some_and(char::is_whitespace);
+                                let seg_end = rest
+                                    .char_indices()
+                                    .skip(1)
+                                    .find(|(_, ch)| ch.is_whitespace() != ws)
+                                    .map(|(idx, _)| start + idx)
+                                    .unwrap_or(suffix.len());
+                                let segment = suffix.get(start..seg_end).unwrap_or_default();
+                                if ws {
+                                    events.push(Event::Text(CowStr::Boxed(
+                                        segment.to_string().into_boxed_str(),
+                                    )));
+                                } else {
+                                    let delay = (word_index * 35).min(280);
+                                    let open = format!(
+                                        "<span class=\"chat-stream-word\" style=\"animation-delay:{delay}ms\">"
+                                    );
+                                    events.push(Event::Html(CowStr::Boxed(open.into_boxed_str())));
+                                    events.push(Event::Text(CowStr::Boxed(
+                                        segment.to_string().into_boxed_str(),
+                                    )));
+                                    events.push(Event::Html(CowStr::Borrowed("</span>")));
+                                    word_index += 1;
+                                }
+                                start = seg_end;
+                            }
                         }
                     }
                     visible_offset = end;
@@ -111,196 +160,82 @@ impl<'a> RichStream<'a> {
         }
         events
     }
-
-    fn shared_prefix(previous: &str, current: &str) -> usize {
-        let mut shared = 0;
-        for (left, right) in previous.chars().zip(current.chars()) {
-            if left != right {
-                break;
-            }
-            shared += left.len_utf8();
-        }
-        shared
-    }
-
-    fn push_words<'e>(events: &mut Vec<Event<'e>>, text: &str, word_index: &mut usize) {
-        let mut start = 0;
-        while let Some(rest) = text.get(start..)
-            && !rest.is_empty()
-        {
-            let whitespace = rest.chars().next().is_some_and(char::is_whitespace);
-            let end = rest
-                .char_indices()
-                .skip(1)
-                .find(|(_, ch)| ch.is_whitespace() != whitespace)
-                .map(|(idx, _)| start + idx)
-                .unwrap_or(text.len());
-            let segment = text.get(start..end).unwrap_or_default();
-            if whitespace {
-                events.push(Event::Text(CowStr::Boxed(
-                    segment.to_string().into_boxed_str(),
-                )));
-            } else {
-                let delay = (*word_index * 35).min(280);
-                let open = format!(
-                    "<span class=\"chat-stream-word\" style=\"animation-delay:{delay}ms\">"
-                );
-                events.push(Event::Html(CowStr::Boxed(open.into_boxed_str())));
-                events.push(Event::Text(CowStr::Boxed(
-                    segment.to_string().into_boxed_str(),
-                )));
-                events.push(Event::Html(CowStr::Borrowed("</span>")));
-                *word_index += 1;
-            }
-            start = end;
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
 struct RichAttr<'a>(&'a str);
 
-impl RichAttr<'_> {
-    fn escaped(self) -> String {
-        self.0
-            .replace('&', "&amp;")
-            .replace('"', "&quot;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    }
-
-    fn push_chip<'e>(self, out: &mut Vec<Event<'e>>, favicon: &str) {
-        let href = self.escaped();
-        let fav = RichAttr(favicon).escaped();
-        let opening = format!(
-            "<a class=\"chat-url-chip\" href=\"{href}\" title=\"{href}\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"chat-url-favicon\" src=\"{fav}\" alt=\"\" loading=\"lazy\" decoding=\"async\"><span class=\"chat-url-label\">"
-        );
-        out.push(Event::Html(CowStr::Boxed(opening.into_boxed_str())));
-    }
-
-    fn push_link_chip<'e>(
-        self,
-        events: &[Event<'e>],
-        start: usize,
-        app_scheme: &str,
-        out: &mut Vec<Event<'e>>,
-    ) -> Option<usize> {
-        let (fav, compact) = (
-            RichLinkLabel(self.0).favicon_url(app_scheme)?,
-            RichLinkLabel(self.0).compact_title(app_scheme)?,
-        );
-        let mut end = start + 1;
-        let mut raw_text = String::new();
-        let mut simple = true;
-        while end < events.len() {
-            match &events[end] {
-                Event::End(TagEnd::Link) => break,
-                Event::Text(t) => raw_text.push_str(t),
-                _ => simple = false,
-            }
-            end += 1;
-        }
-        self.push_chip(out, &fav);
-        let is_raw = simple
-            && (raw_text.trim() == self.0
-                || raw_text.trim().trim_end_matches('/') == self.0.trim_end_matches('/'));
-        if is_raw {
-            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
-        } else {
-            for inner in &events[(start + 1)..end.min(events.len())] {
-                out.push(inner.clone());
+impl fmt::Display for RichAttr<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for ch in self.0.chars() {
+            match ch {
+                '&' => f.write_str("&amp;")?,
+                '"' => f.write_str("&quot;")?,
+                '<' => f.write_str("&lt;")?,
+                '>' => f.write_str("&gt;")?,
+                other => f.write_str(other.encode_utf8(&mut [0u8; 4]))?,
             }
         }
-        out.push(Event::Html(CowStr::Borrowed("</span></a>")));
-        Some((end + 1).min(events.len()))
-    }
-
-    fn push_text_chips<'e>(self, app_scheme: &str, out: &mut Vec<Event<'e>>) {
-        for (is_url, part) in TextUrlParts(self.0).split(app_scheme) {
-            if is_url
-                && let Some(safe) = Url(part).sanitize_link()
-                && let (Some(fav), Some(compact)) = (
-                    RichLinkLabel(safe).favicon_url(app_scheme),
-                    RichLinkLabel(safe).compact_title(app_scheme),
-                )
-            {
-                RichAttr(safe).push_chip(out, &fav);
-                out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
-                out.push(Event::Html(CowStr::Borrowed("</span></a>")));
-            } else {
-                out.push(Event::Text(CowStr::Boxed(
-                    part.to_string().into_boxed_str(),
-                )));
-            }
-        }
-    }
-    fn push_code_header<'e>(self, copy: &str, out: &mut Vec<Event<'e>>) {
-        let lang_html = if self.0.is_empty() {
-            String::new()
-        } else {
-            format!("<span class=\"chat-code-lang\">{}</span>", self.escaped())
-        };
-        let header = format!(
-            "<div class=\"chat-code-block\"><div class=\"chat-code-bar\">{lang_html}<button type=\"button\" class=\"chat-code-copy\" data-vmux-copy-code=\"1\" title=\"{copy}\" aria-label=\"{copy}\">{copy}</button></div>"
-        );
-        out.push(Event::Html(CowStr::Boxed(header.into_boxed_str())));
+        Ok(())
     }
 }
 
-struct RichEventDecorator<'a> {
+struct RichEventDecorator<'a, 'e> {
     copy_label: &'a str,
     app_scheme: &'a str,
     map_title: &'a str,
     map_open_label: &'a str,
+    events: Vec<Event<'e>>,
 }
 
-impl RichEventDecorator<'_> {
-    fn try_map_block<'e>(&self, events: &[Event<'e>], start: usize) -> Option<(String, usize)> {
-        let mut body = String::new();
-        for (offset, event) in events.iter().enumerate().skip(start + 1) {
-            match event {
-                Event::End(TagEnd::CodeBlock) => {
-                    let stops = MapStop::parse_block(&body);
-                    if stops.is_empty() {
-                        return None;
-                    }
-                    let renderer = MapHtmlRenderer {
-                        title: self.map_title,
-                        open_label: self.map_open_label,
-                        tile_scheme: self.app_scheme,
-                    };
-                    return Some((renderer.render(&stops), offset + 1));
-                }
-                Event::Text(text) => body.push_str(text),
-                _ => {}
-            }
-        }
-        None
-    }
-
-    fn apply<'e>(&self, events: Vec<Event<'e>>) -> Vec<Event<'e>> {
-        let mut out = Vec::with_capacity(events.len() + 16);
-        let copy = RichAttr(self.copy_label).escaped();
-        let (mut index, mut in_fenced, mut in_code) = (0, false, false);
-        let (mut link_depth, mut image_depth) = (0usize, 0usize);
+impl<'e> From<RichEventDecorator<'_, 'e>> for Vec<Event<'e>> {
+    fn from(decorator: RichEventDecorator<'_, 'e>) -> Self {
+        let events = decorator.events;
+        let mut out = Self::with_capacity(events.len() + 16);
+        let copy = RichAttr(decorator.copy_label);
+        let (mut index, mut in_fenced) = (0, false);
         while index < events.len() {
             match &events[index] {
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
                     let lang = info.split_whitespace().next().unwrap_or_default().trim();
-                    if MapStop::is_map_lang(lang)
-                        && let Some((map_html, next_index)) = self.try_map_block(&events, index)
-                    {
-                        out.push(Event::Html(CowStr::Boxed(map_html.into_boxed_str())));
-                        index = next_index;
-                        continue;
+                    if MapStop::is_map_lang(lang) {
+                        let mut body = String::new();
+                        let mut matched_map = None;
+                        for (offset, event) in events.iter().enumerate().skip(index + 1) {
+                            match event {
+                                Event::End(TagEnd::CodeBlock) => {
+                                    let stops = MapStop::parse_block(&body);
+                                    if !stops.is_empty() {
+                                        let renderer = MapHtmlRenderer {
+                                            title: decorator.map_title,
+                                            open_label: decorator.map_open_label,
+                                            tile_scheme: decorator.app_scheme,
+                                        };
+                                        matched_map = Some((renderer.render(&stops), offset + 1));
+                                    }
+                                    break;
+                                }
+                                Event::Text(text) => body.push_str(text),
+                                _ => {}
+                            }
+                        }
+                        if let Some((map_html, next_index)) = matched_map {
+                            out.push(Event::Html(CowStr::Boxed(map_html.into_boxed_str())));
+                            index = next_index;
+                            continue;
+                        }
                     }
-                    RichAttr(lang).push_code_header(&copy, &mut out);
+                    let lang_html = if lang.is_empty() {
+                        String::new()
+                    } else {
+                        format!("<span class=\"chat-code-lang\">{}</span>", RichAttr(lang))
+                    };
+                    let header = format!(
+                        "<div class=\"chat-code-block\"><div class=\"chat-code-bar\">{lang_html}<button type=\"button\" class=\"chat-code-copy\" data-vmux-copy-code=\"1\" title=\"{copy}\" aria-label=\"{copy}\">{copy}</button></div>"
+                    );
+                    out.push(Event::Html(CowStr::Boxed(header.into_boxed_str())));
                     out.push(events[index].clone());
-                    (in_fenced, in_code) = (true, true);
-                }
-                Event::Start(Tag::CodeBlock(_)) => {
-                    out.push(events[index].clone());
-                    in_code = true;
+                    in_fenced = true;
                 }
                 Event::End(TagEnd::CodeBlock) => {
                     out.push(events[index].clone());
@@ -308,46 +243,96 @@ impl RichEventDecorator<'_> {
                         out.push(Event::Html(CowStr::Borrowed("</div>")));
                         in_fenced = false;
                     }
-                    in_code = false;
                 }
-                Event::Start(Tag::Image { .. }) => {
-                    image_depth += 1;
-                    out.push(events[index].clone());
-                }
-                Event::End(TagEnd::Image) => {
-                    image_depth = image_depth.saturating_sub(1);
-                    out.push(events[index].clone());
-                }
+                _ => out.push(events[index].clone()),
+            }
+            index += 1;
+        }
+        out
+    }
+}
+
+struct RichLinkChips<'a, 'e> {
+    app_scheme: &'a str,
+    events: Vec<Event<'e>>,
+}
+
+impl<'e> From<RichLinkChips<'_, 'e>> for Vec<Event<'e>> {
+    fn from(input: RichLinkChips<'_, 'e>) -> Self {
+        let events = input.events;
+        let app_scheme = input.app_scheme;
+        let mut out = Self::with_capacity(events.len() + 16);
+        let (mut index, mut in_code, mut link_depth, mut image_depth) = (0, false, 0usize, 0usize);
+        let resolve_chip = |url: &str| {
+            let fav = String::try_from(ExternalHost { url, app_scheme }).ok()?;
+            Some((fav, RichLinkLabel(url).compact_title(app_scheme)?))
+        };
+        let push_chip = |out: &mut Self, raw_href: &str, fav: &str| {
+            let (href, fav) = (RichAttr(raw_href), RichAttr(fav));
+            let open = format!(
+                "<a class=\"chat-url-chip\" href=\"{href}\" title=\"{href}\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"chat-url-favicon\" src=\"{fav}\" alt=\"\" loading=\"lazy\" decoding=\"async\"><span class=\"chat-url-label\">"
+            );
+            out.push(Event::Html(CowStr::Boxed(open.into_boxed_str())));
+        };
+        while index < events.len() {
+            match &events[index] {
                 Event::Text(text)
                     if !in_code
                         && link_depth == 0
                         && image_depth == 0
                         && (text.contains("https://") || text.contains("http://")) =>
                 {
-                    RichAttr(text.as_ref()).push_text_chips(self.app_scheme, &mut out);
+                    for (is_url, part) in TextUrlParts(text.as_ref()).split(app_scheme) {
+                        if is_url
+                            && let Some(safe) = Url(part).sanitize_link()
+                            && let Some((fav, compact)) = resolve_chip(safe)
+                        {
+                            push_chip(&mut out, safe, &fav);
+                            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
+                            out.push(Event::Html(CowStr::Borrowed("</span></a>")));
+                        } else {
+                            out.push(Event::Text(CowStr::Boxed(part.into())));
+                        }
+                    }
+                    index += 1;
+                    continue;
                 }
-                Event::Start(Tag::Link { dest_url, .. }) => {
-                    if link_depth == 0
-                        && image_depth == 0
-                        && let Some(next_index) = RichAttr(dest_url.as_ref()).push_link_chip(
-                            &events,
-                            index,
-                            self.app_scheme,
-                            &mut out,
-                        )
-                    {
-                        index = next_index;
+                Event::Start(Tag::Link { dest_url, .. }) if link_depth == 0 && image_depth == 0 => {
+                    if let Some((fav, compact)) = resolve_chip(dest_url.as_ref()) {
+                        let (mut end, mut raw_text, mut simple) = (index + 1, String::new(), true);
+                        while end < events.len() {
+                            match &events[end] {
+                                Event::End(TagEnd::Link) => break,
+                                Event::Text(t) => raw_text.push_str(t),
+                                _ => simple = false,
+                            }
+                            end += 1;
+                        }
+                        push_chip(&mut out, dest_url.as_ref(), &fav);
+                        let trimmed = raw_text.trim();
+                        let is_raw = simple
+                            && (trimmed == dest_url.as_ref()
+                                || trimmed.trim_end_matches('/') == dest_url.trim_end_matches('/'));
+                        if is_raw {
+                            out.push(Event::Text(CowStr::Boxed(compact.into_boxed_str())));
+                        } else {
+                            out.extend(events[(index + 1)..end.min(events.len())].iter().cloned());
+                        }
+                        out.push(Event::Html(CowStr::Borrowed("</span></a>")));
+                        index = (end + 1).min(events.len());
                         continue;
                     }
                     link_depth += 1;
-                    out.push(events[index].clone());
                 }
-                Event::End(TagEnd::Link) => {
-                    link_depth = link_depth.saturating_sub(1);
-                    out.push(events[index].clone());
-                }
-                _ => out.push(events[index].clone()),
+                Event::Start(Tag::CodeBlock(_)) => in_code = true,
+                Event::End(TagEnd::CodeBlock) => in_code = false,
+                Event::Start(Tag::Image { .. }) => image_depth += 1,
+                Event::End(TagEnd::Image) => image_depth = image_depth.saturating_sub(1),
+                Event::Start(Tag::Link { .. }) => link_depth += 1,
+                Event::End(TagEnd::Link) => link_depth = link_depth.saturating_sub(1),
+                _ => {}
             }
+            out.push(events[index].clone());
             index += 1;
         }
         out

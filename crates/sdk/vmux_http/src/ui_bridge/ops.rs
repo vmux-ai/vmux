@@ -92,37 +92,6 @@ pub struct WebSession {
     pub max_event_bytes: usize,
 }
 
-struct LoopbackHost<'a>(&'a str);
-
-impl LoopbackHost<'_> {
-    fn is_valid(&self) -> bool {
-        let host_header = self.0.trim();
-        let (host, port) = if let Some(rest) = host_header.strip_prefix('[') {
-            let Some((ipv6, trailing)) = rest.split_once(']') else {
-                return false;
-            };
-            let port = match trailing {
-                "" => None,
-                after => match after.strip_prefix(':') {
-                    Some(p) => Some(p),
-                    None => return false,
-                },
-            };
-            (ipv6, port)
-        } else if let Some((h, p)) = host_header.split_once(':') {
-            (h, Some(p))
-        } else {
-            (host_header, None)
-        };
-        if let Some(port) = port
-            && (port.is_empty() || port.parse::<u16>().is_err())
-        {
-            return false;
-        }
-        host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
-    }
-}
-
 impl From<(Entity, String)> for WebSession {
     fn from((page, page_url): (Entity, String)) -> Self {
         let first = uuid::Uuid::new_v4().simple();
@@ -168,7 +137,30 @@ impl TryFrom<(&WebSession, &Request)> for AllowedWebHost {
                 Err("forbidden host")
             };
         };
-        if LoopbackHost(host_header).is_valid() {
+        let host_header = host_header.trim();
+        let (host, port) = if let Some(rest) = host_header.strip_prefix('[') {
+            let Some((ipv6, trailing)) = rest.split_once(']') else {
+                return Err("forbidden host");
+            };
+            let port = match trailing {
+                "" => None,
+                after => match after.strip_prefix(':') {
+                    Some(p) => Some(p),
+                    None => return Err("forbidden host"),
+                },
+            };
+            (ipv6, port)
+        } else if let Some((h, p)) = host_header.split_once(':') {
+            (h, Some(p))
+        } else {
+            (host_header, None)
+        };
+        if let Some(port) = port
+            && (port.is_empty() || port.parse::<u16>().is_err())
+        {
+            return Err("forbidden host");
+        }
+        if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
             Ok(Self)
         } else {
             Err("forbidden host")

@@ -4,17 +4,13 @@ use pulldown_cmark::{CowStr, Event, Tag};
 pub struct Url<'a>(pub &'a str);
 
 impl<'a> Url<'a> {
-    fn has_protocol_relative_prefix(trimmed: &str) -> bool {
-        matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
-    }
-
     pub fn sanitize_link(self) -> Option<&'a str> {
         let trimmed = self.0.trim();
         if trimmed.is_empty() {
             return Some(trimmed);
         }
         if trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-            || Self::has_protocol_relative_prefix(trimmed)
+            || matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
         {
             return None;
         }
@@ -40,7 +36,7 @@ impl<'a> Url<'a> {
         let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-            || Self::has_protocol_relative_prefix(trimmed)
+            || matches!(trimmed.as_bytes(), [b'/' | b'\\', b'/' | b'\\', ..])
         {
             return None;
         }
@@ -57,10 +53,15 @@ impl<'a> Url<'a> {
         }
         Some(trimmed)
     }
+}
 
-    #[cfg(feature = "html")]
-    pub(crate) fn filter_event<'e>(event: Event<'e>) -> Option<Event<'e>> {
-        match event {
+#[cfg(feature = "html")]
+pub(crate) struct FilteredEvent<'e>(pub(crate) Event<'e>);
+
+#[cfg(feature = "html")]
+impl<'e> From<FilteredEvent<'e>> for Option<Event<'e>> {
+    fn from(input: FilteredEvent<'e>) -> Self {
+        match input.0 {
             Event::Html(_) | Event::InlineHtml(_) => None,
             Event::Start(Tag::Link {
                 link_type,
@@ -126,9 +127,11 @@ impl<'a> TryFrom<AppSchemeRest<'a>> for &'a str {
 
 pub struct RichLinkLabel<'a>(pub &'a str);
 
-impl<'a> RichLinkLabel<'a> {
-    pub fn host(self) -> Option<&'a str> {
-        let trimmed = self.0.trim();
+impl<'a> TryFrom<RichLinkLabel<'a>> for &'a str {
+    type Error = ();
+
+    fn try_from(label: RichLinkLabel<'a>) -> Result<Self, Self::Error> {
+        let trimmed = label.0.trim();
         let rest = trimmed
             .split_at_checked(8)
             .filter(|(p, _)| p.eq_ignore_ascii_case("https://"))
@@ -138,8 +141,9 @@ impl<'a> RichLinkLabel<'a> {
                     .split_at_checked(7)
                     .filter(|(p, _)| p.eq_ignore_ascii_case("http://"))
                     .map(|(_, r)| r)
-            })?;
-        let authority = rest.split(['/', '?', '#', '\\']).next()?;
+            })
+            .ok_or(())?;
+        let authority = rest.split(['/', '?', '#', '\\']).next().ok_or(())?;
         let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
         let host = host_port
             .strip_prefix('[')
@@ -149,25 +153,11 @@ impl<'a> RichLinkLabel<'a> {
             && host
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':'));
-        valid.then_some(host)
+        valid.then_some(host).ok_or(())
     }
+}
 
-    pub fn favicon_url(self, app_scheme: &str) -> Option<String> {
-        let trimmed = self.0.trim();
-        let scheme = app_scheme.trim().to_ascii_lowercase();
-        if let Ok(rest) = <&str>::try_from(AppSchemeRest {
-            url: trimmed,
-            scheme: &scheme,
-        }) {
-            let host = rest.split(['/', '?', '#']).next().filter(|h| {
-                !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            })?;
-            let lower = host.to_ascii_lowercase();
-            return Some(format!("{scheme}://{lower}/assets/favicons/{lower}.svg"));
-        }
-        ExternalHost(self.host()?).favicon_url(&scheme)
-    }
-
+impl RichLinkLabel<'_> {
     pub fn compact_title(self, app_scheme: &str) -> Option<String> {
         let trimmed = self.0.trim();
         if let Ok(rest) = <&str>::try_from(AppSchemeRest {
@@ -181,7 +171,7 @@ impl<'a> RichLinkLabel<'a> {
                 .trim_end_matches('/');
             return (!clean.is_empty()).then(|| clean.to_string());
         }
-        let host = self.host()?;
+        let host = <&str>::try_from(self).ok()?;
         let short_host = host.strip_prefix("www.").unwrap_or(host);
         let after_scheme = trimmed.split_once("://")?.1;
         let path = after_scheme
@@ -222,23 +212,42 @@ impl<'a> RichLinkLabel<'a> {
     }
 }
 
-struct ExternalHost<'a>(&'a str);
+#[cfg(any(feature = "html", test))]
+pub(crate) struct ExternalHost<'a> {
+    pub(crate) url: &'a str,
+    pub(crate) app_scheme: &'a str,
+}
 
-impl ExternalHost<'_> {
-    fn favicon_url(self, app_scheme: &str) -> Option<String> {
-        let scheme = app_scheme.trim().to_ascii_lowercase();
+#[cfg(any(feature = "html", test))]
+impl TryFrom<ExternalHost<'_>> for String {
+    type Error = ();
+
+    fn try_from(target: ExternalHost<'_>) -> Result<Self, Self::Error> {
+        let trimmed = target.url.trim();
+        let scheme = target.app_scheme.trim().to_ascii_lowercase();
+        if let Ok(rest) = <&str>::try_from(AppSchemeRest {
+            url: trimmed,
+            scheme: &scheme,
+        }) {
+            let host = rest
+                .split(['/', '?', '#'])
+                .next()
+                .filter(|h| {
+                    !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                })
+                .ok_or(())?;
+            let lower = host.to_ascii_lowercase();
+            return Ok(format!("{scheme}://{lower}/assets/favicons/{lower}.svg"));
+        }
+        let host = <&str>::try_from(RichLinkLabel(trimmed))?;
         let valid = !scheme.is_empty()
-            && self.0.contains('.')
-            && self
-                .0
+            && host.contains('.')
+            && host
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'));
-        valid.then(|| {
-            format!(
-                "{scheme}://favicon/host/{}.png",
-                self.0.to_ascii_lowercase()
-            )
-        })
+        valid
+            .then(|| format!("{scheme}://favicon/host/{}.png", host.to_ascii_lowercase()))
+            .ok_or(())
     }
 }
 
@@ -328,19 +337,29 @@ mod tests {
             Some("settings/profile")
         );
         assert_eq!(
-            RichLinkLabel("app://settings/profile")
-                .favicon_url("app")
-                .as_deref(),
+            String::try_from(ExternalHost {
+                url: "app://settings/profile",
+                app_scheme: "app",
+            })
+            .ok()
+            .as_deref(),
             Some("app://settings/assets/favicons/settings.svg")
         );
         assert_eq!(
-            RichLinkLabel("https://github.com/vmux-ai/vmux")
-                .favicon_url("app")
-                .as_deref(),
+            String::try_from(ExternalHost {
+                url: "https://github.com/vmux-ai/vmux",
+                app_scheme: "app",
+            })
+            .ok()
+            .as_deref(),
             Some("app://favicon/host/github.com.png")
         );
         assert_eq!(
-            RichLinkLabel("https://github.com/vmux-ai/vmux").favicon_url(""),
+            String::try_from(ExternalHost {
+                url: "https://github.com/vmux-ai/vmux",
+                app_scheme: "",
+            })
+            .ok(),
             None
         );
         assert_eq!(

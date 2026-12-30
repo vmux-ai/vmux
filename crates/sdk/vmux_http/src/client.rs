@@ -68,7 +68,7 @@ pub struct Client {
 
 impl Client {
     pub fn new(config: ClientConfig) -> Result<Self, HttpClientError> {
-        let tls = TlsStore(&config.extra_root_certs_der).build()?;
+        let tls = Arc::try_from(TlsStore(&config.extra_root_certs_der))?;
         Ok(Self { config, tls })
     }
 
@@ -82,13 +82,14 @@ impl Client {
             if self.config.https_only && current_url.scheme() != "https" {
                 return Err(HttpClientError::HttpsRequired);
             }
-            let response = ClientWire(&self.config).execute(
-                &self.tls,
-                &current_method,
-                &current_url,
-                &current_headers,
-                &current_body,
-            )?;
+            let response = ClientResponse::try_from(ClientWire {
+                config: &self.config,
+                tls: &self.tls,
+                method: &current_method,
+                url: &current_url,
+                headers: &current_headers,
+                body: &current_body,
+            })?;
             let is_redirect = matches!(
                 response.status,
                 StatusCode::MOVED_PERMANENTLY
@@ -243,10 +244,6 @@ impl ClientResponse {
         &self.headers
     }
 
-    pub fn url(&self) -> &Url {
-        &self.url
-    }
-
     pub fn content_length(&self) -> Option<u64> {
         self.content_length
     }
@@ -301,7 +298,7 @@ pub struct AsyncHttpClient {
 #[cfg(feature = "client-async")]
 impl AsyncHttpClient {
     pub fn new(connect_timeout: Duration) -> Result<Self, HttpClientError> {
-        let tls = TlsStore(&[]).build()?;
+        let tls = Arc::try_from(TlsStore(&[]))?;
         Ok(Self {
             connect_timeout,
             tls,
@@ -331,7 +328,7 @@ impl AsyncHttpClient {
 #[cfg(feature = "client-async")]
 pub struct AsyncHttpResponse {
     status: StatusCode,
-    headers: HeaderMap,
+    pub headers: HeaderMap,
     body: hyper::body::Incoming,
 }
 
@@ -339,10 +336,6 @@ pub struct AsyncHttpResponse {
 impl AsyncHttpResponse {
     pub fn status(&self) -> StatusCode {
         self.status
-    }
-
-    pub fn headers(&self) -> &HeaderMap {
-        &self.headers
     }
 
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpClientError> {

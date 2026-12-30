@@ -1,7 +1,5 @@
 use builder::DocumentBuilder;
-use lines::SourceLines;
-use links::ReferenceDestination;
-use pulldown_cmark::{Alignment, Options, Parser};
+use pulldown_cmark::{Alignment, Options};
 
 use crate::frontmatter::FrontmatterMetadata;
 
@@ -62,12 +60,8 @@ pub enum Inline {
 impl Inline {
     pub fn plain_text(inlines: &[Self]) -> String {
         let mut output = String::new();
-        Self::append_text(inlines, &mut output);
-        output
-    }
-
-    fn append_text(inlines: &[Self], output: &mut String) {
-        for inline in inlines {
+        let mut stack: Vec<&Self> = inlines.iter().rev().collect();
+        while let Some(inline) = stack.pop() {
             match inline {
                 Self::Text(text) | Self::Code(text) => output.push_str(text),
                 Self::Strong(children)
@@ -78,11 +72,12 @@ impl Inline {
                 }
                 | Self::WikiLink {
                     inlines: children, ..
-                } => Self::append_text(children, output),
+                } => stack.extend(children.iter().rev()),
                 Self::Image { alt, .. } => output.push_str(alt),
                 Self::SoftBreak | Self::HardBreak => output.push(' '),
             }
         }
+        output
     }
 }
 
@@ -213,7 +208,16 @@ impl DocumentLink {
         if trimmed.starts_with('#') {
             return !embed && trimmed.len() > 1;
         }
-        if trimmed.starts_with('/') || trimmed.starts_with("//") || Self::has_url_scheme(trimmed) {
+        let has_scheme = trimmed.split_once(':').is_some_and(|(prefix, _)| {
+            let mut chars = prefix.chars();
+            chars
+                .next()
+                .is_some_and(|first| first.is_ascii_alphabetic())
+                && chars.all(|character| {
+                    character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
+                })
+        });
+        if trimmed.starts_with('/') || trimmed.starts_with("//") || has_scheme {
             return false;
         }
         let path_part = trimmed.split(['#', '?']).next().unwrap_or_default().trim();
@@ -232,29 +236,6 @@ impl DocumentLink {
             _ => !embed,
         }
     }
-
-    pub fn is_internal_knowledge(&self) -> bool {
-        match self.syntax {
-            LinkSyntax::Wiki => true,
-            LinkSyntax::Markdown => Self::is_internal_markdown_href(&self.raw_target, self.embed),
-        }
-    }
-
-    fn has_url_scheme(value: &str) -> bool {
-        let Some((prefix, _)) = value.split_once(':') else {
-            return false;
-        };
-        let mut chars = prefix.chars();
-        let Some(first) = chars.next() else {
-            return false;
-        };
-        if !first.is_ascii_alphabetic() {
-            return false;
-        }
-        chars.all(|character| {
-            character.is_ascii_alphanumeric() || matches!(character, '+' | '-' | '.')
-        })
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -266,36 +247,25 @@ pub struct Document {
     pub links: Vec<DocumentLink>,
 }
 
-impl Document {
-    pub fn parse_with_options(source: &str, options: Options) -> Self {
-        let frontmatter = FrontmatterMetadata::parse(source);
-        let body = source.get(frontmatter.body_offset..).unwrap_or_default();
-        let lines = SourceLines::new(source);
-        let parser = Parser::new_ext(body, options).into_offset_iter();
-        let ref_defs = ReferenceDestination(source).collect_defs(frontmatter.body_offset, &parser);
-        let mut builder = DocumentBuilder::new(lines, ref_defs);
-        for (event, range) in parser {
-            let start = frontmatter.body_offset + range.start;
-            let end = frontmatter.body_offset + range.end;
-            builder.handle_event(event, start, end);
-        }
-        builder.finish(frontmatter)
+impl From<(&str, Options)> for Document {
+    fn from((source, options): (&str, Options)) -> Self {
+        Self::from(DocumentBuilder { source, options })
     }
+}
 
+impl Document {
     pub fn internal_links(&self) -> Vec<DocumentLink> {
         let mut out = Vec::new();
         for link in &self.links {
-            if link.is_internal_knowledge() {
+            let internal = match link.syntax {
+                LinkSyntax::Wiki => true,
+                LinkSyntax::Markdown => {
+                    DocumentLink::is_internal_markdown_href(&link.raw_target, link.embed)
+                }
+            };
+            if internal {
                 out.push(link.clone());
             }
-        }
-        out
-    }
-
-    pub fn code_blocks(&self) -> Vec<CodeBlock> {
-        let mut out = Vec::new();
-        for block in &self.blocks {
-            Self::collect_code_blocks(&block.block, &mut out);
         }
         out
     }
@@ -307,25 +277,6 @@ impl Document {
             }
         }
         None
-    }
-
-    fn collect_code_blocks(block: &Block, out: &mut Vec<CodeBlock>) {
-        match block {
-            Block::CodeBlock(code) => out.push(code.clone()),
-            Block::BlockQuote { blocks } => {
-                for child in blocks {
-                    Self::collect_code_blocks(child, out);
-                }
-            }
-            Block::List { items, .. } => {
-                for item in items {
-                    for child in &item.blocks {
-                        Self::collect_code_blocks(child, out);
-                    }
-                }
-            }
-            _ => {}
-        }
     }
 }
 

@@ -46,10 +46,6 @@ impl Response {
         }
     }
 
-    pub fn ok(body: impl Into<Bytes>) -> Self {
-        Self::new(StatusCode::OK).with_body(body)
-    }
-
     pub fn text(status: StatusCode, text: impl Into<String>) -> Self {
         Self::new(status)
             .with_header(
@@ -134,12 +130,6 @@ pub struct Responder {
     pub tx: Option<oneshot::Sender<Response>>,
 }
 
-impl Responder {
-    pub(crate) fn new(tx: oneshot::Sender<Response>) -> Self {
-        Self { tx: Some(tx) }
-    }
-}
-
 pub struct ReplyChannel {
     pub responder: Responder,
     pub receiver: oneshot::Receiver<Response>,
@@ -149,7 +139,7 @@ impl Default for ReplyChannel {
     fn default() -> Self {
         let (tx, receiver) = oneshot::channel();
         Self {
-            responder: Responder::new(tx),
+            responder: Responder { tx: Some(tx) },
             receiver,
         }
     }
