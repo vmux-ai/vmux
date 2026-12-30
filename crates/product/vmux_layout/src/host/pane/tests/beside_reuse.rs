@@ -359,7 +359,7 @@ fn direction_batched_new_type_uses_split_target_size() {
         .write(OpenBesideRequest {
             pane: agent_pane,
             direction: Some(PaneDirection::Right),
-            url: "file:///repo/crates/vmux_acp/src/plugin.rs".into(),
+            url: "file:///repo/crates/vmux_agent/src/plugin.rs".into(),
             request_id: Some([0u8; 16]),
             focus: false,
         });

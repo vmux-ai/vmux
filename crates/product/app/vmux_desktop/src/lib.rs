@@ -246,7 +246,7 @@ mod tests {
             .add_plugins(DesktopPluginGroup);
             assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
             assert!(app.world().contains_resource::<FallbackErrorHandler>());
-            assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
+            assert!(app.is_plugin_added::<vmux_agent::AcpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
             assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
             assert!(app.is_plugin_added::<DesktopSdkHostPlugin>());

@@ -36,7 +36,7 @@ impl Plugin for RemotePlugin {
     fn build(&self, app: &mut App) {
         SessionSenders::add_channels(app);
         app.add_plugins((
-            super::authorization::RemoteAuthorizationPlugin,
+            super::authorization::RemoteAuthPlugin,
             super::client_operation::ClientOperationPlugin,
         ))
         .configure_sets(

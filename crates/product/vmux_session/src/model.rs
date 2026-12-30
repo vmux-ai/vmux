@@ -11,8 +11,8 @@ use vmux_api::session::SessionId;
 use vmux_contract::store::WorkspaceStoredPlugin;
 #[cfg(host)]
 use vmux_ecs::{
-    ActivateRequest, ArchivedAt, EntityTarget, ExternalIdentityIndexPlugin,
-    ExternalIdentityIndexSet, LastActivatedAt,
+    ActivateRequest, ArchivedAt, EntityTarget, ExternalIdentityIndexSet, IdentityPlugin,
+    LastActivatedAt,
 };
 
 #[cfg(host)]
@@ -62,13 +62,8 @@ pub(crate) struct EntityPlugin;
 impl Plugin for EntityPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            ExternalIdentityIndexPlugin::<ProviderKind, ProviderSessionId, ProviderArchive>::default(
-            ),
-            ExternalIdentityIndexPlugin::<
-                ProviderKind,
-                ProviderSessionId,
-                ProviderSessionTombstone,
-            >::default(),
+            IdentityPlugin::<ProviderKind, ProviderSessionId, ProviderArchive>::default(),
+            IdentityPlugin::<ProviderKind, ProviderSessionId, ProviderSessionTombstone>::default(),
             RetentionPlugin,
         ))
         .configure_sets(

@@ -295,7 +295,7 @@ mod projection_tests {
     fn feature_manifests_spawn_settings_components_and_compose_the_page_schema() {
         let manifests = [
             include_str!("../vmux.ron"),
-            include_str!("../../../vmux_acp/src/vmux.ron"),
+            include_str!("../../../vmux_agent/src/vmux.ron"),
             include_str!("../../../vmux_editor/src/vmux.ron"),
             include_str!("../../../vmux_input/src/vmux.ron"),
             include_str!("../../../vmux_layout/src/vmux.ron"),

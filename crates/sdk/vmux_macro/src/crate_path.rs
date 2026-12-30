@@ -569,7 +569,11 @@ headless-host = ["vmux_ecs/headless-host"]
 bevy_app = { workspace = true, optional = true }
 vmux_ecs = { path = "../../../sdk/vmux_ecs", optional = true }
 "#;
-        let deps = from_manifest(Some("vmux_acp".into()), Some("vmux_acp".into()), manifest);
+        let deps = from_manifest(
+            Some("vmux_agent".into()),
+            Some("vmux_agent".into()),
+            manifest,
+        );
         assert_eq!(deps.channel_crate, "::vmux_ecs::channel");
         assert_eq!(deps.store_crate, "::vmux_store");
         assert_eq!(

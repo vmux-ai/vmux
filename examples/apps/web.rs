@@ -17,9 +17,9 @@ fn main() {
             .unwrap()
     };
     let runner = if headless {
-        HeadlessRunnerPlugin::headless()
+        RunnerPlugin::headless()
     } else {
-        HeadlessRunnerPlugin::default()
+        RunnerPlugin::default()
     };
 
     App::new()

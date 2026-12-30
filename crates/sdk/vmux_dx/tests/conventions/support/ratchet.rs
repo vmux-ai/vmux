@@ -330,6 +330,19 @@ fn lookup_base_count_with_promotion(
             }
         }
     }
+    for (new_prefix, old_prefix) in [
+        ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
+        ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),
+    ] {
+        if let Some(rest) = rel.strip_prefix(new_prefix) {
+            let old_key = format!("{old_prefix}{rest}");
+            if !current.contains_key(&old_key)
+                && let Some(&count) = base.get(&old_key)
+            {
+                return Some(count);
+            }
+        }
+    }
     if let Some(rest) = rel.strip_prefix("crates/product/app/") {
         let old_key = format!("crates/product/{rest}");
         if !current.contains_key(&old_key)
@@ -401,6 +414,17 @@ fn entry_exists_in_base_with_promotion(
     }
     if let Some(rest) = entry.strip_prefix("crates/sdk/") {
         for old_prefix in ["crates/product/", "crates/product/feature/"] {
+            let old_entry = format!("{old_prefix}{rest}");
+            if !current.contains(&old_entry) && base.contains(&old_entry) {
+                return true;
+            }
+        }
+    }
+    for (new_prefix, old_prefix) in [
+        ("crates/product/vmux_board/", "crates/product/vmux_tasks/"),
+        ("crates/product/vmux_agent/", "crates/product/vmux_acp/"),
+    ] {
+        if let Some(rest) = entry.strip_prefix(new_prefix) {
             let old_entry = format!("{old_prefix}{rest}");
             if !current.contains(&old_entry) && base.contains(&old_entry) {
                 return true;

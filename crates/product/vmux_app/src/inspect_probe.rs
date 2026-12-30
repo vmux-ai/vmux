@@ -222,7 +222,7 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         "tasks",
         "tasks",
         cfg!(feature = "tasks"),
-        &["vmux_tasks::TasksPlugin"],
+        &["vmux_board::TasksPlugin"],
         &["desktop"],
         &["layout_runtime", "session"],
     ),
@@ -310,7 +310,7 @@ const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
         "acp",
         "acp",
         cfg!(feature = "acp"),
-        &["vmux_acp::AcpPlugin"],
+        &["vmux_agent::AcpPlugin"],
         &["desktop"],
         &[
             "command",

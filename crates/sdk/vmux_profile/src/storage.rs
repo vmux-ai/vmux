@@ -129,7 +129,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::ProfileState,
         format: StorageFormat::Ron,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_acp",
+        owner_crate: "vmux_agent",
     },
     StorageEntry {
         id: "bookmarks",
@@ -201,7 +201,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::ProfileState,
         format: StorageFormat::JsonCache,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_acp",
+        owner_crate: "vmux_agent",
     },
     StorageEntry {
         id: "mcp_credentials",
@@ -265,7 +265,7 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         scope: StorageScope::SharedData,
         format: StorageFormat::JsonCache,
         vault_sync: VaultSyncPolicy::Ignored,
-        owner_crate: "vmux_acp",
+        owner_crate: "vmux_agent",
     },
     StorageEntry {
         id: "lsp_registry",

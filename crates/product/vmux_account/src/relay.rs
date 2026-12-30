@@ -24,9 +24,9 @@ enum RelayStage {
     Exchange,
 }
 
-pub struct RelayAssertionPlugin;
+pub struct RelayTokenPlugin;
 
-impl bevy_app::Plugin for RelayAssertionPlugin {
+impl bevy_app::Plugin for RelayTokenPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
@@ -549,7 +549,7 @@ mod tests {
             .add_message::<PollRequest>()
             .add_message::<CloseRequest>()
             .insert_resource(JobWake(Waker::from(counter.clone())))
-            .add_plugins(RelayAssertionPlugin);
+            .add_plugins(RelayTokenPlugin);
         let server = Server {
             host: "account.vmux.test".into(),
             port: 443,
@@ -642,7 +642,7 @@ mod tests {
             .add_message::<SendRequest>()
             .add_message::<PollRequest>()
             .add_message::<CloseRequest>()
-            .add_plugins(RelayAssertionPlugin);
+            .add_plugins(RelayTokenPlugin);
         let server = Server {
             host: "account.vmux.test".into(),
             port: 443,

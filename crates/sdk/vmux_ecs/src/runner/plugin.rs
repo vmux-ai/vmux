@@ -7,14 +7,14 @@ use tokio::runtime::Handle;
 
 use super::{AppRunner, HeadlessTokioRunner};
 
-pub struct HeadlessRunnerPlugin {
+pub struct RunnerPlugin {
     runtime: Option<Handle>,
     housekeeping_floor: Duration,
     shutdown_timeout: Option<Duration>,
     os_signals: bool,
 }
 
-impl Default for HeadlessRunnerPlugin {
+impl Default for RunnerPlugin {
     fn default() -> Self {
         Self {
             runtime: None,
@@ -25,7 +25,7 @@ impl Default for HeadlessRunnerPlugin {
     }
 }
 
-impl HeadlessRunnerPlugin {
+impl RunnerPlugin {
     pub fn headless() -> Self {
         Self {
             os_signals: false,
@@ -59,7 +59,7 @@ impl HeadlessRunnerPlugin {
     }
 }
 
-impl Plugin for HeadlessRunnerPlugin {
+impl Plugin for RunnerPlugin {
     fn build(&self, app: &mut App) {
         if let Some(handle) = &self.runtime {
             app.add_plugins(TokioRuntimePlugin::with_handle(handle.clone()));

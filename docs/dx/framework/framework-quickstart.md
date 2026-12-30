@@ -139,7 +139,7 @@ app.add_plugins((
 app.update();
 ```
 
-For long-running background daemons and HTTP/QUIC web apps, add `ServerPlugins` (which manages `TokioRuntime` and `HeadlessRunnerPlugin` automatically) and call `.run()`—see `examples/apps/web.rs` and `examples/apps/service.rs`.
+For long-running background daemons and HTTP/QUIC web apps, add `ServerPlugins` (which manages `TokioRuntime` and `RunnerPlugin` automatically) and call `.run()`—see `examples/apps/web.rs` and `examples/apps/service.rs`.
 
 ## Next steps
 

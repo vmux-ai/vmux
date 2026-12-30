@@ -1,6 +1,6 @@
-crates/product/vmux_acp/src/host/credentials.rs|16
-crates/product/vmux_acp/src/host/navigation/open.rs|14
-crates/product/vmux_acp/src/service/runtime.rs|9
+crates/product/vmux_agent/src/host/credentials.rs|16
+crates/product/vmux_agent/src/host/navigation/open.rs|14
+crates/product/vmux_agent/src/service/runtime.rs|9
 crates/product/vmux_browser/src/history_swipe.rs|3
 crates/product/vmux_browser/src/navigation.rs|21
 crates/product/vmux_browser/src/page/tests.rs|8

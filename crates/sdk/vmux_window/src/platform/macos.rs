@@ -38,13 +38,13 @@ use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, GlassStyle, SystemAppe
 
 #[cfg(feature = "macos-glass")]
 pub use glass::{
-    Backdrop, GlassHandles, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet,
+    Backdrop, GlassHandles, GlassInstalled, GlassManaged, GlassPlugin, MacosGlassSet,
     NativeWindowGlass, Surface, ToggleNativeFullscreen,
 };
 #[cfg(feature = "macos-glass")]
 pub use splash::{
-    MacosSplashPlugin, MacosSplashSet, NativeSplashPanel, SplashPanel, SplashPanelActive,
-    SplashPanelHandle,
+    MacosSplashSet, NativeSplashPanel, SplashPanel, SplashPanelActive, SplashPanelHandle,
+    SplashPlugin,
 };
 
 #[cfg(feature = "macos-glass")]

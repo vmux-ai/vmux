@@ -311,7 +311,7 @@ fn server_preset_composes_http_quic_runner_store_and_jobs() {
 
     assert!(app.is_plugin_added::<http::HttpServerPlugin>());
     assert!(app.is_plugin_added::<quic::QuicServerPlugin>());
-    assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
+    assert!(app.is_plugin_added::<RunnerPlugin>());
     assert!(app.is_plugin_added::<task::JobsPlugin>());
     let _ = type_name::<store::StorePath>();
 }
@@ -324,7 +324,7 @@ fn web_preset_composes_http_runner_ui_and_web_plugin() {
     app.update();
 
     assert!(app.is_plugin_added::<http::HttpServerPlugin>());
-    assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
+    assert!(app.is_plugin_added::<RunnerPlugin>());
     let _ = type_name::<WebPlugin>();
     let _ = type_name::<ui_hooks::UiStateSnapshots>();
 }
@@ -333,10 +333,10 @@ fn web_preset_composes_http_runner_ui_and_web_plugin() {
 #[test]
 fn tui_preset_composes_ecs_runner_and_tui_dom() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, HeadlessRunnerPlugin::headless()));
+    app.add_plugins((MinimalPlugins, RunnerPlugin::headless()));
     app.update();
 
-    assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
+    assert!(app.is_plugin_added::<RunnerPlugin>());
     let _ = type_name::<tui::TuiPlugin>();
 }
 

@@ -20,7 +20,7 @@ use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio::{task, time};
 
-pub use plugin::HeadlessRunnerPlugin;
+pub use plugin::RunnerPlugin;
 #[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
 

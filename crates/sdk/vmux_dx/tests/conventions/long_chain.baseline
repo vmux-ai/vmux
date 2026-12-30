@@ -1,5 +1,5 @@
-crates/product/vmux_acp/src/approval.rs|1
-crates/product/vmux_acp/src/host/acp/installed.rs|1
+crates/product/vmux_agent/src/approval.rs|1
+crates/product/vmux_agent/src/host/acp/installed.rs|1
 crates/product/vmux_browser/src/history_swipe.rs|1
 crates/product/vmux_editor/src/host/file_loading.rs|1
 crates/product/vmux_extension/src/core/pipeline.rs|1

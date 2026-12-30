@@ -88,9 +88,9 @@ mod core_tests {
             vmux_space::SpacePlugin,
             vmux_terminal::TerminalPlugin,
             vmux_editor::EditorPlugin,
-            vmux_acp::AcpPlugin,
+            vmux_agent::AcpPlugin,
         ));
-        assert!(app.is_plugin_added::<vmux_acp::AcpPlugin>());
+        assert!(app.is_plugin_added::<vmux_agent::AcpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpPlugin>());
         assert!(app.is_plugin_added::<vmux_mcp::McpRegistryPlugin>());
         let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();

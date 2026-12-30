@@ -114,7 +114,7 @@ objc2-foundation = { workspace = true, features = [
 
 [dev-dependencies]
 bevy_utils = { workspace = true, features = ["debug"] }
-vmux_acp = { version = "=0.0.35", path = "../../vmux_acp" }
+vmux_agent = { version = "=0.0.35", path = "../../vmux_agent" }
 vmux_editor = { version = "=0.0.35", path = "../../vmux_editor" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_mcp = { version = "=0.0.35", path = "../../../sdk/vmux_mcp", features = ["host"] }

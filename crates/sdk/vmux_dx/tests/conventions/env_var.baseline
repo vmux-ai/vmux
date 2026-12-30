@@ -6,7 +6,7 @@ crates/product/app/vmux_desktop/src/platform/macos.rs|1
 crates/product/app/vmux_desktop/src/platform/windows.rs|1
 crates/product/app/vmux_tui/src/platform.rs|1
 crates/product/vmux_account/src/profile_binding.rs|1
-crates/product/vmux_acp/src/host/acp/environment.rs|1
+crates/product/vmux_agent/src/host/acp/environment.rs|1
 crates/product/vmux_browser/src/platform/linux.rs|1
 crates/product/vmux_browser/src/platform/windows.rs|1
 crates/product/vmux_browser/src/tool.rs|1

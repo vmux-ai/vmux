@@ -16,9 +16,9 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 use vmux_profile::ActiveProfileQuery;
 
-pub struct ManagerPlugin;
+pub struct LspPagePlugin;
 
-impl Plugin for ManagerPlugin {
+impl Plugin for LspPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<PackageNoticeExpiry>::default())
             .add_message::<PackageInstallRequest>()

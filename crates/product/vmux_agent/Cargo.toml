@@ -1,5 +1,5 @@
 [package]
-name = "vmux_acp"
+name = "vmux_agent"
 description = "Agent Client Protocol integration, sessions, and approvals for Vmux"
 version.workspace = true
 edition.workspace = true

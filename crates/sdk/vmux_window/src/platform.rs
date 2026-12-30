@@ -20,9 +20,9 @@ use crate::shutdown_signal::ShutdownRequested;
 #[cfg(all(target_os = "macos", feature = "macos-glass"))]
 pub mod macos_glass {
     pub use crate::platform::macos::{
-        Backdrop, GlassHandles, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet,
-        MacosSplashPlugin, MacosSplashSet, NativeSplashPanel, NativeWindowGlass, SplashPanel,
-        SplashPanelActive, SplashPanelHandle, Surface, ToggleNativeFullscreen,
+        Backdrop, GlassHandles, GlassInstalled, GlassManaged, GlassPlugin, MacosGlassSet,
+        MacosSplashSet, NativeSplashPanel, NativeWindowGlass, SplashPanel, SplashPanelActive,
+        SplashPanelHandle, SplashPlugin, Surface, ToggleNativeFullscreen,
     };
 }
 

@@ -9,8 +9,7 @@ use vmux_layout::window::{
     WINDOW_BACKGROUND_LIGHT_SRGB, WindowBackground,
 };
 use vmux_window::macos_glass::{
-    Backdrop, GlassInstalled, GlassManaged, MacosGlassPlugin, MacosGlassSet, Surface,
-    ToggleNativeFullscreen,
+    self, Backdrop, GlassInstalled, GlassManaged, MacosGlassSet, Surface, ToggleNativeFullscreen,
 };
 
 use crate::platform::{DesktopEnvConfig, WindowFocused};
@@ -21,7 +20,7 @@ impl Plugin for GlassPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<RevealActivationRetry>::default(),
-            MacosGlassPlugin,
+            macos_glass::GlassPlugin,
         ))
         .add_message::<vmux_input::ExitFullscreenShortcut>()
         .configure_sets(

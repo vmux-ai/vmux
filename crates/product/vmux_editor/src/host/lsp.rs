@@ -28,7 +28,7 @@ impl Plugin for LspPlugin {
             registry::RegistryPlugin::<crate::Feature>::default(),
             LspRuntimePlugin,
             manager::ManagerPlugin,
-            manager_page::ManagerPlugin,
+            manager_page::LspPagePlugin,
         ))
         .add_systems(Startup, spawn_tool_provider);
     }

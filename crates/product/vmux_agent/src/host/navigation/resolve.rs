@@ -47,11 +47,7 @@ impl Plugin for ResolvePlugin {
         )
         .add_systems(
             Update,
-            (
-                match_session_route,
-                select_session_cwd,
-                select_session_agent,
-            )
+            (match_session_route, select_session_cwd, select_session)
                 .chain()
                 .in_set(OpenPhase::Resolve),
         );
@@ -392,7 +388,7 @@ fn select_session_cwd(
     }
 }
 
-fn select_session_agent(
+fn select_session(
     tasks: Query<
         (Entity, &ResolvedSessionOpen),
         (

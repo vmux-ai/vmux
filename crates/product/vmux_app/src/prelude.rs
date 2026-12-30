@@ -16,7 +16,7 @@ pub use crate::VmuxEcsPlugin;
 #[cfg(feature = "git")]
 pub use crate::git_page::GitPlugin;
 #[cfg(feature = "acp")]
-pub use vmux_acp::AcpPlugin;
+pub use vmux_agent::AcpPlugin;
 #[cfg(feature = "contracts")]
 pub use vmux_api::{
     BinEvent, HostEvent, UiEvent as UiEventContract, UiEventPermissions, UiStateFrame, UiStatePatch,
@@ -34,8 +34,6 @@ pub use vmux_ecs::{
     SelectionPlugin, SetFilterQueryRequest, SetTextDraftRequest, ShutdownPlugin, ShutdownRequest,
     StatusPlugin, TextDraft, ToggleSelection,
 };
-#[cfg(feature = "runner")]
-pub use vmux_ecs::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
     RegisteredUiPermissions, UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin,
@@ -43,6 +41,8 @@ pub use vmux_ecs::{
     UiPageReady, UiPlugin, UiReceiveRaw, UiState, UiStateEmitSet, UiStateFlushSet, UiStatePlugin,
     UiStateWrite, UiStateWriter,
 };
+#[cfg(feature = "runner")]
+pub use vmux_ecs::{RunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "editor")]
 pub use vmux_editor::EditorPlugin;
 #[cfg(feature = "explorer")]

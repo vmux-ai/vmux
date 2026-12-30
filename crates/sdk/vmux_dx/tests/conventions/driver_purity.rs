@@ -255,6 +255,11 @@ fn evaluate_pure_helper(
 
 fn load_base_pure_helpers(root: &Path, rel: &str) -> BTreeMap<String, usize> {
     let mut candidates = vec![rel.to_string()];
+    if let Some(rest) = rel.strip_prefix("crates/product/vmux_board/") {
+        candidates.push(format!("crates/product/vmux_tasks/{rest}"));
+    } else if let Some(rest) = rel.strip_prefix("crates/product/vmux_agent/") {
+        candidates.push(format!("crates/product/vmux_acp/{rest}"));
+    }
     if let Some(rest) = rel.strip_prefix("crates/sdk/vmux_manifest/") {
         candidates.push(format!("crates/sdk/vmux_feature/{rest}"));
     }
