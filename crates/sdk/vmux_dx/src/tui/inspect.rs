@@ -79,7 +79,7 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
                 }
             }
         }
-        WorktreeMatcher(&canonical).mark_current(&mut worktrees);
+        let _ = WorktreeMatcher::from((canonical.as_path(), worktrees.as_mut_slice()));
         let free_bytes = Command::new("df")
             .args(["-Pk"])
             .arg(&job.root)
@@ -99,14 +99,16 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
     }
 }
 
-pub(super) struct WorktreeMatcher<'a>(pub(super) &'a Path);
+pub(super) struct WorktreeMatcher;
 
-impl WorktreeMatcher<'_> {
-    pub(super) fn mark_current(self, items: &mut [(String, Option<String>, PathBuf, bool, bool)]) {
+impl From<(&Path, &mut [(String, Option<String>, PathBuf, bool, bool)])> for WorktreeMatcher {
+    fn from(
+        (current_root, items): (&Path, &mut [(String, Option<String>, PathBuf, bool, bool)]),
+    ) -> Self {
         let mut best: Option<(usize, usize)> = None;
         for (index, (_, _, wt_path, current, _)) in items.iter_mut().enumerate() {
             *current = false;
-            if self.0.starts_with(wt_path.as_path()) {
+            if current_root.starts_with(wt_path.as_path()) {
                 let score = wt_path.as_os_str().len();
                 if best.is_none_or(|(_, best_score)| score > best_score) {
                     best = Some((index, score));
@@ -116,5 +118,6 @@ impl WorktreeMatcher<'_> {
         if let Some((index, _)) = best {
             items[index].3 = true;
         }
+        Self
     }
 }

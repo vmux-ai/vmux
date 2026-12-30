@@ -1093,8 +1093,7 @@ crates/sdk/vmux_capture/src/studio.rs|StudioClip|1
 crates/sdk/vmux_capture/src/studio.rs|StudioExportPlan|2
 crates/sdk/vmux_capture/src/studio.rs|StudioTimeline|6
 crates/sdk/vmux_capture/src/studio.rs|TrimRange|3
-crates/sdk/vmux_cef/src/browser_process/browsers.rs|Browsers|17
-crates/sdk/vmux_cef/src/browser_process/browsers/devtool_render_handler.rs|DevToolRenderHandlerBuilder|1
+crates/sdk/vmux_cef/src/browser_process/browsers.rs|Browsers|16
 crates/sdk/vmux_cef/src/browser_process/client_handler.rs|ClientHandlerBuilder|10
 crates/sdk/vmux_cef/src/browser_process/client_handler.rs|FocusCanceler|1
 crates/sdk/vmux_cef/src/browser_process/client_handler/bin_emit_event_handler.rs|BinDocumentContextHandler|1
@@ -1103,12 +1102,9 @@ crates/sdk/vmux_cef/src/browser_process/client_handler/bin_emit_event_handler.rs
 crates/sdk/vmux_cef/src/browser_process/client_handler/history_swipe_handler.rs|HistorySwipeHandler|1
 crates/sdk/vmux_cef/src/browser_process/client_handler/js_emit_event_handler.rs|JsEmitEventHandler|1
 crates/sdk/vmux_cef/src/browser_process/client_handler/snapshot_result_handler.rs|SnapshotResultHandler|1
-crates/sdk/vmux_cef/src/browser_process/display_handler.rs|DisplayHandlerBuilder|1
 crates/sdk/vmux_cef/src/browser_process/life_span_handler.rs|LifeSpanHandlerBuilder|1
-crates/sdk/vmux_cef/src/browser_process/load_handler.rs|WebviewLoadHandlerBuilder|1
 crates/sdk/vmux_cef/src/browser_process/message_pump.rs|MessageLoopWake|3
 crates/sdk/vmux_cef/src/browser_process/permission_handler.rs|PermissionHandlerBuilder|1
-crates/sdk/vmux_cef/src/browser_process/renderer_handler.rs|RenderHandlerBuilder|1
 crates/sdk/vmux_cef/src/browser_process/request_handler.rs|RequestHandlerBuilder|1
 crates/sdk/vmux_cef/src/common/ipc/bin_host_emit.rs|BinHostEmitEvent|11
 crates/sdk/vmux_cef/src/common/ipc/bin_host_emit.rs|BinHostEmitReceipt|1
@@ -1166,14 +1162,12 @@ crates/sdk/vmux_dx/src/ci/ci_scope.rs|Scope|3
 crates/sdk/vmux_dx/src/ci/ci_scope.rs|Workspace|2
 crates/sdk/vmux_dx/src/ci/ci_scope/git.rs|GitProbe|3
 crates/sdk/vmux_dx/src/ci/ci_scope/package.rs|Package|1
-crates/sdk/vmux_dx/src/ci/ci_scope/rules.rs|PathRule|5
-crates/sdk/vmux_dx/src/ci/ci_scope/rules.rs|SourceBytes|1
+crates/sdk/vmux_dx/src/ci/ci_scope/rules.rs|PathRule|1
 crates/sdk/vmux_dx/src/ci/ci_scope/selection.rs|Selection|3
 crates/sdk/vmux_dx/src/ci/compiler_lint.rs|Configuration|1
 crates/sdk/vmux_dx/src/ci/runtime.rs|CiRun|1
 crates/sdk/vmux_dx/src/ci/runtime/artifact.rs|Identity|2
 crates/sdk/vmux_dx/src/ci/runtime/checks.rs|Checks|1
-crates/sdk/vmux_dx/src/ci/runtime/io.rs|Guard|1
 crates/sdk/vmux_dx/src/ci/runtime/sources.rs|Configuration|2
 crates/sdk/vmux_dx/src/ci/runtime/sources.rs|InputsManifests|1
 crates/sdk/vmux_dx/src/ci/runtime/sources.rs|Snapshot|4
@@ -1184,10 +1178,9 @@ crates/sdk/vmux_dx/src/ci/runtime/workflow.rs|Node|1
 crates/sdk/vmux_dx/src/ci/runtime/workflow.rs|Syntax|1
 crates/sdk/vmux_dx/src/ci/storage/ci_fs.rs|Location|2
 crates/sdk/vmux_dx/src/ci/storage/ci_process.rs|Capture|2
-crates/sdk/vmux_dx/src/compiler_inputs.rs|CompilerInputs|4
+crates/sdk/vmux_dx/src/compiler_inputs.rs|CompilerInputs|3
 crates/sdk/vmux_dx/src/consumer.rs|Consumer|2
 crates/sdk/vmux_dx/src/consumer_graph.rs|Graph|2
-crates/sdk/vmux_dx/src/debug/fs_jobs.rs|BoundedCopy|1
 crates/sdk/vmux_dx/src/debug/jobs.rs|CleanupRoute|1
 crates/sdk/vmux_dx/src/debug/jobs.rs|Guard|1
 crates/sdk/vmux_dx/src/debug/jobs.rs|PendingReap|1
@@ -1344,7 +1337,7 @@ crates/sdk/vmux_dx/src/product.rs|ProductMetadata|4
 crates/sdk/vmux_dx/src/product.rs|QuotedJson|1
 crates/sdk/vmux_dx/src/project_config.rs|DxProjectConfig|2
 crates/sdk/vmux_dx/src/project_config/loader.rs|ProjectConfigLoader|2
-crates/sdk/vmux_dx/src/project_config/schema.rs|TargetsConfig|4
+crates/sdk/vmux_dx/src/project_config/schema.rs|TargetsConfig|3
 crates/sdk/vmux_dx/src/project_kind.rs|ProjectKind|4
 crates/sdk/vmux_dx/src/publish_audit.rs|DependencyAudit|1
 crates/sdk/vmux_dx/src/publish_audit.rs|PackageAudit|1
@@ -1385,7 +1378,6 @@ crates/sdk/vmux_dx/src/ts_codegen_rust.rs|RustContractScanner|1
 crates/sdk/vmux_dx/src/tui.rs|ArtifactObserved|1
 crates/sdk/vmux_dx/src/tui.rs|HudSession|1
 crates/sdk/vmux_dx/src/tui.rs|Notice|1
-crates/sdk/vmux_dx/src/tui/inspect.rs|WorktreeMatcher|1
 crates/sdk/vmux_dx/src/tui/preferences.rs|DxThemePrefs|3
 crates/sdk/vmux_dx/src/tui/progress_feed.rs|AnsiText|1
 crates/sdk/vmux_dx/src/tui/progress_feed.rs|ProgressFeed|13

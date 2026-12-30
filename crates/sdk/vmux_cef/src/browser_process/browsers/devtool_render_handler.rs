@@ -1,5 +1,5 @@
 use cef::rc::{Rc, RcImpl};
-use cef::{Browser, ImplRenderHandler, Rect, RenderHandler, WrapRenderHandler, sys};
+use cef::{Browser, ImplRenderHandler, Rect, WrapRenderHandler, sys};
 use std::mem;
 use std::ptr;
 
@@ -7,11 +7,11 @@ pub struct DevToolRenderHandlerBuilder {
     object: *mut RcImpl<sys::cef_render_handler_t, Self>,
 }
 
-impl DevToolRenderHandlerBuilder {
-    pub fn build() -> RenderHandler {
-        RenderHandler::new(Self {
+impl Default for DevToolRenderHandlerBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
-        })
+        }
     }
 }
 

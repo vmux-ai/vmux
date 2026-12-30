@@ -235,7 +235,10 @@ fn mark_current_worktree_matches_longest_enclosing_root() {
             false,
         ),
     ];
-    WorktreeMatcher(Path::new("/repo/worktrees/feat/crates/vmux_dx")).mark_current(&mut items);
+    let _ = WorktreeMatcher::from((
+        Path::new("/repo/worktrees/feat/crates/vmux_dx"),
+        items.as_mut_slice(),
+    ));
     assert!(!items[0].3);
     assert!(items[1].3);
 }

@@ -101,10 +101,6 @@ impl CompilerInputs {
         discovery::refuse_modules(&inputs, &paths)?;
         Ok(inputs)
     }
-
-    pub(super) fn harness(file: &syn::File, name: &str, source: &Path) -> Result<Self, String> {
-        discovery::harness(file, name, source)
-    }
 }
 
 impl<'ast> Visit<'ast> for CompilerInputs {

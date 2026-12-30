@@ -22,20 +22,29 @@ pub struct RenderHandlerBuilder {
     device_scale: SharedDeviceScaleFactor,
 }
 
-impl RenderHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        texture_wake: Option<TextureWake>,
-        size: SharedViewSize,
-        device_scale: SharedDeviceScaleFactor,
-    ) -> RenderHandler {
-        RenderHandler::new(Self {
+impl
+    From<(
+        Entity,
+        Option<TextureWake>,
+        SharedViewSize,
+        SharedDeviceScaleFactor,
+    )> for RenderHandlerBuilder
+{
+    fn from(
+        (webview, texture_wake, size, device_scale): (
+            Entity,
+            Option<TextureWake>,
+            SharedViewSize,
+            SharedDeviceScaleFactor,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             texture_wake,
             size,
             device_scale,
-        })
+        }
     }
 }
 

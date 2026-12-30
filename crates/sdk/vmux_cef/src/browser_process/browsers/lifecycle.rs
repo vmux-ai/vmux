@@ -5,9 +5,9 @@ use bevy_ecs::prelude::Entity;
 use bevy_log::{debug, info};
 use bevy_math::Vec2;
 use cef::{
-    Browser, BrowserHost, BrowserSettings, CefString, Client, DictionaryValue, ImplBrowser,
-    ImplBrowserHost, ImplDictionaryValue, ImplFrame, RequestContext, WindowInfo,
-    browser_host_create_browser_sync, dictionary_value_create,
+    Browser, BrowserHost, BrowserSettings, CefString, Client, DictionaryValue, DisplayHandler,
+    ImplBrowser, ImplBrowserHost, ImplDictionaryValue, ImplFrame, LoadHandler, RenderHandler,
+    RequestContext, WindowInfo, browser_host_create_browser_sync, dictionary_value_create,
 };
 use raw_window_handle::RawWindowHandle;
 use vmux_channel::ChannelSender;
@@ -308,7 +308,7 @@ pub fn show_devtool(browsers: &Browsers, webview: &Entity) {
         Some(&WindowInfo::default()),
         Some(
             &mut ClientHandlerBuilder::new(
-                DevToolRenderHandlerBuilder::build(),
+                RenderHandler::new(DevToolRenderHandlerBuilder::default()),
                 Rc::clone(&browsers.embedded_config),
             )
             .with_life_span_handler(LifeSpanHandlerBuilder::build(
@@ -423,7 +423,12 @@ fn build_client_handler(
     let (cancel_native_focus, bin_ipc_context) = options;
     let control_wake = effective_control_wake(browsers, texture_wake.clone());
     let client = ClientHandlerBuilder::new(
-        RenderHandlerBuilder::build(webview, texture_wake, size, device_scale),
+        RenderHandler::new(RenderHandlerBuilder::from((
+            webview,
+            texture_wake,
+            size,
+            device_scale,
+        ))),
         Rc::clone(&browsers.embedded_config),
     )
     .with_wake(control_wake.clone());
@@ -448,20 +453,20 @@ fn build_client_handler(
         snapshot_result: Some(SnapshotResultHandler::new(webview, senders.snapshot_result)),
     };
     client
-        .with_display_handler(DisplayHandlerBuilder::build(
+        .with_display_handler(DisplayHandler::new(DisplayHandlerBuilder::from((
             webview,
             senders.system_cursor_icon,
             senders.cef_state,
             senders.console,
             control_wake.clone(),
-        ))
-        .with_load_handler(WebviewLoadHandlerBuilder::build(
+        ))))
+        .with_load_handler(LoadHandler::new(WebviewLoadHandlerBuilder::from((
             webview,
             senders.loading_state,
             senders.committed_nav,
             bin_ipc_context,
             control_wake.clone(),
-        ))
+        ))))
         .with_life_span_handler(LifeSpanHandlerBuilder::build(
             webview,
             senders.popup.clone(),

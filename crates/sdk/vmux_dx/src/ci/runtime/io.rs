@@ -8,13 +8,7 @@ pub(crate) use crate::ci::storage::ci_cache as cache;
 pub(crate) use crate::ci::storage::ci_fs as fs;
 pub(crate) use crate::ci::storage::ci_process as process;
 
-pub(crate) struct Guard(Arc<AtomicBool>);
-
-impl Guard {
-    pub(crate) fn new(pending: Arc<AtomicBool>) -> Self {
-        Self(pending)
-    }
-}
+pub(crate) struct Guard(pub(crate) Arc<AtomicBool>);
 
 impl Drop for Guard {
     fn drop(&mut self) {

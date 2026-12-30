@@ -135,7 +135,7 @@ impl<J: Component, T: Component> From<(Entity, &mut Sequence, J, T)> for IoReque
     fn from((root, sequence, job, slot): (Entity, &mut Sequence, J, T)) -> Self {
         sequence.0 += 1;
         let pending = Arc::new(AtomicBool::new(true));
-        let guard = Arc::new(Guard::new(pending.clone()));
+        let guard = Arc::new(Guard(pending.clone()));
         Self {
             job,
             guard: PendingGuard(guard),

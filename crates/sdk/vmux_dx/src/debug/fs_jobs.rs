@@ -221,10 +221,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
         let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
-        BoundedCopy {
-            limit: 64 * 1024 * 1024,
-        }
-        .copy(&mut source, &mut destination, &cancel)?;
+        BoundedCopy::try_from((&mut source, &mut destination, &cancel, 64 * 1024 * 1024))?;
         destination
             .set_permissions(metadata.permissions())
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -396,17 +393,14 @@ impl TryFrom<(CreateTemporary, CancelToken, Arc<Guard>)> for Payload<Arc<Tempora
     }
 }
 
-pub(super) struct BoundedCopy {
-    pub(super) limit: u64,
-}
+pub(super) struct BoundedCopy;
 
-impl BoundedCopy {
-    pub(super) fn copy(
-        self,
-        source: &mut impl Read,
-        destination: &mut impl Write,
-        cancel: &CancelToken,
-    ) -> Result<(), Failure> {
+impl<R: Read, W: Write> TryFrom<(&mut R, &mut W, &CancelToken, u64)> for BoundedCopy {
+    type Error = Failure;
+
+    fn try_from(
+        (source, destination, cancel, limit): (&mut R, &mut W, &CancelToken, u64),
+    ) -> Result<Self, Failure> {
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
@@ -420,7 +414,7 @@ impl BoundedCopy {
                 break;
             }
             size += count as u64;
-            if size > self.limit {
+            if size > limit {
                 return Err(Failure::message(
                     "Workspace executable snapshot exceeds 64 MiB",
                 ));
@@ -429,7 +423,7 @@ impl BoundedCopy {
                 .write_all(&bytes[..count])
                 .map_err(|error| Failure::message(error.to_string()))?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
