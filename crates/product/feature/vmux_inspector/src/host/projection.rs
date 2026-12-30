@@ -1,3 +1,4 @@
+use vmux_api::address::PageAddress;
 use vmux_api::inspect::RuntimeTargetRow;
 use vmux_inspect::MUTATION_BUILD_ENABLED;
 
@@ -8,7 +9,8 @@ impl From<(&InspectorSession, &str, Vec<RuntimeTargetRow>, bool)> for InspectorU
     fn from(
         (session, url, runtimes, non_local): (&InspectorSession, &str, Vec<RuntimeTargetRow>, bool),
     ) -> Self {
-        let address = DebugRoute { view: session.view }.page_address(url);
+        let mut address = PageAddress::from(DebugRoute { view: session.view });
+        address.url = url.to_string();
         let active_runtime = if session.active_runtime.is_empty() {
             runtimes
                 .first()

@@ -157,7 +157,8 @@ fn rows(
         if input.open_id != opened.0.open_id || snapshot.open_id != opened.0.open_id {
             continue;
         }
-        let next = PaletteRowsSnapshot::build(opened, input, snapshot, &input.result_query);
+        let next =
+            PaletteRowsSnapshot::from((opened, input, snapshot, input.result_query.as_str()));
         if *projected != next {
             *projected = next;
         }

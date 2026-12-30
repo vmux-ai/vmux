@@ -1,17 +1,21 @@
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
-pub(super) struct ApiPermissionCheck<'a>(pub(super) &'a ApiRequest);
+pub(super) struct ApiPermissionCheck {
+    pub(super) required_permission: Option<&'static str>,
+    pub(super) requires_host_permission: bool,
+}
 
-impl ApiPermissionCheck<'_> {
-    pub(super) fn required_permission(&self) -> Result<Option<&'static str>, ExtensionApiError> {
-        let namespace = self
-            .0
+impl TryFrom<&ApiRequest> for ApiPermissionCheck {
+    type Error = ExtensionApiError;
+
+    fn try_from(request: &ApiRequest) -> Result<Self, Self::Error> {
+        let namespace = request
             .namespace
             .split('.')
             .next()
-            .unwrap_or(self.0.namespace.as_str());
-        let method = self.0.method.as_str();
-        let permission = match namespace {
+            .unwrap_or(request.namespace.as_str());
+        let method = request.method.as_str();
+        let mut required_permission = match namespace {
             "runtime" | "tabs" | "windows" | "action" | "commands" => None,
             "bookmarks" => Some("bookmarks"),
             "browsingData" => Some("browsingData"),
@@ -41,20 +45,10 @@ impl ApiPermissionCheck<'_> {
             }
         };
         if namespace == "tabs" && matches!(method, "executeScript" | "insertCSS" | "removeCSS") {
-            return Ok(Some("tabs"));
+            required_permission = Some("tabs");
         }
-        Ok(permission)
-    }
-
-    pub(super) fn requires_host_permission(&self) -> bool {
-        let namespace = self
-            .0
-            .namespace
-            .split('.')
-            .next()
-            .unwrap_or(self.0.namespace.as_str());
-        matches!(
-            (namespace, self.0.method.as_str()),
+        let requires_host_permission = matches!(
+            (namespace, method),
             ("cookies", _)
                 | ("scripting", "executeScript" | "insertCSS" | "removeCSS")
                 | (
@@ -62,6 +56,10 @@ impl ApiPermissionCheck<'_> {
                     "executeScript" | "insertCSS" | "removeCSS" | "captureVisibleTab"
                 )
                 | ("webRequest", _)
-        )
+        );
+        Ok(Self {
+            required_permission,
+            requires_host_permission,
+        })
     }
 }

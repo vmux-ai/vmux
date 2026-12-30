@@ -117,7 +117,7 @@ fn receive_history(
     let Some(flight) = prompt.inflight.take() else {
         return;
     };
-    if flight.open_generation == prompt.open.generation()
+    if flight.open_generation == prompt.open.generation.0
         && prompt.desired.as_ref() == Some(&flight.context)
     {
         snapshot.prompt_history.clone_from(&response.prompts);
@@ -134,7 +134,7 @@ fn request_history(mut palettes: Populated<(Entity, &mut PalettePrompt)>, mut co
             continue;
         };
         prompt.inflight = Some(PromptFlight {
-            open_generation: prompt.open.generation(),
+            open_generation: prompt.open.generation.0,
             context: context.clone(),
         });
         commands.trigger(vmux_ecs::UiEvent {

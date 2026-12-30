@@ -38,7 +38,7 @@ impl TryFrom<i32> for ProcessTerminated {
     fn try_from(pid: i32) -> Result<Self, String> {
         #[cfg(unix)]
         {
-            unix::UnixProcess(pid).signal(libc::SIGTERM)?;
+            let _ = unix::UnixProcess::try_from((pid, libc::SIGTERM))?;
             Ok(Self(()))
         }
         #[cfg(not(unix))]
@@ -56,7 +56,7 @@ impl TryFrom<i32> for ProcessKilled {
     fn try_from(pid: i32) -> Result<Self, String> {
         #[cfg(unix)]
         {
-            unix::UnixProcess(pid).signal(libc::SIGKILL)?;
+            let _ = unix::UnixProcess::try_from((pid, libc::SIGKILL))?;
             Ok(Self(()))
         }
         #[cfg(not(unix))]
@@ -72,7 +72,7 @@ impl From<i32> for ProcessExists {
     fn from(pid: i32) -> Self {
         #[cfg(unix)]
         {
-            Self(unix::UnixProcess(pid).exists())
+            Self(bool::from(unix::UnixProcess(pid)))
         }
         #[cfg(not(unix))]
         {

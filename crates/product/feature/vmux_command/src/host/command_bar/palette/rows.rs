@@ -65,23 +65,6 @@ impl PaletteRow {
         Self::from((url, is_url))
     }
 
-    pub(super) fn apply_prompt_hint(&mut self, prompt_hint: bool) {
-        self.prompt_hint = prompt_hint;
-        if prompt_hint {
-            self.display.title = format!("Ask {}", self.page_title);
-            self.display.subtitle.clear();
-            self.display.trailing = translate("command-prompt");
-        } else {
-            self.display.title.clone_from(&self.page_title);
-            self.display.subtitle.clone_from(&self.display.url);
-            self.display.trailing = if self.page_shortcut.is_empty() {
-                translate("command-new-tab")
-            } else {
-                self.page_shortcut.clone()
-            };
-        }
-    }
-
     pub(super) fn prompt_target_url(&self) -> Option<&str> {
         (self.kind == PaletteRowKind::Page && self.prompt_target)
             .then_some(self.display.url.as_str())
@@ -96,46 +79,6 @@ impl PaletteRow {
             && (self.page_title.to_lowercase().contains(&search_lower)
                 || self.display.url.to_lowercase().contains(&search_lower))
     }
-
-    pub(super) fn beats_guessed_url(&self, query: &str) -> bool {
-        let query = query.trim();
-        match self.kind {
-            PaletteRowKind::Page => {
-                query.starts_with("vmux://") && self.display.url.starts_with(query)
-            }
-            PaletteRowKind::File => {
-                if self.display.directory || query.contains("://") {
-                    return false;
-                }
-                let name = self
-                    .display
-                    .file_path
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(&self.display.file_path);
-                name.eq_ignore_ascii_case(query)
-            }
-            _ => false,
-        }
-    }
-
-    pub(super) fn text_over(&self, query: &str) -> Option<String> {
-        if self.kind == PaletteRowKind::File {
-            return None;
-        }
-        let text = match self.kind {
-            PaletteRowKind::Command => format!("> {}", self.command_name),
-            PaletteRowKind::Slash => format!("/{} ", self.slash_name),
-            PaletteRowKind::Pick => self.display.title.clone(),
-            PaletteRowKind::Navigate | PaletteRowKind::Stack => self.display.url.clone(),
-            PaletteRowKind::Search => self.search_query.clone(),
-            PaletteRowKind::Page => self.page_title.clone(),
-            PaletteRowKind::History => self.display.title.clone(),
-            PaletteRowKind::File => self.display.file_path.clone(),
-            PaletteRowKind::Disabled => query.to_string(),
-        };
-        (text != query).then_some(text)
-    }
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
@@ -149,12 +92,14 @@ pub(super) struct PaletteRowsSnapshot {
     pub(super) mode: PaletteMode,
 }
 
-impl PaletteRowsSnapshot {
-    pub(super) fn build(
-        opened: &PaletteOpen,
-        draft: &PaletteDraftInput,
-        snapshot: &PaletteSnapshot,
-        query: &str,
+impl From<(&PaletteOpen, &PaletteDraftInput, &PaletteSnapshot, &str)> for PaletteRowsSnapshot {
+    fn from(
+        (opened, draft, snapshot, query): (
+            &PaletteOpen,
+            &PaletteDraftInput,
+            &PaletteSnapshot,
+            &str,
+        ),
     ) -> Self {
         let state = &opened.0;
         let is_start = draft.surface.is_start();
@@ -221,7 +166,20 @@ impl PaletteRowsSnapshot {
                 && item.prompt_target_url().is_some()
                 && !item.prompt_target_matches(query);
             if item.kind == PaletteRowKind::Page && item.prompt_hint != show_hint {
-                item.apply_prompt_hint(show_hint);
+                item.prompt_hint = show_hint;
+                if show_hint {
+                    item.display.title = format!("Ask {}", item.page_title);
+                    item.display.subtitle.clear();
+                    item.display.trailing = translate("command-prompt");
+                } else {
+                    item.display.title.clone_from(&item.page_title);
+                    item.display.subtitle.clone_from(&item.display.url);
+                    item.display.trailing = if item.page_shortcut.is_empty() {
+                        translate("command-new-tab")
+                    } else {
+                        item.page_shortcut.clone()
+                    };
+                }
             }
         }
 
@@ -281,7 +239,19 @@ impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPale
         let row_text = if input.start_prompt_mode {
             None
         } else {
-            navigating.and_then(|item| item.text_over(input.query))
+            navigating.and_then(|item| {
+                let text = match item.kind {
+                    PaletteRowKind::File => return None,
+                    PaletteRowKind::Command => format!("> {}", item.command_name),
+                    PaletteRowKind::Slash => format!("/{} ", item.slash_name),
+                    PaletteRowKind::Pick | PaletteRowKind::History => item.display.title.clone(),
+                    PaletteRowKind::Navigate | PaletteRowKind::Stack => item.display.url.clone(),
+                    PaletteRowKind::Search => item.search_query.clone(),
+                    PaletteRowKind::Page => item.page_title.clone(),
+                    PaletteRowKind::Disabled => input.query.to_string(),
+                };
+                (text != input.query).then_some(text)
+            })
         };
         let rows = input
             .items
