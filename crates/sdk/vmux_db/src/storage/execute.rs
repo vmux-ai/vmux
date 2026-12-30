@@ -2,7 +2,7 @@ use rusqlite::params_from_iter;
 use rusqlite::types::{Value as SqliteValue, ValueRef};
 
 use crate::model::{DbError, Outcome, Param, Row, Value};
-use crate::storage::{SqliteConnection, SqliteTarget};
+use crate::storage::{OpenedConnection, SqliteConnection, SqliteTarget};
 
 pub(crate) struct SqlValue(pub(crate) SqliteValue);
 
@@ -31,39 +31,60 @@ impl From<ValueRef<'_>> for Value {
     }
 }
 
-pub(crate) struct SqliteExecutor(pub(crate) SqliteTarget);
+pub(crate) struct SqliteExecute {
+    pub(crate) target: SqliteTarget,
+    pub(crate) sql: String,
+    pub(crate) params: Vec<Param>,
+}
 
-impl SqliteExecutor {
-    pub(crate) fn execute(&self, sql: &str, params: &[Param]) -> Result<Outcome, DbError> {
-        if sql.trim().is_empty() {
+impl TryFrom<SqliteExecute> for Outcome {
+    type Error = DbError;
+
+    fn try_from(request: SqliteExecute) -> Result<Self, Self::Error> {
+        if request.sql.trim().is_empty() {
             return Err(DbError::InvalidQuery(
                 "SQL statement must not be empty".to_string(),
             ));
         }
-        let (conn, wal_enabled) = SqliteConnection(self.0.clone()).open()?;
-        let bound: Vec<SqlValue> = params.iter().map(SqlValue::from).collect();
+        let OpenedConnection { conn, wal_enabled } =
+            OpenedConnection::try_from(SqliteConnection(request.target))?;
+        let bound: Vec<SqlValue> = request.params.iter().map(SqlValue::from).collect();
         let rows_affected = conn
-            .execute(sql, params_from_iter(bound.iter().map(|value| &value.0)))
+            .execute(
+                &request.sql,
+                params_from_iter(bound.iter().map(|value| &value.0)),
+            )
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        Ok(Outcome::Executed {
+        Ok(Self::Executed {
             rows_affected,
             wal_enabled,
         })
     }
+}
 
-    pub(crate) fn query(&self, sql: &str, params: &[Param]) -> Result<Outcome, DbError> {
-        if sql.trim().is_empty() {
+pub(crate) struct SqliteQuery {
+    pub(crate) target: SqliteTarget,
+    pub(crate) sql: String,
+    pub(crate) params: Vec<Param>,
+}
+
+impl TryFrom<SqliteQuery> for Outcome {
+    type Error = DbError;
+
+    fn try_from(request: SqliteQuery) -> Result<Self, Self::Error> {
+        if request.sql.trim().is_empty() {
             return Err(DbError::InvalidQuery(
                 "SQL query must not be empty".to_string(),
             ));
         }
-        let (conn, wal_enabled) = SqliteConnection(self.0.clone()).open()?;
+        let OpenedConnection { conn, wal_enabled } =
+            OpenedConnection::try_from(SqliteConnection(request.target))?;
         let mut stmt = conn
-            .prepare(sql)
+            .prepare(&request.sql)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         let columns: Vec<String> = stmt.column_names().map(str::to_string).collect();
         let col_count = columns.len();
-        let bound: Vec<SqlValue> = params.iter().map(SqlValue::from).collect();
+        let bound: Vec<SqlValue> = request.params.iter().map(SqlValue::from).collect();
         let mut rows_iter = stmt
             .query(params_from_iter(bound.iter().map(|value| &value.0)))
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
@@ -84,6 +105,6 @@ impl SqliteExecutor {
                 values,
             });
         }
-        Ok(Outcome::Queried { rows, wal_enabled })
+        Ok(Self::Queried { rows, wal_enabled })
     }
 }

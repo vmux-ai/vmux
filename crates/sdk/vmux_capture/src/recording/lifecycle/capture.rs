@@ -145,12 +145,12 @@ fn start(
             Name::new("Recording attempt"),
             OperationRetained,
             Attempt(request.clone()),
-            Source::new(
+            Source::from((
                 request.target,
                 request.temporary_root.clone(),
                 request.output_dir.clone(),
-            ),
-            TemporaryOutputs::new(&request.temporary_root, entity, request.gif),
+            )),
+            TemporaryOutputs::from((request.temporary_root.as_path(), entity, request.gif)),
             Deadline::<CaptureTimeout>::after(&clock, Duration::from_secs(8)),
         ));
         current.0 = Some(EntityTarget::new(entity));
@@ -293,7 +293,7 @@ fn receive_opened(
         while let Some(receipt) = ports.opened.try_recv() {
             let Ok((attempt, mut phase, responded)) = attempts.get_mut(receipt.attempt) else {
                 if let Some(handle) = receipt.handle {
-                    handle.0.finish();
+                    let () = <()>::from(&handle.0);
                 }
                 continue;
             };
@@ -453,7 +453,11 @@ fn expire(
         } else if expired && intent.is_none() {
             commands
                 .entity(entity)
-                .insert(StopIntent::automatic())
+                .insert(StopIntent {
+                    directory: None,
+                    name: None,
+                    automatic: true,
+                })
                 .remove::<(Deadline<CaptureTimeout>, TimedOut)>();
         }
     }
@@ -471,7 +475,7 @@ fn finish(
         if *phase == Phase::Canceled
             || intent.is_some() && matches!(*phase, Phase::Capturing | Phase::Paused)
         {
-            handle.0.finish();
+            let () = <()>::from(&handle.0);
             if *phase != Phase::Canceled {
                 *phase = Phase::Finalizing;
             }

@@ -150,19 +150,12 @@ pub enum HttpServerSet {
 pub struct Runtime(pub Handle);
 
 #[cfg(feature = "server")]
-impl Runtime {
-    pub fn new(handle: Handle) -> Self {
-        Self(handle)
-    }
-}
-
-#[cfg(feature = "server")]
 #[derive(Component)]
 #[component(on_remove = clear_server_state)]
 pub struct Server {
     pub addr: Option<SocketAddr>,
-    pub(crate) listener: Option<TcpListener>,
-    pub(crate) runtime: Option<Handle>,
+    pub listener: Option<TcpListener>,
+    pub runtime: Option<Handle>,
     pub max_body_bytes: usize,
     pub max_connections: Option<usize>,
     pub request_timeout: Option<Duration>,
@@ -204,35 +197,6 @@ impl Server {
             header_read_timeout: Some(Self::DEFAULT_HEADER_READ_TIMEOUT),
         }
     }
-
-    pub fn from_listener(listener: TcpListener) -> Self {
-        Self::from(listener)
-    }
-
-    pub fn with_runtime(mut self, runtime: Handle) -> Self {
-        self.runtime = Some(runtime);
-        self
-    }
-
-    pub fn with_max_body_bytes(mut self, max_body_bytes: usize) -> Self {
-        self.max_body_bytes = max_body_bytes;
-        self
-    }
-
-    pub fn with_max_connections(mut self, max_connections: usize) -> Self {
-        self.max_connections = Some(max_connections.max(1));
-        self
-    }
-
-    pub fn with_request_timeout(mut self, timeout: Duration) -> Self {
-        self.request_timeout = Some(timeout);
-        self
-    }
-
-    pub fn with_header_read_timeout(mut self, timeout: Duration) -> Self {
-        self.header_read_timeout = Some(timeout);
-        self
-    }
 }
 
 #[cfg(feature = "server")]
@@ -242,13 +206,6 @@ pub struct ServerBound(pub SocketAddr);
 #[cfg(feature = "server")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct HttpServerError(pub String);
-
-#[cfg(feature = "server")]
-impl HttpServerError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
 
 #[cfg(feature = "server")]
 impl fmt::Display for HttpServerError {
@@ -308,7 +265,7 @@ fn flush_outbound(
 ) {
     for (entity, mut outbound, mut responder) in &mut responses {
         if let Some(tx) = responder.tx.take() {
-            let response = mem::replace(&mut outbound.0, Response::new(StatusCode::OK));
+            let response = mem::replace(&mut outbound.0, Response::from(StatusCode::OK));
             let _ = tx.send(response);
         }
         commands.entity(entity).remove::<OutboundResponse>();

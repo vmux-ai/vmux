@@ -207,8 +207,14 @@ impl Fixture {
 #[test]
 fn output_paths_use_defaults_and_custom_values() {
     let default_directory = env::temp_dir().join("def");
-    let paths =
-        OutputPaths::resolve(None, None, false, "20260623-101010-001", &default_directory).unwrap();
+    let paths = OutputPaths::try_from((
+        None,
+        None,
+        false,
+        "20260623-101010-001",
+        default_directory.as_path(),
+    ))
+    .unwrap();
     assert_eq!(
         paths.mp4,
         default_directory.join("vmux-20260623-101010-001.mp4")
@@ -216,21 +222,35 @@ fn output_paths_use_defaults_and_custom_values() {
     assert!(paths.gif.is_none());
 
     let custom_directory = env::temp_dir().join("out");
-    let paths = OutputPaths::resolve(
-        Some(&custom_directory),
+    let paths = OutputPaths::try_from((
+        Some(custom_directory.as_path()),
         Some("feature-x"),
         true,
         "ts",
-        &default_directory,
-    )
+        default_directory.as_path(),
+    ))
     .unwrap();
     assert_eq!(paths.mp4, custom_directory.join("feature-x.mp4"));
     assert_eq!(paths.gif, Some(custom_directory.join("feature-x.gif")));
     assert!(
-        OutputPaths::resolve(None, Some("../../escape"), false, "ts", &default_directory).is_err()
+        OutputPaths::try_from((
+            None,
+            Some("../../escape"),
+            false,
+            "ts",
+            default_directory.as_path()
+        ))
+        .is_err()
     );
     assert!(
-        OutputPaths::resolve(None, Some("/tmp/evil"), false, "ts", &default_directory).is_err()
+        OutputPaths::try_from((
+            None,
+            Some("/tmp/evil"),
+            false,
+            "ts",
+            default_directory.as_path()
+        ))
+        .is_err()
     );
 }
 

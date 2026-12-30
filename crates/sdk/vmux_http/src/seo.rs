@@ -323,7 +323,8 @@ fn serve_sitemap(
             collected.sort_by(|a, b| a.loc.cmp(&b.loc));
             SitemapXml::from(collected.as_slice()).0
         };
-        let mut response = Response::new(StatusCode::OK).with_header(
+        let mut response = Response::from(StatusCode::OK);
+        response.headers.insert(
             CONTENT_TYPE,
             HeaderValue::from_static("application/xml; charset=utf-8"),
         );
@@ -373,7 +374,8 @@ fn serve_robots(
                 RobotsTxt::from(matched.as_slice()).0
             }
         };
-        let mut response = Response::new(StatusCode::OK).with_header(
+        let mut response = Response::from(StatusCode::OK);
+        response.headers.insert(
             CONTENT_TYPE,
             HeaderValue::from_static("text/plain; charset=utf-8"),
         );

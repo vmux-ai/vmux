@@ -25,6 +25,7 @@ window = [
 web = [
     "dep:dioxus",
     "dep:serde",
+    "dep:serde_json",
     "vmux_sdk/web",
 ]
 js-sdk = [
@@ -48,6 +49,7 @@ mobile-native = [
 ]
 service = [
     "dep:serde",
+    "dep:serde_json",
     "dep:tokio",
     "vmux_sdk/server",
 ]

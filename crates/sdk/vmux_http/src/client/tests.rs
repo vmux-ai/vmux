@@ -37,7 +37,7 @@ fn get_and_chunked_transfer_round_trip() {
         ))
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers().get(ETAG).unwrap(), "\"v1\"");
+    assert_eq!(response.headers.get(ETAG).unwrap(), "\"v1\"");
     let body = response.read_bounded(64, "test").unwrap();
     assert_eq!(body, b"hello world");
 }

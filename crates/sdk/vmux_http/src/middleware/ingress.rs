@@ -119,10 +119,10 @@ fn verify_csrf(
         if !bool::from(CsrfCheck(policy, &call.headers))
             && let Some(tx) = responder.tx.take()
         {
-            let _ = tx.send(Response::text(
+            let _ = tx.send(Response::from((
                 StatusCode::FORBIDDEN,
                 "csrf verification failed",
-            ));
+            )));
         }
     }
 }
@@ -267,7 +267,7 @@ struct CorsPreflight<'a>(&'a CorsPolicy, &'a str, &'a str, &'a HeaderMap);
 impl From<CorsPreflight<'_>> for Response {
     fn from(CorsPreflight(policy, origin, req_method, headers): CorsPreflight<'_>) -> Self {
         let Some(allow_origin) = Option::<String>::from(CorsOriginMatch(policy, origin)) else {
-            return Self::text(StatusCode::FORBIDDEN, "origin not allowed");
+            return Self::from((StatusCode::FORBIDDEN, "origin not allowed"));
         };
         let method_allowed = if policy.allowed_methods.is_empty() {
             matches!(
@@ -281,7 +281,7 @@ impl From<CorsPreflight<'_>> for Response {
                 .any(|m| m.as_str().eq_ignore_ascii_case(req_method))
         };
         if !method_allowed {
-            return Self::text(StatusCode::FORBIDDEN, "method not allowed");
+            return Self::from((StatusCode::FORBIDDEN, "method not allowed"));
         }
         let requested_headers = headers
             .get(ACCESS_CONTROL_REQUEST_HEADERS)
@@ -298,7 +298,7 @@ impl From<CorsPreflight<'_>> for Response {
                         .any(|allowed| allowed.eq_ignore_ascii_case(h))
             });
             if !all_allowed {
-                return Self::text(StatusCode::FORBIDDEN, "header not allowed");
+                return Self::from((StatusCode::FORBIDDEN, "header not allowed"));
             }
         }
         let allow_methods = if policy.allowed_methods.is_empty() {
@@ -311,31 +311,38 @@ impl From<CorsPreflight<'_>> for Response {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let mut response = Self::new(StatusCode::NO_CONTENT)
-            .with_header(ACCESS_CONTROL_ALLOW_ORIGIN, allow_origin)
-            .with_header(ACCESS_CONTROL_ALLOW_METHODS, allow_methods)
-            .with_header(
-                VARY,
-                HeaderValue::from_static(
-                    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
-                ),
-            );
+        let mut response = Self::from(StatusCode::NO_CONTENT);
+        if let Ok(value) = HeaderValue::from_str(&allow_origin) {
+            response.headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, value);
+        }
+        if let Ok(value) = HeaderValue::from_str(&allow_methods) {
+            response.headers.insert(ACCESS_CONTROL_ALLOW_METHODS, value);
+        }
+        response.headers.insert(
+            VARY,
+            HeaderValue::from_static(
+                "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+            ),
+        );
         if !policy.allowed_headers.is_empty() {
-            response = response.with_header(
-                ACCESS_CONTROL_ALLOW_HEADERS,
-                policy.allowed_headers.join(", "),
-            );
-        } else if let Some(requested) = requested_headers {
-            response = response.with_header(ACCESS_CONTROL_ALLOW_HEADERS, requested);
+            if let Ok(value) = HeaderValue::from_str(&policy.allowed_headers.join(", ")) {
+                response.headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, value);
+            }
+        } else if let Some(requested) = requested_headers
+            && let Ok(value) = HeaderValue::from_str(requested)
+        {
+            response.headers.insert(ACCESS_CONTROL_ALLOW_HEADERS, value);
         }
         if policy.allow_credentials {
-            response = response.with_header(
+            response.headers.insert(
                 ACCESS_CONTROL_ALLOW_CREDENTIALS,
                 HeaderValue::from_static("true"),
             );
         }
-        if let Some(max_age) = policy.max_age_secs {
-            response = response.with_header(ACCESS_CONTROL_MAX_AGE, max_age.to_string());
+        if let Some(max_age) = policy.max_age_secs
+            && let Ok(value) = HeaderValue::from_str(&max_age.to_string())
+        {
+            response.headers.insert(ACCESS_CONTROL_MAX_AGE, value);
         }
         response
     }
@@ -346,11 +353,18 @@ struct RateLimitRejected(u32, u64);
 
 impl From<RateLimitRejected> for Response {
     fn from(RateLimitRejected(limit, retry_after): RateLimitRejected) -> Self {
-        Self::text(StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded")
-            .with_header(RETRY_AFTER, retry_after.to_string())
-            .with_header(RATE_LIMIT_LIMIT, limit.to_string())
-            .with_header(RATE_LIMIT_REMAINING, HeaderValue::from_static("0"))
-            .with_header(RATE_LIMIT_RESET, retry_after.to_string())
+        let mut response = Self::from((StatusCode::TOO_MANY_REQUESTS, "rate limit exceeded"));
+        if let Ok(value) = HeaderValue::from_str(&retry_after.to_string()) {
+            response.headers.insert(RETRY_AFTER, value.clone());
+            response.headers.insert(RATE_LIMIT_RESET, value);
+        }
+        if let Ok(value) = HeaderValue::from_str(&limit.to_string()) {
+            response.headers.insert(RATE_LIMIT_LIMIT, value);
+        }
+        response
+            .headers
+            .insert(RATE_LIMIT_REMAINING, HeaderValue::from_static("0"));
+        response
     }
 }
 

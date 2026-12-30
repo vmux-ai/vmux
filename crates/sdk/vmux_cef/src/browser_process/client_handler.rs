@@ -6,8 +6,8 @@ use std::rc::Rc as StdRc;
 
 use cef::rc::{Rc, RcImpl};
 use cef::{
-    Browser, Client, ContextMenuHandler, DisplayHandler, FocusHandler, FocusSource, Frame,
-    ImplClient, ImplFocusHandler, ImplFrame, ImplProcessMessage, LifeSpanHandler, LoadHandler,
+    Browser, ContextMenuHandler, DisplayHandler, FocusHandler, FocusSource, Frame, ImplClient,
+    ImplFocusHandler, ImplFrame, ImplProcessMessage, LifeSpanHandler, LoadHandler,
     PermissionHandler, ProcessId, ProcessMessage, RenderHandler, RequestHandler, WrapClient,
     WrapFocusHandler, sys,
 };
@@ -16,7 +16,10 @@ pub use bin_emit_event_handler::{
     BinDocumentContextHandler, BinEmitEventHandler, BinIpcBlocked, BinIpcContext, BinIpcEpoch,
     BinIpcEventRaw, BinIpcNavigationRevision, BinIpcSurfaceGeneration,
 };
-pub(crate) use bin_emit_event_handler::{BinIpcAuthorityToken, BinIpcBlockUpdate};
+pub(crate) use bin_emit_event_handler::{
+    BinIpcAuthorityToken, BinIpcBlockUpdate, BinIpcLoadingIdentity, BinIpcNav, BinIpcReset,
+    BinIpcRevision,
+};
 pub use history_swipe_handler::{HistorySwipeDirection, HistorySwipeHandler, HistorySwipeRaw};
 pub use js_emit_event_handler::{IpcEventRaw, JsEmitEventHandler};
 pub use snapshot_result_handler::{SnapshotResultHandler, SnapshotResultRaw};
@@ -42,12 +45,12 @@ pub struct FocusCanceler {
     wake: Option<TextureWake>,
 }
 
-impl FocusCanceler {
-    pub fn build(wake: Option<TextureWake>) -> FocusHandler {
-        FocusHandler::new(Self {
+impl From<Option<TextureWake>> for FocusCanceler {
+    fn from(wake: Option<TextureWake>) -> Self {
+        Self {
             object: ptr::null_mut(),
             wake,
-        })
+        }
     }
 }
 
@@ -112,21 +115,20 @@ pub struct ClientHandlerBuilder {
     object: *mut RcImpl<sys::cef_client_t, Self>,
     render_handler: RenderHandler,
     context_menu_handler: ContextMenuHandler,
-    message_handlers: StdRc<ClientMessageHandlers>,
+    pub(crate) message_handlers: StdRc<ClientMessageHandlers>,
     embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
-    display_handler: Option<DisplayHandler>,
-    load_handler: Option<LoadHandler>,
-    life_span_handler: Option<LifeSpanHandler>,
-    request_handler: Option<RequestHandler>,
-    permission_handler: Option<PermissionHandler>,
-    focus_handler: Option<FocusHandler>,
-    wake: Option<TextureWake>,
+    pub(crate) display_handler: Option<DisplayHandler>,
+    pub(crate) load_handler: Option<LoadHandler>,
+    pub(crate) life_span_handler: Option<LifeSpanHandler>,
+    pub(crate) request_handler: Option<RequestHandler>,
+    pub(crate) permission_handler: Option<PermissionHandler>,
+    pub(crate) focus_handler: Option<FocusHandler>,
+    pub(crate) wake: Option<TextureWake>,
 }
 
-impl ClientHandlerBuilder {
-    pub fn new(
-        render_handler: RenderHandler,
-        embedded_config: StdRc<RefCell<EmbeddedPageEnvConfig>>,
+impl From<(RenderHandler, StdRc<RefCell<EmbeddedPageEnvConfig>>)> for ClientHandlerBuilder {
+    fn from(
+        (render_handler, embedded_config): (RenderHandler, StdRc<RefCell<EmbeddedPageEnvConfig>>),
     ) -> Self {
         Self {
             object: ptr::null_mut(),
@@ -142,50 +144,6 @@ impl ClientHandlerBuilder {
             focus_handler: None,
             wake: None,
         }
-    }
-
-    pub fn with_wake(mut self, wake: Option<TextureWake>) -> Self {
-        self.wake = wake;
-        self
-    }
-
-    pub fn with_focus_handler(mut self, focus_handler: FocusHandler) -> Self {
-        self.focus_handler = Some(focus_handler);
-        self
-    }
-
-    pub fn with_display_handler(mut self, display_handler: DisplayHandler) -> Self {
-        self.display_handler = Some(display_handler);
-        self
-    }
-
-    pub fn with_load_handler(mut self, load_handler: LoadHandler) -> Self {
-        self.load_handler = Some(load_handler);
-        self
-    }
-
-    pub fn with_life_span_handler(mut self, life_span_handler: LifeSpanHandler) -> Self {
-        self.life_span_handler = Some(life_span_handler);
-        self
-    }
-
-    pub fn with_request_handler(mut self, request_handler: RequestHandler) -> Self {
-        self.request_handler = Some(request_handler);
-        self
-    }
-
-    pub fn with_permission_handler(mut self, permission_handler: PermissionHandler) -> Self {
-        self.permission_handler = Some(permission_handler);
-        self
-    }
-
-    pub fn with_message_handlers(mut self, handlers: ClientMessageHandlers) -> Self {
-        self.message_handlers = StdRc::new(handlers);
-        self
-    }
-
-    pub fn build(self) -> Client {
-        Client::new(self)
     }
 }
 

@@ -71,7 +71,7 @@ impl From<(&Completion, Opened)> for CompletionDelivered {
         if let Err(error) = completion.opened.send(receipt)
             && let Some(handle) = error.into_inner().handle
         {
-            handle.0.finish();
+            let () = <()>::from(&handle.0);
         }
         Self
     }

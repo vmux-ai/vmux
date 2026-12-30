@@ -20,14 +20,12 @@ pub struct DiagnosticsConfig {
 
 impl Default for DiagnosticsConfig {
     fn default() -> Self {
-        Self::for_service(&ServicePaths::current())
+        Self::from(&ServicePaths::current())
     }
 }
 
-impl DiagnosticsConfig {
-    pub const DEFAULT_LOG_FILTER: &str = "bevy_camera_controller=warn,dioxus_document=off";
-
-    pub fn for_service(paths: &ServicePaths) -> Self {
+impl From<&ServicePaths> for DiagnosticsConfig {
+    fn from(paths: &ServicePaths) -> Self {
         Self {
             log_dir: ServicePaths::log_dir(),
             log_prefix: ServiceLogPrefix::from(paths).0,
@@ -37,16 +35,10 @@ impl DiagnosticsConfig {
             install_log_plugin: true,
         }
     }
+}
 
-    pub fn with_log_filter(mut self, filter: impl Into<String>) -> Self {
-        self.log_filter = filter.into();
-        self
-    }
-
-    pub fn with_panic_hook(mut self, install: bool) -> Self {
-        self.install_panic_hook = install;
-        self
-    }
+impl DiagnosticsConfig {
+    pub const DEFAULT_LOG_FILTER: &str = "bevy_camera_controller=warn,dioxus_document=off";
 
     pub fn with_log_plugin(mut self, install: bool) -> Self {
         self.install_log_plugin = install;
@@ -129,11 +121,10 @@ mod tests {
             log_dir: PathBuf::from("/tmp/vmux-logs"),
             log_prefix: "vmux-dev-work".into(),
             max_files: 5,
-            ..DiagnosticsConfig::default()
-        }
-        .with_log_filter("vmux_window=debug")
-        .with_panic_hook(false)
-        .with_log_plugin(false);
+            log_filter: "vmux_window=debug".into(),
+            install_panic_hook: false,
+            install_log_plugin: false,
+        };
         let mut app = App::new();
         app.add_plugins(DiagnosticsPlugin::new(config.clone()));
         app.update();
@@ -148,10 +139,10 @@ mod tests {
         let config = DiagnosticsConfig {
             log_dir: dir.path().to_path_buf(),
             log_prefix: "vmux-test".into(),
+            log_filter: "vmux_window=warn".into(),
+            install_panic_hook: false,
             ..DiagnosticsConfig::default()
-        }
-        .with_log_filter("vmux_window=warn")
-        .with_panic_hook(false);
+        };
 
         let mut app = App::new();
         app.add_plugins(DiagnosticsPlugin::new(config.clone()));
@@ -177,7 +168,10 @@ mod tests {
         let default_plugin = bevy_log::LogPlugin::from(&DiagnosticsConfig::default());
         assert_eq!(default_plugin.filter, DiagnosticsConfig::DEFAULT_LOG_FILTER);
 
-        let custom = DiagnosticsConfig::default().with_log_filter("my_app=trace");
+        let custom = DiagnosticsConfig {
+            log_filter: "my_app=trace".into(),
+            ..DiagnosticsConfig::default()
+        };
         let custom_plugin = bevy_log::LogPlugin::from(&custom);
         assert_eq!(custom_plugin.filter, "my_app=trace");
     }

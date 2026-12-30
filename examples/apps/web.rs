@@ -75,8 +75,11 @@ fn handle_request(
         }
         (&Method::GET, "/api/state") => {
             counter.requests += 1;
-            Response::json(StatusCode::OK, &*counter)
-                .unwrap_or_else(|error| Response::internal_error(error.to_string()))
+            serde_json::to_vec(&*counter)
+                .map(|bytes| Response::from((StatusCode::OK, "application/json", bytes)))
+                .unwrap_or_else(|error| {
+                    Response::from((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+                })
         }
         _ => return,
     };

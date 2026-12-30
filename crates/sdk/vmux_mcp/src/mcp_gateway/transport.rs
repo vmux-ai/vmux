@@ -312,8 +312,8 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
         ))
         .map_err(|error| error.to_string())?;
         let is_oauth = matches!(auth, AuthSpec::OAuth { .. });
-        let client =
-            AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
+        let client = AsyncHttpClient::try_from(Duration::from_secs(15))
+            .map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
             timeout: RESPONSE_TIMEOUT,
         };
@@ -332,11 +332,11 @@ impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for 
                 .map(|opened| opened.0)
         };
         let mut response = open(false)?;
-        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
+        if response.status == StatusCode::UNAUTHORIZED && is_oauth {
             response = open(true)?;
         }
-        if !response.status().is_success() {
-            return Err(format!("MCP SSE stream failed ({})", response.status()));
+        if !response.status.is_success() {
+            return Err(format!("MCP SSE stream failed ({})", response.status));
         }
         let base_url = Url::parse(url).map_err(|error| error.to_string())?;
         let SseEndpointFrame(endpoint, leftover) =

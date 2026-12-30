@@ -183,8 +183,4 @@ impl Browsers {
     pub fn close(&mut self, webview: &Entity) {
         close_browser(self, webview);
     }
-
-    pub fn close_all(&mut self) -> Vec<Entity> {
-        close_all_browsers(self)
-    }
 }

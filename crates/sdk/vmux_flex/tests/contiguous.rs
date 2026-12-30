@@ -169,7 +169,7 @@ fn contiguous_writeback_marks_only_changed_geometry_and_skips_padding_only_updat
     app.world_mut()
         .get_mut::<Node>(second_root)
         .expect("second root node")
-        .padding = UiRect::all(Val::Px(6.0));
+        .padding = UiRect::from(Val::Px(6.0));
     app.update();
 
     assert!(app.world().resource::<ChangedComputed>().0.is_empty());

@@ -17,9 +17,16 @@ pub(crate) struct DbMemoryAnchor {
 
 pub(crate) struct SqliteConnection(pub(crate) SqliteTarget);
 
-impl SqliteConnection {
-    pub(crate) fn open(&self) -> Result<(Connection, bool), DbError> {
-        let conn = match &self.0 {
+pub(crate) struct OpenedConnection {
+    pub(crate) conn: Connection,
+    pub(crate) wal_enabled: bool,
+}
+
+impl TryFrom<SqliteConnection> for OpenedConnection {
+    type Error = DbError;
+
+    fn try_from(connection: SqliteConnection) -> Result<Self, Self::Error> {
+        let conn = match &connection.0 {
             SqliteTarget::File(path) => {
                 if let Some(parent) = path.parent()
                     && !parent.as_os_str().is_empty()
@@ -30,7 +37,16 @@ impl SqliteConnection {
                 Connection::open(path).map_err(|error| DbError::Sqlite(error.to_string()))?
             }
             SqliteTarget::Memory(name) => {
-                let uri = Self::memory_uri(name)?;
+                if name.is_empty() {
+                    return Err(DbError::InvalidQuery(
+                        "memory database name must not be empty".to_string(),
+                    ));
+                }
+                let mut encoded = String::with_capacity(name.len() * 2);
+                for byte in name.as_bytes() {
+                    encoded.push_str(&format!("{byte:02x}"));
+                }
+                let uri = format!("file:vmux_mem_{encoded}?mode=memory&cache=shared");
                 let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
                     | OpenFlags::SQLITE_OPEN_CREATE
                     | OpenFlags::SQLITE_OPEN_URI;
@@ -40,7 +56,7 @@ impl SqliteConnection {
         };
         conn.busy_timeout(Duration::from_millis(BUSY_TIMEOUT_MS))
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        let wal_enabled = if matches!(self.0, SqliteTarget::File(_)) {
+        let wal_enabled = if matches!(connection.0, SqliteTarget::File(_)) {
             conn.execute_batch(
                 "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
             )
@@ -54,22 +70,30 @@ impl SqliteConnection {
                 .map_err(|error| DbError::Sqlite(error.to_string()))?;
             false
         };
-        Ok((conn, wal_enabled))
+        Ok(Self { conn, wal_enabled })
     }
+}
 
-    pub(crate) fn open_memory_anchor(&self) -> Result<DbMemoryAnchor, DbError> {
-        let (conn, _) = self.open()?;
-        Ok(DbMemoryAnchor {
-            _connection: Mutex::new(conn),
+impl TryFrom<SqliteConnection> for DbMemoryAnchor {
+    type Error = DbError;
+
+    fn try_from(connection: SqliteConnection) -> Result<Self, Self::Error> {
+        let opened = OpenedConnection::try_from(connection)?;
+        Ok(Self {
+            _connection: Mutex::new(opened.conn),
         })
     }
+}
 
-    pub(crate) fn checkpoint(&self) -> Result<Outcome, DbError> {
-        let SqliteTarget::File(path) = &self.0 else {
-            return Ok(Outcome::Checkpointed);
+impl TryFrom<SqliteConnection> for Outcome {
+    type Error = DbError;
+
+    fn try_from(connection: SqliteConnection) -> Result<Self, Self::Error> {
+        let SqliteTarget::File(path) = &connection.0 else {
+            return Ok(Self::Checkpointed);
         };
         if !path.exists() {
-            return Ok(Outcome::Checkpointed);
+            return Ok(Self::Checkpointed);
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
@@ -77,19 +101,6 @@ impl SqliteConnection {
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        Ok(Outcome::Checkpointed)
-    }
-
-    fn memory_uri(name: &str) -> Result<String, DbError> {
-        if name.is_empty() {
-            return Err(DbError::InvalidQuery(
-                "memory database name must not be empty".to_string(),
-            ));
-        }
-        let mut encoded = String::with_capacity(name.len() * 2);
-        for byte in name.as_bytes() {
-            encoded.push_str(&format!("{byte:02x}"));
-        }
-        Ok(format!("file:vmux_mem_{encoded}?mode=memory&cache=shared"))
+        Ok(Self::Checkpointed)
     }
 }

@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::params;
 
 use crate::model::{DbError, Outcome};
-use crate::storage::{SqliteConnection, SqliteTarget};
+use crate::storage::{OpenedConnection, SqliteConnection, SqliteTarget};
 
 pub(crate) struct SqliteBackup {
     pub(crate) target: SqliteTarget,
@@ -53,7 +53,8 @@ impl TryFrom<SqliteBackup> for Outcome {
                 temp_path.display()
             )));
         };
-        let (conn, wal_enabled) = SqliteConnection(request.target).open()?;
+        let OpenedConnection { conn, wal_enabled } =
+            OpenedConnection::try_from(SqliteConnection(request.target))?;
         if let Err(error) = conn.execute("VACUUM INTO ?1", params![temp_str]) {
             let _ = fs::remove_file(&temp_path);
             return Err(DbError::Sqlite(error.to_string()));

@@ -60,9 +60,9 @@ impl From<(&RecordingHandle, bool)> for RecordingControlApplied {
 }
 
 #[cfg(feature = "recording")]
-impl RecordingHandle {
-    pub(crate) fn finish(&self) {
-        match *self {}
+impl From<&RecordingHandle> for () {
+    fn from(handle: &RecordingHandle) {
+        match *handle {}
     }
 }
 

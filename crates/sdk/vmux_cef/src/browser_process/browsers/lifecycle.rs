@@ -6,16 +6,18 @@ use bevy_log::{debug, info};
 use bevy_math::Vec2;
 use cef::{
     Browser, BrowserHost, BrowserSettings, CefString, Client, DictionaryValue, DisplayHandler,
-    ImplBrowser, ImplBrowserHost, ImplDictionaryValue, ImplFrame, LoadHandler, RenderHandler,
-    RequestContext, WindowInfo, browser_host_create_browser_sync, dictionary_value_create,
+    FocusHandler, ImplBrowser, ImplBrowserHost, ImplDictionaryValue, ImplFrame, LifeSpanHandler,
+    LoadHandler, PermissionHandler, RenderHandler, RequestContext, RequestHandler, WindowInfo,
+    browser_host_create_browser_sync, dictionary_value_create,
 };
 use raw_window_handle::RawWindowHandle;
 use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::client_handler::{
     BinDocumentContextHandler, BinEmitEventHandler, BinIpcContext, BinIpcEventRaw,
-    ClientHandlerBuilder, ClientMessageHandlers, FocusCanceler, HistorySwipeHandler,
-    HistorySwipeRaw, IpcEventRaw, JsEmitEventHandler, SnapshotResultHandler, SnapshotResultRaw,
+    BinIpcLoadingIdentity, BinIpcNav, BinIpcReset, BinIpcRevision, ClientHandlerBuilder,
+    ClientMessageHandlers, FocusCanceler, HistorySwipeHandler, HistorySwipeRaw, IpcEventRaw,
+    JsEmitEventHandler, SnapshotResultHandler, SnapshotResultRaw,
 };
 use crate::browser_process::custom_scheme::{RawMediaRequestSender, SchemeRequestSender};
 use crate::browser_process::display_handler::{
@@ -36,7 +38,7 @@ use crate::browser_process::renderer_handler::{
 use crate::browser_process::request_handler::{
     NetworkSenderInner, RequestHandlerBuilder, WebviewRendererTerminatedSenderInner,
 };
-use crate::embedded_page::EmbeddedPageEnvConfig;
+use crate::embedded_page::{EmbeddedPageEnvConfig, ExtensionFreeContext};
 use crate::platform::active::surface;
 use crate::render_process::render_process_handler::{
     BIN_IPC_EPOCH_KEY, BIN_IPC_SURFACE_GENERATION_KEY, INIT_SCRIPT_KEY, INIT_SCRIPT_URL_KEY,
@@ -105,11 +107,11 @@ pub fn create_browser(browsers: &mut Browsers, params: CreateBrowserParams<'_>) 
         .next_bin_ipc_surface_generation
         .wrapping_add(1)
         .max(1);
-    let bin_ipc_context = BinIpcContext::new(
+    let bin_ipc_context = BinIpcContext::from((
         browsers.next_bin_ipc_surface_generation,
         params.uri,
         params.bin_ipc_blocked,
-    );
+    ));
     let control_wake = effective_control_wake(browsers, params.texture_wake.clone());
     let requester = params.senders.requester.clone();
     let raw_media_requester = params.senders.raw_media_requester.clone();
@@ -157,11 +159,12 @@ pub fn create_browser(browsers: &mut Browsers, params: CreateBrowserParams<'_>) 
             .unwrap_or(CEF_OSR_BACKGROUND_COLOR_ARGB),
         ..Default::default()
     };
+    let (surface_generation, _, ipc_epoch) = <(u64, u64, u64)>::from(&bin_ipc_context);
     let mut extra = create_extra_info(
         params.initialize_scripts,
         params.uri,
-        bin_ipc_context.surface_generation(),
-        bin_ipc_context.ipc_epoch(),
+        surface_generation,
+        ipc_epoch,
     );
     let browser = browser_host_create_browser_sync(
         Some(&window_info),
@@ -245,7 +248,7 @@ fn resolve_ephemeral_or_prepare_shared(
     let (requester, raw_media_requester) = requesters;
     match disk_profile_root
         .filter(|root| !root.trim().is_empty())
-        .filter(|_| !embedded_config.requires_extension_free_context(uri))
+        .filter(|_| !ExtensionFreeContext::from((embedded_config, uri)).0)
     {
         Some(root) => {
             ensure_shared_disk_context(
@@ -294,31 +297,32 @@ pub fn commit_navigation(
     navigation_epoch: Option<u64>,
 ) -> Option<(u64, u64)> {
     let context = &browsers.browsers.get(webview)?.bin_ipc_context;
-    if navigation_epoch.is_some_and(|epoch| epoch != context.navigation_epoch()) {
+    let BinIpcLoadingIdentity(surface_generation, current_epoch) =
+        BinIpcLoadingIdentity::from(context);
+    if navigation_epoch.is_some_and(|epoch| epoch != current_epoch) {
         return None;
     }
-    Some((context.surface_generation(), context.commit(url)))
+    let revision = BinIpcRevision::from((context, BinIpcNav::Commit, url)).0;
+    Some((surface_generation, revision))
 }
 
 pub fn show_devtool(browsers: &Browsers, webview: &Entity) {
     let Some(browser) = browsers.browsers.get(webview) else {
         return;
     };
+    let mut client = ClientHandlerBuilder::from((
+        RenderHandler::new(DevToolRenderHandlerBuilder::default()),
+        Rc::clone(&browsers.embedded_config),
+    ));
+    client.life_span_handler = Some(LifeSpanHandler::new(LifeSpanHandlerBuilder::from((
+        *webview,
+        browser.webview_popup_sender.clone(),
+        browsers.permissions.clone(),
+        browser.texture_wake.clone(),
+    ))));
     browser.host.show_dev_tools(
         Some(&WindowInfo::default()),
-        Some(
-            &mut ClientHandlerBuilder::new(
-                RenderHandler::new(DevToolRenderHandlerBuilder::default()),
-                Rc::clone(&browsers.embedded_config),
-            )
-            .with_life_span_handler(LifeSpanHandlerBuilder::build(
-                *webview,
-                browser.webview_popup_sender.clone(),
-                browsers.permissions.clone(),
-                browser.texture_wake.clone(),
-            ))
-            .build(),
-        ),
+        Some(&mut Client::new(client)),
         Some(&BrowserSettings::default()),
         None,
     );
@@ -335,9 +339,10 @@ pub fn go_back(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
     if browser.client.can_go_back() != 1 {
         return None;
     }
-    let revision = browser.bin_ipc_context.history();
+    let revision = BinIpcRevision::from((&browser.bin_ipc_context, BinIpcReset::History)).0;
     browser.client.go_back();
-    Some((browser.bin_ipc_context.surface_generation(), revision))
+    let surface_generation = BinIpcLoadingIdentity::from(&browser.bin_ipc_context).0;
+    Some((surface_generation, revision))
 }
 
 pub fn go_forward(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
@@ -345,24 +350,27 @@ pub fn go_forward(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
     if browser.client.can_go_forward() != 1 {
         return None;
     }
-    let revision = browser.bin_ipc_context.history();
+    let revision = BinIpcRevision::from((&browser.bin_ipc_context, BinIpcReset::History)).0;
     browser.client.go_forward();
-    Some((browser.bin_ipc_context.surface_generation(), revision))
+    let surface_generation = BinIpcLoadingIdentity::from(&browser.bin_ipc_context).0;
+    Some((surface_generation, revision))
 }
 
 pub fn navigate(browsers: &Browsers, webview: &Entity, url: &str) -> Option<(u64, u64)> {
     let browser = browsers.browsers.get(webview)?;
     let frame = browser.client.main_frame()?;
-    let revision = browser.bin_ipc_context.navigate(url);
+    let revision = BinIpcRevision::from((&browser.bin_ipc_context, BinIpcNav::Navigate, url)).0;
     frame.load_url(Some(&url.into()));
-    Some((browser.bin_ipc_context.surface_generation(), revision))
+    let surface_generation = BinIpcLoadingIdentity::from(&browser.bin_ipc_context).0;
+    Some((surface_generation, revision))
 }
 
 pub fn reload_webview(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
     let browser = browsers.browsers.get(webview)?;
-    let revision = browser.bin_ipc_context.reload();
+    let revision = BinIpcRevision::from((&browser.bin_ipc_context, BinIpcReset::Reload)).0;
     browser.client.reload();
-    Some((browser.bin_ipc_context.surface_generation(), revision))
+    let surface_generation = BinIpcLoadingIdentity::from(&browser.bin_ipc_context).0;
+    Some((surface_generation, revision))
 }
 
 pub fn stop_loading_webview(browsers: &Browsers, webview: &Entity) {
@@ -373,9 +381,10 @@ pub fn stop_loading_webview(browsers: &Browsers, webview: &Entity) {
 
 pub fn reload_webview_ignore_cache(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
     let browser = browsers.browsers.get(webview)?;
-    let revision = browser.bin_ipc_context.reload();
+    let revision = BinIpcRevision::from((&browser.bin_ipc_context, BinIpcReset::Reload)).0;
     browser.client.reload_ignore_cache();
-    Some((browser.bin_ipc_context.surface_generation(), revision))
+    let surface_generation = BinIpcLoadingIdentity::from(&browser.bin_ipc_context).0;
+    Some((surface_generation, revision))
 }
 
 pub fn zoom_level(browsers: &Browsers, webview: &Entity) -> Option<f64> {
@@ -422,7 +431,7 @@ fn build_client_handler(
     let (size, device_scale) = geometry;
     let (cancel_native_focus, bin_ipc_context) = options;
     let control_wake = effective_control_wake(browsers, texture_wake.clone());
-    let client = ClientHandlerBuilder::new(
+    let mut client = ClientHandlerBuilder::from((
         RenderHandler::new(RenderHandlerBuilder::from((
             webview,
             texture_wake,
@@ -430,65 +439,64 @@ fn build_client_handler(
             device_scale,
         ))),
         Rc::clone(&browsers.embedded_config),
-    )
-    .with_wake(control_wake.clone());
-    let client = if cancel_native_focus {
-        client.with_focus_handler(FocusCanceler::build(control_wake.clone()))
-    } else {
-        client
-    };
-    let handlers = ClientMessageHandlers {
-        js_emit: Some(JsEmitEventHandler::new(
+    ));
+    client.wake = control_wake.clone();
+    if cancel_native_focus {
+        client.focus_handler = Some(FocusHandler::new(FocusCanceler::from(control_wake.clone())));
+    }
+    client.message_handlers = Rc::new(ClientMessageHandlers {
+        js_emit: Some(JsEmitEventHandler::from((
             webview,
             senders.ipc_event,
             Rc::clone(&browsers.embedded_config),
-        )),
-        history_swipe: Some(HistorySwipeHandler::new(webview, senders.history_swipe)),
-        bin_emit: Some(BinEmitEventHandler::new(
+        ))),
+        history_swipe: Some(HistorySwipeHandler::from((webview, senders.history_swipe))),
+        bin_emit: Some(BinEmitEventHandler::from((
             webview,
             senders.bin_ipc_event,
             bin_ipc_context.clone(),
-        )),
-        bin_document: Some(BinDocumentContextHandler::new(bin_ipc_context.clone())),
-        snapshot_result: Some(SnapshotResultHandler::new(webview, senders.snapshot_result)),
-    };
-    client
-        .with_display_handler(DisplayHandler::new(DisplayHandlerBuilder::from((
+        ))),
+        bin_document: Some(BinDocumentContextHandler::from(bin_ipc_context.clone())),
+        snapshot_result: Some(SnapshotResultHandler::from((
             webview,
-            senders.system_cursor_icon,
-            senders.cef_state,
-            senders.console,
-            control_wake.clone(),
-        ))))
-        .with_load_handler(LoadHandler::new(WebviewLoadHandlerBuilder::from((
-            webview,
-            senders.loading_state,
-            senders.committed_nav,
-            bin_ipc_context,
-            control_wake.clone(),
-        ))))
-        .with_life_span_handler(LifeSpanHandlerBuilder::build(
-            webview,
-            senders.popup.clone(),
-            browsers.permissions.clone(),
-            control_wake.clone(),
-        ))
-        .with_request_handler(RequestHandlerBuilder::build(
-            webview,
-            senders.popup,
-            senders.renderer_terminated,
-            senders.network,
-            Rc::clone(&browsers.embedded_config),
-            control_wake.clone(),
-        ))
-        .with_permission_handler(PermissionHandlerBuilder::build(
-            webview,
-            senders.media_permission,
-            browsers.permissions.clone(),
-            control_wake,
-        ))
-        .with_message_handlers(handlers)
-        .build()
+            senders.snapshot_result,
+        ))),
+    });
+    client.display_handler = Some(DisplayHandler::new(DisplayHandlerBuilder::from((
+        webview,
+        senders.system_cursor_icon,
+        senders.cef_state,
+        senders.console,
+        control_wake.clone(),
+    ))));
+    client.load_handler = Some(LoadHandler::new(WebviewLoadHandlerBuilder::from((
+        webview,
+        senders.loading_state,
+        senders.committed_nav,
+        bin_ipc_context,
+        control_wake.clone(),
+    ))));
+    client.life_span_handler = Some(LifeSpanHandler::new(LifeSpanHandlerBuilder::from((
+        webview,
+        senders.popup.clone(),
+        browsers.permissions.clone(),
+        control_wake.clone(),
+    ))));
+    client.request_handler = Some(RequestHandler::new(RequestHandlerBuilder::from((
+        webview,
+        senders.popup,
+        senders.renderer_terminated,
+        senders.network,
+        Rc::clone(&browsers.embedded_config),
+        control_wake.clone(),
+    ))));
+    client.permission_handler = Some(PermissionHandler::new(PermissionHandlerBuilder::from((
+        webview,
+        senders.media_permission,
+        browsers.permissions.clone(),
+        control_wake,
+    ))));
+    Client::new(client)
 }
 
 fn create_extra_info(

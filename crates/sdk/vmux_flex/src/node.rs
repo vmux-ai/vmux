@@ -24,9 +24,16 @@ pub struct UiRect {
 }
 
 impl UiRect {
-    pub const ZERO: Self = Self::all(Val::ZERO);
+    pub const ZERO: Self = Self {
+        left: Val::ZERO,
+        right: Val::ZERO,
+        top: Val::ZERO,
+        bottom: Val::ZERO,
+    };
+}
 
-    pub const fn all(value: Val) -> Self {
+impl From<Val> for UiRect {
+    fn from(value: Val) -> Self {
         Self {
             left: value,
             right: value,

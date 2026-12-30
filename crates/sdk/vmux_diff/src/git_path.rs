@@ -1,14 +1,14 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitDiffPath(pub String);
 
-impl GitDiffPath {
-    pub fn format_segment(prefix: &str, display: &str) -> String {
+impl From<(&str, &str)> for GitDiffPath {
+    fn from((prefix, display): (&str, &str)) -> Self {
         let full = format!("{prefix}{display}");
         let needs_quote = full
             .bytes()
             .any(|b| matches!(b, b'"' | b'\\' | b'\n' | b'\r' | b'\t') || b < 0x20 || b == 0x7f);
         if !needs_quote {
-            return full;
+            return Self(full);
         }
         let mut out = String::with_capacity(full.len() + 2);
         out.push('"');
@@ -26,7 +26,7 @@ impl GitDiffPath {
             }
         }
         out.push('"');
-        out
+        Self(out)
     }
 }
 
@@ -143,8 +143,8 @@ mod tests {
             .expect("leading quoted path");
         assert_eq!(leading.0, "my dir/new.txt");
 
-        let left = GitDiffPath::format_segment("a/", "dir/has \"quote\"\nline.txt");
-        let right = GitDiffPath::format_segment("b/", "dir/has \"quote\"\nline.txt");
+        let left = GitDiffPath::from(("a/", "dir/has \"quote\"\nline.txt")).0;
+        let right = GitDiffPath::from(("b/", "dir/has \"quote\"\nline.txt")).0;
         let round_trip = GitDiffPath::try_from(format!("diff --git {left} {right}").as_str())
             .expect("round-trip header path");
         assert_eq!(round_trip.0, "dir/has \"quote\"\nline.txt");

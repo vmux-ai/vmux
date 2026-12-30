@@ -16,7 +16,7 @@ use bevy_ecs::prelude::Entity;
 use cef::rc::{Rc, RcImpl};
 use cef::{
     Browser, CefString, Frame, ImplMediaAccessCallback, ImplPermissionHandler,
-    ImplPermissionPromptCallback, MediaAccessCallback, PermissionHandler, PermissionPromptCallback,
+    ImplPermissionPromptCallback, MediaAccessCallback, PermissionPromptCallback,
     PermissionRequestResult, WrapPermissionHandler, sys,
 };
 use vmux_ecs::channel::ChannelSender;
@@ -265,20 +265,29 @@ pub struct PermissionHandlerBuilder {
     wake: Option<TextureWake>,
 }
 
-impl PermissionHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        sender: MediaPermissionSenderInner,
-        permissions: PendingMediaPermissions,
-        wake: Option<TextureWake>,
-    ) -> PermissionHandler {
-        PermissionHandler::new(Self {
+impl
+    From<(
+        Entity,
+        MediaPermissionSenderInner,
+        PendingMediaPermissions,
+        Option<TextureWake>,
+    )> for PermissionHandlerBuilder
+{
+    fn from(
+        (webview, sender, permissions, wake): (
+            Entity,
+            MediaPermissionSenderInner,
+            PendingMediaPermissions,
+            Option<TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             sender,
             permissions,
             wake,
-        })
+        }
     }
 }
 

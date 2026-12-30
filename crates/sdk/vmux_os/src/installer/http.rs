@@ -265,12 +265,13 @@ fn submit_get(
                         .map_err(|error| error.to_string())?;
                     let mut response = client
                         .send(ClientRequest::try_from(&job)?)
-                        .map_err(|error| error.to_string())?
-                        .error_for_status()
                         .map_err(|error| error.to_string())?;
+                    if response.status.is_client_error() || response.status.is_server_error() {
+                        return Err(format!("HTTP {} for {}", response.status, response.url));
+                    }
                     let limit = job.limit.min(64 * 1024 * 1024);
                     if response
-                        .content_length()
+                        .content_length
                         .is_some_and(|length| length > limit as u64)
                     {
                         return Err(format!("HTTP response exceeds {limit} bytes"));
@@ -378,12 +379,13 @@ fn submit_loopback_get(
                     .map_err(|error| error.to_string())?;
                     let mut response = client
                         .send(ClientRequest::get(url))
-                        .map_err(|error| error.to_string())?
-                        .error_for_status()
                         .map_err(|error| error.to_string())?;
+                    if response.status.is_client_error() || response.status.is_server_error() {
+                        return Err(format!("HTTP {} for {}", response.status, response.url));
+                    }
                     let limit = job.limit.min(64 * 1024 * 1024);
                     if response
-                        .content_length()
+                        .content_length
                         .is_some_and(|length| length > limit as u64)
                     {
                         return Err(format!("HTTP response exceeds {limit} bytes"));

@@ -137,7 +137,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         no_token,
         Vec::new(),
     );
-    assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(unauth.status, StatusCode::UNAUTHORIZED);
 
     let evil_origin = send_http(
         &mut app,
@@ -146,10 +146,10 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         authed_headers(&token, Some("https://evil.example")),
         Vec::new(),
     );
-    assert_eq!(evil_origin.status(), StatusCode::FORBIDDEN);
+    assert_eq!(evil_origin.status, StatusCode::FORBIDDEN);
     assert!(
         evil_origin
-            .headers()
+            .headers
             .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
@@ -166,7 +166,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         rebind_headers,
         Vec::new(),
     );
-    assert_eq!(rebind.status(), StatusCode::FORBIDDEN);
+    assert_eq!(rebind.status, StatusCode::FORBIDDEN);
 
     let poll1 = send_http(
         &mut app,
@@ -175,19 +175,19 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         authed_headers(&token, Some("http://localhost:5173")),
         Vec::new(),
     );
-    assert_eq!(poll1.status(), StatusCode::OK);
+    assert_eq!(poll1.status, StatusCode::OK);
     assert_eq!(
         poll1
-            .headers()
+            .headers
             .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .unwrap(),
         "http://localhost:5173"
     );
     assert_eq!(
-        poll1.headers().get(http::header::CACHE_CONTROL).unwrap(),
+        poll1.headers.get(http::header::CACHE_CONTROL).unwrap(),
         "no-store"
     );
-    let parsed1: serde_json::Value = serde_json::from_slice(poll1.body()).unwrap();
+    let parsed1: serde_json::Value = serde_json::from_slice(poll1.body.as_ref()).unwrap();
     assert_eq!(parsed1["cursor"], 1);
     assert_eq!(parsed1["frames"][0]["payload"]["value"], 1);
 
@@ -203,7 +203,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         authed_headers(&token, Some("http://127.0.0.1:3030")),
         ev_body,
     );
-    assert_eq!(post.status(), StatusCode::OK);
+    assert_eq!(post.status, StatusCode::OK);
     assert_eq!(app.world().resource::<Total>().0, 4);
 
     let poll2 = send_http(
@@ -215,11 +215,11 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
     );
     assert!(
         poll2
-            .headers()
+            .headers
             .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
-    let parsed2: serde_json::Value = serde_json::from_slice(poll2.body()).unwrap();
+    let parsed2: serde_json::Value = serde_json::from_slice(poll2.body.as_ref()).unwrap();
     assert_eq!(parsed2["cursor"], 2);
     assert_eq!(parsed2["reset"], false);
     assert!(parsed2["epoch"].as_str().is_some_and(|e| !e.is_empty()));
@@ -233,7 +233,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         authed_headers(&token, None),
         Vec::new(),
     );
-    let reset_parsed: serde_json::Value = serde_json::from_slice(reset_poll.body()).unwrap();
+    let reset_parsed: serde_json::Value = serde_json::from_slice(reset_poll.body.as_ref()).unwrap();
     assert_eq!(reset_parsed["reset"], true);
 
     let other_server = app.world_mut().spawn_empty().id();
@@ -302,8 +302,8 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
         .unwrap();
     app.update();
     let pushed = waiting_rx.try_recv().expect("long poll must wake on emit");
-    assert_eq!(pushed.status(), StatusCode::OK);
-    let body: serde_json::Value = serde_json::from_slice(pushed.body()).unwrap();
+    assert_eq!(pushed.status, StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(pushed.body.as_ref()).unwrap();
     assert_eq!(body["cursor"], 1);
     assert_eq!(body["frames"][0]["payload"]["value"], 42);
 
@@ -324,8 +324,8 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
     let timed_out = timeout_rx
         .try_recv()
         .expect("long poll must reply on deadline");
-    assert_eq!(timed_out.status(), StatusCode::OK);
-    let empty: serde_json::Value = serde_json::from_slice(timed_out.body()).unwrap();
+    assert_eq!(timed_out.status, StatusCode::OK);
+    let empty: serde_json::Value = serde_json::from_slice(timed_out.body.as_ref()).unwrap();
     assert_eq!(empty["cursor"], 1);
     assert_eq!(empty["frames"].as_array().unwrap().len(), 0);
 }
@@ -370,7 +370,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
             headers,
             Vec::new(),
         );
-        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "host={bad_host}");
+        assert_eq!(resp.status, StatusCode::FORBIDDEN, "host={bad_host}");
     }
 
     let mut parked = Vec::new();
@@ -394,12 +394,12 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         authed_headers(&token, None),
         Vec::new(),
     );
-    assert_eq!(overflow.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(overflow.status, StatusCode::TOO_MANY_REQUESTS);
 
     app.world_mut().run_schedule(vmux_ecs::Shutdown);
     for mut rx in parked {
         let resp = rx.try_recv().expect("shutdown must drain parked long-poll");
-        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.status, StatusCode::OK);
     }
 
     let mut bridge_mut = app
@@ -422,7 +422,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         evil_headers,
         Vec::new(),
     );
-    assert_eq!(cors_denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(cors_denied.status, StatusCode::FORBIDDEN);
 }
 
 #[test]
@@ -467,7 +467,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
         authed_headers(&token, None),
         post_body,
     );
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status, StatusCode::OK);
     assert_eq!(app.world().resource::<Total>().0, 5);
 
     let poll_resp = send_http(
@@ -477,8 +477,8 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
         authed_headers(&token, None),
         Vec::new(),
     );
-    assert_eq!(poll_resp.status(), StatusCode::OK);
-    let body: serde_json::Value = serde_json::from_slice(poll_resp.body()).unwrap();
+    assert_eq!(poll_resp.status, StatusCode::OK);
+    let body: serde_json::Value = serde_json::from_slice(poll_resp.body.as_ref()).unwrap();
     let frames = body["frames"].as_array().unwrap();
     assert_eq!(frames.len(), 1);
     assert_eq!(frames[0]["payload"]["value"], 5);

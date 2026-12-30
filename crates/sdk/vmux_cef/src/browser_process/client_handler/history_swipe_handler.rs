@@ -60,8 +60,8 @@ pub struct HistorySwipeHandler {
     sender: ChannelSender<HistorySwipeRaw>,
 }
 
-impl HistorySwipeHandler {
-    pub fn new(webview: Entity, sender: ChannelSender<HistorySwipeRaw>) -> Self {
+impl From<(Entity, ChannelSender<HistorySwipeRaw>)> for HistorySwipeHandler {
+    fn from((webview, sender): (Entity, ChannelSender<HistorySwipeRaw>)) -> Self {
         Self { webview, sender }
     }
 }

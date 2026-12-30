@@ -221,7 +221,7 @@ fn seed_layout(settings: Res<FlexSettings>, mut commands: Commands) {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
             flex_direction: Direction::Row,
-            padding: UiRect::all(Val::Px(settings.padding_px as f32)),
+            padding: UiRect::from(Val::Px(settings.padding_px as f32)),
             ..Default::default()
         },
         Viewport(viewport),
@@ -287,7 +287,7 @@ fn on_update_flex(
         } else {
             Direction::Column
         };
-        root.padding = UiRect::all(Val::Px(event.padding_px as f32));
+        root.padding = UiRect::from(Val::Px(event.padding_px as f32));
     }
     if let Ok(mut sidebar) = sidebars.single_mut() {
         if event.row {

@@ -222,7 +222,7 @@ where
         if !response.status().is_success() {
             return Err(DownloadError::HttpStatus(response.status().as_u16()));
         }
-        let total = response.content_length();
+        let total = response.content_length;
         if total.is_some_and(|total| total > request.max_bytes) {
             return Err(DownloadError::SizeLimitExceeded {
                 max_bytes: request.max_bytes,

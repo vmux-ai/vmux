@@ -17,8 +17,8 @@ pub struct SnapshotResultHandler {
     sender: ChannelSender<SnapshotResultRaw>,
 }
 
-impl SnapshotResultHandler {
-    pub fn new(webview: Entity, sender: ChannelSender<SnapshotResultRaw>) -> Self {
+impl From<(Entity, ChannelSender<SnapshotResultRaw>)> for SnapshotResultHandler {
+    fn from((webview, sender): (Entity, ChannelSender<SnapshotResultRaw>)) -> Self {
         Self { sender, webview }
     }
 }

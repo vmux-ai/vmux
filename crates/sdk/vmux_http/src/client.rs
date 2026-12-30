@@ -1,4 +1,8 @@
+#[cfg(feature = "client-async")]
+use std::future::{Future, IntoFuture};
 use std::io::{self, Read};
+#[cfg(feature = "client-async")]
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +13,6 @@ use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use http_body_util::BodyExt;
 #[cfg(feature = "client-async")]
 use hyper::body::Incoming;
-use serde::Serialize;
 pub use url::Url;
 use url::form_urlencoded;
 
@@ -174,23 +177,9 @@ impl ClientRequest {
         Self::new(Method::GET, url)
     }
 
-    pub fn post(url: Url) -> Self {
-        Self::new(Method::POST, url)
-    }
-
     pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
         self.headers.insert(name, value);
         self
-    }
-
-    pub fn header_str(self, name: &str, value: &str) -> Result<Self, HttpClientError> {
-        let header_name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|_| HttpClientError::InvalidHeaderName(name.to_string()))?;
-        let header_value =
-            HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidHeaderValue {
-                name: name.to_string(),
-            })?;
-        Ok(self.header(header_name, header_value))
     }
 
     pub fn bearer_auth(self, token: &str) -> Result<Self, HttpClientError> {
@@ -204,61 +193,49 @@ impl ClientRequest {
         self.body = body;
         self
     }
+}
 
-    pub fn json<T: Serialize + ?Sized>(self, value: &T) -> Result<Self, HttpClientError> {
-        let body = serde_json::to_vec(value)
-            .map_err(|error| HttpClientError::JsonSerialize(error.to_string()))?;
-        Ok(self
-            .header(
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            )
-            .body(body))
+impl TryFrom<(ClientRequest, &str, &str)> for ClientRequest {
+    type Error = HttpClientError;
+
+    fn try_from((request, name, value): (ClientRequest, &str, &str)) -> Result<Self, Self::Error> {
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .map_err(|_| HttpClientError::InvalidHeaderName(name.to_string()))?;
+        let header_value =
+            HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidHeaderValue {
+                name: name.to_string(),
+            })?;
+        Ok(request.header(header_name, header_value))
     }
+}
 
-    pub fn form<K: AsRef<str>, V: AsRef<str>>(self, pairs: &[(K, V)]) -> Self {
+impl<K: AsRef<str>, V: AsRef<str>> From<(ClientRequest, &[(K, V)])> for ClientRequest {
+    fn from((request, pairs): (ClientRequest, &[(K, V)])) -> Self {
         let mut serializer = form_urlencoded::Serializer::new(String::new());
         for (key, value) in pairs {
             serializer.append_pair(key.as_ref(), value.as_ref());
         }
         let body = serializer.finish().into_bytes();
-        self.header(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/x-www-form-urlencoded"),
-        )
-        .body(body)
+        request
+            .header(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/x-www-form-urlencoded"),
+            )
+            .body(body)
     }
 }
 
 pub struct ClientResponse {
-    pub(in crate::client) status: StatusCode,
-    pub(in crate::client) headers: HeaderMap,
-    pub(in crate::client) url: Url,
-    pub(in crate::client) content_length: Option<u64>,
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub url: Url,
+    pub content_length: Option<u64>,
     pub(in crate::client) body: HttpBodyReader,
 }
 
 impl ClientResponse {
     pub fn status(&self) -> StatusCode {
         self.status
-    }
-
-    pub fn headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
-    pub fn content_length(&self) -> Option<u64> {
-        self.content_length
-    }
-
-    pub fn error_for_status(self) -> Result<Self, HttpClientError> {
-        if self.status.is_client_error() || self.status.is_server_error() {
-            return Err(HttpClientError::HttpStatus {
-                status: self.status,
-                url: self.url.to_string(),
-            });
-        }
-        Ok(self)
     }
 
     pub fn read_bounded(self, max_bytes: usize, subject: &str) -> Result<Vec<u8>, HttpClientError> {
@@ -299,59 +276,73 @@ pub struct AsyncHttpClient {
 }
 
 #[cfg(feature = "client-async")]
-impl AsyncHttpClient {
-    pub fn new(connect_timeout: Duration) -> Result<Self, HttpClientError> {
+impl TryFrom<Duration> for AsyncHttpClient {
+    type Error = HttpClientError;
+
+    fn try_from(connect_timeout: Duration) -> Result<Self, Self::Error> {
         let tls = Arc::try_from(TlsStore(&[]))?;
         Ok(Self {
             connect_timeout,
             tls,
         })
     }
+}
 
-    pub async fn get(
-        &self,
-        url: &str,
-        headers: &[(String, String)],
-    ) -> Result<AsyncHttpResponse, HttpClientError> {
-        let (status, response_headers, body) = AsyncGet {
-            connect_timeout: self.connect_timeout,
-            tls: Arc::clone(&self.tls),
-            url: url.to_string(),
-            headers: headers.to_vec(),
-        }
-        .await?;
-        Ok(AsyncHttpResponse {
-            status,
-            headers: response_headers,
-            body,
+#[cfg(feature = "client-async")]
+pub struct AsyncHttpGet {
+    pub client: AsyncHttpClient,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+#[cfg(feature = "client-async")]
+impl IntoFuture for AsyncHttpGet {
+    type Output = Result<AsyncHttpResponse, HttpClientError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (status, response_headers, body) = AsyncGet {
+                connect_timeout: self.client.connect_timeout,
+                tls: Arc::clone(&self.client.tls),
+                url: self.url,
+                headers: self.headers,
+            }
+            .await?;
+            Ok(AsyncHttpResponse {
+                status,
+                headers: response_headers,
+                body,
+            })
         })
     }
 }
 
 #[cfg(feature = "client-async")]
 pub struct AsyncHttpResponse {
-    status: StatusCode,
+    pub status: StatusCode,
     pub headers: HeaderMap,
     body: Incoming,
 }
 
 #[cfg(feature = "client-async")]
-impl AsyncHttpResponse {
-    pub fn status(&self) -> StatusCode {
-        self.status
-    }
+impl<'a> IntoFuture for &'a mut AsyncHttpResponse {
+    type Output = Result<Option<Bytes>, HttpClientError>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
-    pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpClientError> {
-        loop {
-            let Some(frame) = self.body.frame().await else {
-                return Ok(None);
-            };
-            let frame = frame.map_err(|error| HttpClientError::Io(error.to_string()))?;
-            if let Ok(data) = frame.into_data()
-                && !data.is_empty()
-            {
-                return Ok(Some(data));
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            loop {
+                let Some(frame) = self.body.frame().await else {
+                    return Ok(None);
+                };
+                let frame = frame.map_err(|error| HttpClientError::Io(error.to_string()))?;
+                if let Ok(data) = frame.into_data()
+                    && !data.is_empty()
+                {
+                    return Ok(Some(data));
+                }
             }
-        }
+        })
     }
 }

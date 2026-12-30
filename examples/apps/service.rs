@@ -5,7 +5,7 @@ use serde::Serialize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use vmux_sdk::ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_sdk::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
+use vmux_sdk::ecs::{AsyncTaskHandle, Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_sdk::http::{
     Call, HttpServerSet, Method, Responder, Response, Server, ServerBound, StatusCode,
 };
@@ -87,7 +87,7 @@ fn on_server_bound(
             assert!(body.contains("\"status\":\"ok\""));
             let _ = sender.send(SmokeFinished(addr));
         });
-        commands.entity(entity).insert(task);
+        commands.entity(entity).insert(AsyncTaskHandle::from(task));
     }
 }
 
@@ -109,16 +109,16 @@ fn serve_health(mut metrics: ResMut<ServiceMetrics>, mut requests: Query<(&Call,
         let response = match (&request.method, request.uri.path()) {
             (&Method::GET, "/healthz") => {
                 metrics.health_checks += 1;
-                Response::json(
-                    StatusCode::OK,
-                    &HealthPayload {
-                        status: "ok",
-                        health_checks: metrics.health_checks,
-                    },
-                )
-                .unwrap_or_else(|error| Response::internal_error(error.to_string()))
+                serde_json::to_vec(&HealthPayload {
+                    status: "ok",
+                    health_checks: metrics.health_checks,
+                })
+                .map(|bytes| Response::from((StatusCode::OK, "application/json", bytes)))
+                .unwrap_or_else(|error| {
+                    Response::from((StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))
+                })
             }
-            _ => Response::not_found(),
+            _ => Response::from((StatusCode::NOT_FOUND, "not found")),
         };
         let _ = tx.send(response);
     }

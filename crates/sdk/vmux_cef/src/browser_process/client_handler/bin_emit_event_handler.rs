@@ -66,19 +66,15 @@ pub struct BinIpcContext {
     state: Rc<RefCell<BinIpcState>>,
 }
 
-impl BinIpcContext {
-    pub fn new(
-        surface_generation: u64,
-        page_url: impl Into<String>,
-        initially_blocked: bool,
-    ) -> Self {
+impl From<(u64, &str, bool)> for BinIpcContext {
+    fn from((surface_generation, page_url, initially_blocked): (u64, &str, bool)) -> Self {
         Self {
             state: Rc::new(RefCell::new(BinIpcState {
                 surface_generation,
                 navigation_epoch: 1,
                 navigation_revision: 0,
                 minimum_navigation_revision: 1,
-                page_url: page_url.into(),
+                page_url: page_url.to_string(),
                 document_token: String::new(),
                 pending_document: None,
                 blocked: initially_blocked,
@@ -86,38 +82,51 @@ impl BinIpcContext {
             })),
         }
     }
+}
 
-    pub fn surface_generation(&self) -> u64 {
-        self.state.borrow().surface_generation
+pub(crate) struct BinIpcLoadingIdentity(pub(crate) u64, pub(crate) u64);
+
+impl From<&BinIpcContext> for BinIpcLoadingIdentity {
+    fn from(context: &BinIpcContext) -> Self {
+        let state = context.state.borrow();
+        Self(state.surface_generation, state.navigation_epoch)
     }
+}
 
-    pub fn navigation_epoch(&self) -> u64 {
-        self.state.borrow().navigation_epoch
+pub(crate) enum BinIpcReset {
+    Reload,
+    History,
+}
+
+pub(crate) enum BinIpcNav {
+    Navigate,
+    Commit,
+}
+
+pub(crate) struct BinIpcRevision(pub(crate) u64);
+
+impl From<(&BinIpcContext, BinIpcReset)> for BinIpcRevision {
+    fn from((context, reset): (&BinIpcContext, BinIpcReset)) -> Self {
+        let mut state = context.state.borrow_mut();
+        if matches!(reset, BinIpcReset::History) {
+            state.page_url.clear();
+        }
+        Self(invalidate_state(&mut state))
     }
+}
 
-    pub fn ipc_epoch(&self) -> u64 {
-        self.state.borrow().ipc_epoch
-    }
-
-    pub fn navigate(&self, page_url: &str) -> u64 {
-        let mut state = self.state.borrow_mut();
-        state.page_url.clear();
-        state.page_url.push_str(page_url);
-        invalidate_state(&mut state)
-    }
-
-    pub fn reload(&self) -> u64 {
-        invalidate_state(&mut self.state.borrow_mut())
-    }
-
-    pub fn history(&self) -> u64 {
-        let mut state = self.state.borrow_mut();
-        state.page_url.clear();
-        invalidate_state(&mut state)
-    }
-
-    pub fn commit(&self, page_url: &str) -> u64 {
-        commit_context(&mut self.state.borrow_mut(), page_url)
+impl From<(&BinIpcContext, BinIpcNav, &str)> for BinIpcRevision {
+    fn from((context, nav, page_url): (&BinIpcContext, BinIpcNav, &str)) -> Self {
+        let mut state = context.state.borrow_mut();
+        let revision = match nav {
+            BinIpcNav::Navigate => {
+                state.page_url.clear();
+                state.page_url.push_str(page_url);
+                invalidate_state(&mut state)
+            }
+            BinIpcNav::Commit => commit_context(&mut state, page_url),
+        };
+        Self(revision)
     }
 }
 
@@ -290,8 +299,8 @@ pub struct BinDocumentContextHandler {
     context: BinIpcContext,
 }
 
-impl BinDocumentContextHandler {
-    pub fn new(context: BinIpcContext) -> Self {
+impl From<BinIpcContext> for BinDocumentContextHandler {
+    fn from(context: BinIpcContext) -> Self {
         Self { context }
     }
 }
@@ -334,7 +343,7 @@ impl
             process_message_create(Some(&PROCESS_MESSAGE_BIN_IPC_EPOCH.into()))
             && let Some(arguments) = process.argument_list()
         {
-            let epoch = handler.context.ipc_epoch().to_string();
+            let epoch = <(u64, u64, u64)>::from(&handler.context).2.to_string();
             arguments.set_string(0, Some(&epoch.as_str().into()));
             frame.send_process_message(
                 ProcessId::from(cef_process_id_t::PID_RENDERER),
@@ -351,11 +360,9 @@ pub struct BinEmitEventHandler {
     context: BinIpcContext,
 }
 
-impl BinEmitEventHandler {
-    pub fn new(
-        webview: Entity,
-        sender: ChannelSender<BinIpcEventRaw>,
-        context: BinIpcContext,
+impl From<(Entity, ChannelSender<BinIpcEventRaw>, BinIpcContext)> for BinEmitEventHandler {
+    fn from(
+        (webview, sender, context): (Entity, ChannelSender<BinIpcEventRaw>, BinIpcContext),
     ) -> Self {
         Self {
             sender,
@@ -528,15 +535,18 @@ mod tests {
 
     #[test]
     fn context_advances_navigation_without_changing_surface_generation() {
-        let context = BinIpcContext::new(4, "vmux://projects/", false);
-        assert_eq!(context.surface_generation(), 4);
-        assert_eq!(context.navigation_epoch(), 1);
+        let context = BinIpcContext::from((4, "vmux://projects/", false));
+        assert_eq!(BinIpcLoadingIdentity::from(&context).0, 4);
+        assert_eq!(BinIpcLoadingIdentity::from(&context).1, 1);
         assert_eq!(nav_rev(&context), 0);
         assert!(accepts_url(&context, "vmux://projects/"));
         assert!(bind_doc(&context, token(4, 7), 4, 7, "vmux://projects/"));
         assert_eq!(nav_rev(&context), 7);
-        assert_eq!(context.navigate("vmux://sessions/"), 0);
-        assert_eq!(context.navigation_epoch(), 2);
+        assert_eq!(
+            BinIpcRevision::from((&context, BinIpcNav::Navigate, "vmux://sessions/")).0,
+            0
+        );
+        assert_eq!(BinIpcLoadingIdentity::from(&context).1, 2);
         assert_eq!(nav_rev(&context), 0);
         assert!(!bind_doc(&context, token(4, 7), 4, 7, "vmux://projects/"));
         let sessions_revision = min_rev(&context);
@@ -548,11 +558,17 @@ mod tests {
             sessions_revision,
             "vmux://sessions/"
         ));
-        assert_eq!(context.reload(), 0);
+        assert_eq!(BinIpcRevision::from((&context, BinIpcReset::Reload)).0, 0);
         assert!(!accepts_url(&context, "vmux://projects/"));
         assert!(accepts_url(&context, "vmux://sessions/"));
-        assert_eq!(context.commit("vmux://sessions/"), 0);
-        assert_eq!(context.commit("vmux://tools/"), 0);
+        assert_eq!(
+            BinIpcRevision::from((&context, BinIpcNav::Commit, "vmux://sessions/")).0,
+            0
+        );
+        assert_eq!(
+            BinIpcRevision::from((&context, BinIpcNav::Commit, "vmux://tools/")).0,
+            0
+        );
         let tools_revision = min_rev(&context);
         assert!(!bind_doc(
             &context,
@@ -576,10 +592,10 @@ mod tests {
 
     #[test]
     fn superseded_document_cannot_bind_after_a_newer_navigation() {
-        let context = BinIpcContext::new(4, "vmux://a/", false);
+        let context = BinIpcContext::from((4, "vmux://a/", false));
         assert!(bind_doc(&context, token(4, 7), 4, 7, "vmux://a/"));
-        context.navigate("vmux://b/");
-        context.navigate("vmux://c/");
+        let _ = BinIpcRevision::from((&context, BinIpcNav::Navigate, "vmux://b/"));
+        let _ = BinIpcRevision::from((&context, BinIpcNav::Navigate, "vmux://c/"));
         let revision = min_rev(&context);
         assert!(!bind_doc(
             &context,
@@ -599,7 +615,7 @@ mod tests {
 
     #[test]
     fn document_that_binds_before_self_navigation_commit_is_accepted_on_commit() {
-        let context = BinIpcContext::new(4, "vmux://a/", false);
+        let context = BinIpcContext::from((4, "vmux://a/", false));
         assert!(bind_doc(&context, token(4, 7), 4, 7, "vmux://a/"));
         let next = 8;
         let next_token = token(4, next);
@@ -610,44 +626,48 @@ mod tests {
             next,
             "vmux://b/"
         ));
-        assert_eq!(context.commit("vmux://b/"), next);
+        assert_eq!(
+            BinIpcRevision::from((&context, BinIpcNav::Commit, "vmux://b/")).0,
+            next
+        );
         assert!(matches_tok(&context, &next_token));
     }
 
     #[test]
     fn blocked_context_keeps_an_event_epoch_for_page_ready() {
-        let context = BinIpcContext::new(4, "vmux://a/", false);
-        let before = context.ipc_epoch();
+        let context = BinIpcContext::from((4, "vmux://a/", false));
+        let before = <(u64, u64, u64)>::from(&context).2;
         let _ = BinIpcBlockUpdate::from((&context, true));
-        assert!(context.ipc_epoch() > before);
+        assert!(<(u64, u64, u64)>::from(&context).2 > before);
     }
 
     #[test]
     fn initially_blocked_context_does_not_invalidate_its_first_document() {
-        let context = BinIpcContext::new(4, "vmux://a/", true);
-        let initial = context.ipc_epoch();
+        let context = BinIpcContext::from((4, "vmux://a/", true));
+        let initial = <(u64, u64, u64)>::from(&context).2;
         let _ = BinIpcBlockUpdate::from((&context, true));
-        assert_eq!(context.ipc_epoch(), initial);
+        assert_eq!(<(u64, u64, u64)>::from(&context).2, initial);
         let _ = BinIpcBlockUpdate::from((&context, false));
-        assert!(context.ipc_epoch() > initial);
+        assert!(<(u64, u64, u64)>::from(&context).2 > initial);
     }
 
     #[test]
     fn an_event_keeps_the_epoch_from_when_the_renderer_created_it() {
-        let context = BinIpcContext::new(4, "vmux://a/", false);
-        let generated = context.ipc_epoch();
+        let context = BinIpcContext::from((4, "vmux://a/", false));
+        let generated = <(u64, u64, u64)>::from(&context).2;
         let _ = BinIpcBlockUpdate::from((&context, true));
         let _ = BinIpcBlockUpdate::from((&context, false));
-        assert_ne!(context.ipc_epoch(), generated);
-        assert_eq!(context.ipc_epoch(), context.ipc_epoch());
+        let current = <(u64, u64, u64)>::from(&context).2;
+        assert_ne!(current, generated);
+        assert_eq!(current, <(u64, u64, u64)>::from(&context).2);
     }
 
     #[test]
     fn host_authority_is_bound_to_the_current_document_and_epoch() {
-        let context = BinIpcContext::new(4, "vmux://a/", false);
+        let context = BinIpcContext::from((4, "vmux://a/", false));
         let document = token(4, 7);
         assert!(bind_doc(&context, document.clone(), 4, 7, "vmux://a/"));
-        let epoch = context.ipc_epoch();
+        let epoch = <(u64, u64, u64)>::from(&context).2;
         assert_eq!(
             BinIpcAuthorityToken::from((&context, 4, 7, epoch)).0,
             Some(document)

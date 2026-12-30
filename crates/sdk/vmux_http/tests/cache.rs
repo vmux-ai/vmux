@@ -25,7 +25,7 @@ fn origin_handler(mut hits: ResMut<OriginHits>, mut requests: Query<(&Call, &mut
         if let Some(tx) = responder.tx.take() {
             hits.0 += 1;
             let body = format!("origin:{}:{}", hits.0, call.uri.path());
-            let _ = tx.send(Response::text(StatusCode::OK, body));
+            let _ = tx.send(Response::from((StatusCode::OK, body)));
         }
     }
 }
@@ -92,7 +92,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: blog_key.clone(),
         tags: vec![String::from("blog"), String::from("post:ecs")],
-        response: Response::text(StatusCode::OK, "v1-blog"),
+        response: Response::from((StatusCode::OK, "v1-blog")),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -100,7 +100,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: docs_key,
         tags: vec![String::from("docs")],
-        response: Response::text(StatusCode::OK, "v1-docs"),
+        response: Response::from((StatusCode::OK, "v1-docs")),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -110,15 +110,15 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     let mut rx = spawn_get(&mut app, server, Method::GET, "/blog/ecs", HeaderMap::new());
     app.update();
     let hit = rx.try_recv().expect("fresh hit");
-    assert_eq!(hit.status(), StatusCode::OK);
-    assert_eq!(hit.body(), b"v1-blog");
+    assert_eq!(hit.status, StatusCode::OK);
+    assert_eq!(hit.body.as_ref(), b"v1-blog");
     assert_eq!(
-        hit.headers().get("x-cache"),
+        hit.headers.get("x-cache"),
         Some(&HeaderValue::from_static("HIT"))
     );
     assert_eq!(app.world().resource::<OriginHits>().0, 0);
     let etag_v1 = hit
-        .headers()
+        .headers
         .get(ETAG)
         .and_then(|v| v.to_str().ok())
         .expect("etag")
@@ -132,8 +132,8 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     let mut rx_304 = spawn_get(&mut app, server, Method::GET, "/blog/ecs", cond);
     app.update();
     let not_mod = rx_304.try_recv().expect("304 response");
-    assert_eq!(not_mod.status(), StatusCode::NOT_MODIFIED);
-    assert!(not_mod.body().is_empty());
+    assert_eq!(not_mod.status, StatusCode::NOT_MODIFIED);
+    assert!(not_mod.body.as_ref().is_empty());
 
     let mut rx_head = spawn_get(
         &mut app,
@@ -144,8 +144,8 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     );
     app.update();
     let head_resp = rx_head.try_recv().expect("head hit");
-    assert_eq!(head_resp.status(), StatusCode::OK);
-    assert!(head_resp.body().is_empty());
+    assert_eq!(head_resp.status, StatusCode::OK);
+    assert!(head_resp.body.as_ref().is_empty());
 
     app.world_mut().write_message(InvalidateCacheTag {
         tag: String::from("blog"),
@@ -165,14 +165,14 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
 
     let docs_resp = rx_docs.try_recv().expect("docs still fresh");
     assert_eq!(
-        docs_resp.headers().get("x-cache"),
+        docs_resp.headers.get("x-cache"),
         Some(&HeaderValue::from_static("HIT"))
     );
     let stale_resp = rx_stale.try_recv().expect("stale served immediately");
-    assert_eq!(stale_resp.status(), StatusCode::OK);
-    assert_eq!(stale_resp.body(), b"v1-blog");
+    assert_eq!(stale_resp.status, StatusCode::OK);
+    assert_eq!(stale_resp.body.as_ref(), b"v1-blog");
     assert_eq!(
-        stale_resp.headers().get("x-cache"),
+        stale_resp.headers.get("x-cache"),
         Some(&HeaderValue::from_static("STALE"))
     );
     assert_eq!(app.world().resource::<OriginHits>().0, 0);
@@ -187,9 +187,9 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     let reval_resp = rx_reval
         .try_recv()
         .expect("revalidating served immediately");
-    assert_eq!(reval_resp.body(), b"v1-blog");
+    assert_eq!(reval_resp.body.as_ref(), b"v1-blog");
     assert_eq!(
-        reval_resp.headers().get("x-cache"),
+        reval_resp.headers.get("x-cache"),
         Some(&HeaderValue::from_static("REVALIDATING"))
     );
     assert_eq!(app.world().resource::<CapturedRevalidations>().0.len(), 1);
@@ -197,7 +197,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: blog_key,
         tags: vec![String::from("blog"), String::from("post:ecs")],
-        response: Response::text(StatusCode::OK, "v2-blog"),
+        response: Response::from((StatusCode::OK, "v2-blog")),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -207,13 +207,13 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     let mut rx_fresh = spawn_get(&mut app, server, Method::GET, "/blog/ecs", HeaderMap::new());
     app.update();
     let fresh_v2 = rx_fresh.try_recv().expect("repopulated fresh");
-    assert_eq!(fresh_v2.body(), b"v2-blog");
+    assert_eq!(fresh_v2.body.as_ref(), b"v2-blog");
     assert_eq!(
-        fresh_v2.headers().get("x-cache"),
+        fresh_v2.headers.get("x-cache"),
         Some(&HeaderValue::from_static("HIT"))
     );
     let etag_v2 = fresh_v2
-        .headers()
+        .headers
         .get(ETAG)
         .and_then(|v| v.to_str().ok())
         .expect("v2 etag");
@@ -238,7 +238,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
             vary: None,
         },
         tags: vec![String::from("timed")],
-        response: Response::text(StatusCode::OK, "cached-ttl"),
+        response: Response::from((StatusCode::OK, "cached-ttl")),
         etag: Some(ResponseEtag(String::from("\"custom-v1\""))),
         max_age: Duration::from_secs(10),
         stale_while_revalidate: Duration::from_secs(20),
@@ -251,7 +251,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
             vary: None,
         },
         tags: vec![String::from("ephemeral")],
-        response: Response::text(StatusCode::OK, "cached-purged"),
+        response: Response::from((StatusCode::OK, "cached-purged")),
         etag: None,
         max_age: Duration::from_secs(60),
         stale_while_revalidate: Duration::from_secs(60),
@@ -273,7 +273,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
     let mut rx_miss = spawn_get(&mut app, server, Method::GET, "/ttl", HeaderMap::new());
     app.update();
     let miss_resp = rx_miss.try_recv().expect("expired miss");
-    assert_eq!(miss_resp.body(), b"origin:1:/ttl");
+    assert_eq!(miss_resp.body.as_ref(), b"origin:1:/ttl");
 
     app.world_mut().write_message(InvalidateCacheTag {
         tag: String::from("ephemeral"),
@@ -283,5 +283,5 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
     let mut rx_purged = spawn_get(&mut app, server, Method::GET, "/purged", HeaderMap::new());
     app.update();
     let purged_resp = rx_purged.try_recv().expect("purged miss");
-    assert_eq!(purged_resp.body(), b"origin:2:/purged");
+    assert_eq!(purged_resp.body.as_ref(), b"origin:2:/purged");
 }

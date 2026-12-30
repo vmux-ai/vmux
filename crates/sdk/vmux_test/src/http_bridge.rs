@@ -108,7 +108,7 @@ impl HttpApp<'_> {
     pub fn poll_json(&mut self, bridge: &HttpBridge, since: u64) -> serde_json::Value {
         let uri = format!("/__vmux/ui/poll?since={since}");
         let response = self.send_to(bridge, Method::GET, &uri, Some(&bridge.token), Vec::new());
-        serde_json::from_slice(response.body()).expect("valid poll json")
+        serde_json::from_slice(response.body.as_ref()).expect("valid poll json")
     }
 
     pub fn post_event_json(
@@ -184,7 +184,7 @@ mod tests {
             HttpBumpEvent::id(),
             serde_json::json!({ "delta": 9 }),
         );
-        assert_eq!(reply.status(), StatusCode::OK);
+        assert_eq!(reply.status, StatusCode::OK);
 
         let polled = http.poll_json(&bridge, 0);
         assert_eq!(polled["cursor"], 1);

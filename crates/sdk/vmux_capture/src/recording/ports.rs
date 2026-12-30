@@ -115,6 +115,18 @@ impl From<(&TestCaptureHandle, bool)> for RecordingControlApplied {
 }
 
 #[cfg(test)]
+impl From<&TestCaptureHandle> for () {
+    fn from(handle: &TestCaptureHandle) {
+        match handle {
+            TestCaptureHandle::Native(handle) => {
+                let () = <()>::from(handle);
+            }
+            TestCaptureHandle::Mock { finish, .. } => finish(),
+        }
+    }
+}
+
+#[cfg(test)]
 impl TestCaptureHandle {
     pub(crate) fn new(
         pause: impl Fn() + Send + Sync + 'static,
@@ -125,13 +137,6 @@ impl TestCaptureHandle {
             pause: Arc::new(pause),
             resume: Arc::new(resume),
             finish: Arc::new(finish),
-        }
-    }
-
-    pub(crate) fn finish(&self) {
-        match self {
-            Self::Native(handle) => handle.finish(),
-            Self::Mock { finish, .. } => finish(),
         }
     }
 }

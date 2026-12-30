@@ -94,9 +94,9 @@ impl From<(&RecordingHandle, bool)> for RecordingControlApplied {
     }
 }
 
-impl RecordingHandle {
-    pub(crate) fn finish(&self) {
-        let state = self.0.clone();
+impl From<&RecordingHandle> for () {
+    fn from(handle: &RecordingHandle) {
+        let state = handle.0.clone();
         {
             let mut finalizing = state
                 .finalizing
