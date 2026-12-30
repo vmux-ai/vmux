@@ -35,7 +35,6 @@ crates/product/app/vmux_tui/src/input/command_parse.rs|TuiPromptTokens|3
 crates/product/app/vmux_tui/src/input/command_parse_tmux.rs|TmuxPromptArgs|1
 crates/product/app/vmux_tui/src/input/copy_mode.rs|CopyModeParserState|2
 crates/product/app/vmux_tui/src/input/decoded_key.rs|DecodedKey|1
-crates/product/app/vmux_tui/src/input/key_events.rs|DecodedKey|2
 crates/product/app/vmux_tui/src/input/keys.rs|CsiInput|4
 crates/product/app/vmux_tui/src/input/keys.rs|MouseEvent|1
 crates/product/app/vmux_tui/src/input/keys.rs|RawKeyInput|2
@@ -76,8 +75,7 @@ crates/product/app/vmux_tui/src/window_host.rs|TuiWindowHostMut|6
 crates/product/app/vmux_tui/src/workspace_tui/editor.rs|EditorFileLoader|2
 crates/product/app/vmux_tui/src/workspace_tui/editor_input.rs|EditorKeyHandler|2
 crates/product/app/vmux_tui/src/world/projection.rs|TerminalProcessLookup|2
-crates/product/app/vmux_tui/src/world/types.rs|DesktopConfig|3
-crates/product/app/vmux_tui/src/world/types.rs|Divider|2
+crates/product/app/vmux_tui/src/world/types.rs|DesktopConfig|2
 crates/product/app/vmux_tui/src/world/types.rs|Rect|2
 crates/product/feature/vmux_account/src/catalog.rs|RootBundle|1
 crates/product/feature/vmux_account/src/cloud/transport.rs|Cancellation|1
@@ -2154,7 +2152,7 @@ crates/sdk/vmux_ui/src/components/page_address.rs|ToolbarControl|10
 crates/sdk/vmux_ui/src/components/popup.rs|Dismissal|1
 crates/sdk/vmux_ui/src/components/popup.rs|Surface|3
 crates/sdk/vmux_ui/src/components/prompt_box.rs|PromptMenuRow|1
-crates/sdk/vmux_ui/src/components/radio.rs|RadioOption|3
+crates/sdk/vmux_ui/src/components/radio.rs|RadioOption|1
 crates/sdk/vmux_ui/src/components/segmented_control.rs|SegmentedControlItem|1
 crates/sdk/vmux_ui/src/components/select/field.rs|SelectOptionItem|1
 crates/sdk/vmux_ui/src/components/starter_prompts.rs|StarterPrompt|2
@@ -2221,7 +2219,7 @@ crates/sdk/vmux_ui/src/tui/grid.rs|CellRect|7
 crates/sdk/vmux_ui/src/tui/grid.rs|GridLayout|4
 crates/sdk/vmux_ui/src/tui/grid.rs|HitTest|1
 crates/sdk/vmux_ui/src/tui/grid.rs|TextCells|3
-crates/sdk/vmux_ui/src/tui/input.rs|TuiKeyEvent|6
+crates/sdk/vmux_ui/src/tui/input.rs|TuiKeyEvent|3
 crates/sdk/vmux_ui/src/tui/parser.rs|InputParser|2
 crates/sdk/vmux_ui/src/tui/render.rs|FlexNodeSpec|2
 crates/sdk/vmux_ui/src/tui/render.rs|WidthBudget|2

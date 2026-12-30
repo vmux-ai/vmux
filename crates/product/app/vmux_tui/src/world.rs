@@ -33,9 +33,9 @@ use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_space::{
     GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord, Spaces,
 };
-use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings};
+use vmux_terminal::{Terminal, TerminalPlugin, TerminalSettings, TerminalTheme};
 
-use crate::platform::SystemAppearanceScheme;
+use crate::platform::{LoginShell, ProcessTuiEnv, SystemAppearanceScheme, TuiEnvConfig};
 use crate::service::ServiceBridgePlugin;
 
 pub(crate) use projection::{LayoutProjection, TerminalProcessLookup};
@@ -355,7 +355,26 @@ fn apply_config(
         }
     }
     if config.shell_override.is_none() {
-        config.shell_override = DesktopConfig::resolve_shell_override(&terminal_settings);
+        config.shell_override =
+            if let Some(override_shell) = TuiEnvConfig::from(ProcessTuiEnv).shell_override {
+                Some(override_shell)
+            } else {
+                let default_env_shell = TerminalTheme::default_shell();
+                let has_explicit_shell = terminal_settings
+                    .shell
+                    .as_deref()
+                    .is_some_and(|value| !value.trim().is_empty())
+                    || terminal_settings.themes.iter().any(|entry| {
+                        entry.name == terminal_settings.default_theme
+                            && !entry.shell.trim().is_empty()
+                            && entry.shell != default_env_shell
+                    });
+                if has_explicit_shell {
+                    None
+                } else {
+                    LoginShell::from(()).0
+                }
+            };
     }
     terminal_settings.confirm_close = false;
 }

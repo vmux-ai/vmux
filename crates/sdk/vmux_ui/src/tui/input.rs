@@ -67,42 +67,12 @@ impl TuiKeyEvent {
     pub fn is_ctrl_c(&self) -> bool {
         self.modifiers.ctrl && matches!(self.code, TuiKeyCode::Char('c' | 'C'))
     }
+}
 
-    pub fn web_key(&self) -> String {
-        match self.code {
-            TuiKeyCode::Char(' ') => " ".to_string(),
-            TuiKeyCode::Char(ch) => ch.to_string(),
-            TuiKeyCode::Enter => "Enter".to_string(),
-            TuiKeyCode::Esc => "Escape".to_string(),
-            TuiKeyCode::Backspace => "Backspace".to_string(),
-            TuiKeyCode::Tab | TuiKeyCode::BackTab => "Tab".to_string(),
-            TuiKeyCode::Up => "ArrowUp".to_string(),
-            TuiKeyCode::Down => "ArrowDown".to_string(),
-            TuiKeyCode::Left => "ArrowLeft".to_string(),
-            TuiKeyCode::Right => "ArrowRight".to_string(),
-            TuiKeyCode::Home => "Home".to_string(),
-            TuiKeyCode::End => "End".to_string(),
-            TuiKeyCode::PageUp => "PageUp".to_string(),
-            TuiKeyCode::PageDown => "PageDown".to_string(),
-            TuiKeyCode::Delete => "Delete".to_string(),
-            TuiKeyCode::Function(number) => format!("F{number}"),
-        }
-    }
-
-    pub fn web_code(&self) -> String {
-        match self.code {
-            TuiKeyCode::Char(' ') => "Space".to_string(),
-            TuiKeyCode::Char(ch) if ch.is_ascii_alphabetic() => {
-                format!("Key{}", ch.to_ascii_uppercase())
-            }
-            TuiKeyCode::Char(ch) if ch.is_ascii_digit() => format!("Digit{ch}"),
-            _ => self.web_key(),
-        }
-    }
-
-    pub fn effective_modifiers(&self) -> KeyModifiers {
-        let mut modifiers = KeyModifiers::from(self.modifiers);
-        if matches!(self.code, TuiKeyCode::BackTab) {
+impl From<TuiKeyEvent> for KeyModifiers {
+    fn from(event: TuiKeyEvent) -> Self {
+        let mut modifiers = Self::from(event.modifiers);
+        if matches!(event.code, TuiKeyCode::BackTab) {
             modifiers.shift = true;
         }
         modifiers

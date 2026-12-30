@@ -5,6 +5,7 @@ use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::tui::prelude::*;
 
 use vmux_api::address::PageAddressUiState;
+use vmux_api::input::KeyModifiers;
 use vmux_api::page_location::PageLocationUiState;
 use vmux_git::event::{
     BranchFilesRetryRequest, DiffRetryRequest, FetchRequest, KeyRequest, PullRequest, PushRequest,
@@ -99,10 +100,36 @@ pub fn Page() -> Element {
                         return;
                     }
                 }
+                let web_key = match key.code {
+                    TuiKeyCode::Char(' ') => " ".to_string(),
+                    TuiKeyCode::Char(ch) => ch.to_string(),
+                    TuiKeyCode::Enter => "Enter".to_string(),
+                    TuiKeyCode::Esc => "Escape".to_string(),
+                    TuiKeyCode::Backspace => "Backspace".to_string(),
+                    TuiKeyCode::Tab | TuiKeyCode::BackTab => "Tab".to_string(),
+                    TuiKeyCode::Up => "ArrowUp".to_string(),
+                    TuiKeyCode::Down => "ArrowDown".to_string(),
+                    TuiKeyCode::Left => "ArrowLeft".to_string(),
+                    TuiKeyCode::Right => "ArrowRight".to_string(),
+                    TuiKeyCode::Home => "Home".to_string(),
+                    TuiKeyCode::End => "End".to_string(),
+                    TuiKeyCode::PageUp => "PageUp".to_string(),
+                    TuiKeyCode::PageDown => "PageDown".to_string(),
+                    TuiKeyCode::Delete => "Delete".to_string(),
+                    TuiKeyCode::Function(number) => format!("F{number}"),
+                };
+                let web_code = match key.code {
+                    TuiKeyCode::Char(' ') => "Space".to_string(),
+                    TuiKeyCode::Char(ch) if ch.is_ascii_alphabetic() => {
+                        format!("Key{}", ch.to_ascii_uppercase())
+                    }
+                    TuiKeyCode::Char(ch) if ch.is_ascii_digit() => format!("Digit{ch}"),
+                    _ => web_key.clone(),
+                };
                 let request = KeyRequest {
-                    key: key.web_key(),
-                    code: key.web_code(),
-                    modifiers: key.effective_modifiers(),
+                    key: web_key,
+                    code: web_code,
+                    modifiers: KeyModifiers::from(key),
                     repeat: key.repeat,
                 };
                 let _ = send(&request);

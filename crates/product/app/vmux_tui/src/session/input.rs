@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_input::ButtonState;
-use bevy_input::keyboard::KeyboardInput;
+use bevy_input::keyboard::{Key, KeyCode, KeyboardInput, NativeKey};
 use bevy_window::PrimaryWindow;
 use vmux_api::protocol::ClientMessage;
 use vmux_command::CommandInvocation;
@@ -96,7 +96,16 @@ impl TuiInputWriters<'_, '_> {
             tracker.dispatched = false;
         }
         self.keyboard
-            .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));
+            .write_batch(Vec::<KeyCode>::from(*decoded).into_iter().map(|key_code| {
+                KeyboardInput {
+                    key_code,
+                    logical_key: Key::Unidentified(NativeKey::Unidentified),
+                    state: ButtonState::Pressed,
+                    text: None,
+                    repeat: false,
+                    window,
+                }
+            }));
     }
 
     pub(super) fn flush_pty(
@@ -463,7 +472,9 @@ fn consume_keyboard(
                 break;
             }
             if !in_copy_mode {
-                pty_batch.extend_from_slice(&decoded.pty_bytes(slice));
+                pty_batch.extend_from_slice(
+                    Option::<Vec<u8>>::from(decoded).as_deref().unwrap_or(slice),
+                );
             }
             continue;
         }
