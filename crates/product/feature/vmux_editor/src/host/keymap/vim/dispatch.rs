@@ -1,64 +1,76 @@
+use super::insert::{InsertCommands, InsertExited};
+use super::normal::NormalCommands;
 use super::shortcuts::ControlChord;
 use super::visual_ops::SelectionDispatch;
 use super::*;
 use crate::platform::VimDesktopShortcut;
 
-impl VimInput<'_> {
-    pub(crate) fn dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        let armed = self.parser.insert_after_next;
-        let shortcut = k
-            .lsp_action()
+#[derive(Clone, Copy)]
+pub(crate) struct VimDispatched;
+
+impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for VimDispatched {
+    fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
+        let start = out.len();
+        let armed = input.parser.insert_after_next;
+        let shortcut = Option::<EditCommand>::from(k)
             .map(|c| vec![c])
             .or_else(|| VimDesktopShortcut::from(k).0);
-        let mut cmds = if let Some(commands) = shortcut {
-            self.reset();
-            commands
-        } else if let Some(commands) = ControlChord::from((&mut *self, k)).0 {
-            commands
+        if let Some(commands) = shortcut {
+            input.reset();
+            out.extend(commands);
+        } else if let Some(commands) = ControlChord::from((&mut *input, k)).0 {
+            out.extend(commands);
         } else {
             let ctrl_only = k.mods.ctrl && !k.mods.meta && !k.mods.alt;
             if ctrl_only && (k.key == "[" || k.key.eq_ignore_ascii_case("c")) {
-                match self.mode {
-                    EditMode::Insert | EditMode::Replace if k.key == "[" => self.exit_insert(),
+                match input.mode {
+                    EditMode::Insert | EditMode::Replace if k.key == "[" => {
+                        let _ = InsertExited::from((&mut *input, &mut *out));
+                    }
                     EditMode::Insert | EditMode::Replace => {
-                        self.parser.block_insert = None;
-                        self.parser.block_text.clear();
-                        self.mode = EditMode::Normal;
-                        vec![
+                        input.parser.block_insert = None;
+                        input.parser.block_text.clear();
+                        input.mode = EditMode::Normal;
+                        out.extend([
                             EditCommand::Move(Motion::LeftBounded),
                             EditCommand::SetMode(EditMode::Normal),
-                        ]
+                        ]);
                     }
                     EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock => {
-                        self.reset();
-                        self.mode = EditMode::Normal;
-                        vec![EditCommand::SetMode(EditMode::Normal)]
+                        input.reset();
+                        input.mode = EditMode::Normal;
+                        out.push(EditCommand::SetMode(EditMode::Normal));
                     }
                     EditMode::Normal | EditMode::CommandLine => {
-                        self.reset();
-                        vec![EditCommand::CollapseCarets]
+                        input.reset();
+                        out.push(EditCommand::CollapseCarets);
                     }
                 }
             } else {
-                match self.mode {
-                    EditMode::Insert | EditMode::Replace => self.insert(k),
-                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock => {
-                        SelectionDispatch::from((&mut *self, k)).0
+                match input.mode {
+                    EditMode::Insert | EditMode::Replace => {
+                        let _ = InsertCommands::from((&mut *input, k, &mut *out));
                     }
-                    EditMode::Normal | EditMode::CommandLine => self.normal(k),
+                    EditMode::Visual | EditMode::VisualLine | EditMode::VisualBlock => {
+                        out.extend(SelectionDispatch::from((&mut *input, k)).0);
+                    }
+                    EditMode::Normal | EditMode::CommandLine => {
+                        let _ = NormalCommands::from((&mut *input, k, &mut *out));
+                    }
                 }
             }
-        };
-        if armed && self.mode == EditMode::Normal && self.is_idle() && !cmds.is_empty() {
-            self.parser.insert_after_next = false;
-            let opens_find = cmds
+        }
+        if armed && input.mode == EditMode::Normal && VimIdle::from(&*input).0 && out.len() > start
+        {
+            input.parser.insert_after_next = false;
+            let opens_find = out[start..]
                 .iter()
                 .any(|cmd| matches!(cmd, EditCommand::OpenFind { .. }));
             if !opens_find {
-                self.mode = EditMode::Insert;
-                cmds.push(EditCommand::SetMode(EditMode::Insert));
+                input.mode = EditMode::Insert;
+                out.push(EditCommand::SetMode(EditMode::Insert));
             }
         }
-        cmds
+        Self
     }
 }

@@ -2,7 +2,7 @@ use vmux_contract::event::{ConfigEditOp, ConfigPathSegment, FileConfigEdit};
 
 use super::codec::ConfigNode;
 
-pub(crate) struct ConfigMutator<'a>(pub(crate) &'a mut ConfigNode);
+pub(crate) struct ConfigMutator<'a>(pub(crate) &'a mut ConfigNode, pub(crate) &'a FileConfigEdit);
 
 struct ResolvedNode<'a>(Option<&'a mut ConfigNode>);
 
@@ -29,9 +29,12 @@ impl<'a> From<(&'a mut ConfigNode, &[ConfigPathSegment])> for ResolvedNode<'a> {
     }
 }
 
-impl ConfigMutator<'_> {
-    pub(crate) fn apply(self, edit: &FileConfigEdit) -> Result<(), String> {
-        let target = ResolvedNode::from((self.0, edit.path.as_slice()))
+impl TryFrom<ConfigMutator<'_>> for () {
+    type Error = String;
+
+    fn try_from(mutator: ConfigMutator<'_>) -> Result<Self, Self::Error> {
+        let edit = mutator.1;
+        let target = ResolvedNode::from((mutator.0, edit.path.as_slice()))
             .0
             .ok_or_else(|| "target config field path not found".to_string())?;
         match &edit.op {
@@ -94,82 +97,114 @@ impl ConfigMutator<'_> {
 
 #[cfg(test)]
 mod tests {
-    use vmux_contract::event::ConfigFormat;
+    use vmux_contract::event::{ConfigFormat, FileConfigEvent};
 
     use super::*;
     use crate::host::config_form::ConfigFormatCodec;
+    use crate::host::config_form::codec::ParsedConfig;
+    use crate::host::config_form::project::SectionProjector;
 
     #[test]
     fn roundtrips_ron_toml_json_and_yaml_edits() {
         let ron_src = "#![enable(implicit_some)]\n(\n    id: \"button\",\n    enabled: true,\n    tags: [\"ui\", \"sdk\"],\n)\n";
-        let (header, mut node) = ConfigFormatCodec(ConfigFormat::Ron).parse(ron_src).unwrap();
+        let ParsedConfig { header, mut node } =
+            ParsedConfig::try_from((ConfigFormat::Ron, ron_src)).unwrap();
         assert_eq!(header.as_deref(), Some("#![enable(implicit_some)]"));
-        ConfigMutator(&mut node)
-            .apply(&FileConfigEdit {
+        <()>::try_from(ConfigMutator(
+            &mut node,
+            &FileConfigEdit {
                 path: vec![ConfigPathSegment::Key("enabled".into())],
                 op: ConfigEditOp::SetBool(false),
-            })
-            .unwrap();
-        ConfigMutator(&mut node)
-            .apply(&FileConfigEdit {
+            },
+        ))
+        .unwrap();
+        <()>::try_from(ConfigMutator(
+            &mut node,
+            &FileConfigEdit {
                 path: vec![ConfigPathSegment::Key("tags".into())],
                 op: ConfigEditOp::AddListItem("design-system".into()),
-            })
-            .unwrap();
-        let out_ron = ConfigFormatCodec(ConfigFormat::Ron)
-            .serialize(header.as_deref(), &node)
-            .unwrap();
+            },
+        ))
+        .unwrap();
+        let out_ron = String::try_from(ConfigFormatCodec {
+            format: ConfigFormat::Ron,
+            header: header.as_deref(),
+            node: &node,
+        })
+        .unwrap();
         assert!(out_ron.starts_with("#![enable(implicit_some)]"));
         assert!(out_ron.contains("design-system"));
 
         let toml_src = "[package]\nname = \"demo\"\nversion = \"0.1.0\"\npublish = false\n";
-        let (_, mut toml_node) = ConfigFormatCodec(ConfigFormat::Toml)
-            .parse(toml_src)
-            .unwrap();
-        ConfigMutator(&mut toml_node)
-            .apply(&FileConfigEdit {
+        let ParsedConfig {
+            node: mut toml_node,
+            ..
+        } = ParsedConfig::try_from((ConfigFormat::Toml, toml_src)).unwrap();
+        <()>::try_from(ConfigMutator(
+            &mut toml_node,
+            &FileConfigEdit {
                 path: vec![
                     ConfigPathSegment::Key("package".into()),
                     ConfigPathSegment::Key("publish".into()),
                 ],
                 op: ConfigEditOp::SetBool(true),
-            })
-            .unwrap();
-        let out_toml = ConfigFormatCodec(ConfigFormat::Toml)
-            .serialize(None, &toml_node)
-            .unwrap();
+            },
+        ))
+        .unwrap();
+        let out_toml = String::try_from(ConfigFormatCodec {
+            format: ConfigFormat::Toml,
+            header: None,
+            node: &toml_node,
+        })
+        .unwrap();
         assert!(out_toml.contains("publish = true"));
 
         let json_src = "{\"name\":\"vmux\",\"private\":true,\"keywords\":[\"rust\"]}";
-        let (_, mut json_node) = ConfigFormatCodec(ConfigFormat::Json)
-            .parse(json_src)
-            .unwrap();
-        let projected = ConfigFormatCodec(ConfigFormat::Json).project(1, &json_node);
+        let ParsedConfig {
+            node: mut json_node,
+            ..
+        } = ParsedConfig::try_from((ConfigFormat::Json, json_src)).unwrap();
+        let projected = FileConfigEvent::from(SectionProjector {
+            format: ConfigFormat::Json,
+            revision: 1,
+            root: &json_node,
+        });
         assert_eq!(projected.sections.len(), 1);
-        ConfigMutator(&mut json_node)
-            .apply(&FileConfigEdit {
+        <()>::try_from(ConfigMutator(
+            &mut json_node,
+            &FileConfigEdit {
                 path: vec![ConfigPathSegment::Key("name".into())],
                 op: ConfigEditOp::SetText("vmux-ui".into()),
-            })
-            .unwrap();
-        let out_json = ConfigFormatCodec(ConfigFormat::Json)
-            .serialize(None, &json_node)
-            .unwrap();
+            },
+        ))
+        .unwrap();
+        let out_json = String::try_from(ConfigFormatCodec {
+            format: ConfigFormat::Json,
+            header: None,
+            node: &json_node,
+        })
+        .unwrap();
         assert!(out_json.contains("\"vmux-ui\""));
 
         let yaml_src = "service: pulse-api\nreplicas: 2\n";
-        let (_, mut yaml_node) = ConfigFormatCodec(ConfigFormat::Yaml)
-            .parse(yaml_src)
-            .unwrap();
-        ConfigMutator(&mut yaml_node)
-            .apply(&FileConfigEdit {
+        let ParsedConfig {
+            node: mut yaml_node,
+            ..
+        } = ParsedConfig::try_from((ConfigFormat::Yaml, yaml_src)).unwrap();
+        <()>::try_from(ConfigMutator(
+            &mut yaml_node,
+            &FileConfigEdit {
                 path: vec![ConfigPathSegment::Key("replicas".into())],
                 op: ConfigEditOp::SetNumber("4".into()),
-            })
-            .unwrap();
-        let out_yaml = ConfigFormatCodec(ConfigFormat::Yaml)
-            .serialize(None, &yaml_node)
-            .unwrap();
+            },
+        ))
+        .unwrap();
+        let out_yaml = String::try_from(ConfigFormatCodec {
+            format: ConfigFormat::Yaml,
+            header: None,
+            node: &yaml_node,
+        })
+        .unwrap();
         assert!(out_yaml.contains("replicas: 4"));
     }
 }

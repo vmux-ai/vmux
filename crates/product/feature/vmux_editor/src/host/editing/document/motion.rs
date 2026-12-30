@@ -7,7 +7,36 @@ use super::{
 };
 use crate::edit::core::EditCoreItem;
 use crate::edit::ex::ExRange;
-use crate::edit::{EditMode, Motion};
+use crate::edit::{EditMode, EditOutcome, Motion, RegisterValue};
+
+pub(crate) struct CaretMoved(pub(crate) (bool, Option<RegisterValue>));
+
+#[derive(Clone, Copy)]
+pub(crate) struct CaretSelected(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ModeChanged(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct UndoApplied(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct RedoApplied(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct UndoTimeApplied(pub(crate) bool);
+
+pub(crate) struct SearchSet(pub(crate) (bool, Option<RegisterValue>));
+
+pub(crate) struct WordSearched(pub(crate) (bool, Option<RegisterValue>));
+
+#[derive(Clone, Copy)]
+pub(crate) struct SearchCleared(pub(crate) bool);
+
+pub(crate) struct SubstitutionApplied(pub(crate) (bool, Option<RegisterValue>));
+
+#[derive(Clone, Copy)]
+pub(crate) struct LinesDeleted(pub(crate) bool);
 
 pub(super) struct MotionPlugin;
 
@@ -142,7 +171,7 @@ fn on_move(trigger: On<MoveRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET | PREVIEW_ALLOWED | vertical,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.move_caret(motion),
+        op: move |core: &mut EditCoreItem<'_, '_>| CaretMoved::from((core, motion)).0,
     });
 }
 
@@ -162,7 +191,7 @@ fn on_select(trigger: On<SelectRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET | PREVIEW_ALLOWED | vertical,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.select_caret(motion),
+        op: move |core: &mut EditCoreItem<'_, '_>| (CaretSelected::from((core, motion)).0, None),
     });
 }
 
@@ -174,7 +203,7 @@ fn on_mode(trigger: On<ModeRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.set_mode(mode),
+        op: move |core: &mut EditCoreItem<'_, '_>| (ModeChanged::from((core, mode)).0, None),
     });
 }
 
@@ -184,7 +213,7 @@ fn on_undo(trigger: On<UndoRequest>, mut commands: Commands) {
         document: trigger.event().document,
         flags: NONE,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.undo(),
+        op: |core: &mut EditCoreItem<'_, '_>| (UndoApplied::from(core).0, None),
     });
 }
 
@@ -194,7 +223,7 @@ fn on_redo(trigger: On<RedoRequest>, mut commands: Commands) {
         document: trigger.event().document,
         flags: NONE,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.redo(),
+        op: |core: &mut EditCoreItem<'_, '_>| (RedoApplied::from(core).0, None),
     });
 }
 
@@ -206,7 +235,9 @@ fn on_undo_time(trigger: On<UndoTimeRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.undo_time(forward, count),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (UndoTimeApplied::from((core, forward, count)).0, None)
+        },
     });
 }
 
@@ -219,7 +250,9 @@ fn on_search(trigger: On<SearchRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED | RENDER_CURSOR,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.set_search(pattern.clone(), forward),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            SearchSet::from((core, pattern.clone(), forward)).0
+        },
     });
 }
 
@@ -231,7 +264,7 @@ fn on_search_word(trigger: On<SearchWordRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED | RENDER_CURSOR,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.search_word(forward),
+        op: move |core: &mut EditCoreItem<'_, '_>| WordSearched::from((core, forward)).0,
     });
 }
 
@@ -241,7 +274,7 @@ fn on_clear_search_highlight(trigger: On<ClearSearchHighlightRequest>, mut comma
         document: trigger.event().document,
         flags: PREVIEW_ALLOWED | RENDER_CURSOR | CLOSE_FIND,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.clear_search(),
+        op: |core: &mut EditCoreItem<'_, '_>| (SearchCleared::from(core).0, None),
     });
 }
 
@@ -257,7 +290,7 @@ fn on_substitute(trigger: On<SubstituteRequest>, mut commands: Commands) {
         flags: NONE,
         accepted_text: None,
         op: move |core: &mut EditCoreItem<'_, '_>| {
-            core.substitution(range, pattern.clone(), replacement.clone(), all)
+            SubstitutionApplied::from((core, range, pattern.as_str(), replacement.as_str(), all)).0
         },
     });
 }
@@ -270,7 +303,7 @@ fn on_delete_lines(trigger: On<DeleteLinesRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.delete_lines(range),
+        op: move |core: &mut EditCoreItem<'_, '_>| (LinesDeleted::from((core, range)).0, None),
     });
 }
 
@@ -282,6 +315,9 @@ fn on_yank_lines(trigger: On<YankLinesRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.yank_lines(range),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            let outcome = EditOutcome::from((core, range));
+            (outcome.text_changed, outcome.yank)
+        },
     });
 }

@@ -34,12 +34,12 @@ pub struct FoldState {
 #[derive(Clone, Copy)]
 pub struct FoldIndent<'a>(pub &'a Rope);
 
-impl FoldIndent<'_> {
-    pub(crate) fn regions(self) -> Vec<FoldRegion> {
-        let total = LineCount::from(self.0).0;
+impl From<FoldIndent<'_>> for Vec<FoldRegion> {
+    fn from(indent: FoldIndent<'_>) -> Self {
+        let total = LineCount::from(indent.0).0;
         let mut indents = Vec::with_capacity(total);
         for line in 0..total {
-            let text: String = LineSlice::from((self.0, line))
+            let text: String = LineSlice::from((indent.0, line))
                 .0
                 .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
@@ -72,23 +72,27 @@ impl FoldIndent<'_> {
         }
         regions
     }
+}
 
-    pub fn levels(self, columns: u16, line: usize) -> u16 {
+pub struct FoldIndentLevel(pub u16);
+
+impl From<(&Rope, u16, usize)> for FoldIndentLevel {
+    fn from((rope, columns, line): (&Rope, u16, usize)) -> Self {
         let columns = usize::from(columns).max(1);
-        let total = LineCount::from(self.0).0;
+        let total = LineCount::from(rope).0;
         let mut probe = line;
         while probe < total {
-            let text: String = LineSlice::from((self.0, probe))
+            let text: String = LineSlice::from((rope, probe))
                 .0
                 .into_iter()
                 .filter(|c| *c != '\n' && *c != '\r')
                 .collect();
             if let Some(width) = IndentWidth::from(text.as_str()).0 {
-                return u16::try_from(width / columns).unwrap_or(u16::MAX);
+                return Self(u16::try_from(width / columns).unwrap_or(u16::MAX));
             }
             probe += 1;
         }
-        0
+        Self(0)
     }
 }
 
@@ -182,7 +186,7 @@ impl From<(&mut FoldState, Vec<FoldRegion>)> for FoldRegionsUpdated {
 
 impl From<(&mut FoldState, &Rope)> for FoldRegionsUpdated {
     fn from((state, rope): (&mut FoldState, &Rope)) -> Self {
-        Self::from((state, FoldIndent(rope).regions()))
+        Self::from((state, Vec::from(FoldIndent(rope))))
     }
 }
 
@@ -352,46 +356,60 @@ impl From<(&FoldView, u32)> for BufferLine {
             return Self(line);
         }
         let mut last = view.total - 1;
-        while last > 0 && view.is_hidden(last) {
+        while last > 0 && LineHidden::from((view, last)).0 {
             last -= 1;
         }
         Self(last)
     }
 }
 
-impl FoldView {
-    pub fn is_hidden(&self, line: u32) -> bool {
-        self.hidden.iter().any(|(a, b)| line >= *a && line <= *b)
-    }
+pub struct LineHidden(pub bool);
 
-    pub fn buffer_to_row(&self, line: u32) -> u32 {
+impl From<(&FoldView, u32)> for LineHidden {
+    fn from((view, line): (&FoldView, u32)) -> Self {
+        Self(view.hidden.iter().any(|(a, b)| line >= *a && line <= *b))
+    }
+}
+
+pub struct FoldRow(pub u32);
+
+impl From<(&FoldView, u32)> for FoldRow {
+    fn from((view, line): (&FoldView, u32)) -> Self {
         let mut hidden = 0;
-        for (a, b) in &self.hidden {
+        for (a, b) in &view.hidden {
             if *b < line {
                 hidden += b - a + 1;
             } else if *a < line {
                 hidden += line - a;
             }
         }
-        line - hidden
+        Self(line - hidden)
     }
+}
 
-    pub fn visible_count(&self) -> u32 {
-        let hidden: u32 = self.hidden.iter().map(|(a, b)| b - a + 1).sum();
-        self.total.saturating_sub(hidden).max(1)
+pub struct VisibleRowCount(pub u32);
+
+impl From<&FoldView> for VisibleRowCount {
+    fn from(view: &FoldView) -> Self {
+        let hidden: u32 = view.hidden.iter().map(|(a, b)| b - a + 1).sum();
+        Self(view.total.saturating_sub(hidden).max(1))
     }
+}
 
-    pub fn step_rows(&self, line: u32, delta: i64) -> u32 {
-        if self.total == 0 {
-            return 0;
+pub struct SteppedLine(pub u32);
+
+impl From<(&FoldView, u32, i64)> for SteppedLine {
+    fn from((view, line, delta): (&FoldView, u32, i64)) -> Self {
+        if view.total == 0 {
+            return Self(0);
         }
-        let last = self.total - 1;
+        let last = view.total - 1;
         let mut l = line as i64;
         let dir = delta.signum();
         let mut steps = delta.abs();
         while steps > 0 {
             let mut n = l + dir;
-            while n >= 0 && (n as u32) <= last && self.is_hidden(n as u32) {
+            while n >= 0 && (n as u32) <= last && LineHidden::from((view, n as u32)).0 {
                 n += dir;
             }
             if n < 0 || (n as u32) > last {
@@ -400,15 +418,19 @@ impl FoldView {
             l = n;
             steps -= 1;
         }
-        (l.max(0) as u32).min(last)
+        Self((l.max(0) as u32).min(last))
     }
+}
 
-    pub fn lines_for_window(&self, first_row: u32, rows: u32) -> Vec<u32> {
+pub struct WindowLines(pub Vec<u32>);
+
+impl From<(&FoldView, u32, u32)> for WindowLines {
+    fn from((view, first_row, rows): (&FoldView, u32, u32)) -> Self {
         let mut out = Vec::new();
         let mut count = 0u32;
         let mut l = 0u32;
-        while l < self.total && (out.len() as u32) < rows {
-            if !self.is_hidden(l) {
+        while l < view.total && (out.len() as u32) < rows {
+            if !LineHidden::from((view, l)).0 {
                 if count >= first_row {
                     out.push(l);
                 }
@@ -416,7 +438,7 @@ impl FoldView {
             }
             l += 1;
         }
-        out
+        Self(out)
     }
 }
 
@@ -427,21 +449,21 @@ mod indent_tests {
     #[test]
     fn folds_indented_block() {
         let r = Rope::from("fn a() {\n    x;\n    y;\n}\nz;\n");
-        let regs = FoldIndent(&r).regions();
+        let regs = Vec::from(FoldIndent(&r));
         assert!(regs.contains(&FoldRegion { start: 0, end: 2 }));
     }
 
     #[test]
     fn excludes_trailing_blanks() {
         let r = Rope::from("a:\n  b\n\n\nc\n");
-        let regs = FoldIndent(&r).regions();
+        let regs = Vec::from(FoldIndent(&r));
         assert_eq!(regs, vec![FoldRegion { start: 0, end: 1 }]);
     }
 
     #[test]
     fn nests_deeper_blocks() {
         let r = Rope::from("a:\n  b:\n    c\n  d\ne\n");
-        let regs = FoldIndent(&r).regions();
+        let regs = Vec::from(FoldIndent(&r));
         assert!(regs.contains(&FoldRegion { start: 0, end: 3 }));
         assert!(regs.contains(&FoldRegion { start: 1, end: 2 }));
     }
@@ -505,22 +527,22 @@ mod tests {
     fn a_guide_counts_indent_levels_and_carries_them_through_a_blank_line() {
         let rope = Rope::from("fn a() {\n    let x = 1;\n\n        deep();\n}\n");
 
-        assert_eq!(FoldIndent(&rope).levels(4, 0), 0);
-        assert_eq!(FoldIndent(&rope).levels(4, 1), 1);
+        assert_eq!(FoldIndentLevel::from((&rope, 4, 0)).0, 0);
+        assert_eq!(FoldIndentLevel::from((&rope, 4, 1)).0, 1);
         assert_eq!(
-            FoldIndent(&rope).levels(4, 2),
+            FoldIndentLevel::from((&rope, 4, 2)).0,
             2,
             "a blank line takes the next non-blank line's depth so the guide does not break"
         );
-        assert_eq!(FoldIndent(&rope).levels(4, 3), 2);
+        assert_eq!(FoldIndentLevel::from((&rope, 4, 3)).0, 2);
     }
 
     #[test]
     fn trailing_blank_lines_have_no_guide_to_carry() {
         let rope = Rope::from("fn a() {\n    x;\n}\n\n\n");
 
-        assert_eq!(FoldIndent(&rope).levels(4, 3), 0);
-        assert_eq!(FoldIndent(&rope).levels(4, 4), 0);
+        assert_eq!(FoldIndentLevel::from((&rope, 4, 3)).0, 0);
+        assert_eq!(FoldIndentLevel::from((&rope, 4, 4)).0, 0);
     }
 
     #[test]
@@ -528,13 +550,13 @@ mod tests {
         let rope = Rope::from("a\n  b\n    c\n");
 
         assert_eq!(
-            FoldIndent(&rope).levels(2, 1),
+            FoldIndentLevel::from((&rope, 2, 1)).0,
             1,
             "a two-space file still guides its first indent"
         );
-        assert_eq!(FoldIndent(&rope).levels(2, 2), 2);
+        assert_eq!(FoldIndentLevel::from((&rope, 2, 2)).0, 2);
         assert_eq!(
-            FoldIndent(&rope).levels(8, 2),
+            FoldIndentLevel::from((&rope, 8, 2)).0,
             0,
             "four columns is not yet one eight-wide indent"
         );
@@ -593,11 +615,11 @@ mod tests {
         let mut s = FoldState::sample();
         let _ = FoldClosed::from((&mut s, 1));
         let v = FoldView::from((&s, 10));
-        assert!(!v.is_hidden(1));
-        assert!(v.is_hidden(2) && v.is_hidden(4));
-        assert!(!v.is_hidden(5));
-        assert_eq!(v.visible_count(), 10 - 3);
-        assert_eq!(v.buffer_to_row(5), 5 - 3);
+        assert!(!LineHidden::from((&v, 1)).0);
+        assert!(LineHidden::from((&v, 2)).0 && LineHidden::from((&v, 4)).0);
+        assert!(!LineHidden::from((&v, 5)).0);
+        assert_eq!(VisibleRowCount::from(&v).0, 10 - 3);
+        assert_eq!(FoldRow::from((&v, 5)).0, 5 - 3);
     }
 
     #[test]
@@ -605,8 +627,8 @@ mod tests {
         let mut s = FoldState::sample();
         let _ = FoldClosed::from((&mut s, 1));
         let v = FoldView::from((&s, 10));
-        assert_eq!(v.step_rows(1, 1), 5);
-        assert_eq!(v.step_rows(5, -1), 1);
+        assert_eq!(SteppedLine::from((&v, 1, 1)).0, 5);
+        assert_eq!(SteppedLine::from((&v, 5, -1)).0, 1);
     }
 
     #[test]
@@ -614,7 +636,7 @@ mod tests {
         let mut s = FoldState::sample();
         let _ = FoldClosed::from((&mut s, 1));
         let v = FoldView::from((&s, 10));
-        assert_eq!(v.lines_for_window(0, 4), vec![0, 1, 5, 6]);
+        assert_eq!(WindowLines::from((&v, 0, 4)).0, vec![0, 1, 5, 6]);
     }
 
     #[test]

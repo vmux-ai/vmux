@@ -1,5 +1,9 @@
+use super::block_ops::BlockOperatorApplied;
+use super::history::CheckpointRecorded;
+use super::text_edit::TransformedCase;
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
+use crate::edit::text_object::TextObjectSpan;
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn operator_span(
@@ -29,11 +33,11 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 (start..end, RegisterKind::Linewise)
             }
             Target::TextObject(obj) => {
-                let r = obj.resolve(self.buffer, self.primary().head)?;
+                let r = TextObjectSpan::from((obj, self.buffer, self.primary().head)).0?;
                 if r.start >= r.end {
                     return None;
                 }
-                let kind = if obj.kind.is_linewise() {
+                let kind = if obj.kind == TextObjectKind::Paragraph {
                     RegisterKind::Linewise
                 } else {
                     RegisterKind::Charwise
@@ -97,103 +101,111 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 }
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn operate(
-        &mut self,
-        operator: Operator,
-        target: Target,
-        register: Option<char>,
-    ) -> (bool, Option<RegisterValue>) {
-        self.apply_operator(operator, target, register)
-    }
-
-    pub(super) fn apply_operator(
-        &mut self,
-        operator: Operator,
-        target: Target,
-        register: Option<char>,
-    ) -> (bool, Option<RegisterValue>) {
-        let Some((ranges, kind)) = self.operator_span(target) else {
+impl From<(&mut EditCoreItem<'_, '_>, Operator, Target, Option<char>)> for EditOutcome {
+    fn from(
+        (core, operator, target, register): (
+            &mut EditCoreItem<'_, '_>,
+            Operator,
+            Target,
+            Option<char>,
+        ),
+    ) -> Self {
+        let Some((ranges, kind)) = core.operator_span(target) else {
             let allows_empty = match target {
                 Target::Line(_) | Target::Motion(Motion::LineEnd | Motion::Right, _) => true,
-                Target::TextObject(obj) => obj.resolve(&self.buffer, self.primary().head).is_some(),
+                Target::TextObject(obj) => {
+                    TextObjectSpan::from((obj, &*core.buffer, core.primary().head))
+                        .0
+                        .is_some()
+                }
                 _ => false,
             };
             if operator == Operator::Change && allows_empty {
-                self.mode.value = EditMode::Insert;
+                core.mode.value = EditMode::Insert;
             }
-            return (false, None);
+            return Self::default();
         };
         if kind == RegisterKind::Blockwise {
             let rows = ranges.clone();
-            return self.apply_block_operator(operator, &rows, register);
+            let (text_changed, yank) =
+                BlockOperatorApplied::from((core, operator, rows.as_slice(), register)).0;
+            return Self {
+                text_changed,
+                yank,
+                ..Self::default()
+            };
         }
         let range = ranges[0].clone();
-        let was_visual = self.mode.value.is_visual();
-        match operator {
+        let was_visual = core.mode.value.is_visual();
+        let (text_changed, yank) = match operator {
             Operator::Yank => {
-                let text = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
+                let text = RopeSlice::from((&core.buffer.rope, range.clone())).to_string();
                 let value = RegisterValue { text, kind };
-                let _ = RegisterYank::from((&mut *self.registers, register, value.clone()));
+                let _ = RegisterYank::from((&mut *core.registers, register, value.clone()));
                 if was_visual {
-                    self.mode.value = EditMode::Normal;
+                    core.mode.value = EditMode::Normal;
                 }
-                self.set_caret(range.start);
+                core.set_caret(range.start);
                 (false, Some(value))
             }
             Operator::Delete | Operator::Change => {
-                let text = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
+                let text = RopeSlice::from((&core.buffer.rope, range.clone())).to_string();
                 let had_newline = text.ends_with('\n');
                 let value = RegisterValue { text, kind };
-                let _ = RegisterDelete::from((&mut *self.registers, register, value.clone()));
-                self.checkpoint(Group::Other);
+                let _ = RegisterDelete::from((&mut *core.registers, register, value.clone()));
+                let _ = CheckpointRecorded::from((&mut *core, Group::Other));
                 if operator == Operator::Change && kind == RegisterKind::Linewise {
-                    let BufferCoords(line, _) = (&self.buffer, range.start).into();
-                    let indent = self.line_indent(line);
-                    self.buf_remove(range.clone());
-                    self.mode.value = EditMode::Insert;
+                    let BufferCoords(line, _) = (&core.buffer, range.start).into();
+                    let indent = core.line_indent(line);
+                    core.buf_remove(range.clone());
+                    core.mode.value = EditMode::Insert;
                     let tail = if had_newline { "\n" } else { "" };
-                    self.buf_insert(range.start, &format!("{indent}{tail}"));
-                    self.set_caret(range.start + indent.chars().count());
+                    core.buf_insert(range.start, &format!("{indent}{tail}"));
+                    core.set_caret(range.start + indent.chars().count());
                 } else {
-                    self.buf_remove(range.clone());
+                    core.buf_remove(range.clone());
                     if operator == Operator::Change {
-                        self.mode.value = EditMode::Insert;
+                        core.mode.value = EditMode::Insert;
                     } else if was_visual {
-                        self.mode.value = EditMode::Normal;
+                        core.mode.value = EditMode::Normal;
                     }
-                    let at = range.start.min(CharLen::from(&self.buffer.rope).0);
+                    let at = range.start.min(CharLen::from(&core.buffer.rope).0);
                     let caret = if kind == RegisterKind::Linewise {
-                        self.first_non_blank(at)
+                        core.first_non_blank(at)
                     } else {
                         at
                     };
-                    self.set_caret(caret);
+                    core.set_caret(caret);
                 }
                 (true, Some(value))
             }
             Operator::Indent | Operator::Outdent => {
                 if was_visual {
-                    self.mode.value = EditMode::Normal;
+                    core.mode.value = EditMode::Normal;
                 }
-                super::ranges::LineShift::from((self, operator, range)).0
+                super::ranges::LineShift::from((core, operator, range)).0
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {
-                let src = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
-                let out = Self::transform_case(&src, operator);
+                let src = RopeSlice::from((&core.buffer.rope, range.clone())).to_string();
+                let out = TransformedCase::from((src.as_str(), operator)).0;
                 if was_visual {
-                    self.mode.value = EditMode::Normal;
+                    core.mode.value = EditMode::Normal;
                 }
                 if out == src {
-                    self.set_caret(range.start);
-                    return (false, None);
+                    core.set_caret(range.start);
+                    return Self::default();
                 }
-                self.checkpoint(Group::Other);
-                self.buf_remove(range.clone());
-                self.buf_insert(range.start, &out);
-                self.set_caret(range.start);
+                let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+                core.buf_remove(range.clone());
+                core.buf_insert(range.start, &out);
+                core.set_caret(range.start);
                 (true, None)
             }
+        };
+        Self {
+            text_changed,
+            yank,
+            ..Self::default()
         }
     }
 }

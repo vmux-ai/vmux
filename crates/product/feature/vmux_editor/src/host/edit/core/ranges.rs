@@ -1,6 +1,8 @@
+use super::history::CheckpointRecorded;
 use super::*;
 use crate::edit::register::{RegisterDelete, RegisterYank};
-use crate::shape::BufferShape;
+use crate::host::editing::document::{DocumentReshaped, LinesDeleted};
+use crate::shape::{BufferShape, ReindentedText};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn line_indent(&self, line: usize) -> String {
@@ -89,54 +91,66 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 }
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn delete_lines(&mut self, range: ExRange) -> (bool, Option<RegisterValue>) {
+impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for LinesDeleted {
+    fn from((core, range): (&mut EditCoreItem<'_, '_>, ExRange)) -> Self {
         let mut text_changed = false;
-        let span = self.ex_range(range);
+        let span = core.ex_range(range);
         if span.start < span.end {
-            let text = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
-            let _ =
-                RegisterDelete::from((&mut *self.registers, None, RegisterValue::linewise(text)));
-            self.checkpoint(Group::Other);
-            self.buf_remove(span.clone());
-            let at = span.start.min(CharLen::from(&self.buffer.rope).0);
-            self.set_caret(self.first_non_blank(at));
+            let text = RopeSlice::from((&core.buffer.rope, span.clone())).to_string();
+            let _ = RegisterDelete::from((
+                &mut *core.registers,
+                None,
+                RegisterValue {
+                    text,
+                    kind: RegisterKind::Linewise,
+                },
+            ));
+            let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+            core.buf_remove(span.clone());
+            let at = span.start.min(CharLen::from(&core.buffer.rope).0);
+            core.set_caret(core.first_non_blank(at));
             text_changed = true;
         }
-        (text_changed, None)
+        Self(text_changed)
     }
+}
 
-    pub(crate) fn yank_lines(&mut self, range: ExRange) -> (bool, Option<RegisterValue>) {
+impl From<(&mut EditCoreItem<'_, '_>, ExRange)> for EditOutcome {
+    fn from((core, range): (&mut EditCoreItem<'_, '_>, ExRange)) -> Self {
         let mut yank = None;
-        let span = self.ex_range(range);
+        let span = core.ex_range(range);
         if span.start < span.end {
-            let text = RopeSlice::from((&self.buffer.rope, span)).to_string();
-            let value = RegisterValue::linewise(text);
-            let _ = RegisterYank::from((&mut *self.registers, None, value.clone()));
+            let text = RopeSlice::from((&core.buffer.rope, span)).to_string();
+            let value = RegisterValue {
+                text,
+                kind: RegisterKind::Linewise,
+            };
+            let _ = RegisterYank::from((&mut *core.registers, None, value.clone()));
             yank = Some(value);
         }
-        (false, yank)
-    }
-
-    pub(crate) fn reshape_document(&mut self, shape: BufferShape) -> (bool, Option<RegisterValue>) {
-        (self.reshape(shape), None)
-    }
-
-    pub(super) fn reshape(&mut self, to: BufferShape) -> bool {
-        let source: String = RopeChars::from(&self.buffer.rope).collect();
-        let from = BufferShape::detect(&self.buffer.rope).indent;
-        let out = to.reindent(from, &source);
-        if out == source {
-            return false;
+        Self {
+            yank,
+            ..Self::default()
         }
-        let line = self.cursor_pos().line as usize;
-        self.checkpoint(Group::Other);
-        self.buf_remove(0..CharLen::from(&self.buffer.rope).0);
-        self.buf_insert(0, &out);
-        let line = line.min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
-        let at = LineStart::from((&self.buffer, line)).0;
-        self.set_caret(self.first_non_blank(at));
-        true
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, BufferShape)> for DocumentReshaped {
+    fn from((core, to): (&mut EditCoreItem<'_, '_>, BufferShape)) -> Self {
+        let source: String = RopeChars::from(&core.buffer.rope).collect();
+        let from = BufferShape::detect(&core.buffer.rope).indent;
+        let out = ReindentedText::from((&to, from, source.as_str())).0;
+        if out == source {
+            return Self(false);
+        }
+        let line = core.cursor_pos().line as usize;
+        let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+        core.buf_remove(0..CharLen::from(&core.buffer.rope).0);
+        core.buf_insert(0, &out);
+        let line = line.min(LineCount::from(&core.buffer.rope).0.saturating_sub(1));
+        let at = LineStart::from((&core.buffer, line)).0;
+        core.set_caret(core.first_non_blank(at));
+        Self(true)
     }
 }
 
@@ -148,7 +162,7 @@ impl From<(&mut EditCoreItem<'_, '_>, Operator, Range<usize>)> for LineShift {
         let BufferCoords(l0, _) = (&core.buffer, range.start).into();
         let BufferCoords(l1, _) =
             (&core.buffer, range.end.saturating_sub(1).max(range.start)).into();
-        core.checkpoint(Group::Other);
+        let _ = CheckpointRecorded::from((&mut *core, Group::Other));
         for line in (l0..=l1).rev() {
             let base = LineStart::from((&core.buffer, line)).0;
             if operator == Operator::Indent {

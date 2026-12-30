@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::editing::document::{SearchMatchesRefreshed, TextPasted};
 
 #[test]
 fn append_at_line_end_types_past_the_last_character() {
@@ -22,7 +23,7 @@ fn cached_search_matches_follow_an_edit_and_a_new_pattern() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Normal;
     let count = |c: &mut EditCoreItem<'_, '_>| {
-        c.refresh_search_matches();
+        let _ = SearchMatchesRefreshed::from(&mut *c);
         c.cached_search_matches().len()
     };
 
@@ -59,13 +60,13 @@ fn cached_search_matches_survive_an_undo_onto_a_different_edit() {
     });
     c.set_caret(3);
     c.apply(EditCommand::InsertText(" foo".into()));
-    c.refresh_search_matches();
+    let _ = SearchMatchesRefreshed::from(&mut c);
     assert_eq!(c.cached_search_matches().len(), 2);
 
     c.apply(EditCommand::Undo);
     c.set_caret(3);
     c.apply(EditCommand::InsertText(" foo foo".into()));
-    c.refresh_search_matches();
+    let _ = SearchMatchesRefreshed::from(&mut c);
 
     assert_eq!(
         c.cached_search_matches().len(),
@@ -107,7 +108,7 @@ fn pasting_types_after_the_pasted_text() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Insert;
     c.set_caret(2);
-    c.paste("XY");
+    let _ = TextPasted::from((&mut c, "XY"));
     c.apply(EditCommand::InsertText("Z".into()));
 
     assert_eq!(Fixture::text_of(&c), "abXYZ\n");
@@ -119,7 +120,7 @@ fn pasting_replaces_the_selection() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Insert;
     c.carets.selections = vec![Selection { anchor: 1, head: 3 }];
-    c.paste("X");
+    let _ = TextPasted::from((&mut c, "X"));
 
     assert_eq!(Fixture::text_of(&c), "aXd\n");
 }
@@ -130,7 +131,7 @@ fn undo_takes_a_paste_back_on_its_own() {
     let mut c = c_fixture.core();
     c.mode.value = EditMode::Insert;
     c.apply(EditCommand::InsertText("a".into()));
-    c.paste("XY");
+    let _ = TextPasted::from((&mut c, "XY"));
     c.apply(EditCommand::InsertText("b".into()));
 
     c.apply(EditCommand::Undo);

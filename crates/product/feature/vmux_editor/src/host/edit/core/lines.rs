@@ -1,3 +1,4 @@
+use super::history::CheckpointRecorded;
 use super::*;
 use crate::host::editing::document::{LineOpened, LinesJoined};
 
@@ -23,7 +24,7 @@ impl From<(&mut EditCoreItem<'_, '_>, usize, bool)> for LinesJoined {
                 }
             }
             if !text_changed {
-                core.checkpoint(Group::Other);
+                let _ = CheckpointRecorded::from((&mut *core, Group::Other));
             }
             core.buf_remove(end..next + skip);
             if spaces
@@ -46,7 +47,7 @@ impl From<(&mut EditCoreItem<'_, '_>, bool)> for LineOpened {
         let head = core.primary().head;
         let BufferCoords(line, _) = (&core.buffer, head).into();
         let indent = core.line_indent(line);
-        core.checkpoint(Group::Other);
+        let _ = CheckpointRecorded::from((&mut *core, Group::Other));
         core.mode.value = EditMode::Insert;
         if above {
             let at = LineStart::from((&core.buffer, line)).0;

@@ -16,12 +16,6 @@ pub struct Mods {
     pub meta: bool,
 }
 
-impl Mods {
-    pub fn word(&self) -> bool {
-        self.alt || self.ctrl
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct KeyInput {
     pub key: String,
@@ -29,10 +23,10 @@ pub struct KeyInput {
     pub repeat: bool,
 }
 
-impl KeyInput {
-    pub fn lsp_action(&self) -> Option<EditCommand> {
-        match self.key.as_str() {
-            "F12" if self.mods.shift => Some(EditCommand::FindReferences),
+impl From<&KeyInput> for Option<EditCommand> {
+    fn from(input: &KeyInput) -> Self {
+        match input.key.as_str() {
+            "F12" if input.mods.shift => Some(EditCommand::FindReferences),
             "F12" => Some(EditCommand::GotoDefinition),
             "F2" => Some(EditCommand::BeginRename),
             _ => None,
@@ -71,7 +65,7 @@ impl KeymapConfig {
     }
 
     pub(super) fn parser(&self) -> vim::VimKeymap {
-        let mut parser = vim::VimKeymap::with_mappings(&self.maps, &self.leader);
+        let mut parser = vim::VimKeymap::from((self.maps.as_slice(), self.leader.as_str()));
         parser.applied_config = Some(self.clone());
         parser
     }

@@ -3,7 +3,7 @@ use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
 use vmux_contract::event::NoteBlockKind;
 
-use super::NoteSourceChunk;
+use super::NoteSourceChunks;
 use crate::ui::note_text::{NoteInlineKind, NoteInlineNode};
 
 #[component]
@@ -30,7 +30,7 @@ pub(super) fn NoteSourceRange(
     let source = source.as_slice();
     let selections = selections.as_slice();
     let caret_width_class = caret_width_class.as_str();
-    let chunks = NoteSourceChunk::note_source_chunks(source, start, end, caret, selections);
+    let chunks = NoteSourceChunks::from((source, start, end, caret, selections)).0;
     rsx! {
         for (index, chunk) in chunks.iter().enumerate() {
             if chunk.caret_before {

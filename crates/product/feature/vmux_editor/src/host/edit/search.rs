@@ -6,22 +6,15 @@ pub struct Search {
     pub(crate) regex: regex::Regex,
 }
 
-impl Search {
-    pub fn new(pattern: &str, forward: bool) -> Option<Self> {
-        let regex = regex::Regex::new(&Self::translate(pattern)).ok()?;
-        Some(Self {
-            pattern: pattern.to_string(),
-            forward,
-            regex,
-        })
-    }
+pub(crate) struct TranslatedPattern(pub(crate) String);
 
-    pub(crate) fn translate(pattern: &str) -> String {
+impl From<&str> for TranslatedPattern {
+    fn from(pattern: &str) -> Self {
         if let Some(rest) = pattern.strip_prefix("\\V") {
-            return regex::escape(rest);
+            return Self(regex::escape(rest));
         }
         if let Some(rest) = pattern.strip_prefix("\\v") {
-            return rest.replace("\\<", "\\b").replace("\\>", "\\b");
+            return Self(rest.replace("\\<", "\\b").replace("\\>", "\\b"));
         }
 
         let mut output = String::with_capacity(pattern.len() + 8);
@@ -60,7 +53,20 @@ impl Search {
                 None => output.push_str("\\\\"),
             }
         }
-        output
+        Self(output)
+    }
+}
+
+impl TryFrom<(&str, bool)> for Search {
+    type Error = ();
+
+    fn try_from((pattern, forward): (&str, bool)) -> Result<Self, Self::Error> {
+        let regex = regex::Regex::new(&TranslatedPattern::from(pattern).0).map_err(|_| ())?;
+        Ok(Self {
+            pattern: pattern.to_string(),
+            forward,
+            regex,
+        })
     }
 }
 
@@ -94,41 +100,41 @@ mod tests {
 
     #[test]
     fn magic_mode_flips_which_operators_need_a_backslash() {
-        assert_eq!(Search::translate("a\\+b"), "a+b");
-        assert_eq!(Search::translate("a+b"), "a\\+b");
-        assert_eq!(Search::translate("foo\\|bar"), "foo|bar");
-        assert_eq!(Search::translate("a.c"), "a.c");
+        assert_eq!(TranslatedPattern::from("a\\+b").0, "a+b");
+        assert_eq!(TranslatedPattern::from("a+b").0, "a\\+b");
+        assert_eq!(TranslatedPattern::from("foo\\|bar").0, "foo|bar");
+        assert_eq!(TranslatedPattern::from("a.c").0, "a.c");
     }
 
     #[test]
     fn word_boundaries_become_regex_boundaries() {
-        assert_eq!(Search::translate("\\<word\\>"), "\\bword\\b");
+        assert_eq!(TranslatedPattern::from("\\<word\\>").0, "\\bword\\b");
     }
 
     #[test]
     fn very_nomagic_escapes_everything() {
-        assert_eq!(Search::translate("\\Va.c+"), regex::escape("a.c+"));
+        assert_eq!(TranslatedPattern::from("\\Va.c+").0, regex::escape("a.c+"));
     }
 
     #[test]
     fn very_magic_passes_operators_through() {
-        assert_eq!(Search::translate("\\v(a|b)+"), "(a|b)+");
+        assert_eq!(TranslatedPattern::from("\\v(a|b)+").0, "(a|b)+");
     }
 
     #[test]
     fn case_insensitive_flag_is_hoisted() {
-        assert_eq!(Search::translate("foo\\c"), "(?i)foo");
+        assert_eq!(TranslatedPattern::from("foo\\c").0, "(?i)foo");
     }
 
     #[test]
     fn character_class_aliases_translate_rather_than_leak() {
-        assert_eq!(Search::translate("\\a"), "[A-Za-z]");
-        assert_eq!(Search::translate("\\l\\u"), "[a-z][A-Z]");
-        assert_eq!(Search::translate("\\d\\x"), "[0-9][0-9A-Fa-f]");
-        assert_eq!(Search::translate("\\h"), "[A-Za-z_]");
+        assert_eq!(TranslatedPattern::from("\\a").0, "[A-Za-z]");
+        assert_eq!(TranslatedPattern::from("\\l\\u").0, "[a-z][A-Z]");
+        assert_eq!(TranslatedPattern::from("\\d\\x").0, "[0-9][0-9A-Fa-f]");
+        assert_eq!(TranslatedPattern::from("\\h").0, "[A-Za-z_]");
 
-        assert!(Search::new("\\afoo", true).is_some());
-        assert!(Search::new("\\x2", true).is_some());
+        assert!(Search::try_from(("\\afoo", true)).is_ok());
+        assert!(Search::try_from(("\\x2", true)).is_ok());
     }
 
     #[test]
@@ -144,6 +150,6 @@ mod tests {
 
     #[test]
     fn an_invalid_pattern_yields_no_search() {
-        assert!(Search::new("\\v(unclosed", true).is_none());
+        assert!(Search::try_from(("\\v(unclosed", true)).is_err());
     }
 }

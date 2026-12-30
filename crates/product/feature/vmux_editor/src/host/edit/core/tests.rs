@@ -4,12 +4,20 @@ use std::path::PathBuf;
 use bevy_ecs::prelude::{Entity, World};
 
 use super::super::document::Document;
+use super::history::{CheckpointRecorded, HistoryRestored};
+use super::marks::JumpPushed;
+use super::motion::NavigationTarget;
 use super::*;
+use crate::edit::command::IsPerCaret;
 use crate::edit::register::{RegisterDelete, RegisterYank};
 use crate::edit::search::Search;
+use crate::edit::text_object::TextObjectSpan;
 use crate::edit::undo::{HistoryRedo, HistoryTimeStep, HistoryUndo};
 use crate::host::editing::CaretToggled;
-use crate::host::editing::document::{CaretsCollapsed, OccurrencesSelected, VerticalCaretAdded};
+use crate::host::editing::document::{
+    CaretsCollapsed, CharReplaced, DocumentReshaped, OccurrencesSelected, OverlappingCaretsMerged,
+    PutApplied, SubstitutionApplied, VerticalCaretAdded,
+};
 use crate::keymap::{KeyInput, Mods, vim};
 
 struct Fixture {
@@ -118,7 +126,7 @@ impl EditCoreItem<'_, '_> {
             self.carets.active = 0;
             return self.apply_at_active(cmd);
         }
-        if !cmd.is_per_caret() {
+        if !IsPerCaret::from(&cmd).0 {
             return self.apply_at_active(cmd);
         }
 
@@ -142,7 +150,7 @@ impl EditCoreItem<'_, '_> {
         self.transaction.in_sweep = false;
         self.transaction.sweep_snapshotted = false;
         self.carets.active = was_active.min(self.carets.selections.len().saturating_sub(1));
-        self.merge_overlapping_carets();
+        let _ = OverlappingCaretsMerged::from(&mut *self);
         outcome
     }
 
@@ -167,20 +175,20 @@ impl EditCoreItem<'_, '_> {
         match cmd {
             EditCommand::Move(m) => {
                 self.break_group();
-                if m.is_jump() {
-                    self.push_jump();
+                if bool::from(m) {
+                    let _ = JumpPushed::from(&mut *self);
                 }
                 let selection = self.primary();
                 let collapse_selection = !self.mode.value.is_visual() && !selection.is_empty();
                 let h = if collapse_selection {
                     self.memory().preferred_vertical_col = None;
-                    match m.collapse_to_start() {
+                    match Option::<bool>::from(m) {
                         Some(true) => selection.range().start,
                         Some(false) => selection.range().end,
                         None => self.resolve_motion(selection.head, m),
                     }
                 } else {
-                    self.resolve_navigation_motion(selection.head, m)
+                    NavigationTarget::from((&mut *self, selection.head, m)).0
                 };
                 if self.mode.value.is_visual() {
                     self.set_head(h);
@@ -190,12 +198,13 @@ impl EditCoreItem<'_, '_> {
             }
             EditCommand::Select(m) => {
                 self.break_group();
-                let h = self.resolve_navigation_motion(self.primary().head, m);
+                let head = self.primary().head;
+                let h = NavigationTarget::from((&mut *self, head, m)).0;
                 self.set_head(h);
             }
             EditCommand::InsertText(t) => text_changed = self.insert_text(&t),
             EditCommand::OvertypeText(t) => {
-                self.checkpoint(Group::Insert);
+                let _ = CheckpointRecorded::from((&mut *self, Group::Insert));
                 for ch in t.chars() {
                     let at = self.primary().head;
                     let line_end = self.resolve_motion(at, Motion::LineEnd);
@@ -215,7 +224,7 @@ impl EditCoreItem<'_, '_> {
                 let caret = self.primary().head;
                 let next_caret =
                     Self::translated_caret_after_replace(&self.buffer.rope.to_string(), &t, caret);
-                self.checkpoint(Group::Other);
+                let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                 self.buffer.rope = Rope::from(t.as_str());
                 self.navigation.marks.clear();
                 self.set_caret(next_caret);
@@ -228,7 +237,7 @@ impl EditCoreItem<'_, '_> {
                 if let Some(original) = self.memory().replaced.pop()
                     && head > 0
                 {
-                    self.checkpoint(Group::Delete);
+                    let _ = CheckpointRecorded::from((&mut *self, Group::Delete));
                     self.buf_remove(head - 1..head);
                     if let Some(ch) = original {
                         self.buf_insert(head - 1, &ch.to_string());
@@ -241,7 +250,7 @@ impl EditCoreItem<'_, '_> {
                 if self.primary().is_empty() {
                     let head = self.primary().head;
                     if head > 0 {
-                        self.checkpoint(Group::Delete);
+                        let _ = CheckpointRecorded::from((&mut *self, Group::Delete));
                         let prev = PrevGrapheme::from((&*self.buffer, head)).0;
                         self.buf_remove(prev..head);
                         self.set_caret(prev);
@@ -257,7 +266,7 @@ impl EditCoreItem<'_, '_> {
                 } else {
                     let head = self.primary().head;
                     if head < CharLen::from(&self.buffer.rope).0 {
-                        self.checkpoint(Group::Delete);
+                        let _ = CheckpointRecorded::from((&mut *self, Group::Delete));
                         let next = NextGrapheme::from((&*self.buffer, head)).0;
                         self.buf_remove(head..next);
                         text_changed = true;
@@ -268,7 +277,7 @@ impl EditCoreItem<'_, '_> {
                 let head = self.primary().head;
                 let target = self.word_prev(head, false);
                 if target < head {
-                    self.checkpoint(Group::Delete);
+                    let _ = CheckpointRecorded::from((&mut *self, Group::Delete));
                     self.buf_remove(target..head);
                     self.set_caret(target);
                     text_changed = true;
@@ -279,17 +288,17 @@ impl EditCoreItem<'_, '_> {
                 target,
                 register,
             } => {
-                let (changed, value) = self.apply_operator(operator, target, register);
-                text_changed = changed;
-                yank = value;
+                let outcome = EditOutcome::from((&mut *self, operator, target, register));
+                text_changed = outcome.text_changed;
+                yank = outcome.yank;
             }
             EditCommand::Put {
                 before,
                 count,
                 register,
-            } => text_changed = self.apply_put(before, count, register),
+            } => text_changed = PutApplied::from((&mut *self, before, count, register)).0.0,
             EditCommand::ReplaceChar { ch, count } => {
-                text_changed = self.replace_char(ch, count).0;
+                text_changed = CharReplaced::from((&mut *self, ch, count)).0.0;
             }
             EditCommand::JoinLines { count, spaces } => {
                 for _ in 0..count.max(2) - 1 {
@@ -315,7 +324,7 @@ impl EditCoreItem<'_, '_> {
                         }
                     }
                     if !text_changed {
-                        self.checkpoint(Group::Other);
+                        let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                     }
                     self.buf_remove(end..next + skip);
                     if spaces
@@ -337,7 +346,7 @@ impl EditCoreItem<'_, '_> {
                     (line, col)
                 };
                 let indent = self.line_indent(line);
-                self.checkpoint(Group::Other);
+                let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                 self.mode.value = EditMode::Insert;
                 if above {
                     let at = LineStart::from((&self.buffer, line)).0;
@@ -367,7 +376,7 @@ impl EditCoreItem<'_, '_> {
                 ))
                 .0
                 {
-                    self.restore(state);
+                    let _ = HistoryRestored::from((&mut *self, state));
                     text_changed = true;
                 }
             }
@@ -380,7 +389,7 @@ impl EditCoreItem<'_, '_> {
                 ))
                 .0
                 {
-                    self.restore(state);
+                    let _ = HistoryRestored::from((&mut *self, state));
                     text_changed = true;
                 }
             }
@@ -395,15 +404,15 @@ impl EditCoreItem<'_, '_> {
                 ))
                 .0
                 {
-                    self.restore(state);
+                    let _ = HistoryRestored::from((&mut *self, state));
                     text_changed = true;
                 }
             }
             EditCommand::SetSearch { pattern, forward } => {
-                if let Some(search) = Search::new(&pattern, forward) {
+                if let Ok(search) = Search::try_from((pattern.as_str(), forward)) {
                     self.search.query = Some(search);
                     self.search.highlight = true;
-                    self.push_jump();
+                    let _ = JumpPushed::from(&mut *self);
                     if let Some(at) = self.search_step(self.primary().head, false) {
                         self.set_caret(at);
                     }
@@ -412,10 +421,10 @@ impl EditCoreItem<'_, '_> {
             EditCommand::SearchWord { forward } => {
                 if let Some(word) = self.word_under_cursor() {
                     let pattern = format!("\\<{}\\>", regex::escape(&word));
-                    if let Some(search) = Search::new(&pattern, forward) {
+                    if let Ok(search) = Search::try_from((pattern.as_str(), forward)) {
                         self.search.query = Some(search);
                         self.search.highlight = true;
-                        self.push_jump();
+                        let _ = JumpPushed::from(&mut *self);
                         if let Some(at) = self.search_step(self.primary().head, false) {
                             self.set_caret(at);
                         }
@@ -430,7 +439,15 @@ impl EditCoreItem<'_, '_> {
                 replacement,
                 all,
             } => {
-                text_changed = self.substitute(range, &pattern, &replacement, all);
+                text_changed = SubstitutionApplied::from((
+                    &mut *self,
+                    range,
+                    pattern.as_str(),
+                    replacement.as_str(),
+                    all,
+                ))
+                .0
+                .0;
             }
             EditCommand::ExDelete(range) => {
                 let span = self.ex_range(range);
@@ -439,9 +456,12 @@ impl EditCoreItem<'_, '_> {
                     let _ = RegisterDelete::from((
                         &mut *self.registers,
                         None,
-                        RegisterValue::linewise(text),
+                        RegisterValue {
+                            text,
+                            kind: RegisterKind::Linewise,
+                        },
                     ));
-                    self.checkpoint(Group::Other);
+                    let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                     self.buf_remove(span.clone());
                     let at = span.start.min(CharLen::from(&self.buffer.rope).0);
                     self.set_caret(self.first_non_blank(at));
@@ -452,13 +472,16 @@ impl EditCoreItem<'_, '_> {
                 let span = self.ex_range(range);
                 if span.start < span.end {
                     let text = RopeSlice::from((&self.buffer.rope, span)).to_string();
-                    let value = RegisterValue::linewise(text);
+                    let value = RegisterValue {
+                        text,
+                        kind: RegisterKind::Linewise,
+                    };
                     let _ = RegisterYank::from((&mut *self.registers, None, value.clone()));
                     yank = Some(value);
                 }
             }
             EditCommand::Reshape(shape) => {
-                text_changed = self.reshape(shape);
+                text_changed = DocumentReshaped::from((&mut *self, shape)).0;
             }
             EditCommand::SetMark(name) => {
                 let head = self.primary().head;
@@ -467,7 +490,7 @@ impl EditCoreItem<'_, '_> {
             EditCommand::GotoMark { name, linewise } => {
                 if let Some(&at) = self.navigation.marks.get(&name) {
                     let at = at.min(CharLen::from(&self.buffer.rope).0);
-                    self.push_jump();
+                    let _ = JumpPushed::from(&mut *self);
                     let target = if linewise {
                         self.first_non_blank(at)
                     } else {
@@ -525,7 +548,7 @@ impl EditCoreItem<'_, '_> {
                 if let Some((lines, col)) = self.carets.block_insert.take()
                     && !text.is_empty()
                 {
-                    self.checkpoint(Group::Other);
+                    let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                     for line in lines.into_iter().skip(1).rev() {
                         if line >= LineCount::from(&self.buffer.rope).0 {
                             continue;
@@ -551,7 +574,7 @@ impl EditCoreItem<'_, '_> {
                     } else {
                         next.to_string()
                     };
-                    self.checkpoint(Group::Other);
+                    let _ = CheckpointRecorded::from((&mut *self, Group::Other));
                     self.buf_remove(span.clone());
                     self.buf_insert(span.start, &text);
                     self.set_caret(span.start + text.chars().count() - 1);
@@ -566,7 +589,7 @@ impl EditCoreItem<'_, '_> {
                 });
             }
             EditCommand::SelectTextObject(obj) => {
-                if let Some(r) = obj.resolve(&self.buffer, self.primary().head)
+                if let Some(r) = TextObjectSpan::from((obj, &*self.buffer, self.primary().head)).0
                     && r.start < r.end
                 {
                     self.set_active(Selection {

@@ -10,6 +10,7 @@ use crate::host::fold::{
 use crate::host::language::LspChangeElapsed;
 use crate::host::navigation::{CheckoutPreview, CheckoutTab, ReadOnlyPreview};
 use crate::host::viewport::{ScrolledCursorMoved, ViewportScrollDelta};
+use crate::host::wrap::WrapPosition;
 use crate::lsp::manager::LintRan;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Entity, EntityEvent, Has, NonSend, On, Query, With};
@@ -143,7 +144,10 @@ fn save(
     let path = edit.core.buffer.path.clone();
     let body = edit.core.buffer.rope.to_string();
     let encoding = event.encoding.unwrap_or(edit.core.buffer.encoding);
-    let bytes = match (crate::encoding::Reencode { encoding }).applied(&body) {
+    let bytes = match Vec::try_from(crate::encoding::Reencode {
+        encoding,
+        text: &body,
+    }) {
         Ok(bytes) => bytes,
         Err(unmappable) => {
             tracing::warn!(path = %path.display(), "editor save refused: {unmappable}");
@@ -256,7 +260,7 @@ fn scroll(
     {
         return;
     }
-    let visible = edit.wrapped_view(&vp).total_rows();
+    let visible = edit.wrapped_view(&vp).total_rows;
     let target = (vp.top_row as i64 + event.lines as i64).clamp(0, u32::MAX as i64) as u32;
     let target = ScrollWindow::new(visible, target, vp.rows).top();
     if let Some(scroll) = ViewportScrollDelta::from((&mut *vp, target)).0
@@ -291,7 +295,7 @@ fn scroll_cursor(
         return;
     }
     let cursor = edit.core.cursor_pos();
-    let row = edit.wrapped_view(&vp).position(cursor.line, cursor.col).0;
+    let row = WrapPosition::from((edit.wrapped_view(&vp), cursor.line, cursor.col)).0;
     let rows = vp.rows.max(1) as u32;
     let target = match event.placement {
         ScrollPlacement::Top => row,

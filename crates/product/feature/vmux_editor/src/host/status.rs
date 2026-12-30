@@ -104,7 +104,17 @@ fn send_initial_meta(
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        if let Some((reason, message)) = LoadFailure::parse(&buffer.language) {
+        if let Some((reason, message)) = buffer
+            .language
+            .strip_prefix(LoadFailure::UNDECODABLE)
+            .map(|message| (LoadFailure::Undecodable, message))
+            .or_else(|| {
+                buffer
+                    .language
+                    .strip_prefix(LoadFailure::FATAL)
+                    .map(|message| (LoadFailure::Fatal, message))
+            })
+        {
             commands.trigger(FileUiStateWrite::from_event(
                 entity,
                 &FileErrorEvent {
@@ -431,7 +441,7 @@ mod tests {
             "one\ntwo\nthree\n",
             EditMode::Normal,
         );
-        core.carets = Carets::at(LineStart::from((&core.buffer, 2)).0);
+        core.carets = Carets::from(LineStart::from((&core.buffer, 2)).0);
         let entity = app
             .world_mut()
             .spawn((

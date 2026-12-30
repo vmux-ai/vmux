@@ -19,75 +19,65 @@ struct CalendarEntry {
     url: Option<String>,
 }
 
-impl CalendarEntry {
-    fn looks_like_time(raw: &str) -> bool {
-        let lower = raw.trim().to_ascii_lowercase();
-        matches!(lower.as_str(), "all day" | "all-day")
-            || (lower.contains(':') && lower.chars().any(|c| c.is_ascii_digit()))
-    }
+impl TryFrom<&str> for CalendarEntry {
+    type Error = ();
 
-    fn extract_url(raw: &str) -> (Option<String>, Option<String>) {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            return (None, None);
-        }
-        if trimmed.starts_with("vmux://") {
-            return (
-                None,
-                DeepLinkIntent::parse(trimmed, "vmux")
-                    .is_ok()
-                    .then(|| trimmed.to_string()),
-            );
-        }
-        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            return (None, Url(trimmed).sanitize_link().map(str::to_string));
-        }
-        (Some(trimmed.to_string()), None)
-    }
-
-    fn parse(line: &str) -> Option<Self> {
+    fn try_from(line: &str) -> Result<Self, Self::Error> {
+        let looks_like_time = |raw: &str| {
+            let lower = raw.trim().to_ascii_lowercase();
+            matches!(lower.as_str(), "all day" | "all-day")
+                || (lower.contains(':') && lower.chars().any(|c| c.is_ascii_digit()))
+        };
         let trimmed = line.trim().trim_start_matches(['-', '*', '•']).trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
-            return None;
+            return Err(());
         }
         let parts: Vec<&str> = trimmed.split('|').map(str::trim).collect();
-        let (date, time, title, extras): (String, Option<String>, &str, &[&str]) =
-            match parts.as_slice() {
-                [date, time, title, _, ..] => (
-                    (*date).to_string(),
-                    (!time.is_empty()).then(|| (*time).to_string()),
-                    *title,
-                    &parts[3..],
+        let (date, time, title, extras): (String, Option<String>, &str, &[&str]) = match parts
+            .as_slice()
+        {
+            [date, time, title, _, ..] => (
+                (*date).to_string(),
+                (!time.is_empty()).then(|| (*time).to_string()),
+                *title,
+                &parts[3..],
+            ),
+            [a, b, c] if looks_like_time(b) => ((*a).to_string(), Some((*b).to_string()), *c, &[]),
+            [a, b, c] => ((*a).to_string(), None, *b, slice::from_ref(c)),
+            [a, b] => match a.split_once(' ') {
+                Some((left, right)) if looks_like_time(right) => (
+                    left.trim().to_string(),
+                    Some(right.trim().to_string()),
+                    *b,
+                    &[],
                 ),
-                [a, b, c] if Self::looks_like_time(b) => {
-                    ((*a).to_string(), Some((*b).to_string()), *c, &[])
-                }
-                [a, b, c] => ((*a).to_string(), None, *b, slice::from_ref(c)),
-                [a, b] => match a.split_once(' ') {
-                    Some((left, right)) if Self::looks_like_time(right) => (
-                        left.trim().to_string(),
-                        Some(right.trim().to_string()),
-                        *b,
-                        &[],
-                    ),
-                    _ => ((*a).to_string(), None, *b, &[]),
-                },
-                _ => return None,
-            };
+                _ => ((*a).to_string(), None, *b, &[]),
+            },
+            _ => return Err(()),
+        };
         if date.is_empty() || title.is_empty() {
-            return None;
+            return Err(());
         }
         let mut detail_parts = Vec::new();
         let mut url = None;
         for item in extras {
-            let (piece, parsed_url) = Self::extract_url(item);
-            if let Some(found) = parsed_url {
-                url = Some(found);
-            } else if let Some(text) = piece {
-                detail_parts.push(text);
+            let raw = item.trim();
+            if raw.is_empty() {
+                continue;
+            }
+            if raw.starts_with("vmux://") {
+                if DeepLinkIntent::parse(raw, "vmux").is_ok() {
+                    url = Some(raw.to_string());
+                }
+            } else if raw.starts_with("http://") || raw.starts_with("https://") {
+                if let Some(sanitized) = Url(raw).sanitize_link() {
+                    url = Some(sanitized.to_string());
+                }
+            } else {
+                detail_parts.push(raw.to_string());
             }
         }
-        Some(Self {
+        Ok(Self {
             date,
             time,
             title: title.to_string(),
@@ -273,7 +263,7 @@ pub(super) fn NoteCalendarBlock(lines: Vec<FileLine>, class: String) -> Element 
     let mut entries = Vec::new();
     for line in &lines {
         let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
-        if let Some(entry) = CalendarEntry::parse(&text) {
+        if let Ok(entry) = CalendarEntry::try_from(text.as_str()) {
             entries.push(entry);
         }
     }
@@ -407,7 +397,7 @@ mod tests {
 
     #[test]
     fn calendar_entry_parses_dates_times_and_urls() {
-        let entry = CalendarEntry::parse(
+        let entry = CalendarEntry::try_from(
             "2026-06-12 | 18:45-20:20 | TAP ORY->LIS | Terminal 1 | https://www.flightsfrom.com/ORY-LIS",
         )
         .unwrap();
@@ -420,16 +410,17 @@ mod tests {
             Some("https://www.flightsfrom.com/ORY-LIS")
         );
 
-        let split_dt = CalendarEntry::parse("2026-06-13 09:30 | Hotel breakfast").unwrap();
+        let split_dt = CalendarEntry::try_from("2026-06-13 09:30 | Hotel breakfast").unwrap();
         assert_eq!(split_dt.date, "2026-06-13");
         assert_eq!(split_dt.time.as_deref(), Some("09:30"));
         assert_eq!(split_dt.title, "Hotel breakfast");
 
-        let vmux_link = CalendarEntry::parse("2026-06-14 | 10:00 | Debug | vmux://debug/").unwrap();
+        let vmux_link =
+            CalendarEntry::try_from("2026-06-14 | 10:00 | Debug | vmux://debug/").unwrap();
         assert_eq!(vmux_link.url.as_deref(), Some("vmux://debug/"));
 
         let bad_vmux =
-            CalendarEntry::parse("2026-06-14 | 10:00 | Bad | vmux://exec?cmd=rm").unwrap();
+            CalendarEntry::try_from("2026-06-14 | 10:00 | Bad | vmux://exec?cmd=rm").unwrap();
         assert_eq!(bad_vmux.url, None);
     }
 

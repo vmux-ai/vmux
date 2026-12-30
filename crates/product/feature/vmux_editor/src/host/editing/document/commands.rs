@@ -1,11 +1,41 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::{ApplyDocumentEdit, NONE, PER_CARET, PREVIEW_ALLOWED};
+use super::{ApplyDocumentEdit, NONE, PER_CARET, PREVIEW_ALLOWED, TextInserted, TextOvertyped};
 use crate::edit::EditMode;
 use crate::edit::command::VerticalDirection;
 use crate::edit::core::EditCoreItem;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset};
+
+#[derive(Clone, Copy)]
+pub(crate) struct DocumentReshaped(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct MarkSet(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct MarkJumped(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct JumpListNavigated(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct ChangeListNavigated(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct BlockInsertStarted(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct BlockInsertFinished(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct NumberIncremented(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct SelectionSwapped(pub(crate) bool);
+
+#[derive(Clone, Copy)]
+pub(crate) struct TextPasted(pub(crate) bool);
 
 pub(super) struct CommandsPlugin;
 
@@ -168,7 +198,7 @@ fn on_reshape(trigger: On<ReshapeRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.reshape_document(shape),
+        op: move |core: &mut EditCoreItem<'_, '_>| (DocumentReshaped::from((core, shape)).0, None),
     });
 }
 
@@ -180,7 +210,7 @@ fn on_mark(trigger: On<MarkRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.set_mark(name),
+        op: move |core: &mut EditCoreItem<'_, '_>| (MarkSet::from((core, name)).0, None),
     });
 }
 
@@ -192,7 +222,9 @@ fn on_goto_mark(trigger: On<GotoMarkRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.goto_mark(name, linewise),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (MarkJumped::from((core, name, linewise)).0, None)
+        },
     });
 }
 
@@ -204,7 +236,9 @@ fn on_jump(trigger: On<JumpRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.jump_list(back, count),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (JumpListNavigated::from((core, back, count)).0, None)
+        },
     });
 }
 
@@ -216,7 +250,9 @@ fn on_change(trigger: On<ChangeRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.change_list(back, count),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (ChangeListNavigated::from((core, back, count)).0, None)
+        },
     });
 }
 
@@ -228,7 +264,9 @@ fn on_begin_block_insert(trigger: On<BeginBlockInsertRequest>, mut commands: Com
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.begin_block(after),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (BlockInsertStarted::from((core, after)).0, None)
+        },
     });
 }
 
@@ -240,7 +278,9 @@ fn on_finish_block_insert(trigger: On<FinishBlockInsertRequest>, mut commands: C
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.finish_block(text.clone()),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (BlockInsertFinished::from((core, text.as_str())).0, None)
+        },
     });
 }
 
@@ -252,7 +292,7 @@ fn on_increment(trigger: On<IncrementRequest>, mut commands: Commands) {
         document: event.document,
         flags: NONE,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.increment(delta),
+        op: move |core: &mut EditCoreItem<'_, '_>| (NumberIncremented::from((core, delta)).0, None),
     });
 }
 
@@ -262,7 +302,7 @@ fn on_swap_selection(trigger: On<SwapSelectionRequest>, mut commands: Commands) 
         document: trigger.event().document,
         flags: PER_CARET | PREVIEW_ALLOWED,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.swap_selection(),
+        op: |core: &mut EditCoreItem<'_, '_>| (SelectionSwapped::from(core).0, None),
     });
 }
 
@@ -338,7 +378,9 @@ fn on_paste_text(trigger: On<PasteTextRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| (core.paste(&text), None),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            (TextPasted::from((core, text.as_str())).0, None)
+        },
     });
 }
 
@@ -353,9 +395,9 @@ fn on_committed_text(trigger: On<CommittedTextRequest>, mut commands: Commands) 
         accepted_text: Some(accepted),
         op: move |core: &mut EditCoreItem<'_, '_>| {
             if core.mode.value == EditMode::Replace {
-                core.overtype(text.clone())
+                TextOvertyped::from((core, text.as_str())).0
             } else {
-                core.insert(text.clone())
+                (TextInserted::from((core, text.as_str())).0, None)
             }
         },
     });
@@ -381,7 +423,7 @@ fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut commands: Comm
                 anchor: start.min(head),
                 head: start.max(head),
             }];
-            core.insert(text.clone())
+            (TextInserted::from((core, text.as_str())).0, None)
         },
     });
 }

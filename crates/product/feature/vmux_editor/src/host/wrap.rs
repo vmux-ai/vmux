@@ -2,13 +2,13 @@ use crate::rope::{LineCount, LineSlice, Rope};
 use vmux_api::editor::{SelSpan, WordWrap};
 use vmux_contract::event::FileLineLayout;
 
-use crate::fold::FoldView;
+use crate::fold::{FoldView, LineHidden};
 use crate::text::DisplayCells;
 
 pub struct WrapView {
-    columns: u16,
+    pub columns: u16,
     lines: Vec<FileLineLayout>,
-    total_rows: u32,
+    pub total_rows: u32,
 }
 
 impl WrapView {
@@ -29,7 +29,7 @@ impl WrapView {
         let mut lines = Vec::new();
         let mut row = 0u32;
         for line_no in 0..LineCount::from(rope).0 as u32 {
-            if folds.is_hidden(line_no) {
+            if LineHidden::from((folds, line_no)).0 {
                 continue;
             }
             let rows = if columns == 0 {
@@ -55,58 +55,66 @@ impl WrapView {
             total_rows: row.max(1),
         }
     }
+}
 
-    pub fn columns(&self) -> u16 {
-        self.columns
-    }
+pub struct WrapWindow(pub Vec<FileLineLayout>);
 
-    pub fn total_rows(&self) -> u32 {
-        self.total_rows
-    }
-
-    pub fn window(&self, first: u32, end: u32) -> Vec<FileLineLayout> {
-        let start = self
+impl From<(&WrapView, u32, u32)> for WrapWindow {
+    fn from((view, first, end): (&WrapView, u32, u32)) -> Self {
+        let start = view
             .lines
             .partition_point(|l| l.row + l.rows as u32 <= first);
-        let end = self.lines.partition_point(|l| l.row < end);
-        self.lines[start..end].to_vec()
+        let end = view.lines.partition_point(|l| l.row < end);
+        Self(view.lines[start..end].to_vec())
     }
+}
 
-    pub fn line_at(&self, row: u32) -> Option<u32> {
-        let i = self.lines.partition_point(|l| l.row + l.rows as u32 <= row);
-        self.lines.get(i).map(|l| l.line_no)
+pub struct WrapLineAt(pub Option<u32>);
+
+impl From<(&WrapView, u32)> for WrapLineAt {
+    fn from((view, row): (&WrapView, u32)) -> Self {
+        let i = view.lines.partition_point(|l| l.row + l.rows as u32 <= row);
+        Self(view.lines.get(i).map(|l| l.line_no))
     }
+}
 
-    pub fn position(&self, line_no: u32, column: u32) -> (u32, u32) {
-        let Ok(index) = self.lines.binary_search_by_key(&line_no, |l| l.line_no) else {
-            return (0, column);
+pub struct WrapPosition(pub u32, pub u32);
+
+impl From<(&WrapView, u32, u32)> for WrapPosition {
+    fn from((view, line_no, column): (&WrapView, u32, u32)) -> Self {
+        let Ok(index) = view.lines.binary_search_by_key(&line_no, |l| l.line_no) else {
+            return Self(0, column);
         };
-        let line = &self.lines[index];
-        if self.columns == 0 {
-            return (line.row, column);
+        let line = &view.lines[index];
+        if view.columns == 0 {
+            return Self(line.row, column);
         }
-        let cols = self.columns as u32;
+        let cols = view.columns as u32;
         if column > 0 && column >= (line.rows as u32).saturating_mul(cols) {
-            return (line.row + (line.rows as u32).saturating_sub(1), cols);
+            return Self(line.row + (line.rows as u32).saturating_sub(1), cols);
         }
-        (line.row + column / cols, column % cols)
+        Self(line.row + column / cols, column % cols)
     }
+}
 
-    pub fn selections(&self, selections: impl IntoIterator<Item = SelSpan>) -> Vec<SelSpan> {
+pub struct WrapSelections(pub Vec<SelSpan>);
+
+impl<I: IntoIterator<Item = SelSpan>> From<(&WrapView, I)> for WrapSelections {
+    fn from((view, selections): (&WrapView, I)) -> Self {
         let mut out = Vec::new();
         for sel in selections {
-            let Ok(index) = self.lines.binary_search_by_key(&sel.line, |l| l.line_no) else {
+            let Ok(index) = view.lines.binary_search_by_key(&sel.line, |l| l.line_no) else {
                 continue;
             };
-            let line = &self.lines[index];
-            if self.columns == 0 {
+            let line = &view.lines[index];
+            if view.columns == 0 {
                 out.push(SelSpan {
                     row: line.row,
                     ..sel
                 });
                 continue;
             }
-            let cols = self.columns as u32;
+            let cols = view.columns as u32;
             let first = sel.start / cols;
             let last = match sel.end {
                 u32::MAX => line.rows.saturating_sub(1) as u32,
@@ -128,7 +136,7 @@ impl WrapView {
                 });
             }
         }
-        out
+        Self(out)
     }
 }
 
@@ -142,23 +150,23 @@ mod tests {
         let rope = Rope::from("x");
         let folds = FoldView::from((&FoldState::default(), 1));
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Off, 120, 80).columns(),
+            WrapView::new(&rope, &folds, WordWrap::Off, 120, 80).columns,
             0
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::On, 120, 80).columns(),
+            WrapView::new(&rope, &folds, WordWrap::On, 120, 80).columns,
             120
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::WordWrapColumn, 120, 80).columns(),
+            WrapView::new(&rope, &folds, WordWrap::WordWrapColumn, 120, 80).columns,
             80
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Bounded, 120, 80).columns(),
+            WrapView::new(&rope, &folds, WordWrap::Bounded, 120, 80).columns,
             80
         );
         assert_eq!(
-            WrapView::new(&rope, &folds, WordWrap::Bounded, 60, 80).columns(),
+            WrapView::new(&rope, &folds, WordWrap::Bounded, 60, 80).columns,
             60
         );
     }
@@ -169,20 +177,26 @@ mod tests {
         let folds = FoldView::from((&FoldState::default(), LineCount::from(&rope).0 as u32));
         let view = WrapView::new(&rope, &folds, WordWrap::On, 5, 80);
 
-        assert_eq!(view.total_rows(), 5);
-        assert_eq!(view.position(0, 7), (1, 2));
-        assert_eq!(view.position(1, 5), (3, 5));
-        assert_eq!(view.line_at(0), Some(0));
-        assert_eq!(view.line_at(2), Some(0));
-        assert_eq!(view.line_at(3), Some(1));
-        assert_eq!(view.line_at(99), None);
+        assert_eq!(view.total_rows, 5);
+        let WrapPosition(row, col) = WrapPosition::from((&view, 0, 7));
+        assert_eq!((row, col), (1, 2));
+        let WrapPosition(row, col) = WrapPosition::from((&view, 1, 5));
+        assert_eq!((row, col), (3, 5));
+        assert_eq!(WrapLineAt::from((&view, 0)).0, Some(0));
+        assert_eq!(WrapLineAt::from((&view, 2)).0, Some(0));
+        assert_eq!(WrapLineAt::from((&view, 3)).0, Some(1));
+        assert_eq!(WrapLineAt::from((&view, 99)).0, None);
         assert_eq!(
-            view.selections([SelSpan {
-                line: 0,
-                row: 0,
-                start: 3,
-                end: 11,
-            }]),
+            WrapSelections::from((
+                &view,
+                [SelSpan {
+                    line: 0,
+                    row: 0,
+                    start: 3,
+                    end: 11,
+                }]
+            ))
+            .0,
             vec![
                 SelSpan {
                     line: 0,

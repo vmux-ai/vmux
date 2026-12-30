@@ -10,8 +10,10 @@ use crate::host::editing::document::ReplaceTextRequest;
 use crate::host::editor::{EditReadOnly, Editor, FileDocumentRevision, FileView};
 use crate::host::status::{FileInitialMetaSent, SharedFileViewMode};
 
+use codec::ParsedConfig;
 pub(crate) use codec::{ConfigFormatCodec, ConfigPath};
 pub(crate) use mutate::ConfigMutator;
+use project::SectionProjector;
 
 mod codec;
 mod mutate;
@@ -51,7 +53,7 @@ fn on_edit(
         return;
     };
     let text = edit.core.buffer.rope.to_string();
-    let (header, mut node) = match ConfigFormatCodec(format).parse(&text) {
+    let ParsedConfig { header, mut node } = match ParsedConfig::try_from((format, text.as_str())) {
         Ok(parsed) => parsed,
         Err(message) => {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -64,7 +66,7 @@ fn on_edit(
             return;
         }
     };
-    if let Err(message) = ConfigMutator(&mut node).apply(&trigger.event().payload.edit) {
+    if let Err(message) = <()>::try_from(ConfigMutator(&mut node, &trigger.event().payload.edit)) {
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(
             entity,
             &FileErrorEvent {
@@ -74,7 +76,11 @@ fn on_edit(
         ));
         return;
     }
-    let updated = match ConfigFormatCodec(format).serialize(header.as_deref(), &node) {
+    let updated = match String::try_from(ConfigFormatCodec {
+        format,
+        header: header.as_deref(),
+        node: &node,
+    }) {
         Ok(serialized) => serialized,
         Err(message) => {
             commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -171,8 +177,12 @@ fn send(
         }
         let text = edit.core.buffer.rope.to_string();
         let hash = TextDigest::from(text.as_str()).0;
-        let event = match ConfigFormatCodec(format).parse(&text) {
-            Ok((_, root)) => ConfigFormatCodec(format).project(revision.0, &root),
+        let event = match ParsedConfig::try_from((format, text.as_str())) {
+            Ok(parsed) => FileConfigEvent::from(SectionProjector {
+                format,
+                revision: revision.0,
+                root: &parsed.node,
+            }),
             Err(error) => FileConfigEvent {
                 format,
                 sections: Vec::new(),
@@ -187,6 +197,7 @@ fn send(
     }
 }
 
+#[derive(Clone, Copy)]
 struct TextDigest(u64);
 
 impl From<&str> for TextDigest {

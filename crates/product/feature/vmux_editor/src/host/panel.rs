@@ -205,7 +205,7 @@ mod tests {
         fn new(text: &str, caret: usize) -> Self {
             let path = PathBuf::from("completion.rs");
             let mut core = Document::new(path.clone(), "Rust".into(), text, EditMode::Insert);
-            core.carets = Carets::at(caret);
+            core.carets = Carets::from(caret);
             let inserted = Arc::new(Mutex::new(Vec::new()));
             let capture = inserted.clone();
             let mut app = App::new();

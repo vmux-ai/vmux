@@ -16,88 +16,109 @@ impl From<(PendingMark, char)> for EditCommand {
     }
 }
 
-impl VimInput<'_> {
-    pub(super) fn normal(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        let key = k.key.as_str();
-        if let Some((forward, till)) = self.parser.pending_find.take() {
-            return self.resolve_find(forward, till, key);
+#[derive(Clone, Copy)]
+struct MacroKeyHandled;
+
+impl From<(&mut VimInput<'_>, bool, &str, &mut Vec<EditCommand>)> for MacroKeyHandled {
+    fn from(
+        (input, record, key, out): (&mut VimInput<'_>, bool, &str, &mut Vec<EditCommand>),
+    ) -> Self {
+        let Some(reg) = VimInput::single_char(key) else {
+            return Self;
+        };
+        if record {
+            input.parser.macro_record = Some((reg, Vec::new()));
+            return Self;
         }
-        if let Some(pending) = self.parser.mark_pending.take() {
-            return Self::single_char(key)
-                .map(|name| vec![EditCommand::from((pending, name))])
-                .unwrap_or_default();
+        let Some(reg) = (if reg == '@' {
+            input.parser.last_macro
+        } else {
+            Some(reg)
+        }) else {
+            return Self;
+        };
+        input.parser.last_macro = Some(reg);
+        let Some(body) = input.parser.macros.get(&reg).cloned() else {
+            return Self;
+        };
+        let times = input.take_count();
+        if input.parser.replaying {
+            return Self;
         }
-        if let Some(record) = self.parser.macro_pending.take() {
-            let Some(reg) = Self::single_char(key) else {
-                return vec![];
-            };
-            if record {
-                self.parser.macro_record = Some((reg, Vec::new()));
-                return vec![];
-            }
-            let Some(reg) = (if reg == '@' {
-                self.parser.last_macro
-            } else {
-                Some(reg)
-            }) else {
-                return vec![];
-            };
-            self.parser.last_macro = Some(reg);
-            let Some(body) = self.parser.macros.get(&reg).cloned() else {
-                return vec![];
-            };
-            let times = self.take_count();
-            if self.parser.replaying {
-                return vec![];
-            }
-            self.parser.replaying = true;
-            let mut out = Vec::new();
-            for _ in 0..times.max(1) {
-                for input in &body {
-                    if let Some(k) = &input.key {
-                        out.extend(self.dispatch(k));
-                    } else if let Some(t) = &input.text {
-                        if self.parser.block_insert.is_some() {
-                            self.parser.block_text.push_str(t);
-                        }
-                        if self.mode == EditMode::Replace {
-                            out.push(OvertypeText(t.clone()));
-                        } else {
-                            out.push(InsertText(t.clone()));
-                        }
+        input.parser.replaying = true;
+        for _ in 0..times.max(1) {
+            for recorded in &body {
+                if let Some(k) = &recorded.key {
+                    let _ = VimDispatched::from((&mut *input, k, &mut *out));
+                } else if let Some(t) = &recorded.text {
+                    if input.parser.block_insert.is_some() {
+                        input.parser.block_text.push_str(t);
+                    }
+                    if input.mode == EditMode::Replace {
+                        out.push(OvertypeText(t.clone()));
+                    } else {
+                        out.push(InsertText(t.clone()));
                     }
                 }
             }
-            self.parser.replaying = false;
-            return out;
         }
-        if let Some(commands) = self.normal_prefix(key) {
-            return commands;
+        input.parser.replaying = false;
+        Self
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NormalCommands;
+
+impl From<(&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)> for NormalCommands {
+    fn from((input, k, out): (&mut VimInput<'_>, &KeyInput, &mut Vec<EditCommand>)) -> Self {
+        let key = k.key.as_str();
+        if let Some((forward, till)) = input.parser.pending_find.take() {
+            out.extend(input.resolve_find(forward, till, key));
+            return Self;
         }
-        if self.parser.g_pending {
-            self.parser.g_pending = false;
-            return self.normal_g(key);
+        if let Some(pending) = input.parser.mark_pending.take() {
+            if let Some(name) = VimInput::single_char(key) {
+                out.push(EditCommand::from((pending, name)));
+            }
+            return Self;
         }
-        if self.parser.z_pending {
-            self.parser.z_pending = false;
-            return match key {
-                "a" => vec![FoldToggle],
-                "o" => vec![FoldOpen],
-                "c" => vec![FoldClose],
-                "A" => vec![FoldToggleRecursive],
-                "R" => vec![UnfoldAll],
-                "M" => vec![FoldAll],
-                "z" => vec![ScrollCursorTo(ScrollPlacement::Center)],
-                "t" => vec![ScrollCursorTo(ScrollPlacement::Top)],
-                "b" => vec![ScrollCursorTo(ScrollPlacement::Bottom)],
-                _ => vec![],
-            };
+        if let Some(record) = input.parser.macro_pending.take() {
+            let _ = MacroKeyHandled::from((input, record, key, out));
+            return Self;
+        }
+        if let Some(commands) = input.normal_prefix(key) {
+            out.extend(commands);
+            return Self;
+        }
+        if input.parser.g_pending {
+            input.parser.g_pending = false;
+            out.extend(input.normal_g(key));
+            return Self;
+        }
+        if input.parser.z_pending {
+            input.parser.z_pending = false;
+            match key {
+                "a" => out.push(FoldToggle),
+                "o" => out.push(FoldOpen),
+                "c" => out.push(FoldClose),
+                "A" => out.push(FoldToggleRecursive),
+                "R" => out.push(UnfoldAll),
+                "M" => out.push(FoldAll),
+                "z" => out.push(ScrollCursorTo(ScrollPlacement::Center)),
+                "t" => out.push(ScrollCursorTo(ScrollPlacement::Top)),
+                "b" => out.push(ScrollCursorTo(ScrollPlacement::Bottom)),
+                _ => {}
+            }
+            return Self;
         }
         if key == "r" && k.mods.ctrl {
-            return repeat_n(Redo, self.take_count()).collect();
+            out.extend(repeat_n(Redo, input.take_count()));
+            return Self;
         }
-        if let Some(m) = Self::motion_for(key) {
-            return repeat_n(Move(m), self.take_count()).collect();
+        if let Some(m) = VimInput::motion_for(key) {
+            out.extend(repeat_n(Move(m), input.take_count()));
+            return Self;
         }
         if let Some((operator, op_key)) = match key {
             "d" => Some((Operator::Delete, 'd')),
@@ -108,9 +129,10 @@ impl VimInput<'_> {
             "=" => Some((Operator::Indent, '=')),
             _ => None,
         } {
-            self.start_operator(operator, op_key);
-            return vec![];
+            input.start_operator(operator, op_key);
+            return Self;
         }
-        self.normal_key(key)
+        let _ = NormalKeyCommands::from((input, key, out));
+        Self
     }
 }

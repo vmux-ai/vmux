@@ -41,7 +41,8 @@ impl TreeRows {
             );
             return;
         }
-        let merged = Self::merge(&current, &next)
+        let merged = MergedTreeRows::from((current.as_slice(), next.as_slice()))
+            .0
             .into_iter()
             .map(|(row, visible)| MotionRow { row, visible })
             .collect();
@@ -70,8 +71,12 @@ impl TreeRows {
             );
         });
     }
+}
 
-    pub(super) fn merge(current: &[TreeRow], next: &[TreeRow]) -> Vec<(TreeRow, bool)> {
+pub(super) struct MergedTreeRows(pub(super) Vec<(TreeRow, bool)>);
+
+impl From<(&[TreeRow], &[TreeRow])> for MergedTreeRows {
+    fn from((current, next): (&[TreeRow], &[TreeRow])) -> Self {
         let current_paths: HashSet<&str> = current.iter().map(|row| row.path.as_str()).collect();
         let next_indices: HashMap<&str, usize> = next
             .iter()
@@ -95,7 +100,7 @@ impl TreeRows {
             merged.push((row, visible));
             merged.extend(exiting_after[index + 1].drain(..).map(|row| (row, false)));
         }
-        merged
+        Self(merged)
     }
 }
 

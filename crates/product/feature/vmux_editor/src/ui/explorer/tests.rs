@@ -1,6 +1,6 @@
 use super::files::ExplorerFilesVirtualTree;
 use super::outline::ExplorerOutlineVirtualList;
-use super::rows::{StickySection, TreeFocus, TreeRows};
+use super::rows::{MergedTreeRows, StickySection, TreeFocus};
 use super::search::SearchState;
 use super::search_results::{PreviewSpan, SearchResultsVirtualList, SearchSummary};
 use super::*;
@@ -167,7 +167,7 @@ fn tree_motion_merge_is_linear_ordered_and_marks_entries() {
     };
     let current = vec![row("a"), row("b"), row("c"), row("d")];
     let next = vec![row("a"), row("x"), row("d")];
-    let merged = TreeRows::merge(&current, &next);
+    let merged = MergedTreeRows::from((current.as_slice(), next.as_slice())).0;
     assert_eq!(
         merged
             .iter()
@@ -194,7 +194,7 @@ fn a_tree_arriving_into_nothing_is_entirely_hidden() {
         loading: false,
     };
 
-    let merged = TreeRows::merge(&[], &[row("a"), row("b")]);
+    let merged = MergedTreeRows::from((&[][..], &[row("a"), row("b")][..])).0;
 
     assert!(merged.iter().all(|(_, visible)| !visible));
 }

@@ -19,7 +19,7 @@ use vmux_ecs::{
 use vmux_project::search::{ContentSearch, ContentSearchConfig};
 
 use crate::FileView;
-use crate::edit::search::Search;
+use crate::edit::search::TranslatedPattern;
 use crate::encoding::DecodedText;
 use crate::event::{ExplorerSearchLoadMoreRequest, ExplorerSearchPaginationUiState};
 use crate::host::directory::DirectoryPath;
@@ -197,25 +197,26 @@ impl
     }
 }
 
-struct CompiledSearch(Option<ContentSearch>);
+#[derive(Clone, Copy)]
+struct CompiledSearch;
 
-impl From<(&SearchQueryKey, usize)> for CompiledSearch {
-    fn from((key, max_matches_per_file): (&SearchQueryKey, usize)) -> Self {
-        let pattern = if key.regex {
-            Search::translate(&key.query)
-        } else {
-            key.query.clone()
-        };
+impl From<(&SearchQueryKey, usize, &mut Option<ContentSearch>)> for CompiledSearch {
+    fn from((key, limit, out): (&SearchQueryKey, usize, &mut Option<ContentSearch>)) -> Self {
+        let translated = key
+            .regex
+            .then(|| TranslatedPattern::from(key.query.as_str()).0);
         let config = ContentSearchConfig {
             regex: key.regex,
             case_sensitive: key.case_sensitive,
             whole_word: key.whole_word,
             max_matches: usize::MAX,
-            max_matches_per_file,
+            max_matches_per_file: limit,
             max_files_scanned: usize::MAX,
             ..ContentSearchConfig::default()
         };
-        Self(ContentSearch::compile(key.root.clone(), &pattern, config).ok())
+        let pattern = translated.as_deref().unwrap_or(&key.query);
+        *out = ContentSearch::compile(key.root.clone(), pattern, config).ok();
+        Self
     }
 }
 
@@ -358,7 +359,9 @@ fn start_project(
         whole_word: trigger.whole_word,
     };
     let policy = policies.iter().next().copied().unwrap_or_default();
-    let Some(scanner) = CompiledSearch::from((&key, policy.max_matches_per_file)).0 else {
+    let mut scanner = None;
+    let _ = CompiledSearch::from((&key, policy.max_matches_per_file, &mut scanner));
+    let Some(scanner) = scanner else {
         commands.entity(view).remove::<SearchPagedState>();
         commands.trigger(UiStateWrite::<ExplorerSearchPaginationUiState>::from_event(
             view,
@@ -407,7 +410,9 @@ fn load_more_project(
     if runs.iter().any(|run| run.view == view) {
         return;
     }
-    let Some(scanner) = CompiledSearch::from((&state.key, policy.max_matches_per_file)).0 else {
+    let mut scanner = None;
+    let _ = CompiledSearch::from((&state.key, policy.max_matches_per_file, &mut scanner));
+    let Some(scanner) = scanner else {
         state.has_more = false;
         commands.trigger(UiStateWrite::<ExplorerSearchPaginationUiState>::from_event(
             view,

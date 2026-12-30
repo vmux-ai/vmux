@@ -150,15 +150,19 @@ impl From<ExCommand> for Vec<EditCommand> {
     }
 }
 
-impl ExCommand {
-    pub fn edits_from_line(line: &str) -> Vec<EditCommand> {
-        let Ok(command) = Self::try_from(line) else {
-            return Vec::new();
-        };
-        Vec::from(command)
-    }
+pub struct ExLineEdits(pub Vec<EditCommand>);
 
-    #[cfg(test)]
+impl From<&str> for ExLineEdits {
+    fn from(line: &str) -> Self {
+        let Ok(command) = ExCommand::try_from(line) else {
+            return Self(Vec::new());
+        };
+        Self(Vec::from(command))
+    }
+}
+
+#[cfg(test)]
+impl ExCommand {
     fn parse(input: &str) -> Option<Self> {
         Self::try_from(input).ok()
     }
@@ -280,19 +284,19 @@ mod tests {
 
     #[test]
     fn a_line_reaches_the_editor_without_a_keymap() {
-        assert_eq!(ExCommand::edits_from_line("w"), vec![EditCommand::Save]);
-        assert_eq!(ExCommand::edits_from_line("q"), Vec::new());
-        assert_eq!(ExCommand::edits_from_line("bogus"), Vec::new());
+        assert_eq!(ExLineEdits::from("w").0, vec![EditCommand::Save]);
+        assert_eq!(ExLineEdits::from("q").0, Vec::new());
+        assert_eq!(ExLineEdits::from("bogus").0, Vec::new());
         assert_eq!(
-            ExCommand::edits_from_line("noh"),
+            ExLineEdits::from("noh").0,
             vec![EditCommand::ClearSearchHighlight]
         );
         assert_eq!(
-            ExCommand::edits_from_line("12"),
+            ExLineEdits::from("12").0,
             vec![EditCommand::Move(Motion::GotoLine(11))]
         );
         assert_eq!(
-            ExCommand::edits_from_line("%s/a/b/g"),
+            ExLineEdits::from("%s/a/b/g").0,
             vec![EditCommand::Substitute {
                 range: ExRange::WholeFile,
                 pattern: "a".into(),
@@ -304,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_substitute_with_no_pattern_leaves_the_buffer_alone() {
-        assert_eq!(ExCommand::edits_from_line("s/"), Vec::new());
-        assert_eq!(ExCommand::edits_from_line("%s//x/g"), Vec::new());
+        assert_eq!(ExLineEdits::from("s/").0, Vec::new());
+        assert_eq!(ExLineEdits::from("%s//x/g").0, Vec::new());
     }
 }

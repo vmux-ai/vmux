@@ -129,15 +129,21 @@ pub(super) enum LoadFailure {
 }
 
 impl LoadFailure {
-    const FATAL: &'static str = "__error__:";
-    const UNDECODABLE: &'static str = "__undecodable__:";
+    pub(super) const FATAL: &'static str = "__error__:";
+    pub(super) const UNDECODABLE: &'static str = "__undecodable__:";
+}
 
-    pub(super) fn parse(language: &str) -> Option<(Self, &str)> {
-        if let Some(message) = language.strip_prefix(Self::UNDECODABLE) {
-            return Some((Self::Undecodable, message));
+impl TryFrom<&str> for LoadFailure {
+    type Error = ();
+
+    fn try_from(language: &str) -> Result<Self, Self::Error> {
+        if language.starts_with(Self::UNDECODABLE) {
+            return Ok(Self::Undecodable);
         }
-        let message = language.strip_prefix(Self::FATAL)?;
-        Some((Self::Fatal, message))
+        if language.starts_with(Self::FATAL) {
+            return Ok(Self::Fatal);
+        }
+        Err(())
     }
 }
 

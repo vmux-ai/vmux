@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::editing::document::{ChangeListNavigated, JumpListNavigated, MarkJumped, MarkSet};
 
 pub(super) const MAX_CHANGE_LIST: usize = 256;
 pub(super) const MAX_JUMP_LIST: usize = 256;
@@ -40,6 +41,7 @@ impl From<(&mut Navigation, usize)> for JumpRecorded {
     }
 }
 
+#[derive(Clone, Copy)]
 struct JumpStepped(Option<usize>);
 
 impl From<(&mut Navigation, usize, bool, usize)> for JumpStepped {
@@ -72,69 +74,74 @@ impl From<(&mut Navigation, usize, bool, usize)> for JumpStepped {
     }
 }
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn set_mark(&mut self, name: char) -> (bool, Option<RegisterValue>) {
-        let head = self.primary().head;
-        self.navigation.marks.insert(name, head);
-        (false, None)
-    }
+pub(super) struct JumpPushed;
 
-    pub(crate) fn goto_mark(
-        &mut self,
-        name: char,
-        linewise: bool,
-    ) -> (bool, Option<RegisterValue>) {
-        if let Some(&at) = self.navigation.marks.get(&name) {
-            let at = at.min(CharLen::from(&self.buffer.rope).0);
-            self.push_jump();
+impl From<&mut EditCoreItem<'_, '_>> for JumpPushed {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
+        let at = core.primary().head;
+        let _ = JumpRecorded::from((&mut *core.navigation, at));
+        Self
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, char)> for MarkSet {
+    fn from((core, name): (&mut EditCoreItem<'_, '_>, char)) -> Self {
+        let head = core.primary().head;
+        core.navigation.marks.insert(name, head);
+        Self(false)
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, char, bool)> for MarkJumped {
+    fn from((core, name, linewise): (&mut EditCoreItem<'_, '_>, char, bool)) -> Self {
+        if let Some(&at) = core.navigation.marks.get(&name) {
+            let at = at.min(CharLen::from(&core.buffer.rope).0);
+            let _ = JumpPushed::from(&mut *core);
             let target = if linewise {
-                self.first_non_blank(at)
+                core.first_non_blank(at)
             } else {
                 at
             };
-            if self.mode.value.is_visual() {
-                self.set_head(target);
+            if core.mode.value.is_visual() {
+                core.set_head(target);
             } else {
-                self.set_caret(target);
+                core.set_caret(target);
             }
         }
-        (false, None)
+        Self(false)
     }
+}
 
-    pub(crate) fn jump_list(&mut self, back: bool, count: usize) -> (bool, Option<RegisterValue>) {
-        let here = self.primary().head;
-        if let Some(at) = JumpStepped::from((&mut *self.navigation, here, back, count)).0 {
-            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
+impl From<(&mut EditCoreItem<'_, '_>, bool, usize)> for JumpListNavigated {
+    fn from((core, back, count): (&mut EditCoreItem<'_, '_>, bool, usize)) -> Self {
+        let here = core.primary().head;
+        if let Some(at) = JumpStepped::from((&mut *core.navigation, here, back, count)).0 {
+            core.set_caret(at.min(CharLen::from(&core.buffer.rope).0));
         }
-        (false, None)
+        Self(false)
     }
+}
 
-    pub(crate) fn change_list(
-        &mut self,
-        back: bool,
-        count: usize,
-    ) -> (bool, Option<RegisterValue>) {
-        if !self.navigation.changes.is_empty() {
-            let last = self.navigation.changes.len() - 1;
-            self.navigation.change_index = if back {
-                self.navigation.change_index.saturating_sub(count.max(1))
+impl From<(&mut EditCoreItem<'_, '_>, bool, usize)> for ChangeListNavigated {
+    fn from((core, back, count): (&mut EditCoreItem<'_, '_>, bool, usize)) -> Self {
+        if !core.navigation.changes.is_empty() {
+            let last = core.navigation.changes.len() - 1;
+            core.navigation.change_index = if back {
+                core.navigation.change_index.saturating_sub(count.max(1))
             } else {
-                (self.navigation.change_index + count.max(1)).min(last)
+                (core.navigation.change_index + count.max(1)).min(last)
             };
-            let at = self.navigation.changes[self.navigation.change_index.min(last)];
-            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
+            let at = core.navigation.changes[core.navigation.change_index.min(last)];
+            core.set_caret(at.min(CharLen::from(&core.buffer.rope).0));
         }
-        (false, None)
+        Self(false)
     }
+}
 
-    pub(super) fn push_jump(&mut self) {
-        let at = self.primary().head;
-        let _ = JumpRecorded::from((&mut *self.navigation, at));
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl EditCoreItem<'_, '_> {
     pub(super) fn jump(&mut self, back: bool, count: usize) {
-        let _ = self.jump_list(back, count);
+        let _ = JumpListNavigated::from((self, back, count));
     }
 }
 
@@ -144,6 +151,7 @@ mod tests {
 
     use bevy_ecs::prelude::World;
 
+    use super::super::history::CheckpointRecorded;
     use super::*;
     use crate::edit::Document;
 
@@ -167,7 +175,7 @@ mod tests {
         let total = MAX_CHANGE_LIST + 40;
         for offset in 0..total {
             core.set_caret(offset);
-            core.checkpoint(Group::Other);
+            let _ = CheckpointRecorded::from((&mut core, Group::Other));
         }
 
         assert_eq!(core.navigation.changes.len(), MAX_CHANGE_LIST);
@@ -178,11 +186,11 @@ mod tests {
         );
         assert_eq!(core.navigation.changes.last(), Some(&(total - 1)));
 
-        core.change_list(true, 1);
+        let _ = ChangeListNavigated::from((&mut core, true, 1));
         assert_eq!(core.primary().head, total - 2);
-        core.change_list(true, MAX_CHANGE_LIST + 10);
+        let _ = ChangeListNavigated::from((&mut core, true, MAX_CHANGE_LIST + 10));
         assert_eq!(core.primary().head, total - MAX_CHANGE_LIST);
-        core.change_list(false, 2);
+        let _ = ChangeListNavigated::from((&mut core, false, 2));
         assert_eq!(core.primary().head, total - MAX_CHANGE_LIST + 2);
     }
 
@@ -206,23 +214,23 @@ mod tests {
         let total = MAX_JUMP_LIST + 30;
         for offset in 0..total {
             core.set_caret(offset);
-            core.push_jump();
+            let _ = JumpPushed::from(&mut core);
         }
         assert_eq!(core.navigation.jumps.len(), MAX_JUMP_LIST);
         assert_eq!(core.navigation.jump_index, MAX_JUMP_LIST);
 
         let final_pos = total + 5;
         core.set_caret(final_pos);
-        core.jump_list(true, 1);
+        let _ = JumpListNavigated::from((&mut core, true, 1));
         assert_eq!(core.navigation.jumps.len(), MAX_JUMP_LIST);
         assert_eq!(core.navigation.jump_index, MAX_JUMP_LIST - 2);
         assert_eq!(core.primary().head, total - 1);
 
-        core.jump_list(false, 1);
+        let _ = JumpListNavigated::from((&mut core, false, 1));
         assert_eq!(core.navigation.jump_index, MAX_JUMP_LIST - 1);
         assert_eq!(core.primary().head, final_pos);
 
-        core.jump_list(true, MAX_JUMP_LIST + 10);
+        let _ = JumpListNavigated::from((&mut core, true, MAX_JUMP_LIST + 10));
         assert_eq!(core.navigation.jump_index, 0);
         assert_eq!(core.primary().head, total - MAX_JUMP_LIST + 1);
     }

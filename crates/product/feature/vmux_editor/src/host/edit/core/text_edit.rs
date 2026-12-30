@@ -1,5 +1,8 @@
+use super::history::CheckpointRecorded;
 use super::*;
+use crate::host::editing::document::{TextInserted, TextOvertyped, TextPasted, TextReplaced};
 
+#[derive(Clone, Copy)]
 struct TranslatedCaret(usize);
 
 impl From<(&str, &str, usize)> for TranslatedCaret {
@@ -35,11 +38,29 @@ impl From<(&str, &str, usize)> for TranslatedCaret {
     }
 }
 
+pub(super) struct TransformedCase(pub(super) String);
+
+impl From<(&str, Operator)> for TransformedCase {
+    fn from((src, operator): (&str, Operator)) -> Self {
+        Self(
+            src.chars()
+                .map(|c| match operator {
+                    Operator::Upper => c.to_uppercase().next().unwrap_or(c),
+                    Operator::Lower => c.to_lowercase().next().unwrap_or(c),
+                    _ if c.is_uppercase() => c.to_lowercase().next().unwrap_or(c),
+                    _ => c.to_uppercase().next().unwrap_or(c),
+                })
+                .collect(),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
 struct InsertedText(bool);
 
 impl From<(&mut EditCoreItem<'_, '_>, &str)> for InsertedText {
     fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
-        core.checkpoint(Group::Insert);
+        let _ = CheckpointRecorded::from((&mut *core, Group::Insert));
         if !core.primary().is_empty() {
             let r = core.primary().range();
             core.buf_remove(r.clone());
@@ -52,74 +73,62 @@ impl From<(&mut EditCoreItem<'_, '_>, &str)> for InsertedText {
     }
 }
 
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextInserted {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
+        Self(InsertedText::from((core, text)).0)
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextOvertyped {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
+        let _ = CheckpointRecorded::from((&mut *core, Group::Insert));
+        for ch in text.chars() {
+            let at = core.primary().head;
+            let line_end = core.resolve_motion(at, Motion::LineEnd);
+            if at < line_end {
+                let covered = CharAt::from((&core.buffer.rope, at)).0;
+                core.memory().replaced.push(covered);
+                core.buf_remove(at..at + 1);
+            } else {
+                core.memory().replaced.push(None);
+            }
+            core.buf_insert(at, &ch.to_string());
+            core.set_caret(at + 1);
+        }
+        Self((true, None))
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextReplaced {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
+        let caret = core.primary().head;
+        let next_caret =
+            TranslatedCaret::from((core.buffer.rope.to_string().as_str(), text, caret)).0;
+        let _ = CheckpointRecorded::from((&mut *core, Group::Other));
+        core.buffer.rope = Rope::from(text);
+        core.navigation.marks.clear();
+        core.carets.selections.truncate(1);
+        core.carets.active = 0;
+        core.set_caret(next_caret);
+        Self(true)
+    }
+}
+
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for TextPasted {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
+        core.break_group();
+        let changed = InsertedText::from((&mut *core, text)).0;
+        core.break_group();
+        Self(changed)
+    }
+}
+
+#[cfg(test)]
 impl EditCoreItem<'_, '_> {
-    #[cfg(test)]
     pub(super) fn translated_caret_after_replace(old: &str, new: &str, caret: usize) -> usize {
         TranslatedCaret::from((old, new, caret)).0
     }
 
-    pub(super) fn transform_case(src: &str, operator: Operator) -> String {
-        src.chars()
-            .map(|c| match operator {
-                Operator::Upper => c.to_uppercase().next().unwrap_or(c),
-                Operator::Lower => c.to_lowercase().next().unwrap_or(c),
-                _ if c.is_uppercase() => c.to_lowercase().next().unwrap_or(c),
-                _ => c.to_uppercase().next().unwrap_or(c),
-            })
-            .collect()
-    }
-
-    pub(crate) fn insert(&mut self, t: String) -> (bool, Option<RegisterValue>) {
-        (InsertedText::from((self, t.as_str())).0, None)
-    }
-
-    pub(crate) fn overtype(&mut self, t: String) -> (bool, Option<RegisterValue>) {
-        self.checkpoint(Group::Insert);
-        for ch in t.chars() {
-            let at = self.primary().head;
-            let line_end = self.resolve_motion(at, Motion::LineEnd);
-            if at < line_end {
-                let covered = CharAt::from((&self.buffer.rope, at)).0;
-                self.memory().replaced.push(covered);
-                self.buf_remove(at..at + 1);
-            } else {
-                self.memory().replaced.push(None);
-            }
-            self.buf_insert(at, &ch.to_string());
-            self.set_caret(at + 1);
-        }
-        (true, None)
-    }
-
-    pub(crate) fn replace(&mut self, t: String) -> (bool, Option<RegisterValue>) {
-        let caret = self.primary().head;
-        let next_caret =
-            TranslatedCaret::from((self.buffer.rope.to_string().as_str(), t.as_str(), caret)).0;
-        self.checkpoint(Group::Other);
-        self.buffer.rope = Rope::from(t.as_str());
-        self.navigation.marks.clear();
-        self.carets.selections.truncate(1);
-        self.carets.active = 0;
-        self.set_caret(next_caret);
-        (true, None)
-    }
-
-    pub(crate) fn newline(&mut self) -> (bool, Option<RegisterValue>) {
-        (InsertedText::from((self, "\n")).0, None)
-    }
-
-    pub(crate) fn tab(&mut self) -> (bool, Option<RegisterValue>) {
-        (InsertedText::from((self, "\t")).0, None)
-    }
-
-    pub fn paste(&mut self, text: &str) -> bool {
-        self.break_group();
-        let changed = InsertedText::from((&mut *self, text)).0;
-        self.break_group();
-        changed
-    }
-
-    #[cfg(test)]
     pub(super) fn insert_text(&mut self, text: &str) -> bool {
         InsertedText::from((self, text)).0
     }

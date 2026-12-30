@@ -1,86 +1,97 @@
 use super::super::document::RevisionChanged;
 use super::*;
 use crate::edit::undo::{HistoryPush, HistoryRedo, HistoryTimeStep, HistoryUndo, Restored};
+use crate::host::editing::document::{RedoApplied, UndoApplied, UndoTimeApplied};
 
-impl EditCoreItem<'_, '_> {
-    pub(crate) fn undo(&mut self) -> (bool, Option<RegisterValue>) {
+pub(super) struct HistoryRestored;
+
+impl From<(&mut EditCoreItem<'_, '_>, Restored)> for HistoryRestored {
+    fn from((core, state): (&mut EditCoreItem<'_, '_>, Restored)) -> Self {
+        core.revision.content = uuid::Uuid::new_v4();
+        core.buffer.rope = state.rope;
+        core.carets.selections = state.selections;
+        core.carets.active = 0;
+        core.memory().replaced.clear();
+        core.revision.current = state.rev;
+        core.search.cache = None;
+        core.revision.dirty = core.revision.saved != Some(core.revision.current);
+        core.break_group();
+        let len = CharLen::from(&core.buffer.rope).0;
+        for mark in core.navigation.marks.values_mut() {
+            *mark = (*mark).min(len);
+        }
+        Self
+    }
+}
+
+pub(super) struct CheckpointRecorded;
+
+impl From<(&mut EditCoreItem<'_, '_>, Group)> for CheckpointRecorded {
+    fn from((core, group): (&mut EditCoreItem<'_, '_>, Group)) -> Self {
+        let wants_snapshot = core.transaction.last_group != Some(group) || group == Group::Other;
+        if wants_snapshot && !(core.transaction.in_sweep && core.transaction.sweep_snapshotted) {
+            let _ = HistoryPush::from((
+                &mut *core.history,
+                &core.buffer.rope,
+                &core.carets.selections[..],
+                core.revision.current,
+            ));
+            core.transaction.sweep_snapshotted = true;
+        }
+        core.transaction.last_group = Some(group);
+        let _ = RevisionChanged::from(&mut *core.revision);
+        let at = core.primary().head;
+        let _ = super::marks::ChangeRecorded::from((&mut *core.navigation, at));
+        Self
+    }
+}
+
+impl From<&mut EditCoreItem<'_, '_>> for UndoApplied {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
         let args = (
-            &mut *self.history,
-            &self.buffer.rope,
-            &self.carets.selections[..],
-            self.revision.current,
+            &mut *core.history,
+            &core.buffer.rope,
+            &core.carets.selections[..],
+            core.revision.current,
         );
         let Some(state) = HistoryUndo::from(args).0 else {
-            return (false, None);
+            return Self(false);
         };
-        self.restore(state);
-        (true, None)
+        let _ = HistoryRestored::from((core, state));
+        Self(true)
     }
+}
 
-    pub(crate) fn redo(&mut self) -> (bool, Option<RegisterValue>) {
+impl From<&mut EditCoreItem<'_, '_>> for RedoApplied {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
         let args = (
-            &mut *self.history,
-            &self.buffer.rope,
-            &self.carets.selections[..],
-            self.revision.current,
+            &mut *core.history,
+            &core.buffer.rope,
+            &core.carets.selections[..],
+            core.revision.current,
         );
         let Some(state) = HistoryRedo::from(args).0 else {
-            return (false, None);
+            return Self(false);
         };
-        self.restore(state);
-        (true, None)
+        let _ = HistoryRestored::from((core, state));
+        Self(true)
     }
+}
 
-    pub(crate) fn undo_time(
-        &mut self,
-        forward: bool,
-        count: usize,
-    ) -> (bool, Option<RegisterValue>) {
+impl From<(&mut EditCoreItem<'_, '_>, bool, usize)> for UndoTimeApplied {
+    fn from((core, forward, count): (&mut EditCoreItem<'_, '_>, bool, usize)) -> Self {
         let args = (
-            &mut *self.history,
-            &self.buffer.rope,
-            &self.carets.selections[..],
-            self.revision.current,
+            &mut *core.history,
+            &core.buffer.rope,
+            &core.carets.selections[..],
+            core.revision.current,
             forward,
             count,
         );
         let Some(state) = HistoryTimeStep::from(args).0 else {
-            return (false, None);
+            return Self(false);
         };
-        self.restore(state);
-        (true, None)
-    }
-
-    pub(super) fn restore(&mut self, state: Restored) {
-        self.revision.content = uuid::Uuid::new_v4();
-        self.buffer.rope = state.rope;
-        self.carets.selections = state.selections;
-        self.carets.active = 0;
-        self.memory().replaced.clear();
-        self.revision.current = state.rev;
-        self.search.cache = None;
-        self.revision.dirty = self.revision.saved != Some(self.revision.current);
-        self.break_group();
-        let len = CharLen::from(&self.buffer.rope).0;
-        for mark in self.navigation.marks.values_mut() {
-            *mark = (*mark).min(len);
-        }
-    }
-
-    pub(super) fn checkpoint(&mut self, group: Group) {
-        let wants_snapshot = self.transaction.last_group != Some(group) || group == Group::Other;
-        if wants_snapshot && !(self.transaction.in_sweep && self.transaction.sweep_snapshotted) {
-            let _ = HistoryPush::from((
-                &mut *self.history,
-                &self.buffer.rope,
-                &self.carets.selections[..],
-                self.revision.current,
-            ));
-            self.transaction.sweep_snapshotted = true;
-        }
-        self.transaction.last_group = Some(group);
-        let _ = RevisionChanged::from(&mut *self.revision);
-        let at = self.primary().head;
-        let _ = super::marks::ChangeRecorded::from((&mut *self.navigation, at));
+        let _ = HistoryRestored::from((core, state));
+        Self(true)
     }
 }

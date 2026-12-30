@@ -180,7 +180,7 @@ fn EditorWorkspace() -> Element {
                             && (ws.doc.is_markdown)()
                             && !ws.cn.note_cursor.editing()
                         {
-                            let _ = EditorInput(document_revision).forward_key(&e, (ws.cn.ed_mode)());
+                            let _ = bool::from(EditorInput(document_revision, &e, (ws.cn.ed_mode)()));
                             return;
                         }
                         let mods = e.modifiers();
@@ -398,10 +398,10 @@ struct PointerDrag {
     current: (i32, i32),
 }
 
-impl PointerDrag {
-    fn started(self) -> bool {
-        let dx = f64::from(self.current.0) - f64::from(self.origin.0);
-        let dy = f64::from(self.current.1) - f64::from(self.origin.1);
+impl From<PointerDrag> for bool {
+    fn from(drag: PointerDrag) -> Self {
+        let dx = f64::from(drag.current.0) - f64::from(drag.origin.0);
+        let dy = f64::from(drag.current.1) - f64::from(drag.origin.1);
         dx * dx + dy * dy >= 16.0
     }
 }
@@ -517,27 +517,18 @@ mod tests {
 
     #[test]
     fn drag_requires_deliberate_pointer_movement() {
-        assert!(
-            !PointerDrag {
-                origin: (100, 100),
-                current: (103, 102),
-            }
-            .started()
-        );
-        assert!(
-            PointerDrag {
-                origin: (100, 100),
-                current: (104, 100),
-            }
-            .started()
-        );
-        assert!(
-            PointerDrag {
-                origin: (100, 100),
-                current: (96, 96),
-            }
-            .started()
-        );
+        assert!(!bool::from(PointerDrag {
+            origin: (100, 100),
+            current: (103, 102),
+        }));
+        assert!(bool::from(PointerDrag {
+            origin: (100, 100),
+            current: (104, 100),
+        }));
+        assert!(bool::from(PointerDrag {
+            origin: (100, 100),
+            current: (96, 96),
+        }));
     }
 
     #[test]

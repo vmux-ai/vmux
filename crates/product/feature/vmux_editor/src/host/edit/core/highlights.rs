@@ -1,9 +1,12 @@
 use std::ops::Range;
 
 use super::*;
+use crate::edit::text_object::TextObjectSpan;
+use crate::fold::SteppedLine;
 use crate::host::editing::CaretToggled;
 use crate::host::editing::document::{
-    CaretsCollapsed, ObjectSelected, OccurrencesSelected, VerticalCaretAdded,
+    CaretsCollapsed, ObjectSelected, OccurrencesSelected, OverlappingCaretsMerged,
+    VerticalCaretAdded,
 };
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
@@ -95,7 +98,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
 impl From<(&mut EditCoreItem<'_, '_>, crate::edit::TextObject)> for ObjectSelected {
     fn from((core, obj): (&mut EditCoreItem<'_, '_>, crate::edit::TextObject)) -> Self {
-        if let Some(r) = obj.resolve(&core.buffer, core.primary().head)
+        if let Some(r) = TextObjectSpan::from((obj, &*core.buffer, core.primary().head)).0
             && r.start < r.end
         {
             core.set_active(Selection {
@@ -142,7 +145,7 @@ impl From<(&mut EditCoreItem<'_, '_>, usize)> for CaretToggled {
         }
         core.carets.selections.push(Selection::caret(at));
         core.carets.active = core.carets.selections.len() - 1;
-        core.merge_overlapping_carets();
+        let _ = OverlappingCaretsMerged::from(core);
         Self
     }
 }
@@ -155,7 +158,7 @@ impl From<(&mut EditCoreItem<'_, '_>, VerticalDirection)> for VerticalCaretAdded
         };
         let head = core.primary().head;
         let BufferCoords(line, col) = (&core.buffer, head).into();
-        let row = core.viewport.fold_view.step_rows(line as u32, delta) as usize;
+        let row = SteppedLine::from((&core.viewport.fold_view, line as u32, delta)).0 as usize;
         if row == line {
             return Self;
         }

@@ -99,7 +99,7 @@ pub(super) fn use_outline_navigation(
         rows.read();
         blocks.read();
         path.read();
-        navigation.measure();
+        let () = From::from(OutlineMeasure(navigation));
     });
     use_context_provider(|| navigation);
     navigation
@@ -124,29 +124,33 @@ impl OutlineNavigation {
                 .follow(target, format!("L{}", section.saturating_add(1)));
         }
     }
+}
 
-    pub(super) fn measure(mut self) {
-        if !(self.note)() {
+pub(super) struct OutlineMeasure(pub(super) OutlineNavigation);
+
+impl From<OutlineMeasure> for () {
+    fn from(OutlineMeasure(mut navigation): OutlineMeasure) -> Self {
+        if !(navigation.note)() {
             return;
         }
-        if *self.measuring.peek() {
-            self.pending.set(true);
+        if *navigation.measuring.peek() {
+            navigation.pending.set(true);
             return;
         }
-        self.measuring.set(true);
-        let path = (self.path)();
+        navigation.measuring.set(true);
+        let path = (navigation.path)();
         spawn(async move {
             let line = ScrollIntoView::section_at_top(SCROLL_ID).await;
-            self.measuring.set(false);
-            if (self.path)() == path
-                && (self.note)()
+            navigation.measuring.set(false);
+            if (navigation.path)() == path
+                && (navigation.note)()
                 && let Some(line) = line
             {
-                self.follow(line);
+                navigation.follow(line);
             }
-            if *self.pending.peek() {
-                self.pending.set(false);
-                self.measure();
+            if *navigation.pending.peek() {
+                navigation.pending.set(false);
+                let () = From::from(OutlineMeasure(navigation));
             }
         });
     }
@@ -285,7 +289,7 @@ mod tests {
         let navigation = use_outline_navigation(note, blocks, rows, path);
         *use_context::<NavigationProbe>().0.borrow_mut() = Some(navigation);
         rsx! {
-            div { id: SCROLL_ID, onscroll: move |_| navigation.measure(),
+            div { id: SCROLL_ID, onscroll: move |_| { let () = From::from(OutlineMeasure(navigation)); },
                 button {
                     onclick: move |_| {
                         let mut navigation = navigation;

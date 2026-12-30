@@ -147,14 +147,8 @@ impl Default for FileFindState {
 #[derive(EntityEvent)]
 pub(crate) struct FileFindOpenRequest {
     #[event_target]
-    entity: Entity,
-    forward: bool,
-}
-
-impl FileFindOpenRequest {
-    pub(crate) fn new(entity: Entity, forward: bool) -> Self {
-        Self { entity, forward }
-    }
+    pub(crate) entity: Entity,
+    pub(crate) forward: bool,
 }
 
 #[derive(EntityEvent)]
@@ -288,7 +282,7 @@ fn reapply_keymap_on_change(
         *keymap = next.keymap();
         *parser = next.parser();
         if previous != next.kind() {
-            edit.core.set_mode(next.initial_mode());
+            let _ = document::ModeChanged::from((&mut edit.core, next.initial_mode()));
         }
         if viewport.is_some() {
             commands.trigger(CursorRenderRequest::from(entity));
@@ -444,20 +438,23 @@ fn file_find_request(
     state.regex = request.regex;
     state.forward = request.forward;
     if request.done || request.query.is_empty() {
-        edit.core.clear_search();
+        let _ = document::SearchCleared::from(&mut edit.core);
         if request.done {
             commands.trigger(FileFindCloseRequest::from(entity));
         }
     } else if request.step {
-        edit.core.move_caret(Motion::SearchNext {
-            reverse: request.reverse,
-        });
+        let _ = document::CaretMoved::from((
+            &mut edit.core,
+            Motion::SearchNext {
+                reverse: request.reverse,
+            },
+        ));
     } else {
         let pattern = match request.regex {
             true => request.query.clone(),
             false => format!("\\V{}", request.query),
         };
-        edit.core.set_search(pattern, request.forward);
+        let _ = document::SearchSet::from((&mut edit.core, pattern, request.forward));
     }
     if changed && !request.done {
         commands.trigger(vmux_contract::FileUiStateWrite::from_event(
@@ -503,7 +500,7 @@ fn file_pointer(
         (KeymapKind::Vim, false, mode) if mode.is_visual() => Some(EditMode::Normal),
         _ => None,
     } {
-        edit.core.set_mode(mode);
+        let _ = document::ModeChanged::from((&mut edit.core, mode));
     }
     if ParsedNote::supports(&edit.core.buffer.path) {
         commands.entity(entity).remove::<NoteSent>();

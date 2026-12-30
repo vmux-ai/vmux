@@ -30,19 +30,23 @@ impl EditorFocus {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct EditorInput(pub(super) u64);
+pub(super) struct EditorInput<'a>(
+    pub(super) u64,
+    pub(super) &'a Event<KeyboardData>,
+    pub(super) EditMode,
+);
 
-impl EditorInput {
-    pub(super) fn forward_key(self, event: &Event<KeyboardData>, mode: EditMode) -> bool {
-        let Some(stroke) = PressedKey::new(&event.data()).stroke() else {
+impl From<EditorInput<'_>> for bool {
+    fn from(input: EditorInput<'_>) -> Self {
+        let Some(stroke) = PressedKey::new(&input.1.data()).stroke() else {
             return false;
         };
-        if mode.accepts_text() && stroke.is_text_input() {
+        if input.2.accepts_text() && stroke.is_text_input() {
             return false;
         }
-        event.prevent_default();
+        input.1.prevent_default();
         let _ = send(&DocumentKeyInput {
-            revision: self.0,
+            revision: input.0,
             stroke,
         });
         true

@@ -4,28 +4,32 @@ use crate::platform::VscodePlatformChord;
 
 use EditCommand::*;
 
-pub(crate) struct VscodeKey<'a>(pub(crate) &'a KeyInput);
+#[derive(Clone, Copy)]
+pub(crate) struct VscodeKey;
 
-impl VscodeKey<'_> {
-    pub(crate) fn handle(&self) -> Vec<EditCommand> {
-        let k = self.0;
+impl From<(&KeyInput, &mut Vec<EditCommand>)> for VscodeKey {
+    fn from((k, out): (&KeyInput, &mut Vec<EditCommand>)) -> Self {
         if k.key == "Escape" {
-            return vec![CollapseCarets];
+            out.push(CollapseCarets);
+            return Self;
         }
         if let Some(commands) = VscodePlatformChord::from(k).0 {
-            return commands;
+            out.extend(commands);
+            return Self;
         }
-        if k.key == "Delete" && k.mods.word() {
-            return vec![EditCommand::Op {
+        let m = &k.mods;
+        let word = m.alt || m.ctrl;
+        if k.key == "Delete" && word {
+            out.push(EditCommand::Op {
                 operator: Operator::Delete,
                 target: Target::Motion(Motion::WordNext, 1),
                 register: None,
-            }];
+            });
+            return Self;
         }
-        let m = &k.mods;
         let navigation = match k.key.as_str() {
-            "ArrowLeft" if m.word() => Some(Motion::WordPrev),
-            "ArrowRight" if m.word() => Some(Motion::WordNext),
+            "ArrowLeft" if word => Some(Motion::WordPrev),
+            "ArrowRight" if word => Some(Motion::WordNext),
             "ArrowLeft" => Some(Motion::Left),
             "ArrowRight" => Some(Motion::Right),
             "ArrowUp" => Some(Motion::Up),
@@ -37,20 +41,22 @@ impl VscodeKey<'_> {
             _ => None,
         };
         if let Some(motion) = navigation {
-            return if m.shift {
-                vec![Select(motion)]
+            out.push(if m.shift {
+                Select(motion)
             } else {
-                vec![Move(motion)]
-            };
+                Move(motion)
+            });
+            return Self;
         }
         match k.key.as_str() {
-            "Backspace" if m.word() => vec![DeleteWordBack],
-            "Backspace" => vec![DeleteBack],
-            "Delete" => vec![DeleteForward],
-            "Enter" => vec![InsertNewline],
-            "Tab" => vec![InsertTab],
-            _ => vec![],
+            "Backspace" if word => out.push(DeleteWordBack),
+            "Backspace" => out.push(DeleteBack),
+            "Delete" => out.push(DeleteForward),
+            "Enter" => out.push(InsertNewline),
+            "Tab" => out.push(InsertTab),
+            _ => {}
         }
+        Self
     }
 }
 
@@ -65,7 +71,9 @@ mod tests {
             mods,
             repeat: false,
         };
-        VscodeKey(&input).handle()
+        let mut out = Vec::new();
+        let _ = VscodeKey::from((&input, &mut out));
+        out
     }
 
     #[test]

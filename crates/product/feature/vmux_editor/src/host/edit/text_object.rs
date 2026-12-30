@@ -20,19 +20,17 @@ pub enum TextObjectKind {
     Tag,
 }
 
-impl TextObjectKind {
-    pub(crate) fn char_class(character: char) -> u8 {
-        if character.is_whitespace() {
+pub(crate) struct CharClass(pub(crate) u8);
+
+impl From<char> for CharClass {
+    fn from(character: char) -> Self {
+        Self(if character.is_whitespace() {
             0
         } else if character.is_alphanumeric() || character == '_' {
             1
         } else {
             2
-        }
-    }
-
-    pub fn is_linewise(self) -> bool {
-        matches!(self, TextObjectKind::Paragraph)
+        })
     }
 }
 
@@ -43,27 +41,32 @@ pub struct TextObject {
     pub count: usize,
 }
 
-impl TextObject {
-    pub(crate) fn resolve(self, buffer: &TextBuffer, head: usize) -> Option<Range<usize>> {
-        let count = self.count.max(1);
-        match self.kind {
-            TextObjectKind::Word => WordSpan::from((buffer, head, false, self.around)).0,
-            TextObjectKind::BigWord => WordSpan::from((buffer, head, true, self.around)).0,
-            TextObjectKind::Sentence => SentenceSpan::from((buffer, head, self.around)).0,
-            TextObjectKind::Paragraph => ParagraphSpan::from((buffer, head, self.around)).0,
-            TextObjectKind::Tag => TagSpan::from((buffer, head, self.around)).0,
+pub(crate) struct TextObjectSpan(pub(crate) Option<Range<usize>>);
+
+impl From<(TextObject, &TextBuffer, usize)> for TextObjectSpan {
+    fn from((object, buffer, head): (TextObject, &TextBuffer, usize)) -> Self {
+        let count = object.count.max(1);
+        Self(match object.kind {
+            TextObjectKind::Word => WordSpan::from((buffer, head, false, object.around)).0,
+            TextObjectKind::BigWord => WordSpan::from((buffer, head, true, object.around)).0,
+            TextObjectKind::Sentence => SentenceSpan::from((buffer, head, object.around)).0,
+            TextObjectKind::Paragraph => ParagraphSpan::from((buffer, head, object.around)).0,
+            TextObjectKind::Tag => TagSpan::from((buffer, head, object.around)).0,
             TextObjectKind::Paren
             | TextObjectKind::Bracket
             | TextObjectKind::Brace
             | TextObjectKind::Angle => {
-                let (open, close) = match self.kind {
+                let (open, close) = match object.kind {
                     TextObjectKind::Paren => ('(', ')'),
                     TextObjectKind::Bracket => ('[', ']'),
                     TextObjectKind::Brace => ('{', '}'),
                     _ => ('<', '>'),
                 };
-                let (open, close) = EnclosingPair::from((buffer, head, open, close, count)).0?;
-                Some(if self.around {
+                let Some((open, close)) = EnclosingPair::from((buffer, head, open, close, count)).0
+                else {
+                    return Self(None);
+                };
+                Some(if object.around {
                     open..close + 1
                 } else {
                     open + 1..close
@@ -72,19 +75,21 @@ impl TextObject {
             TextObjectKind::DoubleQuote
             | TextObjectKind::SingleQuote
             | TextObjectKind::BackQuote => {
-                let quote = match self.kind {
+                let quote = match object.kind {
                     TextObjectKind::DoubleQuote => '"',
                     TextObjectKind::SingleQuote => '\'',
                     _ => '`',
                 };
-                let (open, close) = QuotedPair::from((buffer, head, quote)).0?;
-                Some(if self.around {
+                let Some((open, close)) = QuotedPair::from((buffer, head, quote)).0 else {
+                    return Self(None);
+                };
+                Some(if object.around {
                     open..close + 1
                 } else {
                     open + 1..close
                 })
             }
-        }
+        })
     }
 }
 
@@ -102,7 +107,7 @@ impl From<(&TextBuffer, usize, bool, bool)> for WordSpan {
             match char_at(i) {
                 '\n' => 0,
                 c if big => u8::from(!c.is_whitespace()),
-                c => TextObjectKind::char_class(c),
+                c => CharClass::from(c).0,
             }
         };
         let base = class_at(head);
@@ -363,17 +368,21 @@ mod tests {
 
     impl TextObject {
         fn buf(text: &str) -> TextBuffer {
-            TextBuffer::from_text(PathBuf::from("a.txt"), "Plain Text".into(), text)
+            TextBuffer::from((PathBuf::from("a.txt"), "Plain Text".into(), text))
         }
 
         fn slice(text: &str, head: usize, kind: TextObjectKind, around: bool) -> Option<String> {
             let b = Self::buf(text);
-            let r = Self {
-                kind,
-                around,
-                count: 1,
-            }
-            .resolve(&b, head)?;
+            let r = TextObjectSpan::from((
+                Self {
+                    kind,
+                    around,
+                    count: 1,
+                },
+                &b,
+                head,
+            ))
+            .0?;
             Some(RopeSlice::from((&b.rope, r)).to_string())
         }
     }
@@ -433,12 +442,16 @@ mod tests {
     #[test]
     fn counted_bracket_object_walks_outward() {
         let b = TextObject::buf("a(b(c)d)e");
-        let r = TextObject {
-            kind: TextObjectKind::Paren,
-            around: false,
-            count: 2,
-        }
-        .resolve(&b, 4)
+        let r = TextObjectSpan::from((
+            TextObject {
+                kind: TextObjectKind::Paren,
+                around: false,
+                count: 2,
+            },
+            &b,
+            4,
+        ))
+        .0
         .unwrap();
         let got = RopeSlice::from((&b.rope, r)).to_string();
         assert_eq!(got, "b(c)d");

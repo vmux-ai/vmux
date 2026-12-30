@@ -35,8 +35,8 @@ impl fmt::Display for LspEditError {
     }
 }
 
-impl TextBuffer {
-    pub fn from_text(path: PathBuf, language: String, text: &str) -> Self {
+impl From<(PathBuf, String, &str)> for TextBuffer {
+    fn from((path, language, text): (PathBuf, String, &str)) -> Self {
         Self {
             rope: Rope::from(text),
             path,
@@ -336,7 +336,7 @@ mod tests {
 
     impl TextBuffer {
         fn sample(text: &str) -> Self {
-            Self::from_text(PathBuf::from("a.txt"), "Plain Text".into(), text)
+            Self::from((PathBuf::from("a.txt"), "Plain Text".into(), text))
         }
 
         fn edit(start: (u32, u32), end: (u32, u32), new_text: &str) -> lsp_types::TextEdit {

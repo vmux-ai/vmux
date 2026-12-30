@@ -1,87 +1,104 @@
 use vmux_contract::event::{
-    ConfigFieldEntry, ConfigFieldValue, ConfigObjectCard, ConfigPathSegment, ConfigSection,
+    ConfigFieldEntry, ConfigFieldValue, ConfigFormat, ConfigObjectCard, ConfigPathSegment,
+    ConfigSection, FileConfigEvent,
 };
 
 use super::codec::ConfigNode;
 
-pub(super) struct SectionProjector<'a>(pub(super) &'a ConfigNode);
+pub(super) struct SectionProjector<'a> {
+    pub(super) format: ConfigFormat,
+    pub(super) revision: u64,
+    pub(super) root: &'a ConfigNode,
+}
 
-impl SectionProjector<'_> {
-    pub(super) fn sections(self) -> Vec<ConfigSection> {
-        let ConfigNode::Map(entries) = self.0 else {
-            return Vec::new();
-        };
-        let mut general_fields = Vec::new();
+impl From<SectionProjector<'_>> for FileConfigEvent {
+    fn from(projector: SectionProjector<'_>) -> Self {
         let mut sections = Vec::new();
-        for (key, value) in entries {
-            let path = vec![ConfigPathSegment::Key(key.clone())];
-            match value {
-                ConfigNode::Map(nested) => {
-                    let mut fields = Vec::new();
-                    let _ = FieldCollector::from((&nested[..], &path[..], "", &mut fields));
-                    sections.push(ConfigSection {
-                        id: key.clone(),
-                        title: String::from(HumanKey(key)),
-                        path,
-                        fields,
-                        items: Vec::new(),
-                    });
-                }
-                ConfigNode::Seq(items) if items.iter().any(|n| matches!(n, ConfigNode::Map(_))) => {
-                    let cards = items
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, item)| {
-                            let ConfigNode::Map(map) = item else {
-                                return None;
-                            };
-                            let mut card_path = path.clone();
-                            card_path.push(ConfigPathSegment::Index(index));
-                            let mut fields = Vec::new();
-                            let _ =
-                                FieldCollector::from((&map[..], &card_path[..], "", &mut fields));
-                            let CardSummary(title, subtitle) = CardSummary::from((&map[..], index));
-                            Some(ConfigObjectCard {
-                                index,
-                                title,
-                                subtitle,
-                                path: card_path,
-                                fields,
+        if let ConfigNode::Map(entries) = projector.root {
+            let mut general_fields = Vec::new();
+            for (key, value) in entries {
+                let path = vec![ConfigPathSegment::Key(key.clone())];
+                match value {
+                    ConfigNode::Map(nested) => {
+                        let mut fields = Vec::new();
+                        let _ = FieldCollector::from((&nested[..], &path[..], "", &mut fields));
+                        sections.push(ConfigSection {
+                            id: key.clone(),
+                            title: String::from(HumanKey(key)),
+                            path,
+                            fields,
+                            items: Vec::new(),
+                        });
+                    }
+                    ConfigNode::Seq(items)
+                        if items.iter().any(|n| matches!(n, ConfigNode::Map(_))) =>
+                    {
+                        let cards = items
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, item)| {
+                                let ConfigNode::Map(map) = item else {
+                                    return None;
+                                };
+                                let mut card_path = path.clone();
+                                card_path.push(ConfigPathSegment::Index(index));
+                                let mut fields = Vec::new();
+                                let _ = FieldCollector::from((
+                                    &map[..],
+                                    &card_path[..],
+                                    "",
+                                    &mut fields,
+                                ));
+                                let (mut title, mut subtitle) = (String::new(), String::new());
+                                let _ =
+                                    CardSummary::from((&map[..], index, &mut title, &mut subtitle));
+                                Some(ConfigObjectCard {
+                                    index,
+                                    title,
+                                    subtitle,
+                                    path: card_path,
+                                    fields,
+                                })
                             })
-                        })
-                        .collect();
-                    sections.push(ConfigSection {
-                        id: key.clone(),
-                        title: String::from(HumanKey(key)),
-                        path,
-                        fields: Vec::new(),
-                        items: cards,
-                    });
-                }
-                other => {
-                    if let Ok(field) = ConfigFieldEntry::try_from(ScalarField {
-                        key,
-                        path,
-                        node: other,
-                    }) {
-                        general_fields.push(field);
+                            .collect();
+                        sections.push(ConfigSection {
+                            id: key.clone(),
+                            title: String::from(HumanKey(key)),
+                            path,
+                            fields: Vec::new(),
+                            items: cards,
+                        });
+                    }
+                    other => {
+                        if let Ok(field) = ConfigFieldEntry::try_from(ScalarField {
+                            key,
+                            path,
+                            node: other,
+                        }) {
+                            general_fields.push(field);
+                        }
                     }
                 }
             }
+            if !general_fields.is_empty() {
+                sections.insert(
+                    0,
+                    ConfigSection {
+                        id: "general".to_string(),
+                        title: "General".to_string(),
+                        path: Vec::new(),
+                        fields: general_fields,
+                        items: Vec::new(),
+                    },
+                );
+            }
         }
-        if !general_fields.is_empty() {
-            sections.insert(
-                0,
-                ConfigSection {
-                    id: "general".to_string(),
-                    title: "General".to_string(),
-                    path: Vec::new(),
-                    fields: general_fields,
-                    items: Vec::new(),
-                },
-            );
+        Self {
+            format: projector.format,
+            sections,
+            parse_error: None,
+            revision: projector.revision,
         }
-        sections
     }
 }
 
@@ -185,10 +202,18 @@ impl TryFrom<ScalarField<'_>> for ConfigFieldEntry {
     }
 }
 
-struct CardSummary(String, String);
+#[derive(Clone, Copy)]
+struct CardSummary;
 
-impl From<(&[(String, ConfigNode)], usize)> for CardSummary {
-    fn from((entries, index): (&[(String, ConfigNode)], usize)) -> Self {
+impl From<(&[(String, ConfigNode)], usize, &mut String, &mut String)> for CardSummary {
+    fn from(
+        (entries, index, out_title, out_subtitle): (
+            &[(String, ConfigNode)],
+            usize,
+            &mut String,
+            &mut String,
+        ),
+    ) -> Self {
         let find_str = |candidates: &[&str]| {
             for candidate in candidates {
                 if let Some((_, ConfigNode::Str(s))) = entries.iter().find(|(k, _)| k == candidate)
@@ -203,12 +228,13 @@ impl From<(&[(String, ConfigNode)], usize)> for CardSummary {
             .unwrap_or_else(|| format!("Item {}", index + 1));
         let subtitle =
             find_str(&["url", "slash", "group", "id", "slug", "description"]).unwrap_or_default();
-        let subtitle = if subtitle == title {
+        *out_subtitle = if subtitle == title {
             String::new()
         } else {
             subtitle
         };
-        Self(title, subtitle)
+        *out_title = title;
+        Self
     }
 }
 

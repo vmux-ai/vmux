@@ -179,9 +179,9 @@ impl From<(&Mappings, EditMode, &[KeyInput])> for MatchResult {
     }
 }
 
-impl Mappings {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+impl From<&Mappings> for bool {
+    fn from(mappings: &Mappings) -> Self {
+        !mappings.entries.is_empty()
     }
 }
 

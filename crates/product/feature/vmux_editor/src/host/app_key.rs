@@ -166,10 +166,10 @@ fn open_find(
     if !keys.contains(trigger.event().command) {
         return;
     }
-    commands.trigger(FileFindOpenRequest::new(
-        trigger.event().invocation.caller,
-        true,
-    ));
+    commands.trigger(FileFindOpenRequest {
+        entity: trigger.event().invocation.caller,
+        forward: true,
+    });
 }
 
 fn open_find_in_files(
@@ -248,7 +248,7 @@ fn open_status_picker(
         return;
     }
     let picker = &trigger.event().payload.picker;
-    if !EditorPickerId(&picker.0).is_owned() {
+    if !bool::from(EditorPickerId(&picker.0)) {
         return;
     }
     let locale = locales

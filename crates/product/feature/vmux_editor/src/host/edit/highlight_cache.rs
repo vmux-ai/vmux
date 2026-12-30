@@ -7,7 +7,7 @@ use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
 use vmux_contract::event::{FileLine, FoldGutter, StyledSpan};
 
 use crate::host::highlight::Highlighter;
-use crate::lsp::semantic::SemanticHighlight;
+use crate::lsp::semantic::{SemanticHighlight, SemanticLine};
 use crate::rope::{LineCount, LineSlice, Rope};
 
 #[derive(bevy_ecs::prelude::Component)]
@@ -124,7 +124,12 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
                     line_no: i as u32,
                     fold: FoldGutter::None,
                     indent_levels: 0,
-                    spans: cache.semantic.apply(i as u32, spans, cache.dark),
+                    spans: Vec::from(SemanticLine {
+                        highlight: &cache.semantic,
+                        line: i as u32,
+                        spans,
+                        dark: cache.dark,
+                    }),
                 });
             }
             return Self(out);
@@ -158,7 +163,12 @@ impl From<(&mut HighlightCache, &Rope, usize, usize)> for HighlightedLines {
         let mut out = Vec::with_capacity(end - start);
         for i in start..end {
             let spans = cache.spans.get(i).cloned().unwrap_or_default();
-            let spans = cache.semantic.apply(i as u32, spans, cache.dark);
+            let spans = Vec::from(SemanticLine {
+                highlight: &cache.semantic,
+                line: i as u32,
+                spans,
+                dark: cache.dark,
+            });
             out.push(FileLine {
                 line_no: i as u32,
                 fold: FoldGutter::None,
