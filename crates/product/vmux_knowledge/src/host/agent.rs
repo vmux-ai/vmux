@@ -12,6 +12,8 @@ use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
+use vmux_contract::layout::pane::OpenBesideRequest;
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_markdown::LinkSyntax;
 
 #[vmux_api::agent]
@@ -422,8 +424,8 @@ fn write(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
-    active_pane: vmux_contract::layout::stack::FocusedStack,
-    mut open: MessageWriter<vmux_contract::layout::pane::OpenBesideRequest>,
+    active_pane: FocusedStack,
+    mut open: MessageWriter<OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -442,7 +444,7 @@ fn write(
                 command.content.as_str(),
             )) {
                 Ok(WrittenVaultNote(path)) => {
-                    open.write(vmux_contract::layout::pane::OpenBesideRequest {
+                    open.write(OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -463,8 +465,8 @@ fn patch(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
     agents: Query<(&ProcessId, &ChildOf)>,
     child_of: Query<&ChildOf>,
-    active_pane: vmux_contract::layout::stack::FocusedStack,
-    mut open: MessageWriter<vmux_contract::layout::pane::OpenBesideRequest>,
+    active_pane: FocusedStack,
+    mut open: MessageWriter<OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
     for request in requests.read() {
@@ -487,7 +489,7 @@ fn patch(
         )) {
             Ok(PatchedVaultNote(path)) => {
                 if let Some(pane) = target_pane {
-                    open.write(vmux_contract::layout::pane::OpenBesideRequest {
+                    open.write(OpenBesideRequest {
                         pane,
                         direction: None,
                         url: vmux_path::FileUrl::from_path(&path, None, None, None),
@@ -521,7 +523,7 @@ mod tests {
         RawSnapshot,
     };
     use vmux_api::protocol::AgentRequestId;
-    use vmux_contract::agent::{AgentReply, CommandOrigin};
+    use vmux_contract::agent::{AgentReply, AgentRequestDispatchPlugin, CommandOrigin};
     use vmux_test::{Driver, TempDir};
 
     #[test]
@@ -530,11 +532,11 @@ mod tests {
         let root = temp.path().to_path_buf();
         let mut app = App::new();
         app.add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             KnowledgeGraphPlugin,
             KnowledgeAgentPlugin,
         ))
-        .add_message::<vmux_contract::layout::pane::OpenBesideRequest>();
+        .add_message::<OpenBesideRequest>();
         let owner = app
             .world_mut()
             .spawn((KnowledgeIndex::default(), LiveKnowledge))

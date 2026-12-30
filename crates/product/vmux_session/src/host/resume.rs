@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::mem;
 use std::path::Path;
 
@@ -8,18 +9,21 @@ use vmux_api::chat::{
     ResumeListRequest, ResumeSession,
 };
 use vmux_api::command_bar::CommandBarUiState;
+use vmux_api::session::Message as SessionMessage;
 use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{CivilDate, CivilDateTime, EpochMillis, Local};
 use vmux_ecs::{Cwd, Description, LastActivatedAt, PageOpenRequest, PageOpenTarget, UiStateWrite};
 use vmux_git::RepoInfoCache;
+use vmux_git::worktree::RepoInfo;
 use vmux_session::{
     AgentFamily, AgentId, ProviderSessionTombstones, Route, Session, SessionDuplicate, SessionId,
     Transcripts,
 };
 #[cfg(test)]
 use vmux_session::{ProviderKind, ProviderSessionId};
+use vmux_ui::i18n::translate;
 
 use crate::event::ChatResumeQueryRequest;
 use crate::host::session::{ChatResumeProjection, SessionView};
@@ -110,14 +114,14 @@ fn collect_native(
             .into_owned();
         let project = info
             .as_ref()
-            .map(vmux_git::worktree::RepoInfo::main_worktree_name)
+            .map(RepoInfo::main_worktree_name)
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| subtitle.clone());
         let branch = info.map_or_else(String::new, |i| i.branch);
         let agent_name = agent
             .map(|a| AgentFamily::of(&a.0).name(profile.map_or(a.0.as_str(), |p| p.name.as_str())))
             .filter(|agent| !agent.is_empty())
-            .unwrap_or_else(|| vmux_ui::i18n::translate("sessions-title"));
+            .unwrap_or_else(|| translate("sessions-title"));
         let cwd_str = cwd.0.to_string_lossy().into_owned();
         if !query_lower.is_empty()
             && ![
@@ -315,7 +319,7 @@ fn apply_stages(
     }
     event
         .sessions
-        .sort_by_key(|(activated, _)| std::cmp::Reverse(*activated));
+        .sort_by_key(|(activated, _)| Reverse(*activated));
     let total = event.sessions.len() as u32;
     let page_sessions: Vec<_> = event
         .sessions
@@ -377,7 +381,7 @@ fn prompt_history(
     let mut prompts = Vec::new();
     for (_, session) in matching {
         for message in transcripts.get(session).messages {
-            let vmux_api::session::Message::User { text, .. } = message else {
+            let SessionMessage::User { text, .. } = message else {
                 continue;
             };
             if !text.trim().is_empty() {
@@ -463,9 +467,12 @@ fn query(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
     use crate::event::ChatResumeState;
     use vmux_api::command_bar::CommandBarUiStatePatch;
+    use vmux_api::session::{EventId, MemberId};
     use vmux_ecs::time::TimePlugin;
 
     #[derive(Resource, Default)]
@@ -532,13 +539,13 @@ mod tests {
         app.world_mut().spawn((
             vmux_session::ConversationEvent,
             vmux_session::EventIdentity {
-                event_id: vmux_api::session::EventId::new("event-1"),
-                actor_id: vmux_api::session::MemberId::local(&session_id),
+                event_id: EventId::new("event-1"),
+                actor_id: MemberId::local(&session_id),
                 client_op_id: None,
                 sequence: 1,
                 reply_to: None,
             },
-            vmux_session::MessageContent(vmux_api::session::Message::user("First prompt")),
+            vmux_session::MessageContent(SessionMessage::user("First prompt")),
             vmux_ecs::CreatedAt(3),
             ChildOf(session),
         ));
@@ -709,7 +716,7 @@ mod tests {
             ));
         }
         let webview = app.world_mut().spawn_empty().id();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut offset = 0u32;
         let mut request_id = 1u64;
         loop {

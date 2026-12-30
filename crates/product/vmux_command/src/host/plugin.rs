@@ -230,11 +230,13 @@ fn log(
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use bevy_ecs::message::Messages;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_test::{Driver, JobWake as TestJobWake};
 
     use super::*;
@@ -273,14 +275,14 @@ mod tests {
             total_wakes += 1 + wakes.try_iter().count();
             app.update();
         }
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         total_wakes += wakes.try_iter().count();
         assert!(
             total_wakes < 20,
             "settlement requested {total_wakes} unpaced updates"
         );
         Driver(&mut app).update_n(10);
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         assert!(wakes.try_recv().is_err());
     }
 
@@ -324,7 +326,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 vmux_ecs::UiIpcPlugin,
-                vmux_contract::agent::AgentRequestDispatchPlugin,
+                AgentRequestDispatchPlugin,
                 vmux_manifest::RegistryPlugin,
                 CommandPlugin::default(),
             ));

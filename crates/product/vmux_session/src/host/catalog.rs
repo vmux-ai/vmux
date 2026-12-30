@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::env;
+use std::path::{self, Path, PathBuf};
 use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
@@ -12,6 +13,7 @@ use vmux_ecs::{
 };
 use vmux_git::RepoInfoCache;
 use vmux_session::{CatalogSnapshot, CreateRequest, Created, Route, SessionId};
+use vmux_ui::i18n::translate;
 use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin, NativeDialogSet};
 
 use actions::ActionsPlugin;
@@ -133,7 +135,7 @@ impl From<DirectoryPicker<'_>> for PathBuf {
         if let Some(projects) = picker.projects.filter(|path| path.is_dir()) {
             return projects.to_path_buf();
         }
-        std::env::current_dir()
+        env::current_dir()
             .ok()
             .filter(|path| path.is_dir())
             .or_else(|| {
@@ -200,7 +202,7 @@ impl From<ProjectUrl<'_>> for String {
         };
         segments.pop_if_empty();
         for component in relative.components() {
-            let std::path::Component::Normal(component) = component else {
+            let path::Component::Normal(component) = component else {
                 return String::new();
             };
             let Some(component) = component.to_str() else {
@@ -267,7 +269,7 @@ fn choose_directory(
         OperationTarget::new(webview),
         PendingDirectoryPicker { webview },
         FolderPickSpec::default()
-            .titled(vmux_ui::i18n::translate("sessions-directory-choose"))
+            .titled(translate("sessions-directory-choose"))
             .in_directory(initial),
     ));
 }

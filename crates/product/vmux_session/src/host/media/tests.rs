@@ -1,14 +1,23 @@
+use std::env;
+use std::fs;
+use std::io::Cursor;
+
 use super::*;
 use attachments::{ApplyHydratedAttachments, ApplySelectedAttachments};
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use hydration::{HydratedTranscript, HydrationPaths};
+use vmux_ecs::time::TimePlugin;
+
+use crate::event::QueuedPromptSnapshot;
+use crate::host::prompt::ChatPromptFocusRevision;
 
 #[test]
 fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
@@ -20,7 +29,7 @@ fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
             SessionView,
             crate::host::ChatTranscriptProjection::default(),
             crate::host::ChatSnapshotProjection::default(),
-            crate::host::prompt::ChatPromptFocusRevision::default(),
+            ChatPromptFocusRevision::default(),
         ))
         .id();
     app.world_mut()
@@ -103,7 +112,7 @@ fn media_projection_rejects_stale_results() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
@@ -203,12 +212,11 @@ fn media_projection_rejects_stale_results() {
 
 #[test]
 fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
-    let root =
-        std::env::temp_dir().join(format!("vmux-composer-file-query-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::create_dir_all(root.join("docs")).unwrap();
-    std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-    std::fs::write(root.join("docs/readme.md"), "docs").unwrap();
+    let root = env::temp_dir().join(format!("vmux-composer-file-query-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
+    fs::write(root.join("docs/readme.md"), "docs").unwrap();
 
     let all = ChatMediaEntries::from(ComposerFileQuery {
         request_id: 1,
@@ -226,7 +234,7 @@ fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
     assert_eq!(matched.entries[0].name, "main.rs");
     assert_eq!(matched.entries[0].parent, "src");
     assert_eq!(matched.entries[0].display_path(), "src/main.rs");
-    std::fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -234,7 +242,7 @@ fn closing_the_file_selector_clears_its_projection() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
@@ -272,7 +280,7 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
@@ -291,7 +299,7 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
             SessionView,
             crate::host::ChatTranscriptProjection::default(),
             crate::host::ChatSnapshotProjection::default(),
-            crate::host::prompt::ChatPromptFocusRevision::default(),
+            ChatPromptFocusRevision::default(),
         ))
         .id();
     app.world_mut()
@@ -311,7 +319,7 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
         .unwrap()
         .0
         .queued
-        .push(vmux_session::event::QueuedPromptSnapshot {
+        .push(QueuedPromptSnapshot {
             id: 1,
             text: String::new(),
             attachments: vec![image.clone()],
@@ -383,7 +391,7 @@ fn attachment_projection_removes_selected_paths() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
         ChatMediaPlugin,
@@ -394,7 +402,7 @@ fn attachment_projection_removes_selected_paths() {
             SessionView,
             crate::host::ChatTranscriptProjection::default(),
             crate::host::ChatSnapshotProjection::default(),
-            crate::host::prompt::ChatPromptFocusRevision::default(),
+            ChatPromptFocusRevision::default(),
         ))
         .id();
     app.world_mut().trigger(ApplySelectedAttachments {
@@ -432,12 +440,12 @@ fn attachment_projection_removes_selected_paths() {
 
 #[test]
 fn media_query_paths_decode_percent_escapes() {
-    let root = std::env::temp_dir().join(format!(
+    let root = env::temp_dir().join(format!(
         "vmux-composer-percent-query-{}",
         uuid::Uuid::new_v4()
     ));
-    std::fs::create_dir_all(root.join("Pictures")).unwrap();
-    std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
+    fs::create_dir_all(root.join("Pictures")).unwrap();
+    fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
 
     let matched = ChatMediaEntries::from(ComposerFileQuery {
         request_id: 1,
@@ -447,24 +455,21 @@ fn media_query_paths_decode_percent_escapes() {
     assert_eq!(matched.entries.len(), 1);
     assert_eq!(matched.entries[0].name, "My Image%.png");
     assert_eq!(matched.entries[0].parent, "Pictures");
-    std::fs::remove_dir_all(root).unwrap();
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn media_thumbnail_is_small_png_data_url() {
-    let path =
-        std::env::temp_dir().join(format!("vmux-media-thumbnail-{}.png", uuid::Uuid::new_v4()));
+    let path = env::temp_dir().join(format!("vmux-media-thumbnail-{}.png", uuid::Uuid::new_v4()));
     let image = image::RgbaImage::from_pixel(2048, 1024, image::Rgba([20, 40, 60, 255]));
     image.save(&path).unwrap();
-    let source_size = std::fs::metadata(&path).unwrap().len();
+    let source_size = fs::metadata(&path).unwrap().len();
 
     let data_url = AttachmentMedia(&path).thumbnail_data_url(source_size);
 
-    std::fs::remove_file(path).unwrap();
+    fs::remove_file(path).unwrap();
     let encoded = data_url.strip_prefix("data:image/png;base64,").unwrap();
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .unwrap();
+    let bytes = STANDARD.decode(encoded).unwrap();
     let thumbnail = image::load_from_memory(&bytes).unwrap();
     assert_eq!(
         thumbnail.width().max(thumbnail.height()),
@@ -480,7 +485,7 @@ fn clipboard_tiff_is_converted_to_png() {
         3,
         image::Rgba([20, 40, 60, 255]),
     ));
-    let mut tiff = std::io::Cursor::new(Vec::new());
+    let mut tiff = Cursor::new(Vec::new());
     image.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
 
     let png = Vec::try_from(ClipboardTiff(&tiff.into_inner())).unwrap();

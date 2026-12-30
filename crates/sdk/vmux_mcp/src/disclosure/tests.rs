@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
@@ -9,6 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_state::app::{AppExtStates, StatesPlugin};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::runtime::{Builder, Runtime};
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ProcessId};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
@@ -135,12 +138,12 @@ fn intercept_tool_command(
 
 struct McpHarness {
     app: App,
-    _runtime: tokio::runtime::Runtime,
+    _runtime: Runtime,
 }
 
 impl McpHarness {
     fn new(mode: ToolDisclosureMode, config: McpConfig) -> Self {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
             .build()
@@ -201,7 +204,7 @@ impl McpHarness {
             if let Some(response) = responses.into_iter().next() {
                 return response;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         panic!("timed out waiting for MCP output");
     }
@@ -219,7 +222,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
         .unwrap();
     let mut manifests = Vec::new();
     for group in ["product", "sdk", "product/app"] {
-        let mut entries = std::fs::read_dir(crates_dir.join(group))
+        let mut entries = fs::read_dir(crates_dir.join(group))
             .unwrap()
             .flatten()
             .map(|entry| entry.path().join("src/vmux.ron"))
@@ -227,7 +230,7 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
             .collect::<Vec<_>>();
         entries.sort();
         for path in entries {
-            let manifest = FeatureManifest::parse(&std::fs::read_to_string(&path).unwrap());
+            let manifest = FeatureManifest::parse(&fs::read_to_string(&path).unwrap());
             if !manifest.tools.is_empty() {
                 manifests.push(manifest);
             }
@@ -602,7 +605,7 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{port}/mcp");
-    let server_thread = std::thread::spawn(move || {
+    let server_thread = thread::spawn(move || {
         for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
             let mut buf = [0u8; 8192];
@@ -663,7 +666,7 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
 
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
+    fs::create_dir_all(&config_dir).unwrap();
     let mut cfg = crate::ConfigFile::default();
     cfg.servers.insert(
         "notion".into(),
@@ -678,7 +681,7 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
             disclosure: crate::Disclosure::Compact,
         }),
     );
-    std::fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
+    fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
 
     let gateway = crate::GatewayHandle::from(crate::Gateway::from((
         "test",

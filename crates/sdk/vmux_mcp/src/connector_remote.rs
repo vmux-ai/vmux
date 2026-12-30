@@ -457,13 +457,14 @@ mod tests {
     use std::io::Write;
     use std::net::TcpListener;
     use std::sync::mpsc;
+    use std::thread;
 
     #[test]
     fn remote_returns_the_matching_sse_result_without_waiting_for_the_stream_to_close() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/mcp", listener.local_addr().unwrap());
         let (release, wait) = mpsc::channel();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(2)))

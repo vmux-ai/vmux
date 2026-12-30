@@ -1,4 +1,5 @@
 use std::env;
+use std::mem;
 use std::path::PathBuf;
 
 use crate::state::ImportRequest;
@@ -245,7 +246,7 @@ fn commit(
             {
                 formulae += 1;
             }
-            *manifest = std::mem::take(&mut *manifest).with_package("homebrew-formula", name, true);
+            *manifest = mem::take(&mut *manifest).with_package("homebrew-formula", name, true);
         }
         let mut casks = 0;
         for name in &document.casks {
@@ -256,7 +257,7 @@ fn commit(
             {
                 casks += 1;
             }
-            *manifest = std::mem::take(&mut *manifest).with_package("homebrew-cask", name, true);
+            *manifest = mem::take(&mut *manifest).with_package("homebrew-cask", name, true);
         }
         commands.entity(entity).insert((
             BrewPlan { formulae, casks },

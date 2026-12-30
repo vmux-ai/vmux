@@ -1,4 +1,6 @@
+use std::ffi::OsStr;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::Value;
 use vmux_api::lsp::{DiagSeverity, FileDiagnostic};
@@ -154,14 +156,9 @@ impl From<ShellcheckOutput<'_>> for Vec<FileDiagnostic> {
 
 impl LinterSpec {
     const MAX_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
-    const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+    const TIMEOUT: Duration = Duration::from_secs(15);
 
-    pub fn run(
-        &self,
-        path: &Path,
-        program: &Path,
-        path_env: &std::ffi::OsStr,
-    ) -> Vec<FileDiagnostic> {
+    pub fn run(&self, path: &Path, program: &Path, path_env: &OsStr) -> Vec<FileDiagnostic> {
         let mut command = LinterCommand::from(program).0;
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         command
@@ -202,6 +199,8 @@ impl LinterSpec {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::fs::{self, Permissions};
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
@@ -254,20 +253,20 @@ mod tests {
         let tmp = vmux_test::TempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
         let store = crate::store::PackageStore::from(tmp.path());
         let bin_dir = crate::store::PackageLayout::from(&store).bin_dir;
-        std::fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
         let helper = bin_dir.join("vmux-fake-ruff-helper");
-        std::fs::write(
+        fs::write(
             &helper,
             "#!/bin/sh\nprintf '[{\"code\":\"F401\",\"message\":\"unused\",\"location\":{\"row\":1,\"column\":2},\"end_location\":{\"row\":1,\"column\":5}}]'\n",
         )
         .unwrap();
-        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&helper, Permissions::from_mode(0o755)).unwrap();
         let binary = bin_dir.join("vmux-fake-ruff");
-        std::fs::write(&binary, "#!/bin/sh\nexec vmux-fake-ruff-helper \"$@\"\n").unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&binary, "#!/bin/sh\nexec vmux-fake-ruff-helper \"$@\"\n").unwrap();
+        fs::set_permissions(&binary, Permissions::from_mode(0o755)).unwrap();
 
         let target = tmp.path().join("sample.py");
-        std::fs::write(&target, "import os\n").unwrap();
+        fs::write(&target, "import os\n").unwrap();
         let spec: LinterSpec = serde_json::from_value(serde_json::json!({
             "extensions": ["py"],
             "command": "vmux-fake-ruff",

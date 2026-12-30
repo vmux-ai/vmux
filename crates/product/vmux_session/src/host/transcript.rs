@@ -1,6 +1,12 @@
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::prelude::*;
+use vmux_api::command_bar::OpenRequest;
+use vmux_api::json::JsonValue;
+use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_api::session::{EventId, Message as SessionMessage};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 
 use super::group::ChatMessages;
@@ -16,7 +22,6 @@ use crate::host::ChatTranscriptProjection;
 use crate::host::{
     ChatSynced, HandoffEvent, ImportedConversation, PendingAgentChoice, SessionView, TranscriptTail,
 };
-use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_contract::team::Profile;
 #[cfg(test)]
 use vmux_ecs::EntityTarget;
@@ -76,12 +81,7 @@ impl Plugin for TranscriptPlugin {
             )
             .add_systems(
                 Update,
-                (
-                    track_turn_duration,
-                    reset_navigated,
-                    attach,
-                    bevy_ecs::schedule::ApplyDeferred,
-                )
+                (track_turn_duration, reset_navigated, attach, ApplyDeferred)
                     .chain()
                     .in_set(PreparePushSet)
                     .in_set(PushSet),
@@ -107,21 +107,21 @@ pub(super) struct StreamFlush;
 #[derive(Component, Default)]
 pub(super) struct PushState {
     pub(super) context: [bool; 7],
-    pub(super) last: Option<std::time::Instant>,
+    pub(super) last: Option<Instant>,
     pub(super) pending: bool,
     pub(super) transcript_dirty: bool,
     pub(super) loading_dirty: bool,
 }
 
 impl PushState {
-    pub(super) const STREAM_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+    pub(super) const STREAM_INTERVAL: Duration = Duration::from_millis(50);
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct PushSchedule {
     pub(super) streaming: bool,
     pub(super) urgent: bool,
-    pub(super) elapsed: Option<std::time::Duration>,
+    pub(super) elapsed: Option<Duration>,
 }
 
 impl From<PushSchedule> for bool {
@@ -201,7 +201,7 @@ fn open_file(
     };
     commands.trigger(UiEvent {
         page: event.page,
-        payload: vmux_api::command_bar::OpenRequest {
+        payload: OpenRequest {
             value: request.url.clone(),
             open: Some(target),
         },
@@ -243,7 +243,7 @@ fn track_turn_duration(
 
 pub(super) struct ChatProjectionInput<'a> {
     pub(super) agent_id: &'a AgentId,
-    pub(super) messages: &'a [vmux_api::session::Message],
+    pub(super) messages: &'a [SessionMessage],
     pub(super) message_times: &'a [u64],
     pub(super) state: &'a RunState,
     pub(super) run_approval: Option<&'a crate::RunApproval>,
@@ -255,13 +255,13 @@ pub(super) struct ChatProjectionInput<'a> {
     pub(super) queue: &'a PromptQueue,
     pub(super) queued: Vec<QueuedPromptSnapshot>,
     pub(super) imported: Option<&'a ImportedConversation>,
-    pub(super) imported_messages: &'a [vmux_api::session::Message],
+    pub(super) imported_messages: &'a [SessionMessage],
     pub(super) conversation_title: Option<&'a AgentConversationTitle>,
     pub(super) fallback_title: &'a str,
     pub(super) transcript_loading: bool,
     pub(super) choice: Option<&'a PendingAgentChoice>,
     pub(super) viewport: Option<&'a ChatViewport>,
-    pub(super) event_ids: &'a [vmux_api::session::EventId],
+    pub(super) event_ids: &'a [EventId],
 }
 
 impl From<ChatProjectionInput<'_>> for ChatProjection {
@@ -317,7 +317,7 @@ impl From<ChatProjectionInput<'_>> for ChatProjection {
                 (RunState::AwaitingApproval, Some(p)) => Some(PendingApproval::new(
                     p.call_id.clone(),
                     p.name.clone(),
-                    &vmux_api::json::JsonValue::from(p.args.clone()),
+                    &JsonValue::from(p.args.clone()),
                 )),
                 _ => None,
             },

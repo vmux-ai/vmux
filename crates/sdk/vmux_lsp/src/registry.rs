@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 #[cfg(feature = "runtime")]
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -59,19 +60,9 @@ fn load<F: Send + Sync + 'static>(
 
 pub struct ResolvedServer(pub Option<ServerSpec>);
 
-impl
-    From<(
-        &Registry,
-        &str,
-        &std::collections::BTreeMap<String, ServerSpec>,
-    )> for ResolvedServer
-{
+impl From<(&Registry, &str, &BTreeMap<String, ServerSpec>)> for ResolvedServer {
     fn from(
-        (registry, extension, overrides): (
-            &Registry,
-            &str,
-            &std::collections::BTreeMap<String, ServerSpec>,
-        ),
+        (registry, extension, overrides): (&Registry, &str, &BTreeMap<String, ServerSpec>),
     ) -> Self {
         Self(overrides.get(extension).cloned().or_else(|| {
             registry
@@ -189,6 +180,8 @@ pub struct LinterSpec {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     impl Registry {
@@ -354,9 +347,9 @@ mod tests {
     fn workspace_root_finds_marker_ancestor() {
         let tmp = vmux_test::TempDir::new("vmux-lsp-registry").unwrap();
         let root = tmp.path();
-        std::fs::write(root.join("Cargo.toml"), "").unwrap();
+        fs::write(root.join("Cargo.toml"), "").unwrap();
         let nested = root.join("crates").join("a").join("src");
-        std::fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&nested).unwrap();
         let found = ServerSpec {
             extensions: Vec::new(),
             command: String::new(),
@@ -373,7 +366,7 @@ mod tests {
     fn workspace_root_falls_back_to_start() {
         let tmp = vmux_test::TempDir::new("vmux-lsp-registry").unwrap();
         let start = tmp.path().join("no").join("markers");
-        std::fs::create_dir_all(&start).unwrap();
+        fs::create_dir_all(&start).unwrap();
         assert_eq!(
             ServerSpec {
                 extensions: Vec::new(),
@@ -409,7 +402,7 @@ mod tests {
     #[test]
     fn override_takes_precedence_over_builtin() {
         let registry = Registry::sample();
-        let mut ov = std::collections::BTreeMap::new();
+        let mut ov = BTreeMap::new();
         ov.insert(
             "rs".to_string(),
             ServerSpec {

@@ -1,7 +1,10 @@
+use std::env;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     JobSet, JobWake, Lane, WorkerRuntime, WorkerTaskPlugin, WorkerTaskRunning, WorkerTaskSpawned,
@@ -22,7 +25,7 @@ struct ProcessSessionEnv;
 impl From<ProcessSessionEnv> for SessionEnvConfig {
     fn from(_: ProcessSessionEnv) -> Self {
         Self {
-            xdg_cache_home: std::env::var_os("XDG_CACHE_HOME")
+            xdg_cache_home: env::var_os("XDG_CACHE_HOME")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from),
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
@@ -380,7 +383,7 @@ fn submit_clipboard_image(
             .xdg_cache_home
             .clone()
             .or_else(|| env_config.home_dir.as_ref().map(|home| home.join(".cache")))
-            .unwrap_or_else(std::env::temp_dir);
+            .unwrap_or_else(env::temp_dir);
         if WorkerTaskSpawned::from((
             &*runtime,
             wake.as_deref(),
@@ -389,11 +392,11 @@ fn submit_clipboard_image(
             Lane::Short,
             move |_| {
                 let path = (|| -> Option<PathBuf> {
-                    if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
+                    if let Some(path) = Clipboard::image_file_path() {
                         return Some(PathBuf::from(path));
                     }
-                    let png = vmux_ecs::clipboard::Clipboard::read_image_png().or_else(|| {
-                        vmux_ecs::clipboard::Clipboard::read_image_tiff()
+                    let png = Clipboard::read_image_png().or_else(|| {
+                        Clipboard::read_image_tiff()
                             .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
                     })?;
                     let directory = base.join("vmux/prompt-attachments");
@@ -431,7 +434,7 @@ impl TryFrom<ClipboardTiff<'_>> for Vec<u8> {
     fn try_from(bytes: ClipboardTiff<'_>) -> Result<Self, Self::Error> {
         let image = image::load_from_memory_with_format(bytes.0, image::ImageFormat::Tiff)
             .map_err(|_| ())?;
-        let mut output = std::io::Cursor::new(Vec::new());
+        let mut output = Cursor::new(Vec::new());
         image
             .write_to(&mut output, image::ImageFormat::Png)
             .map_err(|_| ())?;

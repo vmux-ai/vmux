@@ -7,6 +7,7 @@ use vmux_api::control::{
 };
 use vmux_contract::service::Protocols;
 use vmux_ecs::{OperationBundle, Revision};
+use vmux_flag::flag;
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 use vmux_transport::service::ServiceProtocolHandle;
@@ -150,13 +151,13 @@ impl TryFrom<(&CredentialOffer, u64)> for ValidatedOffer {
 
 fn sync_binding(
     mut sources: Populated<&mut ActiveBinding, With<ControlSource>>,
-    scopes: Query<&vmux_flag::flag::Context, With<InstallationScope>>,
+    scopes: Query<&flag::Context, With<InstallationScope>>,
     providers: Query<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
 ) {
     let scope = match scopes.single() {
         Err(_) => Err(CredentialOutcome::Unavailable),
         Ok(ctx) => {
-            if vmux_flag::flag::ValidContext::try_from(ctx).is_err() {
+            if flag::ValidContext::try_from(ctx).is_err() {
                 Err(CredentialOutcome::Invalid)
             } else {
                 Uuid::parse_str(&ctx.subject.key).map_err(|_| CredentialOutcome::Invalid)

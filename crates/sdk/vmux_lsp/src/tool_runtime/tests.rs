@@ -1,22 +1,29 @@
+use std::collections::BTreeMap;
+use std::fs::{self, Permissions};
+use std::mem;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
+use vmux_os::installer::activation_io::BackupOutcome;
+use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
+use vmux_tool::io::Execute;
+use vmux_tool::observation::PackageProvider;
+use vmux_tool::state::{
+    AdoptRequest, ForgetRequest, InstallRequest, Provider, UninstallRequest, UpdateRequest,
+};
+use vmux_tool::{OperationSpec, OperationSucceeded};
+
 use super::super::install_runtime as package;
 use super::super::store::Receipt;
 use super::*;
-use crate::package_path::PackageName;
+use crate::package_path::{PackageName, PackagePath};
 use crate::store::{ManagedBinPath, PackageDir, PackageLayout, PackageStore, ReceiptWritten};
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
-use std::time::{Duration, Instant};
-use vmux_ecs::OperationState;
-use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
-use vmux_tool::io::Execute;
-use vmux_tool::state::Provider;
-use vmux_tool::state::{
-    AdoptRequest, ForgetRequest, InstallRequest, UninstallRequest, UpdateRequest,
-};
-use vmux_tool::{OperationSpec, OperationSucceeded};
 
 #[derive(Resource)]
 struct NpmEndpoint(PathBuf);
@@ -108,7 +115,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
 "##,
             )
             .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
@@ -164,15 +171,12 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             directory.path().join("home"),
         );
         let mut manifest = vmux_tool::ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package("other", "preserved", true);
+        manifest = mem::take(&mut manifest).with_package("other", "preserved", true);
         store.paths.write_manifest(&manifest).unwrap();
         let source = app.world_mut().spawn(store.clone()).id();
         let provider = app
             .world_mut()
-            .spawn((
-                ProviderId(Provider::new("lsp")),
-                vmux_tool::observation::PackageProvider,
-            ))
+            .spawn((ProviderId(Provider::new("lsp")), PackageProvider))
             .id();
         Self {
             app,
@@ -206,13 +210,13 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 Instant::now() < deadline,
                 "LSP native preparation did not reach configuration"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         self.app.world().get::<Configuration>(operation).unwrap().0
     }
 
     fn finish(&mut self, operation: Entity) {
-        let pending = std::mem::take(&mut self.app.world_mut().resource_mut::<Delivery>().0);
+        let pending = mem::take(&mut self.app.world_mut().resource_mut::<Delivery>().0);
         for (entity, store) in pending {
             if let Ok(mut request) = self.app.world_mut().get_entity_mut(entity) {
                 request.insert(ToolStoreTarget::new(store));
@@ -235,7 +239,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
                 Instant::now() < deadline,
                 "LSP tool configuration did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -244,7 +248,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
 fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
     for update in [false, true] {
         let mut fixture = Fixture::new();
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let operation = if update {
             fixture.request(UpdateRequest {
                 provider: Provider::new("lsp"),
@@ -258,7 +262,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
         };
         let configuration = fixture.configured(operation);
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before
         );
         assert!(
@@ -300,7 +304,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
             ManagedBinPath::from((&fixture.packages, &PackageName::try_from("server").unwrap()))
                 .0
                 .unwrap();
-        let output = std::process::Command::new(binary).output().unwrap();
+        let output = Command::new(binary).output().unwrap();
         assert!(output.status.success());
         assert_eq!(output.stdout, b"language-ready");
     }
@@ -310,7 +314,7 @@ fn install_and_update_succeed_only_after_the_managed_manifest_commits() {
 fn canceled_or_replaced_configuration_preserves_committed_declarations() {
     for interruption in ["cancel", "profile", "catalog", "provider", "requester"] {
         let mut fixture = Fixture::new();
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let operation = fixture.request(InstallRequest {
             provider: Provider::new("lsp"),
             id: "server".into(),
@@ -354,7 +358,7 @@ fn canceled_or_replaced_configuration_preserves_committed_declarations() {
         fixture.app.update();
         fixture.finish(operation);
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before,
             "{interruption}"
         );
@@ -384,8 +388,8 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
     let name = PackageName::try_from("server").unwrap();
     let package_dir = PackageDir::from((&fixture.packages, &name)).0;
     let bin_dir = PackageLayout::from(&fixture.packages).bin_dir;
-    std::fs::create_dir_all(&package_dir).unwrap();
-    std::fs::write(package_dir.join("server"), b"installed package").unwrap();
+    fs::create_dir_all(&package_dir).unwrap();
+    fs::write(package_dir.join("server"), b"installed package").unwrap();
     ReceiptWritten::try_from((
         &fixture.packages,
         &name,
@@ -393,18 +397,15 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
             name: name.clone(),
             version: Some("1".into()),
             source_id: "fixture".into(),
-            bin: std::collections::BTreeMap::from([(
-                name.clone(),
-                super::super::package_path::PackagePath::try_from("server").unwrap(),
-            )]),
+            bin: BTreeMap::from([(name.clone(), PackagePath::try_from("server").unwrap())]),
         },
     ))
     .unwrap();
-    std::fs::create_dir_all(&bin_dir).unwrap();
-    std::fs::write(bin_dir.join("server"), b"foreign replacement").unwrap();
+    fs::create_dir_all(&bin_dir).unwrap();
+    fs::write(bin_dir.join("server"), b"foreign replacement").unwrap();
     let mut manifest =
         vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
-    manifest = std::mem::take(&mut manifest).with_package("lsp", "server", true);
+    manifest = mem::take(&mut manifest).with_package("lsp", "server", true);
     fixture.store.paths.write_manifest(&manifest).unwrap();
     let operation = fixture.request(UninstallRequest {
         provider: Provider::new("lsp"),
@@ -421,7 +422,7 @@ fn uninstall_preserves_replaced_bin_entries_and_commits_forget_after_native_remo
     );
     assert!(!package_dir.exists());
     assert_eq!(
-        std::fs::read(bin_dir.join("server")).unwrap(),
+        fs::read(bin_dir.join("server")).unwrap(),
         b"foreign replacement"
     );
     let saved = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
@@ -499,16 +500,15 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
 struct Invalidation(Entity);
 
 fn invalidate_after_backup(
-    trigger: On<Add<vmux_os::installer::activation_io::BackupOutcome>>,
-    receipts: Query<&vmux_os::installer::activation_io::BackupOutcome>,
+    trigger: On<Add<BackupOutcome>>,
+    receipts: Query<&BackupOutcome>,
     mut catalogs: Query<&mut Catalog>,
     invalidation: Option<Res<Invalidation>>,
 ) {
     let Some(invalidation) = invalidation else {
         return;
     };
-    if let Ok(vmux_os::installer::activation_io::BackupOutcome(Ok(backup))) =
-        receipts.get(trigger.event_target())
+    if let Ok(BackupOutcome(Ok(backup))) = receipts.get(trigger.event_target())
         && backup.0
     {
         catalogs.get_mut(invalidation.0).unwrap().revision += 1;
@@ -521,9 +521,9 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
     fixture.app.insert_resource(Invalidation(fixture.catalog));
     let previous =
         PackageDir::from((&fixture.packages, &PackageName::try_from("server").unwrap())).0;
-    std::fs::create_dir_all(&previous).unwrap();
-    std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    fs::create_dir_all(&previous).unwrap();
+    fs::write(previous.join("sentinel"), b"previous package").unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
     let operation = fixture.request(InstallRequest {
         provider: Provider::new("lsp"),
         id: "server".into(),
@@ -538,15 +538,15 @@ fn a_replaced_catalog_after_backup_restores_the_previous_package_before_commit()
             Instant::now() < deadline,
             "catalog invalidation did not cancel installation"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     fixture.finish(operation);
     assert_eq!(
-        std::fs::read(previous.join("sentinel")).unwrap(),
+        fs::read(previous.join("sentinel")).unwrap(),
         b"previous package"
     );
     assert_eq!(
-        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(

@@ -2,6 +2,7 @@ use super::Preparing;
 use crate::store::Receipt;
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 
 use bevy_app::prelude::*;
@@ -173,7 +174,7 @@ fn toolchain(
                 program,
                 arguments,
                 environment,
-                timeout: std::time::Duration::from_secs(1200),
+                timeout: Duration::from_secs(1200),
             },
         ));
     }

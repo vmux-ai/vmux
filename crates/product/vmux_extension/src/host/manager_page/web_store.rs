@@ -37,7 +37,7 @@ impl Plugin for WebStorePlugin {
             PostUpdate,
             (
                 inject_on_navigation,
-                bevy_ecs::schedule::ApplyDeferred,
+                ApplyDeferred,
                 inject_on_load,
                 emit_install_result,
             )

@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
@@ -328,18 +330,18 @@ fn admit(
     if writing {
         return;
     }
-    let proposed =
-        match std::mem::replace(&mut event.result, Err("extension proposal consumed".into())) {
-            Ok(proposed) => proposed,
-            Err(error) => {
-                commands.trigger(OperationCompleted {
-                    entity: operation,
-                    result: Err(error),
-                });
-                commands.entity(operation).remove::<(Pending, Queued)>();
-                return;
-            }
-        };
+    let proposed = match mem::replace(&mut event.result, Err("extension proposal consumed".into()))
+    {
+        Ok(proposed) => proposed,
+        Err(error) => {
+            commands.trigger(OperationCompleted {
+                entity: operation,
+                result: Err(error),
+            });
+            commands.entity(operation).remove::<(Pending, Queued)>();
+            return;
+        }
+    };
     let ready = root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded;
     if !ready || *base != event.base {
         commands.trigger(OperationCompleted {

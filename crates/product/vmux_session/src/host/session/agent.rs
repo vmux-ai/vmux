@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -7,6 +8,7 @@ use vmux_api::ProcessId;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPromptEnvelope, ApprovalDecision, ClientMessage, SharedMessage,
 };
+use vmux_api::session::{AssistantBlock, Message as SessionMessage};
 use vmux_contract::agent::{
     AgentCommandResponse, AgentContinuationRequest, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, AgentSessionRoot, CommandOrigin,
@@ -115,8 +117,8 @@ fn start(
                         .map(PathBuf::from)
                         .filter(|p| p.is_absolute())
                 })
-                .or_else(|| std::env::current_dir().ok().filter(|p| p.is_absolute()))
-                .unwrap_or_else(std::env::temp_dir);
+                .or_else(|| env::current_dir().ok().filter(|p| p.is_absolute()))
+                .unwrap_or_else(env::temp_dir);
             let start = StartRequest::from_prompt(
                 prompt,
                 cwd,
@@ -319,7 +321,7 @@ fn finalize_conversation_title(
         let mut first_assistant = None;
         for message in &history.messages {
             match message {
-                vmux_api::session::Message::User { text, .. } if first_user.is_none() => {
+                SessionMessage::User { text, .. } if first_user.is_none() => {
                     let envelope = AgentPromptEnvelope::new(text);
                     first_user = envelope
                         .display()
@@ -327,9 +329,9 @@ fn finalize_conversation_title(
                         .map(str::trim)
                         .filter(|value| !value.is_empty());
                 }
-                vmux_api::session::Message::Assistant { blocks } if first_assistant.is_none() => {
+                SessionMessage::Assistant { blocks } if first_assistant.is_none() => {
                     for block in blocks {
-                        if let vmux_api::session::AssistantBlock::Text(text) = block
+                        if let AssistantBlock::Text(text) = block
                             && !text.trim().is_empty()
                         {
                             first_assistant = Some(text.as_str());

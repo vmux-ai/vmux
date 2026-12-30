@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -240,7 +240,7 @@ fn submit_create_empty_file(
                             }
                             Ok(PathChanged(true))
                         }
-                        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                             Ok(PathChanged(false))
                         }
                         Err(error) => Err(error.to_string()),
@@ -272,9 +272,12 @@ fn cleanup_create_empty_file(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
     use crate::presentation::tests::Fixture;
-    use std::time::{Duration, Instant};
 
     #[test]
     fn opening_the_managed_brewfile_creates_only_missing_files_and_preserves_foreign_contents() {
@@ -283,7 +286,7 @@ mod tests {
         let path = fixture.store.paths.brewfile_path();
         for existing in [false, true] {
             if existing {
-                std::fs::write(&path, b"# existing native configuration\n").unwrap();
+                fs::write(&path, b"# existing native configuration\n").unwrap();
             }
             fixture.app.world_mut().trigger(UiEvent {
                 page,
@@ -307,7 +310,7 @@ mod tests {
                     Instant::now() < deadline,
                     "native Brewfile open did not complete"
                 );
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             };
             assert_eq!(requests.len(), 1);
             assert_eq!(
@@ -315,7 +318,7 @@ mod tests {
                 url::Url::from_file_path(&path).unwrap().to_string()
             );
             assert_eq!(
-                std::fs::read(&path).unwrap(),
+                fs::read(&path).unwrap(),
                 if existing {
                     b"# existing native configuration\n".as_slice()
                 } else {
@@ -380,7 +383,7 @@ mod tests {
                     Instant::now() < deadline,
                     "canceled file creation did not drain"
                 );
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
             assert!(!path.exists(), "{interruption}");
             assert!(

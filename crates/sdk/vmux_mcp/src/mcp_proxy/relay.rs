@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::io::Read;
 use std::sync::Mutex;
 
+use bevy_ecs::prelude::Resource;
 use serde_json::Value;
 use url::Url;
 use vmux_http::client::{Client, ClientRequest, ClientResponse as Response};
@@ -11,7 +13,7 @@ use crate::mcp_config::AuthSpec;
 use crate::mcp_oauth::OauthFlow;
 use crate::proxy::{MAX_EVENT_BYTES, SseFramePump};
 
-#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct McpEnvConfig {
     pub(crate) vars: BTreeMap<String, String>,
 }
@@ -21,7 +23,7 @@ pub(crate) struct ProcessMcpEnv;
 impl From<ProcessMcpEnv> for McpEnvConfig {
     fn from(_: ProcessMcpEnv) -> Self {
         Self {
-            vars: std::env::vars().collect(),
+            vars: env::vars().collect(),
         }
     }
 }

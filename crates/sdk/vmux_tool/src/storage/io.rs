@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
@@ -29,7 +30,7 @@ impl TryFrom<&Paths> for ManifestBytes {
     fn try_from(paths: &Paths) -> Result<Self, Self::Error> {
         match LocalFs(&paths.config_dir.join("tools.ron")).read_to_string() {
             Ok(source) => Ok(Self(Some(source))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
         }
     }

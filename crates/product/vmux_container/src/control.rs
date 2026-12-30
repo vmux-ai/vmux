@@ -1,3 +1,4 @@
+use std::env;
 use std::io;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -271,7 +272,7 @@ where
                 return;
             }
         }
-        let helper = match std::env::current_exe() {
+        let helper = match env::current_exe() {
             Ok(path) => path.with_file_name("vmux_vm"),
             Err(error) => {
                 world.trigger(Finished::<R> {
@@ -385,8 +386,11 @@ fn poll<R: Component + Clone>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::io::{Read, Write};
-    use std::time::Duration;
+    use std::os::unix::net::UnixListener;
+    use std::thread;
+    use std::time::{Duration, Instant};
     use vmux_test::{Driver, TempDir};
 
     #[test]
@@ -394,7 +398,7 @@ mod tests {
         let directory = TempDir::new("vc").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         vmux_vm::SettingsIo::validate(&mut settings).unwrap();
-        let lease = std::fs::File::create(settings.directory.join("start.lock")).unwrap();
+        let lease = fs::File::create(settings.directory.join("start.lock")).unwrap();
         lease.lock().unwrap();
         let mut app = App::new();
         app.add_plugins((vmux_ecs::OperationPlugin, ControlPlugin));
@@ -520,9 +524,9 @@ mod tests {
             let profile = temp.create_dir("profile").unwrap().canonicalize().unwrap();
             let mut settings = Settings::new(temp.join("engine"), temp.path());
             vmux_vm::SettingsIo::validate(&mut settings).unwrap();
-            let lease = std::fs::File::create(settings.directory.join("engine.lock")).unwrap();
+            let lease = fs::File::create(settings.directory.join("engine.lock")).unwrap();
             lease.lock().unwrap();
-            std::fs::write(
+            fs::write(
                 settings.directory.join("engine-state.json"),
                 serde_json::to_vec(
                     &serde_json::json!({"phase":"ready", "failure":null, "owner":profile}),
@@ -530,28 +534,26 @@ mod tests {
                 .unwrap(),
             )
             .unwrap();
-            let listener = std::os::unix::net::UnixListener::bind(
-                vmux_vm::SettingsPaths::from(&settings).control_socket,
-            )
-            .unwrap();
+            let listener =
+                UnixListener::bind(vmux_vm::SettingsPaths::from(&settings).control_socket).unwrap();
             listener.set_nonblocking(true).unwrap();
-            let server = std::thread::spawn(move || {
+            let server = thread::spawn(move || {
                 if restarting {
-                    std::thread::sleep(Duration::from_millis(50));
+                    thread::sleep(Duration::from_millis(50));
                     assert!(
                         matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
                     );
                 } else {
-                    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                    let deadline = Instant::now() + Duration::from_secs(2);
                     let mut stream = loop {
                         match listener.accept() {
                             Ok((stream, _)) => break stream,
                             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                                 assert!(
-                                    std::time::Instant::now() < deadline,
+                                    Instant::now() < deadline,
                                     "Quit did not stop its configured VM"
                                 );
-                                std::thread::sleep(Duration::from_millis(10));
+                                thread::sleep(Duration::from_millis(10));
                             }
                             Err(error) => panic!("accept shutdown: {error}"),
                         }

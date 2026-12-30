@@ -6,6 +6,7 @@ use bevy_state::app::{AppExtStates, StatesPlugin};
 use bevy_state::state::States;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::task;
 use vmux_api::JsonSchema;
 use vmux_manifest::manifest::ToolDisclosure;
 use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
@@ -395,7 +396,7 @@ fn start_discovery_list(
                 };
                 definitions.retain(|definition| definition.group != "meta");
                 let external = if let Some(gateway) = gateway {
-                    tokio::task::spawn_blocking(move || {
+                    task::spawn_blocking(move || {
                         ExternalListOutcome::from((&gateway, group_filter))
                     })
                     .await
@@ -490,7 +491,7 @@ fn start_discovery_describe(
                 let external = if !external_servers.is_empty()
                     && let Some(gateway) = gateway
                 {
-                    tokio::task::spawn_blocking(move || {
+                    task::spawn_blocking(move || {
                         ExternalListOutcome::from((&gateway, external_servers))
                     })
                     .await

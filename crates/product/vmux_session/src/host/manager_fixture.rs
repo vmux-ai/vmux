@@ -2,6 +2,7 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{RecordedUiState, TempDir, TestCorePlugins, UiStateRecorderPlugin};
 
@@ -27,7 +28,7 @@ impl Default for ManagerFixture {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             TestCorePlugins,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_manifest::RegistryPlugin,
             crate::SessionHostPlugin,
             super::catalog::CatalogPlugin,

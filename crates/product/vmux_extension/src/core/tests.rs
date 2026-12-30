@@ -1,6 +1,8 @@
+use std::time::Duration;
+
 use super::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::time::TimePlugin;
+use vmux_ecs::time::{self, BackoffPolicy, TimePlugin};
 
 const PACKAGE_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -818,19 +820,16 @@ fn canceled_successful_io_is_compensated_with_the_canonical_snapshot() {
 
 #[test]
 fn autosave_retries_with_backoff_and_flushes_on_exit() {
-    let clock = vmux_ecs::time::Clock::fake(1_700_000_000_000);
+    let clock = time::Clock::fake(1_700_000_000_000);
     let mut fixture = Fixture::new();
     fixture.app.insert_resource(clock.clone());
     fixture.app.world_mut().entity_mut(fixture.root).insert((
         vmux_store::AutoSave::<CatalogStore>::default(),
         vmux_store::StorePath::new("/extensions"),
         vmux_store::AutoSavePolicy::new(
-            std::time::Duration::from_millis(100),
+            Duration::from_millis(100),
             None,
-            vmux_ecs::time::BackoffPolicy::exponential(
-                std::time::Duration::from_secs(1),
-                std::time::Duration::from_secs(4),
-            ),
+            BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(4)),
         ),
     ));
     fixture
@@ -854,7 +853,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(std::time::Duration::from_millis(100));
+    clock.advance(Duration::from_millis(100));
     fixture.app.update();
     let first = fixture.write();
     fixture.finish(&first, Err("disk full".into()));
@@ -868,7 +867,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_some()
     );
 
-    clock.advance(std::time::Duration::from_millis(500));
+    clock.advance(Duration::from_millis(500));
     fixture.app.update();
     assert!(
         fixture
@@ -880,7 +879,7 @@ fn autosave_retries_with_backoff_and_flushes_on_exit() {
             .is_none()
     );
 
-    clock.advance(std::time::Duration::from_millis(500));
+    clock.advance(Duration::from_millis(500));
     fixture.app.update();
     let retry = fixture.write();
     fixture.finish(&retry, Ok(()));

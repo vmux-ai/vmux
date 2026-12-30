@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -244,9 +245,7 @@ fn callback(
         if !matches!(phase.0, Phase::Callback) {
             continue;
         }
-        if cancellation
-            .is_some_and(|cancellation| cancellation.0.load(std::sync::atomic::Ordering::Acquire))
-        {
+        if cancellation.is_some_and(|cancellation| cancellation.0.load(Ordering::Acquire)) {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),
                 PhaseState(Phase::Complete),
@@ -319,9 +318,7 @@ fn device_poll(
         if !matches!(phase.0, Phase::DevicePoll) {
             continue;
         }
-        if cancellation
-            .is_some_and(|cancellation| cancellation.0.load(std::sync::atomic::Ordering::Acquire))
-        {
+        if cancellation.is_some_and(|cancellation| cancellation.0.load(Ordering::Acquire)) {
             commands.entity(entity).insert((
                 PrimaryFailure("Authentication cancelled".into()),
                 PhaseState(Phase::Complete),

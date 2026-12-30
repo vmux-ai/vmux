@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::extension::{ExtInstallPhase, ExtInstallProgress};
@@ -323,7 +325,7 @@ fn materialize(
                     entity,
                     Box::new(output.entry.clone()),
                     output.source.clone(),
-                    output.staging.clone() as std::sync::Arc<dyn Send + Sync>,
+                    output.staging.clone() as Arc<dyn Send + Sync>,
                 )));
                 commands.entity(entity).insert((
                     Materializing,

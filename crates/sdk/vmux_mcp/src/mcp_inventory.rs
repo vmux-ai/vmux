@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -8,7 +9,7 @@ use vmux_job::WorkerTaskFailed;
 
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
-    Accepted, Diagnostics, Finished, Observation, ObserveProviderRequest, ObservedTool,
+    Accepted, Diagnostics, Finished, Id, Managed, Observation, ObserveProviderRequest, ObservedTool,
 };
 use vmux_tool::state::{OperationKind, Status};
 use vmux_tool::tool_inventory::{Manifest, Scan};
@@ -151,7 +152,7 @@ fn read(
         };
         if is_global {
             let parsed = bytes.and_then(|bytes| match bytes {
-                Some(bytes) => std::str::from_utf8(bytes)
+                Some(bytes) => str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| ConfigFile::parse(text).map_err(|error| error.to_string()))
                     .map(Some),
@@ -178,7 +179,7 @@ fn read(
             continue;
         }
         let result = bytes.and_then(|bytes| match bytes {
-            Some(bytes) => std::str::from_utf8(bytes)
+            Some(bytes) => str::from_utf8(bytes)
                 .map_err(|error| error.to_string())
                 .and_then(|text| ConfigDocument::try_from(text).map_err(|error| error.to_string()))
                 .map(Some),
@@ -262,7 +263,7 @@ fn decode(
         }
         for (name, definition) in definitions {
             commands.spawn((
-                vmux_tool::observation::Id(name.clone()),
+                Id(name.clone()),
                 Name::new(name),
                 definition,
                 Source(source.0.clone()),
@@ -278,12 +279,7 @@ fn publish(
         (With<Observing>, Without<Finished>),
     >,
     sources: Query<(&ChildOf, Has<SourceDone>), With<SourceFile>>,
-    definitions: Query<(
-        &vmux_tool::observation::Id,
-        &ServerManifest,
-        &Source,
-        &ChildOf,
-    )>,
+    definitions: Query<(&Id, &ServerManifest, &Source, &ChildOf)>,
     manifests: Query<&Manifest>,
     mut commands: Commands,
 ) {
@@ -371,7 +367,7 @@ fn publish(
             let tool = ObservedTool::new(name.clone(), name, subtitle, None, detail, status, ops);
             let mut item = commands.spawn((tool, ChildOf(entity)));
             if managed {
-                item.insert(vmux_tool::observation::Managed);
+                item.insert(Managed);
             }
         }
         commands.entity(entity).insert(Finished { error: None });
@@ -380,35 +376,44 @@ fn publish(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use vmux_tool::catalog::{Catalog, Item as CatalogItem, ItemData};
+    use vmux_tool::observation::Handler;
+    use vmux_tool::state::{Item as StateItem, Provider, ToolsSnapshot};
+    use vmux_tool::tool_inventory::{RefreshRequest, Registry, Sequence};
+
     use super::*;
 
     #[test]
     fn source_definitions_merge_conflicts_without_mutating_managed_configuration() {
         let directory = tempfile::tempdir().unwrap();
         let home = directory.path().join("home");
-        std::fs::create_dir_all(home.join(".gemini")).unwrap();
-        std::fs::create_dir_all(home.join(".vibe")).unwrap();
-        std::fs::create_dir_all(home.join(".codex")).unwrap();
-        std::fs::write(home.join(".claude.json"),
+        fs::create_dir_all(home.join(".gemini")).unwrap();
+        fs::create_dir_all(home.join(".vibe")).unwrap();
+        fs::create_dir_all(home.join(".codex")).unwrap();
+        fs::write(home.join(".claude.json"),
             r#"{"mcpServers":{"shared":{"url":"https://example.com/one"},"external":{"command":"server"},"vmux":{},"disabled":{"enabled":false}}}"#).unwrap();
-        std::fs::write(
+        fs::write(
             home.join(".gemini/settings.json"),
             r#"{"mcpServers":{"shared":{"url":"https://example.com/two"}}}"#,
         )
         .unwrap();
-        std::fs::write(home.join(".codex/config.toml"),
+        fs::write(home.join(".codex/config.toml"),
             "[mcp_servers.docs]\nurl = 'https://example.com/mcp'\nbearer_token_env_var = 'DOCS_TOKEN'\n[mcp_servers.local]\ncommand = 'npx'\nargs = ['-y', 'server']\n[mcp_servers.local.env]\nMODE = 'local'\n").unwrap();
-        std::fs::write(home.join(".vibe/config.toml"),
+        fs::write(home.join(".vibe/config.toml"),
             "[[mcp_servers]]\nname = 'figma'\ntransport = 'http'\nurl = 'https://example.com/figma'\n[[mcp_servers]]\nname = 'vmux'\n[[mcp_servers]]\nname = 'disabled'\nenabled = false\n").unwrap();
-        std::fs::write(
+        fs::write(
             home.join(".mcp.json"),
             r#"{"mcpServers":{"a-partial":{"command":"server"},"z-invalid":{"type":"http"}}}"#,
         )
         .unwrap();
         let store = Store::new(directory.path().join("config"), home);
-        std::fs::create_dir_all(store.paths.root()).unwrap();
+        fs::create_dir_all(store.paths.root()).unwrap();
         let original = "(\n  version: 1,\n  servers: {\n    \"managed\": Define(Http(\n      url: \"https://example.com/managed\",\n    )),\n  },\n)\n";
-        std::fs::write(store.paths.config_dir().join("mcp.ron"), original).unwrap();
+        fs::write(store.paths.config_dir().join("mcp.ron"), original).unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -419,58 +424,42 @@ mod tests {
         let registry = app
             .world_mut()
             .spawn((
-                vmux_tool::tool_inventory::Registry::default(),
-                vmux_tool::catalog::Catalog::default(),
+                Registry::default(),
+                Catalog::default(),
                 store.clone(),
                 vmux_tool::ToolsManifest::default(),
-                vmux_tool::tool_inventory::Sequence::default(),
+                Sequence::default(),
             ))
             .id();
-        app.world_mut().spawn((
-            ProviderId(vmux_tool::state::Provider::new("mcp")),
-            vmux_tool::observation::Handler,
-        ));
         app.world_mut()
-            .trigger(vmux_tool::tool_inventory::RefreshRequest {
-                entity: registry,
-                refresh_catalogs: false,
-            });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !app
-            .world()
-            .get::<vmux_tool::catalog::Catalog>(registry)
-            .unwrap()
-            .loaded
-        {
+            .spawn((ProviderId(Provider::new("mcp")), Handler));
+        app.world_mut().trigger(RefreshRequest {
+            entity: registry,
+            refresh_catalogs: false,
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !app.world().get::<Catalog>(registry).unwrap().loaded {
             app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "MCP observations did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "MCP observations did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
         let mut query = app
             .world_mut()
-            .query_filtered::<vmux_tool::catalog::ItemData, With<vmux_tool::catalog::Item>>();
-        let collected: Vec<(u32, vmux_tool::state::Item)> = query
+            .query_filtered::<ItemData, With<CatalogItem>>();
+        let collected: Vec<(u32, StateItem)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        vmux_tool::state::Item::from((
-                            p, id, name, version, icon, detail, status, ops, managed,
-                        )),
+                        StateItem::from((p, id, name, version, icon, detail, status, ops, managed)),
                     )
                 },
             )
             .collect();
-        let catalog = app
-            .world()
-            .get::<vmux_tool::catalog::Catalog>(registry)
-            .unwrap();
-        let snapshot = vmux_tool::state::ToolsSnapshot::from((catalog, collected.as_slice()));
+        let catalog = app.world().get::<Catalog>(registry).unwrap();
+        let snapshot = ToolsSnapshot::from((catalog, collected.as_slice()));
         let items = &snapshot.categories[0].items;
         assert_eq!(
             items
@@ -487,7 +476,7 @@ mod tests {
         assert_eq!(snapshot.conflicts, 1);
         assert!(snapshot.error.contains(".mcp.json"));
         assert_eq!(
-            std::fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
+            fs::read_to_string(store.paths.config_dir().join("mcp.ron")).unwrap(),
             original
         );
         assert!(store.execution.lease().is_some());

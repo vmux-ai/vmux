@@ -8,7 +8,8 @@ use super::{
     StatusSnapshot, StatusSource,
 };
 use crate::dotfiles::{
-    DiscoverDotfilePackages, DiscoveredDotfilePackages, DotfilePlan, PlanDotfilePackage,
+    DiscoverDotfilePackages, DiscoveredDotfilePackages, DotfileLinkState, DotfilePlan,
+    PlanDotfilePackage,
 };
 use vmux_tool::storage::{ReadOutcome, StoreLease};
 use vmux_tool::{OperationFailed, Store};
@@ -109,7 +110,7 @@ fn execute(
         commands.spawn((
             vmux_ecs::OperationBundle::named("tool.dotfile.status.discovery"),
             vmux_ecs::OperationRetained,
-            bevy_ecs::hierarchy::ChildOf(entity),
+            ChildOf(entity),
             StatusDiscovery,
             store.clone(),
             crate::dotfile_ops::SharedReadLease {
@@ -264,17 +265,17 @@ fn reported(
                     output
                         .links
                         .iter()
-                        .filter(|link| link.state == crate::dotfiles::DotfileLinkState::Linked)
+                        .filter(|link| link.state == DotfileLinkState::Linked)
                         .count(),
                     output
                         .links
                         .iter()
-                        .filter(|link| link.state == crate::dotfiles::DotfileLinkState::Missing)
+                        .filter(|link| link.state == DotfileLinkState::Missing)
                         .count(),
                     output
                         .links
                         .iter()
-                        .filter(|link| link.state == crate::dotfiles::DotfileLinkState::Conflict)
+                        .filter(|link| link.state == DotfileLinkState::Conflict)
                         .count()
                 );
             } else if let Some(error) = error {

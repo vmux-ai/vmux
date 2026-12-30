@@ -538,6 +538,8 @@ impl From<&PkceVerifier> for PkceChallenge {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
 
     #[test]
@@ -546,7 +548,7 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{port}");
         let server_base = base.clone();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             let mut seen = Vec::new();
             for _ in 0..4 {
                 let (mut stream, _) = listener.accept().unwrap();
@@ -607,7 +609,7 @@ mod tests {
     fn oauth_callback_handles_delayed_write_and_ignores_favicon() {
         let callback = OauthCallbackPoller::bind().unwrap();
         let port = callback.listener.local_addr().unwrap().port();
-        let client = std::thread::spawn(move || {
+        let client = thread::spawn(move || {
             let mut probe = TcpStream::connect(("127.0.0.1", port)).unwrap();
             probe
                 .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
@@ -615,7 +617,7 @@ mod tests {
             drop(probe);
 
             let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            std::thread::sleep(Duration::from_millis(60));
+            thread::sleep(Duration::from_millis(60));
             stream
                 .write_all(
                     b"GET /callback?code=auth123&state=expected HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",

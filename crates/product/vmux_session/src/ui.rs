@@ -7,8 +7,14 @@ use self::keys::use_chat_keys;
 use self::state::use_chat;
 use self::transcript::ChatTranscript;
 use dioxus::prelude::*;
+use vmux_api::mcp::McpServersUiState;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
+use vmux_ui::components::empty_state::SkeletonRows;
+use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::dom::DomSelection;
+use vmux_ui::hooks::{UiStateBinding, use_theme, use_ui_state};
+use vmux_ui::i18n::translate;
+use vmux_ui::navigation::PageNavigation;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
 pub use manager::SessionCollection;
@@ -45,16 +51,15 @@ pub(crate) struct AgentOnboardingPage;
 
 #[component]
 pub fn Page() -> Element {
-    vmux_ui::hooks::use_theme();
-    vmux_ui::hooks::use_ui_state::<vmux_api::mcp::McpServersUiState>();
-    vmux_ui::hooks::use_ui_state::<crate::state::ChatUiState>();
-    vmux_ui::hooks::use_ui_state::<crate::state::SessionCatalogUiState>();
-    vmux_ui::hooks::use_ui_state::<crate::state::SessionDetailUiState>();
-    vmux_ui::hooks::use_ui_state::<crate::onboarding::OnboardingUiState>();
-    vmux_ui::hooks::use_ui_state::<crate::onboarding::KeyEntryUiState>();
+    use_theme();
+    use_ui_state::<McpServersUiState>();
+    use_ui_state::<crate::state::ChatUiState>();
+    use_ui_state::<crate::state::SessionCatalogUiState>();
+    use_ui_state::<crate::state::SessionDetailUiState>();
+    use_ui_state::<crate::onboarding::OnboardingUiState>();
+    use_ui_state::<crate::onboarding::KeyEntryUiState>();
     let details_open = use_signal(|| false);
-    let onboarding =
-        use_context::<vmux_ui::hooks::UiStateBinding<crate::onboarding::OnboardingUiState>>();
+    let onboarding = use_context::<UiStateBinding<crate::onboarding::OnboardingUiState>>();
     let route = try_consume_context::<vmux_ecs::PageMetadata>()
         .and_then(|metadata| vmux_session::Route::parse(&metadata.url));
     match route {
@@ -78,8 +83,7 @@ pub fn Page() -> Element {
 
 #[component]
 fn PendingSession(kind: String, sid: String) -> Element {
-    let detail =
-        use_context::<vmux_ui::hooks::UiStateBinding<crate::state::SessionDetailUiState>>();
+    let detail = use_context::<UiStateBinding<crate::state::SessionDetailUiState>>();
     let failed = detail
         .state
         .read()
@@ -90,11 +94,11 @@ fn PendingSession(kind: String, sid: String) -> Element {
         main { class: "session-chat-page flex h-dvh flex-col overflow-hidden bg-background text-foreground",
             div { class: "mx-auto w-full max-w-3xl px-3 pt-3 sm:px-4 md:px-6",
                 if failed {
-                    vmux_ui::components::notice_banner::NoticeBanner {
-                        tone: vmux_ui::components::notice_banner::NoticeTone::Warning,
-                        title: vmux_ui::i18n::translate("sessions-history-unavailable"),
-                        action_label: Some(vmux_ui::i18n::translate("sessions-title")),
-                        on_action: move |_| vmux_ui::navigation::PageNavigation::replace(vmux_session::Route::Manager.url("vmux")),
+                    NoticeBanner {
+                        tone: NoticeTone::Warning,
+                        title: translate("sessions-history-unavailable"),
+                        action_label: Some(translate("sessions-title")),
+                        on_action: move |_| PageNavigation::replace(vmux_session::Route::Manager.url("vmux")),
                     }
                 } else {
                     transcript::TranscriptSkeleton {}
@@ -107,8 +111,7 @@ fn PendingSession(kind: String, sid: String) -> Element {
 #[component]
 fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element {
     let chat = use_chat(session_id.clone());
-    let detail =
-        use_context::<vmux_ui::hooks::UiStateBinding<crate::state::SessionDetailUiState>>();
+    let detail = use_context::<UiStateBinding<crate::state::SessionDetailUiState>>();
     let keys = use_chat_keys(chat);
     use_context_provider(|| keys);
     let accent_color = chat.snapshot.value.read().accent_color.clone();
@@ -217,7 +220,7 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
                     if let Some((session, repository, stages, plan)) = details {
                         manager::SessionMetaPanel { session, repository, stages, plan }
                     } else if details_open() {
-                        vmux_ui::components::empty_state::SkeletonRows {
+                        SkeletonRows {
                             count: 3,
                             row_height: 52,
                             show_trailing: false,

@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin};
@@ -38,7 +39,7 @@ fn materialize(
         return;
     };
     index.root.clone_from(&request.snapshot.root);
-    let mut files = std::mem::take(&mut request.snapshot.files);
+    let mut files = mem::take(&mut request.snapshot.files);
     files.sort_by_key(|file| String::from(RelativeNotePath(&request.snapshot.root, &file.path)));
     for (entity, note, owner) in &notes {
         if owner.parent() == request.entity && !files.iter().any(|file| file.path == note.path) {

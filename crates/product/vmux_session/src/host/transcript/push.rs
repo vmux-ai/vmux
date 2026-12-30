@@ -19,12 +19,7 @@ impl Plugin for PushPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                detect_changes,
-                emit,
-                bevy_ecs::schedule::ApplyDeferred,
-                schedule_flush,
-            )
+            (detect_changes, emit, ApplyDeferred, schedule_flush)
                 .chain()
                 .after(PreparePushSet)
                 .in_set(PushSet),

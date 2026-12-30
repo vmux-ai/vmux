@@ -1,13 +1,16 @@
+use std::error::Error;
 use std::fmt;
 use std::future::IntoFuture;
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use bevy_state::condition::in_state;
 use serde_json::{Value, json};
+use tokio::task;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::CliWake;
@@ -47,7 +50,7 @@ impl fmt::Display for McpCommandError {
     }
 }
 
-impl std::error::Error for McpCommandError {}
+impl Error for McpCommandError {}
 
 pub struct Response(pub Value);
 
@@ -77,7 +80,7 @@ impl From<ServiceMessage> for Response {
         }
         let mut content = vec![json!({"type": "text", "text": result.content})];
         if let Some(image) = result.image {
-            let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
+            let data = STANDARD.encode(&image.png);
             content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
         }
         Self(json!({"content": content}))
@@ -240,7 +243,7 @@ fn route_request(
                         let call =
                             move || ExternalToolOutput::try_from((&gateway, name, arguments));
                         commands.entity(entity).insert(executor.spawn(async move {
-                            tokio::task::spawn_blocking(call)
+                            task::spawn_blocking(call)
                                 .await
                                 .map_err(|error| error.to_string())?
                                 .map(|output| output.0)
@@ -382,7 +385,7 @@ fn start_list_tools_full(
                         merged
                     };
                     if let Some(gateway) = gateway {
-                        let external = tokio::task::spawn_blocking(move || {
+                        let external = task::spawn_blocking(move || {
                             ExternalListOutcome::from((&gateway, None))
                         })
                         .await
@@ -524,7 +527,7 @@ fn build_error_responses(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_api::protocol::AgentRequestId;
+    use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId};
 
     #[test]
     fn newline_framing_reads_single_json_message() {
@@ -536,19 +539,17 @@ mod tests {
 
     #[test]
     fn image_query_result_maps_to_text_and_image_blocks() {
-        let resp = Response::from(ServiceMessage::AgentQueryResult(
-            vmux_api::protocol::AgentQueryResult {
-                request_id: AgentRequestId::new(),
-                content: "saved /tmp/shot.png (800×600)".to_string(),
-                is_error: false,
-                image: Some(vmux_api::protocol::AgentImage {
-                    path: "/tmp/shot.png".into(),
-                    png: vec![137, 80, 78, 71],
-                    width: 800,
-                    height: 600,
-                }),
-            },
-        ))
+        let resp = Response::from(ServiceMessage::AgentQueryResult(AgentQueryResult {
+            request_id: AgentRequestId::new(),
+            content: "saved /tmp/shot.png (800×600)".to_string(),
+            is_error: false,
+            image: Some(AgentImage {
+                path: "/tmp/shot.png".into(),
+                png: vec![137, 80, 78, 71],
+                width: 800,
+                height: 600,
+            }),
+        }))
         .0;
         let content = resp["content"].as_array().unwrap();
         assert_eq!(content.len(), 2);
@@ -567,15 +568,13 @@ mod tests {
 
     #[test]
     fn recording_maps_to_text_block() {
-        let v = Response::from(ServiceMessage::AgentQueryResult(
-            vmux_api::protocol::AgentQueryResult {
-                request_id: AgentRequestId::new(),
-                content: "recorded 7.4s → /tmp/x.mp4 (1000000 bytes) + /tmp/x.gif (auto-stopped)"
-                    .to_string(),
-                is_error: false,
-                image: None,
-            },
-        ))
+        let v = Response::from(ServiceMessage::AgentQueryResult(AgentQueryResult {
+            request_id: AgentRequestId::new(),
+            content: "recorded 7.4s → /tmp/x.mp4 (1000000 bytes) + /tmp/x.gif (auto-stopped)"
+                .to_string(),
+            is_error: false,
+            image: None,
+        }))
         .0;
         let text = v["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("/tmp/x.mp4"));
