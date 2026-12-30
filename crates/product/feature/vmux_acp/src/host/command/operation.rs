@@ -160,9 +160,7 @@ fn create_session(
                 let id = create.create.id.clone();
                 session_requests.write(create);
                 commands.spawn((
-                    OperationBundle::try_new("acp.command.create-session")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("acp.command.create-session").running(),
                     id,
                     PendingSessionCreation {
                         request_id: request.request_id,

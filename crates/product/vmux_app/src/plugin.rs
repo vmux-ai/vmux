@@ -2,6 +2,8 @@
 pub use crate::runtime::VmuxRuntimePlugin;
 #[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin};
+#[cfg(all(feature = "ecs", feature = "store"))]
+use bevy_app::{Last, Update};
 #[cfg(any(
     feature = "desktop",
     feature = "daemon",
@@ -12,11 +14,15 @@ use bevy_app::{PluginGroup, PluginGroupBuilder};
 #[cfg(feature = "daemon")]
 use vmux_account::flags::ReleaseFlagsPlugin;
 #[cfg(all(feature = "ecs", feature = "store"))]
-use vmux_contract::store::StoreSchedulePlugin;
+use vmux_ecs::bevy_ecs::schedule::IntoScheduleConfigs;
 #[cfg(feature = "ecs")]
 use vmux_ecs::time::TimePlugin;
+#[cfg(all(feature = "ecs", feature = "store"))]
+use vmux_ecs::{FrameSet, ShutdownSet};
 #[cfg(feature = "desktop")]
 use vmux_feature::manifest::FeaturePlugin;
+#[cfg(all(feature = "ecs", feature = "store"))]
+use vmux_store::{AutoSaveSet, DocumentStoreSet};
 #[cfg(feature = "desktop")]
 use vmux_window::menu::{MenuPlugin, NativeMenuPlugin};
 
@@ -139,6 +145,23 @@ impl Plugin for VmuxEcsPlugin {
             vmux_feature::RegistryPlugin,
         ));
         #[cfg(feature = "store")]
-        app.add_plugins(StoreSchedulePlugin);
+        app.configure_sets(
+            Update,
+            (
+                DocumentStoreSet::Collect,
+                DocumentStoreSet::Sync,
+                DocumentStoreSet::Dispatch,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                DocumentStoreSet::Collect.in_set(FrameSet::Io),
+                DocumentStoreSet::Sync.in_set(FrameSet::Reconcile),
+                DocumentStoreSet::Dispatch.in_set(FrameSet::Reconcile),
+            ),
+        )
+        .configure_sets(Last, ShutdownSet::Request.before(AutoSaveSet::Flush));
     }
 }

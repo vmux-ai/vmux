@@ -21,11 +21,30 @@ use vmux_tool::{
     ToolStoreTarget,
 };
 
+#[vmux_ecs::system_set]
+enum AdmitStage {
+    Accept,
+    Cancel,
+    Begin,
+    Loaded,
+}
+
 pub(super) struct AdmitPlugin;
 
 impl Plugin for AdmitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (
+                AdmitStage::Accept,
+                AdmitStage::Cancel,
+                AdmitStage::Begin,
+                AdmitStage::Loaded,
+            )
+                .chain()
+                .in_set(Stage::Admit),
+        )
+        .add_systems(
             Update,
             (
                 (
@@ -37,7 +56,8 @@ impl Plugin for AdmitPlugin {
                     accept_unit::<ApplyEnabledDotfiles>,
                     accept_unit::<ImportAvailableDotfiles>,
                     accept_adopt,
-                ),
+                )
+                    .in_set(AdmitStage::Accept),
                 (
                     cancel_plan,
                     cancel_unit::<DiscoverDotfilePackages>,
@@ -47,12 +67,11 @@ impl Plugin for AdmitPlugin {
                     cancel_unit::<ApplyEnabledDotfiles>,
                     cancel_unit::<ImportAvailableDotfiles>,
                     cancel_adopt,
-                ),
-                begin,
-                loaded,
-            )
-                .chain()
-                .in_set(Stage::Admit),
+                )
+                    .in_set(AdmitStage::Cancel),
+                begin.in_set(AdmitStage::Begin),
+                loaded.in_set(AdmitStage::Loaded),
+            ),
         );
     }
 }
@@ -170,6 +189,19 @@ struct CancelDotfile {
     store: Store,
     request_matches: bool,
     saving: bool,
+}
+
+impl From<(&ActiveWorkItem<'_, '_>, bool)> for CancelDotfile {
+    fn from((item, request_matches): (&ActiveWorkItem<'_, '_>, bool)) -> Self {
+        Self {
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
+            request_matches,
+            saving: item.saving,
+        }
+    }
 }
 
 impl Command for CancelDotfile {
@@ -305,14 +337,10 @@ fn cancel_unit<R: Component>(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests.contains(item.work.requester),
-            saving: item.saving,
-        });
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests.contains(item.work.requester),
+        )));
     }
 }
 
@@ -330,16 +358,12 @@ fn cancel_plan(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests
                 .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving: item.saving,
-        });
+        )));
     }
 }
 
@@ -357,16 +381,12 @@ fn cancel_link(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests
                 .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving: item.saving,
-        });
+        )));
     }
 }
 
@@ -384,16 +404,12 @@ fn cancel_disable(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests
                 .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving: item.saving,
-        });
+        )));
     }
 }
 
@@ -411,16 +427,12 @@ fn cancel_unlink(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests
                 .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving: item.saving,
-        });
+        )));
     }
 }
 
@@ -441,16 +453,12 @@ fn cancel_adopt(
         {
             continue;
         }
-        commands.queue(CancelDotfile {
-            entity: item.entity,
-            requester: item.work.requester,
-            expected_store: item.work.store,
-            store: item.store.clone(),
-            request_matches: requests
+        commands.queue(CancelDotfile::from((
+            &item,
+            requests
                 .get(item.work.requester)
                 .is_ok_and(|r| r.path == path.0 && r.package == package.0),
-            saving: item.saving,
-        });
+        )));
     }
 }
 

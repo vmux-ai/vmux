@@ -270,7 +270,7 @@ fn request_load(
     for (session, agent_id, session_id) in &sessions {
         let path = HandoffRecord::path(&root.0, &agent_id.0, &session_id.0);
         commands.spawn((
-            OperationBundle::try_new("acp.handoff.load").unwrap(),
+            OperationBundle::named("acp.handoff.load"),
             LoadHandoff {
                 session,
                 agent_id: agent_id.0.clone(),
@@ -371,7 +371,7 @@ fn request_save(
         let path = HandoffRecord::path(&root.0, &agent_id.0, remote_id);
         commands.entity(session).insert(HandoffSaved);
         commands.spawn((
-            OperationBundle::try_new("acp.handoff.save").unwrap(),
+            OperationBundle::named("acp.handoff.save"),
             SaveHandoff,
             PendingSaveHandoff {
                 path,

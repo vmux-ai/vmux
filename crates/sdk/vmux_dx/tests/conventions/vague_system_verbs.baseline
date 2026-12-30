@@ -1,5 +1,2 @@
-crates/product/app/vmux_tui/src/cli.rs|handle_interactive
-crates/product/app/vmux_tui/src/cli.rs|handle_pages
-crates/product/app/vmux_tui/src/cli.rs|handle_start
 crates/product/feature/vmux_acp/src/acp/projection/observers.rs|dispatch_transcript
 crates/product/feature/vmux_service/src/host/server.rs|dispatch_clients

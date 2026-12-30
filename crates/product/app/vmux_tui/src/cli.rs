@@ -31,11 +31,11 @@ impl Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| TuiEnvConfig::from(ProcessTuiEnv));
-        app.add_systems(Update, (handle_interactive, handle_start, handle_pages));
+        app.add_systems(Update, (launch_interactive, launch_start, launch_pages));
     }
 }
 
-fn handle_interactive(
+fn launch_interactive(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     tui_env: Res<TuiEnvConfig>,
     mut commands: Commands,
@@ -134,7 +134,7 @@ fn handle_interactive(
     }
 }
 
-fn handle_start(
+fn launch_start(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
@@ -166,7 +166,7 @@ fn handle_start(
     }
 }
 
-fn handle_pages(
+fn launch_pages(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     mut commands: Commands,
 ) {

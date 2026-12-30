@@ -103,7 +103,7 @@ struct Loading;
 struct Loaded;
 
 #[derive(Component)]
-struct Selected;
+struct Planned;
 
 #[derive(Component)]
 struct Failure(String);

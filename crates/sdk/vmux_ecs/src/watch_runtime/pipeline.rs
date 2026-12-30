@@ -12,12 +12,12 @@ use web_time::{Duration, Instant};
 use crate::time::DeadlinePlugin;
 
 use crate::watch::{
-    FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchReconciled, FileWatchSet,
-    SuppressWatchPath, WatchCoalesce, WatchContentHash, WatchMode, WatchReset, WatchSuppression,
-    WatchTargetFile, Watching,
+    FileWatch, FileWatchBatch, FileWatchEvent, FileWatchEventKind, FileWatchReconciled,
+    FileWatchSet, SuppressWatchPath, WatchCoalesce, WatchContentHash, WatchMode, WatchReset,
+    WatchSuppression, WatchTargetFile, Watching,
 };
 
-use super::normalize::{NormalizedEvent, WatchNormalizePlugin};
+use super::normalize::{ATOMIC_RENAME_WINDOW, AtomicSaveTracker, NormalizedEvent, TEMP_SUFFIXES};
 
 const MAX_SUPPRESSION_HASH_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -33,11 +33,21 @@ pub(super) struct WatchPipelinePlugin;
 
 impl Plugin for WatchPipelinePlugin {
     fn build(&self, app: &mut App) {
+        if app
+            .world_mut()
+            .query_filtered::<Entity, With<AtomicSaveTracker>>()
+            .iter(app.world())
+            .next()
+            .is_none()
+        {
+            app.world_mut()
+                .spawn((Name::new("Watch normalize"), AtomicSaveTracker::default()));
+        }
         app.add_plugins((
             DeadlinePlugin::<WatchCoalesceWake>::default(),
             DeadlinePlugin::<WatchSuppressionExpiry>::default(),
-            WatchNormalizePlugin,
         ))
+        .add_message::<NormalizedEvent>()
         .add_message::<SuppressWatchPath>()
         .add_message::<FileWatchBatch>()
         .add_observer(on_suppress)
@@ -59,6 +69,7 @@ impl Plugin for WatchPipelinePlugin {
                 (ingest_suppressions, ApplyDeferred)
                     .chain()
                     .in_set(WatchPipelineSet::Ingest),
+                normalize_events.in_set(WatchPipelineSet::Normalize),
                 route_events.in_set(WatchPipelineSet::Process),
                 flush_coalesced.in_set(WatchPipelineSet::Flush),
             ),
@@ -259,10 +270,7 @@ impl WatchRouter<'_, '_> {
         matched: Vec<(PathBuf, FileWatchEventKind)>,
         need_rescan: bool,
     ) {
-        let mut deduped = HashMap::new();
-        for (path, kind) in matched {
-            deduped.insert(path, kind);
-        }
+        let deduped: HashMap<PathBuf, FileWatchEventKind> = matched.into_iter().collect();
         let mut changes: Vec<(PathBuf, FileWatchEventKind)> = deduped.into_iter().collect();
         changes.sort_by(|left, right| left.0.cmp(&right.0));
         batches.write(FileWatchBatch {
@@ -294,20 +302,114 @@ fn ingest_suppressions(
     let mut merged: HashMap<(PathBuf, Option<Entity>), SuppressWatchPath> = HashMap::new();
     for request in requests.read() {
         let key = (request.path.clone(), request.author);
-        match merged.get_mut(&key) {
-            Some(existing) => {
+        merged
+            .entry(key)
+            .and_modify(|existing| {
                 existing.ttl = existing.ttl.max(request.ttl);
-                if request.content_hash.is_some() {
-                    existing.content_hash = request.content_hash;
-                }
-            }
-            None => {
-                merged.insert(key, request.clone());
-            }
-        }
+                existing.content_hash = request.content_hash.or(existing.content_hash);
+            })
+            .or_insert_with(|| request.clone());
     }
     for request in merged.values() {
         store.apply(request);
+    }
+}
+
+fn normalize_events(
+    mut events: MessageReader<FileWatchEvent>,
+    clock: Res<Clock>,
+    mut trackers: Query<&mut AtomicSaveTracker>,
+    watches: Query<&FileWatch>,
+    mut output: MessageWriter<NormalizedEvent>,
+) {
+    let Some(mut tracker) = trackers.iter_mut().next() else {
+        return;
+    };
+    let now = clock.now();
+    tracker.pending_by_dir.retain(|_, expiries| {
+        expiries.retain(|&expires_at| expires_at > now);
+        !expiries.is_empty()
+    });
+    let watched_roots: HashSet<PathBuf> = watches
+        .iter()
+        .map(|watch| PathBuf::from(PathIdentity::resolve(&watch.path)))
+        .collect();
+    for event in events.read() {
+        if event.error.is_some() {
+            continue;
+        }
+        let resolved: Vec<PathBuf> = event
+            .paths
+            .iter()
+            .map(|path| PathBuf::from(PathIdentity::resolve(path)))
+            .collect();
+        if event.need_rescan {
+            output.write(NormalizedEvent {
+                paths: resolved,
+                kind: event.kind,
+                directory_removed: event.directory_removed,
+                need_rescan: true,
+            });
+            continue;
+        }
+        let expiry = clock.deadline(ATOMIC_RENAME_WINDOW);
+        let (mut kept, mut saw_temp) = (Vec::with_capacity(resolved.len()), false);
+        for path in resolved {
+            let is_temp = !watched_roots.contains(&path)
+                && path
+                    .file_name()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|name| {
+                        (name.starts_with(".tmp") && name.len() >= 7)
+                            || name.starts_with(".tmp.")
+                            || name.contains(".tmp.")
+                            || name.starts_with(".#")
+                            || (name.len() >= 3 && name.starts_with('#') && name.ends_with('#'))
+                            || name == "4913"
+                            || TEMP_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+                    });
+            if is_temp {
+                saw_temp = true;
+                if let Some(parent) = path.parent() {
+                    tracker
+                        .pending_by_dir
+                        .entry(parent.to_path_buf())
+                        .or_default()
+                        .push(expiry);
+                }
+            } else {
+                kept.push(path);
+            }
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        let is_rename_or_create = matches!(
+            event.kind,
+            FileWatchEventKind::Renamed | FileWatchEventKind::Created
+        );
+        let consumed = !saw_temp
+            && is_rename_or_create
+            && kept.len() == 1
+            && kept[0]
+                .parent()
+                .and_then(|parent| tracker.pending_by_dir.get_mut(parent))
+                .is_some_and(|expiries| {
+                    let now = clock.now();
+                    expiries.retain(|&expires_at| expires_at > now);
+                    expiries.pop().is_some()
+                });
+        let paired_temp = saw_temp || consumed;
+        output.write(NormalizedEvent {
+            paths: kept,
+            kind: if paired_temp && is_rename_or_create {
+                FileWatchEventKind::Modified
+            } else {
+                event.kind
+            },
+            directory_removed: !paired_temp && event.directory_removed,
+            need_rescan: false,
+        });
     }
 }
 
@@ -343,7 +445,7 @@ fn route_events(
         return;
     }
     let mut emitted_rescan = HashSet::new();
-    for (entity, watch, watching, target, coalesce, state) in &mut router.watches {
+    for (entity, watch, watching, target, coalesce, mut state) in &mut router.watches {
         let root = PathBuf::from(PathIdentity::resolve(&watch.path));
         if watching && removed.iter().any(|path| root.starts_with(path)) {
             router.commands.entity(entity).insert(WatchReset);
@@ -366,30 +468,23 @@ fn route_events(
             continue;
         }
         if let Some(coalesce) = coalesce.filter(|cfg| cfg.window > Duration::ZERO) {
-            let due = if let Some(mut existing) = state {
-                WatchRouter::record_coalesced(
-                    &router.clock,
-                    coalesce,
-                    &mut existing,
-                    &matched,
-                    needs_rescan,
-                )
-            } else {
-                let mut fresh = WatchCoalesceState::default();
+            let mut fresh = state.is_none().then(WatchCoalesceState::default);
+            if let Some(target_state) = state.as_deref_mut().or(fresh.as_mut()) {
                 let due = WatchRouter::record_coalesced(
                     &router.clock,
                     coalesce,
-                    &mut fresh,
+                    target_state,
                     &matched,
                     needs_rescan,
                 );
-                router.commands.entity(entity).insert(fresh);
-                due
-            };
-            router
-                .commands
-                .entity(entity)
-                .try_insert(Deadline::<WatchCoalesceWake>::at(due));
+                if let Some(fresh) = fresh {
+                    router.commands.entity(entity).insert(fresh);
+                }
+                router
+                    .commands
+                    .entity(entity)
+                    .try_insert(Deadline::<WatchCoalesceWake>::at(due));
+            }
         } else {
             WatchRouter::emit_immediate(&mut router.batches, entity, root, matched, needs_rescan);
         }

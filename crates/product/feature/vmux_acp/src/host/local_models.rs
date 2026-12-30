@@ -220,9 +220,7 @@ fn schedule_probes(
         status.probing = true;
         commands.spawn((
             Name::new(format!("Probe local models {}", endpoint.id)),
-            OperationBundle::try_new("acp.local_models")
-                .unwrap()
-                .running(),
+            OperationBundle::named("acp.local_models").running(),
             OperationRetained,
             OperationTarget::new(entity),
             LocalModelProbe,
