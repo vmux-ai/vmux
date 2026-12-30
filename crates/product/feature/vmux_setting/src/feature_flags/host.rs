@@ -2,14 +2,12 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
 use vmux_job::JobSet;
 
 use super::administration::{AuditPage, Capabilities, Publication, Publish, Rollback, Snapshot};
 use super::state::*;
 use client::{Endpoint, EndpointSummary};
-use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
 use vmux_flag::flag::Configuration;
 use vmux_flag::http::{AdminEndpointSchema, Credential, CredentialSource};
@@ -55,6 +53,7 @@ impl Plugin for FeatureHostPlugin {
         .add_message::<Received>()
         .add_message::<ReadRequested>()
         .add_message::<AuditReceived>()
+        .init_resource::<DefaultsCache>()
         .configure_sets(
             Update,
             (HostPhase::Receive, HostPhase::Adopt)
@@ -241,83 +240,8 @@ struct AuditReceived {
     snapshot: AuditPage,
 }
 
-#[derive(SystemParam)]
-struct Declarations<'w, 's> {
-    endpoints: Query<'w, 's, &'static Endpoint>,
-    definitions: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static vmux_flag::Definition,
-            &'static ChildOf,
-        ),
-    >,
-    providers: Query<'w, 's, &'static Name, With<vmux_flag::Provider>>,
-    sources: Query<'w, 's, &'static FeatureManifest>,
-}
-
-impl Declarations<'_, '_> {
-    fn apply_snapshot_metadata(
-        &self,
-        context: &mut Context,
-        snapshot: &Snapshot,
-        endpoint: Entity,
-    ) {
-        context.revision = snapshot.revision;
-        context.loaded = true;
-        context.capabilities = snapshot.capabilities.clone();
-        context.error.clear();
-        context.audit_before = None;
-        if snapshot.capabilities.audit
-            && snapshot.history.len() == 128
-            && self
-                .endpoints
-                .get(endpoint)
-                .is_ok_and(|endpoint| EndpointSummary::from(endpoint).typed)
-            && let Some(first) = snapshot.history.first()
-            && first.revision > 1
-        {
-            context.audit_before = Some(first.revision);
-        }
-    }
-
-    fn publication_settled(&self, attempt: &PublicationAttempt, snapshot: &Snapshot) -> bool {
-        snapshot
-            .history
-            .iter()
-            .any(|publication| publication.operation_id == attempt.0.operation_id)
-            || snapshot.revision != attempt.0.base_revision
-            || snapshot.draft.as_ref().is_none_or(|draft| {
-                draft.id != attempt.0.draft_id
-                    || draft.revision != attempt.0.expected_revision
-                    || draft.base_revision != attempt.0.base_revision
-            })
-    }
-
-    fn defaults(&self, environment: &str) -> BTreeMap<String, Configuration> {
-        let mut values = BTreeMap::new();
-        for (name, definition, owner) in &self.definitions {
-            if self
-                .providers
-                .get(owner.parent())
-                .is_ok_and(|name| name.as_str() == environment)
-            {
-                let Ok(source) = self.sources.get(definition.source) else {
-                    continue;
-                };
-                let Some(declaration) = source.flags.get(definition.index) else {
-                    continue;
-                };
-                values.insert(
-                    name.as_str().to_string(),
-                    Configuration::constant(declaration.default.clone()),
-                );
-            }
-        }
-        values
-    }
-}
+#[derive(Resource, Default)]
+struct DefaultsCache(BTreeMap<String, BTreeMap<String, Configuration>>);
 
 fn bind_access(
     endpoints: Query<(Entity, &Endpoint, Option<&CredentialSource>)>,

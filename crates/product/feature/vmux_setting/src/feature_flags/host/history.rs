@@ -1,10 +1,11 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{Revision, UiEvent};
+use vmux_flag::Now;
+use vmux_flag::http::{Credential, CredentialSource};
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{Context, Draft, FlagEntry, History, Pending, PublicationAttempt, RollbackAttempt};
-use crate::feature_flags::access::Access;
 use crate::feature_flags::administration::Rollback;
 use crate::feature_flags::state::FlagRollbackRequest;
 
@@ -62,10 +63,11 @@ fn rollback(
 fn restore(
     trigger: On<UiEvent<FlagRollbackRequest>>,
     mut contexts: Query<(&mut Context, Option<&RollbackAttempt>)>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     history: Query<(&ChildOf, &History)>,
     drafts: Query<&ChildOf, With<Draft>>,
-    access: Access,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
@@ -75,7 +77,7 @@ fn restore(
     let Some(provider) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(provider) else {
+    let Ok((endpoint, source)) = endpoints.get(provider) else {
         return;
     };
     if !EndpointSummary::from(endpoint).typed
@@ -94,8 +96,10 @@ fn restore(
     {
         return;
     }
-    let captured = match access.capture(provider, endpoint) {
-        Ok(endpoint) => endpoint,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -125,7 +129,7 @@ fn restore(
         .spawn((
             Pending::write(page, provider, &context),
             request,
-            client::Rollback(AdminHttpClient::from(&captured)),
+            client::Rollback(http),
         ))
         .id();
     context.pending = Some(operation);

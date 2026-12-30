@@ -3,11 +3,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
+use vmux_ecs::Revision;
+use vmux_flag::Now;
+use vmux_flag::http::{Credential, CredentialSource};
 use vmux_job::BlockingTaskFailed;
 
 use super::client::{self, Endpoint, EndpointSummary};
 use super::{AuditReceived, Context, HostPhase, Pending, Received};
-use crate::feature_flags::access::Access;
 use crate::feature_flags::administration::{
     Capabilities, Discard, ListAudit, Publish, Review, Rollback, Save, Snapshot,
 };
@@ -41,7 +43,9 @@ fn receive(
         )>,
     >,
     mut contexts: Query<&mut Context>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     requests: Query<(
         Option<&Save>,
         Option<&Review>,
@@ -49,10 +53,10 @@ fn receive(
         Option<&Discard>,
         Option<&Rollback>,
     )>,
-    access: Access,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Some(mut context) = contexts.get_mut(page).ok().filter(|context| {
@@ -65,10 +69,14 @@ fn receive(
             continue;
         };
         context.pending = None;
-        if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            EndpointSummary::from(endpoint).fingerprint == pending.configuration
-                && access.current(pending.endpoint, endpoint)
-        }) {
+        if !endpoints
+            .get(pending.endpoint)
+            .is_ok_and(|(endpoint, source)| {
+                let credential = source.and_then(|source| credentials.get(source.0).ok());
+                EndpointSummary::try_from((endpoint, source, credential, now))
+                    .is_ok_and(|summary| summary.fingerprint == pending.configuration)
+            })
+        {
             context.capabilities = Capabilities::default();
             context.error = "features-invalid-snapshot".into();
             context.loaded = true;
@@ -156,11 +164,13 @@ fn receive_audit(
     >,
     mut contexts: Query<&mut Context>,
     requests: Query<&ListAudit>,
-    endpoints: Query<&Endpoint>,
-    access: Access,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     mut received: MessageWriter<AuditReceived>,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Ok(mut context) = contexts.get_mut(page) else {
@@ -182,10 +192,13 @@ fn receive_audit(
             .and_then(|request| request.before);
         if before != context.audit_before
             || !context.capabilities.audit
-            || !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-                EndpointSummary::from(endpoint).fingerprint == pending.configuration
-                    && access.current(pending.endpoint, endpoint)
-            })
+            || !endpoints
+                .get(pending.endpoint)
+                .is_ok_and(|(endpoint, source)| {
+                    let credential = source.and_then(|source| credentials.get(source.0).ok());
+                    EndpointSummary::try_from((endpoint, source, credential, now))
+                        .is_ok_and(|summary| summary.fingerprint == pending.configuration)
+                })
         {
             context.error = "features-invalid-snapshot".into();
             commands.entity(operation).despawn();
@@ -236,11 +249,13 @@ fn inspect(
         )>,
     >,
     mut contexts: Query<&mut Context>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
-    access: Access,
 ) {
+    let clock_now = now.single().map_or(0, |now| now.0);
     for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Ok(mut context) = contexts.get_mut(page) else {
@@ -256,10 +271,14 @@ fn inspect(
             continue;
         }
         context.pending = None;
-        if !endpoints.get(pending.endpoint).is_ok_and(|endpoint| {
-            EndpointSummary::from(endpoint).fingerprint == pending.configuration
-                && access.current(pending.endpoint, endpoint)
-        }) {
+        if !endpoints
+            .get(pending.endpoint)
+            .is_ok_and(|(endpoint, source)| {
+                let credential = source.and_then(|source| credentials.get(source.0).ok());
+                EndpointSummary::try_from((endpoint, source, credential, clock_now))
+                    .is_ok_and(|summary| summary.fingerprint == pending.configuration)
+            })
+        {
             context.capabilities = Capabilities::default();
             context.error = "features-invalid-snapshot".into();
             context.loaded = true;
@@ -282,7 +301,7 @@ fn inspect(
             Ok(document)
                 if endpoints
                     .get(pending.endpoint)
-                    .is_ok_and(|endpoint| document.is_valid(&endpoint.environment, now)) =>
+                    .is_ok_and(|(endpoint, _)| document.is_valid(&endpoint.environment, now)) =>
             {
                 let flags = document.flags;
                 received.write(Received {

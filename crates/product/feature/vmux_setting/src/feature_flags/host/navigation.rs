@@ -1,15 +1,20 @@
+use std::collections::BTreeMap;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
+use vmux_ecs::{PageMetadata, Revision, UiEvent, UiPageReady};
+use vmux_feature::manifest::FeatureManifest;
+use vmux_flag::Now;
+use vmux_flag::flag::Configuration;
+use vmux_flag::http::{Credential, CredentialSource};
 use vmux_job::JobSet;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{
-    Context, Declarations, Draft, FlagEntry, FlagStatus, History, Pending, PublicationAttempt,
-    ReadRequested, Selection,
+    Context, Draft, FlagEntry, FlagStatus, History, Pending, PublicationAttempt, ReadRequested,
+    Selection,
 };
 use crate::feature_flags::FeaturePagePlugin;
-use crate::feature_flags::access::Access;
 use crate::feature_flags::administration::{Capabilities, ListAudit};
 use crate::feature_flags::state::{
     FeatureSelectRequest, FeaturesFilterRequest, FeaturesOpenRequest, FlagAuditRequest,
@@ -31,11 +36,13 @@ impl Plugin for NavigationPlugin {
 fn load(
     mut requests: MessageReader<ReadRequested>,
     mut contexts: Query<&mut Context>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     owned: Query<(Entity, &ChildOf), Or<(With<FlagEntry>, With<Draft>, With<History>)>>,
-    access: Access,
     mut commands: Commands,
 ) {
+    let now = now.single().map_or(0, |now| now.0);
     for request in requests.read() {
         let Ok(mut context) = contexts.get_mut(request.page) else {
             continue;
@@ -46,11 +53,12 @@ fn load(
         {
             continue;
         }
-        let Ok(endpoint) = endpoints.get(request.endpoint) else {
+        let Ok((endpoint, source)) = endpoints.get(request.endpoint) else {
             continue;
         };
-        let captured = match access.capture(request.endpoint, endpoint) {
-            Ok(captured) => captured,
+        let credential = source.and_then(|source| credentials.get(source.0).ok());
+        let client = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+            Ok(client) => client,
             Err(error) => {
                 context.loaded = true;
                 context.error = error;
@@ -75,7 +83,6 @@ fn load(
         let operation = commands
             .spawn(Pending::read(request.page, request.endpoint, &context))
             .id();
-        let client = AdminHttpClient::from(&captured);
         if summary.writable {
             commands.entity(operation).insert(client::Load(client));
         } else {
@@ -88,17 +95,18 @@ fn load(
 
 fn page_ready(
     trigger: On<UiPageReady>,
-    pages: Query<&PageMetadata>,
-    contexts: Query<&Context>,
+    pages: Query<(&PageMetadata, Has<Context>)>,
     endpoints: Query<(Entity, &Endpoint)>,
-    declarations: Declarations,
+    definitions: Query<(&Name, &vmux_flag::Definition, &ChildOf)>,
+    providers: Query<&Name, With<vmux_flag::Provider>>,
+    sources: Query<&FeatureManifest>,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let Ok(metadata) = pages.get(page) else {
+    let Ok((metadata, has_context)) = pages.get(page) else {
         return;
     };
-    if !metadata.url.starts_with(FeaturePagePlugin::url()) || contexts.contains(page) {
+    if !metadata.url.starts_with(FeaturePagePlugin::url()) || has_context {
         return;
     }
     let endpoint = endpoints
@@ -114,7 +122,21 @@ fn page_ready(
             endpoint: entity,
             generation: context.generation,
         });
-        for (name, value) in declarations.defaults(&endpoint.environment) {
+        let mut defaults = BTreeMap::new();
+        for (name, definition, owner) in &definitions {
+            if providers
+                .get(owner.parent())
+                .is_ok_and(|name| name.as_str() == endpoint.environment)
+                && let Ok(source) = sources.get(definition.source)
+                && let Some(declaration) = source.flags.get(definition.index)
+            {
+                defaults.insert(
+                    name.as_str().to_string(),
+                    Configuration::constant(declaration.default.clone()),
+                );
+            }
+        }
+        for (name, value) in defaults {
             commands.spawn((
                 Name::new(name),
                 ChildOf(page),
@@ -220,8 +242,9 @@ fn select(trigger: On<UiEvent<FeatureSelectRequest>>, mut selections: Query<&mut
 fn audit(
     trigger: On<UiEvent<FlagAuditRequest>>,
     mut contexts: Query<&mut Context>,
-    endpoints: Query<&Endpoint>,
-    access: Access,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
@@ -231,7 +254,7 @@ fn audit(
     let Some(provider) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(provider) else {
+    let Ok((endpoint, source)) = endpoints.get(provider) else {
         return;
     };
     let before = trigger.event().payload.before;
@@ -244,8 +267,10 @@ fn audit(
     {
         return;
     }
-    let captured = match access.capture(provider, endpoint) {
-        Ok(endpoint) => endpoint,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -259,7 +284,7 @@ fn audit(
         .spawn((
             Pending::read(page, provider, &context),
             request,
-            client::Audit(AdminHttpClient::from(&captured)),
+            client::Audit(http),
         ))
         .id();
     context.pending = Some(operation);

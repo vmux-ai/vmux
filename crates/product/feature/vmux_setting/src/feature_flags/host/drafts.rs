@@ -6,13 +6,14 @@ use vmux_ecs::{Revision, UiEvent};
 
 use super::client::{self, AdminHttpClient, Endpoint};
 use super::{Context, Draft, FlagEntry, FlagStatus, Pending, PublicationAttempt, Selection};
-use crate::feature_flags::access::Access;
 use crate::feature_flags::administration::{Discard, Publish, Review, Save};
 use crate::feature_flags::state::{
     DraftConfigurationEditRequest, DraftConfigurationInputRequest, DraftDiscardRequest,
     DraftEditRequest, DraftPublishRequest, DraftReviewRequest, DraftSaveRequest,
 };
+use vmux_flag::Now;
 use vmux_flag::flag::{Configuration, ValidConfiguration, Value};
+use vmux_flag::http::{Credential, CredentialSource};
 
 pub(super) struct DraftsPlugin;
 
@@ -125,11 +126,12 @@ fn configure(
 fn save(
     trigger: On<UiEvent<DraftSaveRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&Name, &ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -150,14 +152,16 @@ fn save(
     let Some(endpoint_entity) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
+    let Ok((endpoint, source)) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(endpoint_entity, endpoint) {
-        Ok(captured) => captured,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -183,7 +187,7 @@ fn save(
         .spawn((
             Pending::write(page, endpoint_entity, &context),
             request,
-            client::Save(AdminHttpClient::from(&captured)),
+            client::Save(http),
         ))
         .id();
     context.pending = Some(operation);
@@ -193,11 +197,12 @@ fn save(
 fn review(
     trigger: On<UiEvent<DraftReviewRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -228,14 +233,16 @@ fn review(
     let Some(endpoint_entity) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
+    let Ok((endpoint, source)) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(endpoint_entity, endpoint) {
-        Ok(captured) => captured,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -251,7 +258,7 @@ fn review(
         .spawn((
             Pending::write(page, endpoint_entity, &context),
             request,
-            client::Review(AdminHttpClient::from(&captured)),
+            client::Review(http),
         ))
         .id();
     context.pending = Some(operation);
@@ -261,11 +268,12 @@ fn review(
 fn publish(
     trigger: On<UiEvent<DraftPublishRequest>>,
     mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     flags: Query<(&ChildOf, &FlagEntry)>,
     mut commands: Commands,
-    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempt)) = contexts.get_mut(page) else {
@@ -297,14 +305,16 @@ fn publish(
     let Some(endpoint_entity) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
+    let Ok((endpoint, source)) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(endpoint_entity, endpoint) {
-        Ok(captured) => captured,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -336,7 +346,7 @@ fn publish(
         .spawn((
             Pending::write(page, endpoint_entity, &context),
             publication,
-            client::Publish(AdminHttpClient::from(&captured)),
+            client::Publish(http),
         ))
         .id();
     context.pending = Some(operation);
@@ -346,11 +356,12 @@ fn publish(
 fn discard(
     trigger: On<UiEvent<DraftDiscardRequest>>,
     mut contexts: Query<(&mut Context, Has<PublicationAttempt>)>,
-    endpoints: Query<&Endpoint>,
+    endpoints: Query<(&Endpoint, Option<&CredentialSource>)>,
+    credentials: Query<(&Credential, &Revision)>,
+    now: Query<&Now>,
     drafts: Query<(Entity, &Name, &Revision, &ChildOf), With<Draft>>,
     mut flags: Query<(&ChildOf, &mut FlagEntry)>,
     mut commands: Commands,
-    access: Access,
 ) {
     let page = trigger.event().page;
     let Ok((mut context, attempted)) = contexts.get_mut(page) else {
@@ -382,14 +393,16 @@ fn discard(
     let Some(endpoint_entity) = context.endpoint else {
         return;
     };
-    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
+    let Ok((endpoint, source)) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(endpoint_entity, endpoint) {
-        Ok(captured) => captured,
+    let now = now.single().map_or(0, |now| now.0);
+    let credential = source.and_then(|source| credentials.get(source.0).ok());
+    let http = match AdminHttpClient::try_from((endpoint, source, credential, now)) {
+        Ok(http) => http,
         Err(error) => {
             context.error = error;
             return;
@@ -404,7 +417,7 @@ fn discard(
         .spawn((
             Pending::write(page, endpoint_entity, &context),
             request,
-            client::Discard(AdminHttpClient::from(&captured)),
+            client::Discard(http),
         ))
         .id();
     context.pending = Some(operation);

@@ -42,8 +42,6 @@ crates/product/feature/vmux_session/src/catalog.rs|CatalogSources
 crates/product/feature/vmux_session/src/conversation/index.rs|SessionHistory
 crates/product/feature/vmux_session/src/conversation/materializer.rs|EventMaterializer
 crates/product/feature/vmux_session/src/host/key/types.rs|ChatLists
-crates/product/feature/vmux_setting/src/feature_flags/access.rs|Access
-crates/product/feature/vmux_setting/src/feature_flags/host.rs|Declarations
 crates/product/vmux_browser/src/present/command_bar.rs|CommandBarWindowedSync
 crates/product/vmux_browser/src/present/layout.rs|WindowFrameQueries
 crates/product/vmux_browser/src/scroll.rs|PageInteractionTargets
