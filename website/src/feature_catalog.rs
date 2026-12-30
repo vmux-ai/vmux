@@ -452,7 +452,7 @@ mod tests {
                 continue;
             };
             with_try += 1;
-            let parsed = DeepLinkIntent::parse(url).unwrap_or_else(|err| {
+            let parsed = DeepLinkIntent::try_from((url, "vmux")).unwrap_or_else(|err| {
                 panic!(
                     "feature '{}' try_url '{}' rejected by DeepLinkIntent::parse: {err}",
                     item.slug, url
