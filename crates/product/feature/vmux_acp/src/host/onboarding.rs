@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
@@ -17,7 +15,7 @@ use vmux_transport::ServiceRequest;
 use super::acp::installed::InstalledAgent;
 use super::acp::registry::RegistryAgent;
 use crate::AgentSettings;
-use crate::platform::{CredentialPresence, CredentialRead, CredentialStorageSupport};
+use crate::platform::{CredentialPresence, CredentialStorageSupport};
 
 pub(super) struct OnboardingPlugin;
 
@@ -176,7 +174,7 @@ fn publish(
     let keys = keys.single().copied().unwrap_or_default();
     let mut options = Vec::new();
     for (agent, installed) in &agents {
-        if !agent.distribution.installable() {
+        if !bool::from(&agent.distribution) {
             continue;
         }
         options.push(AgentOption {
@@ -294,23 +292,6 @@ fn receive(
 pub(super) struct AgentKey<'a>(pub(super) &'a str);
 
 impl AgentKey<'_> {
-    pub(super) fn environment(
-        &self,
-        inherited: &[(String, String)],
-        application_data: &Path,
-    ) -> Vec<(String, String)> {
-        let mut environment = Vec::new();
-        environment.extend(inherited.iter().cloned());
-        if let Some(variable) = self.variable() {
-            match CredentialRead::try_from((application_data, variable)).map(|value| value.0) {
-                Ok(Some(value)) => environment.push((variable.into(), value)),
-                Ok(None) => {}
-                Err(error) => tracing::warn!("ACP credential could not be read: {error}"),
-            }
-        }
-        environment
-    }
-
     pub(super) fn variable(&self) -> Option<&'static str> {
         match self.0 {
             "claude" | "claude-acp" => Some("ANTHROPIC_API_KEY"),

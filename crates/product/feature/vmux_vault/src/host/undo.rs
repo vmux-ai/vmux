@@ -62,13 +62,18 @@ fn delete_file(
 ) {
     let mut changed = false;
     for request in requests.read() {
-        let root = VaultRoot(&request.root);
         let Ok(existing) =
-            LocalEntry::try_from((VaultRoot(&request.root), request.relative_path.as_str()))
+            LocalEntry::try_from((request.root.as_path(), request.relative_path.as_str()))
         else {
             continue;
         };
-        if root.apply_mutation(&request.relative_path, None).is_err() {
+        if <()>::try_from(VaultRoot {
+            root: &request.root,
+            relative: &request.relative_path,
+            entry: None,
+        })
+        .is_err()
+        {
             continue;
         }
         let size_bytes = existing.data.len();
@@ -113,9 +118,12 @@ fn restore_file(
             data: deleted.data.clone(),
             digest: String::new(),
         };
-        if VaultRoot(&deleted.root)
-            .apply_mutation(&deleted.relative_path, Some(&entry))
-            .is_ok()
+        if <()>::try_from(VaultRoot {
+            root: &deleted.root,
+            relative: &deleted.relative_path,
+            entry: Some(&entry),
+        })
+        .is_ok()
         {
             changed = true;
         }
@@ -135,9 +143,12 @@ fn reapply_delete(
     let mut changed = false;
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        if VaultRoot(&deleted.root)
-            .apply_mutation(&deleted.relative_path, None)
-            .is_ok()
+        if <()>::try_from(VaultRoot {
+            root: &deleted.root,
+            relative: &deleted.relative_path,
+            entry: None,
+        })
+        .is_ok()
         {
             changed = true;
         }
@@ -166,9 +177,12 @@ fn restore_archived(
             data: deleted.data.clone(),
             digest: String::new(),
         };
-        if VaultRoot(&deleted.root)
-            .apply_mutation(&deleted.relative_path, Some(&entry))
-            .is_ok()
+        if <()>::try_from(VaultRoot {
+            root: &deleted.root,
+            relative: &deleted.relative_path,
+            entry: Some(&entry),
+        })
+        .is_ok()
         {
             changed = true;
         }

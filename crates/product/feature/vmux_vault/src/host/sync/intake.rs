@@ -14,7 +14,7 @@ use super::{
     SyncKeyLoan, SyncKeyPending, SyncManifest, SyncPendingClaim, SyncPhase, SyncRemoteFiles,
 };
 use crate::state::{VaultSyncRequest, VaultUnlockRecoveryKeyRequest};
-use crate::storage::VaultRecovery;
+use crate::storage::{RemoteManifest, VaultRecovery};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
@@ -85,7 +85,10 @@ fn admit(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -93,7 +96,7 @@ fn admit(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         let canceled = Arc::new(AtomicBool::new(false));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
@@ -144,7 +147,10 @@ fn admit_recovery_unlock(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -152,7 +158,7 @@ fn admit_recovery_unlock(
                 admission: admission.0,
             },
             wake.0.clone(),
-        );
+        ));
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands
             .entity(entity)
@@ -279,10 +285,18 @@ fn submit_recovery_decrypt(
     mut commands: Commands,
 ) {
     for (entity, storage, request, wake) in &ops {
-        let recovery = VaultRecovery::from_storage(&storage.0);
+        let recovery = VaultRecovery::from(&storage.0);
         let key_text = request.0.clone();
         let task = RecoveryDecryptTask::from((wake, job_wake.as_deref(), move || {
-            recovery.decrypt_for_unlock(&key_text)
+            let mut key = Zeroizing::new(Vec::new());
+            let mut remote_files = BTreeMap::new();
+            let manifest = RemoteManifest::try_from((
+                &recovery,
+                key_text.as_str(),
+                &mut key,
+                &mut remote_files,
+            ))?;
+            Ok((manifest, key, remote_files))
         }));
         commands.entity(entity).insert(task);
     }

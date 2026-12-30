@@ -57,7 +57,7 @@ fn begin_subscriber(
             }
             _ => {}
         }
-        subscriber.state.operation = Some(VaultOperation::pending(event.operation_id, event.kind));
+        subscriber.state.operation = Some(VaultOperation::from((event.operation_id, event.kind)));
         subscriber.revision = subscriber.revision.wrapping_add(1).max(1);
     } else {
         commands
@@ -89,7 +89,7 @@ fn queue_create(
             webview: Some(target),
             kind: VaultOperationKind::Create,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }
 
@@ -116,7 +116,7 @@ fn queue_connect(
             webview: Some(target),
             kind: VaultOperationKind::Connect,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }
 
@@ -143,7 +143,7 @@ fn queue_sync(
             webview: Some(target),
             kind: VaultOperationKind::Sync,
         },
-        VaultOperationSpec::new(trigger.event().payload),
+        VaultOperationSpec(trigger.event().payload),
     ));
 }
 
@@ -170,7 +170,7 @@ fn queue_connect_github(
             webview: Some(target),
             kind: VaultOperationKind::ConnectGithub,
         },
-        VaultOperationSpec::new(trigger.event().payload),
+        VaultOperationSpec(trigger.event().payload),
     ));
 }
 
@@ -197,7 +197,7 @@ fn queue_connect_folder(
             webview: Some(target),
             kind: VaultOperationKind::ConnectFolder,
         },
-        VaultOperationSpec::new(trigger.event().payload),
+        VaultOperationSpec(trigger.event().payload),
     ));
 }
 
@@ -224,7 +224,7 @@ fn queue_generate_recovery_key(
             webview: Some(target),
             kind: VaultOperationKind::GenerateRecoveryKey,
         },
-        VaultOperationSpec::new(trigger.event().payload),
+        VaultOperationSpec(trigger.event().payload),
     ));
 }
 
@@ -251,7 +251,7 @@ fn queue_create_recovery_key(
             webview: Some(target),
             kind: VaultOperationKind::CreateRecoveryKey,
         },
-        VaultOperationSpec::new(trigger.event().payload),
+        VaultOperationSpec(trigger.event().payload),
     ));
 }
 
@@ -278,7 +278,7 @@ fn queue_unlock_recovery_key(
             webview: Some(target),
             kind: VaultOperationKind::UnlockRecoveryKey,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }
 
@@ -305,7 +305,7 @@ fn queue_connect_cloud(
             webview: Some(target),
             kind: VaultOperationKind::ConnectCloud,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }
 
@@ -332,7 +332,7 @@ fn queue_create_cloud_folder(
             webview: Some(target),
             kind: VaultOperationKind::CreateCloudFolder,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }
 
@@ -359,6 +359,6 @@ fn queue_choose_cloud_folder(
             webview: Some(target),
             kind: VaultOperationKind::ChooseCloudFolder,
         },
-        VaultOperationSpec::new(trigger.event().payload.clone()),
+        VaultOperationSpec(trigger.event().payload.clone()),
     ));
 }

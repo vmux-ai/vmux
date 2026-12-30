@@ -41,7 +41,10 @@ impl From<SettingsPointerInput<'_>> for (bool, Option<SettingsMutation>) {
         SettingsPointerInput(col, row, _, modal, hits, state): SettingsPointerInput<'_>,
     ) -> Self {
         if let Some(modal_rect) = hits.settings_modal_rect
-            && !modal_rect.contains(col, row)
+            && !(col >= modal_rect.x
+                && col < modal_rect.x.saturating_add(modal_rect.w)
+                && row >= modal_rect.y
+                && row < modal_rect.y.saturating_add(modal_rect.h))
         {
             return (true, None);
         }

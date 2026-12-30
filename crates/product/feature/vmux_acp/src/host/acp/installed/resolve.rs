@@ -11,6 +11,7 @@ use super::{
 };
 use crate::host::acp::installer::ResolvedAgent;
 use crate::host::acp::package::jobs::Exists;
+use crate::host::acp::registry::BinaryTarget;
 
 pub(super) struct ResolvePlugin;
 
@@ -37,7 +38,7 @@ fn binary(
         if *state != OperationState::Running {
             continue;
         }
-        let Some(target) = agent.distribution.binary_for_host() else {
+        let Some(target) = Option::<&BinaryTarget>::from(&agent.distribution) else {
             commands.entity(entity).insert(Finished);
             continue;
         };
@@ -58,7 +59,7 @@ fn binary(
         let store = PackageStore::from(probe_source.path.clone());
         let path = match target.command_path(
             &PackageDir::from((&store, &receipt.name)).0,
-            target.archive_filename(),
+            <&str>::from(target),
         ) {
             Ok(path) => path,
             Err(_) => {
@@ -128,7 +129,12 @@ fn node(
             .join(format!("node-v22.24.0-{target}"));
         let npmrc = probe_source.path.join("npmrc");
         commands.entity(entity).insert(InstalledLaunch {
-            agent: ResolvedAgent::npx(distribution, receipt.version.as_deref(), &directory, &npmrc),
+            agent: ResolvedAgent::from((
+                distribution,
+                receipt.version.as_deref(),
+                directory.as_path(),
+                npmrc.as_path(),
+            )),
             npmrc: Some(npmrc),
         });
         for path in [

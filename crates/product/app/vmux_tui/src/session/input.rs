@@ -10,7 +10,8 @@ use vmux_shortcut::PendingPrefix;
 use vmux_transport::ServiceRequest;
 
 use crate::input::{
-    CsiInput, DecodedKey, MouseEvent, RawKeyInput, TuiCopyModeState, TuiMouseInputPlugin,
+    CopyModeParserState, CsiInput, DecodedCopyToken, DecodedKey, MouseEvent, RawKeyInput,
+    TuiCopyModeState, TuiMouseInputPlugin,
 };
 use crate::terminal::TerminalDriver;
 use crate::world::{CommandTracker, LayoutProjection, PowerOverlayState};
@@ -85,7 +86,7 @@ fn consume_copy_mode(
     let was_pending = prefixes.iter().any(|p| p.accepted.is_some());
     let in_copy_mode = !was_pending && projection.focused_terminal_copy_mode();
     if !in_copy_mode {
-        copy_state.parser.reset();
+        copy_state.parser = CopyModeParserState::default();
         return;
     }
     let Some((bytes, flush)) = queue.active.take() else {
@@ -94,23 +95,21 @@ fn consume_copy_mode(
     let mut idx = 0usize;
     while idx < bytes.len() {
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
         }
-        if MouseEvent::parse(rest).is_some() {
+        if MouseEvent::try_from(rest).is_ok() {
             queue.chunks.push_front((rest.to_vec(), flush));
             return;
         }
-        let Some((keys, consumed)) = copy_state.parser.parse_bytes(rest) else {
+        let Ok(decoded) = DecodedCopyToken::try_from((&mut copy_state.parser, rest)) else {
             break;
         };
         if let Some((_, pid)) = projection.focused_terminal() {
-            for key in keys {
+            for key in decoded.keys {
                 service_requests.write(ServiceRequest(ClientMessage::CopyModeKey {
                     process_id: pid,
                     key,
@@ -118,7 +117,7 @@ fn consume_copy_mode(
             }
         }
         display.full_clear = true;
-        idx += consumed;
+        idx += decoded.consumed;
     }
     if idx < bytes.len() {
         let remaining = if idx == 0 {
@@ -167,19 +166,17 @@ fn consume_keyboard(
     let (mut pty_batch, mut idx) = (Vec::new(), 0usize);
     while idx < bytes.len() {
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Some(mut driver) = runtime.iter_mut().find_map(|(_, _, d)| d) {
                 driver.pending_input.extend_from_slice(rest);
             }
             break;
         }
-        if MouseEvent::parse(rest).is_some() {
+        if MouseEvent::try_from(rest).is_ok() {
             queue.chunks.push_front((rest.to_vec(), flush));
             break;
         }
-        if let Some(decoded) = DecodedKey::parse(rest) {
+        if let Ok(decoded) = DecodedKey::try_from(rest) {
             let slice = &rest[..decoded.consumed];
             idx += decoded.consumed;
             if was_pending || decoded.ctrl || decoded.alt || decoded.super_key {
@@ -220,7 +217,7 @@ fn consume_keyboard(
         } else {
             1
         };
-        let step = CsiInput(rest).csi_len().unwrap_or(fallback);
+        let step = Option::<usize>::from(CsiInput(rest)).unwrap_or(fallback);
         if !in_copy_mode {
             pty_batch.extend_from_slice(&rest[..step]);
         }

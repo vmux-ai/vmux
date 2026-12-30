@@ -37,7 +37,7 @@ impl TuiModals<'_, '_> {
             } else {
                 1
             };
-            return Some(CsiInput(bytes).csi_len().unwrap_or(fallback));
+            return Some(Option::<usize>::from(CsiInput(bytes)).unwrap_or(fallback));
         };
         match key {
             PromptKey::Cancel => {

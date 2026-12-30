@@ -31,9 +31,13 @@ pub(crate) mod theme {
     pub use crate::storage::theme::ThemeStore;
     #[cfg(feature = "runtime")]
     pub use vmux_ui::tui::theme::BarPosition;
+    #[cfg(any(feature = "runtime", test))]
+    pub use vmux_ui::tui::theme::Palette;
+    pub use vmux_ui::tui::theme::Rgb;
+    #[cfg(any(feature = "framework", test))]
+    pub use vmux_ui::tui::theme::Theme;
     #[cfg(any(feature = "framework", test))]
     pub use vmux_ui::tui::theme::ThemePreset;
-    pub use vmux_ui::tui::theme::{Palette, Rgb, Theme};
 }
 
 #[cfg(feature = "framework")]

@@ -215,7 +215,7 @@ impl From<(&mut String, Theme, &[PaneView], bool, bool)> for PanesRendered {
         let mut cursor_pos = None;
         for pane in panes {
             if pane_gap {
-                BoxedPaneCanvas { out, theme }.draw_boxed_pane(pane);
+                let _ = Self::from(BoxedPaneCanvas { out, theme, pane });
             } else {
                 out.push_str(&String::from(SplitPaneDraw {
                     pane,

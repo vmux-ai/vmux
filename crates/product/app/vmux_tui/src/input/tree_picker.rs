@@ -23,7 +23,7 @@ impl TryFrom<ModalKeyInput<'_>> for (u8, usize) {
         if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(input.0)) {
             return Ok(decoded);
         }
-        if let Some(len) = CsiInput(input.0).csi_len() {
+        if let Some(len) = Option::<usize>::from(CsiInput(input.0)) {
             return Ok((0, len));
         }
         if matches!(input.0, [0x1b, b'O', _, ..]) {
@@ -358,7 +358,7 @@ impl PowerModalInput<'_, '_> {
         if self.power.active_display_panes().is_some() {
             let (byte, consumed) = match Option::<(u8, usize)>::from(CsiInput(bytes)) {
                 Some(decoded) => decoded,
-                None => match CsiInput(bytes).csi_len() {
+                None => match Option::<usize>::from(CsiInput(bytes)) {
                     Some(len) => (0, len),
                     None => (*bytes.first()?, 1),
                 },

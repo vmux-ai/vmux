@@ -22,8 +22,10 @@ use crate::host::reconcile::{
     ReconcileSession, ReconcileSpawning,
 };
 use crate::storage::{
-    GeneratedRecoveryKey, LocalEntry, VaultRecovery, VaultRepositoryPath, VaultSync,
+    GeneratedRecoveryKey, LocalEntry, RecoveryKeyCreation, VaultRecovery, VaultRepositoryPath,
+    VaultSync,
 };
+use zeroize::Zeroizing;
 
 use super::{IsolatedKeyFixture, VaultHarness};
 
@@ -160,9 +162,9 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     let first_fixture = IsolatedKeyFixture::fixed(first_dir.path().join("keys"), 43);
     let mut first = VaultHarness::new(first_dir.path(), first_repo.clone(), first_fixture);
     first.initialize().unwrap();
-    let generated = GeneratedRecoveryKey::generate().unwrap();
-    let recovery_key = generated.display().to_string();
-    let recovery = VaultRecovery::from_storage(&first.storage);
+    let generated = GeneratedRecoveryKey::try_from(()).unwrap();
+    let recovery_key = Zeroizing::<String>::from(&generated).to_string();
+    let recovery = VaultRecovery::from(&first.storage);
     let op = first.spawn_base(
         "test.vault.create_recovery",
         KeyPermissions {
@@ -173,7 +175,8 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
         },
     );
     let port = first.app.world().get::<KeyPort>(op).unwrap().clone();
-    let handle = thread::spawn(move || recovery.create(generated, &port));
+    let handle =
+        thread::spawn(move || RecoveryKeyCreation::try_from((&recovery, generated, &port)));
     Driver(&mut first.app)
         .drive_until(Duration::from_secs(5), |_| handle.is_finished())
         .unwrap();

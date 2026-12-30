@@ -116,11 +116,13 @@ pub(crate) struct VaultTextMerge<'a> {
     pub(crate) flag: &'a str,
 }
 
-impl VaultTextMerge<'_> {
-    pub(crate) fn run(&self) -> Result<Vec<u8>, String> {
-        if str::from_utf8(self.baseline).is_err()
-            || str::from_utf8(self.local).is_err()
-            || str::from_utf8(self.remote).is_err()
+impl TryFrom<VaultTextMerge<'_>> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(merge: VaultTextMerge<'_>) -> Result<Self, String> {
+        if str::from_utf8(merge.baseline).is_err()
+            || str::from_utf8(merge.local).is_err()
+            || str::from_utf8(merge.remote).is_err()
         {
             return Err("Vault text merge requires UTF-8 files".to_string());
         }
@@ -134,9 +136,9 @@ impl VaultTextMerge<'_> {
         let remote_path = directory.join("remote");
         let result = (|| {
             for (path, bytes) in [
-                (&baseline_path, self.baseline),
-                (&local_path, self.local),
-                (&remote_path, self.remote),
+                (&baseline_path, merge.baseline),
+                (&local_path, merge.local),
+                (&remote_path, merge.remote),
             ] {
                 let mut options = OpenOptions::new();
                 options.write(true).create_new(true);
@@ -147,7 +149,7 @@ impl VaultTextMerge<'_> {
             let mut command = Command::new("git");
             GitEnv::scrub(&mut command);
             let output = command
-                .args(["merge-file", self.flag, "--stdout"])
+                .args(["merge-file", merge.flag, "--stdout"])
                 .args([&local_path, &baseline_path, &remote_path])
                 .output()
                 .map_err(|error| format!("failed to merge Vault text: {error}"))?;

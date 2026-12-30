@@ -124,7 +124,7 @@ fn validate_tree(
             }
             if let Some(proposed) = proposed {
                 mutation_count += 1;
-                if let Err(err) = SnapshotPath(&path.0).validate() {
+                if let Err(err) = <()>::try_from(SnapshotPath(&path.0)) {
                     error = Some(err);
                     break;
                 }
@@ -200,7 +200,10 @@ fn submit_verify_fingerprints(
         }
         let root = root.0.clone();
         let task = VerifyFingerprintsTask::from((wake, job_wake.as_deref(), move || {
-            VaultFingerprintVerifier(&root).verify(&expected)
+            <()>::try_from(VaultFingerprintVerifier {
+                root: &root,
+                expected: &expected,
+            })
         }));
         commands.entity(session).insert(task);
     }
@@ -288,7 +291,11 @@ fn submit_apply_mutation(
         let relative = relative.to_string();
         let entry = entry.clone();
         let task = ApplyMutationTask::from((wake, job_wake.as_deref(), move || {
-            VaultRoot(&root).apply_mutation(&relative, entry.as_ref())
+            <()>::try_from(VaultRoot {
+                root: &root,
+                relative: &relative,
+                entry: entry.as_ref(),
+            })
         }));
         commands.entity(entity).insert(task);
     }

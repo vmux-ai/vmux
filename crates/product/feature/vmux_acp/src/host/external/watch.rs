@@ -116,7 +116,7 @@ fn plan_activation(
             }
         }
         if viewed.contains(&entity)
-            && ConversationSource::new(kind, sid, 0).is_some()
+            && ConversationSource::try_from((kind, sid, 0)).is_ok()
             && let (Some(file), Some(RunState::Errored)) = (file, state)
         {
             let paths = watched
@@ -165,8 +165,11 @@ fn apply_activation(
         return;
     }
     if let Ok((_, mut active, _)) = runtime.single_mut() {
-        if let Some(watch) = &mut active.conversation_watch {
-            watch.set_paths(conversation_paths);
+        if let Some(watch) = &mut active.conversation_watch
+            && watch.paths != conversation_paths
+        {
+            let _ = watch.sender.send(conversation_paths.clone());
+            watch.paths = conversation_paths;
         }
         if active.sources != sources
             || active.watch_codex_activity != watch_codex_activity
@@ -205,8 +208,11 @@ fn apply_activation(
         Some(waker) => ChannelSender::unbounded_with_waker(waker),
         None => ChannelSender::unbounded(),
     };
-    let mut conversation_watch = ConversationWatch::start(sender);
-    conversation_watch.set_paths(conversation_paths);
+    let mut conversation_watch = ConversationWatch::from(sender);
+    if !conversation_paths.is_empty() {
+        let _ = conversation_watch.sender.send(conversation_paths.clone());
+        conversation_watch.paths = conversation_paths;
+    }
     let active = Runtime {
         conversation_rx: receiver,
         pending_changes: SourceChanges::default(),
@@ -315,7 +321,7 @@ fn forward_events(
         if batch.need_rescan {
             runtime.watches_dirty = true;
             for source in runtime.sources.clone() {
-                runtime.pending_changes.insert(SourceChange::Scan(source));
+                runtime.pending_changes.scans.insert(source);
             }
         }
         for (path, kind) in &batch.changes {
@@ -339,7 +345,23 @@ fn forward_events(
             ) {
                 runtime.watches_dirty = true;
             }
-            runtime.pending_changes.insert(source_change);
+            match source_change {
+                SourceChange::Scan(source) => {
+                    runtime.pending_changes.scans.insert(source);
+                }
+                SourceChange::CodexActivity(path) => {
+                    runtime.pending_changes.codex_activity.insert(path);
+                }
+                SourceChange::ConversationActivity(session, revision) => {
+                    runtime
+                        .pending_changes
+                        .conversations
+                        .entry(session)
+                        .and_modify(|current| *current = (*current).max(revision))
+                        .or_insert(revision);
+                }
+                SourceChange::CodexArchives => runtime.pending_changes.codex_archives = true,
+            }
         }
     }
 }
@@ -355,9 +377,24 @@ fn watch(
     let (_, mut runtime) = runtime.into_inner();
     let mut changes = mem::take(&mut runtime.pending_changes);
     while let Some(received) = runtime.conversation_rx.try_recv() {
-        changes.insert(received);
+        match received {
+            SourceChange::Scan(source) => {
+                changes.scans.insert(source);
+            }
+            SourceChange::CodexActivity(path) => {
+                changes.codex_activity.insert(path);
+            }
+            SourceChange::ConversationActivity(session, revision) => {
+                changes
+                    .conversations
+                    .entry(session)
+                    .and_modify(|current| *current = (*current).max(revision))
+                    .or_insert(revision);
+            }
+            SourceChange::CodexArchives => changes.codex_archives = true,
+        }
     }
-    if changes.is_empty() {
+    if bool::from(&changes) {
         return;
     }
     for (session, updated_at) in changes.conversations.drain() {
@@ -387,16 +424,16 @@ fn watch(
     }
     runtime.watches_dirty = true;
     for path in changes.codex_activity {
-        let Some(activity) = codex::RolloutActivity::read(&path) else {
+        let Ok(activity) = codex::RolloutActivity::try_from(path.as_path()) else {
             continue;
         };
-        conversations.write(ProviderConversationChanged::codex(&activity));
+        conversations.write(ProviderConversationChanged::from(&activity));
         let mut refreshed = false;
         for (id, agent, mut updated_at) in &mut entries {
-            if id.0 == activity.sid()
+            if id.0 == activity.sid
                 && AgentFamily::of(&agent.0) == AgentFamily::from(SourceKind::Codex)
             {
-                let next = updated_at.0.max(activity.updated_at().0);
+                let next = updated_at.0.max(activity.updated_at.0);
                 if updated_at.0 != next {
                     updated_at.0 = next;
                 }

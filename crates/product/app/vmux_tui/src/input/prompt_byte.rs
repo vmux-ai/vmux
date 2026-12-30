@@ -68,7 +68,8 @@ impl From<PromptKeyParser<'_>> for Option<(PromptKey, usize)> {
         if let Some((byte, consumed)) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             return PromptKey::try_from(byte).ok().map(|key| (key, consumed));
         }
-        if CsiInput(bytes).csi_len().is_some() || matches!(bytes, [0x1b, b'O', _, ..]) {
+        if Option::<usize>::from(CsiInput(bytes)).is_some() || matches!(bytes, [0x1b, b'O', _, ..])
+        {
             return None;
         }
         if let Some(&first) = bytes.first()

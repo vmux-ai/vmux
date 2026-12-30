@@ -132,15 +132,15 @@ fn scan(
         let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = match kind {
             SourceKind::Codex => {
-                let reader = super::codex::Reader::at(&paths.codex).with_hints(hints);
+                let reader = super::codex::Reader::from((paths.codex.as_path(), hints));
                 workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
             }
             SourceKind::Claude => {
-                let reader = super::claude::Reader::at(&paths.claude);
+                let reader = super::claude::Reader::from(paths.claude.as_path());
                 workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
             }
             SourceKind::Vibe => {
-                let reader = super::vibe::Reader::at(&paths.vibe);
+                let reader = super::vibe::Reader::from(paths.vibe.as_path());
                 workers.spawn(waker, move || Vec::<ProviderSession>::try_from(&reader))
             }
         };
@@ -343,7 +343,7 @@ fn request_conversation_refreshes(
         if activated_at.0 < source_updated_at {
             activated_at.0 = source_updated_at;
         }
-        if ConversationSource::new(kind, provider_sid, source_created_at).is_none()
+        if ConversationSource::try_from((kind, provider_sid, source_created_at)).is_err()
             || revision.is_some_and(|revision| revision.0 >= source_updated_at)
         {
             continue;

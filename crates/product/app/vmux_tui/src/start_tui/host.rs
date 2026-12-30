@@ -46,7 +46,7 @@ fn on_init(
     mut commands: Commands,
 ) {
     let input = trigger.event();
-    let mut session = StartSession::from_init(&input.payload);
+    let mut session = StartSession::from(&input.payload);
     if let Some(req) = ListAcpCatalogRequest::from(&mut session).0 {
         requests.write(req);
     }
@@ -437,7 +437,7 @@ fn project(
         }
         session.dirty = false;
         session.last_service_connected = Some(service_connected);
-        let snapshot = StartTuiUiState::project(&session, service_connected);
+        let snapshot = StartTuiUiState::from((&*session, service_connected));
         ui_states.sync(entity, snapshot);
     }
     if let Ok(mut active) = animations.single_mut()
@@ -464,7 +464,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ServiceRequest>()
             .add_observer(on_cancel_turn);
-        let mut session = StartSession::from_init(&StartInitRequest {
+        let mut session = StartSession::from(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
             model: None,
@@ -512,7 +512,7 @@ mod tests {
             owns_subtree: true,
             permissions: START_PERMISSIONS,
         });
-        let mut session = StartSession::from_init(&StartInitRequest {
+        let mut session = StartSession::from(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
             model: None,
@@ -572,7 +572,7 @@ mod tests {
             Name::new("TuiAnimationActive"),
             TuiAnimationActive::default(),
         ));
-        let mut session = StartSession::from_init(&StartInitRequest {
+        let mut session = StartSession::from(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
             model: None,
@@ -629,7 +629,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ServiceRequest>()
             .add_observer(on_resume_session);
-        let mut session = StartSession::from_init(&StartInitRequest {
+        let mut session = StartSession::from(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,
             model: None,

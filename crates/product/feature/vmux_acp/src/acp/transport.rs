@@ -82,7 +82,7 @@ impl AcpTransport {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         self.shared.env.set_sidecar_dir(sidecar_dir);
-        let mut child = match AgentProcess::new(&mut self.launch) {
+        let mut child = match AgentProcess::try_from(&mut self.launch) {
             Ok(child) => child,
             Err(err) => {
                 self.shared
@@ -353,7 +353,7 @@ impl IntoFuture for AcpPermissionRequestHandler {
                 tool_name: &name,
                 args_json: &args_json,
             };
-            if policy.is_auto_allowed() {
+            if bool::from(&policy) {
                 let outcome = Option::<PermissionOptionId>::from(AcpPermissionSelection(
                     &req.options,
                     ApprovalDecision::Allow,

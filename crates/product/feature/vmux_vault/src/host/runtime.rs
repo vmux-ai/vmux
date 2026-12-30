@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, mpsc};
 use std::task::Waker;
@@ -13,9 +13,11 @@ use bevy_tasks::IoTaskPool;
 use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{Active, Generation, JobWake, SequenceCounter, TaskPoll};
-use vmux_path::PathIdentity;
+use vmux_path::{DirectoryTreeCreated, PathIdentity};
 
-use crate::state::{VaultOperationKind, VaultRepository, VaultSnapshot, VaultSyncRequest};
+use crate::state::{
+    VaultOperationKind, VaultRepository, VaultSnapshot, VaultStatusSnapshot, VaultSyncRequest,
+};
 
 use super::{
     PendingVaultOperation, ReadyVaultOperation, RuntimePlugin, RuntimeSet, VaultAutoSync,
@@ -79,7 +81,7 @@ fn start_watch(world: &mut World) {
         return;
     }
     let wake = (world.get_resource::<JobWake>()).map(|wake: &JobWake| wake.0.clone());
-    world.insert_non_send(VaultWatch::new(wake));
+    world.insert_non_send(VaultWatch::from(wake));
 }
 
 struct VaultWatch {
@@ -89,8 +91,10 @@ struct VaultWatch {
 impl VaultWatch {
     const AUTO_SYNC_DELAY: Duration = Duration::from_secs(2);
     const REMOTE_SYNC_INTERVAL: Duration = Duration::from_secs(30);
+}
 
-    fn new(watch_wake: Option<Waker>) -> Self {
+impl From<Option<Waker>> for VaultWatch {
+    fn from(watch_wake: Option<Waker>) -> Self {
         let (remote_tx, remote_rx) = mpsc::channel();
         if let Err(error) = thread::Builder::new()
             .name("vmux-vault-remote-sync".to_string())
@@ -110,31 +114,17 @@ impl VaultWatch {
         }
         Self { remote_rx }
     }
-
-    fn requests_sync(storage: &VaultStorage, batch: &FileWatchBatch) -> bool {
-        if batch.need_rescan || batch.overflow {
-            return true;
-        }
-        let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root()));
-        batch.changes.iter().any(|(path, _)| {
-            storage.manages(path)
-                || path
-                    .strip_prefix(&resolved_root)
-                    .ok()
-                    .is_some_and(|relative| storage.manages(&storage.root().join(relative)))
-        })
-    }
 }
 
 fn spawn(mut commands: Commands) {
-    let storage = VaultStorage::current();
-    let _ = crate::storage::VaultRoot(storage.root()).ensure_dir();
+    let storage = VaultStorage::default();
+    let _ = DirectoryTreeCreated::try_from(storage.root());
     commands.spawn((
         vmux_ecs::Cwd(storage.root().to_path_buf()),
         FileWatch::recursive(storage.root().to_path_buf()),
         super::key::RepositoryDirectory(storage.repository().to_path_buf()),
         super::key::AcceptedStorage(storage),
-        super::key::KeyNamespace(NativeKeyAccess::current()),
+        super::key::KeyNamespace(NativeKeyAccess::default()),
         Generation::<super::key::VaultNamespace>::default(),
         super::key::KeyAdmission::default(),
         Name::new("Vault"),
@@ -188,7 +178,7 @@ fn start_scan(
         .id();
     admission.0 = admission.0.wrapping_add(1).max(1);
     let wake = job_wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    let (keys, ingress) = super::key::KeyPortIo::open(
+    let port_io = super::key::KeyPortIo::from((
         super::key::KeyOrigin {
             operation: entity,
             namespace,
@@ -196,10 +186,9 @@ fn start_scan(
             admission: admission.0,
         },
         wake,
-    );
+    ));
     commands.entity(entity).insert((
-        keys,
-        ingress,
+        port_io,
         super::key::AcceptedStorage(storage.0.clone()),
         super::key::KeyCanceled(Arc::new(AtomicBool::new(false))),
         super::key::KeyPermissions {
@@ -250,11 +239,55 @@ fn launch_scan(
         let previous = request.previous.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let result = VaultSnapshot::scan(&storage, &keys, load_repositories, previous);
+            let observation_keys = port::KeyObservation::from(&keys);
+            let status =
+                crate::storage::VaultStatus::from((&storage, &observation_keys, load_repositories));
+            let observation = status.clone();
+            let remote = Option::<String>::from(&status).unwrap_or_default();
+            let mut snapshot = VaultSnapshot {
+                root: status.root.to_string_lossy().into_owned(),
+                initialized: status.initialized,
+                encrypted: status.encrypted,
+                unlocked: status.unlocked,
+                vault_id: status.vault_id,
+                cipher: status.cipher,
+                recovery_enabled: status.recovery_enabled,
+                remote,
+                branch: status.branch,
+                tracked_count: status.tracked_count,
+                dirty: status.dirty,
+                pending_paths: status.pending_paths,
+                ahead: status.ahead,
+                behind: status.behind,
+                sync_failed: previous.sync_failed,
+                github_owner: status.github_owner,
+                github_owners: status.github_owners,
+                repositories: status
+                    .repositories
+                    .into_iter()
+                    .map(|repository| VaultRepository {
+                        name: repository.name,
+                        url: repository.url,
+                        private: repository.private,
+                        empty: repository.empty,
+                    })
+                    .collect(),
+                repositories_loaded: load_repositories,
+                error: status.error,
+            };
+            if !load_repositories && (!snapshot.initialized || snapshot.remote.is_empty()) {
+                snapshot.github_owner = previous.github_owner;
+                snapshot.github_owners = previous.github_owners;
+                snapshot.repositories = previous.repositories;
+                snapshot.repositories_loaded = previous.repositories_loaded;
+                if snapshot.error.is_empty() {
+                    snapshot.error = previous.error;
+                }
+            }
             if let Some(wake) = wake {
                 wake.wake();
             }
-            result
+            (snapshot, observation)
         });
         commands
             .entity(entity)
@@ -307,7 +340,9 @@ fn drain_scan(
         state.revision = state.revision.wrapping_add(1);
         commands
             .entity(target.entity())
-            .insert(super::VaultStatusProjection(status.snapshot()));
+            .insert(super::VaultStatusProjection(VaultStatusSnapshot::from(
+                &status,
+            )));
         if !state.snapshot.github_owner.is_empty()
             && (!state.snapshot.initialized || state.snapshot.remote.is_empty())
             && !state.snapshot.repositories_loaded
@@ -351,12 +386,33 @@ fn drain_watch(
     }
     let storage = accepted
         .map(|accepted| accepted.0.clone())
-        .unwrap_or_else(VaultStorage::current);
+        .unwrap_or_default();
+    let resolved_root = PathBuf::from(PathIdentity::resolve(storage.root()));
+    let is_managed = |path: &Path| {
+        path.strip_prefix(storage.root())
+            .ok()
+            .is_some_and(|relative| {
+                !relative.as_os_str().is_empty()
+                    && !bool::from(crate::storage::ManagedPath {
+                        path: relative,
+                        include_suffixes: true,
+                    })
+            })
+    };
     let mut changed = false;
     for batch in batches.read() {
-        if batch.watcher == entity {
-            changed |= VaultWatch::requests_sync(&storage, batch);
+        if batch.watcher != entity {
+            continue;
         }
+        changed |= batch.need_rescan
+            || batch.overflow
+            || batch.changes.iter().any(|(path, _)| {
+                is_managed(path)
+                    || path
+                        .strip_prefix(&resolved_root)
+                        .ok()
+                        .is_some_and(|relative| is_managed(&storage.root().join(relative)))
+            });
     }
     if !changed {
         return;
@@ -433,69 +489,10 @@ fn queue_auto_sync(
             webview: None,
             kind: VaultOperationKind::Sync,
         },
-        VaultOperationSpec::new(VaultSyncRequest),
+        VaultOperationSpec(VaultSyncRequest),
     ));
     auto_sync.requested = false;
     auto_sync.remote_check = false;
-}
-
-impl VaultSnapshot {
-    fn scan(
-        storage: &VaultStorage,
-        keys: &super::key::KeyPort,
-        load_repositories: bool,
-        previous: Self,
-    ) -> (Self, crate::storage::VaultStatus) {
-        let keys = port::KeyPortIo(keys).observation();
-        let status = if load_repositories {
-            crate::storage::VaultStatus::current_with_repositories(storage, &keys)
-        } else {
-            crate::storage::VaultStatus::current(storage, &keys)
-        };
-        let observation = status.clone();
-        let remote = status.sanitized_remote().unwrap_or_default();
-        let mut snapshot = Self {
-            root: status.root.to_string_lossy().into_owned(),
-            initialized: status.initialized,
-            encrypted: status.encrypted,
-            unlocked: status.unlocked,
-            vault_id: status.vault_id,
-            cipher: status.cipher,
-            recovery_enabled: status.recovery_enabled,
-            remote,
-            branch: status.branch,
-            tracked_count: status.tracked_count,
-            dirty: status.dirty,
-            pending_paths: status.pending_paths,
-            ahead: status.ahead,
-            behind: status.behind,
-            sync_failed: previous.sync_failed,
-            github_owner: status.github_owner,
-            github_owners: status.github_owners,
-            repositories: status
-                .repositories
-                .into_iter()
-                .map(|repository| VaultRepository {
-                    name: repository.name,
-                    url: repository.url,
-                    private: repository.private,
-                    empty: repository.empty,
-                })
-                .collect(),
-            repositories_loaded: load_repositories,
-            error: status.error,
-        };
-        if !load_repositories && (!snapshot.initialized || snapshot.remote.is_empty()) {
-            snapshot.github_owner = previous.github_owner;
-            snapshot.github_owners = previous.github_owners;
-            snapshot.repositories = previous.repositories;
-            snapshot.repositories_loaded = previous.repositories_loaded;
-            if snapshot.error.is_empty() {
-                snapshot.error = previous.error;
-            }
-        }
-        (snapshot, observation)
-    }
 }
 
 #[cfg(test)]
@@ -550,7 +547,7 @@ mod tests {
 
     #[test]
     fn vault_notifications_queue_only_managed_changes() {
-        let storage = VaultStorage::current();
+        let storage = VaultStorage::default();
         let root = storage.root().to_path_buf();
         let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
         let mut app = App::new();

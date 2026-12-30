@@ -528,7 +528,7 @@ fn bounded_lines_skip_an_oversized_record_without_losing_the_next_one() {
     let mut input = vec![b'x'; PROVIDER_LINE_LIMIT + 1];
     input.extend_from_slice(b"\nvalid\n");
 
-    let lines = BoundedLines::new(Cursor::new(input)).collect::<Vec<_>>();
+    let lines = BoundedLines::from(Cursor::new(input)).collect::<Vec<_>>();
 
     assert_eq!(lines, vec!["valid"]);
 }

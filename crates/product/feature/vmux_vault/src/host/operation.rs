@@ -481,7 +481,7 @@ mod tests {
     #[test]
     fn recovery_key_is_consumed_once() {
         let mut recovery = VaultRecoveryState {
-            pending_key: Some(GeneratedRecoveryKey::generate().unwrap()),
+            pending_key: Some(GeneratedRecoveryKey::try_from(()).unwrap()),
             ..Default::default()
         };
 
@@ -512,19 +512,16 @@ mod tests {
         let subscriber = world.get::<VaultSubscriber>(webview).unwrap();
         assert_eq!(subscriber.state.generated_recovery_key, "recovery-key");
         assert!(
-            subscriber
-                .state
-                .operation
-                .as_ref()
-                .and_then(|op| op.completion())
-                .is_some_and(|completion| completion.message.is_empty())
+            subscriber.state.operation.as_ref().is_some_and(
+                |op| matches!(&op.state, VaultOperationState::Completed(completion) if completion.message.is_empty())
+            )
         );
 
         let mut subscriber = world.get_mut::<VaultSubscriber>(webview).unwrap();
-        subscriber.state.operation = Some(crate::state::VaultOperation::pending(
+        subscriber.state.operation = Some(crate::state::VaultOperation::from((
             4,
             VaultOperationKind::CreateRecoveryKey,
-        ));
+        )));
         world.trigger(VaultOperationCompleted {
             webview,
             operation_id: 4,
@@ -565,10 +562,10 @@ mod tests {
             .get_mut::<VaultSubscriber>(webview)
             .unwrap()
             .state
-            .operation = Some(crate::state::VaultOperation::pending(
+            .operation = Some(crate::state::VaultOperation::from((
             4,
             VaultOperationKind::CreateRecoveryKey,
-        ));
+        )));
         world.trigger(VaultOperationCompleted {
             webview,
             operation_id: 4,
@@ -604,7 +601,7 @@ mod tests {
                     webview: Some(Entity::PLACEHOLDER),
                     kind: VaultOperationKind::ConnectGithub,
                 },
-                VaultOperationSpec::new(VaultConnectGithubRequest),
+                VaultOperationSpec(VaultConnectGithubRequest),
                 VaultOperationTask {
                     task: IoTaskPool::get().spawn(async { Err(String::new()) }),
                     progress: Mutex::new(receiver),
@@ -621,7 +618,7 @@ mod tests {
                     webview: None,
                     kind: VaultOperationKind::Sync,
                 },
-                VaultOperationSpec::new(VaultSyncRequest),
+                VaultOperationSpec(VaultSyncRequest),
             ))
             .id();
 
@@ -653,7 +650,7 @@ mod tests {
             ));
         app.world_mut().spawn((
             VaultRegistry::default(),
-            KeyNamespace(NativeKeyAccess::current()),
+            KeyNamespace(NativeKeyAccess::default()),
             Generation::<VaultNamespace>::default(),
             KeyAdmission::default(),
             AcceptedStorage(storage),
@@ -674,7 +671,7 @@ mod tests {
                     webview: Some(webview),
                     kind: VaultOperationKind::CreateCloudFolder,
                 },
-                VaultOperationSpec::new(VaultCreateCloudFolderRequest {
+                VaultOperationSpec(VaultCreateCloudFolderRequest {
                     root: root.path().to_string_lossy().into_owned(),
                     folder_name: "../invalid".to_string(),
                 }),

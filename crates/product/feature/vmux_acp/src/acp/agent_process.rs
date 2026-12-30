@@ -10,8 +10,10 @@ pub(crate) struct AgentProcess {
     pub(crate) group: ProcessGroup,
 }
 
-impl AgentProcess {
-    pub(crate) fn new(command: &mut Command) -> io::Result<Self> {
+impl TryFrom<&mut Command> for AgentProcess {
+    type Error = io::Error;
+
+    fn try_from(command: &mut Command) -> io::Result<Self> {
         command.kill_on_drop(true);
         let _ = AgentProcessGroup::from(command.as_std_mut());
         Descriptors::isolate(command.as_std_mut())?;
@@ -48,7 +50,7 @@ mod tests {
         command
             .args(["-c", "sleep 30 & printf 'ready\\n'"])
             .stdout(Stdio::piped());
-        let mut process = AgentProcess::new(&mut command).unwrap();
+        let mut process = AgentProcess::try_from(&mut command).unwrap();
         let mut output = process.child.stdout.take().unwrap();
         assert!(process.child.wait().await.unwrap().success());
         assert!(process.child.id().is_none());
@@ -69,7 +71,7 @@ mod tests {
             command
                 .args(["-c", "sleep 30 & printf 'ready\\n'; wait"])
                 .stdout(Stdio::piped());
-            let mut process = AgentProcess::new(&mut command).unwrap();
+            let mut process = AgentProcess::try_from(&mut command).unwrap();
             ready.send(process.child.stdout.take().unwrap()).unwrap();
             let _ = process.child.wait().await;
         });

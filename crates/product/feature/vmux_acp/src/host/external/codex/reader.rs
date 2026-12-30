@@ -21,6 +21,24 @@ pub(crate) struct Reader {
     hints: HashMap<String, i64>,
 }
 
+impl From<(&Path, Vec<(String, i64)>)> for Reader {
+    fn from((root, hints): (&Path, Vec<(String, i64)>)) -> Self {
+        let mut reader = Self::at(root);
+        for (id, created_at) in hints {
+            reader.hints.insert(id, created_at);
+        }
+        reader
+    }
+}
+
+impl TryFrom<&Reader> for Option<HashMap<String, ArchiveState>> {
+    type Error = String;
+
+    fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
+        Self::try_from(CodexArchiveReadJob(reader.root.clone()))
+    }
+}
+
 impl Reader {
     pub(crate) fn at(root: &Path) -> Self {
         Self {
@@ -29,17 +47,6 @@ impl Reader {
             sessions: root.join("sessions"),
             hints: HashMap::new(),
         }
-    }
-
-    pub(crate) fn with_hints(mut self, hints: Vec<(String, i64)>) -> Self {
-        for (id, created_at) in hints {
-            self.hints.insert(id, created_at);
-        }
-        self
-    }
-
-    pub(crate) fn archives(&self) -> Result<Option<HashMap<String, ArchiveState>>, String> {
-        Option::<HashMap<String, ArchiveState>>::try_from(CodexArchiveReadJob(self.root.clone()))
     }
 
     pub(crate) fn set_archive(
@@ -60,10 +67,12 @@ impl Reader {
         created_at: i64,
         open_file: impl Fn(&Path) -> io::Result<File>,
     ) -> Result<Option<PathBuf>, String> {
-        let locator = RolloutLocator {
+        Option::<PathBuf>::try_from(RolloutLocator {
             sessions: &self.sessions,
-        };
-        locator.locate(sid, created_at, open_file)
+            sid,
+            created_at,
+            open_file,
+        })
     }
 
     pub(crate) fn conversation_open(
@@ -140,18 +149,19 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
 
     fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
         let indexed = match ReadOnlyFile::try_from(reader.index.as_path()) {
-            Ok(ReadOnlyFile(file)) => SessionIndex(file).read(),
+            Ok(ReadOnlyFile(file)) => HashMap::from(SessionIndex(file)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
             Err(error) => return Err(error.to_string()),
         };
-        let scanner = RolloutScanner {
+        let metadata = HashMap::try_from(RolloutScanner {
             sessions: &reader.sessions,
             hints: &reader.hints,
-        };
-        let metadata = scanner.metadata(&indexed, |path| {
-            ReadOnlyFile::try_from(path).map(|file| file.0)
+            indexed: &indexed,
+            open_file: |path: &Path| ReadOnlyFile::try_from(path).map(|file| file.0),
         })?;
-        let archives = reader.archives().ok().flatten();
+        let archives = Option::<HashMap<String, ArchiveState>>::try_from(reader)
+            .ok()
+            .flatten();
         let mut sessions = Vec::new();
         for (id, indexed) in indexed {
             let Some(metadata) = metadata.get(&id) else {

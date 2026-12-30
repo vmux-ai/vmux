@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
-use bevy_window::{WindowCloseRequested, WindowPosition, WindowResolution};
+use bevy_window::{PrimaryWindow, WindowCloseRequested, WindowPosition, WindowResolution};
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::TuiWindow;
 use vmux_contract::agent::{
@@ -14,8 +14,10 @@ use vmux_contract::agent::{
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
+use crate::grid::AnsiApplied;
 use crate::platform::{WindowPresentRequest, WindowPresented};
-use crate::{AgentTuiWindowOpen, ThemePreset, TuiWindowHost, TuiWindowHostMut};
+use crate::session::TuiDisplay;
+use crate::{AgentTuiWindowOpen, Palette, ThemePreset, TuiWindowHost, TuiWindowHostMut};
 use input::{TuiPointerState, TuiWindowInputPlugin};
 use raster::{
     BASE_FONT_PT, GridRasterInput, RasterizedGrid, TuiCellMetrics, TuiFramebuffer, TuiGlyphAtlas,
@@ -114,7 +116,7 @@ fn open_windows(
             .clone()
             .or_else(|| env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("/"));
-        let host = TuiWindowHost::new(cols, rows, cwd, request.theme);
+        let host = TuiWindowHost::from((cols, rows, cwd, request.theme));
         let window_entity = commands
             .spawn((
                 Window {
@@ -173,15 +175,33 @@ fn tick(
             *metrics = TuiCellMetrics::from((&*atlas, scale));
         }
         let TuiGridDims(cols, rows) = TuiGridDims::from((&*metrics, phys_w, phys_h));
-        TuiWindowHostMut(host).resize(cols, rows);
-        let changed = TuiWindowHostMut(host).step();
+        let (cols, rows) = (cols.max(20), rows.max(6));
+        if (cols, rows) != (host.cols, host.rows) {
+            host.cols = cols;
+            host.rows = rows;
+            let palette = Palette::from(TuiWindowHostMut(host));
+            let _ = AnsiApplied::from((&mut host.grid, cols, rows, palette.fg, palette.bg));
+            host.last_output.clear();
+            let world = host.app.world_mut();
+            let mut inner_windows =
+                world.query_filtered::<(&mut Window, &mut TuiDisplay), With<PrimaryWindow>>();
+            if let Ok((mut inner_win, mut display)) = inner_windows.single_mut(world) {
+                display.cols = cols;
+                display.rows = rows;
+                display.full_clear = true;
+                inner_win
+                    .resolution
+                    .set_physical_resolution(u32::from(cols) * 8, u32::from(rows) * 16);
+            }
+        }
+        let changed = bool::from(TuiWindowHostMut(host));
         let resized = framebuffer.presented_size != (phys_w, phys_h);
         if changed || resized || framebuffer.needs_present {
-            let bg = TuiWindowHostMut(host).background();
+            let bg = Palette::from(TuiWindowHostMut(host)).bg;
             let _ = RasterizedGrid::from(GridRasterInput {
                 atlas: &mut atlas,
                 metrics: &metrics,
-                grid: host.grid(),
+                grid: &host.grid,
                 width: phys_w as usize,
                 height: phys_h as usize,
                 buf: &mut framebuffer.pixels,
@@ -200,7 +220,16 @@ fn tick(
                 framebuffer.needs_present = false;
             }
         }
-        if TuiWindowHostMut(host).should_exit() {
+        let should_exit = {
+            let world = host.app.world_mut();
+            world
+                .query_filtered::<&TuiDisplay, With<PrimaryWindow>>()
+                .single(world)
+                .ok()
+                .and_then(|display| display.exit.as_ref())
+                .is_some()
+        };
+        if should_exit {
             exiting.push(window_entity);
         } else {
             commands

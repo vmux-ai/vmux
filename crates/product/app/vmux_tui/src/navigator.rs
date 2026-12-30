@@ -199,20 +199,16 @@ mod tests {
         let nav = world.get::<FileNavigator>(entity).unwrap();
         assert!(!nav.filtering);
         assert_eq!(
-            browse::NavigatorListing::from(nav)
-                .selected_entry()
-                .map(|e| e.0.as_str()),
+            Option::<&DirRow>::from(browse::NavigatorListing::from(nav)).map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 
         send_key(&mut world, b".");
         let nav = world.get::<FileNavigator>(entity).unwrap();
         assert!(nav.show_hidden);
-        assert!(nav.selected < browse::NavigatorListing::from(nav).visible_indices().len());
+        assert!(nav.selected < Vec::<usize>::from(browse::NavigatorListing::from(nav)).len());
         assert_eq!(
-            browse::NavigatorListing::from(nav)
-                .selected_entry()
-                .map(|e| e.0.as_str()),
+            Option::<&DirRow>::from(browse::NavigatorListing::from(nav)).map(|e| e.0.as_str()),
             Some("match_target.txt")
         );
 

@@ -71,26 +71,31 @@ struct GhOrganization {
     viewer_can_create_repositories: bool,
 }
 
-pub(super) struct GitHubAuthProcess(Command);
+pub(super) struct GitHubAuthProcess<'a, F, C> {
+    pub(super) command: Command,
+    pub(super) progress: &'a mut F,
+    pub(super) canceled: &'a C,
+}
 
-impl GitHubAuthProcess {
+impl<F, C> GitHubAuthProcess<'_, F, C> {
     const MAX_RETAINED_LINES: usize = 256;
+}
 
-    pub(super) fn new(command: Command) -> Self {
-        Self(command)
-    }
+impl<F, C> TryFrom<GitHubAuthProcess<'_, F, C>> for ()
+where
+    F: FnMut(String),
+    C: Fn() -> bool,
+{
+    type Error = String;
 
-    pub(super) fn run<F, C>(mut self, progress: &mut F, canceled: &C) -> Result<(), String>
-    where
-        F: FnMut(String),
-        C: Fn() -> bool,
-    {
-        self.0
+    fn try_from(mut process: GitHubAuthProcess<'_, F, C>) -> Result<Self, String> {
+        process
+            .command
             .env("BROWSER", "/usr/bin/true")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = OwnedProcessGroup::spawn(&mut self.0)
+        let mut child = OwnedProcessGroup::spawn(&mut process.command)
             .map_err(|error| format!("failed to run gh: {error}"))?;
         let stdout = OwnedProcessGroupIo::child_mut(&mut child)
             .stdout
@@ -103,6 +108,8 @@ impl GitHubAuthProcess {
         let (sender, receiver) = ChannelSender::unbounded();
         let mut lines = Vec::new();
         let mut reported_code = false;
+        let canceled = process.canceled;
+        let progress = process.progress;
         let status = thread::scope(|scope| {
             let stdout_sender = sender.clone();
             scope.spawn(move || {
@@ -120,11 +127,11 @@ impl GitHubAuthProcess {
                 let mut received = false;
                 for line in receiver.drain() {
                     received = true;
-                    if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
+                    if !reported_code && let Ok(code) = GitHubDeviceCode::try_from(line.as_str()) {
                         progress(code.0);
                         reported_code = true;
                     }
-                    if lines.len() >= Self::MAX_RETAINED_LINES {
+                    if lines.len() >= GitHubAuthProcess::<F, C>::MAX_RETAINED_LINES {
                         lines.remove(0);
                     }
                     lines.push(line);
@@ -148,11 +155,11 @@ impl GitHubAuthProcess {
             }
         })?;
         for line in receiver.drain() {
-            if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
+            if !reported_code && let Ok(code) = GitHubDeviceCode::try_from(line.as_str()) {
                 progress(code.0);
                 reported_code = true;
             }
-            if lines.len() >= Self::MAX_RETAINED_LINES {
+            if lines.len() >= GitHubAuthProcess::<F, C>::MAX_RETAINED_LINES {
                 lines.remove(0);
             }
             lines.push(line);
@@ -208,8 +215,10 @@ impl<R: Read> Iterator for ProcessLineStream<R> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct GitHubDeviceCode(pub(super) String);
 
-impl GitHubDeviceCode {
-    pub(super) fn extract(line: &str) -> Option<Self> {
+impl TryFrom<&str> for GitHubDeviceCode {
+    type Error = ();
+
+    fn try_from(line: &str) -> Result<Self, Self::Error> {
         line.split(|character: char| !(character.is_ascii_alphanumeric() || character == '-'))
             .find(|token| {
                 let bytes = token.as_bytes();
@@ -220,13 +229,14 @@ impl GitHubDeviceCode {
                     })
             })
             .map(|token| Self(token.to_string()))
+            .ok_or(())
     }
 }
 
-pub(super) struct GitHubConnect<F, C> {
-    pub(super) host: &'static str,
-    pub(super) progress: F,
-    pub(super) canceled: C,
+pub(crate) struct GitHubConnect<F, C> {
+    pub(crate) host: &'static str,
+    pub(crate) progress: F,
+    pub(crate) canceled: C,
 }
 
 impl<F, C> TryFrom<GitHubConnect<F, C>> for String
@@ -262,7 +272,11 @@ where
                 "--skip-ssh-key",
             ]);
         }
-        GitHubAuthProcess::new(command).run(&mut connect.progress, &connect.canceled)?;
+        <()>::try_from(GitHubAuthProcess {
+            command,
+            progress: &mut connect.progress,
+            canceled: &connect.canceled,
+        })?;
         if (connect.canceled)() {
             return Err("GitHub authorization canceled".to_string());
         }

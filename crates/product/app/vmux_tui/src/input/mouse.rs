@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_window::PrimaryWindow;
-use vmux_api::protocol::ClientMessage;
+use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::terminal::TermSelectionRange;
 use vmux_layout::SelectRequest;
 use vmux_layout::settings::LayoutSettings;
@@ -93,9 +93,9 @@ impl
     ) -> Result<Self, ()> {
         let (_, pane) = modals.pane_at(mouse.col, mouse.row).ok_or(())?;
         let terminal = pane.terminal.ok_or(())?;
-        let lookup = TerminalProcessLookup(projection);
-        let process_id = lookup.process_id(terminal).ok_or(())?;
-        let forwards_mouse = lookup.forwards_mouse_wheel(terminal);
+        let process_id =
+            Option::<ProcessId>::from(TerminalProcessLookup(projection, terminal)).ok_or(())?;
+        let forwards_mouse = bool::from(TerminalProcessLookup(projection, terminal));
         let in_copy_mode = projection.focused_terminal_copy_mode();
         let shift = (mouse.button & 4) != 0;
         if forwards_mouse && !shift && !in_copy_mode {
@@ -117,43 +117,58 @@ impl
     }
 }
 
-impl TuiTextSelectAnchor {
-    pub(crate) fn step(
-        mut self,
-        mouse: &MouseEvent,
-        in_copy_mode: bool,
-    ) -> (Option<Self>, bool, Vec<ClientMessage>) {
-        let process_id = self.process_id;
-        let mut msgs = Vec::new();
+impl
+    From<(
+        TuiTextSelectAnchor,
+        &MouseEvent,
+        bool,
+        &mut bool,
+        &mut Vec<ClientMessage>,
+    )> for TuiTextSelectDrag
+{
+    fn from(
+        (mut anchor, mouse, in_copy_mode, handled, msgs): (
+            TuiTextSelectAnchor,
+            &MouseEvent,
+            bool,
+            &mut bool,
+            &mut Vec<ClientMessage>,
+        ),
+    ) -> Self {
+        let process_id = anchor.process_id;
         if !mouse.pressed {
-            if self.dragged {
+            if anchor.dragged {
                 msgs.push(ClientMessage::GetSelectionText { process_id });
-                if self.entered_copy_mode {
+                if anchor.entered_copy_mode {
                     msgs.push(ClientMessage::ExitCopyMode { process_id });
                 }
             }
-            return (None, true, msgs);
+            *handled = true;
+            return Self { active: None };
         }
         if mouse.button & 32 == 0 || (mouse.button & 3) != 0 {
-            return (Some(self), false, msgs);
+            *handled = false;
+            return Self {
+                active: Some(anchor),
+            };
         }
         let PaneLocalCell(col, row) =
-            PaneLocalCell::from((self.pane_rect, self.inset, mouse.col, mouse.row));
-        if self.dragged {
+            PaneLocalCell::from((anchor.pane_rect, anchor.inset, mouse.col, mouse.row));
+        if anchor.dragged {
             msgs.push(ClientMessage::ExtendSelectionTo {
                 process_id,
                 col,
                 row,
             });
-        } else if (col, row) != (self.start_col, self.start_row) {
-            self.dragged = true;
+        } else if (col, row) != (anchor.start_col, anchor.start_row) {
+            anchor.dragged = true;
             if !in_copy_mode {
-                self.entered_copy_mode = true;
+                anchor.entered_copy_mode = true;
                 msgs.push(ClientMessage::EnterCopyMode { process_id });
             }
             let range = TermSelectionRange {
-                start_col: self.start_col,
-                start_row: self.start_row,
+                start_col: anchor.start_col,
+                start_row: anchor.start_row,
                 end_col: col,
                 end_row: row,
                 is_block: false,
@@ -163,7 +178,10 @@ impl TuiTextSelectAnchor {
                 range: Some(range),
             });
         }
-        (Some(self), true, msgs)
+        *handled = true;
+        Self {
+            active: Some(anchor),
+        }
     }
 }
 
@@ -194,15 +212,13 @@ fn consume(
             return;
         }
         let rest = &bytes[idx..];
-        if !flush
-            && (CsiInput(rest).is_incomplete_escape() || RawKeyInput(rest).is_incomplete_utf8())
-        {
+        if !flush && (bool::from(CsiInput(rest)) || bool::from(RawKeyInput(rest))) {
             if let Ok(mut driver) = drivers.single_mut() {
                 driver.pending_input.extend_from_slice(rest);
             }
             return;
         }
-        let Some(m) = MouseEvent::parse(rest) else {
+        let Ok(m) = MouseEvent::try_from(rest) else {
             break;
         };
         idx += m.consumed;
@@ -217,8 +233,15 @@ fn consume(
             }
         }
         if let Some(anchor) = win.text_drag.active {
-            let (next, handled, msgs) = anchor.step(&m, proj.focused_terminal_copy_mode());
-            win.text_drag.active = next;
+            let mut handled = false;
+            let mut msgs = Vec::new();
+            *win.text_drag = TuiTextSelectDrag::from((
+                anchor,
+                &m,
+                proj.focused_terminal_copy_mode(),
+                &mut handled,
+                &mut msgs,
+            ));
             reqs.write_batch(msgs.into_iter().map(ServiceRequest));
             if handled {
                 continue;
@@ -277,9 +300,9 @@ fn apply_wheel(
         .iter()
         .next()
         .is_some_and(|s| s.pane.gap > 0.0);
-    let lookup = TerminalProcessLookup(&projection);
-    if lookup.forwards_mouse_wheel(terminal)
-        && let Some(process_id) = lookup.process_id(terminal)
+    if bool::from(TerminalProcessLookup(&projection, terminal))
+        && let Some(process_id) =
+            Option::<ProcessId>::from(TerminalProcessLookup(&projection, terminal))
     {
         let inset = u16::from(pane_gap);
         modals.clear_terminal_scroll(terminal, &projection);

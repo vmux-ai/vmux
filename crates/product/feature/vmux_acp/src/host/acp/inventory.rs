@@ -319,7 +319,7 @@ fn publish(
             if owner.is_some_and(|owner| owner.parent() != catalog_entity)
                 || installed.contains(agent.id.as_str())
                 || PackageName::try_from(agent.id.as_str()).is_err()
-                || !agent.distribution.installable()
+                || !bool::from(&agent.distribution)
             {
                 continue;
             }

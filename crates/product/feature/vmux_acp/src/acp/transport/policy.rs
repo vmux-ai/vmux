@@ -9,9 +9,9 @@ pub(super) struct ToolApprovalPolicy<'a> {
     pub(super) args_json: &'a str,
 }
 
-impl ToolApprovalPolicy<'_> {
-    pub(super) fn is_auto_allowed(&self) -> bool {
-        let normalized = self.tool_name.trim().to_ascii_lowercase();
+impl From<&ToolApprovalPolicy<'_>> for bool {
+    fn from(policy: &ToolApprovalPolicy<'_>) -> Self {
+        let normalized = policy.tool_name.trim().to_ascii_lowercase();
         let parts = normalized
             .split(|character: char| {
                 character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
@@ -41,13 +41,15 @@ impl ToolApprovalPolicy<'_> {
         if !is_shell_tool {
             return false;
         }
-        let Some(tokens) = Option::<Vec<String>>::from(ShellCommand(self.args_json)) else {
+        let Some(tokens) = Option::<Vec<String>>::from(ShellCommand(policy.args_json)) else {
             return false;
         };
         bool::from(SafeVmuxTokens(&tokens))
     }
+}
 
-    #[cfg(test)]
+#[cfg(test)]
+impl ToolApprovalPolicy<'_> {
     pub(super) fn is_permissionless_tool(&self) -> bool {
         let normalized = self.tool_name.trim().to_ascii_lowercase();
         let parts = normalized
@@ -62,7 +64,6 @@ impl ToolApprovalPolicy<'_> {
         )
     }
 
-    #[cfg(test)]
     pub(super) fn is_safe_vmux_cli(&self) -> bool {
         let normalized = self.tool_name.trim().to_ascii_lowercase();
         let parts = normalized

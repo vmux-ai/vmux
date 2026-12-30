@@ -178,7 +178,7 @@ mod tests {
         let vibe = &reg.agents[1];
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
-            let bin = vibe.distribution.binary_for_host().unwrap();
+            let bin = Option::<&BinaryTarget>::from(&vibe.distribution).unwrap();
             assert_eq!(bin.cmd, "./vibe");
             assert_eq!(bin.args, vec!["acp".to_string()]);
         }

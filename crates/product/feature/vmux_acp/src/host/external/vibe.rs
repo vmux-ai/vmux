@@ -85,8 +85,10 @@ impl Reader {
             complete: true,
         })
     }
+}
 
-    pub(super) fn at(root: &Path) -> Self {
+impl From<&Path> for Reader {
+    fn from(root: &Path) -> Self {
         Self {
             sessions: root.join("logs/session"),
         }
@@ -155,7 +157,7 @@ impl TryFrom<&Reader> for Vec<ProviderSession> {
             let Ok(meta) = VibeMeta::try_from((file, path.as_path())) else {
                 continue;
             };
-            let title = PromptText(&meta.title).compact();
+            let title = String::from(PromptText(&meta.title));
             sessions.push(ProviderSession {
                 kind: "acp:mistral-vibe".to_string(),
                 sid: meta.session_id,
@@ -188,7 +190,7 @@ impl TryFrom<(File, &Path)> for VibeMeta {
 
     fn try_from((file, path): (File, &Path)) -> Result<Self, Self::Error> {
         let mut meta = Self::default();
-        for line in BoundedLines::new(BufReader::new(file)).take(160) {
+        for line in BoundedLines::from(BufReader::new(file)).take(160) {
             let line = line.trim();
             if line.starts_with("\"tools_available\"") {
                 break;
@@ -215,12 +217,12 @@ impl TryFrom<(File, &Path)> for VibeMeta {
                 }
                 "\"start_time\"" => {
                     if let Ok(value) = serde_json::from_str::<String>(raw) {
-                        meta.created_at = Timestamp(&value).parse();
+                        meta.created_at = i64::from(Timestamp(&value));
                     }
                 }
                 "\"end_time\"" => {
                     if let Ok(value) = serde_json::from_str::<String>(raw) {
-                        meta.updated_at = Timestamp(&value).parse();
+                        meta.updated_at = i64::from(Timestamp(&value));
                     }
                 }
                 _ => {}
@@ -290,7 +292,7 @@ mod tests {
 "#,
         );
 
-        let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
+        let sessions = Vec::<ProviderSession>::try_from(&Reader::from(fixture.path())).unwrap();
 
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].sid, "vibe-1");

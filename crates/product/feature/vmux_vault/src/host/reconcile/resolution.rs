@@ -93,13 +93,12 @@ fn submit_text_merge(
         let remote_bytes = remote_entry.data.clone();
         let flag = if union_strategy { "--union" } else { "--ours" };
         let task = TextMergeTask::from((wake, job_wake.as_deref(), move || {
-            VaultTextMerge {
+            Vec::<u8>::try_from(VaultTextMerge {
                 baseline: &baseline_bytes,
                 local: &local_bytes,
                 remote: &remote_bytes,
                 flag,
-            }
-            .run()
+            })
         }));
         commands.entity(entity).insert(task);
     }
@@ -347,7 +346,7 @@ fn allocate_conflict_copies(
                     None => format!("{stem} (Conflicted copy {}){suffix}", label.0),
                 };
                 let candidate = parent.join(file_name).to_string_lossy().replace('\\', "/");
-                if let Err(error) = SnapshotPath(&candidate).validate() {
+                if let Err(error) = <()>::try_from(SnapshotPath(&candidate)) {
                     allocated = Err(error);
                     break;
                 }

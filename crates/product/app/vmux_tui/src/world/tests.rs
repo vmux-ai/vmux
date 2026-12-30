@@ -70,7 +70,7 @@ fn press_key(app: &mut App, bytes: &[u8]) {
         .iter(app.world())
         .next()
         .unwrap();
-    let decoded = DecodedKey::parse(bytes).unwrap();
+    let decoded = DecodedKey::try_from(bytes).unwrap();
     app.world_mut()
         .resource_mut::<Messages<KeyboardInput>>()
         .write_batch(decoded.keyboard_events(ButtonState::Pressed, window));

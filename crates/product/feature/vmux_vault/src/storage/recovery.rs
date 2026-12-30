@@ -57,17 +57,21 @@ impl hkdf::KeyType for RecoveryKeyLength {
     }
 }
 
-impl GeneratedRecoveryKey {
-    pub fn generate() -> Result<Self, String> {
+impl TryFrom<()> for GeneratedRecoveryKey {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
         let mut bytes = Zeroizing::new([0_u8; KEY_LEN]);
         SystemRandom::new()
             .fill(bytes.as_mut())
             .map_err(|_| "failed to generate secure random data".to_string())?;
         Ok(Self(bytes))
     }
+}
 
-    pub fn display(&self) -> Zeroizing<String> {
-        let encoded = String::from(Hex::from(self.0.as_slice()));
+impl From<&GeneratedRecoveryKey> for Zeroizing<String> {
+    fn from(key: &GeneratedRecoveryKey) -> Self {
+        let encoded = String::from(Hex::from(key.0.as_slice()));
         let groups = encoded
             .as_bytes()
             .chunks(4)
@@ -109,28 +113,32 @@ impl TryFrom<&str> for GeneratedRecoveryKey {
 
 impl Default for VaultRecovery {
     fn default() -> Self {
-        let storage = VaultStorage::current();
-        Self::from_storage(&storage)
+        let storage = VaultStorage::default();
+        Self::from(&storage)
+    }
+}
+
+impl From<&VaultStorage> for VaultRecovery {
+    fn from(storage: &VaultStorage) -> Self {
+        Self {
+            repository: storage.repository.clone(),
+        }
     }
 }
 
 impl VaultRecovery {
     const MANIFEST_VERSION: u32 = 3;
+}
 
-    pub(crate) fn from_storage(storage: &VaultStorage) -> Self {
-        Self {
-            repository: storage.repository.clone(),
-        }
-    }
+#[cfg(feature = "host")]
+impl TryFrom<(&VaultRecovery, GeneratedRecoveryKey, &KeyPort)> for RecoveryKeyCreation {
+    type Error = String;
 
-    #[cfg(feature = "host")]
-    pub(crate) fn create(
-        &self,
-        recovery_key: GeneratedRecoveryKey,
-        keys: &KeyPort,
-    ) -> Result<RecoveryKeyCreation, String> {
-        RecoveryKeyCreation::try_from((
-            self,
+    fn try_from(
+        (recovery, recovery_key, keys): (&VaultRecovery, GeneratedRecoveryKey, &KeyPort),
+    ) -> Result<Self, String> {
+        Self::try_from((
+            recovery,
             |vault_id: &str| {
                 let (reply, response) = ChannelSender::bounded(1);
                 keys.load
@@ -146,21 +154,29 @@ impl VaultRecovery {
             recovery_key.0.as_slice(),
         ))
     }
+}
 
-    pub(crate) fn decrypt_for_unlock(
-        &self,
-        recovery_key: &str,
-    ) -> Result<
-        (
-            RemoteManifest,
-            Zeroizing<Vec<u8>>,
-            BTreeMap<String, LocalEntry>,
+impl
+    TryFrom<(
+        &VaultRecovery,
+        &str,
+        &mut Zeroizing<Vec<u8>>,
+        &mut BTreeMap<String, LocalEntry>,
+    )> for RemoteManifest
+{
+    type Error = String;
+
+    fn try_from(
+        (recovery, recovery_key, out_key, out_files): (
+            &VaultRecovery,
+            &str,
+            &mut Zeroizing<Vec<u8>>,
+            &mut BTreeMap<String, LocalEntry>,
         ),
-        String,
-    > {
+    ) -> Result<Self, String> {
         let recovery_key = GeneratedRecoveryKey::try_from(recovery_key)?;
-        let vault = VaultRepositoryPath::at(&self.repository);
-        let manifest = RemoteManifest::try_from(&vault)?;
+        let vault = VaultRepositoryPath::at(&recovery.repository);
+        let manifest = Self::try_from(&vault)?;
         let envelope = Option::<RecoveryEnvelope>::try_from(&vault)?
             .ok_or_else(|| "This Vault has no Recovery Key".to_string())?;
         let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, manifest.vault_id.as_bytes());
@@ -179,9 +195,9 @@ impl VaultRecovery {
             payload: &envelope.wrapped_key,
         })?;
         VaultCrypto::try_from(key.as_slice())?;
-        let mut remote_files = BTreeMap::new();
-        let _ = RemoteManifest::try_from((&vault, key.as_slice(), &mut remote_files))?;
-        Ok((manifest, key, remote_files))
+        let _ = Self::try_from((&vault, key.as_slice(), out_files))?;
+        *out_key = key;
+        Ok(manifest)
     }
 }
 

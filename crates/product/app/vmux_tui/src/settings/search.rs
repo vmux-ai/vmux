@@ -13,7 +13,7 @@ impl From<SettingsSearchKey<'_>> for (usize, bool, Option<SettingsMutation>) {
         let modal = input.modal;
         let (byte, consumed) = if let Some(decoded) = Option::<(u8, usize)>::from(CsiInput(bytes)) {
             decoded
-        } else if let Some(len) = CsiInput(bytes).csi_len() {
+        } else if let Some(len) = Option::<usize>::from(CsiInput(bytes)) {
             return (len, false, None);
         } else if matches!(bytes, [0x1b, b'O', _, ..]) {
             return (3, false, None);

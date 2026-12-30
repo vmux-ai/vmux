@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::browse::{NavigatorListing, NavigatorPreview, NavigatorSnapshot};
-use super::{FileNavigator, NavigatorAction, NavigatorMode};
+use super::{DirRow, FileNavigator, NavigatorAction, NavigatorMode};
 
 impl From<&FileNavigator> for NavigatorAction {
     fn from(nav: &FileNavigator) -> Self {
@@ -40,7 +40,7 @@ impl TryFrom<NavigatorNavigation<'_>> for NavigatorAction {
             nav.preview_is_dir = snap.preview.is_dir;
             return Err(());
         }
-        let len = NavigatorListing::from(&*nav).visible_indices().len();
+        let len = Vec::<usize>::from(NavigatorListing::from(&*nav)).len();
         if len == 0 {
             nav.selected = 0;
             return Err(());
@@ -58,7 +58,7 @@ impl TryFrom<(&mut FileNavigator, ())> for NavigatorAction {
     type Error = ();
 
     fn try_from((nav, ()): (&mut FileNavigator, ())) -> Result<Self, Self::Error> {
-        let entry = NavigatorListing::from(&*nav).selected_entry().cloned();
+        let entry = Option::<&DirRow>::from(NavigatorListing::from(&*nav)).cloned();
         let preview = NavigatorPreview::from((entry.as_ref(), nav.show_hidden));
         nav.preview_lines = preview.lines;
         nav.preview_is_dir = preview.is_dir;
@@ -70,7 +70,8 @@ impl TryFrom<&mut FileNavigator> for NavigatorAction {
     type Error = ();
 
     fn try_from(nav: &mut FileNavigator) -> Result<Self, Self::Error> {
-        let Some((_, path, is_dir)) = NavigatorListing::from(&*nav).selected_entry().cloned()
+        let Some((_, path, is_dir)) =
+            Option::<&DirRow>::from(NavigatorListing::from(&*nav)).cloned()
         else {
             return Ok(NavigatorAction::from(&*nav));
         };

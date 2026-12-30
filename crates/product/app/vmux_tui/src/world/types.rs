@@ -27,13 +27,6 @@ pub struct Rect {
 }
 
 impl Rect {
-    pub fn contains(self, col: u16, row: u16) -> bool {
-        col >= self.x
-            && col < self.x.saturating_add(self.w)
-            && row >= self.y
-            && row < self.y.saturating_add(self.h)
-    }
-
     pub fn pty_size(self, pane_gap: bool) -> (u16, u16) {
         if pane_gap {
             (
@@ -126,10 +119,6 @@ pub struct DesktopConfig {
 }
 
 impl DesktopConfig {
-    pub fn load(cwd: &Path) -> Self {
-        Self::load_for_profile(cwd, Profile::current())
-    }
-
     pub fn load_for_profile(cwd: &Path, profile: Profile) -> Self {
         Self {
             profile,

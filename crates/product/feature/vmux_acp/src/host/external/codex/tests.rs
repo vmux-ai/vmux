@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
@@ -225,14 +226,13 @@ fn codex_reader_projects_the_native_archive_state() {
     );
 
     fixture.archive(sid, false, None, 1_760_806_100);
-    let active = Vec::<ProviderSession>::try_from(
-        &Reader::at(fixture.path()).with_hints(
-            archived
-                .iter()
-                .map(|entry| (entry.sid.clone(), entry.created_at))
-                .collect(),
-        ),
-    )
+    let active = Vec::<ProviderSession>::try_from(&Reader::from((
+        fixture.path(),
+        archived
+            .iter()
+            .map(|entry| (entry.sid.clone(), entry.created_at))
+            .collect(),
+    )))
     .unwrap();
 
     assert_eq!(
@@ -249,13 +249,17 @@ fn codex_writer_updates_the_native_archive_state() {
     let reader = Reader::at(fixture.path());
 
     let archived = reader.set_archive(sid, true).unwrap();
-    let states = reader.archives().unwrap().unwrap();
+    let states = Option::<HashMap<String, ArchiveState>>::try_from(&reader)
+        .unwrap()
+        .unwrap();
 
     assert!(matches!(archived, ArchiveState::Archived(_)));
     assert_eq!(states.get(sid), Some(&archived));
 
     let active = reader.set_archive(sid, false).unwrap();
-    let states = reader.archives().unwrap().unwrap();
+    let states = Option::<HashMap<String, ArchiveState>>::try_from(&reader)
+        .unwrap()
+        .unwrap();
 
     assert!(matches!(active, ArchiveState::Active(_)));
     assert_eq!(states.get(sid), Some(&active));
@@ -278,7 +282,7 @@ fn codex_reader_loads_visible_conversation_without_starting_the_agent() {
     let messages = Reader::at(fixture.path())
         .conversation(
             sid,
-            Timestamp("2026-10-18T16:16:34.454Z").parse(),
+            i64::from(Timestamp("2026-10-18T16:16:34.454Z")),
             None,
             None,
         )
@@ -590,7 +594,7 @@ fn codex_reader_uses_rollout_activity_after_the_index_timestamp() {
     let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
     assert_eq!(sessions.len(), 1);
-    assert!(sessions[0].updated_at > Timestamp("1970-01-01T00:00:01Z").parse());
+    assert!(sessions[0].updated_at > i64::from(Timestamp("1970-01-01T00:00:01Z")));
 }
 
 #[test]
@@ -608,13 +612,14 @@ fn codex_reader_uses_lookup_hints_when_rollout_still_exists() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
+        created_at: i64::from(Timestamp("2026-10-21T02:59:50Z")),
         ..Default::default()
     };
 
-    let sessions = Vec::<ProviderSession>::try_from(
-        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
-    )
+    let sessions = Vec::<ProviderSession>::try_from(&Reader::from((
+        fixture.path(),
+        vec![(previous.sid, previous.created_at)],
+    )))
     .unwrap();
 
     assert_eq!(sessions.len(), 1);
@@ -632,13 +637,14 @@ fn codex_reader_drops_cached_metadata_after_rollout_removal() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
+        created_at: i64::from(Timestamp("2026-10-21T02:59:50Z")),
         ..Default::default()
     };
 
-    let sessions = Vec::<ProviderSession>::try_from(
-        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
-    )
+    let sessions = Vec::<ProviderSession>::try_from(&Reader::from((
+        fixture.path(),
+        vec![(previous.sid, previous.created_at)],
+    )))
     .unwrap();
 
     assert!(sessions.is_empty());
@@ -661,13 +667,14 @@ fn codex_reader_rejects_a_symlinked_cached_rollout_directory() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
+        created_at: i64::from(Timestamp("2026-10-21T02:59:50Z")),
         ..Default::default()
     };
 
-    let result = Vec::<ProviderSession>::try_from(
-        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
-    );
+    let result = Vec::<ProviderSession>::try_from(&Reader::from((
+        fixture.path(),
+        vec![(previous.sid, previous.created_at)],
+    )));
 
     assert!(result.is_err());
 }

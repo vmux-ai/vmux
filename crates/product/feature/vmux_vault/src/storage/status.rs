@@ -147,10 +147,12 @@ impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> From<(&Path, &Path, F)> 
     }
 }
 
-impl VaultStatus {
-    #[cfg(feature = "host")]
-    pub(crate) fn current(storage: &VaultStorage, keys: &KeyObservation<'_>) -> Self {
-        Self::from((storage.root(), storage.repository(), |vault_id: &str| {
+#[cfg(feature = "host")]
+impl From<(&VaultStorage, &KeyObservation<'_>, bool)> for VaultStatus {
+    fn from(
+        (storage, keys, load_repositories): (&VaultStorage, &KeyObservation<'_>, bool),
+    ) -> Self {
+        let mut status = Self::from((storage.root(), storage.repository(), |vault_id: &str| {
             let (reply, response) = ChannelSender::bounded(1);
             keys.0
                 .observe
@@ -161,16 +163,8 @@ impl VaultStatus {
                 })
                 .map_err(|_| "Vault key operation retired".to_string())?;
             block_on(response.recv()).ok_or_else(|| "Vault key operation retired".to_string())?
-        }))
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn current_with_repositories(
-        storage: &VaultStorage,
-        keys: &KeyObservation<'_>,
-    ) -> Self {
-        let mut status = Self::current(storage, keys);
-        if !status.initialized || status.remote.is_empty() {
+        }));
+        if load_repositories && (!status.initialized || status.remote.is_empty()) {
             match <(String, Vec<String>, Vec<VaultRepository>)>::try_from(
                 &GitHubAccountQuery::default(),
             ) {
@@ -184,10 +178,12 @@ impl VaultStatus {
         }
         status
     }
+}
 
-    pub fn snapshot(&self) -> VaultStatusSnapshot {
-        let remote = self.sanitized_remote();
-        let connected = self.initialized && remote.is_some();
+impl From<&VaultStatus> for VaultStatusSnapshot {
+    fn from(status: &VaultStatus) -> Self {
+        let remote = Option::<String>::from(status);
+        let connected = status.initialized && remote.is_some();
         let provider = if !connected {
             None
         } else {
@@ -195,25 +191,27 @@ impl VaultStatus {
                 .as_deref()
                 .map(|raw| VaultProvider::from(RemoteUrl(raw)))
         };
-        VaultStatusSnapshot {
-            root: self.root.to_string_lossy().into_owned(),
+        Self {
+            root: status.root.to_string_lossy().into_owned(),
             connected,
-            encrypted: self.encrypted,
-            unlocked: self.unlocked,
-            recovery_key: self.recovery_enabled,
+            encrypted: status.encrypted,
+            unlocked: status.unlocked,
+            recovery_key: status.recovery_enabled,
             automatic_backup: true,
             provider,
             remote,
-            branch: self.branch.clone(),
-            local_changes: self.dirty,
-            ahead: self.ahead,
-            behind: self.behind,
-            sync_needed: self.dirty > 0 || self.ahead > 0 || self.behind > 0,
+            branch: status.branch.clone(),
+            local_changes: status.dirty,
+            ahead: status.ahead,
+            behind: status.behind,
+            sync_needed: status.dirty > 0 || status.ahead > 0 || status.behind > 0,
         }
     }
+}
 
-    pub(crate) fn sanitized_remote(&self) -> Option<String> {
-        let raw = self.remote.as_str();
+impl From<&VaultStatus> for Option<String> {
+    fn from(status: &VaultStatus) -> Self {
+        let raw = status.remote.as_str();
         if raw.is_empty() {
             return None;
         }

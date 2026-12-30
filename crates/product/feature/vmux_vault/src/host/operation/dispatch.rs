@@ -16,7 +16,8 @@ use crate::state::{
     VaultAuthorization, VaultConnectCloudRequest, VaultConnectGithubRequest,
     VaultCreateRecoveryKeyRequest, VaultGenerateRecoveryKeyRequest,
 };
-use crate::storage::GeneratedRecoveryKey;
+use crate::storage::{GeneratedRecoveryKey, GitHubConnect, RecoveryKeyCreation};
+use zeroize::Zeroizing;
 
 use super::super::key::{
     AcceptedStorage, KeyAdmission, KeyCanceled, KeyNamespace, KeyOrigin, KeyPermissions, KeyPortIo,
@@ -93,7 +94,10 @@ fn connect_github(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -101,8 +105,7 @@ fn connect_github(
                 admission: admission.0,
             },
             wake.clone(),
-        );
-        let worker_storage = storage.clone();
+        ));
         let completion_wake = wake.clone();
         let (sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
@@ -116,17 +119,17 @@ fn connect_github(
         };
         let cancellation = move || worker_canceled.load(Ordering::Acquire);
         let task = IoTaskPool::get().spawn(async move {
-            let result = worker_storage
-                .connect_github_with_progress(
-                    |code| {
-                        progress(VaultAuthorization {
-                            code,
-                            url: "https://github.com/login/device".to_string(),
-                        });
-                    },
-                    cancellation,
-                )
-                .map(VaultOperationOutput::message);
+            let result = String::try_from(GitHubConnect {
+                host: "github.com",
+                progress: |code| {
+                    progress(VaultAuthorization {
+                        code,
+                        url: "https://github.com/login/device".to_string(),
+                    });
+                },
+                canceled: cancellation,
+            })
+            .map(VaultOperationOutput::message);
             if let Some(wake) = completion_wake {
                 wake.wake();
             }
@@ -181,7 +184,10 @@ fn generate_recovery_key(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -189,13 +195,13 @@ fn generate_recovery_key(
                 admission: admission.0,
             },
             wake.clone(),
-        );
+        ));
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
         let canceled = Arc::new(AtomicBool::new(false));
         let task = IoTaskPool::get().spawn(async move {
-            let result = GeneratedRecoveryKey::generate().map(|key| VaultOperationOutput {
-                message: key.display().to_string(),
+            let result = GeneratedRecoveryKey::try_from(()).map(|key| VaultOperationOutput {
+                message: Zeroizing::<String>::from(&key).to_string(),
                 pending_upload: false,
                 generated_recovery_key: Some(key),
             });
@@ -253,7 +259,10 @@ fn create_recovery_key(
             continue;
         };
         admission.0 = admission.0.wrapping_add(1).max(1);
-        let (keys, ingress) = KeyPortIo::open(
+        let KeyPortIo {
+            port: keys,
+            ingress,
+        } = KeyPortIo::from((
             KeyOrigin {
                 operation: entity,
                 namespace,
@@ -261,7 +270,7 @@ fn create_recovery_key(
                 admission: admission.0,
             },
             wake.clone(),
-        );
+        ));
         let worker_keys = keys.clone();
         let completion_wake = wake.clone();
         let (_sender, receiver) = mpsc::channel();
@@ -271,7 +280,9 @@ fn create_recovery_key(
         let task = IoTaskPool::get().spawn(async move {
             let result = pending_key
                 .ok_or_else(|| "No Recovery Key has been generated for this Vault".to_string())
-                .and_then(|key| recovery_service.create(key, &worker_keys))
+                .and_then(|key| {
+                    RecoveryKeyCreation::try_from((&recovery_service, key, &worker_keys))
+                })
                 .map(|result| VaultOperationOutput {
                     message: String::new(),
                     pending_upload: result.pending_upload,

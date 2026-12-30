@@ -249,7 +249,7 @@ fn receive(
                     entity.insert((SessionId(sid), Approve { call_id, decision }));
                 }
                 SharedMessage::AgentListMedia { sid, query } => {
-                    entity.insert((SessionId(sid), Media::new(query)));
+                    entity.insert((SessionId(sid), Media::from(query)));
                 }
                 SharedMessage::AgentInput {
                     sid,
@@ -260,7 +260,7 @@ fn receive(
                 } => {
                     entity.insert((
                         SessionId(sid),
-                        Prompt::new(text, context, attachments, preferred_mode),
+                        Prompt::from((text, context, attachments, preferred_mode)),
                     ));
                 }
             }

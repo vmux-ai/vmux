@@ -34,12 +34,45 @@ impl SidebarCanvas<'_> {
         let settings_row = rect.h.saturating_sub(1);
         let files_row = rect.h.saturating_sub(2);
         let content_end_y = rect.y + if rect.h >= 4 { files_row } else { settings_row };
-        Self::push_active_session(&mut rows, rect.y, content_end_y, ui, inner, theme, hits);
-        SidebarPanesSection {
+        if let Some(session) = &ui.active_session {
+            let title = if let Some(task) = session
+                .task
+                .as_ref()
+                .filter(|task| !task.name.trim().is_empty())
+            {
+                task.name.as_str()
+            } else if !session.page.title.trim().is_empty() {
+                session.page.title.as_str()
+            } else {
+                session.page.url.as_str()
+            };
+            let clean_title = SanitizedTerminalText(title).clean();
+            let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
+            rows.push(format!("  {}", theme.bold(&fitted_title)));
+            if !session.page.url.is_empty() && !session.page.url.starts_with("vmux://terminal/") {
+                let clean_url = SanitizedTerminalText(&session.page.url).clean();
+                let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
+                rows.push(format!("  {}", theme.muted(&fitted_url)));
+            }
+        }
+        () = <()>::from(SidebarProjectsSection {
             rows: &mut rows,
             theme,
-        }
-        .push(rect.y, content_end_y, ui, inner, hits);
+            base_y: rect.y,
+            content_end_y,
+            ui,
+            inner,
+            hits,
+        });
+        () = <()>::from(SidebarPanesSection {
+            rows: &mut rows,
+            theme,
+            base_y: rect.y,
+            content_end_y,
+            ui,
+            inner,
+            hits,
+        });
         hits.sidebar_settings_row = Some(rect.y + settings_row);
         if rect.h >= 4 {
             hits.sidebar_files_row = Some(rect.y + files_row);
@@ -62,39 +95,6 @@ impl SidebarCanvas<'_> {
             let _ = write!(self.out, "\x1b[{y};{}H{line}", rect.x);
             let _ = write!(self.out, "\x1b[{y};{}H{edge}", hits.sidebar_x_end);
         }
-    }
-
-    fn push_active_session(
-        rows: &mut Vec<String>,
-        base_y: u16,
-        content_end_y: u16,
-        ui: &LayoutUiState,
-        inner: usize,
-        theme: Theme,
-        hits: &mut HitMap,
-    ) {
-        if let Some(session) = &ui.active_session {
-            let title = if let Some(task) = session
-                .task
-                .as_ref()
-                .filter(|task| !task.name.trim().is_empty())
-            {
-                task.name.as_str()
-            } else if !session.page.title.trim().is_empty() {
-                session.page.title.as_str()
-            } else {
-                session.page.url.as_str()
-            };
-            let clean_title = SanitizedTerminalText(title).clean();
-            let fitted_title = Theme::short_title(&clean_title, inner.saturating_sub(3));
-            rows.push(format!("  {}", theme.bold(&fitted_title)));
-            if !session.page.url.is_empty() && !session.page.url.starts_with("vmux://terminal/") {
-                let clean_url = SanitizedTerminalText(&session.page.url).clean();
-                let fitted_url = Theme::fit_title(&clean_url, inner.saturating_sub(3));
-                rows.push(format!("  {}", theme.muted(&fitted_url)));
-            }
-        }
-        SidebarProjectsSection { rows, theme }.push(base_y, content_end_y, ui, inner, hits);
     }
 }
 
@@ -129,6 +129,7 @@ mod sanitize_tests {
 
     use super::super::HitMap;
     use super::super::boxed_pane::BoxedPaneCanvas;
+    use super::super::panes::PanesRendered;
     use super::super::space_switcher::SpaceSwitcherCanvas;
     use super::super::status_bar::StatusBarCanvas;
     use super::{SanitizedTerminalText, SidebarCanvas};
@@ -186,11 +187,11 @@ mod sanitize_tests {
             theme,
         }
         .draw(rect, &ui, slice::from_ref(&pane), false, false);
-        BoxedPaneCanvas {
+        let _ = PanesRendered::from(BoxedPaneCanvas {
             out: &mut out,
             theme,
-        }
-        .draw_boxed_pane(&pane);
+            pane: &pane,
+        });
         let picker = SpacePickerModal {
             selected: 0,
             mode: SpacePickerMode::Browse,

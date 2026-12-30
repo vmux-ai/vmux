@@ -1,4 +1,5 @@
 use std::fs::TryLockError;
+use std::hash::{DefaultHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use vmux_job::{
 use vmux_path::{AtomicFile, BoundedFile, CanonicalPath, EntryRenamed, FileLock};
 
 use super::{File, Loaded, Reconcile};
-use crate::approval::codec::{Codec, Content};
+use crate::approval::codec::{Codec, Content, LegacyJson};
 
 pub(super) struct ApprovalJobsPlugin;
 
@@ -133,16 +134,18 @@ pub(crate) struct FileJob {
     expected: Option<u64>,
 }
 
-impl FileJob {
-    pub(crate) fn read(path: PathBuf) -> Self {
+impl From<PathBuf> for FileJob {
+    fn from(path: PathBuf) -> Self {
         Self {
             path,
             bytes: None,
             expected: None,
         }
     }
+}
 
-    pub(crate) fn write(path: PathBuf, bytes: Vec<u8>, expected: Option<u64>) -> Self {
+impl From<(PathBuf, Vec<u8>, Option<u64>)> for FileJob {
+    fn from((path, bytes, expected): (PathBuf, Vec<u8>, Option<u64>)) -> Self {
         Self {
             path,
             bytes: Some(bytes.into()),
@@ -185,42 +188,56 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
         if cancel.is_canceled() {
             return Err("approval IO canceled before file access".into());
         }
+        let fingerprint = |bytes: &[u8]| {
+            let mut hash = DefaultHasher::new();
+            hash.write(bytes);
+            hash.finish()
+        };
         let original = BoundedFile::read_optional_regular(&job.path, Codec::LIMIT as u64)
             .map_err(|e| e.to_string())?;
-        let fingerprint = original.as_deref().map(Codec::fingerprint);
+        let current_fingerprint = original.as_deref().map(fingerprint);
         if let Some(bytes) = &job.bytes {
-            if fingerprint != job.expected {
+            if current_fingerprint != job.expected {
                 return Err("approval file changed before replacement write".into());
             }
             AtomicFile::write(&job.path, bytes).map_err(|e| e.to_string())?;
-            return Ok(Content::Written(Codec::fingerprint(bytes)));
+            return Ok(Content::Written(fingerprint(bytes)));
         }
-        let (records, fingerprint) = match original {
-            Some(bytes) => (Vec::from(Codec::try_from(bytes.as_slice())?), fingerprint),
+        let (records, current_fingerprint) = match original {
+            Some(bytes) => (
+                Vec::from(Codec::try_from(bytes.as_slice())?),
+                current_fingerprint,
+            ),
             None => {
                 if job.path.extension().and_then(|ext| ext.to_str()) == Some("ron") {
                     let legacy = job.path.with_extension("json");
                     match BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
                         .map_err(|e| e.to_string())?
                     {
-                        Some(bytes) => match Codec::migrate_legacy_json(&bytes) {
-                            Ok((records, encoded)) => {
-                                AtomicFile::write(&job.path, &encoded)
-                                    .map_err(|e| e.to_string())?;
-                                let mut backup = legacy.as_os_str().to_os_string();
-                                backup.push(".migrated");
-                                let _ =
-                                    EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
-                                (records, Some(Codec::fingerprint(&encoded)))
+                        Some(bytes) => {
+                            match <(Vec<(String, String, String)>, Vec<u8>)>::try_from(LegacyJson(
+                                &bytes,
+                            )) {
+                                Ok((records, encoded)) => {
+                                    AtomicFile::write(&job.path, &encoded)
+                                        .map_err(|e| e.to_string())?;
+                                    let mut backup = legacy.as_os_str().to_os_string();
+                                    backup.push(".migrated");
+                                    let _ = EntryRenamed::try_from((
+                                        legacy.as_path(),
+                                        Path::new(&backup),
+                                    ));
+                                    (records, Some(fingerprint(&encoded)))
+                                }
+                                Err(_) => {
+                                    tracing::warn!(
+                                        "failed to migrate legacy approvals {}; leaving legacy file untouched",
+                                        legacy.display()
+                                    );
+                                    Default::default()
+                                }
                             }
-                            Err(_) => {
-                                tracing::warn!(
-                                    "failed to migrate legacy approvals {}; leaving legacy file untouched",
-                                    legacy.display()
-                                );
-                                Default::default()
-                            }
-                        },
+                        }
                         None => Default::default(),
                     }
                 } else {
@@ -230,7 +247,7 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
         };
         Ok(Content::Read {
             records,
-            fingerprint,
+            fingerprint: current_fingerprint,
         })
     }
 }
@@ -282,7 +299,7 @@ impl Command for FlushRead {
             return Err(io::Error::other("approval file entity missing"));
         };
         state.read = Some(operation);
-        match Content::try_from((&FileJob::read(path), deadline, &CancelToken::none())) {
+        match Content::try_from((&FileJob::from(path), deadline, &CancelToken::none())) {
             Ok(Content::Read {
                 records,
                 fingerprint,
@@ -326,7 +343,7 @@ mod tests {
         let original = b"(by_agent: {\"one\": {\"/scope\": [\"edit\"]}})\n";
         fs::write(&path, original).unwrap();
         let Content::Read { fingerprint, .. } = Content::try_from((
-            &FileJob::read(path.clone()),
+            &FileJob::from(path.clone()),
             Instant::now() + Duration::from_secs(2),
             &CancelToken::none(),
         ))
@@ -336,7 +353,7 @@ mod tests {
         let replacement = b"(by_agent: {\"other\": {\"/scope\": [\"run\"]}})\n";
         fs::write(&path, replacement).unwrap();
         let result = Content::try_from((
-            &FileJob::write(path.clone(), original.to_vec(), fingerprint),
+            &FileJob::from((path.clone(), original.to_vec(), fingerprint)),
             Instant::now() + Duration::from_secs(2),
             &CancelToken::none(),
         ));
@@ -352,7 +369,7 @@ mod tests {
         source.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert!(
             Content::try_from((
-                &FileJob::read(path.clone()),
+                &FileJob::from(path.clone()),
                 Instant::now() + Duration::from_secs(2),
                 &CancelToken::none(),
             ))
@@ -378,7 +395,7 @@ mod tests {
         let start = Instant::now();
         assert!(
             Content::try_from((
-                &FileJob::read(path.clone()),
+                &FileJob::from(path.clone()),
                 start + Duration::from_millis(40),
                 &CancelToken::none(),
             ))
@@ -398,7 +415,7 @@ mod tests {
             records,
             fingerprint,
         } = Content::try_from((
-            &FileJob::read(canonical.clone()),
+            &FileJob::from(canonical.clone()),
             Instant::now() + Duration::from_secs(2),
             &CancelToken::none(),
         ))
