@@ -4,6 +4,7 @@ pub use crate::new::{
 };
 
 use std::env;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation};
@@ -249,8 +250,10 @@ pub enum ScaffoldTemplate {
     ReactVite,
 }
 
-impl ScaffoldTemplate {
-    pub fn parse(value: &str) -> Result<Self> {
+impl TryFrom<&str> for ScaffoldTemplate {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(value: &str) -> Result<Self> {
         match value {
             "desktop" => Ok(Self::Desktop),
             "web" => Ok(Self::Web),
@@ -264,73 +267,93 @@ impl ScaffoldTemplate {
             .into()),
         }
     }
+}
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Desktop => "desktop",
-            Self::Web => "web",
-            Self::Tui => "tui",
-            Self::Mobile => "mobile",
-            Self::Service => "service",
-            Self::ReactVite => "react-vite",
+impl From<ScaffoldTemplate> for &'static str {
+    fn from(template: ScaffoldTemplate) -> Self {
+        match template {
+            ScaffoldTemplate::Desktop => "desktop",
+            ScaffoldTemplate::Web => "web",
+            ScaffoldTemplate::Tui => "tui",
+            ScaffoldTemplate::Mobile => "mobile",
+            ScaffoldTemplate::Service => "service",
+            ScaffoldTemplate::ReactVite => "react-vite",
         }
     }
+}
 
-    pub fn has_ui(self) -> bool {
-        matches!(self, Self::Desktop | Self::Web | Self::Mobile)
-    }
+struct CargoTomlText(String);
 
-    fn cargo_toml(self, name: &str) -> String {
+impl From<(ScaffoldTemplate, &str)> for CargoTomlText {
+    fn from((template, name): (ScaffoldTemplate, &str)) -> Self {
         let version = env!("CARGO_PKG_VERSION");
         let ui_deps = "dioxus = \"0.7.9\"\n";
-        let (features, extra) = match self {
-            Self::Desktop => ("\"desktop\"", ui_deps),
-            Self::Web => ("\"web\"", ui_deps),
-            Self::Tui => ("\"tui\"", ""),
-            Self::Mobile => ("\"mobile\"", ui_deps),
-            Self::Service => ("\"server\"", ""),
-            Self::ReactVite => ("\"http\"", ""),
+        let (features, extra) = match template {
+            ScaffoldTemplate::Desktop => ("\"desktop\"", ui_deps),
+            ScaffoldTemplate::Web => ("\"web\"", ui_deps),
+            ScaffoldTemplate::Tui => ("\"tui\"", ""),
+            ScaffoldTemplate::Mobile => ("\"mobile\"", ui_deps),
+            ScaffoldTemplate::Service => ("\"server\"", ""),
+            ScaffoldTemplate::ReactVite => ("\"http\"", ""),
         };
-        format!(
+        Self(format!(
             "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbevy_ecs = \"0.20\"\n{extra}vmux_sdk = {{ version = \"{version}\", features = [{features}] }}\n"
-        )
+        ))
     }
+}
 
-    fn vmux_toml(self, name: &str) -> String {
-        let target_section = match self {
-            Self::Desktop => {
+struct VmuxTomlText(String);
+
+impl From<(ScaffoldTemplate, &str)> for VmuxTomlText {
+    fn from((template, name): (ScaffoldTemplate, &str)) -> Self {
+        let target_section = match template {
+            ScaffoldTemplate::Desktop => {
                 format!("[targets.desktop]\npackage = \"{name}\"\nbin = \"{name}\"\n")
             }
-            Self::Web => format!("[targets.web]\npackage = \"{name}\"\n"),
-            Self::Tui => format!("[targets.tui]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
-            Self::Mobile => format!("[targets.mobile]\npackage = \"{name}\"\nbin = \"{name}\"\n"),
-            Self::Service => {
+            ScaffoldTemplate::Web => format!("[targets.web]\npackage = \"{name}\"\n"),
+            ScaffoldTemplate::Tui => {
+                format!("[targets.tui]\npackage = \"{name}\"\nbin = \"{name}\"\n")
+            }
+            ScaffoldTemplate::Mobile => {
+                format!("[targets.mobile]\npackage = \"{name}\"\nbin = \"{name}\"\n")
+            }
+            ScaffoldTemplate::Service => {
                 format!("[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n")
             }
-            Self::ReactVite => {
+            ScaffoldTemplate::ReactVite => {
                 format!(
                     "[targets.service]\npackage = \"{name}\"\nbin = \"{name}\"\n\n[targets.frontend]\ndir = \"web\"\ndev = \"npm run dev\"\nbuild = \"npm run build\"\ndist = \"web/dist\"\nurl = \"http://127.0.0.1:5173\"\ncodegen_out = \"web/src/contracts.ts\"\n"
                 )
             }
         };
-        let assets = if self.has_ui() {
+        let has_ui = matches!(
+            template,
+            ScaffoldTemplate::Desktop | ScaffoldTemplate::Web | ScaffoldTemplate::Mobile
+        );
+        let assets = if has_ui {
             "\n[[assets.tailwind]]\ndir = \".\"\ninput = \"assets/tailwind.css\"\noutput = \"assets/tailwind.out.css\"\n"
         } else {
             ""
         };
-        format!("[project]\nname = \"{name}\"\nkind = \"app\"\n\n{target_section}{assets}")
+        Self(format!(
+            "[project]\nname = \"{name}\"\nkind = \"app\"\n\n{target_section}{assets}"
+        ))
     }
+}
 
-    fn main_rs(self, name: &str) -> String {
-        let template = match self {
-            Self::Desktop => DESKTOP_MAIN,
-            Self::Web => WEB_MAIN,
-            Self::Tui => TUI_MAIN,
-            Self::Mobile => MOBILE_MAIN,
-            Self::Service => SERVICE_MAIN,
-            Self::ReactVite => REACT_VITE_MAIN,
+struct MainRsText(String);
+
+impl From<(ScaffoldTemplate, &str)> for MainRsText {
+    fn from((template, name): (ScaffoldTemplate, &str)) -> Self {
+        let source = match template {
+            ScaffoldTemplate::Desktop => DESKTOP_MAIN,
+            ScaffoldTemplate::Web => WEB_MAIN,
+            ScaffoldTemplate::Tui => TUI_MAIN,
+            ScaffoldTemplate::Mobile => MOBILE_MAIN,
+            ScaffoldTemplate::Service => SERVICE_MAIN,
+            ScaffoldTemplate::ReactVite => REACT_VITE_MAIN,
         };
-        template.replace("__NAME__", name)
+        Self(source.replace("__NAME__", name))
     }
 }
 
@@ -348,47 +371,51 @@ pub struct ScaffoldPlan {
     pub files: Vec<ScaffoldFile>,
 }
 
-impl ScaffoldPlan {
-    pub fn build(parent: &Path, name: &str, template: ScaffoldTemplate) -> Result<Self> {
+impl TryFrom<(&Path, &str, ScaffoldTemplate)> for ScaffoldPlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((parent, name, template): (&Path, &str, ScaffoldTemplate)) -> Result<Self> {
         let root = parent.join(name);
-        ScaffoldValidator(&root).validate(name)?;
+        ValidatedCrateName::try_from(name)?;
+        ValidatedTargetDir::try_from(root.as_path())?;
+        let has_ui = matches!(
+            template,
+            ScaffoldTemplate::Desktop | ScaffoldTemplate::Web | ScaffoldTemplate::Mobile
+        );
 
         let mut files = vec![
             ScaffoldFile {
                 relative: PathBuf::from("Cargo.toml"),
-                contents: template.cargo_toml(name),
+                contents: CargoTomlText::from((template, name)).0,
             },
             ScaffoldFile {
                 relative: PathBuf::from("vmux.toml"),
-                contents: template.vmux_toml(name),
+                contents: VmuxTomlText::from((template, name)).0,
             },
             ScaffoldFile {
                 relative: PathBuf::from("src/main.rs"),
-                contents: template.main_rs(name),
+                contents: MainRsText::from((template, name)).0,
             },
             ScaffoldFile {
                 relative: PathBuf::from(".gitignore"),
-                contents: if template.has_ui() {
+                contents: if has_ui {
                     "/target\nassets/tailwind.out.css\n".into()
                 } else {
                     "/target\n".into()
                 },
             },
         ];
-        if template.has_ui() {
+        if has_ui {
             files.push(ScaffoldFile {
                 relative: PathBuf::from("assets/tailwind.css"),
                 contents: "@import \"tailwindcss\";\n".into(),
             });
         }
         if template == ScaffoldTemplate::ReactVite {
-            files.extend(
-                ReactViteTemplate {
-                    name,
-                    version: env!("CARGO_PKG_VERSION"),
-                }
-                .extra_files(),
-            );
+            files.extend(Vec::<ScaffoldFile>::from(ReactViteTemplate {
+                name,
+                version: env!("CARGO_PKG_VERSION"),
+            }));
         }
         Ok(Self {
             name: name.to_owned(),
@@ -397,25 +424,37 @@ impl ScaffoldPlan {
             files,
         })
     }
+}
 
-    pub fn write(&self) -> Result<()> {
-        ScaffoldValidator(&self.root).validate_target()?;
-        CreateDirAll::try_from(self.root.clone())?;
-        for file in &self.files {
-            let destination = self.root.join(&file.relative);
+pub struct WrittenScaffold;
+
+impl TryFrom<&ScaffoldPlan> for WrittenScaffold {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(plan: &ScaffoldPlan) -> Result<Self> {
+        ValidatedTargetDir::try_from(plan.root.as_path())?;
+        CreateDirAll::try_from(plan.root.clone())?;
+        for file in &plan.files {
+            let destination = plan.root.join(&file.relative);
             if let Some(parent) = destination.parent() {
                 CreateDirAll::try_from(parent.to_path_buf())?;
             }
             vmux_path::AtomicFile::write(&destination, file.contents.as_bytes())?;
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn execute_invocation(invocation: &CliInvocation) -> Result<()> {
+pub struct ScaffoldExecution;
+
+impl TryFrom<&CliInvocation> for ScaffoldExecution {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(invocation: &CliInvocation) -> Result<Self> {
         let name = CliArgValue::from((invocation, "name"))
             .0
             .ok_or("Missing project name; usage: vmux new <name>")?;
-        let template = ScaffoldTemplate::parse(
+        let template = ScaffoldTemplate::try_from(
             CliArgValue::from((invocation, "template"))
                 .0
                 .unwrap_or("desktop"),
@@ -424,27 +463,24 @@ impl ScaffoldPlan {
             .0
             .map(PathBuf::from)
             .map_or_else(env::current_dir, Ok)?;
-        let plan = Self::build(&parent, name, template)?;
-        plan.write()?;
+        let plan = ScaffoldPlan::try_from((parent.as_path(), name, template))?;
+        WrittenScaffold::try_from(&plan)?;
         println!(
             "Created {} Vmux Framework app '{}' at {}",
-            plan.template.label(),
+            <&str>::from(plan.template),
             plan.name,
             plan.root.display()
         );
-        Ok(())
+        Ok(Self)
     }
 }
 
-struct ScaffoldValidator<'a>(&'a Path);
+struct ValidatedCrateName;
 
-impl ScaffoldValidator<'_> {
-    fn validate(&self, name: &str) -> Result<()> {
-        Self::validate_name(name)?;
-        self.validate_target()
-    }
+impl TryFrom<&str> for ValidatedCrateName {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn validate_name(name: &str) -> Result<()> {
+    fn try_from(name: &str) -> Result<Self> {
         let mut bytes = name.bytes();
         let Some(first) = bytes.next() else {
             return Err("Invalid crate name '': name must not be empty".into());
@@ -458,29 +494,35 @@ impl ScaffoldValidator<'_> {
         if RUST_KEYWORDS.contains(&name) {
             return Err(format!("Invalid crate name '{name}': Rust keyword is reserved").into());
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    fn validate_target(&self) -> Result<()> {
-        let Ok(ReadSymlinkMetadata(metadata)) = ReadSymlinkMetadata::try_from(self.0.to_path_buf())
+struct ValidatedTargetDir;
+
+impl TryFrom<&Path> for ValidatedTargetDir {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(target: &Path) -> Result<Self> {
+        let Ok(ReadSymlinkMetadata(metadata)) = ReadSymlinkMetadata::try_from(target.to_path_buf())
         else {
-            return Ok(());
+            return Ok(Self);
         };
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(format!(
                 "Target path '{}' already exists and is not an empty directory",
-                self.0.display()
+                target.display()
             )
             .into());
         }
-        if !ReadDir::try_from(self.0.to_path_buf())?.0.is_empty() {
+        if !ReadDir::try_from(target.to_path_buf())?.0.is_empty() {
             return Err(format!(
                 "Target directory '{}' already exists and is not empty",
-                self.0.display()
+                target.display()
             )
             .into());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -499,9 +541,9 @@ mod tests {
             (ScaffoldTemplate::Mobile, true),
             (ScaffoldTemplate::Service, false),
         ] {
-            let name = format!("demo_{}", template.label());
-            let plan = ScaffoldPlan::build(dir.path(), &name, template).unwrap();
-            plan.write().unwrap();
+            let name = format!("demo_{}", <&str>::from(template));
+            let plan = ScaffoldPlan::try_from((dir.path(), name.as_str(), template)).unwrap();
+            WrittenScaffold::try_from(&plan).unwrap();
 
             let cargo = fs::read_to_string(plan.root.join("Cargo.toml")).unwrap();
             assert!(cargo.contains(&format!("name = \"{name}\"")), "{cargo}");
@@ -572,7 +614,7 @@ mod tests {
             "struct",
         ] {
             assert!(
-                ScaffoldPlan::build(dir.path(), bad, ScaffoldTemplate::Desktop).is_err(),
+                ScaffoldPlan::try_from((dir.path(), bad, ScaffoldTemplate::Desktop)).is_err(),
                 "expected invalid name '{bad}' to be rejected"
             );
         }
@@ -584,24 +626,25 @@ mod tests {
         let existing = dir.path().join("occupied");
         fs::create_dir_all(&existing).unwrap();
         fs::write(existing.join("README.md"), "existing\n").unwrap();
-        let error = ScaffoldPlan::build(dir.path(), "occupied", ScaffoldTemplate::Desktop)
+        let error = ScaffoldPlan::try_from((dir.path(), "occupied", ScaffoldTemplate::Desktop))
             .unwrap_err()
             .to_string();
         assert!(error.contains("not empty"), "{error}");
 
         let empty = dir.path().join("empty_app");
         fs::create_dir_all(&empty).unwrap();
-        let plan = ScaffoldPlan::build(dir.path(), "empty_app", ScaffoldTemplate::Tui).unwrap();
-        plan.write().unwrap();
+        let plan =
+            ScaffoldPlan::try_from((dir.path(), "empty_app", ScaffoldTemplate::Tui)).unwrap();
+        WrittenScaffold::try_from(&plan).unwrap();
         assert!(empty.join("Cargo.toml").is_file());
     }
 
     #[test]
     fn react_vite_template_scaffolds_rust_host_and_dumb_react_frontend() {
         let dir = tempfile::tempdir().unwrap();
-        let plan =
-            ScaffoldPlan::build(dir.path(), "demo_react", ScaffoldTemplate::ReactVite).unwrap();
-        plan.write().unwrap();
+        let plan = ScaffoldPlan::try_from((dir.path(), "demo_react", ScaffoldTemplate::ReactVite))
+            .unwrap();
+        WrittenScaffold::try_from(&plan).unwrap();
         assert!(plan.root.join("Cargo.toml").is_file());
         assert!(plan.root.join("src/main.rs").is_file());
         assert!(plan.root.join("web/package.json").is_file());
@@ -629,8 +672,9 @@ mod tests {
             ScaffoldTemplate::Service,
             ScaffoldTemplate::ReactVite,
         ] {
-            let name = format!("check_{}", template.label().replace('-', "_"));
-            let plan = ScaffoldPlan::build(dir.path(), &name, template).unwrap();
+            let label = <&str>::from(template);
+            let name = format!("check_{}", label.replace('-', "_"));
+            let plan = ScaffoldPlan::try_from((dir.path(), name.as_str(), template)).unwrap();
             let main_rs = plan
                 .files
                 .iter()
@@ -638,15 +682,13 @@ mod tests {
                 .expect("every template writes src/main.rs");
             assert!(
                 syn::parse_file(&main_rs.contents).is_ok(),
-                "template {} src/main.rs must parse as valid Rust",
-                template.label()
+                "template {label} src/main.rs must parse as valid Rust",
             );
             assert!(
                 !main_rs.contents.contains("On<Add,")
                     && !main_rs.contents.contains("On<Remove,")
                     && !main_rs.contents.contains("HttpBridgeConfig"),
-                "template {} uses invalid legacy observer or removed bridge API",
-                template.label()
+                "template {label} uses invalid legacy observer or removed bridge API",
             );
             if template == ScaffoldTemplate::ReactVite {
                 let app_tsx = plan

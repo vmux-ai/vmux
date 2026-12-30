@@ -1,4 +1,4 @@
-use super::compiler_inputs::CompilerInputs;
+use super::compiler_inputs::{CompilerInputs, InputOwner};
 use super::*;
 use quote::ToTokens;
 use std::collections::BTreeSet;
@@ -277,14 +277,16 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
                 "compiler fixture mutation must change its input: {change}"
             );
         }
-        let result = CompilerInputs::read(fixture.0.path());
+        let result = CompilerInputs::try_from(fixture.0.path());
         if !matches!(
             change,
             "valid" | "renamed" | "owner_renamed" | "content" | "unrecorded" | "unconsumed"
         ) {
             if let Ok(inputs) = result {
                 assert!(
-                    inputs.owner(&fixture.input("private")).is_none(),
+                    InputOwner::from((&inputs, fixture.input("private").as_path()))
+                        .0
+                        .is_none(),
                     "{change}"
                 );
             }
@@ -297,7 +299,7 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
             "crates/sdk/vmux_dx/lints/src/registrations.rs||impl:Fixture"
         };
         assert_eq!(
-            inputs.owner(Path::new("crates/sdk/vmux_dx/lints/ui/private.rs")),
+            InputOwner::from((&inputs, Path::new("crates/sdk/vmux_dx/lints/ui/private.rs"))).0,
             Some(owner),
             "workspace-relative input must not depend on the test process directory: {change}"
         );
@@ -316,16 +318,24 @@ fn compiler_inputs_require_actual_cargo_data_flow_and_cannot_be_product_modules(
             "uninitialized",
             "unrelated",
         ] {
-            assert_eq!(inputs.owner(&fixture.input(name)), Some(owner), "{name}");
+            assert_eq!(
+                InputOwner::from((&inputs, fixture.input(name).as_path())).0,
+                Some(owner),
+                "{name}"
+            );
         }
         if change == "unrecorded" {
             assert_eq!(
-                inputs.owner(&fixture.input("added")),
+                InputOwner::from((&inputs, fixture.input("added").as_path())).0,
                 Some("crates/sdk/vmux_dx/lints/src/registrations.rs||impl:Fixture"),
             );
         }
         if change == "unconsumed" {
-            assert!(inputs.owner(&fixture.input("added")).is_none());
+            assert!(
+                InputOwner::from((&inputs, fixture.input("added").as_path()))
+                    .0
+                    .is_none()
+            );
         }
     }
 }
@@ -530,18 +540,23 @@ fn compiler_inputs_require_the_last_written_selected_target_before_execution() {
             text = text.replace("directory", "sandbox");
         }
         fs::write(&source, text).unwrap();
-        let result = CompilerInputs::read(fixture.0.path());
+        let result = CompilerInputs::try_from(fixture.0.path());
         if matches!(
             change,
             "valid" | "generated_manifest" | "renamed_directory" | "std_macro_import"
         ) {
+            let inputs = result.unwrap();
             assert!(
-                result.unwrap().owner(&fixture.input("private")).is_some(),
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_some(),
                 "{change}"
             );
         } else if let Ok(inputs) = result {
             assert!(
-                inputs.owner(&fixture.input("private")).is_none(),
+                InputOwner::from((&inputs, fixture.input("private").as_path()))
+                    .0
+                    .is_none(),
                 "{change}"
             );
         }

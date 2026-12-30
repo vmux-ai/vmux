@@ -73,19 +73,21 @@ impl From<&Native> for IosTarget {
     }
 }
 
-pub(crate) struct IosRelease(pub(crate) Native);
+pub(crate) struct PackagedIosRelease;
 
-impl IosRelease {
-    pub(crate) fn release(&self) -> Result<()> {
-        let product = self.0.product()?;
-        let target = IosTarget::from(&self.0);
+impl TryFrom<&Native> for PackagedIosRelease {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let product = native.product()?;
+        let target = IosTarget::from(native);
         let temporary = Temporary::create(&env::temp_dir(), "vmux-ios-release")?;
         let signing = IosSigning::try_from((
-            &self.0,
+            native,
             temporary.path(),
             product.value("VMUX_HOST_MOBILE_ID"),
         ))?;
-        NativeCargo(self.0.clone()).tool(
+        NativeCargo(native.clone()).tool(
             OsStr::new("dx"),
             &[
                 "build",
@@ -99,25 +101,27 @@ impl IosRelease {
             ]
             .map(Into::into),
         )?;
-        IosResources(self.0.clone()).apply()?;
+        IosResources::try_from(native)?;
         IosPackager::try_from((
-            &self.0,
+            native,
             target.bundle.as_path(),
             signing.profile.as_path(),
             temporary.path(),
             &product,
             signing.team.as_str(),
         ))?;
-        IosVerifier(self.0.clone()).verify(true)?;
+        IosVerifier(native.clone()).verify(true)?;
         IosPackager::try_from((
-            &self.0,
+            native,
             target.bundle.as_path(),
             temporary.path(),
             product.value("VMUX_HOST_NAME"),
         ))?;
-        Ok(())
+        Ok(Self)
     }
 }
+
+pub(crate) struct IosRelease;
 
 impl TryFrom<Native> for IosRelease {
     type Error = Box<dyn Error + Send + Sync>;
@@ -150,6 +154,6 @@ impl TryFrom<Native> for IosRelease {
             .arg("--team-id")
             .arg(native.env_required("APPLE_TEAM_ID")?);
         Execution::new(upload).run()?;
-        Ok(Self(native))
+        Ok(Self)
     }
 }

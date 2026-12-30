@@ -42,7 +42,7 @@ impl NativeTailwind {
                 }
             }
         }
-        TailwindInstaller(self.0.clone()).install()?;
+        TailwindInstaller::try_from(&self.0)?;
         let resolved = self
             .configured()
             .unwrap_or_else(|| OsString::from("tailwindcss"));

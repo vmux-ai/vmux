@@ -178,7 +178,7 @@ impl From<CargoLineObserver<'_>> for Option<String> {
             }
         }
         feed.push_recent_log(raw);
-        if let Some(summary) = AnsiText(raw).extract_status() {
+        if let Some(summary) = Option::<String>::from(AnsiText(raw)) {
             let inc = u32::from(summary.starts_with("Compiling "));
             feed.compiled.fetch_add(inc, Ordering::AcqRel);
             let _ = feed.detail.lock().map(|mut guard| *guard = Some(summary));
@@ -189,9 +189,9 @@ impl From<CargoLineObserver<'_>> for Option<String> {
 
 pub(super) struct AnsiText<'a>(pub(super) &'a str);
 
-impl AnsiText<'_> {
-    pub(super) fn extract_status(self) -> Option<String> {
-        let cleaned = String::from(self);
+impl From<AnsiText<'_>> for Option<String> {
+    fn from(ansi: AnsiText<'_>) -> Self {
+        let cleaned = String::from(ansi);
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return None;

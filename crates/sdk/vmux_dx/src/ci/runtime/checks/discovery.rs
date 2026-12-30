@@ -54,7 +54,7 @@ fn start(
         if !(invocation.command == "dx.ci.checks-plan") {
             continue;
         }
-        let checks = match Checks::settings(settings) {
+        let checks = match Checks::try_from(settings) {
             Ok(value) => value,
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));

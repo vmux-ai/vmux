@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::cache::DirectoryFiles;
-use super::dependencies::{CargoEnvironment, ToolProbe};
-use super::{Native, NativeCargo, NativeCommand};
+use super::dependencies::{CargoEnvironment, DownloadedTool};
+use super::{Native, NativeCargo, NativeChecksum, NativeCopy, NativeRun, NativeText};
 use crate::Result;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
 use crate::platform::Host;
@@ -71,12 +71,21 @@ impl CefManifest {
             return Err("Invalid CEF version".into());
         }
         let expected = format!("{}.0.{}", numbers[0] * 10 + numbers[1], numbers[2]);
-        let command = NativeCommand(self.0.clone());
-        let architectures = command.text("lipo", &[OsStr::new("-archs"), binary.as_os_str()])?;
+        let architectures = NativeText::try_from((
+            &self.0,
+            OsStr::new("lipo"),
+            [OsStr::new("-archs"), binary.as_os_str()].as_slice(),
+        ))?
+        .0;
         if !architectures.split_whitespace().any(|arch| arch == "arm64") {
             return Err("CEF framework is not ARM64".into());
         }
-        let libraries = command.text("otool", &[OsStr::new("-L"), binary.as_os_str()])?;
+        let libraries = NativeText::try_from((
+            &self.0,
+            OsStr::new("otool"),
+            [OsStr::new("-L"), binary.as_os_str()].as_slice(),
+        ))?
+        .0;
         let actual = libraries
             .split("compatibility version ")
             .nth(1)
@@ -84,7 +93,12 @@ impl CefManifest {
         if actual != Some(expected.as_str()) {
             return Err(format!("CEF version mismatch: expected {expected}").into());
         }
-        let exports = command.text("nm", &[OsStr::new("-gU"), binary.as_os_str()])?;
+        let exports = NativeText::try_from((
+            &self.0,
+            OsStr::new("nm"),
+            [OsStr::new("-gU"), binary.as_os_str()].as_slice(),
+        ))?
+        .0;
         if !exports
             .lines()
             .any(|line| line.split_whitespace().last() == Some("_cef_set_os_crypt_keys"))
@@ -95,17 +109,19 @@ impl CefManifest {
     }
 }
 
-pub(crate) struct CefInstaller(pub(crate) Native);
+pub(crate) struct CefInstaller;
 
-impl CefInstaller {
-    pub(crate) fn install(&self) -> Result<()> {
-        let destination = CefManifest(self.0.clone()).framework()?;
+impl TryFrom<&Native> for CefInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let destination = CefManifest(native.clone()).framework()?;
         if Host::IS_MACOS {
-            MacosCefInstaller::try_from((&self.0, destination.as_path()))?;
+            MacosCefInstaller::try_from((native, destination.as_path()))?;
         } else {
-            ExportCefInstaller::try_from((&self.0, destination.as_path()))?;
+            ExportCefInstaller::try_from((native, destination.as_path()))?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -137,9 +153,8 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
         let temporary = Temporary::create(parent, ".vmux-cef")?;
         let name = manifest.value("artifact_name")?;
         let archive = temporary.path().join(&name);
-        let command = NativeCommand(native.clone());
         if let Some(source) = native.env_get("VMUX_CEF_ARCHIVE") {
-            command.copy(Path::new(&source), &archive)?;
+            NativeCopy::try_from((Path::new(&source), archive.as_path()))?;
         } else {
             let default = format!(
                 "https://github.com/{}/releases/download/{}/{}",
@@ -147,28 +162,29 @@ impl TryFrom<(&Native, &Path)> for MacosCefInstaller {
                 manifest.value("artifact_tag")?,
                 name
             );
-            ToolProbe(native.clone()).download(
-                native
-                    .get("VMUX_CEF_URL", default)
-                    .to_str()
-                    .ok_or("Invalid CEF URL")?,
-                &archive,
-            )?;
+            let url = native.get("VMUX_CEF_URL", default);
+            DownloadedTool::try_from((
+                native,
+                url.to_str().ok_or("Invalid CEF URL")?,
+                archive.as_path(),
+            ))?;
         }
-        if command.checksum(&archive)? != expected {
+        if NativeChecksum::try_from(archive.as_path())?.0 != expected {
             return Err("CEF archive checksum mismatch".into());
         }
         let extracted = temporary.path().join("extracted");
         CreateDir::try_from(extracted.clone())?;
-        command.run(
-            "tar",
-            &[
+        NativeRun::try_from((
+            native,
+            OsStr::new("tar"),
+            [
                 OsStr::new("-xzf"),
                 archive.as_os_str(),
                 OsStr::new("-C"),
                 extracted.as_os_str(),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?;
         let framework = extracted.join("Chromium Embedded Framework.framework");
         manifest.validate(&framework)?;
         FrameworkSwap::try_from((framework.as_path(), destination))?;
@@ -199,57 +215,63 @@ impl TryFrom<(&Native, &Path)> for ExportCefInstaller {
             }
         }
         let version = version.ok_or("Missing CEF version in lockfile")?;
-        let command = NativeCommand(native.clone());
-        command.run(
-            native.get("CARGO_BIN", "cargo"),
-            &[
+        let cargo_bin = native.get("CARGO_BIN", "cargo");
+        let export_spec = format!("export-cef-dir@{version}");
+        NativeRun::try_from((
+            native,
+            cargo_bin.as_os_str(),
+            [
                 OsStr::new("install"),
-                OsStr::new(&format!("export-cef-dir@{version}")),
+                OsStr::new(&export_spec),
                 OsStr::new("--force"),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?;
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        command.run(
-            native.get("EXPORT_CEF_BIN", "export-cef-dir"),
-            &[OsStr::new("--force"), parent.as_os_str()],
-        )?;
+        let export_bin = native.get("EXPORT_CEF_BIN", "export-cef-dir");
+        NativeRun::try_from((
+            native,
+            export_bin.as_os_str(),
+            [OsStr::new("--force"), parent.as_os_str()].as_slice(),
+        ))?;
         Ok(Self(()))
     }
 }
 
-pub(crate) struct CefHelper(pub(crate) Native);
+pub(crate) struct CefHelper;
 
-impl CefHelper {
-    pub(crate) fn install(&self) -> Result<()> {
-        let config = DxProjectConfig::load(&self.0.checkout.root)?;
+impl TryFrom<&Native> for CefHelper {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let config = DxProjectConfig::load(&native.checkout.root)?;
         let Some(cef) = config.packaging.and_then(|pkg| pkg.cef) else {
-            return Ok(());
+            return Ok(Self);
         };
-        CargoEnvironment(self.0.clone()).configure()?;
-        let installed = CefManifest(self.0.clone())
+        CargoEnvironment::try_from(native)?;
+        let installed = CefManifest(native.clone())
             .framework()?
             .join("Libraries")
             .join(&cef.helper_bin);
-        let home = self.0.home()?;
-        let xdg_cache = self.0.env_get("XDG_CACHE_HOME").map(PathBuf::from);
-        let cache = PathBuf::from(self.0.get(
+        let home = native.home()?;
+        let xdg_cache = native.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+        let cache = PathBuf::from(native.get(
             "VMUX_CEF_HELPER_CACHE",
             crate::platform::CefHelperCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
         ));
         CreateDirAll::try_from(cache.clone())?;
-        let _lock = TargetLock::acquire(&self.0.checkout.root, &cache)?;
+        let _lock = TargetLock::acquire(&native.checkout.root, &cache)?;
         let fingerprint =
-            HelperFingerprint::try_from((&self.0, cef.fingerprint_patches.as_slice()))?.0;
+            HelperFingerprint::try_from((native, cef.fingerprint_patches.as_slice()))?.0;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
         if installed.is_file()
             && BoundedFile::read_following_symlinks_to_string(&stamp, 4096)
                 .is_ok_and(|value| value.trim() == fingerprint)
         {
-            return Ok(());
+            return Ok(Self);
         }
-        let command = NativeCommand(self.0.clone());
         let cached = cache.join(&fingerprint).join(&cef.helper_bin);
         if !cached.is_file() {
             let mut args = vec![
@@ -263,24 +285,24 @@ impl CefHelper {
             if let Some(features) = &cef.helper_dev_features {
                 args.extend(["--features".into(), features.clone().into()]);
             }
-            NativeCargo(self.0.clone()).cargo(&args)?;
-            let built = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
+            NativeCargo(native.clone()).cargo(&args)?;
+            let built = crate::repository::CheckoutDirectory::from((&native.checkout, "debug"))
                 .0
                 .join(&cef.helper_bin);
             if !crate::platform::ExecutableFile::from(&ReadMetadata::try_from(built.clone())?.0).0 {
                 return Err("CEF helper build produced no executable".into());
             }
             let temporary = cached.with_extension("tmp");
-            command.copy(&built, &temporary)?;
+            NativeCopy::try_from((built.as_path(), temporary.as_path()))?;
             Rename::try_from((temporary, cached.clone()))?;
         }
         let temporary = installed.with_extension("tmp");
-        command.copy(&cached, &temporary)?;
+        NativeCopy::try_from((cached.as_path(), temporary.as_path()))?;
         crate::platform::PermissionsModeSet::try_from((temporary.as_ref(), 0o755))
             .map(|value| value.0)?;
         Rename::try_from((temporary, installed.clone()))?;
         AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -304,15 +326,15 @@ impl TryFrom<(&Native, &[String])> for HelperFingerprint {
             paths.extend(DirectoryFiles::try_from(path.as_path())?.0);
         }
         paths.sort();
-        let command = NativeCommand(native.clone());
+        let rustc = native.get("RUSTC", "rustc");
         let mut bytes = Vec::new();
         bytes.extend(
-            command
-                .text(native.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?
+            NativeText::try_from((native, rustc.as_os_str(), [OsStr::new("-vV")].as_slice()))?
+                .0
                 .bytes(),
         );
         for path in paths {
-            bytes.extend(command.checksum(&path)?.bytes());
+            bytes.extend(NativeChecksum::try_from(path.as_path())?.0.bytes());
         }
         for key in [
             "RUSTFLAGS",

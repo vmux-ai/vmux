@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::error::Error;
 use std::path::Path;
 
 use crate::Result;
@@ -6,8 +7,10 @@ use crate::project_config::{ConsumerGraphRule, DxProjectConfig};
 
 pub struct Graph<'a>(&'a str);
 
-impl<'a> Graph<'a> {
-    pub fn check_named(root: &Path, profile: &str, tree: &'a str) -> Result<()> {
+impl<'a> TryFrom<(&Path, &str, &'a str)> for Graph<'a> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, profile, tree): (&Path, &str, &'a str)) -> Result<Self> {
         let config = DxProjectConfig::load(root)?;
         let Some(rule) = config.ci.consumer_graphs.get(profile) else {
             return Err(format!(
@@ -16,10 +19,14 @@ impl<'a> Graph<'a> {
             )
             .into());
         };
-        Self::check_rule(tree, rule)
+        Self::try_from((tree, rule))
     }
+}
 
-    pub fn check_rule(tree: &'a str, rule: &ConsumerGraphRule) -> Result<()> {
+impl<'a> TryFrom<(&'a str, &ConsumerGraphRule)> for Graph<'a> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((tree, rule): (&'a str, &ConsumerGraphRule)) -> Result<Self> {
         let graph = Self(tree);
         let mut packages = HashSet::new();
         for line in graph.0.lines() {
@@ -40,6 +47,6 @@ impl<'a> Graph<'a> {
                 .into());
             }
         }
-        Ok(())
+        Ok(graph)
     }
 }

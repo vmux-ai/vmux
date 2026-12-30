@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use proc_macro2::{Group, LineColumn, Span, TokenStream, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
@@ -13,8 +15,10 @@ pub(super) struct Source {
     platform: Vec<Range>,
 }
 
-impl Source {
-    pub(super) fn parse(text: &str) -> Result<Self> {
+impl TryFrom<&str> for Source {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(text: &str) -> Result<Self> {
         let tokens: TokenStream = text
             .parse::<TokenStream>()
             .map_err(|error| error.to_string())?;
@@ -28,18 +32,20 @@ impl Source {
             platform: collector.platform,
         })
     }
+}
 
-    pub(super) fn changed(&self, other: &Self) -> bool {
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
         FilteredTokens::from((self.tokens.clone(), self.excluded.as_slice(), false))
             .0
             .to_string()
-            != FilteredTokens::from((other.tokens.clone(), other.excluded.as_slice(), false))
+            == FilteredTokens::from((other.tokens.clone(), other.excluded.as_slice(), false))
                 .0
                 .to_string()
-            || FilteredTokens::from((self.tokens.clone(), self.platform.as_slice(), true))
+            && FilteredTokens::from((self.tokens.clone(), self.platform.as_slice(), true))
                 .0
                 .to_string()
-                != FilteredTokens::from((other.tokens.clone(), other.platform.as_slice(), true))
+                == FilteredTokens::from((other.tokens.clone(), other.platform.as_slice(), true))
                     .0
                     .to_string()
     }

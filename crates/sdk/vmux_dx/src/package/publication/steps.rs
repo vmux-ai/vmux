@@ -130,7 +130,7 @@ fn inspect(
                     .insert((Backup(backup.clone()), State::BackingUp));
                 commands.spawn(IoRequest::from((
                     owner.0,
-                    Purpose::targeted(PurposeKind::Backup, target),
+                    Purpose::from((PurposeKind::Backup, target)),
                     Rename {
                         source: destination.0.clone(),
                         destination: backup,
@@ -155,7 +155,7 @@ fn inspect(
             commands.entity(target).insert(State::Removing);
             commands.spawn(IoRequest::from((
                 owner.0,
-                Purpose::targeted(PurposeKind::Remove, target),
+                Purpose::from((PurposeKind::Remove, target)),
                 Remove {
                     path: destination.0.clone(),
                     directory: metadata.is_dir(),
@@ -250,7 +250,7 @@ fn rollback(
                 if let Some(backup) = backup {
                     commands.spawn(IoRequest::from((
                         root,
-                        Purpose::targeted(PurposeKind::BackupProbe, entity),
+                        Purpose::from((PurposeKind::BackupProbe, entity)),
                         Inspect(backup.0.clone()),
                     )));
                     wake.0.wake_by_ref();
@@ -279,7 +279,7 @@ fn rollback(
                 };
                 commands.spawn(IoRequest::from((
                     root,
-                    Purpose::targeted(PurposeKind::Restore, entity),
+                    Purpose::from((PurposeKind::Restore, entity)),
                     Rename {
                         source: backup.0.clone(),
                         destination: destination.0.clone(),
@@ -306,7 +306,7 @@ fn rollback(
                 commands.entity(entity).insert(State::RollbackInspect);
                 commands.spawn(IoRequest::from((
                     root,
-                    Purpose::targeted(PurposeKind::Rollback, entity),
+                    Purpose::from((PurposeKind::Rollback, entity)),
                     Inspect(destination.0.clone()),
                 )));
                 wake.0.wake_by_ref();
@@ -370,7 +370,7 @@ fn advance(
                 commands.entity(entity).insert(State::Inspecting);
                 commands.spawn(IoRequest::from((
                     root,
-                    Purpose::targeted(PurposeKind::Inspect, entity),
+                    Purpose::from((PurposeKind::Inspect, entity)),
                     Inspect(destination.0.clone()),
                 )));
                 wake.0.wake_by_ref();
@@ -379,7 +379,7 @@ fn advance(
                 commands.entity(entity).insert(State::Publishing);
                 commands.spawn(IoRequest::from((
                     root,
-                    Purpose::targeted(PurposeKind::Publish, entity),
+                    Purpose::from((PurposeKind::Publish, entity)),
                     Rename {
                         source: source.0.clone(),
                         destination: destination.0.clone(),

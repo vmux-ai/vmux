@@ -8,12 +8,13 @@ use vmux_ecs::cli::CliOutcome;
 use super::{
     Attempt, CheckStep, CheckedManifest, DownloadStep, Downloaded, Guard, HandedOffProcess,
     HandoffStep, InspectStep, Inspected, Installation, Lease, Manifest, Preferences, PublishStep,
-    PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
+    PublishedArtifact, Running, SaveStep, Saved, SpawnedRunning, Step, StepFailed,
 };
 use crate::package::storage::installer::{
-    CheckedReleaseManifest, DownloadedRelease, HandedOffRelease, InspectedInstall, Published,
-    PublishedRelease, SavedPreferences, Verified,
+    AcquiredUpdateLock, CheckedReleaseManifest, DownloadedRelease, HandedOffRelease,
+    LoadedPreferences, Published, PublishedRelease, SavedPreferences, Verified,
 };
+use crate::platform::SignalChecked;
 
 pub(super) struct WorkersPlugin;
 
@@ -92,11 +93,19 @@ fn start_inspect(
         let installation = installation.clone();
         let lease = lease.map(|lease| lease.0.clone());
         let nonblocking = step.0;
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
-                Ok(InspectedInstall::try_from((installation.root, nonblocking))?.0)
-            }));
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
+                SignalChecked::try_from(()).map(|value| value.0)?;
+                let Some(lease) =
+                    AcquiredUpdateLock::try_from((installation.root.clone(), nonblocking))?.0
+                else {
+                    return Ok(None);
+                };
+                let preferences = LoadedPreferences::try_from(installation.root)?.0;
+                Ok(Some((preferences, Arc::new(lease))))
+            }))
+            .0,
+        );
         break;
     }
 }
@@ -117,12 +126,13 @@ fn start_save(
         let installation = installation.clone();
         let lease = lease.map(|lease| lease.0.clone());
         let preferences = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
                 SavedPreferences::try_from((installation.root, preferences))?;
                 Ok(())
-            }));
+            }))
+            .0,
+        );
         break;
     }
 }
@@ -143,11 +153,12 @@ fn start_check(
         let installation = installation.clone();
         let lease = lease.map(|lease| lease.0.clone());
         let channel = step.0;
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
                 Ok(CheckedReleaseManifest::try_from((installation, channel))?.0)
-            }));
+            }))
+            .0,
+        );
         break;
     }
 }
@@ -169,11 +180,12 @@ fn start_download(
         let lease = lease.map(|lease| lease.0.clone());
         let version = step.version.clone();
         let download = step.download.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
                 Ok(DownloadedRelease::try_from((installation, version, download))?.0)
-            }));
+            }))
+            .0,
+        );
         break;
     }
 }
@@ -194,11 +206,12 @@ fn start_publish(
         let installation = installation.clone();
         let lease = lease.map(|lease| lease.0.clone());
         let verified = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
                 Ok(PublishedRelease::try_from((installation, verified))?.0)
-            }));
+            }))
+            .0,
+        );
         break;
     }
 }
@@ -219,11 +232,12 @@ fn start_handoff(
         let installation = installation.clone();
         let lease = lease.map(|lease| lease.0.clone());
         let published = step.0.clone();
-        commands
-            .entity(entity)
-            .insert(Running::spawn(attempt.0, lease, move || {
+        commands.entity(entity).insert(
+            SpawnedRunning::from((attempt.0, lease, move || {
                 Ok(HandedOffRelease::try_from((installation, published))?.0)
-            }));
+            }))
+            .0,
+        );
         break;
     }
 }

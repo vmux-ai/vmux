@@ -2,12 +2,12 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use git::{ChangedPaths, GitChanges, LibraryMetadata, MergeBase};
-use modules::Modules;
+use git::{ChangedPaths, GitChanges, LibraryMetadata, MergeBase, RevisionText, TreeEntry};
+use modules::PortableModules;
 use source::Source;
 
 use crate::Result;
-use crate::ci::ci_scope::Scope;
+use crate::ci::ci_scope::PolicyPath;
 use crate::project_config::DxProjectConfig;
 
 mod condition;
@@ -15,20 +15,14 @@ mod git;
 mod modules;
 mod source;
 
-pub struct Changes {
-    git: GitChanges,
-}
+pub struct Changes;
 
-impl Changes {
-    pub fn new(root: PathBuf) -> Result<Self> {
-        Ok(Self {
-            git: GitChanges::try_from(root)?,
-        })
-    }
+impl TryFrom<(PathBuf, &[OsString])> for Changes {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub fn run(&self, args: &[OsString]) -> Result<()> {
-        let default_base = self
-            .git
+    fn try_from((root, args): (PathBuf, &[OsString])) -> Result<Self> {
+        let git = GitChanges::try_from(root)?;
+        let default_base = git
             .env
             .get("VMUX_CI_BASE")
             .and_then(OsStr::to_str)
@@ -37,20 +31,20 @@ impl Changes {
         let references = References::try_from((default_base, args))?;
         let Some(base) = references.base else {
             println!("native=true");
-            return Ok(());
+            return Ok(Self);
         };
-        let base = MergeBase::try_from((&self.git, base.as_str(), references.head.as_str()))?.0;
-        let paths = ChangedPaths::try_from((&self.git, base.as_str(), references.head.as_str()))?.0;
+        let base = MergeBase::try_from((&git, base.as_str(), references.head.as_str()))?.0;
+        let paths = ChangedPaths::try_from((&git, base.as_str(), references.head.as_str()))?.0;
         for path in paths.split_terminator('\0') {
-            if NativeRequired::from((&self.git, base.as_str(), references.head.as_str(), path)).0 {
+            if NativeRequired::from((&git, base.as_str(), references.head.as_str(), path)).0 {
                 eprintln!("Native CI required by {path}");
                 println!("native=true");
-                return Ok(());
+                return Ok(Self);
             }
         }
         eprintln!("Native CI unchanged: only portable test or documentation inputs changed");
         println!("native=false");
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -60,7 +54,7 @@ struct NativeRequired(bool);
 impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
     fn from((git, base, head, path): (&GitChanges, &str, &str, &str)) -> Self {
         let file = Path::new(path);
-        if file.starts_with("docs") || Scope::policy(file) {
+        if file.starts_with("docs") || PolicyPath::from(file).0 {
             return Self(false);
         }
         if !file.starts_with("crates") || file.extension().is_none_or(|extension| extension != "rs")
@@ -81,10 +75,10 @@ impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
         {
             return Self(true);
         }
-        let Ok(before_tree) = git.tree_entry(base, path) else {
+        let Ok(before_tree) = TreeEntry::try_from((git, base, path)).map(|value| value.0) else {
             return Self(true);
         };
-        let Ok(after_tree) = git.tree_entry(head, path) else {
+        let Ok(after_tree) = TreeEntry::try_from((git, head, path)).map(|value| value.0) else {
             return Self(true);
         };
         let before_mode = before_tree.get(..6);
@@ -92,19 +86,17 @@ impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
         if before_mode != after_mode || !matches!(before_mode, Some(b"100644" | b"100755")) {
             return Self(true);
         }
-        let Ok(before) = git
-            .show_text(base, path)
-            .and_then(|text| Source::parse(&text))
+        let Ok(before) = RevisionText::try_from((git, base, path))
+            .and_then(|text| Source::try_from(text.0.as_str()))
         else {
             return Self(true);
         };
-        let Ok(after) = git
-            .show_text(head, path)
-            .and_then(|text| Source::parse(&text))
+        let Ok(after) = RevisionText::try_from((git, head, path))
+            .and_then(|text| Source::try_from(text.0.as_str()))
         else {
             return Self(true);
         };
-        if before.changed(&after) {
+        if before != after {
             return Self(true);
         }
         let Ok(records) = LibraryMetadata::try_from(git).map(|value| value.0) else {
@@ -114,8 +106,8 @@ impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
             return Self(true);
         };
         Self(
-            !Modules::new(git, base, file).portable(&roots.0)
-                || !Modules::new(git, head, file).portable(&roots.0),
+            !PortableModules::from((git, base, file, roots.0.as_slice())).0
+                || !PortableModules::from((git, head, file, roots.0.as_slice())).0,
         )
     }
 }
@@ -217,9 +209,7 @@ mod tests {
             ),
         ] {
             assert!(
-                !Source::parse(before)
-                    .unwrap()
-                    .changed(&Source::parse(after).unwrap()),
+                Source::try_from(before).unwrap() == Source::try_from(after).unwrap(),
                 "{after}"
             );
         }
@@ -260,9 +250,7 @@ mod tests {
             ),
         ] {
             assert!(
-                Source::parse(before)
-                    .unwrap()
-                    .changed(&Source::parse(after).unwrap()),
+                Source::try_from(before).unwrap() != Source::try_from(after).unwrap(),
                 "{after}"
             );
         }
@@ -272,11 +260,7 @@ mod tests {
     fn unchanged_platform_tests_do_not_rebuild_for_a_portable_test_edit() {
         let before = "#[cfg(test)] mod tests { #[cfg(target_os = \"macos\")] fn native() { same(); } fn portable() { one(); } }";
         let after = "#[cfg(test)] mod tests { #[cfg(target_os = \"macos\")] fn native() { same(); } fn portable() { two(); } }";
-        assert!(
-            !Source::parse(before)
-                .unwrap()
-                .changed(&Source::parse(after).unwrap())
-        );
+        assert!(Source::try_from(before).unwrap() == Source::try_from(after).unwrap());
     }
 
     #[test]
@@ -290,9 +274,8 @@ mod tests {
             );
             let after = before.replace("assert!(true)", "assert!(false)");
             assert!(
-                Source::parse(&before)
-                    .unwrap()
-                    .changed(&Source::parse(&after).unwrap()),
+                Source::try_from(before.as_str()).unwrap()
+                    != Source::try_from(after.as_str()).unwrap(),
                 "{attributes}"
             );
         }
@@ -310,9 +293,8 @@ mod tests {
             );
             let after = before.replace("assert!(true)", "assert!(false)");
             assert!(
-                Source::parse(&before)
-                    .unwrap()
-                    .changed(&Source::parse(&after).unwrap()),
+                Source::try_from(before.as_str()).unwrap()
+                    != Source::try_from(after.as_str()).unwrap(),
                 "{condition}"
             );
         }

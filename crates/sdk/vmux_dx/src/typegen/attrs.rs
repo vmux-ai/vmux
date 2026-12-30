@@ -231,14 +231,14 @@ pub(crate) struct ContainerAttrs {
     pub(crate) ui_event_variants: Option<VariantsMeta>,
 }
 
-impl ContainerAttrs {
-    pub(crate) fn should_extract(&self) -> bool {
-        !self.is_test_only
-            && (self.has_serialize
-                || self.is_contract
-                || self.ui_event.is_some()
-                || self.ui_state.is_some()
-                || self.ui_event_variants.is_some())
+impl From<&ContainerAttrs> for bool {
+    fn from(attrs: &ContainerAttrs) -> Self {
+        !attrs.is_test_only
+            && (attrs.has_serialize
+                || attrs.is_contract
+                || attrs.ui_event.is_some()
+                || attrs.ui_state.is_some()
+                || attrs.ui_event_variants.is_some())
     }
 }
 

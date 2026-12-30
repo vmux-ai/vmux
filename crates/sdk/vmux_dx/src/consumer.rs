@@ -109,7 +109,8 @@ impl TryFrom<(&Consumer, &Path, &str, Option<&str>)> for WorkspaceConsumer {
         .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&consumer.root, "core", &String::from_utf8(output.stdout)?)?;
+        let tree = String::from_utf8(output.stdout)?;
+        Graph::try_from((consumer.root.as_path(), "core", tree.as_str()))?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
                 vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -174,7 +175,8 @@ impl TryFrom<(&Consumer, &Path, Option<&str>)> for HostConsumer {
         .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&consumer.root, "host", &String::from_utf8(output.stdout)?)?;
+        let tree = String::from_utf8(output.stdout)?;
+        Graph::try_from((consumer.root.as_path(), "host", tree.as_str()))?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
                 vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -254,7 +256,8 @@ impl TryFrom<(&Consumer, &Path)> for PureConsumer {
         .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&consumer.root, "pure", &String::from_utf8(output.stdout)?)?;
+        let tree = String::from_utf8(output.stdout)?;
+        Graph::try_from((consumer.root.as_path(), "pure", tree.as_str()))?;
         println!("Pure MIT/Apache-2.0 vmux_sdk consumer compiles without product or CEF crates");
         Ok(Self(()))
     }
@@ -508,12 +511,15 @@ mod tests {
                 .collect(),
         };
         let graph = "vmux_app v1\nvmux_ecs v1\nvmux_project v1\nvmux_extension v1\nvmux_flex v1\nvmux_layout v1\nvmux_lsp v1\n";
-        assert!(Graph::check_rule(graph, &rule).is_ok());
+        assert!(Graph::try_from((graph, &rule)).is_ok());
         for package in graph.lines() {
             let incomplete = graph.replace(&format!("{package}\n"), "");
-            assert!(Graph::check_rule(&incomplete, &rule).is_err(), "{package}");
+            assert!(
+                Graph::try_from((incomplete.as_str(), &rule)).is_err(),
+                "{package}"
+            );
         }
-        assert!(Graph::check_rule(&format!("{graph}bevy_cef v1\n"), &rule).is_err());
+        assert!(Graph::try_from((format!("{graph}bevy_cef v1\n").as_str(), &rule)).is_err());
     }
 
     #[test]
@@ -536,8 +542,8 @@ mod tests {
             .collect(),
         };
         let graph = "vmux_app v1\nvmux_profile v1\nbevy_app v1\nbevy_ecs v1\n";
-        assert!(Graph::check_rule(graph, &host_rule).is_ok());
-        assert!(Graph::check_rule("vmux_app v1\n", &host_rule).is_err());
+        assert!(Graph::try_from((graph, &host_rule)).is_ok());
+        assert!(Graph::try_from(("vmux_app v1\n", &host_rule)).is_err());
         for native in [
             "bevy_cef",
             "vmux_browser",
@@ -547,7 +553,7 @@ mod tests {
             "vmux_ecs",
         ] {
             assert!(
-                Graph::check_rule(&format!("{graph}{native} v1\n"), &host_rule).is_err(),
+                Graph::try_from((format!("{graph}{native} v1\n").as_str(), &host_rule)).is_err(),
                 "{native}"
             );
         }

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Update};
@@ -17,7 +18,7 @@ use crate::repository::Checkout;
 use crate::routing::Planned;
 use crate::storage::Storage;
 use crate::tui::progress_feed::ProgressFeed;
-use crate::workflow_plan::{WorkflowCatalog, WorkflowDagLoader};
+use crate::workflow_plan::{DiscoveredWorkflows, LoadedWorkflowDag};
 use crate::{
     Accepted, Attempt, ExecuteStep, ExecutionSet, IncomingFilter, IncomingRow, Parallel,
     Predecessor, Predecessors, Settings, Step, Tail,
@@ -58,7 +59,7 @@ fn list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
                 continue;
             }
         };
-        let items = WorkflowCatalog(&root).discover();
+        let items = DiscoveredWorkflows::from(root.as_path()).0;
         if items.is_empty() {
             println!(
                 "No workflows found in {}/.vmux/workflows or {}/.github/workflows",
@@ -98,10 +99,11 @@ fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Comma
                 .insert(CliOutcome(Err("Missing workflow name".into())));
             continue;
         };
-        let (wf_name, jobs) = match WorkflowDagLoader(&root).load(
+        let LoadedWorkflowDag(wf_name, jobs) = match LoadedWorkflowDag::try_from((
+            root.as_path(),
             selector,
             vmux_ecs::cli::CliArgValue::from((invocation, "job")).0,
-        ) {
+        )) {
             Ok(plan) => plan,
             Err(error) => {
                 commands
@@ -213,21 +215,12 @@ fn execute_step(
     }
 }
 
-pub(crate) struct WorkflowFiles {
-    root: PathBuf,
-}
+pub(crate) struct WorkflowYamlFiles(pub(crate) Vec<(String, PathBuf)>);
 
-impl WorkflowFiles {
-    pub(crate) fn new(root: PathBuf) -> Self {
-        Self { root }
-    }
-
-    pub(crate) fn list_yaml_files(&self) -> Vec<(String, PathBuf)> {
+impl From<&Path> for WorkflowYamlFiles {
+    fn from(root: &Path) -> Self {
         let mut by_id: BTreeMap<String, PathBuf> = BTreeMap::new();
-        for dir in [
-            self.root.join(".vmux/workflows"),
-            self.root.join(".github/workflows"),
-        ] {
+        for dir in [root.join(".vmux/workflows"), root.join(".github/workflows")] {
             let Ok(ReadDir(entries)) = ReadDir::try_from(dir) else {
                 continue;
             };
@@ -256,30 +249,40 @@ impl WorkflowFiles {
                 by_id.entry(stem.to_owned()).or_insert(path);
             }
         }
-        by_id.into_iter().collect()
+        Self(by_id.into_iter().collect())
     }
+}
 
-    pub(crate) fn resolve_direct(&self, selector: &str) -> Option<PathBuf> {
+pub(crate) struct DirectWorkflowPath(pub(crate) Option<PathBuf>);
+
+impl From<(&Path, &str)> for DirectWorkflowPath {
+    fn from((root, selector): (&Path, &str)) -> Self {
         let direct = Path::new(selector);
         if ReadMetadata::try_from(direct.to_path_buf()).is_ok_and(|meta| meta.0.is_file()) {
-            return Some(direct.to_path_buf());
+            return Self(Some(direct.to_path_buf()));
         }
-        let relative = self.root.join(selector);
+        let relative = root.join(selector);
         if ReadMetadata::try_from(relative.clone()).is_ok_and(|meta| meta.0.is_file()) {
-            return Some(relative);
+            return Self(Some(relative));
         }
-        None
+        Self(None)
     }
+}
 
-    pub(crate) fn read_yaml(&self, path: &Path) -> Result<String> {
+pub(crate) struct WorkflowYamlText(pub(crate) String);
+
+impl TryFrom<&Path> for WorkflowYamlText {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(path: &Path) -> Result<Self> {
         let metadata = ReadMetadata::try_from(path.to_path_buf())?.0;
         if metadata.len() > MAX_WORKFLOW_BYTES {
             return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()).into());
         }
-        Ok(BoundedFile::read_regular_to_string(
+        Ok(Self(BoundedFile::read_regular_to_string(
             path,
             MAX_WORKFLOW_BYTES,
-        )?)
+        )?))
     }
 }
 
@@ -302,7 +305,7 @@ impl TryFrom<&CliInvocation> for WorkflowRoot {
 mod tests {
     use std::fs;
 
-    use crate::workflow_plan::{WorkflowCatalog, WorkflowDagLoader};
+    use crate::workflow_plan::{DiscoveredWorkflows, LoadedWorkflowDag};
 
     #[test]
     fn workflow_yaml_orders_jobs_topologically_and_filters_transitive_needs() {
@@ -335,7 +338,12 @@ jobs:
         fs::create_dir_all(&wf_dir).unwrap();
         fs::write(wf_dir.join("ci.yml"), yaml).unwrap();
 
-        let (name, all) = WorkflowDagLoader(dir.path()).load_plan("ci", None).unwrap();
+        let LoadedWorkflowDag(name, all_jobs) =
+            LoadedWorkflowDag::try_from((dir.path(), "ci", None)).unwrap();
+        let all: Vec<_> = all_jobs
+            .into_iter()
+            .flat_map(|(_, _, steps)| steps)
+            .collect();
         assert_eq!(name, "CI");
         let labels: Vec<&str> = all.iter().map(|(label, _)| label.as_str()).collect();
         assert_eq!(
@@ -345,9 +353,12 @@ jobs:
         assert!(all[1].1.continue_on_error);
         assert_eq!(all[1].1.env, vec![("SHARED".into(), "2".into())]);
 
-        let (_, filtered) = WorkflowDagLoader(dir.path())
-            .load_plan("ci", Some("test"))
-            .unwrap();
+        let LoadedWorkflowDag(_, filtered_jobs) =
+            LoadedWorkflowDag::try_from((dir.path(), "ci", Some("test"))).unwrap();
+        let filtered: Vec<_> = filtered_jobs
+            .into_iter()
+            .flat_map(|(_, _, steps)| steps)
+            .collect();
         let filtered_labels: Vec<&str> = filtered.iter().map(|(label, _)| label.as_str()).collect();
         assert_eq!(
             filtered_labels,
@@ -372,9 +383,9 @@ jobs:
         fs::create_dir_all(dir.path().join(".github/workflows")).unwrap();
         fs::write(dir.path().join(".vmux/workflows/cycle.yml"), cyclic).unwrap();
         assert!(
-            WorkflowDagLoader(dir.path())
-                .load_plan("cycle", None)
-                .unwrap_err()
+            LoadedWorkflowDag::try_from((dir.path(), "cycle", None))
+                .err()
+                .unwrap()
                 .to_string()
                 .contains("cycle")
         );
@@ -389,7 +400,7 @@ jobs:
             "name: GitHub Check\njobs:\n  ok:\n    steps: [{ run: echo gh }]\n",
         )
         .unwrap();
-        let summaries = WorkflowCatalog(dir.path()).discover();
+        let summaries = DiscoveredWorkflows::from(dir.path()).0;
         let check = summaries
             .iter()
             .find(|(id, _, _, _, _)| id == "check")

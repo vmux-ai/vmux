@@ -11,6 +11,7 @@ use super::{
     InstallationPolicy, Lease, Preferences, PublishStep, PublishedArtifact, Release, SaveStep,
     Saved, Step, StepFailed, UpdateSpec,
 };
+use crate::package::storage::installer::CompletedRelease;
 
 pub(super) struct TransitionsPlugin;
 
@@ -220,15 +221,15 @@ fn apply_published(
         };
         commands.entity(receipt.entity).despawn();
         if request.automatic {
-            eprintln!("CLI {} installed", receipt.published.version());
+            eprintln!("CLI {} installed", receipt.published.version);
             commands.entity(entity).remove::<Lease>();
             commands.spawn(ActiveStepBundle::from((
                 entity,
                 HandoffStep(receipt.published.clone()),
             )));
         } else {
-            println!("CLI {} installed", receipt.published.version());
-            if let Err(error) = receipt.published.complete() {
+            println!("CLI {} installed", receipt.published.version);
+            if let Err(error) = CompletedRelease::try_from(&receipt.published) {
                 eprintln!("CLI update backup retained: {error}");
             }
             commands
@@ -239,7 +240,7 @@ fn apply_published(
                 ChildOf(entity),
                 Name::new("Standalone CLI"),
                 CreatedAt::now(),
-                crate::Artifact(receipt.published.executable().to_path_buf()),
+                crate::Artifact(receipt.published.executable.clone()),
                 vmux_ecs::Ready,
             ));
         }

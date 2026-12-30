@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -126,39 +127,71 @@ impl Native {
     }
 }
 
-pub(crate) struct NativeCommand(pub(crate) Native);
+pub(crate) struct NativeRun;
 
-impl NativeCommand {
-    pub(crate) fn run(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<()> {
-        let mut command = self.0.command(program);
+impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeRun {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
+        let mut command = native.command(program);
         command.args(args);
-        Execution::new(command).run()
+        Execution::new(command).run()?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn output(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<Vec<u8>> {
-        let name = program.as_ref().to_string_lossy().into_owned();
-        let mut command = self.0.command(program);
+pub(crate) struct NativeOutput(pub(crate) Vec<u8>);
+
+impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeOutput {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
+        let name = program.to_string_lossy().into_owned();
+        let mut command = native.command(program);
         command.args(args);
         match Execution::new(command).output(None) {
-            Ok(output) => Ok(output.stdout),
+            Ok(output) => Ok(Self(output.stdout)),
             Err(error) => Err(Failure::from_error(error).context(&name).into()),
         }
     }
+}
 
-    pub(crate) fn text(&self, program: impl AsRef<OsStr>, args: &[&OsStr]) -> Result<String> {
-        Ok(String::from_utf8(self.output(program, args)?)?)
+pub(crate) struct NativeText(pub(crate) String);
+
+impl TryFrom<(&Native, &OsStr, &[&OsStr])> for NativeText {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, program, args): (&Native, &OsStr, &[&OsStr])) -> Result<Self> {
+        Ok(Self(String::from_utf8(
+            NativeOutput::try_from((native, program, args))?.0,
+        )?))
     }
+}
 
-    pub(crate) fn plist(&self, path: &Path, command: &str) -> Result<()> {
-        self.run(
-            self.0.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy"),
-            &[OsStr::new("-c"), OsStr::new(command), path.as_os_str()],
-        )
+pub(crate) struct NativePlist;
+
+impl TryFrom<(&Native, &Path, &str)> for NativePlist {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, path, command): (&Native, &Path, &str)) -> Result<Self> {
+        let buddy = native.get("PLIST_BUDDY", "/usr/libexec/PlistBuddy");
+        NativeRun::try_from((
+            native,
+            buddy.as_os_str(),
+            [OsStr::new("-c"), OsStr::new(command), path.as_os_str()].as_slice(),
+        ))?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn copy(&self, source: &Path, destination: &Path) -> Result<()> {
+pub(crate) struct NativeCopy;
+
+impl TryFrom<(&Path, &Path)> for NativeCopy {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((source, destination): (&Path, &Path)) -> Result<Self> {
         if destination.exists() && source.canonicalize()? == destination.canonicalize()? {
-            return Ok(());
+            return Ok(Self);
         }
         if let Some(parent) = destination.parent() {
             CreateDirAll::try_from(parent.to_path_buf())?;
@@ -170,10 +203,16 @@ impl NativeCommand {
         let staged = temporary.path().join("file");
         CopyFile::try_from((source.to_path_buf(), staged.clone()))?;
         Rename::try_from((staged, destination.to_path_buf()))?;
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub(crate) fn checksum(&self, path: &Path) -> Result<String> {
+pub(crate) struct NativeChecksum(pub(crate) String);
+
+impl TryFrom<&Path> for NativeChecksum {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(path: &Path) -> Result<Self> {
         let mut file = OpenRead::try_from(path.to_path_buf())?.0;
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
@@ -184,7 +223,7 @@ impl NativeCommand {
             }
             hash.update(&buffer[..count]);
         }
-        Ok(format!("{:x}", hash.finalize()))
+        Ok(Self(format!("{:x}", hash.finalize())))
     }
 }
 
@@ -217,7 +256,7 @@ impl NativeCargo {
         let incremental = self
             .0
             .env_incremental(args.first().map(OsString::as_os_str));
-        dependencies::CargoEnvironment(self.0.clone()).configure()?;
+        dependencies::CargoEnvironment::try_from(&self.0)?;
         self.0.env_set("CARGO_INCREMENTAL", incremental);
         let result = (|| -> Result<()> {
             self.tool(OsStr::new("cargo"), args)?;
@@ -226,7 +265,7 @@ impl NativeCargo {
                 Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
             ) && !self.0.env_eq("CI", "true")
             {
-                cache::SeedCache(self.0.clone()).record_seed()?;
+                cache::RecordedSeed::try_from(&self.0)?;
             }
             Ok(())
         })();
@@ -264,8 +303,10 @@ impl NativeWeb {
             .checkout
             .target
             .join("dx/vmux_website/release/web/public");
-        NativeCommand(self.0.clone())
-            .copy(&public.join("_home/index.html"), &public.join("index.html"))?;
+        NativeCopy::try_from((
+            public.join("_home/index.html").as_path(),
+            public.join("index.html").as_path(),
+        ))?;
         RemoveDirAll::try_from(public.join("_home"))?;
         Ok(())
     }

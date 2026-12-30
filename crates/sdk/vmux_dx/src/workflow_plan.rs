@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use yaml_rust2::{Yaml, YamlLoader};
 
 use crate::Result;
-use crate::workflow::{WorkflowFiles, WorkflowStep};
+use crate::workflow::{DirectWorkflowPath, WorkflowStep, WorkflowYamlFiles, WorkflowYamlText};
 
 type StepSpec = (
     String,
@@ -29,15 +29,13 @@ pub(crate) type WorkflowListing = (String, String, PathBuf, usize, usize);
 
 pub(crate) type PlannedJob = (String, Vec<String>, Vec<(String, WorkflowStep)>);
 
-#[derive(Clone, Copy)]
-pub(crate) struct WorkflowCatalog<'a>(pub(crate) &'a Path);
+pub(crate) struct DiscoveredWorkflows(pub(crate) Vec<WorkflowListing>);
 
-impl WorkflowCatalog<'_> {
-    pub(crate) fn discover(self) -> Vec<WorkflowListing> {
-        let io = WorkflowFiles::new(self.0.to_path_buf());
+impl From<&Path> for DiscoveredWorkflows {
+    fn from(root: &Path) -> Self {
         let mut out = Vec::new();
-        for (id, path) in io.list_yaml_files() {
-            let Ok(source) = io.read_yaml(&path) else {
+        for (id, path) in WorkflowYamlFiles::from(root).0 {
+            let Ok(WorkflowYamlText(source)) = WorkflowYamlText::try_from(path.as_path()) else {
                 continue;
             };
             let Ok(ParsedWorkflowYaml(name, jobs)) =
@@ -51,20 +49,20 @@ impl WorkflowCatalog<'_> {
                 .sum();
             out.push((id, name, path, jobs.len(), step_count));
         }
-        out
+        Self(out)
     }
 }
 
 struct ResolvedWorkflowPath(PathBuf);
 
-impl TryFrom<(&Path, &WorkflowFiles, &str)> for ResolvedWorkflowPath {
+impl TryFrom<(&Path, &str)> for ResolvedWorkflowPath {
     type Error = Box<dyn Error + Send + Sync>;
 
-    fn try_from((root, io, selector): (&Path, &WorkflowFiles, &str)) -> Result<Self> {
-        if let Some(direct) = io.resolve_direct(selector) {
+    fn try_from((root, selector): (&Path, &str)) -> Result<Self> {
+        if let Some(direct) = DirectWorkflowPath::from((root, selector)).0 {
             return Ok(Self(direct));
         }
-        let discovered = WorkflowCatalog(root).discover();
+        let discovered = DiscoveredWorkflows::from(root).0;
         if let Some((_, _, path, _, _)) = discovered
             .iter()
             .find(|(id, _, _, _, _)| id.eq_ignore_ascii_case(selector))
@@ -96,18 +94,14 @@ impl TryFrom<(&Path, &WorkflowFiles, &str)> for ResolvedWorkflowPath {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct WorkflowDagLoader<'a>(pub(crate) &'a Path);
+pub(crate) struct LoadedWorkflowDag(pub(crate) String, pub(crate) Vec<PlannedJob>);
 
-impl WorkflowDagLoader<'_> {
-    pub(crate) fn load(
-        self,
-        selector: &str,
-        job_filter: Option<&str>,
-    ) -> Result<(String, Vec<PlannedJob>)> {
-        let io = WorkflowFiles::new(self.0.to_path_buf());
-        let path = ResolvedWorkflowPath::try_from((self.0, &io, selector))?.0;
-        let source = io.read_yaml(&path)?;
+impl TryFrom<(&Path, &str, Option<&str>)> for LoadedWorkflowDag {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, selector, job_filter): (&Path, &str, Option<&str>)) -> Result<Self> {
+        let path = ResolvedWorkflowPath::try_from((root, selector))?.0;
+        let source = WorkflowYamlText::try_from(path.as_path())?.0;
         let fallback = path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -174,18 +168,7 @@ impl WorkflowDagLoader<'_> {
             }
             return Err(format!("Workflow '{wf_name}' contains no runnable steps").into());
         }
-        Ok((wf_name, planned_jobs))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn load_plan(
-        self,
-        selector: &str,
-        job_filter: Option<&str>,
-    ) -> Result<(String, Vec<(String, WorkflowStep)>)> {
-        let (wf_name, jobs) = self.load(selector, job_filter)?;
-        let steps = jobs.into_iter().flat_map(|(_, _, steps)| steps).collect();
-        Ok((wf_name, steps))
+        Ok(Self(wf_name, planned_jobs))
     }
 }
 

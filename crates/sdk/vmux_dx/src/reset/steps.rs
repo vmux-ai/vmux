@@ -73,7 +73,7 @@ fn resolve(
                 *phase = Phase::Canonical;
                 commands.spawn(IoBundle::from((
                     entity,
-                    Purpose::new(PurposeKind::Root),
+                    Purpose::from(PurposeKind::Root),
                     Canonicalize(path.0.clone()),
                 )));
             } else {
@@ -96,7 +96,7 @@ fn resolve(
             *phase = Phase::Inspect;
             commands.spawn(IoBundle::from((
                 entity,
-                Purpose::new(PurposeKind::Root),
+                Purpose::from(PurposeKind::Root),
                 Inspect(path.0.clone()),
             )));
         }
@@ -214,7 +214,7 @@ fn timestamp(
         };
         commands.spawn(IoBundle::from((
             entity,
-            Purpose::new(PurposeKind::Root),
+            Purpose::from(PurposeKind::Root),
             Capture {
                 environment: settings.0.clone(),
                 directory: checkout.root.clone(),
@@ -265,7 +265,7 @@ fn stores(
                     .id();
                 commands.spawn(IoBundle::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Store, file),
+                    Purpose::from((PurposeKind::Store, file)),
                     Inspect(path.0.join(name)),
                 )));
             }
@@ -291,7 +291,7 @@ fn stores(
                 if development {
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Store, file),
+                        Purpose::from((PurposeKind::Store, file)),
                         Remove {
                             path: path.0.clone(),
                             directory: false,
@@ -304,7 +304,7 @@ fn stores(
                     let name = file_name.to_string_lossy();
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Store, file),
+                        Purpose::from((PurposeKind::Store, file)),
                         Rename {
                             source: path.0.clone(),
                             destination: path
@@ -356,7 +356,7 @@ fn sessions(
             commands.entity(entity).insert(Enumerated);
             commands.spawn(IoBundle::from((
                 entity,
-                Purpose::new(PurposeKind::Profiles),
+                Purpose::from(PurposeKind::Profiles),
                 Inspect(path.0.join("profiles")),
             )));
             continue;
@@ -372,7 +372,7 @@ fn sessions(
             {
                 commands.spawn(IoBundle::from((
                     entity,
-                    Purpose::new(PurposeKind::Profiles),
+                    Purpose::from(PurposeKind::Profiles),
                     ReadDirectory(path.0.join("profiles")),
                 )));
                 scheduled = true;
@@ -387,7 +387,7 @@ fn sessions(
                 {
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Session, file),
+                        Purpose::from((PurposeKind::Session, file)),
                         Remove {
                             path: path.0.clone(),
                             directory: false,
@@ -418,7 +418,7 @@ fn sessions(
                     .id();
                 commands.spawn(IoBundle::from((
                     entity,
-                    Purpose::targeted(PurposeKind::Session, file),
+                    Purpose::from((PurposeKind::Session, file)),
                     Inspect(path),
                 )));
                 scheduled = true;
@@ -474,7 +474,7 @@ fn logs(
                 Some(value) if value.is_dir() || value.is_symlink() => {
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::new(PurposeKind::Logs),
+                        Purpose::from(PurposeKind::Logs),
                         Remove {
                             path: path.0.join("logs"),
                             directory: value.is_dir(),
@@ -497,7 +497,7 @@ fn logs(
         if !received && !pending.iter().any(|owner| owner.0 == entity) {
             commands.spawn(IoBundle::from((
                 entity,
-                Purpose::new(PurposeKind::Logs),
+                Purpose::from(PurposeKind::Logs),
                 Inspect(path.0.join("logs")),
             )));
         }

@@ -14,7 +14,7 @@ use crate::debug::jobs::{Flight, FlightPending};
 use crate::doctor::{DoctorProbeSnapshot, StandaloneDoctor};
 use crate::environment::ProcessEnvironment;
 use crate::platform::SignalPending;
-use crate::project_config::ProjectConfigLoader;
+use crate::project_config::{HasProjectManifest, IsWorkspaceManifest};
 use crate::project_kind::ProjectKind;
 use crate::repository::{Checkout, ConfiguredTarget, Read};
 use crate::{Accepted, Completed};
@@ -170,7 +170,7 @@ fn seed(
             commands.spawn((
                 Cwd(path.clone()),
                 Directory {
-                    client: ProjectConfigLoader::is_workspace_manifest(&path),
+                    client: IsWorkspaceManifest::from(path.as_path()).0,
                     cloud: path.join("Cargo.toml").is_file()
                         && (path.join("dx/vmux.ron").is_file()
                             || path.join("dx/feature.ron").is_file()
@@ -408,17 +408,17 @@ fn finish(
             || root.join("docker-compose.yml").is_file()
             || root.join(".gitmodules").is_file();
         let is_external = input.allow_external && !is_cloud && ProjectKind::is_external_root(&root);
-        if !is_external && !ProjectConfigLoader::has_manifest(&root) {
+        if !is_external && !HasProjectManifest::from(root.as_path()).0 {
             let nested = root.join("client");
-            if ProjectConfigLoader::has_manifest(&nested) {
+            if HasProjectManifest::from(nested.as_path()).0 {
                 root = nested;
             } else if let Some(sibling) = root.parent().map(|parent| parent.join("vmux"))
-                && ProjectConfigLoader::has_manifest(&sibling)
+                && HasProjectManifest::from(sibling.as_path()).0
             {
                 root = sibling;
             }
         }
-        if !is_external && !ProjectConfigLoader::has_manifest(&root) {
+        if !is_external && !HasProjectManifest::from(root.as_path()).0 {
             commands.entity(entity).insert(CliOutcome(Err(
                 "Selected checkout has no initialized Vmux project manifest (vmux.toml)".into(),
             )));

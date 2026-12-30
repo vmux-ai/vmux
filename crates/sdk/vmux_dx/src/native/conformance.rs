@@ -2,7 +2,7 @@ use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-use super::{Native, NativeCargo, NativeCommand};
+use super::{Native, NativeCargo, NativeRun};
 use crate::Result;
 use crate::fs_jobs::CreateDirAll;
 use crate::project_config::DxProjectConfig;
@@ -58,10 +58,10 @@ impl TryFrom<Native> for ConformanceRunner {
             .join(&conformance.harness_bin);
         let chrome_report = output.join(CHROME_REPORT);
         let vmux_report = output.join(VMUX_REPORT);
-        let command = NativeCommand(native.clone());
-        command.run(
-            &harness,
-            &[
+        NativeRun::try_from((
+            &native,
+            harness.as_os_str(),
+            [
                 OsStr::new("capture"),
                 OsStr::new("--target"),
                 OsStr::new("chrome"),
@@ -69,11 +69,13 @@ impl TryFrom<Native> for ConformanceRunner {
                 &chrome,
                 OsStr::new("--output"),
                 chrome_report.as_os_str(),
-            ],
-        )?;
-        command.run(
-            &harness,
-            &[
+            ]
+            .as_slice(),
+        ))?;
+        NativeRun::try_from((
+            &native,
+            harness.as_os_str(),
+            [
                 OsStr::new("capture"),
                 OsStr::new("--target"),
                 OsStr::new("vmux"),
@@ -81,18 +83,21 @@ impl TryFrom<Native> for ConformanceRunner {
                 binary.as_os_str(),
                 OsStr::new("--output"),
                 vmux_report.as_os_str(),
-            ],
-        )?;
-        command.run(
-            &harness,
-            &[
+            ]
+            .as_slice(),
+        ))?;
+        NativeRun::try_from((
+            &native,
+            harness.as_os_str(),
+            [
                 OsStr::new("compare"),
                 OsStr::new("--baseline"),
                 chrome_report.as_os_str(),
                 OsStr::new("--candidate"),
                 vmux_report.as_os_str(),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?;
         Ok(Self)
     }
 }

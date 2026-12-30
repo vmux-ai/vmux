@@ -6,9 +6,10 @@ use crate::native::Native;
 use crate::native::cache::TargetSeeder;
 use crate::native::cef::CefHelper;
 use crate::native::dependencies::{
-    DioxusInstaller, NativeDependencies, TailwindInstaller, ToolProbe,
+    DioxusInstaller, EnsuredNativeTools, InstalledBinaryen, InstalledPackageTools,
+    TailwindInstaller,
 };
-use crate::native::ios::IosRelease;
+use crate::native::ios::PackagedIosRelease;
 use crate::native::ios::resources::IosResources;
 use crate::native::tailwind::NativeTailwind;
 use crate::steps::AutoTailwindStep;
@@ -54,7 +55,7 @@ impl bevy_app::Plugin for SetupPlugin {
 fn run_seed(steps: Query<NativeStep, (With<SeedStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
     for target in &steps {
         if runner.spawn(&target, "Seed target cache", |checkout, env, _, _, _| {
-            TargetSeeder(Native::new(checkout, env)).seed()
+            TargetSeeder::try_from(&Native::new(checkout, env)).map(|_| ())
         }) {
             break;
         }
@@ -67,7 +68,7 @@ fn run_native_tools(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Prepare native tools", |checkout, env, _, _, _| {
-            NativeDependencies(Native::new(checkout, env)).ensure_native()
+            EnsuredNativeTools::try_from(&Native::new(checkout, env)).map(|_| ())
         }) {
             break;
         }
@@ -80,7 +81,7 @@ fn run_helper(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Prepare CEF helper", |checkout, env, _, _, _| {
-            CefHelper(Native::new(checkout, env)).install()
+            CefHelper::try_from(&Native::new(checkout, env)).map(|_| ())
         }) {
             break;
         }
@@ -95,7 +96,9 @@ fn run_package_tools(
         if runner.spawn(
             &target,
             "Prepare packaging tools",
-            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).package_tools(),
+            |checkout, env, _, _, _| {
+                InstalledPackageTools::try_from(&Native::new(checkout, env)).map(|_| ())
+            },
         ) {
             break;
         }
@@ -110,12 +113,12 @@ fn run_dioxus(steps: Query<(&DioxusStep, NativeStep), ReadyNativeStep>, mut runn
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
                 let native = Native::new(checkout, env);
-                DioxusInstaller(native.clone()).dioxus(&platform)?;
+                DioxusInstaller::try_from((&native, platform.as_str()))?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "DX_BIN",
-                        path: ToolProbe(native).tool_path("DX_BIN", "dx"),
+                        path: native.get("DX_BIN", "dx"),
                     },
                 ));
                 Ok(())
@@ -134,7 +137,9 @@ fn run_binaryen(
         if runner.spawn(
             &target,
             "Prepare wasm optimizer",
-            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).binaryen(),
+            |checkout, env, _, _, _| {
+                InstalledBinaryen::try_from(&Native::new(checkout, env)).map(|_| ())
+            },
         ) {
             break;
         }
@@ -151,12 +156,12 @@ fn run_tailwind(
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
                 let native = Native::new(checkout, env);
-                TailwindInstaller(native.clone()).install()?;
+                TailwindInstaller::try_from(&native)?;
                 let _ = tool_paths.send((
                     entity,
                     ConfiguredToolPath {
                         key: "TAILWINDCSS_BIN",
-                        path: ToolProbe(native).tool_path("TAILWINDCSS_BIN", "tailwindcss"),
+                        path: native.get("TAILWINDCSS_BIN", "tailwindcss"),
                     },
                 ));
                 Ok(())
@@ -212,7 +217,7 @@ fn run_resources_ios(
 ) {
     for target in &steps {
         if runner.spawn(&target, "Inject iOS resources", |checkout, env, _, _, _| {
-            IosResources(Native::new(checkout, env)).apply()
+            IosResources::try_from(&Native::new(checkout, env)).map(|_| ())
         }) {
             break;
         }
@@ -228,7 +233,7 @@ fn run_release_ios(
             &target,
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
-                IosRelease(Native::new(checkout, env)).release()?;
+                PackagedIosRelease::try_from(&Native::new(checkout, env))?;
                 let config = crate::project_config::DxProjectConfig::load(&checkout.root)
                     .unwrap_or_default();
                 let mobile_pkg = config

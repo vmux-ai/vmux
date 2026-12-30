@@ -165,7 +165,7 @@ fn assign_storage_check(
     for (entity, _, started, _) in &requests {
         commands.entity(entity).insert((
             Assigned,
-            storage_runtime::Spec::new(storage_runtime::RequestKind::Check),
+            storage_runtime::Spec::from(storage_runtime::RequestKind::Check),
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,
@@ -183,7 +183,7 @@ fn assign_storage_preflight(
     for (entity, _, started, _) in &requests {
         commands.entity(entity).insert((
             Assigned,
-            storage_runtime::Spec::new(storage_runtime::RequestKind::Preflight),
+            storage_runtime::Spec::from(storage_runtime::RequestKind::Preflight),
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,
@@ -201,7 +201,10 @@ fn assign_storage_finish(
     for (entity, step, started, _) in &requests {
         commands.entity(entity).insert((
             Assigned,
-            storage_runtime::Spec::finish(step.0.clone()),
+            storage_runtime::Spec {
+                profile: Some(step.0.clone()),
+                ..storage_runtime::Spec::from(storage_runtime::RequestKind::Finish)
+            },
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,
@@ -219,7 +222,7 @@ fn assign_storage_status(
     for (entity, _, started, _) in &requests {
         commands.entity(entity).insert((
             Assigned,
-            storage_runtime::Spec::new(storage_runtime::RequestKind::Report),
+            storage_runtime::Spec::from(storage_runtime::RequestKind::Report),
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,
@@ -237,10 +240,12 @@ fn assign_storage_clean(
     for (entity, step, started, settings) in &requests {
         commands.entity(entity).insert((
             Assigned,
-            storage_runtime::Spec::clean_targets(
-                step.apply || settings.0.get("VMUX_BUILD_STORAGE_APPLY") == Some(OsStr::new("1")),
-                step.allowed_targets.clone(),
-            ),
+            storage_runtime::Spec {
+                apply: step.apply
+                    || settings.0.get("VMUX_BUILD_STORAGE_APPLY") == Some(OsStr::new("1")),
+                allowed_targets: step.allowed_targets.clone(),
+                ..storage_runtime::Spec::from(storage_runtime::RequestKind::Clean)
+            },
             storage_runtime::Captured {
                 root: started.context,
                 attempt: started.attempt,

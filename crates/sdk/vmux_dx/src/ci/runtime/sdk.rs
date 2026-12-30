@@ -329,7 +329,7 @@ fn advance(
                     continue;
                 }
                 let profile = if host { "host" } else { "core" };
-                if let Err(error) = Graph::check_named(&context.root, profile, text) {
+                if let Err(error) = Graph::try_from((context.root.as_path(), profile, text)) {
                     invalid = Some(error.to_string());
                 }
                 break;

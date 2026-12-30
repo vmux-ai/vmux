@@ -8,7 +8,7 @@ use serde_json::Value;
 pub(super) use super::ActiveRoot as PlanFilter;
 use super::io::fs::{Print, Written};
 use super::io::process::{Capture, Captured, CapturedText};
-use super::workflow::{Node, Syntax};
+use super::workflow::Node;
 use super::{
     Completed, Context, IoEmit, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence, Stage,
 };
@@ -99,7 +99,7 @@ impl TryFrom<(&Node, &[String])> for NormalizedWorkflow {
                 let mut names = BTreeSet::new();
                 let mut result = Vec::new();
                 for pair in children.chunks_exact(2) {
-                    let name = pair[0].name()?;
+                    let name = <&str>::try_from(&pair[0])?;
                     if !names.insert(name) {
                         return Err("Duplicate YAML mapping key".into());
                     }
@@ -133,13 +133,13 @@ pub(super) struct EquivalentWorkflow(pub(super) bool);
 
 impl From<(&str, &str)> for EquivalentWorkflow {
     fn from((before, after): (&str, &str)) -> Self {
-        let before = match Syntax::parse(before)
+        let before = match Node::try_from(before)
             .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
         {
             Ok(value) => value.0,
             Err(_) => return Self(false),
         };
-        let after = match Syntax::parse(after)
+        let after = match Node::try_from(after)
             .and_then(|node| NormalizedWorkflow::try_from((&node, [].as_slice())))
         {
             Ok(value) => value.0,

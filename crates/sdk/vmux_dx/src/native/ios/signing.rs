@@ -7,7 +7,7 @@ use vmux_path::AtomicFile;
 
 use super::super::keychain::{Keychain, KeychainSetup};
 use super::super::release::WorkspaceRelease;
-use super::super::{Native, NativeCommand};
+use super::super::{Native, NativeCopy, NativeOutput, NativeRun};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDir, CreateDirAll};
@@ -63,15 +63,18 @@ impl TryFrom<(&Native, &Path, &str)> for IosSigning {
             .output(Some(provisioning.as_encoded_bytes()))?
             .stdout;
         AtomicFile::write(&profile, &bytes)?;
-        let profile_xml = NativeCommand(native.clone()).output(
-            "security",
-            &[
+        let profile_xml = NativeOutput::try_from((
+            native,
+            OsStr::new("security"),
+            [
                 OsStr::new("cms"),
                 OsStr::new("-D"),
                 OsStr::new("-i"),
                 profile.as_os_str(),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?
+        .0;
         let mut inspect = native.command("plutil");
         inspect.args([
             "-extract",
@@ -106,8 +109,7 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &ProductMetadata, &str)> for IosPack
             &str,
         ),
     ) -> Result<Self> {
-        let command = NativeCommand(native.clone());
-        command.copy(profile, &app.join("embedded.mobileprovision"))?;
+        NativeCopy::try_from((profile, app.join("embedded.mobileprovision").as_path()))?;
         let entitlements = stage.join("host.entitlements");
         let mut projected =
             plist::Value::from_file(product.value("VMUX_HOST_MOBILE_ENTITLEMENTS"))?;
@@ -159,15 +161,17 @@ impl TryFrom<(&Native, &Path, &Path, &Path, &ProductMetadata, &str)> for IosPack
         }
         sign.arg(app);
         Execution::new(sign).run()?;
-        command.run(
-            "codesign",
-            &[
+        NativeRun::try_from((
+            native,
+            OsStr::new("codesign"),
+            [
                 OsStr::new("--verify"),
                 OsStr::new("--deep"),
                 OsStr::new("--strict"),
                 app.as_os_str(),
-            ],
-        )?;
+            ]
+            .as_slice(),
+        ))?;
         Ok(Self)
     }
 }
@@ -185,10 +189,11 @@ impl TryFrom<(&Native, &Path, &Path, &str)> for IosPackager {
         let ipa = out.join(format!("{host_name}_{version}_aarch64.ipa"));
         let payload = stage.join("Payload");
         CreateDir::try_from(payload.clone())?;
-        NativeCommand(native.clone()).run(
-            "cp",
-            &[OsStr::new("-R"), app.as_os_str(), payload.as_os_str()],
-        )?;
+        NativeRun::try_from((
+            native,
+            OsStr::new("cp"),
+            [OsStr::new("-R"), app.as_os_str(), payload.as_os_str()].as_slice(),
+        ))?;
         let mut archive = native.command("ditto");
         archive
             .current_dir(stage)

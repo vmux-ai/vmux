@@ -204,18 +204,18 @@ pub(crate) struct ReactViteTemplate<'a> {
     pub(crate) version: &'a str,
 }
 
-impl ReactViteTemplate<'_> {
-    pub(crate) fn extra_files(&self) -> Vec<ScaffoldFile> {
+impl From<ReactViteTemplate<'_>> for Vec<ScaffoldFile> {
+    fn from(template: ReactViteTemplate<'_>) -> Self {
         vec![
             ScaffoldFile {
                 relative: PathBuf::from("web/package.json"),
                 contents: REACT_VITE_PACKAGE_JSON
-                    .replace("__NAME__", self.name)
-                    .replace("__VERSION__", self.version),
+                    .replace("__NAME__", template.name)
+                    .replace("__VERSION__", template.version),
             },
             ScaffoldFile {
                 relative: PathBuf::from("web/index.html"),
-                contents: REACT_VITE_INDEX_HTML.replace("__NAME__", self.name),
+                contents: REACT_VITE_INDEX_HTML.replace("__NAME__", template.name),
             },
             ScaffoldFile {
                 relative: PathBuf::from("web/vite.config.ts"),
@@ -231,7 +231,7 @@ impl ReactViteTemplate<'_> {
             },
             ScaffoldFile {
                 relative: PathBuf::from("web/src/App.tsx"),
-                contents: REACT_VITE_APP_TSX.replace("__NAME__", self.name),
+                contents: REACT_VITE_APP_TSX.replace("__NAME__", template.name),
             },
         ]
     }

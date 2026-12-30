@@ -3,6 +3,7 @@ use std::process::Command;
 
 use super::comparison::Comparison;
 use super::package::Package;
+use super::selection::ScopeArguments;
 use super::*;
 
 impl Workspace {
@@ -68,7 +69,7 @@ fn policy_ledger_inputs_do_not_expand_the_production_dependency_graph() {
         "crates/product/feature/leaf/src/ecs-policy.ron",
         "website/nested/ecs-policy.ron",
     ] {
-        assert!(!Scope::policy(Path::new(path)), "{path}");
+        assert!(!PolicyPath::from(Path::new(path)).0, "{path}");
     }
     let policy = workspace.select(&["ecs-policy.ron".into()]).unwrap();
     assert_eq!(policy.lint, BTreeSet::from(["vmux_dx".into()]));
@@ -211,7 +212,14 @@ fn removed_dependency_edges_remain_inputs_without_selecting_consumer_targets() {
     let inherited: toml::Value =
         toml::from_str("[workspace.dependencies]\nrenamed = { package = 'leaf', version = '1' }")
             .unwrap();
-    workspace.previous.push(Package::previous(Path::new("crates/product/feature/consumer/Cargo.toml"), "[package]\nname = 'consumer'\n[dependencies]\nrenamed.workspace = true\n[target.'cfg(unix)'.build-dependencies]\nbuild_alias = { package = 'leaf', version = '1' }\n[dev-dependencies]\ndev_alias = { package = 'unrelated', version = '1' }", &inherited).unwrap());
+    workspace.previous.push(
+        Package::try_from((
+            Path::new("crates/product/feature/consumer/Cargo.toml"),
+            "[package]\nname = 'consumer'\n[dependencies]\nrenamed.workspace = true\n[target.'cfg(unix)'.build-dependencies]\nbuild_alias = { package = 'leaf', version = '1' }\n[dev-dependencies]\ndev_alias = { package = 'unrelated', version = '1' }",
+            &inherited,
+        ))
+        .unwrap(),
+    );
     let selection = workspace
         .select(&["crates/product/feature/leaf/src/lib.rs".into()])
         .unwrap();
@@ -715,7 +723,8 @@ fn desktop_test_targets_are_partitioned_from_other_changed_packages() {
         for file in files {
             paths.push(PathBuf::from(file));
         }
-        assert_eq!(workspace.select(&paths).unwrap().arguments(), expected);
+        let selection = workspace.select(&paths).unwrap();
+        assert_eq!(ScopeArguments::from(&selection).0, expected);
     }
 }
 

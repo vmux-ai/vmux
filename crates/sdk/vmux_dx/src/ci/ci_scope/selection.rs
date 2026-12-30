@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::Workspace;
+use super::analyze::DependencySet;
 
 pub(super) struct Selection {
     pub(super) desktop_package: Option<String>,
@@ -18,60 +19,70 @@ pub(super) struct Selection {
     pub(super) inputs: BTreeMap<String, BTreeSet<String>>,
 }
 
-impl Selection {
-    pub(super) fn rust_packages(&self) -> BTreeSet<String> {
-        let mut packages = self.packages.clone();
-        if let Some(desktop) = &self.desktop_package {
+pub(super) struct RustPackages(pub(super) BTreeSet<String>);
+
+impl From<&Selection> for RustPackages {
+    fn from(selection: &Selection) -> Self {
+        let mut packages = selection.packages.clone();
+        if let Some(desktop) = &selection.desktop_package {
             packages.remove(desktop);
         }
-        packages
+        Self(packages)
     }
+}
 
-    pub(super) fn arguments(&self) -> String {
-        if self.workspace {
+pub(super) struct ScopeArguments(pub(super) String);
+
+impl From<&Selection> for ScopeArguments {
+    fn from(selection: &Selection) -> Self {
+        if selection.workspace {
             let mut args = String::from("--workspace");
-            if let Some(dx) = &self.dx_package {
+            if let Some(dx) = &selection.dx_package {
                 args.push_str(&format!(" --exclude {dx}"));
             }
-            if let Some(desktop) = &self.desktop_package {
+            if let Some(desktop) = &selection.desktop_package {
                 args.push_str(&format!(" --exclude {desktop}"));
             }
-            return args;
+            return Self(args);
         }
         let mut args = String::new();
-        for package in self.rust_packages() {
+        for package in RustPackages::from(selection).0 {
             if !args.is_empty() {
                 args.push(' ');
             }
             args.push_str("-p ");
             args.push_str(&package);
         }
-        args
+        Self(args)
     }
+}
 
-    pub(super) fn emit(&self, workspace: &Workspace) {
-        let packages = self.rust_packages();
-        let args = self.arguments();
+pub(super) struct EmittedScope;
+
+impl From<(&Selection, &Workspace)> for EmittedScope {
+    fn from((selection, workspace): (&Selection, &Workspace)) -> Self {
+        let packages = RustPackages::from(selection).0;
+        let args = ScopeArguments::from(selection).0;
         eprintln!("CI test scope: {args}");
         println!("args={args}");
         print!("lint_args=");
         let mut separator = "";
-        for package in &self.lint {
+        for package in &selection.lint {
             print!("{separator}-p {package}");
             separator = " ";
         }
         println!();
-        println!("lean={}", self.lean);
-        println!("desktop={}", self.lean);
-        println!("rust={}", self.workspace || !packages.is_empty());
-        println!("sdk={}", self.sdk);
-        println!("headless={}", self.headless);
-        println!("records={}", self.records);
-        println!("render_free={}", self.render_free);
-        println!("tooling={}", self.tooling);
-        println!("macos_lint={}", self.macos_lint);
+        println!("lean={}", selection.lean);
+        println!("desktop={}", selection.lean);
+        println!("rust={}", selection.workspace || !packages.is_empty());
+        println!("sdk={}", selection.sdk);
+        println!("headless={}", selection.headless);
+        println!("records={}", selection.records);
+        println!("render_free={}", selection.render_free);
+        println!("tooling={}", selection.tooling);
+        println!("macos_lint={}", selection.macos_lint);
         let resolve_paths = |names: &BTreeSet<String>| -> Vec<String> {
-            if self.workspace {
+            if selection.workspace {
                 return vec![
                     "crates/**".into(),
                     "patches/**".into(),
@@ -87,18 +98,19 @@ impl Selection {
             paths.into_iter().collect()
         };
         let mut paths = BTreeMap::new();
-        for (key, names) in &self.inputs {
+        for (key, names) in &selection.inputs {
             paths.insert(key.clone(), resolve_paths(names));
         }
         if !paths.contains_key("test-rust") {
             paths.insert(
                 "test-rust".into(),
-                resolve_paths(&workspace.dependencies(packages)),
+                resolve_paths(&DependencySet::from((workspace, packages)).0),
             );
         }
         println!(
             "inputs={}",
             serde_json::to_string(&paths).expect("CI path serialization")
         );
+        Self
     }
 }

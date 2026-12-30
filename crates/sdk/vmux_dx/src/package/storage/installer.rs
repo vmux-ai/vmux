@@ -26,21 +26,6 @@ use super::minisign::{
 
 const PREFERENCES_FILE: &str = "update.json";
 
-pub(crate) struct InspectedInstall(pub(crate) Option<(Preferences, Arc<Guard>)>);
-
-impl TryFrom<(PathBuf, bool)> for InspectedInstall {
-    type Error = Box<dyn Error + Send + Sync>;
-
-    fn try_from((root, nonblocking): (PathBuf, bool)) -> Result<Self> {
-        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
-        let Some(lease) = AcquiredUpdateLock::try_from((root.clone(), nonblocking))?.0 else {
-            return Ok(Self(None));
-        };
-        let preferences = LoadedPreferences::try_from(root)?.0;
-        Ok(Self(Some((preferences, Arc::new(lease)))))
-    }
-}
-
 pub(crate) struct AcquiredUpdateLock(pub(crate) Option<Guard>);
 
 impl TryFrom<(PathBuf, bool)> for AcquiredUpdateLock {
@@ -356,7 +341,7 @@ impl TryFrom<(Installation, Published)> for HandedOffRelease {
                 }
             },
         };
-        if let Err(error) = published.complete() {
+        if let Err(error) = CompletedRelease::try_from(&published) {
             eprintln!("CLI update backup retained: {error}");
         }
         Ok(Self(code))
@@ -380,27 +365,26 @@ pub(crate) struct Verified {
 
 #[derive(Clone)]
 pub(crate) struct Published {
-    executable: PathBuf,
+    pub(crate) executable: PathBuf,
     backup: PathBuf,
     temporary: Arc<Temporary>,
-    version: String,
+    pub(crate) version: String,
 }
 
-impl Published {
-    pub(crate) fn executable(&self) -> &Path {
-        &self.executable
-    }
+pub(crate) struct CompletedRelease;
 
-    pub(crate) fn version(&self) -> &str {
-        &self.version
-    }
+impl TryFrom<&Published> for CompletedRelease {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(crate) fn complete(&self) -> Result<()> {
-        if let Err(error) = RemoveDirAll::try_from(self.temporary.path().to_path_buf()) {
-            self.temporary.retention().store(true, Ordering::Release);
-            return Err(format!("{}: {error}", self.temporary.path().display()).into());
+    fn try_from(published: &Published) -> Result<Self> {
+        if let Err(error) = RemoveDirAll::try_from(published.temporary.path().to_path_buf()) {
+            published
+                .temporary
+                .retention()
+                .store(true, Ordering::Release);
+            return Err(format!("{}: {error}", published.temporary.path().display()).into());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

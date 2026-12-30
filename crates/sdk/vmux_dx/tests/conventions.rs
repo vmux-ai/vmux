@@ -1,6 +1,6 @@
 #![deny(warnings)]
 
-use compiler_inputs::CompilerInputs;
+use compiler_inputs::{CurrentCompilerInputs, InputOwner};
 use module_layout::audit_module_layout;
 use std::collections::BTreeSet;
 use std::env;
@@ -206,7 +206,9 @@ fn walk(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
             }
             walk(&path, visit);
         } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs")
-            && CompilerInputs::current().owner(&path).is_none()
+            && InputOwner::from((CurrentCompilerInputs::default().0, path.as_path()))
+                .0
+                .is_none()
             && let Ok(source) = fs::read_to_string(&path)
         {
             visit(&path, &source);

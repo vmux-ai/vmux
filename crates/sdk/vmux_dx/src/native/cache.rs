@@ -6,7 +6,7 @@ use std::str;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::dependencies::CargoEnvironment;
-use super::{Native, NativeCommand};
+use super::{Native, NativeText};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{
@@ -48,11 +48,13 @@ impl TryFrom<&Path> for DirectoryFiles {
     }
 }
 
-pub(crate) struct SeedCache(pub(crate) Native);
+pub(crate) struct SeedKey(pub(crate) String);
 
-impl SeedCache {
-    pub(crate) fn seed_key(&self) -> Result<String> {
-        let mut paths = DirectoryFiles::try_from(self.0.checkout.root.as_path())?.0;
+impl TryFrom<&Native> for SeedKey {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let mut paths = DirectoryFiles::try_from(native.checkout.root.as_path())?.0;
         paths.retain(|path| {
             matches!(
                 path.file_name().and_then(|name| name.to_str()),
@@ -66,11 +68,18 @@ impl SeedCache {
                 )
         });
         paths.sort();
-        let command_runner = NativeCommand(self.0.clone());
-        let cargo = command_runner.text(self.0.get("CARGO_BIN", "cargo"), &[OsStr::new("-V")])?;
-        let rustc = command_runner.text(self.0.get("RUSTC", "rustc"), &[OsStr::new("-vV")])?;
+        let cargo_bin = native.get("CARGO_BIN", "cargo");
+        let rustc_bin = native.get("RUSTC", "rustc");
+        let cargo =
+            NativeText::try_from((native, cargo_bin.as_os_str(), [OsStr::new("-V")].as_slice()))?.0;
+        let rustc = NativeText::try_from((
+            native,
+            rustc_bin.as_os_str(),
+            [OsStr::new("-vV")].as_slice(),
+        ))?
+        .0;
         let mut input = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
-        if self.0.env_eq("VMUX_DX_PLATFORM", "web") {
+        if native.env_eq("VMUX_DX_PLATFORM", "web") {
             input.push_str("vmux-dx-platform=web\n");
         }
         for (label, key) in [
@@ -84,121 +93,143 @@ impl SeedCache {
         ] {
             input.push_str(&format!(
                 "{label}={}\n",
-                self.0.get(key, "").to_string_lossy()
+                native.get(key, "").to_string_lossy()
             ));
         }
         for path in &paths {
             input.push_str(&format!(
                 "file={}\n",
-                path.strip_prefix(&self.0.checkout.root)?.display()
+                path.strip_prefix(&native.checkout.root)?.display()
             ));
         }
         if !paths.is_empty() {
-            let mut command = self.0.command("git");
+            let mut command = native.command("git");
             command.arg("hash-object").args(paths);
             input.push_str(str::from_utf8(
                 &Execution::new(command).output(None)?.stdout,
             )?);
         }
-        let mut command = self.0.command("git");
+        let mut command = native.command("git");
         command.args(["hash-object", "--stdin"]);
-        Ok(String::from_utf8(
-            Execution::new(command)
-                .output(Some(input.as_bytes()))?
-                .stdout,
-        )?
-        .trim()
-        .into())
+        Ok(Self(
+            String::from_utf8(
+                Execution::new(command)
+                    .output(Some(input.as_bytes()))?
+                    .stdout,
+            )?
+            .trim()
+            .into(),
+        ))
     }
+}
 
-    pub(crate) fn record_seed(&self) -> Result<()> {
-        if !self.0.checkout.root.join(".git").exists() {
-            return Ok(());
+pub(crate) struct RecordedSeed;
+
+impl TryFrom<&Native> for RecordedSeed {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        if !native.checkout.root.join(".git").exists() {
+            return Ok(Self);
         }
-        let key = self.seed_key()?;
-        let marker = self.0.checkout.target.join(".vmux-seed");
+        let key = SeedKey::try_from(native)?.0;
+        let marker = native.checkout.target.join(".vmux-seed");
         if marker.is_dir() {
             RemoveDirAll::try_from(marker.clone())?;
         }
         CreateDirAll::try_from(marker.clone())?;
         AtomicFile::write(marker.join(key), b"")?;
-        Ok(())
+        Ok(Self)
     }
 }
 
-pub(crate) struct TargetSeeder(pub(crate) Native);
+struct SeedSource(Option<PathBuf>);
 
-impl TargetSeeder {
-    pub(crate) fn seed(&self) -> Result<()> {
-        if self.0.checkout.target.exists()
-            || self.0.env_eq("CI", "true")
-            || !self.0.checkout.root.join(".git").exists()
-        {
-            return Ok(());
+impl TryFrom<(&Native, &str)> for SeedSource {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, key): (&Native, &str)) -> Result<Self> {
+        if let Some(source) = native.env_get("VMUX_TARGET_SEED") {
+            return Ok(Self(Some(PathBuf::from(source))));
         }
-        CargoEnvironment(self.0.clone()).configure()?;
-        let key = SeedCache(self.0.clone()).seed_key()?;
-        let source = if let Some(source) = self.0.env_get("VMUX_TARGET_SEED") {
-            Some(PathBuf::from(source))
-        } else {
-            let text = NativeCommand(self.0.clone()).text(
-                "git",
-                &[
-                    OsStr::new("worktree"),
-                    OsStr::new("list"),
-                    OsStr::new("--porcelain"),
-                ],
-            )?;
-            let mut newest = None;
-            for line in text.lines() {
-                let Some(path) = line.strip_prefix("worktree ") else {
-                    continue;
-                };
-                let relative = self
-                    .0
-                    .checkout
-                    .target
-                    .strip_prefix(&self.0.checkout.root)
-                    .unwrap_or(Path::new("target"));
-                let target = Path::new(path).join(relative);
-                let marker = target.join(".vmux-seed").join(&key);
-                if target == self.0.checkout.target
-                    || ReadSymlinkMetadata::try_from(target.clone())
-                        .is_ok_and(|metadata| metadata.0.is_symlink())
-                {
-                    continue;
-                }
-                let Ok(metadata) = ReadMetadata::try_from(marker) else {
-                    continue;
-                };
-                let modified = metadata.0.modified()?;
-                if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
-                    newest = Some((modified, target));
-                }
+        let text = NativeText::try_from((
+            native,
+            OsStr::new("git"),
+            [
+                OsStr::new("worktree"),
+                OsStr::new("list"),
+                OsStr::new("--porcelain"),
+            ]
+            .as_slice(),
+        ))?
+        .0;
+        let mut newest = None;
+        for line in text.lines() {
+            let Some(path) = line.strip_prefix("worktree ") else {
+                continue;
+            };
+            let relative = native
+                .checkout
+                .target
+                .strip_prefix(&native.checkout.root)
+                .unwrap_or(Path::new("target"));
+            let target = Path::new(path).join(relative);
+            let marker = target.join(".vmux-seed").join(key);
+            if target == native.checkout.target
+                || ReadSymlinkMetadata::try_from(target.clone())
+                    .is_ok_and(|metadata| metadata.0.is_symlink())
+            {
+                continue;
             }
-            newest.map(|(_, target)| target)
+            let Ok(metadata) = ReadMetadata::try_from(marker) else {
+                continue;
+            };
+            let modified = metadata.0.modified()?;
+            if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
+                newest = Some((modified, target));
+            }
+        }
+        Ok(Self(newest.map(|(_, target)| target)))
+    }
+}
+
+pub(crate) struct TargetSeeder;
+
+impl TryFrom<&Native> for TargetSeeder {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        if native.checkout.target.exists()
+            || native.env_eq("CI", "true")
+            || !native.checkout.root.join(".git").exists()
+        {
+            return Ok(Self);
+        }
+        CargoEnvironment::try_from(native)?;
+        let key = SeedKey::try_from(native)?.0;
+        let Some(source) = SeedSource::try_from((native, key.as_str()))?.0 else {
+            return Ok(Self);
         };
-        let Some(source) = source else { return Ok(()) };
         if !source.is_dir()
             || ReadSymlinkMetadata::try_from(source.clone())?
                 .0
                 .is_symlink()
         {
-            return Ok(());
+            return Ok(Self);
         }
         let source = source.canonicalize()?;
-        if source == self.0.checkout.target {
-            return Ok(());
+        if source == native.checkout.target {
+            return Ok(Self);
         }
-        let Some(_source_lock) = TargetLock::try_acquire(&self.0.checkout.root, &source)? else {
+        let Some(_source_lock) = TargetLock::try_acquire(&native.checkout.root, &source)? else {
             println!("Compatible target seed is busy; building without seed");
-            return Ok(());
+            return Ok(Self);
         };
         if !source.join(".vmux-seed").join(&key).is_file() {
-            return Ok(());
+            return Ok(Self);
         }
         let staging = Temporary::create(
-            self.0
+            native
                 .checkout
                 .target
                 .parent()
@@ -206,35 +237,36 @@ impl TargetSeeder {
             ".vmux-target-seed",
         )?;
         let clone = staging.path().join("target");
-        let mut command = self.0.command("cp");
+        let mut command = native.command("cp");
         command.args(Host::CLONE_DIR_FLAGS);
         command.arg(&source).arg(&clone);
         Execution::new(command).run()?;
-        TargetRelocator {
-            staging: clone.clone(),
-        }
-        .relocate(&source, &self.0.checkout.target)?;
+        TargetRelocator::try_from((
+            clone.as_path(),
+            source.as_path(),
+            native.checkout.target.as_path(),
+        ))?;
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
-        if self.0.checkout.target.exists() {
+        if native.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
-        Rename::try_from((clone, self.0.checkout.target.clone()))?;
+        Rename::try_from((clone, native.checkout.target.clone()))?;
         println!(
             "Seeded target: {} -> {}",
             source.display(),
-            self.0.checkout.target.display()
+            native.checkout.target.display()
         );
-        Ok(())
+        Ok(Self)
     }
 }
 
-pub(crate) struct TargetRelocator {
-    pub(crate) staging: PathBuf,
-}
+pub(crate) struct TargetRelocator;
 
-impl TargetRelocator {
-    pub(crate) fn relocate(&self, source: &Path, destination: &Path) -> Result<()> {
-        let files = DirectoryFiles::try_from(self.staging.as_path())?.0;
+impl TryFrom<(&Path, &Path, &Path)> for TargetRelocator {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((staging, source, destination): (&Path, &Path, &Path)) -> Result<Self> {
+        let files = DirectoryFiles::try_from(staging)?.0;
         let mut prefixes = vec![source.to_string_lossy().into_owned()];
         for path in &files {
             if path.file_name() != Some(OsStr::new("CMakeCache.txt"))
@@ -247,7 +279,7 @@ impl TargetRelocator {
             let Some(parent) = path.parent() else {
                 continue;
             };
-            let suffix = parent.strip_prefix(&self.staging)?.to_string_lossy();
+            let suffix = parent.strip_prefix(staging)?.to_string_lossy();
             for line in text.lines() {
                 if let Some(directory) = line.strip_prefix("CMAKE_CACHEFILE_DIR:INTERNAL=")
                     && let Some(prefix) = directory.strip_suffix(&format!("/{suffix}"))
@@ -288,7 +320,7 @@ impl TargetRelocator {
             }
             AtomicFile::write(&path, text.as_bytes())?;
         }
-        let mut stack = vec![self.staging.clone()];
+        let mut stack = vec![staging.to_path_buf()];
         while let Some(dir) = stack.pop() {
             for entry in ReadDir::try_from(dir)?.0 {
                 let entry = entry?;
@@ -302,6 +334,6 @@ impl TargetRelocator {
                 }
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }

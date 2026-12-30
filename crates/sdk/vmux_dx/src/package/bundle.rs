@@ -58,8 +58,10 @@ impl fmt::Display for BundlePlatform {
     }
 }
 
-impl BundlePlatform {
-    pub fn parse(value: &str) -> Result<Self> {
+impl TryFrom<&str> for BundlePlatform {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(value: &str) -> Result<Self> {
         match value {
             "desktop" => Ok(Self::Desktop),
             "web" => Ok(Self::Web),
@@ -182,17 +184,6 @@ pub struct BundlePlan {
     pub summary_binary_name: String,
 }
 
-impl BundlePlan {
-    pub fn resolve(dir: &Path, platform: Option<BundlePlatform>, release: bool) -> Result<Self> {
-        Self::try_from((dir, platform, release))
-    }
-
-    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        let _ = BundleExecution::try_from((self, checkout, environment))?;
-        Ok(())
-    }
-}
-
 impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
     type Error = Box<dyn Error + Send + Sync>;
 
@@ -275,7 +266,7 @@ impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
     }
 }
 
-struct BundleExecution;
+pub struct BundleExecution;
 
 impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
     type Error = Box<dyn Error + Send + Sync>;
@@ -372,7 +363,8 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         )
         .unwrap();
 
-        let standalone = BundlePlan::resolve(&root, Some(BundlePlatform::Macos), true).unwrap();
+        let standalone =
+            BundlePlan::try_from((root.as_path(), Some(BundlePlatform::Macos), true)).unwrap();
         assert_eq!(standalone.platform, BundlePlatform::Macos);
         assert!(standalone.release);
         assert_eq!(standalone.summary_binary_name, "my_desktop_app");
@@ -386,7 +378,8 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         assert!(tailwind.args().contains(&OsString::from("--minify")));
 
         fs::write(root.join("Packager.toml"), "productName = \"MyApp\"\n").unwrap();
-        let packaged = BundlePlan::resolve(&root, Some(BundlePlatform::Macos), true).unwrap();
+        let packaged =
+            BundlePlan::try_from((root.as_path(), Some(BundlePlatform::Macos), true)).unwrap();
         assert_eq!(
             packaged.packager_args.unwrap(),
             vec![
@@ -424,7 +417,8 @@ vmux_sdk = { version = "0.0.35", features = ["ui"] }
         )
         .unwrap();
 
-        let plan = BundlePlan::resolve(&root, Some(BundlePlatform::Web), false).unwrap();
+        let plan =
+            BundlePlan::try_from((root.as_path(), Some(BundlePlatform::Web), false)).unwrap();
         assert!(!plan.release);
         assert_eq!(
             plan.cargo_args,
@@ -455,7 +449,8 @@ vmux_sdk = { version = "0.0.35" }
         )
         .unwrap();
 
-        let service = BundlePlan::resolve(&root, Some(BundlePlatform::Service), true).unwrap();
+        let service =
+            BundlePlan::try_from((root.as_path(), Some(BundlePlatform::Service), true)).unwrap();
         assert_eq!(service.platform, BundlePlatform::Service);
         assert!(service.release);
         assert_eq!(
@@ -469,7 +464,7 @@ vmux_sdk = { version = "0.0.35" }
         );
         assert!(service.packager_args.is_none());
 
-        let tui = BundlePlan::resolve(&root, Some(BundlePlatform::Tui), true).unwrap();
+        let tui = BundlePlan::try_from((root.as_path(), Some(BundlePlatform::Tui), true)).unwrap();
         assert_eq!(tui.platform, BundlePlatform::Tui);
         assert_eq!(
             tui.cargo_args,
@@ -499,7 +494,7 @@ vmux_sdk = { version = "0.0.35" }
         .unwrap();
 
         let canonical = root.canonicalize().unwrap();
-        let bundle = BundlePlan::resolve(root, Some(BundlePlatform::Service), true).unwrap();
+        let bundle = BundlePlan::try_from((root, Some(BundlePlatform::Service), true)).unwrap();
         let fe_bundle = bundle.frontend.expect("frontend bundle plan");
         assert_eq!(fe_bundle.dir, canonical.join("web"));
         assert_eq!(

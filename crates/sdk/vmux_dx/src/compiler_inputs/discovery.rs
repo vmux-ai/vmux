@@ -5,7 +5,7 @@ use quote::ToTokens;
 use syn::visit::Visit;
 use syn::{Item, Type};
 
-use super::CompilerInputs;
+use super::{CompilerInputs, InputOwner};
 
 pub(super) fn discover(
     inputs: &mut CompilerInputs,
@@ -174,7 +174,7 @@ pub(super) fn refuse_modules(inputs: &CompilerInputs, paths: &[PathBuf]) -> Resu
             continue;
         }
         if path.extension().is_none_or(|extension| extension != "rs")
-            || inputs.owner(path).is_some()
+            || InputOwner::from((inputs, path.as_path())).0.is_some()
         {
             continue;
         }
@@ -199,7 +199,7 @@ pub(super) fn refuse_modules(inputs: &CompilerInputs, paths: &[PathBuf]) -> Resu
         };
         references.visit_file(&file);
         for target in references.modules {
-            if inputs.owner(&target).is_some() {
+            if InputOwner::from((inputs, target.as_path())).0.is_some() {
                 return Err(format!(
                     "Compiler input is also a Rust module: {}",
                     target.display()
@@ -218,14 +218,18 @@ pub(super) fn refuse_targets(inputs: &CompilerInputs, manifest: &Path) -> Result
         .get("lib")
         .and_then(|value| value.get("path"))
         .and_then(toml::Value::as_str)
-        && inputs.owner(&directory.join(path)).is_some()
+        && InputOwner::from((inputs, directory.join(path).as_path()))
+            .0
+            .is_some()
     {
         return Err("Compiler input is also a Cargo library target".into());
     }
     if let Some(binaries) = metadata.get("bin").and_then(toml::Value::as_array) {
         for binary in binaries {
             if let Some(path) = binary.get("path").and_then(toml::Value::as_str)
-                && inputs.owner(&directory.join(path)).is_some()
+                && InputOwner::from((inputs, directory.join(path).as_path()))
+                    .0
+                    .is_some()
             {
                 return Err("Compiler input is also a Cargo binary target".into());
             }

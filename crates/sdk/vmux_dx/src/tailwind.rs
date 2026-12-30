@@ -41,8 +41,10 @@ impl From<&Path> for DetectedConfig {
     }
 }
 
-impl TailwindTarget {
-    pub fn detect(project_root: &Path) -> Option<Self> {
+pub struct DetectedTailwindTarget(pub Option<TailwindTarget>);
+
+impl From<&Path> for DetectedTailwindTarget {
+    fn from(project_root: &Path) -> Self {
         let config = DetectedConfig::from(project_root).0;
         let has_config = config.is_some();
         let mut entry = None;
@@ -67,9 +69,12 @@ impl TailwindTarget {
                 fallback = Some(*candidate);
             }
         }
-        let relative = entry
+        let Some(relative) = entry
             .or(fallback)
-            .or_else(|| has_config.then_some(ENTRY_FILES[0]))?;
+            .or_else(|| has_config.then_some(ENTRY_FILES[0]))
+        else {
+            return Self(None);
+        };
         let input = project_root.join(relative);
         let output = if relative == "tailwind.input.css" {
             project_root.join("public/style.css")
@@ -79,12 +84,12 @@ impl TailwindTarget {
                 None => project_root.join("tailwind.out.css"),
             }
         };
-        Some(Self {
+        Self(Some(TailwindTarget {
             root: project_root.to_path_buf(),
             input,
             output,
             config,
-        })
+        }))
     }
 }
 
@@ -96,7 +101,7 @@ pub struct TailwindPlan {
 
 impl TailwindPlan {
     pub fn detect(project_root: &Path, minify: bool) -> Option<Self> {
-        let target = TailwindTarget::detect(project_root)?;
+        let target = DetectedTailwindTarget::from(project_root).0?;
         Some(Self { target, minify })
     }
 

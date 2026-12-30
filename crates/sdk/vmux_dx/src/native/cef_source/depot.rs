@@ -1,43 +1,56 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use vmux_path::BoundedFile;
 
-use super::super::dependencies::ToolProbe;
-use super::super::{Native, NativeCommand};
+use super::super::dependencies::DownloadedTool;
+use super::super::{Native, NativeRun};
 use super::MAX_CEF_TEXT_BYTES;
 use crate::Result;
 use crate::execution::Execution;
 
-pub(super) struct DepotTools(pub(super) Native);
+pub(super) struct BootstrappedDepotTools(
+    pub(super) PathBuf,
+    pub(super) PathBuf,
+    pub(super) OsString,
+);
 
-impl DepotTools {
-    pub(super) fn bootstrap(
-        &self,
-        build: &Path,
-        cef_commit: &str,
-        depot_commit: &str,
-    ) -> Result<(PathBuf, PathBuf, OsString)> {
+impl TryFrom<(&Native, &Path, &str, &str)> for BootstrappedDepotTools {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, build, cef_commit, depot_commit): (&Native, &Path, &str, &str),
+    ) -> Result<Self> {
         let automate = build.join("automate-git.py");
         let depot = build.join("depot_tools");
-        ToolProbe(self.0.clone()).download(
-            &format!("https://raw.githubusercontent.com/chromiumembedded/cef/{cef_commit}/tools/automate/automate-git.py"),
-            &automate,
-        )?;
-        self.0.env_set("GIT_LFS_SKIP_SMUDGE", "1");
+        let url = format!(
+            "https://raw.githubusercontent.com/chromiumembedded/cef/{cef_commit}/tools/automate/automate-git.py"
+        );
+        DownloadedTool::try_from((native, url.as_str(), automate.as_path()))?;
+        native.env_set("GIT_LFS_SKIP_SMUDGE", "1");
         if !depot.join(".git").is_dir() {
-            NativeCommand(self.0.clone()).run(
-                "git",
-                &[
+            NativeRun::try_from((
+                native,
+                OsStr::new("git"),
+                [
                     OsStr::new("clone"),
                     OsStr::new("https://chromium.googlesource.com/chromium/tools/depot_tools.git"),
                     depot.as_os_str(),
-                ],
-            )?;
+                ]
+                .as_slice(),
+            ))?;
         }
-        let git = DepotGit(self.0.clone());
-        git.git_at(&depot, &["fetch", "origin", depot_commit])?;
-        git.git_at(&depot, &["checkout", "--force", depot_commit])?;
+        DepotGitCommand::try_from((
+            native,
+            depot.as_path(),
+            ["fetch", "origin", depot_commit].as_slice(),
+        ))?;
+        DepotGitCommand::try_from((
+            native,
+            depot.as_path(),
+            ["checkout", "--force", depot_commit].as_slice(),
+        ))?;
         let manifest = depot.join(if depot.join(".bleeding_edge").exists() {
             "bootstrap/manifest_bleeding_edge.txt"
         } else {
@@ -58,15 +71,14 @@ impl DepotTools {
             "bootstrap-{}_bin",
             python_version.ok_or("CIPD manifest has no Python version")?
         );
-        let mut cipd = self.0.env_command(depot.join("cipd"), &depot);
+        let mut cipd = native.env_command(depot.join("cipd"), &depot);
         cipd.args(["ensure", "-log-level", "warning", "-ensure-file"])
             .arg(&manifest)
             .arg("-root")
             .arg(&bootstrap);
         Execution::new(cipd).run()?;
-        let mut bootstrap_command = self
-            .0
-            .env_command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
+        let mut bootstrap_command =
+            native.env_command(depot.join(&bootstrap).join("python3/bin/python3"), &depot);
         bootstrap_command
             .arg(depot.join("bootstrap/bootstrap.py"))
             .arg("--bootstrap-name")
@@ -77,8 +89,8 @@ impl DepotTools {
             MAX_CEF_TEXT_BYTES,
         )?;
         let python = depot.join(python_rel.trim());
-        let old_path = self.0.env_required("PATH")?;
-        self.0.env_set(
+        let old_path = native.env_required("PATH")?;
+        native.env_set(
             "PATH",
             format!(
                 "{}:{}:{}",
@@ -87,38 +99,48 @@ impl DepotTools {
                 old_path.to_string_lossy()
             ),
         );
-        self.0.env_set("PYTHONPATH", depot.as_os_str());
-        self.0.env_set(
+        native.env_set("PYTHONPATH", depot.as_os_str());
+        native.env_set(
             "VPYTHON_BYPASS",
             "manually managed python not supported by chrome operations",
         );
-        self.0.env_set("DEPOT_TOOLS_UPDATE", "0");
-        Ok((automate, depot, old_path))
+        native.env_set("DEPOT_TOOLS_UPDATE", "0");
+        Ok(Self(automate, depot, old_path))
     }
 }
 
-pub(super) struct DepotGit(pub(super) Native);
+pub(super) struct DepotGitCommand;
 
-impl DepotGit {
-    pub(super) fn git_at(&self, root: &Path, args: &[&str]) -> Result<()> {
-        let mut command = self.0.env_command("git", root);
+impl TryFrom<(&Native, &Path, &[&str])> for DepotGitCommand {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, root, args): (&Native, &Path, &[&str])) -> Result<Self> {
+        let mut command = native.env_command("git", root);
         command.args(args);
-        Execution::new(command).run()
+        Execution::new(command).run()?;
+        Ok(Self)
     }
+}
 
-    pub(super) fn patch(&self, root: &Path, path: &Path, reverse: bool) -> Result<()> {
-        let mut command = self.0.env_command("git", root);
+pub(super) struct DepotGitPatch;
+
+impl TryFrom<(&Native, &Path, &Path, bool)> for DepotGitPatch {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, root, path, reverse): (&Native, &Path, &Path, bool)) -> Result<Self> {
+        let mut command = native.env_command("git", root);
         command.args(["apply", "--reverse", "--check"]).arg(path);
         let applied = Execution::new(command).output_any(None)?.status.success();
         if reverse && !applied || !reverse && applied {
-            return Ok(());
+            return Ok(Self);
         }
-        let mut command = self.0.env_command("git", root);
+        let mut command = native.env_command("git", root);
         command.arg("apply");
         if reverse {
             command.arg("--reverse");
         }
         command.arg(path);
-        Execution::new(command).run()
+        Execution::new(command).run()?;
+        Ok(Self)
     }
 }

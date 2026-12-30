@@ -38,7 +38,7 @@ fn main() -> AppExit {
         return app.run();
     }
     #[cfg(feature = "dx")]
-    if let Some(code) = AutoUpdateSession::from_env().run() {
+    if let Some(code) = AutoUpdateSession::default().0 {
         return if code == 0 {
             AppExit::Success
         } else {
@@ -48,10 +48,12 @@ fn main() -> AppExit {
     #[cfg(feature = "dx")]
     {
         let args = env::args_os().skip(1);
-        if vmux_dx::DxSelection::selected_with(
+        if vmux_dx::DxSelection::from((
             args.collect(),
-            &[CiFeature::MANIFEST.manifest().clone()],
-        ) {
+            [CiFeature::MANIFEST.manifest().clone()].as_slice(),
+        ))
+        .0
+        {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::ErrorHandlerPlugin::default(),

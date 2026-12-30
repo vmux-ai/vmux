@@ -34,14 +34,16 @@ impl TryFrom<&str> for CaseConvention {
     }
 }
 
-impl CaseConvention {
-    pub fn apply(self, ident: &str) -> String {
+pub(crate) struct RenamedIdent(pub(crate) String);
+
+impl From<(CaseConvention, &str)> for RenamedIdent {
+    fn from((convention, ident): (CaseConvention, &str)) -> Self {
         let raw = ident.strip_prefix("r#").unwrap_or(ident);
-        if self == Self::Lower {
-            return raw.to_ascii_lowercase();
+        if convention == CaseConvention::Lower {
+            return Self(raw.to_ascii_lowercase());
         }
-        if self == Self::Upper {
-            return raw.to_ascii_uppercase();
+        if convention == CaseConvention::Upper {
+            return Self(raw.to_ascii_uppercase());
         }
         let chars: Vec<char> = raw.chars().collect();
         let mut words = Vec::new();
@@ -76,9 +78,9 @@ impl CaseConvention {
             words.push(current);
         }
         let mut out = String::new();
-        match self {
-            Self::Pascal | Self::Camel => {
-                let lower_first = self == Self::Camel;
+        match convention {
+            CaseConvention::Pascal | CaseConvention::Camel => {
+                let lower_first = convention == CaseConvention::Camel;
                 for (index, word) in words.iter().enumerate() {
                     if lower_first && index == 0 {
                         out.push_str(&word.to_ascii_lowercase());
@@ -93,13 +95,22 @@ impl CaseConvention {
                     }
                 }
             }
-            Self::Snake | Self::ScreamingSnake | Self::Kebab | Self::ScreamingKebab => {
-                let separator = if matches!(self, Self::Snake | Self::ScreamingSnake) {
+            CaseConvention::Snake
+            | CaseConvention::ScreamingSnake
+            | CaseConvention::Kebab
+            | CaseConvention::ScreamingKebab => {
+                let separator = if matches!(
+                    convention,
+                    CaseConvention::Snake | CaseConvention::ScreamingSnake
+                ) {
                     '_'
                 } else {
                     '-'
                 };
-                let upper = matches!(self, Self::ScreamingSnake | Self::ScreamingKebab);
+                let upper = matches!(
+                    convention,
+                    CaseConvention::ScreamingSnake | CaseConvention::ScreamingKebab
+                );
                 for (index, word) in words.iter().enumerate() {
                     if index > 0 {
                         out.push(separator);
@@ -111,17 +122,21 @@ impl CaseConvention {
                     }
                 }
             }
-            Self::Lower | Self::Upper => {}
+            CaseConvention::Lower | CaseConvention::Upper => {}
         }
-        out
+        Self(out)
     }
+}
 
-    pub(crate) fn inferred_event_id(ident: &str, version: u16) -> String {
-        let snake = Self::Snake.apply(ident);
+pub(crate) struct InferredEventId(pub(crate) String);
+
+impl From<(&str, u16)> for InferredEventId {
+    fn from((ident, version): (&str, u16)) -> Self {
+        let snake = RenamedIdent::from((CaseConvention::Snake, ident)).0;
         let stem = snake
             .strip_suffix("_request")
             .or_else(|| snake.strip_suffix("_event"))
             .unwrap_or(&snake);
-        format!("{stem}@{version}")
+        Self(format!("{stem}@{version}"))
     }
 }
