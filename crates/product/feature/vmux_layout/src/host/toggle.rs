@@ -9,7 +9,6 @@ use crate::window::VmuxWindow;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use bevy_window::prelude::Window;
 use vmux_cef::prelude::HostWindow;
@@ -225,79 +224,6 @@ struct StartVisibilityTransition {
     hide_url: bool,
 }
 
-#[derive(SystemParam)]
-struct WindowBars<'w, 's> {
-    headers: Query<'w, 's, (Entity, &'static Node), With<Header>>,
-    side_sheets:
-        Query<'w, 's, (Entity, &'static SideSheetPosition, &'static Node), With<SideSheet>>,
-    roots: Query<'w, 's, (&'static HostWindow, &'static Node), With<VmuxWindow>>,
-    hierarchy: crate::window::WindowHierarchy<'w, 's>,
-}
-
-impl WindowBars<'_, '_> {
-    fn header_height(&self, window: Entity, fallback: f32) -> f32 {
-        self.headers
-            .iter()
-            .find(|(entity, _)| self.hierarchy.get(*entity) == Some(window))
-            .and_then(|(_, node)| match node.height {
-                Val::Px(height) => Some(height),
-                _ => None,
-            })
-            .unwrap_or(fallback)
-    }
-
-    fn left_side_sheet_width(&self, window: Entity) -> f32 {
-        self.side_sheets
-            .iter()
-            .find(|(entity, position, _)| {
-                **position == SideSheetPosition::Left && self.hierarchy.get(*entity) == Some(window)
-            })
-            .and_then(|(_, _, node)| match node.width {
-                Val::Px(width) => Some(width),
-                _ => None,
-            })
-            .unwrap_or_default()
-    }
-
-    fn root_insets(&self, window: Entity) -> (f32, f32, f32) {
-        self.roots
-            .iter()
-            .find(|(host, _)| host.0 == window)
-            .map(|(_, node)| {
-                let top = match node.padding.top {
-                    Val::Px(value) => value,
-                    _ => 0.0,
-                };
-                let left = match node.padding.left {
-                    Val::Px(value) => value,
-                    _ => 0.0,
-                };
-                let gap = match node.column_gap {
-                    Val::Px(value) => value,
-                    _ => 0.0,
-                };
-                (top, left, gap)
-            })
-            .unwrap_or_default()
-    }
-
-    fn open_headers(&self, window: Entity, commands: &mut Commands) {
-        for (entity, _) in &self.headers {
-            if self.hierarchy.get(entity) == Some(window) {
-                commands.entity(entity).insert(Open);
-            }
-        }
-    }
-
-    fn open_left_side_sheets(&self, window: Entity, commands: &mut Commands) {
-        for (entity, position, _) in &self.side_sheets {
-            if *position == SideSheetPosition::Left && self.hierarchy.get(entity) == Some(window) {
-                commands.entity(entity).insert(Open);
-            }
-        }
-    }
-}
-
 fn update_visibility(
     mut reader: MessageReader<ToggleLayoutRequest>,
     mut url_reader: MessageReader<ToggleUrlBarRequest>,
@@ -347,18 +273,57 @@ fn start_visibility_transition(
     existing: Query<&LayoutTransition>,
     If(settings): If<Single<&LayoutSettings>>,
     time: Res<Time>,
-    bars: WindowBars,
+    bars: Query<
+        (
+            Entity,
+            &Node,
+            Has<Header>,
+            (Has<SideSheet>, Option<&SideSheetPosition>),
+            (Has<VmuxWindow>, Option<&HostWindow>),
+        ),
+        Or<(With<Header>, With<SideSheet>, With<VmuxWindow>)>,
+    >,
+    hierarchy: crate::window::WindowHierarchy,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let header_fallback = if request.hide {
+        let mut header_start = if request.hide {
             CEF_RESERVED_HEIGHT_PX
         } else {
             0.0
         };
-        let header_start = bars.header_height(request.window, header_fallback);
-        let side_sheet_start = bars.left_side_sheet_width(request.window);
-        let insets = bars.root_insets(request.window);
+        let mut side_sheet_start = 0.0;
+        let mut insets = (0.0, 0.0, 0.0);
+        for (entity, node, is_header, (is_sheet, position), (is_root, host)) in &bars {
+            if is_header
+                && hierarchy.get(entity) == Some(request.window)
+                && let Val::Px(height) = node.height
+            {
+                header_start = height;
+            }
+            if is_sheet
+                && position == Some(&SideSheetPosition::Left)
+                && hierarchy.get(entity) == Some(request.window)
+                && let Val::Px(width) = node.width
+            {
+                side_sheet_start = width;
+            }
+            if is_root && host.is_some_and(|host| host.0 == request.window) {
+                let top = match node.padding.top {
+                    Val::Px(value) => value,
+                    _ => 0.0,
+                };
+                let left = match node.padding.left {
+                    Val::Px(value) => value,
+                    _ => 0.0,
+                };
+                let gap = match node.column_gap {
+                    Val::Px(value) => value,
+                    _ => 0.0,
+                };
+                insets = (top, left, gap);
+            }
+        }
         let previous = request
             .url_only
             .then(|| existing.get(request.window).ok())
@@ -373,12 +338,19 @@ fn start_visibility_transition(
             *settings,
         ));
         let open_header = transition.header_end > 0.0;
+        let open_sheet = !request.url_only && !request.hide;
         commands.entity(request.window).insert(transition);
-        if open_header {
-            bars.open_headers(request.window, &mut commands);
-        }
-        if !request.url_only && !request.hide {
-            bars.open_left_side_sheets(request.window, &mut commands);
+        for (entity, _, is_header, (is_sheet, position), _) in &bars {
+            if open_header && is_header && hierarchy.get(entity) == Some(request.window) {
+                commands.entity(entity).insert(Open);
+            }
+            if open_sheet
+                && is_sheet
+                && position == Some(&SideSheetPosition::Left)
+                && hierarchy.get(entity) == Some(request.window)
+            {
+                commands.entity(entity).insert(Open);
+            }
         }
     }
 }

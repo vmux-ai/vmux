@@ -13,21 +13,33 @@ use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use vmux_ecs::Cwd;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum DiscoveryPhase {
+    Scan,
+    Collect,
+}
+
 pub(super) struct DiscoveryPlugin;
 
 impl bevy_app::Plugin for DiscoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                directory,
-                scan_roots,
-                scan_profiles,
-                scan_caches,
-                collect_caches,
-            )
+            (DiscoveryPhase::Scan, DiscoveryPhase::Collect)
                 .chain()
                 .in_set(super::DecideStep::Discover),
+        )
+        .add_systems(
+            Update,
+            (directory, scan_roots, scan_profiles)
+                .chain()
+                .in_set(DiscoveryPhase::Scan),
+        )
+        .add_systems(
+            Update,
+            (scan_caches, collect_caches)
+                .chain()
+                .in_set(DiscoveryPhase::Collect),
         );
     }
 }
@@ -40,10 +52,12 @@ fn directory(
     pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, request, captured, mut phase) in &mut requests {
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+    for row in &mut requests {
+        let Ok(fact) = facts.get(row.captured.root) else {
             continue;
         };
+        let (entity, request, captured, checkout, mut phase) =
+            (row.entity, row.spec, row.captured, fact.checkout, row.phase);
         match *phase {
             Phase::Tag => {
                 let mut received = false;
@@ -141,9 +155,10 @@ fn scan_roots(
     mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase, is_missing, batch) in &mut requests {
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let checkout = fact.checkout;
         if *phase != Phase::Roots {
             continue;
         }
@@ -222,10 +237,11 @@ fn scan_profiles(
     searches: Query<(Entity, &Root, &Cwd), (With<Search>, Without<Expanded>)>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, mut phase) in &mut requests {
-        let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
+    for row in &mut requests {
+        if facts.get(row.captured.root).is_err() {
             continue;
-        };
+        }
+        let (entity, mut phase) = (row.entity, row.phase);
         if *phase == Phase::Profiles {
             let mut planned = false;
             for (search, root, path) in &searches {
@@ -295,9 +311,9 @@ fn scan_caches(
     mut commands: Commands,
 ) {
     for (entity, _request, captured, phase, batch) in &mut requests {
-        let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
+        if facts.get(captured.root).is_err() {
             continue;
-        };
+        }
         if *phase != Phase::Caches {
             continue;
         }
@@ -396,9 +412,10 @@ fn collect_caches(
     mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase, batch) in &mut requests {
-        let Ok((checkout, settings, _, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let (checkout, settings) = (fact.checkout, fact.settings);
         let host_name = settings
             .0
             .product(&checkout.root)

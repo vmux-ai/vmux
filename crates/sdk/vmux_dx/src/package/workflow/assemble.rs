@@ -11,6 +11,7 @@ use super::Title;
 use super::Version;
 use super::queries::{CaptureRequest, IoRequest, WriteRequest};
 use super::state::Arguments;
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -157,7 +158,7 @@ fn execute_packager(
 }
 
 fn run_packager(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     prepared: Query<&Arguments>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,
@@ -189,11 +190,11 @@ fn run_packager(
 }
 
 fn title_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     bundles: Query<&Bundle>,
     titles: Query<&Title>,
-    files: Query<super::queries::ReplyRow<FileBytes>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    files: Query<(Entity, &Owner, &Purpose, &FileBytes), With<super::state::Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
@@ -256,11 +257,11 @@ fn title_desktop(
 }
 
 fn postprocess_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     desktops: Query<&Desktop>,
     fast: Query<&Fast>,
     contexts: Query<CheckoutSettings>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -296,10 +297,10 @@ fn postprocess_desktop(
 }
 
 fn inspect_desktop(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {

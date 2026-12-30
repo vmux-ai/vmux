@@ -71,9 +71,10 @@ fn initialize(
     mut commands: Commands,
 ) {
     for (entity, captured) in &incoming {
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let checkout = fact.checkout;
         commands
             .entity(entity)
             .insert((Phase::Target, Cwd(checkout.target.clone())));
@@ -119,9 +120,10 @@ fn validate(
     mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase, is_missing) in &mut requests {
-        let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let checkout = fact.checkout;
         for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
             if root.0 != entity
                 || *phase != Phase::Target
@@ -211,9 +213,10 @@ fn capacity(
         if !matches!(*phase, Phase::Capacity | Phase::FinalCapacity) {
             continue;
         }
-        let Ok((checkout, settings, storage, _)) = facts.get(captured.root) else {
+        let Ok(fact) = facts.get(captured.root) else {
             continue;
         };
+        let (checkout, settings, storage) = (fact.checkout, fact.settings, fact.storage);
         let mut value = None;
         for (receipt, root, purpose, ToolOutput(output)) in &output_receipts {
             if root.0 != entity

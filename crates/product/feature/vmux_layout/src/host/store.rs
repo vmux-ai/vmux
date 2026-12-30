@@ -37,6 +37,13 @@ struct RestoreState {
     requested: bool,
 }
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RestorePhase {
+    Request,
+    Repair,
+    Views,
+}
+
 pub(crate) struct LayoutStorePlugin;
 
 impl Plugin for LayoutStorePlugin {
@@ -63,11 +70,35 @@ impl Plugin for LayoutStorePlugin {
         .add_systems(PreStartup, register)
         .add_message::<LayoutRestoreRequest>()
         .add_message::<LayoutRestoreCommitted>()
-        .add_systems(
+        .configure_sets(
             Update,
-            (request_restore, restore_views)
+            (
+                RestorePhase::Request,
+                RestorePhase::Repair,
+                RestorePhase::Views,
+            )
                 .chain()
                 .in_set(LayoutStoreSet::Restore),
+        )
+        .add_systems(
+            Update,
+            (request_restore, finish_restore)
+                .chain()
+                .in_set(RestorePhase::Request),
+        )
+        .add_systems(
+            Update,
+            repair_restored_children.in_set(RestorePhase::Repair),
+        )
+        .add_systems(
+            Update,
+            (
+                restore_spaces_and_tabs,
+                restore_splits_and_panes,
+                restore_stacks,
+            )
+                .chain()
+                .in_set(RestorePhase::Views),
         );
         let world = app.world_mut();
         if world.query::<&RestoreState>().iter(world).next().is_none() {
@@ -117,177 +148,6 @@ impl From<&str> for EmptyPageUrlCheck {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct PersistedLayout<'w, 's> {
-    main: Query<'w, 's, Entity, With<Main>>,
-    primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
-    tabs: Query<
-        'w,
-        's,
-        (Entity, Option<&'static Order>, Option<&'static CreatedAt>),
-        (With<Tab>, Without<Node>),
-    >,
-    spaces: Query<'w, 's, Entity, (With<Space>, Without<Node>)>,
-    splits: Query<'w, 's, (Entity, &'static PaneSplit), Without<Node>>,
-    panes: Query<'w, 's, Entity, (LeafPane, Without<Node>)>,
-    pane_sizes: Query<'w, 's, &'static PaneSize>,
-    parents: Query<'w, 's, &'static ChildOf>,
-}
-
-impl PersistedLayout<'_, '_> {
-    fn has_pending_views(&self) -> bool {
-        !self.tabs.is_empty()
-            || !self.spaces.is_empty()
-            || !self.splits.is_empty()
-            || !self.panes.is_empty()
-    }
-
-    fn restore_spaces_and_tabs(&self, main: Entity, commands: &mut Commands) {
-        for space in &self.spaces {
-            commands
-                .entity(space)
-                .insert((SpaceBundle::default(), ChildOf(main)));
-        }
-
-        let mut tabs: Vec<_> = self.tabs.iter().collect();
-        tabs.sort_by_key(|(_, o, c)| (o.map_or(u32::MAX, |v| v.0), c.map_or(0, |v| v.0)));
-        for (tab, _, _) in tabs {
-            commands.entity(tab).insert((
-                Transform::default(),
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    right: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    bottom: Val::Px(0.0),
-                    ..Default::default()
-                },
-            ));
-            if let Ok(parent) = self.parents.get(tab) {
-                commands.entity(tab).insert(ChildOf(parent.get()));
-            }
-        }
-    }
-
-    fn restore_splits_and_panes(&self, primary_window: Entity, commands: &mut Commands) {
-        for (entity, split) in &self.splits {
-            let flex_grow = self.pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
-            let mut node = PaneSplitNode::from((split.direction, flex_grow, PANE_GAP_PX)).0;
-            node.min_height = Val::Px(0.0);
-            commands.entity(entity).insert((
-                HostWindow(primary_window),
-                Transform::default(),
-                node,
-            ));
-        }
-
-        for pane in &self.panes {
-            let flex_grow = self.pane_sizes.get(pane).map_or(1.0, |s| s.flex_grow);
-            commands.entity(pane).insert((
-                Transform::default(),
-                Node {
-                    flex_grow,
-                    flex_basis: Val::Px(0.0),
-                    align_items: AlignItems::Stretch,
-                    justify_content: JustifyContent::Stretch,
-                    ..Default::default()
-                },
-            ));
-        }
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct PersistedStacks<'w, 's> {
-    stacks: Query<'w, 's, (Entity, &'static PageMetadata), (With<Stack>, Without<Node>)>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    children: Query<'w, 's, &'static Children>,
-}
-
-impl PersistedStacks<'_, '_> {
-    fn restored_page_url(url: &str) -> &str {
-        if url == crate::ErrorPage::url() {
-            "vmux://start/"
-        } else {
-            url
-        }
-    }
-
-    fn restore_stacks(&self, commands: &mut Commands) -> HashSet<Entity> {
-        let mut despawned = HashSet::new();
-        for (stack, metadata) in &self.stacks {
-            if metadata.url.is_empty() {
-                despawned.insert(stack);
-                commands.entity(stack).despawn();
-                continue;
-            }
-            commands.entity(stack).insert((
-                Transform::default(),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    right: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    bottom: Val::Px(0.0),
-                    ..Default::default()
-                },
-            ));
-            let id = PageOpenId::new();
-            let url = Self::restored_page_url(&metadata.url).to_string();
-            if url != metadata.url {
-                commands.entity(stack).insert(PageMetadata {
-                    title: "Start".to_string(),
-                    url: url.clone(),
-                    icon: vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Sparkles),
-                    bg_color: None,
-                });
-            }
-            commands.entity(stack).insert(PageNavigation(id));
-            commands.spawn((
-                PageOpenTask {
-                    id,
-                    stack,
-                    url,
-                    request_id: None,
-                },
-                PageRestore,
-            ));
-        }
-        despawned
-    }
-
-    fn repair_children(
-        &self,
-        entities: impl Iterator<Item = Entity>,
-        despawned: &HashSet<Entity>,
-        commands: &mut Commands,
-    ) {
-        let mut repaired = HashSet::new();
-        for entity in entities.chain(self.stacks.iter().map(|(entity, _)| entity)) {
-            let Ok(parent) = self.parents.get(entity) else {
-                continue;
-            };
-            let parent = parent.get();
-            if !repaired.insert(parent) {
-                continue;
-            }
-            let Ok(children) = self.children.get(parent) else {
-                continue;
-            };
-            for child in children.iter() {
-                if despawned.contains(&child) {
-                    continue;
-                }
-                if let Ok(parent) = self.parents.get(child) {
-                    commands.entity(child).insert(ChildOf(parent.get()));
-                }
-            }
-        }
-    }
-}
-
 fn request_restore(
     mut requests: PopulatedMessageReader<LayoutRestoreRequest>,
     mut states: Query<&mut RestoreState>,
@@ -298,40 +158,201 @@ fn request_restore(
     }
 }
 
-fn restore_views(
-    layout: PersistedLayout,
-    stacks: PersistedStacks,
+fn finish_restore(
+    pending: Query<
+        (),
+        (
+            Or<(
+                With<Tab>,
+                With<Space>,
+                With<PaneSplit>,
+                LeafPane,
+                With<Stack>,
+            )>,
+            Without<Node>,
+        ),
+    >,
     If(mut state): If<Single<&mut RestoreState>>,
     mut committed: MessageWriter<LayoutRestoreCommitted>,
-    mut commands: Commands,
 ) {
-    if !state.requested {
-        return;
-    }
-    if !layout.has_pending_views() && stacks.stacks.is_empty() {
+    if state.requested && pending.is_empty() {
         state.requested = false;
         committed.write(LayoutRestoreCommitted);
+    }
+}
+
+fn repair_restored_children(
+    If(state): If<Single<&RestoreState>>,
+    main: Query<(), With<Main>>,
+    primary_window: Query<(), With<PrimaryWindow>>,
+    panes: Query<Entity, (Or<(With<PaneSplit>, LeafPane)>, Without<Node>)>,
+    stacks: Query<(Entity, &PageMetadata), (With<Stack>, Without<Node>)>,
+    parents: Query<&ChildOf>,
+    children: Query<&Children>,
+    mut commands: Commands,
+) {
+    if !state.requested || main.single().is_err() || primary_window.single().is_err() {
         return;
     }
-    let Ok(main) = layout.main.single() else {
-        return;
-    };
-    let Ok(primary_window) = layout.primary_window.single() else {
-        return;
-    };
+    let despawned: HashSet<Entity> = stacks
+        .iter()
+        .filter(|(_, metadata)| metadata.url.is_empty())
+        .map(|(entity, _)| entity)
+        .collect();
+    let mut repaired = HashSet::new();
+    for entity in panes.iter().chain(stacks.iter().map(|(entity, _)| entity)) {
+        let Ok(parent) = parents.get(entity) else {
+            continue;
+        };
+        let parent = parent.get();
+        if !repaired.insert(parent) {
+            continue;
+        }
+        let Ok(children) = children.get(parent) else {
+            continue;
+        };
+        for child in children.iter() {
+            if despawned.contains(&child) {
+                continue;
+            }
+            if let Ok(parent) = parents.get(child) {
+                commands.entity(child).insert(ChildOf(parent.get()));
+            }
+        }
+    }
+}
 
-    layout.restore_spaces_and_tabs(main, &mut commands);
-    layout.restore_splits_and_panes(primary_window, &mut commands);
-    let despawned = stacks.restore_stacks(&mut commands);
-    stacks.repair_children(
-        layout
-            .splits
-            .iter()
-            .map(|(entity, _)| entity)
-            .chain(layout.panes.iter()),
-        &despawned,
-        &mut commands,
-    );
+fn restore_spaces_and_tabs(
+    If(state): If<Single<&RestoreState>>,
+    main: Query<Entity, With<Main>>,
+    primary_window: Query<(), With<PrimaryWindow>>,
+    spaces: Query<Entity, (With<Space>, Without<Node>)>,
+    tabs: Query<(Entity, Option<&Order>, Option<&CreatedAt>), (With<Tab>, Without<Node>)>,
+    parents: Query<&ChildOf>,
+    mut commands: Commands,
+) {
+    if !state.requested || primary_window.single().is_err() {
+        return;
+    }
+    let Ok(main) = main.single() else {
+        return;
+    };
+    for space in &spaces {
+        commands
+            .entity(space)
+            .insert((SpaceBundle::default(), ChildOf(main)));
+    }
+    let mut tabs: Vec<_> = tabs.iter().collect();
+    tabs.sort_by_key(|(_, o, c)| (o.map_or(u32::MAX, |v| v.0), c.map_or(0, |v| v.0)));
+    for (tab, _, _) in tabs {
+        commands.entity(tab).insert((
+            Transform::default(),
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..Default::default()
+            },
+        ));
+        if let Ok(parent) = parents.get(tab) {
+            commands.entity(tab).insert(ChildOf(parent.get()));
+        }
+    }
+}
+
+fn restore_splits_and_panes(
+    If(state): If<Single<&RestoreState>>,
+    main: Query<(), With<Main>>,
+    primary_window: Query<Entity, With<PrimaryWindow>>,
+    splits: Query<(Entity, &PaneSplit), Without<Node>>,
+    panes: Query<Entity, (LeafPane, Without<Node>)>,
+    pane_sizes: Query<&PaneSize>,
+    mut commands: Commands,
+) {
+    if !state.requested || main.single().is_err() {
+        return;
+    }
+    let Ok(primary_window) = primary_window.single() else {
+        return;
+    };
+    for (entity, split) in &splits {
+        let flex_grow = pane_sizes.get(entity).map_or(1.0, |s| s.flex_grow);
+        let mut node = PaneSplitNode::from((split.direction, flex_grow, PANE_GAP_PX)).0;
+        node.min_height = Val::Px(0.0);
+        commands
+            .entity(entity)
+            .insert((HostWindow(primary_window), Transform::default(), node));
+    }
+    for pane in &panes {
+        let flex_grow = pane_sizes.get(pane).map_or(1.0, |s| s.flex_grow);
+        commands.entity(pane).insert((
+            Transform::default(),
+            Node {
+                flex_grow,
+                flex_basis: Val::Px(0.0),
+                align_items: AlignItems::Stretch,
+                justify_content: JustifyContent::Stretch,
+                ..Default::default()
+            },
+        ));
+    }
+}
+
+fn restore_stacks(
+    If(state): If<Single<&RestoreState>>,
+    main: Query<(), With<Main>>,
+    primary_window: Query<(), With<PrimaryWindow>>,
+    stacks: Query<(Entity, &PageMetadata), (With<Stack>, Without<Node>)>,
+    mut commands: Commands,
+) {
+    if !state.requested || main.single().is_err() || primary_window.single().is_err() {
+        return;
+    }
+    for (stack, metadata) in &stacks {
+        if metadata.url.is_empty() {
+            commands.entity(stack).despawn();
+            continue;
+        }
+        commands.entity(stack).insert((
+            Transform::default(),
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..Default::default()
+            },
+        ));
+        let id = PageOpenId::new();
+        let url = if metadata.url == crate::ErrorPage::url() {
+            "vmux://start/".to_string()
+        } else {
+            metadata.url.clone()
+        };
+        if url != metadata.url {
+            commands.entity(stack).insert(PageMetadata {
+                title: "Start".to_string(),
+                url: url.clone(),
+                icon: vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Sparkles),
+                bg_color: None,
+            });
+        }
+        commands.entity(stack).insert(PageNavigation(id));
+        commands.spawn((
+            PageOpenTask {
+                id,
+                stack,
+                url,
+                request_id: None,
+            },
+            PageRestore,
+        ));
+    }
 }
 
 #[cfg(test)]
@@ -364,12 +385,47 @@ mod tests {
 
     #[test]
     fn transient_error_page_restores_as_start() {
+        let mut app = App::new();
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            LayoutStorePlugin,
+        ));
+        app.world_mut().spawn(Main);
+        app.world_mut().spawn(PrimaryWindow);
+        let error_stack = app
+            .world_mut()
+            .spawn((
+                Stack::default(),
+                PageMetadata {
+                    title: "Error".to_string(),
+                    url: crate::ErrorPage::url().to_string(),
+                    icon: vmux_api::PageIcon::default(),
+                    bg_color: None,
+                },
+            ))
+            .id();
+        let sessions_stack = app
+            .world_mut()
+            .spawn((
+                Stack::default(),
+                PageMetadata {
+                    title: "Sessions".to_string(),
+                    url: "vmux://sessions/".to_string(),
+                    icon: vmux_api::PageIcon::default(),
+                    bg_color: None,
+                },
+            ))
+            .id();
+
+        app.world_mut().write_message(LayoutRestoreRequest);
+        app.update();
+
         assert_eq!(
-            PersistedStacks::restored_page_url(crate::ErrorPage::url()),
+            app.world().get::<PageMetadata>(error_stack).unwrap().url,
             "vmux://start/"
         );
         assert_eq!(
-            PersistedStacks::restored_page_url("vmux://sessions/"),
+            app.world().get::<PageMetadata>(sessions_stack).unwrap().url,
             "vmux://sessions/"
         );
     }

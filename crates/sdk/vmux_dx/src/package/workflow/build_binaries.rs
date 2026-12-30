@@ -1,5 +1,6 @@
 use super::Binaries;
 use super::DecideStep;
+use super::Scope;
 use super::queries::{CaptureRequest, IoRequest};
 use super::state::CargoPhase;
 use super::state::CargoPreparation;
@@ -43,7 +44,7 @@ impl bevy_app::Plugin for BuildBinariesPlugin {
 
 fn prepare_cargo(
     requests: Query<
-        (Entity, &super::Scope),
+        (Entity, &Scope),
         (
             Or<(With<super::Desktop>, With<Binaries>)>,
             Without<CargoPhase>,
@@ -133,7 +134,7 @@ fn prepare_cargo(
 
 fn probe_cargo(
     mut requests: Query<
-        (Entity, &super::Scope, &mut CargoPhase),
+        (Entity, &Scope, &mut CargoPhase),
         (
             With<CargoPreparation>,
             Without<super::state::Failed>,
@@ -172,7 +173,7 @@ fn probe_cargo(
 
 fn configure_cargo(
     mut requests: Query<
-        (Entity, &super::Scope, &mut CargoPhase),
+        (Entity, &Scope, &mut CargoPhase),
         (
             With<CargoPreparation>,
             Without<super::state::Failed>,
@@ -180,7 +181,7 @@ fn configure_cargo(
         ),
     >,
     mut contexts: Query<(&Checkout, &mut Settings)>,
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     replies: Query<(Entity, &Owner, &Purpose), With<Received>>,
     pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
@@ -246,11 +247,11 @@ fn configure_cargo(
 }
 
 fn compile(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     cargo: Query<&CargoPhase>,
     binaries: Query<(), With<Binaries>>,
     contexts: Query<CheckoutSettings>,
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {

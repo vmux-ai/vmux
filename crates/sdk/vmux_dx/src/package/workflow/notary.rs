@@ -1,8 +1,10 @@
 use super::Before;
 use super::Bundle;
 use super::DecideStep;
+use super::Scope;
 use super::queries::CaptureRequest;
 use super::state::Complete;
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
@@ -45,10 +47,10 @@ impl bevy_app::Plugin for NotaryPlugin {
 }
 
 fn verify_signature(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -78,11 +80,11 @@ fn verify_signature(
 }
 
 fn notarize(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<super::state::Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -181,10 +183,10 @@ fn notarize(
 }
 
 fn staple(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -213,10 +215,10 @@ fn staple(
 }
 
 fn assess(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -261,7 +263,7 @@ fn assess(
 
 fn complete_callbacks(
     requests: Query<(Entity, &Phase), With<Before>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, phase) in &requests {

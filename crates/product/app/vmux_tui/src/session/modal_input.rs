@@ -2,19 +2,27 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_command::CommandInvocation;
+use vmux_layout::pane::{DismissDisplayPanesRequest, SelectPaneIndexRequest};
+use vmux_layout::tab::RenameTabRequest;
 use vmux_setting::SettingsSaveRequest;
 use vmux_space::SpaceConfig;
 use vmux_terminal::{DeletePasteBufferRequest, PasteBufferEntityRequest};
 use vmux_transport::ServiceRequest;
 
 use crate::input::{
-    CsiInput, MouseEvent, PowerModalInput, PromptExecContext, RawKeyInput, TuiBufferPicker,
+    CsiInput, FindWindowStep, MouseEvent, PromptExecContext, RawKeyInput, RenameTabStep,
+    TreePickerStep, TuiBufferPicker,
 };
 use crate::terminal::TerminalDriver;
-use crate::world::{BootConfig, LayoutProjection};
+use crate::world::{
+    BootConfig, FindWindowEntry, LayoutProjection, PowerOverlayState, TreeEntry,
+    WorkspaceTreeQuery, WorkspaceWindowQuery,
+};
 
 use super::input::SessionInputSet;
-use super::types::{TuiDisplay, TuiInputQueue, TuiModals};
+use super::types::{
+    FindWindowModal, RenameTabModal, TreePickerModal, TuiDisplay, TuiInputQueue, TuiModals,
+};
 
 pub(super) struct TuiModalInputPlugin;
 
@@ -36,7 +44,11 @@ impl Plugin for TuiModalInputPlugin {
 fn consume_power_modal(
     mut windows: Query<(&mut TuiDisplay, &mut TuiInputQueue), With<PrimaryWindow>>,
     mut drivers: Query<&mut TerminalDriver>,
-    mut power_modals: PowerModalInput,
+    power: PowerOverlayState,
+    mut rename_tabs: Query<(Entity, &mut RenameTabModal)>,
+    mut tree_pickers: Query<(Entity, &mut TreePickerModal)>,
+    mut find_windows: Query<(Entity, &mut FindWindowModal)>,
+    mut commands: Commands,
 ) {
     let Ok((mut display, mut queue)) = windows.single_mut() else {
         return;
@@ -61,9 +73,56 @@ fn consume_power_modal(
             queue.chunks.push_front((rest.to_vec(), flush));
             return;
         }
-        let Some(consumed) = power_modals.handle(rest, &mut display) else {
+        let (consumed, close_entity) = if power.active_display_panes().is_some() {
+            let Some((byte, consumed)) = Option::<(u8, usize)>::from(CsiInput(rest))
+                .or_else(|| Option::<usize>::from(CsiInput(rest)).map(|len| (0, len)))
+                .or_else(|| rest.first().map(|byte| (*byte, 1)))
+            else {
+                break;
+            };
+            if byte.is_ascii_digit() {
+                commands.write_message(SelectPaneIndexRequest {
+                    index: usize::from(byte - b'0'),
+                });
+            } else {
+                commands.write_message(DismissDisplayPanesRequest);
+            }
+            (consumed, None)
+        } else if let Ok((entity, mut modal)) = rename_tabs.single_mut() {
+            let step = RenameTabStep::from((rest, &mut modal.draft));
+            if step.commit {
+                let trimmed = modal.draft.trim().to_owned();
+                if !trimmed.is_empty() {
+                    commands.write_message(RenameTabRequest {
+                        tab: Some(modal.tab.to_bits().to_string()),
+                        name: Some(trimmed),
+                    });
+                }
+            }
+            (step.consumed, step.close.then_some(entity))
+        } else if let Ok((entity, mut modal)) = tree_pickers.single_mut() {
+            let entries = Vec::<TreeEntry>::from(WorkspaceTreeQuery(&power, &modal.collapsed));
+            let step = TreePickerStep::from((rest, &mut *modal, entries.as_slice()));
+            if let Some(jump) = step.jump {
+                commands.write_message(jump);
+            }
+            (step.consumed, step.close.then_some(entity))
+        } else if let Ok((entity, mut modal)) = find_windows.single_mut() {
+            let entries =
+                Vec::<FindWindowEntry>::from(WorkspaceWindowQuery(&power, modal.query.as_str()));
+            let step = FindWindowStep::from((rest, &mut *modal, entries.as_slice()));
+            if let Some(jump) = step.jump {
+                commands.write_message(jump);
+            }
+            (step.consumed, step.close.then_some(entity))
+        } else {
             break;
         };
+        if let Some(entity) = close_entity {
+            commands.entity(entity).try_despawn();
+            display.modal_closed = true;
+        }
+        display.full_clear = true;
         idx += consumed;
     }
     if idx < bytes.len() {

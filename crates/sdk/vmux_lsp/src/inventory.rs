@@ -25,23 +25,35 @@ use super::package_path::PackageName;
 use super::purl::Purl;
 use super::store::{RECEIPT_FILE, Receipt};
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum InventoryPhase {
+    Scan,
+    Publish,
+}
+
 pub(super) struct LspInventoryPlugin;
 
 impl Plugin for LspInventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(observe).add_systems(
-            Update,
-            (
-                directories,
-                receipts,
-                candidates,
-                executables,
-                publish_receipts,
-                publish,
+        app.add_observer(observe)
+            .configure_sets(
+                Update,
+                (InventoryPhase::Scan, InventoryPhase::Publish)
+                    .chain()
+                    .in_set(ToolOperationSet::Observe),
             )
-                .chain()
-                .in_set(ToolOperationSet::Observe),
-        );
+            .add_systems(
+                Update,
+                (directories, receipts, candidates)
+                    .chain()
+                    .in_set(InventoryPhase::Scan),
+            )
+            .add_systems(
+                Update,
+                (executables, publish_receipts, publish)
+                    .chain()
+                    .in_set(InventoryPhase::Publish),
+            );
     }
 }
 

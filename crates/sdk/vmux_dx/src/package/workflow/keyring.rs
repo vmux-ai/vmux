@@ -5,7 +5,7 @@ use super::OriginalKeychain;
 use super::Password;
 use super::Scope;
 use super::SigningDirectory;
-use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter};
 use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
@@ -280,7 +280,7 @@ fn activate_keychain(
 
 fn confirm_keychain(
     mut requests: Query<(Entity, &Scope, &mut Phase, &GuardRef), (ActiveRequest, With<Password>)>,
-    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     directories: Query<&SigningDirectory>,

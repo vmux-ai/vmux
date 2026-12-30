@@ -6,7 +6,7 @@ use std::str;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::queries::{CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::queries::{CaptureRequest, IoRequest, PendingFilter};
 use super::state::{Failed, Owner, Phase, Purpose, PurposeKind, Received};
 use super::{Bundle, CefVersion, DecideStep, Framework, Scope};
 use crate::Settings;
@@ -49,7 +49,7 @@ impl bevy_app::Plugin for ChromiumPlugin {
 }
 
 fn prepare_cef(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
@@ -131,9 +131,9 @@ fn validate_cef(
         ),
         super::queries::ActiveRequest,
     >,
-    manifests: Query<ReplyRow<FileBytes>, With<Received>>,
-    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
-    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    manifests: Query<(Entity, &Owner, &Purpose, &FileBytes), With<Received>>,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
@@ -228,7 +228,7 @@ fn validate_cef(
 }
 
 fn inject_web(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&Owner, PendingFilter>,
@@ -257,7 +257,7 @@ fn inject_web(
 }
 
 fn bundle_cef(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
@@ -328,11 +328,11 @@ fn bundle_cef(
 }
 
 fn collect_cef(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
-    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
@@ -459,10 +459,10 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
 }
 
 fn trim_cef(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), super::queries::ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    entries: Query<(Entity, &Owner, &Purpose, &DirectoryEntries), With<Received>>,
     pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {

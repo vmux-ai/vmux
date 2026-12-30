@@ -40,10 +40,10 @@ fn ingest(
     mut roots: Query<RootData, With<Scope>>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Ingest {
+    if *root.stage != Stage::Ingest {
         return;
     }
     for (position, container) in containers.read().enumerate() {
@@ -55,10 +55,10 @@ fn ingest(
             Service(container.service.clone()),
             SourceOrder(position),
             Incoming(container.dependencies.clone()),
-            ChildOf(root),
+            ChildOf(root.entity),
         ));
     }
-    *stage = Stage::Link;
+    *root.stage = Stage::Link;
 }
 
 fn link(
@@ -66,14 +66,14 @@ fn link(
     entries: Query<EntryView, With<Entry>>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Link {
+    if *root.stage != Stage::Link {
         return;
     }
     for row in &entries {
-        if row.parent.parent() != root {
+        if row.parent.parent() != root.entity {
             continue;
         }
         let Some(incoming) = row.incoming else {
@@ -84,7 +84,7 @@ fn link(
             for dependency in &incoming.0 {
                 let mut targets = Vec::new();
                 for candidate in &entries {
-                    if candidate.parent.parent() == root
+                    if candidate.parent.parent() == root.entity
                         && candidate.project.0 == row.project.0
                         && candidate.service.0 == dependency.service
                     {
@@ -108,7 +108,7 @@ fn link(
             .remove::<Incoming>()
             .insert(Links(links));
     }
-    *stage = Stage::Select;
+    *root.stage = Stage::Select;
 }
 
 fn select(
@@ -116,27 +116,27 @@ fn select(
     entries: Query<EntryView, With<Entry>>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut stage, _, requested, _, mut sequence)) = roots.single_mut() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Select {
+    if *root.stage != Stage::Select {
         return;
     }
     let mut selected = Vec::new();
-    for id in &requested.0 {
+    for id in &root.requested.0 {
         let mut found = None;
         for row in &entries {
-            if row.parent.parent() == root && row.id.0 == *id {
+            if row.parent.parent() == root.entity && row.id.0 == *id {
                 found = Some(row.entity);
                 break;
             }
         }
         let Some(entity) = found else {
-            commands.entity(root).insert(Completion(Err((
+            commands.entity(root.entity).insert(Completion(Err((
                 io::ErrorKind::NotFound,
                 format!("container {id} is no longer present"),
             ))));
-            *stage = Stage::Done;
+            *root.stage = Stage::Done;
             return;
         };
         if !selected.contains(&entity) {
@@ -144,10 +144,12 @@ fn select(
         }
     }
     for entity in selected {
-        commands.entity(entity).insert(Position(sequence.position));
-        sequence.position += 1;
+        commands
+            .entity(entity)
+            .insert(Position(root.sequence.position));
+        root.sequence.position += 1;
     }
-    *stage = Stage::Expand;
+    *root.stage = Stage::Expand;
 }
 
 fn expand(
@@ -155,15 +157,15 @@ fn expand(
     entries: Query<EntryView, With<Entry>>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Expand {
+    if *root.stage != Stage::Expand {
         return;
     }
     let mut selected = Vec::new();
     for row in &entries {
-        if row.parent.parent() == root
+        if row.parent.parent() == root.entity
             && let Some(position) = row.position
         {
             selected.push((position.0, row.entity));
@@ -187,12 +189,14 @@ fn expand(
         for (target, _) in &links.0 {
             if !entities.contains(target) {
                 entities.push(*target);
-                commands.entity(*target).insert(Position(sequence.position));
-                sequence.position += 1;
+                commands
+                    .entity(*target)
+                    .insert(Position(root.sequence.position));
+                root.sequence.position += 1;
             }
         }
     }
-    *stage = Stage::Order;
+    *root.stage = Stage::Order;
 }
 
 fn order(
@@ -201,24 +205,24 @@ fn order(
     failures: Query<&Failure, With<Entry>>,
     mut commands: Commands,
 ) {
-    let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
-    if *stage != Stage::Order {
+    if *root.stage != Stage::Order {
         return;
     }
     let mut pending = Vec::new();
     for row in &entries {
-        if row.parent.parent() == root
+        if row.parent.parent() == root.entity
             && row.rank.is_none()
             && let Some(position) = row.position
         {
             if let Ok(failure) = failures.get(row.entity) {
-                commands.entity(root).insert(Completion(Err((
+                commands.entity(root.entity).insert(Completion(Err((
                     io::ErrorKind::NotFound,
                     failure.0.clone(),
                 ))));
-                *stage = Stage::Done;
+                *root.stage = Stage::Done;
                 return;
             }
             pending.push((position.0, row.entity));
@@ -247,16 +251,16 @@ fn order(
             }
         }
         let Some(index) = selected else {
-            commands.entity(root).insert(Completion(Err((
+            commands.entity(root.entity).insert(Completion(Err((
                 io::ErrorKind::InvalidInput,
                 "container group has a dependency cycle".into(),
             ))));
-            *stage = Stage::Done;
+            *root.stage = Stage::Done;
             return;
         };
         let (_, entity) = pending.remove(index);
-        commands.entity(entity).insert(Rank(sequence.rank));
-        sequence.rank += 1;
+        commands.entity(entity).insert(Rank(root.sequence.rank));
+        root.sequence.rank += 1;
     }
-    *stage = Stage::Execute;
+    *root.stage = Stage::Execute;
 }

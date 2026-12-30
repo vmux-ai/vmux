@@ -5,7 +5,7 @@ use bevy_ecs::query::QueryFilter;
 use bevy_ecs::relationship::Relationship;
 use bevy_window::Window;
 pub(crate) use command_bar::CommandBarWindowedFrame;
-use command_bar::CommandBarWindowedSync;
+use command_bar::SyncCommandBarWindowed;
 pub(crate) use frame::{
     AllCorners, FocusRing, LayoutChildrenSet, NativeSurfaceSet, NativeSyncSet, PaneFrame,
     RepaintSet, WindowedFrameRect,
@@ -426,7 +426,8 @@ fn show_infrastructure(
 }
 
 fn sync_command_bar(
-    mut sync: CommandBarWindowedSync,
+    browsers: NonSend<Browsers>,
+    mut route: Query<&mut CommandBarRoute>,
     modal_q: Query<
         (
             Entity,
@@ -444,69 +445,66 @@ fn sync_command_bar(
     native_size_changed: Query<(), Changed<CommandBarNativeSize>>,
     windows: Query<&Window>,
     focused_window: FocusedWindow,
+    mut commands: Commands,
 ) {
-    let Ok((
-        entity,
-        node,
-        visibility,
-        has_keyboard_target,
-        is_windowed,
-        shown_inline,
-        was_open,
-        host_window,
-        native_size,
-    )) = modal_q.single()
+    let Ok((entity, node, visibility, has_kb, is_windowed, inline, was_open, host, native_size)) =
+        modal_q.single()
     else {
-        sync.publish_route(false, None, 1.0);
-        return;
-    };
-    let state = OverlayState::resolve(node.display, *visibility, has_keyboard_target, shown_inline);
-    let (open, owns_input) = (state.is_shown(), !shown_inline && state.owns_input());
-    let render_hidden =
-        !shown_inline && node.display != Display::None && *visibility == Visibility::Hidden;
-    if shown_inline || (!open && !render_hidden) {
-        sync.publish_route(owns_input, None, 1.0);
-        if is_windowed {
-            sync.browsers.set_windowed_focus(&entity, false);
-            sync.browsers.set_windowed_hidden(&entity, true);
-        }
-        sync.set_open(entity, was_open, false);
-        return;
-    }
-    if !sync.browsers.has_browser(entity) {
-        sync.publish_route(owns_input, None, 1.0);
-        return;
-    }
-    let window_entity = host_window.map(|h| h.0).or(focused_window.entity());
-    let Some(window) = window_entity.and_then(|entity| windows.get(entity).ok()) else {
-        sync.publish_route(owns_input, None, 1.0);
-        if is_windowed {
-            sync.browsers.set_windowed_hidden(&entity, true);
+        if let Ok(mut route) = route.single_mut() {
+            *route = CommandBarRoute::from((&*route, false, None, 1.0));
         }
         return;
     };
-    let scale = window.resolution.scale_factor();
-    if !is_windowed {
-        let frame = open
-            .then_some(native_size)
-            .flatten()
-            .map(|s| CommandBarWindowedFrame {
-                left_px: s.shell_left * scale,
-                top_px: s.shell_top * scale,
-                width_px: s.shell_width * scale,
-                height_px: s.shell_height * scale,
-            });
-        sync.publish_route(owns_input, frame, scale);
-        sync.set_open(entity, was_open, open);
-        return;
+    let state = OverlayState::resolve(node.display, *visibility, has_kb, inline);
+    let (open, owns_input) = (state.is_shown(), !inline && state.owns_input());
+    let hidden = !inline && node.display != Display::None && *visibility == Visibility::Hidden;
+    let (mut next_frame, mut next_scale, mut next_open) = (None, 1.0, None);
+    if inline || (!open && !hidden) {
+        if is_windowed {
+            browsers.set_windowed_focus(&entity, false);
+            browsers.set_windowed_hidden(&entity, true);
+        }
+        next_open = Some(false);
+    } else if browsers.has_browser(entity) {
+        let win_e = host.map(|h| h.0).or(focused_window.entity());
+        if let Some(window) = win_e.and_then(|e| windows.get(e).ok()) {
+            let scale = window.resolution.scale_factor();
+            if is_windowed {
+                commands.queue(SyncCommandBarWindowed {
+                    entity,
+                    size_px: (
+                        window.resolution.physical_width() as f32,
+                        window.resolution.physical_height() as f32,
+                    ),
+                    scale,
+                    measured: native_size.map(|s| (s.shell_width, s.shell_height)),
+                    owns_input,
+                    render_hidden: hidden,
+                    was_open,
+                    size_changed: native_size_changed.contains(entity),
+                });
+                return;
+            }
+            next_scale = scale;
+            next_frame = open
+                .then_some(native_size)
+                .flatten()
+                .map(|s| CommandBarWindowedFrame::from((s, scale)));
+            next_open = Some(open);
+        } else if is_windowed {
+            browsers.set_windowed_hidden(&entity, true);
+        }
     }
-    let flags = (
-        owns_input,
-        render_hidden,
-        was_open,
-        native_size_changed.contains(entity),
-    );
-    sync.sync_view(entity, window, scale, flags, native_size);
+    if let Ok(mut route) = route.single_mut() {
+        *route = CommandBarRoute::from((&*route, owns_input, next_frame, next_scale));
+    }
+    if let Some(open) = next_open {
+        if open && !was_open {
+            commands.entity(entity).insert(CommandBarWindowedOpen);
+        } else if !open && was_open {
+            commands.entity(entity).remove::<CommandBarWindowedOpen>();
+        }
+    }
 }
 
 #[cfg(test)]

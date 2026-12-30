@@ -1,9 +1,7 @@
 use super::frame::{CommandBarWindowedOpen, WindowedFrameRect};
 use crate::host::CommandBarRoute;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
-use bevy_window::prelude::*;
 use vmux_cef::prelude::{Browsers, set_windowed_corner_radius, set_windowed_frame};
 use vmux_contract::command_bar::CommandBarNativeSize;
 use vmux_page::webview::WindowedPageFrames;
@@ -17,7 +15,7 @@ pub(crate) struct CommandBarWindowedFrame {
 }
 
 impl CommandBarWindowedFrame {
-    const NATIVE_RADIUS_PX: f32 = 16.0;
+    pub(super) const NATIVE_RADIUS_PX: f32 = 16.0;
     const MARGIN: f32 = 16.0;
     const MAX_W: f32 = 576.0;
     const MIN_W: f32 = 240.0;
@@ -125,112 +123,96 @@ impl TryFrom<(f32, f32, f32, Option<Vec2>, Option<WindowedFrameRect>)> for Comma
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct CommandBarWindowedSync<'w, 's> {
-    pub(super) browsers: NonSend<'w, Browsers>,
-    frames: Query<'w, 's, &'static WindowedPageFrames>,
-    route: Query<'w, 's, &'static mut CommandBarRoute>,
-    commands: Commands<'w, 's>,
+impl From<(&CommandBarNativeSize, f32)> for CommandBarWindowedFrame {
+    fn from((s, scale): (&CommandBarNativeSize, f32)) -> Self {
+        Self {
+            left_px: s.shell_left * scale,
+            top_px: s.shell_top * scale,
+            width_px: s.shell_width * scale,
+            height_px: s.shell_height * scale,
+        }
+    }
 }
 
-impl CommandBarWindowedSync<'_, '_> {
-    pub(super) fn publish_route(
-        &mut self,
-        owns_input: bool,
-        frame: Option<CommandBarWindowedFrame>,
-        scale: f32,
-    ) {
-        if let Ok(mut route) = self.route.single_mut() {
-            *route = CommandBarRoute::from((&*route, owns_input, frame, scale));
-        }
-    }
+pub(super) struct SyncCommandBarWindowed {
+    pub(super) entity: Entity,
+    pub(super) size_px: (f32, f32),
+    pub(super) scale: f32,
+    pub(super) measured: Option<(f32, f32)>,
+    pub(super) owns_input: bool,
+    pub(super) render_hidden: bool,
+    pub(super) was_open: bool,
+    pub(super) size_changed: bool,
+}
 
-    pub(super) fn set_open(&mut self, entity: Entity, was_open: bool, open: bool) {
-        if open && !was_open {
-            self.commands.entity(entity).insert(CommandBarWindowedOpen);
-        } else if !open && was_open {
-            self.commands
-                .entity(entity)
-                .remove::<CommandBarWindowedOpen>();
-        }
-    }
+impl Command for SyncCommandBarWindowed {
+    type Out = ();
 
-    pub(super) fn sync_view(
-        &mut self,
-        entity: Entity,
-        window: &Window,
-        scale: f32,
-        (owns_input, render_hidden, was_open, size_changed): (bool, bool, bool, bool),
-        native_size: Option<&CommandBarNativeSize>,
-    ) {
-        let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
-        let bounds = self
-            .frames
-            .iter()
+    fn apply(self, world: &mut World) {
+        let bounds = world
+            .query::<&WindowedPageFrames>()
+            .iter(world)
             .next()
             .and_then(|frames| Option::<WindowedFrameRect>::from(&frames.0));
-        let Ok(frame) = CommandBarWindowedFrame::try_from((
-            window.resolution.physical_width() as f32,
-            window.resolution.physical_height() as f32,
-            scale,
-            measured,
+        let frame_res = CommandBarWindowedFrame::try_from((
+            self.size_px.0,
+            self.size_px.1,
+            self.scale,
+            self.measured.map(|(w, h)| Vec2::new(w, h)),
             bounds,
-        )) else {
-            self.publish_route(owns_input, None, scale);
-            self.browsers.set_windowed_hidden(&entity, true);
-            return;
-        };
-        if render_hidden {
-            self.publish_route(owns_input, None, scale);
-            if !owns_input {
-                self.browsers.set_windowed_focus(&entity, false);
+        ));
+        let mut next_frame = None;
+        let mut next_open = None;
+        {
+            let browsers = world.non_send::<Browsers>();
+            match frame_res {
+                Err(()) => browsers.set_windowed_hidden(&self.entity, true),
+                Ok(frame) => {
+                    let (fw, fh) = (frame.width_px, frame.height_px);
+                    let (left, top) = if self.render_hidden {
+                        (-fw - 16.0 * self.scale, -fh - 16.0 * self.scale)
+                    } else {
+                        (frame.left_px, frame.top_px)
+                    };
+                    if self.render_hidden && !self.owns_input {
+                        browsers.set_windowed_focus(&self.entity, false);
+                    }
+                    set_windowed_frame(browsers, &self.entity, left, top, fw, fh, self.scale);
+                    browsers.resize(
+                        &self.entity,
+                        Vec2::new(fw / self.scale, fh / self.scale),
+                        self.scale,
+                    );
+                    if !self.render_hidden {
+                        next_frame = Some(frame);
+                        let r = CommandBarWindowedFrame::NATIVE_RADIUS_PX * self.scale;
+                        set_windowed_corner_radius(browsers, &self.entity, r, self.scale, true);
+                    }
+                    browsers.set_windowed_hidden(&self.entity, false);
+                    if self.render_hidden {
+                        next_open = Some(false);
+                    } else {
+                        browsers.raise_windowed_to_front(&self.entity);
+                        browsers.set_windowed_focus(&self.entity, true);
+                        if !self.was_open || self.size_changed {
+                            browsers.nudge_windowed_repaint(&self.entity);
+                            next_open = Some(true);
+                        }
+                    }
+                }
             }
-            self.browsers.resize(
-                &entity,
-                Vec2::new(frame.width_px / scale, frame.height_px / scale),
-                scale,
-            );
-            set_windowed_frame(
-                &self.browsers,
-                &entity,
-                -frame.width_px - 16.0 * scale,
-                -frame.height_px - 16.0 * scale,
-                frame.width_px,
-                frame.height_px,
-                scale,
-            );
-            self.browsers.set_windowed_hidden(&entity, false);
-            self.set_open(entity, was_open, false);
-            return;
         }
-        self.publish_route(owns_input, Some(frame), scale);
-        set_windowed_frame(
-            &self.browsers,
-            &entity,
-            frame.left_px,
-            frame.top_px,
-            frame.width_px,
-            frame.height_px,
-            scale,
-        );
-        self.browsers.resize(
-            &entity,
-            Vec2::new(frame.width_px / scale, frame.height_px / scale),
-            scale,
-        );
-        set_windowed_corner_radius(
-            &self.browsers,
-            &entity,
-            CommandBarWindowedFrame::NATIVE_RADIUS_PX * scale,
-            scale,
-            true,
-        );
-        self.browsers.set_windowed_hidden(&entity, false);
-        self.browsers.raise_windowed_to_front(&entity);
-        self.browsers.set_windowed_focus(&entity, true);
-        if !was_open || size_changed {
-            self.browsers.nudge_windowed_repaint(&entity);
-            self.set_open(entity, was_open, true);
+        if let Ok(mut route) = world.query::<&mut CommandBarRoute>().single_mut(world) {
+            *route = CommandBarRoute::from((&*route, self.owns_input, next_frame, self.scale));
+        }
+        if let Some(open) = next_open
+            && let Ok(mut entity) = world.get_entity_mut(self.entity)
+        {
+            if open && !self.was_open {
+                entity.insert(CommandBarWindowedOpen);
+            } else if !open && self.was_open {
+                entity.remove::<CommandBarWindowedOpen>();
+            }
         }
     }
 }

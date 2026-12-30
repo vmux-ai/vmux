@@ -1,3 +1,4 @@
+use super::state::Purpose;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -91,7 +92,7 @@ fn accept<T: Component + Clone>(
 }
 
 fn check_outputs(
-    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
+    outputs: Query<(Entity, &Owner, &Purpose, &ToolOutput), With<super::state::Received>>,
     failures: Query<(), With<Failed>>,
     optional: Query<(), With<Optional>>,
     mut commands: Commands,

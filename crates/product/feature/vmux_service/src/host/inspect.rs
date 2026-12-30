@@ -143,19 +143,6 @@ struct PendingReply {
     reply: Option<oneshot::Sender<(Option<String>, Option<String>)>>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct ProbeWriters<'w> {
-    runtimes: MessageWriter<'w, RuntimesRequest>,
-    graphs: MessageWriter<'w, GraphRequest>,
-    worlds: MessageWriter<'w, WorldRequest>,
-    entities: MessageWriter<'w, EntityRequest>,
-    resources: MessageWriter<'w, ResourceRequest>,
-    trace_queries: MessageWriter<'w, TraceQueryRequest>,
-    trace_controls: MessageWriter<'w, TraceControlRequest>,
-    captures: MessageWriter<'w, SnapshotCaptureRequest>,
-    lists: MessageWriter<'w, SnapshotsListRequest>,
-}
-
 fn register(
     mut daemons: Populated<(Entity, &Wake, &mut Protocols), (With<Daemon>, Without<InspectInbox>)>,
     mut commands: Commands,
@@ -174,7 +161,6 @@ fn register(
 fn receive(
     mut inboxes: Populated<&mut InspectInbox, With<Daemon>>,
     mut seq: ResMut<InspectCorrelationSeq>,
-    mut writers: ProbeWriters,
     mut commands: Commands,
 ) {
     for mut inbox in &mut inboxes {
@@ -195,50 +181,50 @@ fn receive(
             });
             match request {
                 InspectRemoteRequest::Runtimes => {
-                    writers.runtimes.write(RuntimesRequest { correlation_id });
+                    commands.write_message(RuntimesRequest { correlation_id });
                 }
                 InspectRemoteRequest::Graph => {
-                    writers.graphs.write(GraphRequest { correlation_id });
+                    commands.write_message(GraphRequest { correlation_id });
                 }
                 InspectRemoteRequest::World(query) => {
-                    writers.worlds.write(WorldRequest {
+                    commands.write_message(WorldRequest {
                         correlation_id,
                         query,
                     });
                 }
                 InspectRemoteRequest::Entity(entity) => {
-                    writers.entities.write(EntityRequest {
+                    commands.write_message(EntityRequest {
                         correlation_id,
                         entity,
                     });
                 }
                 InspectRemoteRequest::Resource(name) => {
-                    writers.resources.write(ResourceRequest {
+                    commands.write_message(ResourceRequest {
                         correlation_id,
                         name,
                     });
                 }
                 InspectRemoteRequest::Trace(query) => {
-                    writers.trace_queries.write(TraceQueryRequest {
+                    commands.write_message(TraceQueryRequest {
                         correlation_id,
                         query,
                     });
                 }
                 InspectRemoteRequest::TraceControl { recording, clear } => {
-                    writers.trace_controls.write(TraceControlRequest {
+                    commands.write_message(TraceControlRequest {
                         correlation_id,
                         recording,
                         clear,
                     });
                 }
                 InspectRemoteRequest::SnapshotCapture(label) => {
-                    writers.captures.write(SnapshotCaptureRequest {
+                    commands.write_message(SnapshotCaptureRequest {
                         correlation_id,
                         label,
                     });
                 }
                 InspectRemoteRequest::SnapshotsList => {
-                    writers.lists.write(SnapshotsListRequest { correlation_id });
+                    commands.write_message(SnapshotsListRequest { correlation_id });
                 }
             }
         }

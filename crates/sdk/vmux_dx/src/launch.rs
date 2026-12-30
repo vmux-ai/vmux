@@ -116,16 +116,14 @@ fn start(
         {
             continue;
         }
-        let Ok((checkout, settings, _storage, lease, executable, state)) =
-            operations.get(parent.parent())
-        else {
+        let Ok(operation) = operations.get(parent.parent()) else {
             continue;
         };
-        if *state != OperationState::Running {
+        if *operation.state != OperationState::Running {
             continue;
         };
-        let mut captured_settings = settings.clone();
-        if let Some(executable) = executable {
+        let mut captured_settings = operation.settings.clone();
+        if let Some(executable) = operation.executable {
             captured_settings.0.set(
                 "VMUX_DX_PROVIDER_EXECUTABLE",
                 executable.path.as_path().as_os_str(),
@@ -141,13 +139,13 @@ fn start(
                 root: parent.parent(),
                 attempt: attempt.0,
             },
-            checkout.clone(),
+            operation.checkout.clone(),
             captured_settings,
             Running,
             OperationState::Running,
         ));
         if requested {
-            step.insert(debug::Lease(lease.map(|lease| lease.0.clone())));
+            step.insert(debug::Lease(operation.lease.map(|lease| lease.0.clone())));
         }
         mailbox.wake.unpark();
         started_any = true;

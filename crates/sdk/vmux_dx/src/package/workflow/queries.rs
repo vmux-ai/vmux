@@ -1,9 +1,7 @@
-use super::Scope;
 use super::state::Complete;
 use super::state::Failed;
 use super::state::Io;
 use super::state::Owner;
-use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
@@ -17,9 +15,6 @@ use bevy_ecs::query::QueryFilter;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use vmux_ecs::OperationBundle;
-
-pub(super) type RequestRow = (Entity, &'static Scope, &'static mut Phase);
-pub(super) type ReplyRow<T> = (Entity, &'static Owner, &'static Purpose, &'static T);
 
 #[derive(QueryFilter)]
 pub(super) struct ActiveRequest {

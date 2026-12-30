@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::watch;
-use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
+use vmux_api::remote::{Live, LiveDecisionSet, Observation as RemoteObservation, RemotePhase};
 use vmux_contract::service::Remote;
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
 use vmux_ecs::{Revision, TokioTask};
@@ -22,6 +22,13 @@ use crate::storage::credential::CurrentAccountRelayCredential;
 use crate::storage::file::RemoteFileRemoved;
 use crate::wake::ServiceWake;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum RemoteUpdatePhase {
+    Bootstrap,
+    Sync,
+    Dial,
+}
+
 pub(crate) struct RemotePlugin;
 
 impl Plugin for RemotePlugin {
@@ -37,20 +44,33 @@ impl Plugin for RemotePlugin {
         )
         .add_observer(connect)
         .add_observer(disconnect)
-        .add_systems(
+        .configure_sets(
             Update,
             (
-                start.after(Register),
-                ApplyDeferred,
-                read,
-                refresh,
-                retire,
-                dial,
-                dispatch,
-                observe,
+                RemoteUpdatePhase::Bootstrap,
+                RemoteUpdatePhase::Sync,
+                RemoteUpdatePhase::Dial,
             )
                 .chain()
-                .after(vmux_api::remote::LiveDecisionSet),
+                .after(LiveDecisionSet),
+        )
+        .add_systems(
+            Update,
+            (start.after(Register), ApplyDeferred)
+                .chain()
+                .in_set(RemoteUpdatePhase::Bootstrap),
+        )
+        .add_systems(
+            Update,
+            (read, refresh, retire)
+                .chain()
+                .in_set(RemoteUpdatePhase::Sync),
+        )
+        .add_systems(
+            Update,
+            (dial, dispatch, observe)
+                .chain()
+                .in_set(RemoteUpdatePhase::Dial),
         );
     }
 }
